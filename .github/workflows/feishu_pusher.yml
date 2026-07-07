@@ -1,0 +1,80 @@
+name: Feishu Pusher
+
+run-name: Feishu Pusher · ${{ github.event_name }} · ${{ github.actor }}
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    types:
+      - opened
+      - edited
+      - closed
+      - reopened
+      - synchronize
+      - ready_for_review
+      - converted_to_draft
+      - review_requested
+      - review_request_removed
+      - labeled
+      - unlabeled
+      - assigned
+      - unassigned
+  issues:
+    types:
+      - opened
+      - edited
+      - closed
+      - reopened
+      - labeled
+      - unlabeled
+      - assigned
+      - unassigned
+  issue_comment:
+    types:
+      - created
+      - edited
+      - deleted
+  pull_request_review:
+    types:
+      - submitted
+      - edited
+      - dismissed
+  pull_request_review_comment:
+    types:
+      - created
+      - edited
+      - deleted
+  release:
+    types:
+      - published
+      - edited
+      - deleted
+      - released
+      - prereleased
+  create:
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  notify:
+    name: Push project changes to Feishu
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+      FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
+
+    steps:
+      - name: Checkout notification script
+        uses: actions/checkout@v4
+
+      - name: Send Feishu notification
+        run: python3 .github/scripts/feishu_notify.py
