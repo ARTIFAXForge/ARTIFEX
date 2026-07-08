@@ -3,6 +3,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -141,6 +142,23 @@ class OcrReviewGateTests(unittest.TestCase):
             with self.assertRaises(module.GateInputError):
                 module.load_review_json(pathlib.Path(handle.name))
 
+    def test_github_request_fails_closed_on_non_json_response(self) -> None:
+        module = load_module()
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+            def read(self) -> bytes:
+                return b"not json"
+
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse()):
+            with self.assertRaises(module.GateInputError):
+                module.github_request("https://api.github.local/example", "token")
+
     def test_writes_github_step_summary_when_requested(self) -> None:
         module = load_module()
         result = module.evaluate_review({"comments": []})
@@ -173,6 +191,9 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertIn("BASE_REF: ${{ github.event.pull_request.base.ref }}", workflow)
         self.assertIn('origin/${BASE_REF}', workflow)
         self.assertNotIn('origin/${{ github.event.pull_request.base.ref }}', workflow)
+        self.assertIn("actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5", workflow)
+        self.assertIn("astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86", workflow)
+        self.assertNotIn("astral-sh/setup-uv@v5", workflow)
         self.assertNotIn("automerge", workflow)
         self.assertNotIn("--auto", workflow)
         self.assertIn("gh pr merge", workflow)

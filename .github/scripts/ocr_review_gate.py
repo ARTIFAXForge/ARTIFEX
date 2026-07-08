@@ -201,7 +201,10 @@ def github_request(url: str, token: str, method: str = "GET", payload: Mapping[s
         body = response.read().decode("utf-8")
         if not body:
             return None
-        return json.loads(body)
+        try:
+            return json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise GateInputError("GitHub API returned a non-JSON response.") from exc
 
 
 def post_or_update_pr_comment(repo: str, pr_number: str, token: str, body: str) -> None:
@@ -251,7 +254,7 @@ def main() -> int:
 
         print(result.markdown)
         return 1 if args.fail_on_blocking and not result.passed else 0
-    except (GateInputError, RuntimeError, urllib.error.URLError) as exc:
+    except (GateInputError, RuntimeError, OSError, urllib.error.URLError) as exc:
         print(f"AI review gate failed closed: {exc}", file=sys.stderr)
         return 1
 
