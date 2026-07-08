@@ -1,8 +1,13 @@
 import importlib.util
+import contextlib
+import io
 import json
+import os
 import pathlib
+import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 
@@ -172,6 +177,58 @@ class OcrReviewGateTests(unittest.TestCase):
         finally:
             summary_path.unlink(missing_ok=True)
 
+    def test_main_prints_review_summary_before_comment_failure(self) -> None:
+        module = load_module()
+
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as handle:
+            json.dump({"comments": []}, handle)
+            review_path = pathlib.Path(handle.name)
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        try:
+            with (
+                mock.patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "ocr_review_gate.py",
+                        "--input",
+                        str(review_path),
+                        "--comment",
+                        "--fail-on-blocking",
+                    ],
+                ),
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "GITHUB_REPOSITORY": "owner/repo",
+                        "PR_NUMBER": "1",
+                        "GITHUB_TOKEN": "token",
+                    },
+                    clear=False,
+                ),
+                mock.patch(
+                    "urllib.request.urlopen",
+                    side_effect=urllib.error.HTTPError(
+                        "https://api.github.local/comments",
+                        403,
+                        "Forbidden",
+                        hdrs=None,
+                        fp=None,
+                    ),
+                ),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                exit_code = module.main()
+
+            self.assertEqual(exit_code, 1)
+            self.assertIn("AI Review 门禁", stdout.getvalue())
+            self.assertIn("HTTP Error 403", stderr.getvalue())
+        finally:
+            review_path.unlink(missing_ok=True)
+
     def test_workflow_reviews_and_merges_every_non_draft_pr_without_label_gate(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
 
@@ -198,6 +255,8 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertNotIn("--auto", workflow)
         self.assertIn("gh pr merge", workflow)
         self.assertIn("--squash --delete-branch", workflow)
+        ai_review_permissions = workflow.split("  ai-review:", 1)[1].split("    env:", 1)[0]
+        self.assertIn("pull-requests: write", ai_review_permissions)
 
 
 if __name__ == "__main__":
