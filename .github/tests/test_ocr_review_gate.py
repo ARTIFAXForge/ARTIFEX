@@ -1,0 +1,204 @@
+import importlib.util
+import json
+import pathlib
+import tempfile
+import unittest
+from unittest import mock
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / ".github" / "scripts" / "ocr_review_gate.py"
+WORKFLOW = ROOT / ".github" / "workflows" / "ai_pr_review.yml"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("ocr_review_gate", SCRIPT)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+class OcrReviewGateTests(unittest.TestCase):
+    def test_blocks_high_confidence_bug_security_breaking_and_test_findings(self) -> None:
+        module = load_module()
+        result = module.evaluate_review(
+            {
+                "comments": [
+                    {
+                        "path": "backend/src/artifex/main.py",
+                        "start_line": 42,
+                        "category": "bug",
+                        "severity": "high",
+                        "content": "This branch can return a 500 response.",
+                    },
+                    {
+                        "path": "backend/src/artifex/auth.py",
+                        "line": 7,
+                        "category": "security",
+                        "severity": "critical",
+                        "content": "Token validation can be bypassed.",
+                    },
+                    {
+                        "file": "backend/src/artifex/api.py",
+                        "line": 12,
+                        "category": "breaking_change",
+                        "severity": "high",
+                        "content": "The public response body changed incompatibly.",
+                    },
+                    {
+                        "path": "backend/tests/unit/test_main.py",
+                        "line": 3,
+                        "category": "test",
+                        "severity": "high",
+                        "content": "The new error path has no regression coverage.",
+                    },
+                ]
+            }
+        )
+
+        self.assertFalse(result.passed)
+        self.assertEqual(len(result.blocking_findings), 4)
+        self.assertIn("backend/src/artifex/main.py:42", result.markdown)
+        self.assertIn("security / critical", result.markdown)
+        self.assertIn("breaking_change / high", result.markdown)
+        self.assertIn("test / high", result.markdown)
+
+    def test_does_not_block_style_or_low_severity_comments(self) -> None:
+        module = load_module()
+        result = module.evaluate_review(
+            [
+                {
+                    "path": "backend/src/artifex/main.py",
+                    "line": 10,
+                    "category": "style",
+                    "severity": "critical",
+                    "content": "Consider renaming this variable.",
+                },
+                {
+                    "path": "backend/src/artifex/main.py",
+                    "line": 14,
+                    "category": "bug",
+                    "severity": "low",
+                    "content": "This might be confusing later.",
+                },
+            ]
+        )
+
+        self.assertTrue(result.passed)
+        self.assertEqual(result.blocking_findings, [])
+        self.assertEqual(len(result.non_blocking_findings), 2)
+        self.assertIn("未发现阻塞性 AI Review 问题", result.markdown)
+
+    def test_extracts_nested_review_results(self) -> None:
+        module = load_module()
+        result = module.evaluate_review(
+            {
+                "result": {
+                    "reviews": [
+                        {
+                            "filename": "backend/src/artifex/main.py",
+                            "start_line": 5,
+                            "category": "security",
+                            "severity": "high",
+                            "content": "Sensitive data is logged.",
+                        }
+                    ]
+                }
+            }
+        )
+
+        self.assertFalse(result.passed)
+        self.assertEqual(len(result.blocking_findings), 1)
+
+    def test_deeply_nested_input_does_not_raise_recursion_error(self) -> None:
+        module = load_module()
+        data = {
+            "comments": [
+                {
+                    "path": "backend/src/artifex/main.py",
+                    "line": 1,
+                    "category": "bug",
+                    "severity": "high",
+                    "content": "Real finding",
+                }
+            ]
+        }
+        for _ in range(1500):
+            data = {"result": data}
+
+        result = module.evaluate_review(data)
+
+        self.assertFalse(result.passed)
+        self.assertEqual(len(result.blocking_findings), 1)
+
+    def test_invalid_json_file_fails_closed(self) -> None:
+        module = load_module()
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as handle:
+            handle.write("{not valid")
+            handle.flush()
+
+            with self.assertRaises(module.GateInputError):
+                module.load_review_json(pathlib.Path(handle.name))
+
+    def test_github_request_fails_closed_on_non_json_response(self) -> None:
+        module = load_module()
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+            def read(self) -> bytes:
+                return b"not json"
+
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse()):
+            with self.assertRaises(module.GateInputError):
+                module.github_request("https://api.github.local/example", "token")
+
+    def test_writes_github_step_summary_when_requested(self) -> None:
+        module = load_module()
+        result = module.evaluate_review({"comments": []})
+
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            summary_path = pathlib.Path(handle.name)
+
+        try:
+            module.write_summary(summary_path, result)
+            self.assertIn("AI Review 门禁", summary_path.read_text(encoding="utf-8"))
+        finally:
+            summary_path.unlink(missing_ok=True)
+
+    def test_workflow_reviews_and_merges_every_non_draft_pr_without_label_gate(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+
+        self.assertIn("pull_request:", workflow)
+        self.assertNotIn("pull_request_target:", workflow)
+        self.assertIn("@alibaba-group/open-code-review", workflow)
+        self.assertIn("ocr review", workflow)
+        self.assertIn("--background", workflow)
+        self.assertIn("请使用中文输出审查结果", workflow)
+        self.assertIn("ocr llm test", workflow)
+        self.assertIn("ocr_review_gate.py", workflow)
+        self.assertIn("secrets.OCR_LLM_TOKEN || secrets.OCR_LLM_AUTH_TOKEN", workflow)
+        self.assertIn("LLM_URL: ${{ secrets.OCR_LLM_URL }}", workflow)
+        self.assertIn("normalized_url=", workflow)
+        self.assertNotIn("OCR_LLM_URL: ${{", workflow)
+        self.assertIn("concurrency:", workflow)
+        self.assertIn("BASE_REF: ${{ github.event.pull_request.base.ref }}", workflow)
+        self.assertIn('origin/${BASE_REF}', workflow)
+        self.assertNotIn('origin/${{ github.event.pull_request.base.ref }}', workflow)
+        self.assertIn("actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5", workflow)
+        self.assertIn("astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86", workflow)
+        self.assertNotIn("astral-sh/setup-uv@v5", workflow)
+        self.assertNotIn("automerge", workflow)
+        self.assertNotIn("--auto", workflow)
+        self.assertIn("gh pr merge", workflow)
+        self.assertIn("--squash --delete-branch", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

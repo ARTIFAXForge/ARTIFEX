@@ -1,0 +1,148 @@
+name: AI PR Review
+
+run-name: AI PR Review #${{ github.event.pull_request.number }} by ${{ github.actor }}
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+concurrency:
+  group: ai-pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend-check:
+    name: Backend tests
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Run tests
+        run: uv run pytest
+
+  ai-review:
+    name: OpenCodeReview gate
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      LLM_URL: ${{ secrets.OCR_LLM_URL }}
+      LLM_TOKEN: ${{ secrets.OCR_LLM_TOKEN || secrets.OCR_LLM_AUTH_TOKEN || secrets.OPENAI_API_KEY }}
+      LLM_MODEL: ${{ vars.OCR_LLM_MODEL || secrets.OCR_LLM_MODEL || 'gpt-5.5' }}
+      LLM_USE_ANTHROPIC: ${{ vars.OCR_USE_ANTHROPIC || secrets.OCR_USE_ANTHROPIC || secrets.OCR_LLM_USE_ANTHROPIC || 'false' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+
+      - name: Install OpenCodeReview
+        run: npm install -g @alibaba-group/open-code-review@1.7.4
+
+      - name: Configure OpenCodeReview provider
+        run: |
+          set -euo pipefail
+
+          if [ -z "${LLM_TOKEN}" ]; then
+            echo "::error::Configure OCR_LLM_TOKEN, OCR_LLM_AUTH_TOKEN, or OPENAI_API_KEY in repository secrets."
+            exit 1
+          fi
+
+          use_anthropic="$(printf '%s' "${LLM_USE_ANTHROPIC}" | tr '[:upper:]' '[:lower:]')"
+
+          if [ -n "${LLM_URL}" ]; then
+            protocol="openai"
+            normalized_url="$(printf '%s' "${LLM_URL}" | sed -E 's/[[:space:]]+$//; s#/*$##')"
+            if [ "${use_anthropic}" = "true" ]; then
+              protocol="anthropic"
+              normalized_url="${normalized_url%/v1/messages}"
+              normalized_url="${normalized_url%/messages}"
+            else
+              normalized_url="${normalized_url%/chat/completions}"
+              normalized_url="${normalized_url%/responses}"
+            fi
+            ocr config set provider github_actions
+            ocr config set custom_providers.github_actions.url "${normalized_url}"
+            ocr config set custom_providers.github_actions.protocol "${protocol}"
+            ocr config set custom_providers.github_actions.api_key "${LLM_TOKEN}"
+            ocr config set custom_providers.github_actions.model "${LLM_MODEL}"
+          elif [ "${use_anthropic}" = "true" ]; then
+            ocr config set provider anthropic
+            ocr config set providers.anthropic.api_key "${LLM_TOKEN}"
+            ocr config set providers.anthropic.model "${LLM_MODEL}"
+          else
+            ocr config set provider openai
+            ocr config set providers.openai.api_key "${LLM_TOKEN}"
+            ocr config set providers.openai.model "${LLM_MODEL}"
+          fi
+
+      - name: Test OpenCodeReview LLM config
+        run: ocr llm test
+
+      - name: Run OpenCodeReview
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ocr review \
+            --from "origin/${BASE_REF}" \
+            --to "${HEAD_SHA}" \
+            --format json \
+            --audience agent \
+            --background "请使用中文输出审查结果。仅保留 category、severity、path、line 等结构化字段为工具要求的原始字段值；content/message/body 等面向人的审查说明必须使用中文。" \
+            --exclude "backend/uv.lock" \
+            > ocr-review.json
+
+      - name: Apply AI review gate
+        run: |
+          python3 .github/scripts/ocr_review_gate.py \
+            --input ocr-review.json \
+            --comment \
+            --fail-on-blocking
+
+  merge:
+    name: Merge PR
+    needs:
+      - backend-check
+      - ai-review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Squash merge PR
+        run: gh pr merge "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --squash --delete-branch
