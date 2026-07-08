@@ -1,18 +1,32 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from dishka.integrations.fastapi import setup_dishka
 from fastapi import FastAPI
+
+from artifex.ioc.container import create_container
+from artifex.api.router import api_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    await app.state.dishka_container.close()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="ARTIFEX Backend",
-        version="0.1.0",
-        description="Backend API service for ARTIFEX.",
+        title="ARTIFEX API",
+        lifespan=lifespan,
     )
 
-    @app.get("/health", tags=["system"])
-    def health_check() -> dict[str, str]:
-        return {"status": "ok", "service": "artifex-backend"}
+    container = create_container()
+    setup_dishka(
+        container=container,
+        app=app,
+    )
 
+    app.include_router(api_router)
     return app
-
 
 app = create_app()
