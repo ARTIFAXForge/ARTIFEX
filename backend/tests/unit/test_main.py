@@ -9,4 +9,4 @@ def test_health_endpoint_reports_service_status() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "artifex-backend"}
+    assert response.json() == {"status": "ok","message": "Service is running",}
