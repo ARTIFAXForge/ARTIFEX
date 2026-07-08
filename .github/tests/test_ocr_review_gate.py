@@ -111,6 +111,27 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertFalse(result.passed)
         self.assertEqual(len(result.blocking_findings), 1)
 
+    def test_deeply_nested_input_does_not_raise_recursion_error(self) -> None:
+        module = load_module()
+        data = {
+            "comments": [
+                {
+                    "path": "backend/src/artifex/main.py",
+                    "line": 1,
+                    "category": "bug",
+                    "severity": "high",
+                    "content": "Real finding",
+                }
+            ]
+        }
+        for _ in range(1500):
+            data = {"result": data}
+
+        result = module.evaluate_review(data)
+
+        self.assertFalse(result.passed)
+        self.assertEqual(len(result.blocking_findings), 1)
+
     def test_invalid_json_file_fails_closed(self) -> None:
         module = load_module()
         with tempfile.NamedTemporaryFile("w", encoding="utf-8") as handle:

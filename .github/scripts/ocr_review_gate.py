@@ -85,24 +85,23 @@ def is_finding(value: Mapping[str, Any]) -> bool:
 
 
 def walk_findings(value: Any) -> Iterable[Mapping[str, Any]]:
-    if isinstance(value, list):
-        for item in value:
-            yield from walk_findings(item)
-        return
+    stack = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, list):
+            stack.extend(reversed(current))
+            continue
 
-    if not isinstance(value, dict):
-        return
+        if not isinstance(current, dict):
+            continue
 
-    if is_finding(value):
-        yield value
+        if is_finding(current):
+            yield current
 
-    for key in FINDING_KEYS:
-        if key in value:
-            yield from walk_findings(value[key])
-
-    nested = value.get("result")
-    if nested is not None:
-        yield from walk_findings(nested)
+        nested_values = [current[key] for key in FINDING_KEYS if key in current]
+        if "result" in current:
+            nested_values.append(current["result"])
+        stack.extend(reversed(nested_values))
 
 
 def to_finding(raw: Mapping[str, Any]) -> ReviewFinding:
