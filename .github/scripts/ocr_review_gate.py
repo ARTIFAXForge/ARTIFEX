@@ -244,6 +244,8 @@ def main() -> int:
         if summary_path:
             write_summary(Path(summary_path), result)
 
+        print(result.markdown)
+
         if args.comment:
             repo = os.environ.get("GITHUB_REPOSITORY", "")
             pr_number = os.environ.get("PR_NUMBER", "")
@@ -252,7 +254,6 @@ def main() -> int:
                 raise GateInputError("GITHUB_REPOSITORY, PR_NUMBER, and GITHUB_TOKEN are required for comments.")
             post_or_update_pr_comment(repo, pr_number, token, result.markdown)
 
-        print(result.markdown)
         return 1 if args.fail_on_blocking and not result.passed else 0
     except (GateInputError, RuntimeError, OSError, urllib.error.URLError) as exc:
         print(f"AI review gate failed closed: {exc}", file=sys.stderr)

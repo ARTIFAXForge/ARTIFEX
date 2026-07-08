@@ -48,6 +48,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: write
 
     env:
       GITHUB_TOKEN: ${{ github.token }}
