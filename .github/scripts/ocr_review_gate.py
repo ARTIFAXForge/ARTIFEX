@@ -139,7 +139,7 @@ def load_review_json(path: Path) -> Any:
 def render_findings(title: str, findings: list[ReviewFinding]) -> list[str]:
     lines = [f"### {title} ({len(findings)})"]
     if not findings:
-        lines.append("- None")
+        lines.append("- 无")
         return lines
 
     for finding in findings[:MAX_RENDERED_FINDINGS]:
@@ -156,21 +156,21 @@ def build_markdown(
     blocking_findings: list[ReviewFinding], non_blocking_findings: list[ReviewFinding]
 ) -> str:
     status = (
-        "Blocking AI review findings were found."
+        "发现阻塞性 AI Review 问题。"
         if blocking_findings
-        else "No blocking AI review findings."
+        else "未发现阻塞性 AI Review 问题。"
     )
     lines = [
         COMMENT_MARKER,
-        "## AI Review Gate",
+        "## AI Review 门禁",
         "",
         status,
         "",
-        "Blocking policy: fail only for high or critical bug, security, breaking-change, or key-test findings. Style and low-severity comments do not block merge.",
+        "阻塞策略：仅当 AI Review 发现 high 或 critical 级别的 bug、安全风险、破坏性变更或关键测试缺失时阻塞合并。风格建议和低严重级别意见只评论，不阻塞。",
         "",
-        *render_findings("Blocking Findings", blocking_findings),
+        *render_findings("阻塞问题", blocking_findings),
         "",
-        *render_findings("Non-blocking Findings", non_blocking_findings),
+        *render_findings("非阻塞问题", non_blocking_findings),
         "",
     ]
     return "\n".join(lines)

@@ -109,6 +109,7 @@ jobs:
             --to "${{ github.event.pull_request.head.sha }}" \
             --format json \
             --audience agent \
+            --background "请使用中文输出审查结果。仅保留 category、severity、path、line 等结构化字段为工具要求的原始字段值；content/message/body 等面向人的审查说明必须使用中文。" \
             --exclude "backend/uv.lock" \
             > ocr-review.json
 

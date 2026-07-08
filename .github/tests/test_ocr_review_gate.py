@@ -88,7 +88,7 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertTrue(result.passed)
         self.assertEqual(result.blocking_findings, [])
         self.assertEqual(len(result.non_blocking_findings), 2)
-        self.assertIn("No blocking AI review findings", result.markdown)
+        self.assertIn("未发现阻塞性 AI Review 问题", result.markdown)
 
     def test_extracts_nested_review_results(self) -> None:
         module = load_module()
@@ -148,7 +148,7 @@ class OcrReviewGateTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile("r", encoding="utf-8") as handle:
             module.write_summary(pathlib.Path(handle.name), result)
             handle.seek(0)
-            self.assertIn("AI Review Gate", handle.read())
+            self.assertIn("AI Review 门禁", handle.read())
 
     def test_workflow_reviews_and_merges_every_non_draft_pr_without_label_gate(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -157,6 +157,8 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertNotIn("pull_request_target:", workflow)
         self.assertIn("@alibaba-group/open-code-review", workflow)
         self.assertIn("ocr review", workflow)
+        self.assertIn("--background", workflow)
+        self.assertIn("请使用中文输出审查结果", workflow)
         self.assertIn("ocr llm test", workflow)
         self.assertIn("ocr_review_gate.py", workflow)
         self.assertIn("secrets.OCR_LLM_TOKEN || secrets.OCR_LLM_AUTH_TOKEN", workflow)
