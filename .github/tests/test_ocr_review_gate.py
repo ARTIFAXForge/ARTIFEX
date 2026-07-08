@@ -145,10 +145,14 @@ class OcrReviewGateTests(unittest.TestCase):
         module = load_module()
         result = module.evaluate_review({"comments": []})
 
-        with tempfile.NamedTemporaryFile("r", encoding="utf-8") as handle:
-            module.write_summary(pathlib.Path(handle.name), result)
-            handle.seek(0)
-            self.assertIn("AI Review 门禁", handle.read())
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            summary_path = pathlib.Path(handle.name)
+
+        try:
+            module.write_summary(summary_path, result)
+            self.assertIn("AI Review 门禁", summary_path.read_text(encoding="utf-8"))
+        finally:
+            summary_path.unlink(missing_ok=True)
 
     def test_workflow_reviews_and_merges_every_non_draft_pr_without_label_gate(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -165,6 +169,10 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertIn("LLM_URL: ${{ secrets.OCR_LLM_URL }}", workflow)
         self.assertIn("normalized_url=", workflow)
         self.assertNotIn("OCR_LLM_URL: ${{", workflow)
+        self.assertIn("concurrency:", workflow)
+        self.assertIn("BASE_REF: ${{ github.event.pull_request.base.ref }}", workflow)
+        self.assertIn('origin/${BASE_REF}', workflow)
+        self.assertNotIn('origin/${{ github.event.pull_request.base.ref }}', workflow)
         self.assertNotIn("automerge", workflow)
         self.assertNotIn("--auto", workflow)
         self.assertIn("gh pr merge", workflow)

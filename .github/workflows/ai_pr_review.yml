@@ -10,6 +10,10 @@ on:
       - reopened
       - ready_for_review
 
+concurrency:
+  group: ai-pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
   issues: write
@@ -102,11 +106,14 @@ jobs:
         run: ocr llm test
 
       - name: Run OpenCodeReview
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           ocr review \
-            --from "origin/${{ github.event.pull_request.base.ref }}" \
-            --to "${{ github.event.pull_request.head.sha }}" \
+            --from "origin/${BASE_REF}" \
+            --to "${HEAD_SHA}" \
             --format json \
             --audience agent \
             --background "请使用中文输出审查结果。仅保留 category、severity、path、line 等结构化字段为工具要求的原始字段值；content/message/body 等面向人的审查说明必须使用中文。" \
