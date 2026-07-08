@@ -47,10 +47,10 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
-      OCR_LLM_URL: ${{ secrets.OCR_LLM_URL }}
-      OCR_LLM_TOKEN: ${{ secrets.OCR_LLM_TOKEN || secrets.OCR_LLM_AUTH_TOKEN || secrets.OPENAI_API_KEY }}
-      OCR_LLM_MODEL: ${{ vars.OCR_LLM_MODEL || secrets.OCR_LLM_MODEL || 'gpt-5.5' }}
-      OCR_USE_ANTHROPIC: ${{ vars.OCR_USE_ANTHROPIC || secrets.OCR_USE_ANTHROPIC || secrets.OCR_LLM_USE_ANTHROPIC || 'false' }}
+      LLM_URL: ${{ secrets.OCR_LLM_URL }}
+      LLM_TOKEN: ${{ secrets.OCR_LLM_TOKEN || secrets.OCR_LLM_AUTH_TOKEN || secrets.OPENAI_API_KEY }}
+      LLM_MODEL: ${{ vars.OCR_LLM_MODEL || secrets.OCR_LLM_MODEL || 'gpt-5.5' }}
+      LLM_USE_ANTHROPIC: ${{ vars.OCR_USE_ANTHROPIC || secrets.OCR_USE_ANTHROPIC || secrets.OCR_LLM_USE_ANTHROPIC || 'false' }}
 
     steps:
       - name: Checkout repository
@@ -65,30 +65,41 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "${OCR_LLM_TOKEN}" ]; then
+          if [ -z "${LLM_TOKEN}" ]; then
             echo "::error::Configure OCR_LLM_TOKEN, OCR_LLM_AUTH_TOKEN, or OPENAI_API_KEY in repository secrets."
             exit 1
           fi
 
-          if [ -n "${OCR_LLM_URL}" ]; then
+          use_anthropic="$(printf '%s' "${LLM_USE_ANTHROPIC}" | tr '[:upper:]' '[:lower:]')"
+
+          if [ -n "${LLM_URL}" ]; then
             protocol="openai"
-            if [ "${OCR_USE_ANTHROPIC}" = "true" ]; then
+            normalized_url="$(printf '%s' "${LLM_URL}" | sed -E 's/[[:space:]]+$//; s#/*$##')"
+            if [ "${use_anthropic}" = "true" ]; then
               protocol="anthropic"
+              normalized_url="${normalized_url%/v1/messages}"
+              normalized_url="${normalized_url%/messages}"
+            else
+              normalized_url="${normalized_url%/chat/completions}"
+              normalized_url="${normalized_url%/responses}"
             fi
             ocr config set provider github_actions
-            ocr config set custom_providers.github_actions.url "${OCR_LLM_URL}"
+            ocr config set custom_providers.github_actions.url "${normalized_url}"
             ocr config set custom_providers.github_actions.protocol "${protocol}"
-            ocr config set custom_providers.github_actions.api_key "${OCR_LLM_TOKEN}"
-            ocr config set custom_providers.github_actions.model "${OCR_LLM_MODEL}"
-          elif [ "${OCR_USE_ANTHROPIC}" = "true" ]; then
+            ocr config set custom_providers.github_actions.api_key "${LLM_TOKEN}"
+            ocr config set custom_providers.github_actions.model "${LLM_MODEL}"
+          elif [ "${use_anthropic}" = "true" ]; then
             ocr config set provider anthropic
-            ocr config set providers.anthropic.api_key "${OCR_LLM_TOKEN}"
-            ocr config set providers.anthropic.model "${OCR_LLM_MODEL}"
+            ocr config set providers.anthropic.api_key "${LLM_TOKEN}"
+            ocr config set providers.anthropic.model "${LLM_MODEL}"
           else
             ocr config set provider openai
-            ocr config set providers.openai.api_key "${OCR_LLM_TOKEN}"
-            ocr config set providers.openai.model "${OCR_LLM_MODEL}"
+            ocr config set providers.openai.api_key "${LLM_TOKEN}"
+            ocr config set providers.openai.model "${LLM_MODEL}"
           fi
+
+      - name: Test OpenCodeReview LLM config
+        run: ocr llm test
 
       - name: Run OpenCodeReview
         run: |
