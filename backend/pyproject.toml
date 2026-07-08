@@ -5,6 +5,7 @@ description = "ARTIFEX backend service"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [
+    "dishka==1.10.1",
     "fastapi>=0.116.0",
     "uvicorn[standard]>=0.35.0",
 ]
