@@ -1,1 +1,0 @@
-"""Ontology management components."""

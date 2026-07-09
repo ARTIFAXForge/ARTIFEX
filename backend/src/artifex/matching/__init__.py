@@ -1,1 +1,0 @@
-"""Matching and ranking components."""
