@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/graph.schema.json",
+  "title": "ARTIFEX Capability Graph",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "graph_id",
+    "graph_type",
+    "version",
+    "nodes",
+    "edges",
+    "created_at"
+  ],
+  "properties": {
+    "graph_id": {
+      "type": "string",
+      "pattern": "^graph_[a-z0-9_\\-]+$"
+    },
+    "graph_type": {
+      "type": "string",
+      "enum": [
+        "job",
+        "field",
+        "global"
+      ]
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^job_[a-z0-9_\\-]+$"
+    },
+    "field": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "node_type",
+          "label"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_type": {
+            "type": "string",
+            "enum": [
+              "job",
+              "skill",
+              "field",
+              "source",
+              "evidence"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edge_id",
+          "source",
+          "target",
+          "edge_type"
+        ],
+        "properties": {
+          "edge_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "edge_type": {
+            "type": "string",
+            "enum": [
+              "requires",
+              "prefers",
+              "contains",
+              "similar_to",
+              "evolves_to",
+              "evidenced_by"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

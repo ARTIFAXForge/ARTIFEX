@@ -1,0 +1,45 @@
+# Pipelines
+
+Pipelines 保存 ARTIFEX 的离线和异步数据流。它们负责把原始岗位描述、简历和评测数据集转换为归一化契约对象、图谱记录和评测指标。
+
+## 目录结构
+
+```text
+pipelines/
+├── crawler/       # 面向具体来源的数据采集
+├── cleaner/       # 文本清洗、去重和语言归一化
+├── extractor/     # 技能、职责、证据和实体抽取
+├── graph_loader/  # 图谱节点和边生成
+└── jobs/          # 定时或临时流水线入口
+```
+
+## 数据流
+
+1. `crawler` 采集来源数据，并记录来源元数据。
+2. `cleaner` 归一化文本、去重，并保留可追溯的证据片段。
+3. `extractor` 产出技能、岗位定义、简历画像和置信度。
+4. `graph_loader` 将归一化对象映射为图谱节点和关系。
+5. `jobs` 负责编排可重复运行的任务，并为 API 记录任务状态。
+
+## 契约
+
+流水线输出应能通过以下 schema 校验：
+
+- `contracts/data/job.schema.json`
+- `contracts/data/skill.schema.json`
+- `contracts/data/resume.schema.json`
+- `contracts/data/graph.schema.json`
+
+面向 API 的 mock 或 fixture 输出，也应和 `contracts/api/openapi.yaml`、`contracts/api/examples/` 保持一致。
+
+## 开发规则
+
+- 面向具体来源的采集逻辑应隔离在 `crawler` 下。
+- 只要模型输出来自源文本，就应保留 evidence ID。
+- 模型置信度只能作为数据，不能直接当作结论；下游审核流程应能查看对应证据。
+- 在可行范围内让流水线任务保持幂等，方便失败导入重试。
+- 新增解析器或抽取器时，应先补充聚焦的小 fixture，再接入定时任务。
+
+## 验证
+
+每个新的流水线步骤都应包含小规模 fixture 输入、预期归一化输出，以及能用相关 JSON Schema 校验输出的命令或测试。
