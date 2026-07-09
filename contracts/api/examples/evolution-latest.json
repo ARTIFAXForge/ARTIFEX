@@ -1,0 +1,42 @@
+{
+  "success": true,
+  "data": {
+    "evolution_id": "evo_java_001",
+    "job_id": "job_java_backend_engineer",
+    "job_name": "Java 后端开发工程师",
+    "baseline_window": {
+      "start": "2026-03-01",
+      "end": "2026-04-30"
+    },
+    "current_window": {
+      "start": "2026-05-01",
+      "end": "2026-07-09"
+    },
+    "changes": [
+      {
+        "change_id": "change_001",
+        "change_type": "added",
+        "skill_id": "skill_ai_integration",
+        "skill_name": "AI 应用集成",
+        "confidence": 0.82,
+        "summary": "近期 JD 中显著增加大模型接口接入和智能应用集成要求。",
+        "evidence_ids": ["ev_201", "ev_202"]
+      },
+      {
+        "change_id": "change_002",
+        "change_type": "strengthened",
+        "skill_id": "skill_cloud_native",
+        "skill_name": "云原生",
+        "confidence": 0.79,
+        "summary": "微服务、容器部署和可观测性要求出现频率上升。",
+        "evidence_ids": ["ev_203"]
+      }
+    ],
+    "status": "needs_review"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_evolution_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

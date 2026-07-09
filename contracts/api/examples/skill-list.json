@@ -1,0 +1,34 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "skill_id": "skill_python",
+        "skill_name": "Python",
+        "normalized_name": "python",
+        "category": "programming_language",
+        "description": "通用编程语言，常用于后端、数据分析、AI 应用开发。",
+        "aliases": ["Python 编程", "python3"],
+        "status": "published"
+      },
+      {
+        "skill_id": "skill_rag",
+        "skill_name": "RAG",
+        "normalized_name": "retrieval_augmented_generation",
+        "category": "ai_application",
+        "description": "检索增强生成技术。",
+        "aliases": ["Retrieval-Augmented Generation", "检索增强生成"],
+        "status": "published"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_skills_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

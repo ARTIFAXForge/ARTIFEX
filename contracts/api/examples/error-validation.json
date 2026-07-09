@@ -1,0 +1,18 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "请求参数不合法",
+    "details": [
+      {
+        "field": "target_job_id",
+        "reason": "字段不能为空"
+      }
+    ]
+  },
+  "meta": {
+    "request_id": "req_mock_error_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

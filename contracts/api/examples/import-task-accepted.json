@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "task_id": "task_import_001",
+    "status": "pending",
+    "accepted_count": 1,
+    "rejected_count": 0
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_import_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

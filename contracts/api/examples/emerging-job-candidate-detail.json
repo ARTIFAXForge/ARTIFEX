@@ -1,0 +1,38 @@
+{
+  "success": true,
+  "data": {
+    "candidate_id": "emerging_001",
+    "proposed_name": "智能体应用工程师",
+    "field": "artificial_intelligence",
+    "definition": "负责基于大模型智能体框架设计和落地自动化任务系统的岗位。",
+    "core_responsibilities": [
+      "设计智能体工具调用流程",
+      "评估任务完成质量"
+    ],
+    "required_skills": ["Python", "LLM Agent", "Prompt Engineering"],
+    "preferred_skills": ["LangGraph", "RAG", "Workflow Automation"],
+    "application_scenarios": ["办公自动化", "智能客服", "数据分析助手"],
+    "confidence": 0.86,
+    "evidence_count": 18,
+    "status": "needs_review",
+    "discovered_at": "2026-07-09T10:30:00+08:00",
+    "evidence": [
+      {
+        "evidence_id": "ev_101",
+        "source_id": "src_job_board_001",
+        "source_type": "job_board",
+        "source_name": "示例招聘网站",
+        "url": "https://example.com/jobs/agent-001",
+        "collected_at": "2026-07-09T09:20:00+08:00",
+        "field": "core_responsibilities",
+        "text_span": "负责智能体工具链设计和自动化流程搭建",
+        "confidence": 0.88
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_emerging_detail_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

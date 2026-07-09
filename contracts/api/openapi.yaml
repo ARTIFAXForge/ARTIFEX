@@ -1,0 +1,2179 @@
+openapi: 3.1.0
+info:
+  title: ARTIFEX API
+  version: 0.1.0
+  description: |
+    ARTIFEX 岗位能力图谱系统 API 契约。
+servers:
+  - url: /api/v1
+    description: Local or deployed ARTIFEX API v1
+tags:
+  - name: health
+    description: 服务健康检查
+  - name: data-sources
+    description: 数据源和导入任务
+  - name: jobs
+    description: 岗位定义、人工优化和发布
+  - name: emerging-jobs
+    description: 新岗位发现
+  - name: evolution
+    description: 既有岗位能力动态演化
+  - name: skills
+    description: 技能词典和同义归一
+  - name: graphs
+    description: 岗位能力图谱、全景图谱和快照
+  - name: resumes
+    description: 简历上传和解析
+  - name: matching
+    description: 人岗匹配和差距分析
+  - name: recommendations
+    description: 改进建议和学习路径
+  - name: evaluation
+    description: 评测集、评测运行和失败样本
+  - name: audit
+    description: 资源变更审计日志
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: 查询服务健康状态
+      operationId: getHealth
+      responses:
+        "200":
+          description: 服务可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                default:
+                  externalValue: ./examples/health.json
+
+  /health/dependencies:
+    get:
+      tags: [health]
+      summary: 查询依赖服务健康状态
+      operationId: getDependencyHealth
+      responses:
+        "200":
+          description: 依赖状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependencyHealthResponse"
+              examples:
+                default:
+                  externalValue: ./examples/dependency-health.json
+
+  /data-sources:
+    get:
+      tags: [data-sources]
+      summary: 查询数据源列表
+      operationId: listDataSources
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: source_type
+          in: query
+          schema:
+            $ref: "#/components/schemas/SourceType"
+      responses:
+        "200":
+          description: 数据源分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/data-source-list.json
+    post:
+      tags: [data-sources]
+      summary: 创建数据源
+      operationId: createDataSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDataSourceRequest"
+            examples:
+              default:
+                value:
+                  name: 示例招聘网站
+                  source_type: job_board
+                  base_url: https://example.com
+                  license: public
+                  trust_level: medium
+                  description: 用于采集人工智能相关岗位 JD
+      responses:
+        "201":
+          description: 数据源创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /imports/job-postings:
+    post:
+      tags: [data-sources]
+      summary: 导入岗位 JD 数据
+      operationId: importJobPostings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportJobPostingsRequest"
+      responses:
+        "202":
+          description: 导入任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskAcceptedResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-accepted.json
+
+  /imports/{task_id}:
+    get:
+      tags: [data-sources]
+      summary: 查询导入任务状态
+      operationId: getImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: 导入任务详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+              examples:
+                default:
+                  externalValue: ./examples/task-status.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs:
+    get:
+      tags: [jobs]
+      summary: 查询岗位列表
+      operationId: listJobs
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: keyword
+          in: query
+          schema:
+            type: string
+        - name: field
+          in: query
+          schema:
+            $ref: "#/components/schemas/Field"
+        - name: level
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobLevel"
+      responses:
+        "200":
+          description: 岗位分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/job-list.json
+    post:
+      tags: [jobs]
+      summary: 创建岗位草稿
+      operationId: createJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateJobRequest"
+      responses:
+        "201":
+          description: 岗位草稿创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /jobs/{job_id}:
+    get:
+      tags: [jobs]
+      summary: 查询岗位详情
+      operationId: getJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 岗位详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetailResponse"
+              examples:
+                default:
+                  externalValue: ./examples/job-detail.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [jobs]
+      summary: 人工优化岗位
+      operationId: updateJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateJobRequest"
+      responses:
+        "200":
+          description: 岗位更新成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobMutationResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/publish:
+    post:
+      tags: [jobs]
+      summary: 发布岗位版本
+      operationId: publishJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishJobRequest"
+      responses:
+        "200":
+          description: 岗位发布成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishJobResponse"
+
+  /emerging-jobs/discover:
+    post:
+      tags: [emerging-jobs]
+      summary: 触发新岗位发现
+      operationId: discoverEmergingJobs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscoverEmergingJobsRequest"
+      responses:
+        "202":
+          description: 新岗位发现任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskAcceptedResponse"
+
+  /emerging-jobs/candidates:
+    get:
+      tags: [emerging-jobs]
+      summary: 查询新岗位候选列表
+      operationId: listEmergingJobCandidates
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
+      responses:
+        "200":
+          description: 新岗位候选分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergingJobCandidateListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/emerging-job-candidates.json
+
+  /emerging-jobs/candidates/{candidate_id}:
+    get:
+      tags: [emerging-jobs]
+      summary: 查询新岗位候选详情
+      operationId: getEmergingJobCandidate
+      parameters:
+        - $ref: "#/components/parameters/CandidateId"
+      responses:
+        "200":
+          description: 新岗位候选详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergingJobCandidateDetailResponse"
+              examples:
+                default:
+                  externalValue: ./examples/emerging-job-candidate-detail.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /emerging-jobs/candidates/{candidate_id}/promote:
+    post:
+      tags: [emerging-jobs]
+      summary: 将新岗位候选转为正式岗位
+      operationId: promoteEmergingJobCandidate
+      parameters:
+        - $ref: "#/components/parameters/CandidateId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromoteCandidateRequest"
+      responses:
+        "201":
+          description: 候选岗位已发布为正式岗位
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromoteCandidateResponse"
+
+  /jobs/{job_id}/evolution/analyze:
+    post:
+      tags: [evolution]
+      summary: 触发既有岗位能力演化分析
+      operationId: analyzeJobEvolution
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalyzeEvolutionRequest"
+      responses:
+        "202":
+          description: 演化分析任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskAcceptedResponse"
+
+  /jobs/{job_id}/evolution/latest:
+    get:
+      tags: [evolution]
+      summary: 查询岗位最新演化结果
+      operationId: getLatestJobEvolution
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 最新演化结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvolutionResponse"
+              examples:
+                default:
+                  externalValue: ./examples/evolution-latest.json
+
+  /jobs/{job_id}/evolution/{evolution_id}/approve:
+    post:
+      tags: [evolution]
+      summary: 人工确认演化结果
+      operationId: approveJobEvolution
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/EvolutionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveEvolutionRequest"
+      responses:
+        "200":
+          description: 演化结果已确认
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApproveEvolutionResponse"
+
+  /skills:
+    get:
+      tags: [skills]
+      summary: 查询技能列表
+      operationId: listSkills
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: keyword
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/SkillCategory"
+      responses:
+        "200":
+          description: 技能分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/skill-list.json
+    post:
+      tags: [skills]
+      summary: 创建技能
+      operationId: createSkill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSkillRequest"
+      responses:
+        "201":
+          description: 技能创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillMutationResponse"
+
+  /skills/merge:
+    post:
+      tags: [skills]
+      summary: 合并同义技能
+      operationId: mergeSkills
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeSkillsRequest"
+      responses:
+        "200":
+          description: 技能合并成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MergeSkillsResponse"
+
+  /graphs/jobs/{job_id}:
+    get:
+      tags: [graphs]
+      summary: 查询岗位能力图谱
+      operationId: getJobGraph
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/GraphView"
+        - $ref: "#/components/parameters/GraphLevel"
+      responses:
+        "200":
+          description: 岗位能力图谱
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphResponse"
+              examples:
+                default:
+                  externalValue: ./examples/job-graph.json
+
+  /graphs/fields/{field}:
+    get:
+      tags: [graphs]
+      summary: 查询领域全景图谱
+      operationId: getFieldGraph
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Field"
+        - $ref: "#/components/parameters/GraphView"
+        - $ref: "#/components/parameters/GraphLevel"
+      responses:
+        "200":
+          description: 领域全景图谱
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphResponse"
+              examples:
+                default:
+                  externalValue: ./examples/field-graph.json
+
+  /graphs/snapshots:
+    post:
+      tags: [graphs]
+      summary: 构建图谱快照
+      operationId: createGraphSnapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGraphSnapshotRequest"
+      responses:
+        "202":
+          description: 图谱快照任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskAcceptedResponse"
+
+  /graphs/snapshots/{snapshot_id}/export:
+    get:
+      tags: [graphs]
+      summary: 导出图谱快照
+      operationId: exportGraphSnapshot
+      parameters:
+        - $ref: "#/components/parameters/SnapshotId"
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, graphml, csv]
+            default: json
+      responses:
+        "200":
+          description: 导出文件信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphExportResponse"
+
+  /resumes/parse:
+    post:
+      tags: [resumes]
+      summary: 上传并解析简历
+      operationId: parseResume
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                target_job_id:
+                  type: string
+                store_result:
+                  type: boolean
+                  default: true
+      responses:
+        "200":
+          description: 简历解析结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeParseResponse"
+              examples:
+                default:
+                  externalValue: ./examples/resume-parse.json
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedFileType"
+
+  /resumes/{resume_id}:
+    get:
+      tags: [resumes]
+      summary: 查询简历解析结果
+      operationId: getResume
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 简历解析结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeParseResponse"
+              examples:
+                default:
+                  externalValue: ./examples/resume-parse.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [resumes]
+      summary: 删除简历解析结果
+      operationId: deleteResume
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "204":
+          description: 删除成功
+
+  /matches:
+    post:
+      tags: [matching]
+      summary: 创建人岗匹配诊断
+      operationId: createMatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMatchRequest"
+      responses:
+        "200":
+          description: 匹配诊断结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchResponse"
+              examples:
+                default:
+                  externalValue: ./examples/match-detail.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /matches/{match_id}:
+    get:
+      tags: [matching]
+      summary: 查询人岗匹配诊断详情
+      operationId: getMatch
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 匹配诊断详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchResponse"
+              examples:
+                default:
+                  externalValue: ./examples/match-detail.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /recommendations:
+    post:
+      tags: [recommendations]
+      summary: 生成改进建议
+      operationId: createRecommendation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecommendationRequest"
+      responses:
+        "200":
+          description: 改进建议
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationResponse"
+              examples:
+                default:
+                  externalValue: ./examples/recommendation.json
+
+  /learning-paths:
+    post:
+      tags: [recommendations]
+      summary: 生成学习路径
+      operationId: createLearningPath
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLearningPathRequest"
+      responses:
+        "200":
+          description: 学习路径
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningPathResponse"
+              examples:
+                default:
+                  externalValue: ./examples/learning-path.json
+
+  /evaluation/datasets:
+    get:
+      tags: [evaluation]
+      summary: 查询评测集列表
+      operationId: listEvaluationDatasets
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: dataset_type
+          in: query
+          schema:
+            $ref: "#/components/schemas/EvaluationType"
+      responses:
+        "200":
+          description: 评测集分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationDatasetListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/evaluation-dataset-list.json
+
+  /evaluation/runs:
+    post:
+      tags: [evaluation]
+      summary: 运行评测
+      operationId: createEvaluationRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEvaluationRunRequest"
+      responses:
+        "202":
+          description: 评测任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskAcceptedResponse"
+
+  /evaluation/runs/{run_id}:
+    get:
+      tags: [evaluation]
+      summary: 查询评测结果
+      operationId: getEvaluationRun
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: 评测结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRunResponse"
+              examples:
+                default:
+                  externalValue: ./examples/evaluation-run.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /evaluation/runs/{run_id}/failures:
+    get:
+      tags: [evaluation]
+      summary: 查询评测失败样本
+      operationId: listEvaluationFailures
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 失败样本分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationFailureListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/evaluation-failures.json
+
+  /audit-logs:
+    get:
+      tags: [audit]
+      summary: 查询资源变更记录
+      operationId: listAuditLogs
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 审计日志分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/audit-logs.json
+
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      schema:
+        type: string
+    CandidateId:
+      name: candidate_id
+      in: path
+      required: true
+      schema:
+        type: string
+    EvolutionId:
+      name: evolution_id
+      in: path
+      required: true
+      schema:
+        type: string
+    SnapshotId:
+      name: snapshot_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ResumeId:
+      name: resume_id
+      in: path
+      required: true
+      schema:
+        type: string
+    MatchId:
+      name: match_id
+      in: path
+      required: true
+      schema:
+        type: string
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+    GraphView:
+      name: view
+      in: query
+      schema:
+        type: string
+        enum: [skill, technology-stack, industry, scenario]
+        default: skill
+    GraphLevel:
+      name: level
+      in: query
+      schema:
+        type: string
+        enum: [job, stack, skill, skill_point]
+        default: skill_point
+
+  responses:
+    ValidationError:
+      description: 请求参数不合法
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            default:
+              externalValue: ./examples/error-validation.json
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    FileTooLarge:
+      description: 上传文件过大
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnsupportedFileType:
+      description: 文件类型不支持
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ApiMeta:
+      type: object
+      required: [request_id, timestamp]
+      properties:
+        request_id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    ErrorResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: false
+        data:
+          type: "null"
+        error:
+          $ref: "#/components/schemas/ApiError"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    Pagination:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items: {}
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        has_next:
+          type: boolean
+
+    TimeWindow:
+      type: object
+      required: [start, end]
+      properties:
+        start:
+          type: string
+          format: date
+        end:
+          type: string
+          format: date
+
+    SourceType:
+      type: string
+      enum: [job_board, company_site, public_dataset, industry_report, technical_community, manual, resume_sample]
+
+    TrustLevel:
+      type: string
+      enum: [low, medium, high]
+
+    Field:
+      type: string
+      enum: [artificial_intelligence, big_data, intelligent_system, iot, cloud_computing, software_engineering]
+
+    JobLevel:
+      type: string
+      enum: [intern, junior, intermediate, senior, expert]
+
+    ReviewStatus:
+      type: string
+      enum: [draft, needs_review, published, archived, approved, rejected]
+
+    TaskStatus:
+      type: string
+      enum: [pending, running, succeeded, failed, cancelled]
+
+    SkillCategory:
+      type: string
+      enum:
+        - programming_language
+        - framework
+        - database
+        - cloud_native
+        - ai_foundation
+        - ai_application
+        - data_engineering
+        - iot
+        - engineering_practice
+        - soft_skill
+
+    EvaluationType:
+      type: string
+      enum: [jd_parsing, resume_extraction, matching, graph_schema, evolution]
+
+    Evidence:
+      type: object
+      required: [evidence_id, source_id, text_span, confidence]
+      properties:
+        evidence_id:
+          type: string
+        source_id:
+          type: string
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        source_name:
+          type: string
+        url:
+          type: string
+          format: uri
+        collected_at:
+          type: string
+          format: date-time
+        field:
+          type: string
+        text_span:
+          type: string
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    Task:
+      type: object
+      required: [task_id, task_type, status, progress]
+      properties:
+        task_id:
+          type: string
+        task_type:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        message:
+          type: string
+        result_id:
+          type: [string, "null"]
+        result:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    DataSource:
+      type: object
+      required: [source_id, name, source_type, trust_level, status]
+      properties:
+        source_id:
+          type: string
+        name:
+          type: string
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        base_url:
+          type: string
+          format: uri
+        license:
+          type: string
+        trust_level:
+          $ref: "#/components/schemas/TrustLevel"
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+
+    CreateDataSourceRequest:
+      type: object
+      required: [name, source_type, trust_level]
+      properties:
+        name:
+          type: string
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        base_url:
+          type: string
+          format: uri
+        license:
+          type: string
+        trust_level:
+          $ref: "#/components/schemas/TrustLevel"
+        description:
+          type: string
+
+    RawJobPostingInput:
+      type: object
+      required: [external_id, title, raw_text]
+      properties:
+        external_id:
+          type: string
+        title:
+          type: string
+        company:
+          type: string
+        location:
+          type: string
+        raw_text:
+          type: string
+        url:
+          type: string
+          format: uri
+        published_at:
+          type: string
+          format: date-time
+
+    ImportJobPostingsRequest:
+      type: object
+      required: [source_id, items]
+      properties:
+        source_id:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RawJobPostingInput"
+
+    JobSummary:
+      type: object
+      required: [job_id, job_name, normalized_name, field, level, status, confidence]
+      properties:
+        job_id:
+          type: string
+        job_name:
+          type: string
+        normalized_name:
+          type: string
+        field:
+          $ref: "#/components/schemas/Field"
+        level:
+          $ref: "#/components/schemas/JobLevel"
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        updated_at:
+          type: string
+          format: date-time
+
+    JobSkill:
+      type: object
+      required: [skill_id, skill_name, weight]
+      properties:
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        weight:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence_ids:
+          type: array
+          items:
+            type: string
+
+    JobDetail:
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          required: [definition, core_responsibilities, required_skills, preferred_skills, application_scenarios, version]
+          properties:
+            definition:
+              type: string
+            core_responsibilities:
+              type: array
+              items:
+                type: string
+            required_skills:
+              type: array
+              items:
+                $ref: "#/components/schemas/JobSkill"
+            preferred_skills:
+              type: array
+              items:
+                $ref: "#/components/schemas/JobSkill"
+            application_scenarios:
+              type: array
+              items:
+                type: string
+            version:
+              type: integer
+            evidence:
+              type: array
+              items:
+                $ref: "#/components/schemas/Evidence"
+
+    CreateJobRequest:
+      type: object
+      required: [job_name, field, definition, evidence_ids]
+      properties:
+        job_name:
+          type: string
+        field:
+          $ref: "#/components/schemas/Field"
+        level:
+          $ref: "#/components/schemas/JobLevel"
+        definition:
+          type: string
+        core_responsibilities:
+          type: array
+          items:
+            type: string
+        required_skill_ids:
+          type: array
+          items:
+            type: string
+        preferred_skill_ids:
+          type: array
+          items:
+            type: string
+        application_scenarios:
+          type: array
+          items:
+            type: string
+        evidence_ids:
+          type: array
+          items:
+            type: string
+
+    UpdateJobRequest:
+      type: object
+      required: [change_reason]
+      properties:
+        definition:
+          type: string
+        required_skill_ids:
+          type: array
+          items:
+            type: string
+        preferred_skill_ids:
+          type: array
+          items:
+            type: string
+        application_scenarios:
+          type: array
+          items:
+            type: string
+        change_reason:
+          type: string
+
+    PublishJobRequest:
+      type: object
+      required: [version, reviewer]
+      properties:
+        version:
+          type: integer
+        reviewer:
+          type: string
+        review_note:
+          type: string
+
+    EmergingJobCandidate:
+      type: object
+      required: [candidate_id, proposed_name, field, confidence, evidence_count, status]
+      properties:
+        candidate_id:
+          type: string
+        proposed_name:
+          type: string
+        field:
+          $ref: "#/components/schemas/Field"
+        confidence:
+          type: number
+        evidence_count:
+          type: integer
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+        discovered_at:
+          type: string
+          format: date-time
+
+    EmergingJobCandidateDetail:
+      allOf:
+        - $ref: "#/components/schemas/EmergingJobCandidate"
+        - type: object
+          required: [definition, core_responsibilities, required_skills, preferred_skills, application_scenarios]
+          properties:
+            definition:
+              type: string
+            core_responsibilities:
+              type: array
+              items:
+                type: string
+            required_skills:
+              type: array
+              items:
+                type: string
+            preferred_skills:
+              type: array
+              items:
+                type: string
+            application_scenarios:
+              type: array
+              items:
+                type: string
+            evidence:
+              type: array
+              items:
+                $ref: "#/components/schemas/Evidence"
+
+    DiscoverEmergingJobsRequest:
+      type: object
+      required: [field, time_window, source_ids]
+      properties:
+        field:
+          $ref: "#/components/schemas/Field"
+        time_window:
+          $ref: "#/components/schemas/TimeWindow"
+        source_ids:
+          type: array
+          items:
+            type: string
+        min_evidence_count:
+          type: integer
+          default: 5
+        min_confidence:
+          type: number
+          default: 0.75
+
+    PromoteCandidateRequest:
+      type: object
+      required: [reviewer, review_note]
+      properties:
+        reviewer:
+          type: string
+        review_note:
+          type: string
+        manual_adjustments:
+          type: object
+          additionalProperties: true
+
+    AnalyzeEvolutionRequest:
+      type: object
+      required: [baseline_window, current_window, source_ids]
+      properties:
+        baseline_window:
+          $ref: "#/components/schemas/TimeWindow"
+        current_window:
+          $ref: "#/components/schemas/TimeWindow"
+        source_ids:
+          type: array
+          items:
+            type: string
+        min_confidence:
+          type: number
+          default: 0.75
+
+    EvolutionChange:
+      type: object
+      required: [change_type, skill_id, skill_name, confidence, summary, evidence_ids]
+      properties:
+        change_id:
+          type: string
+        change_type:
+          type: string
+          enum: [added, removed, strengthened, weakened, renamed, merged, split]
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        confidence:
+          type: number
+        summary:
+          type: string
+        evidence_ids:
+          type: array
+          items:
+            type: string
+
+    ApproveEvolutionRequest:
+      type: object
+      required: [reviewer, approved_change_ids, rejected_change_ids]
+      properties:
+        reviewer:
+          type: string
+        approved_change_ids:
+          type: array
+          items:
+            type: string
+        rejected_change_ids:
+          type: array
+          items:
+            type: string
+        review_note:
+          type: string
+
+    Skill:
+      type: object
+      required: [skill_id, skill_name, normalized_name, category, status]
+      properties:
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        normalized_name:
+          type: string
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        description:
+          type: string
+        aliases:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+
+    CreateSkillRequest:
+      type: object
+      required: [skill_name, category, evidence_ids]
+      properties:
+        skill_name:
+          type: string
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        description:
+          type: string
+        aliases:
+          type: array
+          items:
+            type: string
+        evidence_ids:
+          type: array
+          items:
+            type: string
+
+    MergeSkillsRequest:
+      type: object
+      required: [target_skill_id, merged_skill_ids, reason]
+      properties:
+        target_skill_id:
+          type: string
+        merged_skill_ids:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+
+    GraphNode:
+      type: object
+      required: [node_id, node_type, label]
+      properties:
+        node_id:
+          type: string
+        node_type:
+          type: string
+          enum: [job, skill, responsibility, industry, technology_stack, application_scenario, evidence]
+        label:
+          type: string
+        properties:
+          type: object
+          additionalProperties: true
+
+    GraphEdge:
+      type: object
+      required: [edge_id, source, target, edge_type]
+      properties:
+        edge_id:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        edge_type:
+          type: string
+          enum:
+            - requires_skill
+            - prefers_skill
+            - has_responsibility
+            - belongs_to_industry
+            - belongs_to_stack
+            - used_in_scenario
+            - prerequisite_of
+            - similar_to
+            - emerged_from
+            - changed_to
+            - supported_by
+            - recommends_resource
+        properties:
+          type: object
+          additionalProperties: true
+
+    Graph:
+      type: object
+      required: [nodes, edges]
+      properties:
+        graph_id:
+          type: string
+        snapshot_id:
+          type: string
+        graph_version:
+          type: string
+        schema_version:
+          type: string
+        job_id:
+          type: string
+        field:
+          $ref: "#/components/schemas/Field"
+        view:
+          type: string
+        level:
+          type: string
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphEdge"
+        legend:
+          type: object
+          additionalProperties:
+            type: string
+
+    CreateGraphSnapshotRequest:
+      type: object
+      required: [field, source_ids]
+      properties:
+        field:
+          $ref: "#/components/schemas/Field"
+        source_ids:
+          type: array
+          items:
+            type: string
+        include_statuses:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewStatus"
+        snapshot_note:
+          type: string
+
+    CandidateSkillInput:
+      type: object
+      required: [skill_name]
+      properties:
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        level:
+          type: string
+        evidence_text:
+          type: string
+
+    CandidateProfile:
+      type: object
+      properties:
+        education:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        work_experience_years:
+          type: number
+        project_experiences:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        skills:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    CreateMatchRequest:
+      type: object
+      required: [target_job_id]
+      properties:
+        target_job_id:
+          type: string
+        resume_id:
+          type: string
+        candidate_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateSkillInput"
+        options:
+          type: object
+          properties:
+            include_recommendations:
+              type: boolean
+            include_learning_path:
+              type: boolean
+
+    MatchResult:
+      type: object
+      required: [match_id, target_job_id, overall_score, dimension_scores, matched_skills, missing_skills, advantage_skills, status]
+      properties:
+        match_id:
+          type: string
+        target_job_id:
+          type: string
+        resume_id:
+          type: string
+        overall_score:
+          type: number
+        dimension_scores:
+          type: object
+          additionalProperties:
+            type: number
+        matched_skills:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        missing_skills:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        advantage_skills:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+
+    CreateRecommendationRequest:
+      type: object
+      required: [match_id, target_job_id]
+      properties:
+        match_id:
+          type: string
+        target_job_id:
+          type: string
+        max_items:
+          type: integer
+          default: 5
+
+    CreateLearningPathRequest:
+      type: object
+      required: [match_id, target_job_id]
+      properties:
+        match_id:
+          type: string
+        target_job_id:
+          type: string
+        time_budget_weeks:
+          type: integer
+        weekly_hours:
+          type: integer
+
+    CreateEvaluationRunRequest:
+      type: object
+      required: [dataset_id, evaluation_type, model_version]
+      properties:
+        dataset_id:
+          type: string
+        evaluation_type:
+          $ref: "#/components/schemas/EvaluationType"
+        model_version:
+          type: string
+        notes:
+          type: string
+
+    ApiSuccess:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data: {}
+        error:
+          type: "null"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    HealthResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [status, service, version]
+              properties:
+                status:
+                  type: string
+                service:
+                  type: string
+                version:
+                  type: string
+
+    DependencyHealthResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  latency_ms:
+                    type: integer
+
+    DataSourceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DataSource"
+
+    DataSourceListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/DataSource"
+
+    TaskAcceptedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [task_id, status]
+              properties:
+                task_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/TaskStatus"
+
+    ImportTaskAcceptedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [task_id, status, accepted_count, rejected_count]
+              properties:
+                task_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/TaskStatus"
+                accepted_count:
+                  type: integer
+                rejected_count:
+                  type: integer
+
+    TaskResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/Task"
+
+    JobListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/JobSummary"
+
+    JobDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JobDetail"
+
+    JobMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                job_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+                version:
+                  type: integer
+                change_log_id:
+                  type: string
+
+    PublishJobResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [job_id, status, published_version]
+              properties:
+                job_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+                published_version:
+                  type: integer
+
+    EmergingJobCandidateListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/EmergingJobCandidate"
+
+    EmergingJobCandidateDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/EmergingJobCandidateDetail"
+
+    PromoteCandidateResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [job_id, candidate_id, status]
+              properties:
+                job_id:
+                  type: string
+                candidate_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+
+    EvolutionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [job_id, job_name, baseline_window, current_window, changes, status]
+              properties:
+                evolution_id:
+                  type: string
+                job_id:
+                  type: string
+                job_name:
+                  type: string
+                baseline_window:
+                  $ref: "#/components/schemas/TimeWindow"
+                current_window:
+                  $ref: "#/components/schemas/TimeWindow"
+                changes:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/EvolutionChange"
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+
+    ApproveEvolutionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [evolution_id, status, applied_job_version]
+              properties:
+                evolution_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+                applied_job_version:
+                  type: integer
+
+    SkillListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/Skill"
+
+    SkillMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [skill_id, status]
+              properties:
+                skill_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+
+    MergeSkillsResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [target_skill_id, merged_skill_ids, status]
+              properties:
+                target_skill_id:
+                  type: string
+                merged_skill_ids:
+                  type: array
+                  items:
+                    type: string
+                status:
+                  type: string
+
+    GraphResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/Graph"
+
+    GraphExportResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [snapshot_id, format, download_url, expires_at]
+              properties:
+                snapshot_id:
+                  type: string
+                format:
+                  type: string
+                download_url:
+                  type: string
+                expires_at:
+                  type: string
+                  format: date-time
+
+    ResumeParseResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [resume_id, parse_status, candidate_profile]
+              properties:
+                resume_id:
+                  type: string
+                file_name:
+                  type: string
+                parse_status:
+                  $ref: "#/components/schemas/TaskStatus"
+                candidate_profile:
+                  $ref: "#/components/schemas/CandidateProfile"
+                warnings:
+                  type: array
+                  items:
+                    type: string
+
+    MatchResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/MatchResult"
+
+    RecommendationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [recommendation_id, items]
+              properties:
+                recommendation_id:
+                  type: string
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+
+    LearningPathResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [learning_path_id, steps]
+              properties:
+                learning_path_id:
+                  type: string
+                steps:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                generated_from:
+                  type: object
+                  additionalProperties: true
+
+    EvaluationDatasetListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        additionalProperties: true
+
+    EvaluationRunResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [run_id, evaluation_type, dataset_id, status, metrics, thresholds, passed]
+              properties:
+                run_id:
+                  type: string
+                evaluation_type:
+                  $ref: "#/components/schemas/EvaluationType"
+                dataset_id:
+                  type: string
+                status:
+                  $ref: "#/components/schemas/TaskStatus"
+                metrics:
+                  type: object
+                  additionalProperties:
+                    type: number
+                thresholds:
+                  type: object
+                  additionalProperties:
+                    type: number
+                passed:
+                  type: boolean
+                failed_cases_url:
+                  type: string
+
+    EvaluationFailureListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        additionalProperties: true
+
+    AuditLogListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        additionalProperties: true

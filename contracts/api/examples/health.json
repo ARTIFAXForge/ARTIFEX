@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "status": "ok",
+    "service": "artifex-api",
+    "version": "0.1.0"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_health_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

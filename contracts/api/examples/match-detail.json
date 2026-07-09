@@ -1,0 +1,45 @@
+{
+  "success": true,
+  "data": {
+    "match_id": "match_001",
+    "target_job_id": "job_ai_application_engineer",
+    "resume_id": "resume_001",
+    "overall_score": 0.76,
+    "dimension_scores": {
+      "required_skills": 0.8,
+      "preferred_skills": 0.55,
+      "project_experience": 0.7,
+      "domain_experience": 0.6
+    },
+    "matched_skills": [
+      {
+        "skill_id": "skill_python",
+        "skill_name": "Python",
+        "candidate_evidence": "参与过 Python 后端项目",
+        "job_evidence_ids": ["ev_001"],
+        "score": 0.9
+      }
+    ],
+    "missing_skills": [
+      {
+        "skill_id": "skill_vector_database",
+        "skill_name": "向量数据库",
+        "importance": 0.8,
+        "reason": "目标岗位要求 RAG 应用开发，候选简历未体现相关经验"
+      }
+    ],
+    "advantage_skills": [
+      {
+        "skill_id": "skill_neo4j",
+        "skill_name": "Neo4j",
+        "reason": "候选项目经历中包含图谱查询能力"
+      }
+    ],
+    "status": "succeeded"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_match_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

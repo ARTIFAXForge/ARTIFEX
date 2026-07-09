@@ -1,0 +1,28 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "case_id": "case_001",
+        "input_summary": "AI 应用工程师 JD",
+        "expected": {
+          "skills": ["Python", "RAG"]
+        },
+        "actual": {
+          "skills": ["Python"]
+        },
+        "error_type": "missing_skill",
+        "note": "未抽取 RAG 技能"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_eval_failures_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}
