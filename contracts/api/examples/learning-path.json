@@ -1,0 +1,31 @@
+{
+  "success": true,
+  "data": {
+    "learning_path_id": "path_001",
+    "steps": [
+      {
+        "order": 1,
+        "title": "掌握向量数据库基础",
+        "target_skills": ["向量数据库", "语义检索"],
+        "estimated_weeks": 2,
+        "deliverable": "完成一个岗位 JD 语义检索 Demo"
+      },
+      {
+        "order": 2,
+        "title": "实现 RAG 应用闭环",
+        "target_skills": ["RAG", "Prompt Engineering"],
+        "estimated_weeks": 3,
+        "deliverable": "完成一个企业知识库问答 Demo"
+      }
+    ],
+    "generated_from": {
+      "match_id": "match_001",
+      "target_job_id": "job_ai_application_engineer"
+    }
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_path_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

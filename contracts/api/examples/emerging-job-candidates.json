@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "candidate_id": "emerging_001",
+        "proposed_name": "智能体应用工程师",
+        "field": "artificial_intelligence",
+        "confidence": 0.86,
+        "evidence_count": 18,
+        "status": "needs_review",
+        "discovered_at": "2026-07-09T10:30:00+08:00"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_emerging_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

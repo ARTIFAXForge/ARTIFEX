@@ -1,0 +1,47 @@
+{
+  "success": true,
+  "data": {
+    "resume_id": "resume_001",
+    "file_name": "resume.pdf",
+    "parse_status": "succeeded",
+    "candidate_profile": {
+      "education": [
+        {
+          "degree": "本科",
+          "major": "计算机科学与技术",
+          "school": "示例大学"
+        }
+      ],
+      "work_experience_years": 1.5,
+      "project_experiences": [
+        {
+          "project_name": "知识图谱问答系统",
+          "description": "负责后端接口和图谱查询",
+          "skills": ["FastAPI", "Neo4j"]
+        }
+      ],
+      "skills": [
+        {
+          "skill_id": "skill_python",
+          "skill_name": "Python",
+          "level": "intermediate",
+          "evidence_text": "熟悉 Python 后端开发",
+          "confidence": 0.93
+        },
+        {
+          "skill_id": "skill_neo4j",
+          "skill_name": "Neo4j",
+          "level": "basic",
+          "evidence_text": "参与知识图谱查询模块",
+          "confidence": 0.86
+        }
+      ]
+    },
+    "warnings": []
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_resume_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

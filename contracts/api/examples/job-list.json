@@ -1,0 +1,36 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "job_id": "job_ai_application_engineer",
+        "job_name": "AI 应用工程师",
+        "normalized_name": "ai_application_engineer",
+        "field": "artificial_intelligence",
+        "level": "junior",
+        "status": "published",
+        "confidence": 0.91,
+        "updated_at": "2026-07-09T10:30:00+08:00"
+      },
+      {
+        "job_id": "job_java_backend_engineer",
+        "job_name": "Java 后端开发工程师",
+        "normalized_name": "java_backend_engineer",
+        "field": "software_engineering",
+        "level": "intermediate",
+        "status": "published",
+        "confidence": 0.88,
+        "updated_at": "2026-07-08T17:20:00+08:00"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_jobs_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "data": {
+    "recommendation_id": "rec_001",
+    "items": [
+      {
+        "item_id": "rec_item_001",
+        "skill_id": "skill_vector_database",
+        "title": "补齐向量数据库基础",
+        "priority": "high",
+        "reason": "目标岗位的 RAG 应用场景依赖向量检索能力",
+        "evidence_ids": ["ev_002"],
+        "suggested_actions": [
+          "学习向量索引和相似度检索基础",
+          "完成一个基于 Qdrant 或 pgvector 的检索 Demo"
+        ]
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_recommendation_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

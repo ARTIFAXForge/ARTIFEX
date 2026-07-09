@@ -1,0 +1,36 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "source_id": "src_job_board_001",
+        "name": "示例招聘网站",
+        "source_type": "job_board",
+        "base_url": "https://example.com",
+        "license": "public",
+        "trust_level": "medium",
+        "description": "用于采集人工智能相关岗位 JD",
+        "status": "active"
+      },
+      {
+        "source_id": "src_report_001",
+        "name": "数字经济行业报告",
+        "source_type": "industry_report",
+        "base_url": "https://example.org/report",
+        "license": "public",
+        "trust_level": "high",
+        "description": "用于校验岗位趋势和技术栈变化",
+        "status": "active"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_sources_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}
