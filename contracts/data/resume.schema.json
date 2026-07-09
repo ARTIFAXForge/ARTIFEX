@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/resume.schema.json",
+  "title": "ARTIFEX Resume",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "resume_id",
+    "parse_status",
+    "candidate_profile",
+    "skills",
+    "projects",
+    "created_at"
+  ],
+  "properties": {
+    "resume_id": {
+      "type": "string",
+      "pattern": "^resume_[a-z0-9_\\-]+$"
+    },
+    "parse_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "parsed",
+        "failed"
+      ]
+    },
+    "candidate_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "education_level",
+        "years_of_experience"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "education_level": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "associate",
+            "bachelor",
+            "master",
+            "doctorate"
+          ]
+        },
+        "years_of_experience": {
+          "type": "number",
+          "minimum": 0
+        },
+        "target_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "skill_name",
+          "proficiency",
+          "evidence"
+        ],
+        "properties": {
+          "skill_id": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_\\-]+$"
+          },
+          "skill_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "proficiency": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "basic",
+              "working",
+              "advanced",
+              "expert"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "description"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "skill_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "source_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "content_type": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

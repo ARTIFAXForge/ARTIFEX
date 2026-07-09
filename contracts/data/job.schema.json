@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/job.schema.json",
+  "title": "ARTIFEX Job",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "job_name",
+    "normalized_name",
+    "field",
+    "level",
+    "status",
+    "confidence",
+    "definition",
+    "skill_requirements",
+    "evidence_ids",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "pattern": "^job_[a-z0-9_\\-]+$"
+    },
+    "job_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "normalized_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "field": {
+      "type": "string",
+      "enum": [
+        "ai",
+        "backend",
+        "frontend",
+        "data",
+        "security",
+        "product",
+        "operations",
+        "other"
+      ]
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "intern",
+        "junior",
+        "middle",
+        "senior",
+        "lead",
+        "expert"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "reviewing",
+        "published",
+        "archived"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "core_responsibilities",
+        "application_scenarios"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "core_responsibilities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "application_scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "skill_requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "skill_id",
+          "skill_name",
+          "requirement_type",
+          "weight"
+        ],
+        "properties": {
+          "skill_id": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_\\-]+$"
+          },
+          "skill_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requirement_type": {
+            "type": "string",
+            "enum": [
+              "required",
+              "preferred"
+            ]
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "source_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
