@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://artifex.local/contracts/data/job.schema.json",
-  "title": "ARTIFEX Job",
+  "title": "ARTIFEX Job Detail",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,35 +13,31 @@
     "status",
     "confidence",
     "definition",
-    "skill_requirements",
-    "evidence_ids",
-    "created_at",
-    "updated_at"
+    "core_responsibilities",
+    "required_skills",
+    "preferred_skills",
+    "application_scenarios",
+    "version"
   ],
   "properties": {
     "job_id": {
-      "type": "string",
-      "pattern": "^job_[a-z0-9_\\-]+$"
+      "type": "string"
     },
     "job_name": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "normalized_name": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "field": {
       "type": "string",
       "enum": [
-        "ai",
-        "backend",
-        "frontend",
-        "data",
-        "security",
-        "product",
-        "operations",
-        "other"
+        "artificial_intelligence",
+        "big_data",
+        "intelligent_system",
+        "iot",
+        "cloud_computing",
+        "software_engineering"
       ]
     },
     "level": {
@@ -49,9 +45,8 @@
       "enum": [
         "intern",
         "junior",
-        "middle",
+        "intermediate",
         "senior",
-        "lead",
         "expert"
       ]
     },
@@ -59,9 +54,11 @@
       "type": "string",
       "enum": [
         "draft",
-        "reviewing",
+        "needs_review",
         "published",
-        "archived"
+        "archived",
+        "approved",
+        "rejected"
       ]
     },
     "confidence": {
@@ -69,92 +66,127 @@
       "minimum": 0,
       "maximum": 1
     },
-    "definition": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "summary",
-        "core_responsibilities",
-        "application_scenarios"
-      ],
-      "properties": {
-        "summary": {
-          "type": "string",
-          "minLength": 1
-        },
-        "core_responsibilities": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "application_scenarios": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
-    },
-    "skill_requirements": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "skill_id",
-          "skill_name",
-          "requirement_type",
-          "weight"
-        ],
-        "properties": {
-          "skill_id": {
-            "type": "string",
-            "pattern": "^skill_[a-z0-9_\\-]+$"
-          },
-          "skill_name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "requirement_type": {
-            "type": "string",
-            "enum": [
-              "required",
-              "preferred"
-            ]
-          },
-          "weight": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          }
-        }
-      }
-    },
-    "evidence_ids": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "uniqueItems": true
-    },
-    "source_ids": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "uniqueItems": true
-    },
-    "created_at": {
-      "type": "string",
-      "format": "date-time"
-    },
     "updated_at": {
       "type": "string",
       "format": "date-time"
+    },
+    "definition": {
+      "type": "string"
+    },
+    "core_responsibilities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "required_skills": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/job_skill"
+      }
+    },
+    "preferred_skills": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/job_skill"
+      }
+    },
+    "application_scenarios": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "version": {
+      "type": "integer"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidence"
+      }
+    }
+  },
+  "$defs": {
+    "job_skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skill_id",
+        "skill_name",
+        "weight"
+      ],
+      "properties": {
+        "skill_id": {
+          "type": "string"
+        },
+        "skill_name": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_id",
+        "source_id",
+        "text_span",
+        "confidence"
+      ],
+      "properties": {
+        "evidence_id": {
+          "type": "string"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "source_type": {
+          "type": "string",
+          "enum": [
+            "job_board",
+            "company_site",
+            "public_dataset",
+            "industry_report",
+            "technical_community",
+            "manual",
+            "resume_sample"
+          ]
+        },
+        "source_name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "collected_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "field": {
+          "type": "string"
+        },
+        "text_span": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
     }
   }
 }

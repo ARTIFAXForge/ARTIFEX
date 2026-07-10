@@ -30,6 +30,8 @@ pipelines/
 - `contracts/data/resume.schema.json`
 - `contracts/data/graph.schema.json`
 
+`contracts/api/openapi.yaml` 和 `contracts/api/examples/` 是对外 API 业务对象字段与枚举的规范源。`contracts/data/` 中的 Schema 镜像统一响应中 `data` 字段的对象结构，供流水线输出和 Mock 数据执行一致性校验。
+
 面向 API 的 mock 或 fixture 输出，也应和 `contracts/api/openapi.yaml`、`contracts/api/examples/` 保持一致。
 
 ## 开发规则
