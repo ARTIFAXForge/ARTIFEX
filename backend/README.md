@@ -19,6 +19,24 @@ cd backend
 uv sync
 ```
 
+## 配置 LLM
+
+复制环境变量示例文件，并填写所使用的 OpenAI 兼容服务：
+
+```bash
+cp .env.example .env
+```
+
+必须配置以下变量：
+
+- `ARTIFEX_LLM_BASE_URL`：兼容服务的 API 基础地址。
+- `ARTIFEX_LLM_API_KEY`：服务 API Key。
+- `ARTIFEX_LLM_MODEL`：调用的模型名称。
+
+超时、重试次数和温度可分别通过 `ARTIFEX_LLM_TIMEOUT_SECONDS`、
+`ARTIFEX_LLM_MAX_RETRIES` 和 `ARTIFEX_LLM_TEMPERATURE` 调整。真实 `.env`
+文件已被 Git 忽略，不要提交 API Key。
+
 ## 本地启动
 
 ```bash

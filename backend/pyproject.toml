@@ -8,6 +8,7 @@ dependencies = [
     "dishka==1.10.1",
     "fastapi>=0.116.0",
     "loguru==0.7.3",
+    "pydantic-settings>=2.14.2",
     "uvicorn[standard]>=0.35.0",
 ]
 
