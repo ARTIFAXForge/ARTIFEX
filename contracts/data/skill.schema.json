@@ -9,85 +9,52 @@
     "skill_name",
     "normalized_name",
     "category",
-    "status",
-    "aliases",
-    "evidence_ids",
-    "created_at",
-    "updated_at"
+    "status"
   ],
   "properties": {
     "skill_id": {
-      "type": "string",
-      "pattern": "^skill_[a-z0-9_\\-]+$"
+      "type": "string"
     },
     "skill_name": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "normalized_name": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "category": {
       "type": "string",
       "enum": [
-        "language",
+        "programming_language",
         "framework",
-        "tool",
-        "platform",
-        "methodology",
-        "domain",
-        "soft_skill",
-        "other"
+        "database",
+        "cloud_native",
+        "ai_foundation",
+        "ai_application",
+        "data_engineering",
+        "iot",
+        "engineering_practice",
+        "soft_skill"
       ]
-    },
-    "status": {
-      "type": "string",
-      "enum": [
-        "active",
-        "merged",
-        "deprecated"
-      ]
-    },
-    "aliases": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      },
-      "uniqueItems": true
     },
     "description": {
       "type": "string"
     },
-    "parent_skill_id": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "pattern": "^skill_[a-z0-9_\\-]+$"
-    },
-    "merged_into_skill_id": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "pattern": "^skill_[a-z0-9_\\-]+$"
-    },
-    "evidence_ids": {
+    "aliases": {
       "type": "array",
       "items": {
         "type": "string"
-      },
-      "uniqueItems": true
+      }
     },
-    "created_at": {
+    "status": {
       "type": "string",
-      "format": "date-time"
-    },
-    "updated_at": {
-      "type": "string",
-      "format": "date-time"
+      "enum": [
+        "draft",
+        "needs_review",
+        "published",
+        "archived",
+        "approved",
+        "rejected"
+      ]
     }
   }
 }
