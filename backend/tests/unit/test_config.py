@@ -14,6 +14,13 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_MAX_RETRIES",
     "ARTIFEX_LLM_TEMPERATURE",
 )
+POSTGRES_ENV_KEYS = (
+    "ARTIFEX_POSTGRES_HOST",
+    "ARTIFEX_POSTGRES_PORT",
+    "ARTIFEX_POSTGRES_USER",
+    "ARTIFEX_POSTGRES_PASSWORD",
+    "ARTIFEX_POSTGRES_DB",
+)
 
 
 def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -21,10 +28,23 @@ def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
+def clear_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in POSTGRES_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def set_required_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_postgres_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_POSTGRES_USER", "artifex_user")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_PASSWORD", "postgres-secret")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_DB", "artifex_db")
+
+
 def test_settings_read_namespaced_llm_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
     monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
     monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
@@ -44,6 +64,7 @@ def test_settings_read_namespaced_llm_environment(
 
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
     monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
     monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
@@ -55,16 +76,65 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_temperature == 0.0
 
 
-def test_settings_require_llm_connection_fields(
+def test_settings_require_connection_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
+    clear_postgres_environment(monkeypatch)
 
     with pytest.raises(ValidationError) as error:
         Settings(_env_file=None)
 
     missing_fields = {item["loc"][0] for item in error.value.errors()}
-    assert missing_fields == {"llm_base_url", "llm_api_key", "llm_model"}
+    assert missing_fields == {
+        "llm_base_url",
+        "llm_api_key",
+        "llm_model",
+        "postgres_user",
+        "postgres_password",
+        "postgres_db",
+    }
+
+
+def test_settings_read_namespaced_postgres_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_postgres_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_POSTGRES_HOST", "db.internal")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_PORT", "5433")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_USER", "artifex_user")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_PASSWORD", "postgres-secret")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_DB", "artifex_db")
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.postgres_host == "db.internal"
+    assert settings.postgres_port == 5433
+    assert settings.postgres_user == "artifex_user"
+    assert settings.postgres_password == SecretStr("postgres-secret")
+    assert settings.postgres_db == "artifex_db"
+
+
+def test_settings_use_safe_postgres_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_postgres_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.postgres_host == "localhost"
+    assert settings.postgres_port == 5432
 
 
 def test_llm_environment_example_documents_all_settings() -> None:
@@ -77,3 +147,14 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_LLM_TIMEOUT_SECONDS=" in example
     assert "ARTIFEX_LLM_MAX_RETRIES=" in example
     assert "ARTIFEX_LLM_TEMPERATURE=" in example
+
+
+def test_postgres_environment_example_documents_all_settings() -> None:
+    backend_root = Path(__file__).resolve().parents[2]
+    example = (backend_root / ".env.example").read_text(encoding="utf-8")
+
+    assert "ARTIFEX_POSTGRES_HOST=" in example
+    assert "ARTIFEX_POSTGRES_PORT=" in example
+    assert "ARTIFEX_POSTGRES_USER=" in example
+    assert "ARTIFEX_POSTGRES_PASSWORD=" in example
+    assert "ARTIFEX_POSTGRES_DB=" in example
