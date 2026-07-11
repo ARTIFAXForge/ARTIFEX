@@ -21,13 +21,13 @@ class DependencyStatus(TypedDict, total=False):
     model: str
 
 
-class DependencyHealthReport(TypedDict):
+class HealthReport(TypedDict):
     status: str
     dependencies: dict[str, DependencyStatus]
 
 
 class HealthCheckService:
-    """负责检查应用依赖的运行状态。"""
+    """检查应用外部依赖的运行状态。"""
 
     def __init__(
         self,
@@ -38,7 +38,10 @@ class HealthCheckService:
         self._llm_model = llm_model
 
     @staticmethod
-    def _calculate_latency_ms(started_at: float) -> float:
+    def _calculate_latency_ms(
+        started_at: float,
+    ) -> float:
+        """计算检查耗时，单位为毫秒。"""
         return round(
             (perf_counter() - started_at) * 1000,
             2,
@@ -46,24 +49,35 @@ class HealthCheckService:
 
     @staticmethod
     def _not_configured_status() -> DependencyStatus:
+        """返回依赖尚未配置的状态。"""
         return {
             "status": "not_configured",
             "latency_ms": None,
         }
 
-    async def check_postgres(self) -> DependencyStatus:
-        """检查 PostgreSQL 是否可以建立连接并执行查询。"""
+    async def check_postgres(
+        self,
+    ) -> DependencyStatus:
+        """检查 PostgreSQL 是否能够执行查询。"""
         started_at = perf_counter()
 
         try:
             async with asyncio.timeout(5):
                 async with self._session_factory() as session:
-                    result = await session.execute(text("SELECT 1"))
+                    result = await session.execute(
+                        text("SELECT 1")
+                    )
                     value = result.scalar_one()
 
             return {
-                "status": "ok" if value == 1 else "error",
-                "latency_ms": self._calculate_latency_ms(started_at),
+                "status": (
+                    "ok"
+                    if value == 1
+                    else "error"
+                ),
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
             }
 
         except (SQLAlchemyError, TimeoutError) as exc:
@@ -74,12 +88,20 @@ class HealthCheckService:
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(started_at),
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
                 "error": type(exc).__name__,
             }
 
-    async def check_llm(self) -> DependencyStatus:
-        #检查大模型是否可以正常处理请求
+    async def check_llm(
+        self,
+    ) -> DependencyStatus:
+        """
+        检查 LLM 是否能够正常处理请求。
+
+        该检查会真实调用模型，因此会产生少量 Token 消耗。
+        """
         started_at = perf_counter()
 
         try:
@@ -99,21 +121,28 @@ class HealthCheckService:
 
             return {
                 "status": "ok",
-                "latency_ms": self._calculate_latency_ms(started_at),
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
                 "model": result.model_name,
             }
 
         except TimeoutError:
-            logger.exception("LLM health check timed out")
+            logger.exception(
+                "LLM health check timed out"
+            )
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(started_at),
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
                 "error": "TimeoutError",
             }
 
         except Exception as exc:
-            # 健康检查边界允许捕获模型 SDK 和 HTTP 客户端异常。
+            # 健康检查边界需要捕获模型 SDK、
+            # HTTP 客户端和兼容接口错误。
             logger.exception(
                 "LLM health check failed: {}",
                 type(exc).__name__,
@@ -121,23 +150,32 @@ class HealthCheckService:
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(started_at),
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
                 "error": type(exc).__name__,
             }
 
     async def check_dependencies(
         self,
-    ) -> DependencyHealthReport:
-        """并发检查所有外部依赖。"""
-        postgres_status, llm_status = await asyncio.gather(
-            self.check_postgres(),
-            self.check_llm(),
+    ) -> HealthReport:
+        """并发检查全部外部依赖。"""
+        postgres_status, llm_status = (
+            await asyncio.gather(
+                self.check_postgres(),
+                self.check_llm(),
+            )
         )
 
-        dependencies: dict[str, DependencyStatus] = {
+        dependencies: dict[
+            str,
+            DependencyStatus,
+        ] = {
             "postgres": postgres_status,
             "neo4j": self._not_configured_status(),
-            "vector_store": self._not_configured_status(),
+            "vector_store": (
+                self._not_configured_status()
+            ),
             "llm": llm_status,
         }
 
@@ -152,6 +190,58 @@ class HealthCheckService:
         )
 
         return {
-            "status": "unhealthy" if has_error else "ok",
+            "status": (
+                "unhealthy"
+                if has_error
+                else "ok"
+            ),
             "dependencies": dependencies,
         }
+
+
+def format_health_report(
+    report: HealthReport,
+) -> str:
+    """将健康检查结果格式化为易读的启动日志。"""
+    lines = [
+        "ARTIFEX dependency health:",
+    ]
+
+    for name, dependency in (
+        report["dependencies"].items()
+    ):
+        dependency_status = dependency["status"]
+        latency = dependency.get("latency_ms")
+
+        if dependency_status == "ok":
+            icon = "✓"
+        elif dependency_status == "not_configured":
+            icon = "-"
+        else:
+            icon = "✗"
+
+        latency_text = (
+            f"{latency:.2f} ms"
+            if isinstance(latency, int | float)
+            else "-"
+        )
+
+        details = (
+            dependency.get("error")
+            or dependency.get("model")
+            or ""
+        )
+
+        line = (
+            f"  {icon} "
+            f"{name:<14} "
+            f"{dependency_status:<15} "
+            f"{latency_text:<12}"
+        )
+
+        if details:
+            line += f" {details}"
+
+        lines.append(line)
+
+    return "\n".join(lines)

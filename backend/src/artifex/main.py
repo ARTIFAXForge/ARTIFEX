@@ -1,17 +1,83 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
 from fastapi import FastAPI
+from loguru import logger
 
-from artifex.ioc.container import create_container
 from artifex.api.router import api_router
+from artifex.core.health import (
+    HealthCheckService,
+    format_health_report,
+)
+from artifex.ioc.container import create_container
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    yield
-    await app.state.dishka_container.close()
+async def lifespan(
+    app: FastAPI,
+) -> AsyncIterator[None]:
+    container: AsyncContainer = (
+        app.state.dishka_container
+    )
+
+    try:
+        logger.info(
+            "Checking application dependencies..."
+        )
+
+        health_service = await container.get(
+            HealthCheckService
+        )
+
+        report = (
+            await health_service.check_dependencies()
+        )
+
+        # 保存启动时的检查结果。
+        app.state.startup_health = report
+
+        formatted_report = format_health_report(
+            report
+        )
+
+        if report["status"] == "ok":
+            logger.success(
+                "Startup health check completed\n{}",
+                formatted_report,
+            )
+        else:
+            logger.warning(
+                "Startup health check detected errors\n{}",
+                formatted_report,
+            )
+
+        postgres_status = report[
+            "dependencies"
+        ]["postgres"]
+
+        if postgres_status["status"] != "ok":
+            raise RuntimeError(
+                "PostgreSQL is unavailable"
+            )
+
+        llm_status = report[
+            "dependencies"
+        ]["llm"]
+
+        if llm_status["status"] != "ok":
+            logger.warning(
+                "LLM is unavailable; "
+                "application will start "
+                "in degraded mode"
+            )
+
+        yield
+
+    finally:
+        await container.close()
+        logger.info("Dishka container closed")
 
 
 def create_app() -> FastAPI:
@@ -21,12 +87,15 @@ def create_app() -> FastAPI:
     )
 
     container = create_container()
+
     setup_dishka(
         container=container,
         app=app,
     )
 
     app.include_router(api_router)
+
     return app
+
 
 app = create_app()
