@@ -2,12 +2,14 @@ from collections.abc import AsyncIterator
 
 from dishka import Provider, Scope, provide
 from loguru import logger
+from neo4j import AsyncDriver, Neo4jDriver
 from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.llm import create_llm_model
+from artifex.storage.neo4j import create_neo4j_driver
 from artifex.storage.postgres import (
     AsyncSessionFactory,
     create_postgres_engine,
@@ -70,12 +72,29 @@ class AppProvider(Provider):
             await client.close()
 
     @provide(scope=Scope.APP)
+    async def provide_neo4j_driver(
+            self,
+            settings: Settings,
+    ) -> AsyncIterator[AsyncDriver]:
+        driver = create_neo4j_driver(settings)
+
+        try:
+            await driver.verify_connectivity()
+            yield driver
+        finally:
+            await driver.close()
+
+    @provide(scope=Scope.APP)
     def provide_health_check_service(
             self,
             session_factory: AsyncSessionFactory,
             llm_model: Model,
+            neo4j_driver: AsyncDriver,
+            settings: Settings,
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,
             llm_model=llm_model,
+            neo4j_driver=neo4j_driver,
+            settings=settings,
         )

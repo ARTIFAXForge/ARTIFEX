@@ -5,12 +5,15 @@ from time import perf_counter
 from typing import Any, TypedDict
 
 from loguru import logger
+from neo4j import AsyncDriver, RoutingControl
+from neo4j.exceptions import DriverError, Neo4jError
 from pydantic_ai import ModelRequest, ModelSettings
 from pydantic_ai.direct import model_request
 from pydantic_ai.models import Model
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from artifex.core.settings import Settings
 from artifex.storage.postgres import AsyncSessionFactory
 
 
@@ -32,10 +35,14 @@ class HealthCheckService:
     def __init__(
         self,
         session_factory: AsyncSessionFactory,
+        neo4j_driver: AsyncDriver,
         llm_model: Model,
+        settings: Settings,
     ) -> None:
         self._session_factory = session_factory
+        self._neo4j_driver = neo4j_driver
         self._llm_model = llm_model
+        self._neo4j_database = settings.neo4j_db
 
     @staticmethod
     def _calculate_latency_ms(
@@ -58,7 +65,7 @@ class HealthCheckService:
     async def check_postgres(
         self,
     ) -> DependencyStatus:
-        """检查 PostgreSQL 是否能够执行查询。"""
+        """检查 PostgreSQL 是否能够正常执行查询。"""
         started_at = perf_counter()
 
         try:
@@ -80,9 +87,117 @@ class HealthCheckService:
                 ),
             }
 
-        except (SQLAlchemyError, TimeoutError) as exc:
+        except TimeoutError:
+            logger.exception(
+                "PostgreSQL health check timed out"
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": "TimeoutError",
+            }
+
+        except SQLAlchemyError as exc:
             logger.exception(
                 "PostgreSQL health check failed: {}",
+                type(exc).__name__,
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": type(exc).__name__,
+            }
+
+        except Exception as exc:
+            # 防止未知驱动或连接池异常导致整个
+            # 应用启动健康检查直接中断。
+            logger.exception(
+                "Unexpected PostgreSQL health check "
+                "failure: {}",
+                type(exc).__name__,
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": type(exc).__name__,
+            }
+
+    async def check_neo4j(
+        self,
+    ) -> DependencyStatus:
+        """
+        检查 Neo4j 是否能够连接到指定数据库并执行查询。
+
+        相比只调用 verify_connectivity，这里执行 RETURN 1，
+        可以同时检查数据库名称、认证信息和查询权限。
+        """
+        started_at = perf_counter()
+
+        try:
+            async with asyncio.timeout(5):
+                result = (
+                    await self._neo4j_driver.execute_query(
+                        "RETURN 1 AS value",
+                        database_=self._neo4j_database,
+                        routing_=RoutingControl.READ,
+                    )
+                )
+
+                value: Any = result.records[0]["value"]
+
+            return {
+                "status": (
+                    "ok"
+                    if value == 1
+                    else "error"
+                ),
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+            }
+
+        except TimeoutError:
+            logger.exception(
+                "Neo4j health check timed out"
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": "TimeoutError",
+            }
+
+        except (DriverError, Neo4jError) as exc:
+            logger.exception(
+                "Neo4j health check failed: {}",
+                type(exc).__name__,
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": type(exc).__name__,
+            }
+
+        except Exception as exc:
+            # Neo4j 连接阶段还可能出现网络、TLS、
+            # DNS 或其他底层异常。
+            logger.exception(
+                "Unexpected Neo4j health check "
+                "failure: {}",
                 type(exc).__name__,
             )
 
@@ -99,6 +214,7 @@ class HealthCheckService:
     ) -> DependencyStatus:
         """
         检查 LLM 是否能够正常处理请求。
+
         该检查会真实调用模型，因此会产生少量 Token 消耗。
         """
         started_at = perf_counter()
@@ -159,11 +275,14 @@ class HealthCheckService:
         self,
     ) -> HealthReport:
         """并发检查全部外部依赖。"""
-        postgres_status, llm_status = (
-            await asyncio.gather(
-                self.check_postgres(),
-                self.check_llm(),
-            )
+        (
+            postgres_status,
+            neo4j_status,
+            llm_status,
+        ) = await asyncio.gather(
+            self.check_postgres(),
+            self.check_neo4j(),
+            self.check_llm(),
         )
 
         dependencies: dict[
@@ -171,7 +290,7 @@ class HealthCheckService:
             DependencyStatus,
         ] = {
             "postgres": postgres_status,
-            "neo4j": self._not_configured_status(),
+            "neo4j": neo4j_status,
             "vector_store": (
                 self._not_configured_status()
             ),
@@ -180,6 +299,7 @@ class HealthCheckService:
 
         required_dependencies = (
             postgres_status,
+            neo4j_status,
             llm_status,
         )
 
