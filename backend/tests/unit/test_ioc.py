@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from artifex.core.config import Settings
+from artifex.core.settings import Settings
 from artifex.ioc.container import create_container
 
 
