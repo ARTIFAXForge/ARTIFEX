@@ -1,11 +1,15 @@
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+import pytest
+from dishka.exceptions import ExitError
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.ioc.container import create_container
 from artifex.storage.postgres import (
+    AsyncSessionFactory,
     create_postgres_engine,
     create_postgres_session_factory,
     create_postgres_url,
@@ -28,6 +32,27 @@ def postgres_settings() -> Settings:
         postgres_password=SecretStr("p@ss:/word"),
         postgres_db="artifex_db",
     )
+
+
+@pytest.fixture
+def isolated_settings_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = {
+        "ARTIFEX_LLM_BASE_URL": "https://llm.example.com/v1",
+        "ARTIFEX_LLM_API_KEY": "secret-key",
+        "ARTIFEX_LLM_MODEL": "example-model",
+        "ARTIFEX_LLM_TIMEOUT_SECONDS": "30.0",
+        "ARTIFEX_LLM_MAX_RETRIES": "4",
+        "ARTIFEX_LLM_TEMPERATURE": "0.2",
+        "ARTIFEX_POSTGRES_HOST": "db.internal",
+        "ARTIFEX_POSTGRES_PORT": "5433",
+        "ARTIFEX_POSTGRES_USER": "user@name",
+        "ARTIFEX_POSTGRES_PASSWORD": "p@ss:/word",
+        "ARTIFEX_POSTGRES_DB": "artifex_db",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
 
 
 def test_create_postgres_url_uses_psycopg_and_encodes_credentials() -> None:
@@ -79,3 +104,111 @@ def test_create_postgres_session_factory_has_safe_defaults() -> None:
         assert factory.kw["expire_on_commit"] is False
     finally:
         asyncio.run(engine.dispose())
+
+
+def test_container_provides_postgres_dependencies_at_their_scopes(
+    isolated_settings_environment: None,
+) -> None:
+    async def resolve_dependencies() -> None:
+        container = create_container()
+        try:
+            engine = await container.get(AsyncEngine)
+            session_factory = await container.get(AsyncSessionFactory)
+
+            assert session_factory.kw["bind"] is engine
+            async with container() as request_container:
+                session = await request_container.get(AsyncSession)
+                assert isinstance(session, AsyncSession)
+                assert session.bind is engine
+        finally:
+            await container.close()
+
+    asyncio.run(resolve_dependencies())
+
+
+def test_request_scope_commits_and_closes_session_on_success(
+    isolated_settings_environment: None,
+) -> None:
+    async def use_session() -> tuple[AsyncMock, AsyncMock, AsyncMock]:
+        container = create_container()
+        try:
+            async with container() as request_container:
+                session = await request_container.get(AsyncSession)
+                session.commit = AsyncMock()
+                session.rollback = AsyncMock()
+                session.close = AsyncMock()
+            return session.commit, session.rollback, session.close
+        finally:
+            await container.close()
+
+    commit, rollback, close = asyncio.run(use_session())
+    commit.assert_awaited_once_with()
+    rollback.assert_not_awaited()
+    close.assert_awaited_once_with()
+
+
+def test_request_scope_rolls_back_and_closes_session_on_consumer_error(
+    isolated_settings_environment: None,
+) -> None:
+    async def use_session() -> tuple[AsyncMock, AsyncMock, AsyncMock]:
+        container = create_container()
+        try:
+            with pytest.raises(RuntimeError, match="consumer failed"):
+                async with container() as request_container:
+                    session = await request_container.get(AsyncSession)
+                    session.commit = AsyncMock()
+                    session.rollback = AsyncMock()
+                    session.close = AsyncMock()
+                    raise RuntimeError("consumer failed")
+            return session.commit, session.rollback, session.close
+        finally:
+            await container.close()
+
+    commit, rollback, close = asyncio.run(use_session())
+    commit.assert_not_awaited()
+    rollback.assert_awaited_once_with()
+    close.assert_awaited_once_with()
+
+
+def test_request_scope_closes_session_when_commit_fails(
+    isolated_settings_environment: None,
+) -> None:
+    async def use_session() -> tuple[ExitError, AsyncMock, AsyncMock]:
+        container = create_container()
+        try:
+            with pytest.raises(ExitError) as exc_info:
+                async with container() as request_container:
+                    session = await request_container.get(AsyncSession)
+                    session.commit = AsyncMock(
+                        side_effect=RuntimeError("commit failed"),
+                    )
+                    session.close = AsyncMock()
+            return exc_info.value, session.commit, session.close
+        finally:
+            await container.close()
+
+    error, commit, close = asyncio.run(use_session())
+    assert len(error.exceptions) == 1
+    assert isinstance(error.exceptions[0], RuntimeError)
+    assert str(error.exceptions[0]) == "commit failed"
+    commit.assert_awaited_once_with()
+    close.assert_awaited_once_with()
+
+
+def test_container_disposes_postgres_engine_on_close(
+    isolated_settings_environment: None,
+) -> None:
+    async def resolve_engine() -> tuple[AsyncEngine, AsyncMock]:
+        fake_engine = AsyncMock(spec=AsyncEngine)
+        with patch(
+            "artifex.ioc.provider.create_postgres_engine",
+            return_value=fake_engine,
+        ):
+            container = create_container()
+            engine = await container.get(AsyncEngine)
+            await container.close()
+        return engine, fake_engine.dispose
+
+    engine, dispose = asyncio.run(resolve_engine())
+    assert isinstance(engine, AsyncEngine)
+    dispose.assert_awaited_once_with()
