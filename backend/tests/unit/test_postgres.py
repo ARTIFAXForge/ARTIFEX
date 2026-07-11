@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import patch
 
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -9,6 +10,7 @@ from artifex.storage.postgres import (
     create_postgres_session_factory,
     create_postgres_url,
 )
+from artifex.storage.postgres import database as postgres_database
 
 
 def postgres_settings() -> Settings:
@@ -46,12 +48,22 @@ def test_create_postgres_url_uses_psycopg_and_encodes_credentials() -> None:
 
 
 def test_create_postgres_engine_returns_configured_async_engine() -> None:
-    engine = create_postgres_engine(postgres_settings())
+    settings = postgres_settings()
+
+    with patch.object(
+        postgres_database,
+        "create_async_engine",
+        wraps=postgres_database.create_async_engine,
+    ) as create_async_engine_spy:
+        engine = create_postgres_engine(settings)
 
     try:
         assert isinstance(engine, AsyncEngine)
         assert engine.url.drivername == "postgresql+psycopg"
-        assert engine.pool._pre_ping is True
+        create_async_engine_spy.assert_called_once_with(
+            create_postgres_url(settings),
+            pool_pre_ping=True,
+        )
     finally:
         asyncio.run(engine.dispose())
 
