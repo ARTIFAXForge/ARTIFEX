@@ -2,9 +2,11 @@ from collections.abc import AsyncIterator
 
 from dishka import Provider, Scope, provide
 from loguru import logger
+from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.llm import create_llm_model
 from artifex.storage.postgres import (
     AsyncSessionFactory,
     create_postgres_engine,
@@ -53,3 +55,15 @@ class AppProvider(Provider):
                 await session.rollback()
         finally:
             await session.close()
+
+    @provide(scope=Scope.APP)
+    async def provide_llm_model(
+            self,
+            settings: Settings,
+    ) -> AsyncIterator[Model]:
+        model, client = create_llm_model(settings)
+
+        try:
+            yield model
+        finally:
+            await client.close()
