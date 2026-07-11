@@ -99,7 +99,6 @@ class HealthCheckService:
     ) -> DependencyStatus:
         """
         检查 LLM 是否能够正常处理请求。
-
         该检查会真实调用模型，因此会产生少量 Token 消耗。
         """
         started_at = perf_counter()

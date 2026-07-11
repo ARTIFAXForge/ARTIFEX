@@ -11,6 +11,7 @@ from artifex.core.health import (
     HealthCheckService,
     format_health_report,
 )
+from artifex.core.logging import configure_logging
 from artifex.ioc.container import create_container
 
 
@@ -81,6 +82,8 @@ async def lifespan(
 
 
 def create_app() -> FastAPI:
+    configure_logging()
+
     app = FastAPI(
         title="ARTIFEX API",
         lifespan=lifespan,
