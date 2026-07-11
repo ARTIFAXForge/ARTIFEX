@@ -1,7 +1,7 @@
 from dishka import Provider, Scope, provide
 from loguru import logger
 
-from artifex.core.config import Settings
+from artifex.core.settings import Settings
 
 
 class AppProvider(Provider):

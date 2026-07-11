@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from artifex.core.config import Settings
+from artifex.core.settings import Settings
 
 
 LLM_ENV_KEYS = (
