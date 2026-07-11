@@ -17,8 +17,15 @@ class Settings(BaseSettings):
     llm_max_retries: int = 2
     llm_temperature: float = 0.0
 
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str
+    neo4j_password: SecretStr
+    neo4j_db: str
+
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+    
+    
