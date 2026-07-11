@@ -1,7 +1,10 @@
-from dishka.integrations.fastapi import DishkaRoute
-from fastapi import APIRouter
+from __future__ import annotations
+
+from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from fastapi import APIRouter, Response, status
 
 from artifex.api.responses import api_success
+from artifex.core.health import HealthCheckService
 
 
 router = APIRouter(
@@ -13,6 +16,7 @@ router = APIRouter(
 
 @router.get("")
 async def health_check() -> dict[str, object]:
+    """检查 API 进程是否正常运行。"""
     return api_success(
         {
             "status": "ok",
@@ -23,12 +27,14 @@ async def health_check() -> dict[str, object]:
 
 
 @router.get("/dependencies")
-async def dependency_health_check() -> dict[str, object]:
-    return api_success(
-        {
-            "postgres": {"status": "unknown", "latency_ms": None},
-            "neo4j": {"status": "unknown", "latency_ms": None},
-            "vector_store": {"status": "unknown", "latency_ms": None},
-            "llm": {"status": "unknown", "latency_ms": None},
-        }
-    )
+async def dependency_health_check(
+    response: Response,
+    health_service: FromDishka[HealthCheckService],
+) -> dict[str, object]:
+    """检查外部依赖是否正常。"""
+    report = await health_service.check_dependencies()
+
+    if report["status"] != "ok":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    return api_success(report)
