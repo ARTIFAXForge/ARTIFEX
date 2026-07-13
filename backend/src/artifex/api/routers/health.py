@@ -37,4 +37,4 @@ async def dependency_health_check(
     if report["status"] != "ok":
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
-    return api_success(report)
+    return api_success(report["dependencies"])
