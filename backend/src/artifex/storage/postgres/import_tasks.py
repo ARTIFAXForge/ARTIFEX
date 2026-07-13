@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.data_source import DataSource
@@ -43,3 +43,29 @@ class ImportTaskRepository:
 
     async def get(self, task_id: str) -> ImportTask | None:
         return await self._session.get(ImportTask, task_id)
+
+    async def list(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: str | None,
+        source_id: str | None,
+    ) -> tuple[list[ImportTask], int]:
+        filters = []
+        if status is not None:
+            filters.append(ImportTask.status == status)
+        if source_id is not None:
+            filters.append(ImportTask.source_id == source_id)
+
+        total = await self._session.scalar(
+            select(func.count()).select_from(ImportTask).where(*filters)
+        )
+        result = await self._session.scalars(
+            select(ImportTask)
+            .where(*filters)
+            .order_by(ImportTask.created_at.desc(), ImportTask.task_id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return list(result.all()), int(total or 0)

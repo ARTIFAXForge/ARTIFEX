@@ -1,7 +1,7 @@
 from typing import Any
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
 from artifex.api.responses import api_error, api_success
@@ -10,6 +10,9 @@ from artifex.api.schemas.data_source import (
     ImportJobPostingsRequest,
     ImportTaskAccepted,
     ImportTaskAcceptedResponse,
+    ImportTaskListResponse,
+    ImportTaskPage,
+    ImportTaskSummary,
     Task,
     TaskResponse,
 )
@@ -20,6 +23,7 @@ from artifex.ingestion.import_service import (
     RawJobPostingCommand,
     SourceNotFoundError,
 )
+from artifex.models.import_task import TaskStatus
 
 
 router = APIRouter(
@@ -38,6 +42,38 @@ error_responses = {
         "description": "资源不存在",
     },
 }
+
+
+@router.get(
+    "",
+    response_model=ImportTaskListResponse,
+    responses={status.HTTP_400_BAD_REQUEST: error_responses[status.HTTP_400_BAD_REQUEST]},
+)
+async def list_import_tasks(
+    service: FromDishka[ImportService],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    task_status: TaskStatus | None = Query(default=None, alias="status"),
+    source_id: str | None = Query(default=None, min_length=1),
+) -> dict[str, object]:
+    """Return import task history with optional status and source filters."""
+    result = await service.list_tasks(
+        page=page,
+        page_size=page_size,
+        status=task_status,
+        source_id=source_id,
+    )
+    data = ImportTaskPage(
+        items=[
+            ImportTaskSummary.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.has_next,
+    )
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.post(
