@@ -2,22 +2,28 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.imports import get_import_task, import_job_postings
 from artifex.api.schemas.data_source import ImportJobPostingsRequest
-from artifex.main import create_app
-from artifex.models.data_source import DataSource
-from artifex.models.import_task import ImportTask, ImportTaskItem, RawJobPosting
-from artifex.storage.postgres.import_tasks import (
-    ImportTaskRepository,
+from artifex.ingestion.import_service import (
+    ImportAcceptedResult,
+    ImportConflictError,
+    ImportJobPostingsCommand,
+    ImportService,
+    ImportTaskResult,
+    RawJobPostingCommand,
     SourceNotFoundError,
 )
+from artifex.main import create_app
+from artifex.models.import_task import ImportTask, ImportTaskItem, RawJobPosting
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
 
 
 def import_payload() -> ImportJobPostingsRequest:
@@ -45,6 +51,25 @@ def import_payload() -> ImportJobPostingsRequest:
     )
 
 
+def import_command() -> ImportJobPostingsCommand:
+    payload = import_payload()
+    return ImportJobPostingsCommand(
+        source_id=payload.source_id,
+        items=[
+            RawJobPostingCommand(
+                external_id=item.external_id,
+                title=item.title,
+                company=item.company,
+                location=item.location,
+                raw_text=item.raw_text,
+                url=str(item.url) if item.url is not None else None,
+                published_at=item.published_at,
+            )
+            for item in payload.items
+        ],
+    )
+
+
 def make_import_task(**overrides: object) -> ImportTask:
     now = datetime.now(UTC)
     values = {
@@ -64,54 +89,88 @@ def make_import_task(**overrides: object) -> ImportTask:
     return ImportTask(**values)
 
 
-def test_repository_creates_import_task_and_rejects_duplicates() -> None:
+def test_service_creates_import_task_and_rejects_duplicates() -> None:
     session = MagicMock(spec=AsyncSession)
-    session.get = AsyncMock(return_value=DataSource(source_id="src_test_001"))
-    existing_result = MagicMock()
-    existing_result.all.return_value = ["job_existing"]
-    session.scalars = AsyncMock(return_value=existing_result)
-    session.flush = AsyncMock()
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value={"job_existing"})
+    repository.flush = AsyncMock()
 
-    task = asyncio.run(
-        ImportTaskRepository(session).create_job_postings_import(import_payload())
+    result = asyncio.run(
+        ImportService(repository, session).create_job_postings_import(import_command())
     )
 
-    assert task.task_id.startswith("task_import_")
-    assert task.status == "pending"
-    assert task.accepted_count == 1
-    assert task.rejected_count == 2
-    records = session.add_all.call_args.args[0]
-    raw_postings = [record for record in records if isinstance(record, RawJobPosting)]
-    task_items = [record for record in records if isinstance(record, ImportTaskItem)]
+    assert result.task_id.startswith("task_import_")
+    assert result.status == "pending"
+    assert result.accepted_count == 1
+    assert result.rejected_count == 2
+    raw_postings = repository.add_raw_postings.call_args.args[0]
+    task_items = repository.add_task_items.call_args.args[0]
+    assert all(isinstance(record, RawJobPosting) for record in raw_postings)
+    assert all(isinstance(record, ImportTaskItem) for record in task_items)
     assert len(raw_postings) == 1
     assert raw_postings[0].external_id == "job_new"
     assert len(raw_postings[0].content_hash) == 64
     assert {item.status for item in task_items} == {"accepted", "rejected"}
-    session.flush.assert_awaited_once_with()
+    assert repository.flush.await_count == 2
+    assert [call[0] for call in repository.method_calls] == [
+        "source_exists",
+        "existing_external_ids",
+        "add_task",
+        "add_raw_postings",
+        "flush",
+        "add_task_items",
+        "flush",
+    ]
 
 
-def test_repository_rejects_unknown_data_source() -> None:
+def test_service_rejects_unknown_data_source() -> None:
     session = MagicMock(spec=AsyncSession)
-    session.get = AsyncMock(return_value=None)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=False)
 
     with pytest.raises(SourceNotFoundError):
         asyncio.run(
-            ImportTaskRepository(session).create_job_postings_import(import_payload())
+            ImportService(repository, session).create_job_postings_import(
+                import_command()
+            )
         )
 
-    session.add.assert_not_called()
+    repository.add_task.assert_not_called()
+
+
+def test_service_translates_integrity_error_and_rolls_back() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("conflict"))
+    )
+
+    with pytest.raises(ImportConflictError):
+        asyncio.run(
+            ImportService(repository, session).create_job_postings_import(
+                import_command()
+            )
+        )
+
+    session.rollback.assert_awaited_once_with()
 
 
 def test_import_endpoint_returns_accepted_task() -> None:
-    repository = MagicMock()
-    repository.create_job_postings_import = AsyncMock(return_value=make_import_task())
-
-    with patch(
-        "artifex.api.routers.imports.ImportTaskRepository", return_value=repository
-    ):
-        result = asyncio.run(
-            import_job_postings(import_payload(), MagicMock(spec=AsyncSession))
+    service = MagicMock(spec=ImportService)
+    service.create_job_postings_import = AsyncMock(
+        return_value=ImportAcceptedResult(
+            task_id="task_import_001",
+            status="pending",
+            accepted_count=1,
+            rejected_count=2,
         )
+    )
+
+    result = asyncio.run(import_job_postings(import_payload(), service))
 
     assert result["success"] is True
     assert result["data"] == {
@@ -123,17 +182,12 @@ def test_import_endpoint_returns_accepted_task() -> None:
 
 
 def test_import_endpoint_returns_404_for_unknown_source() -> None:
-    repository = MagicMock()
-    repository.create_job_postings_import = AsyncMock(
+    service = MagicMock(spec=ImportService)
+    service.create_job_postings_import = AsyncMock(
         side_effect=SourceNotFoundError("src_missing")
     )
 
-    with patch(
-        "artifex.api.routers.imports.ImportTaskRepository", return_value=repository
-    ):
-        result = asyncio.run(
-            import_job_postings(import_payload(), MagicMock(spec=AsyncSession))
-        )
+    result = asyncio.run(import_job_postings(import_payload(), service))
 
     assert isinstance(result, JSONResponse)
     assert result.status_code == 404
@@ -141,15 +195,27 @@ def test_import_endpoint_returns_404_for_unknown_source() -> None:
 
 
 def test_get_import_task_returns_contract_task() -> None:
-    repository = MagicMock()
-    repository.get = AsyncMock(return_value=make_import_task())
-
-    with patch(
-        "artifex.api.routers.imports.ImportTaskRepository", return_value=repository
-    ):
-        result = asyncio.run(
-            get_import_task("task_import_001", MagicMock(spec=AsyncSession))
+    task = make_import_task()
+    service = MagicMock(spec=ImportService)
+    service.get_task = AsyncMock(
+        return_value=ImportTaskResult(
+            task_id=task.task_id,
+            task_type="import_job_postings",
+            status=task.status,
+            progress=float(task.progress),
+            message=task.message,
+            result={
+                "accepted_count": 1,
+                "rejected_count": 2,
+                "processed_count": 0,
+                "failed_count": 0,
+            },
+            created_at=task.created_at,
+            updated_at=task.updated_at,
         )
+    )
+
+    result = asyncio.run(get_import_task("task_import_001", service))
 
     assert result["success"] is True
     assert result["data"]["task_id"] == "task_import_001"
@@ -164,15 +230,10 @@ def test_get_import_task_returns_contract_task() -> None:
 
 
 def test_get_import_task_returns_404_when_missing() -> None:
-    repository = MagicMock()
-    repository.get = AsyncMock(return_value=None)
+    service = MagicMock(spec=ImportService)
+    service.get_task = AsyncMock(return_value=None)
 
-    with patch(
-        "artifex.api.routers.imports.ImportTaskRepository", return_value=repository
-    ):
-        result = asyncio.run(
-            get_import_task("task_missing", MagicMock(spec=AsyncSession))
-        )
+    result = asyncio.run(get_import_task("task_missing", service))
 
     assert isinstance(result, JSONResponse)
     assert result.status_code == 404

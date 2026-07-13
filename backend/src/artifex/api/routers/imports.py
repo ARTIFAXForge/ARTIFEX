@@ -3,8 +3,6 @@ from typing import Any
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import (
@@ -15,8 +13,11 @@ from artifex.api.schemas.data_source import (
     Task,
     TaskResponse,
 )
-from artifex.storage.postgres.import_tasks import (
-    ImportTaskRepository,
+from artifex.ingestion.import_service import (
+    ImportConflictError,
+    ImportJobPostingsCommand,
+    ImportService,
+    RawJobPostingCommand,
     SourceNotFoundError,
 )
 
@@ -53,18 +54,33 @@ error_responses = {
 )
 async def import_job_postings(
     payload: ImportJobPostingsRequest,
-    session: FromDishka[AsyncSession],
+    service: FromDishka[ImportService],
 ) -> Any:
     """Accept raw job postings and create an import task."""
     try:
-        task = await ImportTaskRepository(session).create_job_postings_import(payload)
+        task = await service.create_job_postings_import(
+            ImportJobPostingsCommand(
+                source_id=payload.source_id,
+                items=[
+                    RawJobPostingCommand(
+                        external_id=item.external_id,
+                        title=item.title,
+                        company=item.company,
+                        location=item.location,
+                        raw_text=item.raw_text,
+                        url=str(item.url) if item.url is not None else None,
+                        published_at=item.published_at,
+                    )
+                    for item in payload.items
+                ],
+            )
+        )
     except SourceNotFoundError:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("DATA_SOURCE_NOT_FOUND", "指定的数据源不存在"),
         )
-    except IntegrityError:
-        await session.rollback()
+    except ImportConflictError:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("IMPORT_CONFLICT", "导入数据发生唯一性冲突，请重试"),
@@ -91,10 +107,10 @@ async def import_job_postings(
 )
 async def get_import_task(
     task_id: str,
-    session: FromDishka[AsyncSession],
+    service: FromDishka[ImportService],
 ) -> Any:
     """Return the current state of an import task."""
-    task = await ImportTaskRepository(session).get(task_id)
+    task = await service.get_task(task_id)
     if task is None:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -105,14 +121,9 @@ async def get_import_task(
         task_id=task.task_id,
         task_type="import_job_postings",
         status=task.status,
-        progress=float(task.progress),
+        progress=task.progress,
         message=task.message,
-        result={
-            "accepted_count": task.accepted_count,
-            "rejected_count": task.rejected_count,
-            "processed_count": task.processed_count,
-            "failed_count": task.failed_count,
-        },
+        result=task.result,
         created_at=task.created_at,
         updated_at=task.updated_at,
     )

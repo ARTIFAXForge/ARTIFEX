@@ -3,8 +3,6 @@ from typing import Any
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import (
@@ -16,7 +14,11 @@ from artifex.api.schemas.data_source import (
     ErrorResponse,
 )
 from artifex.models.data_source import SourceType
-from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.ingestion.data_source_service import (
+    CreateDataSourceCommand,
+    DataSourceAlreadyExistsError,
+    DataSourceService,
+)
 
 
 router = APIRouter(
@@ -40,23 +42,23 @@ validation_error_response = {
     responses=validation_error_response,
 )
 async def list_data_sources(
-    session: FromDishka[AsyncSession],
+    service: FromDishka[DataSourceService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     source_type: SourceType | None = None,
 ) -> dict[str, object]:
     """Return a filtered, paginated list of data sources."""
-    items, total = await DataSourceRepository(session).list(
+    result = await service.list(
         page=page,
         page_size=page_size,
         source_type=source_type,
     )
     data = DataSourcePage(
-        items=[DataSourceRead.model_validate(item) for item in items],
-        page=page,
-        page_size=page_size,
-        total=total,
-        has_next=page * page_size < total,
+        items=[DataSourceRead.model_validate(item) for item in result.items],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.has_next,
     )
     return api_success(data.model_dump(mode="json"))
 
@@ -75,13 +77,21 @@ async def list_data_sources(
 )
 async def create_data_source(
     payload: CreateDataSourceRequest,
-    session: FromDishka[AsyncSession],
+    service: FromDishka[DataSourceService],
 ) -> Any:
     """Register a new data source."""
     try:
-        item = await DataSourceRepository(session).create(payload)
-    except IntegrityError:
-        await session.rollback()
+        item = await service.create(
+            CreateDataSourceCommand(
+                name=payload.name,
+                source_type=payload.source_type,
+                base_url=str(payload.base_url) if payload.base_url is not None else None,
+                license=payload.license,
+                trust_level=payload.trust_level,
+                description=payload.description,
+            )
+        )
+    except DataSourceAlreadyExistsError:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error(

@@ -1,30 +1,18 @@
-from uuid import uuid4
-
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.api.schemas.data_source import CreateDataSourceRequest
-from artifex.models.data_source import DataSource, DataSourceStatus, SourceType
+from artifex.models.data_source import DataSource, SourceType
 
 
 class DataSourceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def create(self, payload: CreateDataSourceRequest) -> DataSource:
-        data_source = DataSource(
-            source_id=f"src_{uuid4().hex}",
-            name=payload.name,
-            source_type=payload.source_type.value,
-            base_url=str(payload.base_url) if payload.base_url is not None else None,
-            license=payload.license,
-            trust_level=payload.trust_level.value,
-            description=payload.description,
-            status=DataSourceStatus.ACTIVE.value,
-        )
+    def add(self, data_source: DataSource) -> None:
         self._session.add(data_source)
+
+    async def flush(self) -> None:
         await self._session.flush()
-        return data_source
 
     async def list(
         self,
