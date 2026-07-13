@@ -1,7 +1,8 @@
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
@@ -12,8 +13,15 @@ from artifex.api.routers.data_sources import (
     list_data_sources,
 )
 from artifex.api.schemas.data_source import CreateDataSourceRequest
+from artifex.ingestion.data_source_service import (
+    CreateDataSourceCommand,
+    DataSourceAlreadyExistsError,
+    DataSourcePageResult,
+    DataSourceResult,
+    DataSourceService,
+)
 from artifex.main import create_app
-from artifex.models.data_source import DataSource, SourceType
+from artifex.models.data_source import DataSource, SourceType, TrustLevel
 from artifex.storage.postgres.data_sources import DataSourceRepository
 
 
@@ -32,27 +40,66 @@ def make_data_source(**overrides: str) -> DataSource:
     return DataSource(**values)
 
 
-def test_repository_creates_active_data_source() -> None:
+def make_data_source_result(**overrides: str) -> DataSourceResult:
+    item = make_data_source(**overrides)
+    return DataSourceResult(
+        source_id=item.source_id,
+        name=item.name,
+        source_type=item.source_type,
+        base_url=item.base_url,
+        license=item.license,
+        trust_level=item.trust_level,
+        description=item.description,
+        status=item.status,
+    )
+
+
+def test_service_creates_active_data_source() -> None:
     session = MagicMock(spec=AsyncSession)
-    session.flush = AsyncMock()
-    payload = CreateDataSourceRequest(
-        name="  Example Jobs  ",
-        source_type="job_board",
-        base_url="https://example.com",
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.flush = AsyncMock()
+    command = CreateDataSourceCommand(
+        name="Example Jobs",
+        source_type=SourceType.JOB_BOARD,
+        base_url="https://example.com/",
         license="public",
-        trust_level="medium",
+        trust_level=TrustLevel.MEDIUM,
         description="Test source",
     )
 
-    item = asyncio.run(DataSourceRepository(session).create(payload))
+    item = asyncio.run(DataSourceService(repository, session).create(command))
 
     assert item.source_id.startswith("src_")
     assert item.name == "Example Jobs"
     assert item.source_type == "job_board"
     assert item.base_url == "https://example.com/"
     assert item.status == "active"
-    session.add.assert_called_once_with(item)
-    session.flush.assert_awaited_once_with()
+    persisted = repository.add.call_args.args[0]
+    assert isinstance(persisted, DataSource)
+    assert persisted.source_id == item.source_id
+    repository.flush.assert_awaited_once_with()
+
+
+def test_service_translates_duplicate_constraint_and_rolls_back() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("duplicate"))
+    )
+    command = CreateDataSourceCommand(
+        name="Example Jobs",
+        source_type=SourceType.JOB_BOARD,
+        base_url=None,
+        license=None,
+        trust_level=TrustLevel.MEDIUM,
+        description=None,
+    )
+
+    with pytest.raises(DataSourceAlreadyExistsError):
+        asyncio.run(DataSourceService(repository, session).create(command))
+
+    session.rollback.assert_awaited_once_with()
 
 
 def test_repository_lists_filtered_page_and_total() -> None:
@@ -80,23 +127,28 @@ def test_repository_lists_filtered_page_and_total() -> None:
 
 
 def test_list_endpoint_returns_contract_pagination() -> None:
-    repository = MagicMock()
-    repository.list = AsyncMock(
-        return_value=([make_data_source(), make_data_source(source_id="src_test_002")], 3)
+    service = MagicMock(spec=DataSourceService)
+    service.list = AsyncMock(
+        return_value=DataSourcePageResult(
+            items=[
+                make_data_source_result(),
+                make_data_source_result(source_id="src_test_002"),
+            ],
+            page=1,
+            page_size=2,
+            total=3,
+            has_next=True,
+        )
     )
 
-    with patch(
-        "artifex.api.routers.data_sources.DataSourceRepository",
-        return_value=repository,
-    ):
-        result = asyncio.run(
-            list_data_sources(
-                session=MagicMock(spec=AsyncSession),
-                page=1,
-                page_size=2,
-                source_type=SourceType.JOB_BOARD,
-            )
+    result = asyncio.run(
+        list_data_sources(
+            service=service,
+            page=1,
+            page_size=2,
+            source_type=SourceType.JOB_BOARD,
         )
+    )
 
     assert result["success"] is True
     assert result["data"]["total"] == 3
@@ -108,21 +160,15 @@ def test_list_endpoint_returns_contract_pagination() -> None:
 
 
 def test_create_endpoint_returns_created_data_source() -> None:
-    repository = MagicMock()
-    repository.create = AsyncMock(return_value=make_data_source())
+    service = MagicMock(spec=DataSourceService)
+    service.create = AsyncMock(return_value=make_data_source_result())
     payload = CreateDataSourceRequest(
         name="Example Jobs",
         source_type="job_board",
         trust_level="medium",
     )
 
-    with patch(
-        "artifex.api.routers.data_sources.DataSourceRepository",
-        return_value=repository,
-    ):
-        result = asyncio.run(
-            create_data_source(payload, MagicMock(spec=AsyncSession))
-        )
+    result = asyncio.run(create_data_source(payload, service))
 
     assert not isinstance(result, JSONResponse)
     assert result["success"] is True
@@ -139,11 +185,9 @@ def test_create_endpoint_returns_created_data_source() -> None:
 
 
 def test_create_endpoint_rejects_duplicate_data_source() -> None:
-    session = MagicMock(spec=AsyncSession)
-    session.rollback = AsyncMock()
-    repository = MagicMock()
-    repository.create = AsyncMock(
-        side_effect=IntegrityError("INSERT", {}, Exception("duplicate"))
+    service = MagicMock(spec=DataSourceService)
+    service.create = AsyncMock(
+        side_effect=DataSourceAlreadyExistsError()
     )
     payload = CreateDataSourceRequest(
         name="Example Jobs",
@@ -151,16 +195,11 @@ def test_create_endpoint_rejects_duplicate_data_source() -> None:
         trust_level="medium",
     )
 
-    with patch(
-        "artifex.api.routers.data_sources.DataSourceRepository",
-        return_value=repository,
-    ):
-        result = asyncio.run(create_data_source(payload, session))
+    result = asyncio.run(create_data_source(payload, service))
 
     assert isinstance(result, JSONResponse)
     assert result.status_code == 409
     assert json.loads(result.body)["error"]["code"] == "DATA_SOURCE_ALREADY_EXISTS"
-    session.rollback.assert_awaited_once_with()
 
 
 def test_invalid_create_request_uses_contract_error_envelope() -> None:
@@ -192,3 +231,30 @@ def test_invalid_list_pagination_uses_contract_error_envelope() -> None:
     assert response.status_code == 400
     fields = {detail["field"] for detail in response.json()["error"]["details"]}
     assert fields == {"page", "page_size"}
+
+
+def test_openapi_declares_data_source_response_models() -> None:
+    schema = create_app().openapi()
+    operations = schema["paths"]["/api/v1/data-sources"]
+
+    assert operations["get"]["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/DataSourceListResponse"}
+    assert operations["post"]["responses"]["201"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/DataSourceResponse"}
+
+
+def test_openapi_documents_validation_as_400_instead_of_422() -> None:
+    schema = create_app().openapi()
+    operations = schema["paths"]["/api/v1/data-sources"]
+
+    for method in ("get", "post"):
+        responses = operations[method]["responses"]
+        assert "422" not in responses
+        assert responses["400"]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/ErrorResponse"
+        }
+
+    assert "HTTPValidationError" not in schema["components"]["schemas"]
+    assert "ValidationError" not in schema["components"]["schemas"]

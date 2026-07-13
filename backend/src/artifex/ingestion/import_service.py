@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+from uuid import uuid4
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.models.import_task import (
+    ImportTask,
+    ImportTaskItem,
+    RawJobPosting,
+    TaskStatus,
+)
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
+
+
+class SourceNotFoundError(Exception):
+    pass
+
+
+class ImportConflictError(Exception):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class RawJobPostingCommand:
+    external_id: str
+    title: str
+    company: str | None
+    location: str | None
+    raw_text: str
+    url: str | None
+    published_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ImportJobPostingsCommand:
+    source_id: str
+    items: list[RawJobPostingCommand]
+
+
+@dataclass(frozen=True, slots=True)
+class ImportAcceptedResult:
+    task_id: str
+    status: str
+    accepted_count: int
+    rejected_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskResult:
+    task_id: str
+    task_type: str
+    status: str
+    progress: float
+    message: str | None
+    result: dict[str, int]
+    created_at: datetime
+    updated_at: datetime
+
+
+class ImportService:
+    def __init__(
+        self,
+        repository: ImportTaskRepository,
+        session: AsyncSession,
+    ) -> None:
+        self._repository = repository
+        self._session = session
+
+    async def create_job_postings_import(
+        self, command: ImportJobPostingsCommand
+    ) -> ImportAcceptedResult:
+        if not await self._repository.source_exists(command.source_id):
+            raise SourceNotFoundError(command.source_id)
+
+        duplicates = await self._repository.existing_external_ids(
+            command.source_id,
+            [item.external_id for item in command.items],
+        )
+        task_id = f"task_import_{uuid4().hex}"
+        seen: set[str] = set()
+        recorded: set[str] = set()
+        raw_postings: list[RawJobPosting] = []
+        task_items: list[ImportTaskItem] = []
+        rejected_count = 0
+
+        for item in command.items:
+            if item.external_id in duplicates or item.external_id in seen:
+                rejected_count += 1
+                if item.external_id not in recorded:
+                    recorded.add(item.external_id)
+                    task_items.append(
+                        ImportTaskItem(
+                            task_id=task_id,
+                            external_id=item.external_id,
+                            status="rejected",
+                            error_code="DUPLICATE_EXTERNAL_ID",
+                            error_message="同一来源中的 external_id 已存在或在本次请求中重复",
+                        )
+                    )
+                continue
+
+            seen.add(item.external_id)
+            recorded.add(item.external_id)
+            raw_posting_id = f"raw_job_{uuid4().hex}"
+            raw_postings.append(
+                RawJobPosting(
+                    raw_posting_id=raw_posting_id,
+                    source_id=command.source_id,
+                    external_id=item.external_id,
+                    title=item.title,
+                    company=item.company,
+                    location=item.location,
+                    raw_text=item.raw_text,
+                    source_url=item.url,
+                    content_hash=sha256(item.raw_text.encode("utf-8")).hexdigest(),
+                    published_at=item.published_at,
+                    processing_status=TaskStatus.PENDING.value,
+                )
+            )
+            task_items.append(
+                ImportTaskItem(
+                    task_id=task_id,
+                    raw_posting_id=raw_posting_id,
+                    external_id=item.external_id,
+                    status="accepted",
+                )
+            )
+
+        task = ImportTask(
+            task_id=task_id,
+            source_id=command.source_id,
+            status=TaskStatus.PENDING.value,
+            accepted_count=len(raw_postings),
+            rejected_count=rejected_count,
+            processed_count=0,
+            failed_count=0,
+            progress=0,
+            message="岗位数据已接收，等待处理",
+        )
+        try:
+            self._repository.add_task(task)
+            self._repository.add_raw_postings(raw_postings)
+            await self._repository.flush()
+            self._repository.add_task_items(task_items)
+            await self._repository.flush()
+        except IntegrityError as error:
+            await self._session.rollback()
+            raise ImportConflictError from error
+
+        return ImportAcceptedResult(
+            task_id=task.task_id,
+            status=task.status,
+            accepted_count=task.accepted_count,
+            rejected_count=task.rejected_count,
+        )
+
+    async def get_task(self, task_id: str) -> ImportTaskResult | None:
+        task = await self._repository.get(task_id)
+        if task is None:
+            return None
+        return ImportTaskResult(
+            task_id=task.task_id,
+            task_type="import_job_postings",
+            status=task.status,
+            progress=float(task.progress),
+            message=task.message,
+            result={
+                "accepted_count": task.accepted_count,
+                "rejected_count": task.rejected_count,
+                "processed_count": task.processed_count,
+                "failed_count": task.failed_count,
+            },
+            created_at=task.created_at,
+            updated_at=task.updated_at,
+        )

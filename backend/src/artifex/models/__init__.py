@@ -7,6 +7,12 @@ from artifex.models.data_source import (
     SourceType,
     TrustLevel,
 )
+from artifex.models.import_task import (
+    ImportTask,
+    ImportTaskItem,
+    RawJobPosting,
+    TaskStatus,
+)
 
 __all__ = [
     "Base",
@@ -14,4 +20,8 @@ __all__ = [
     "DataSourceStatus",
     "SourceType",
     "TrustLevel",
+    "ImportTask",
+    "ImportTaskItem",
+    "RawJobPosting",
+    "TaskStatus",
 ]

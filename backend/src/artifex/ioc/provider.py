@@ -9,12 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.llm import create_llm_model
+from artifex.ingestion.data_source_service import DataSourceService
+from artifex.ingestion.import_service import ImportService
 from artifex.storage.neo4j import create_neo4j_driver
 from artifex.storage.postgres import (
     AsyncSessionFactory,
     create_postgres_engine,
     create_postgres_session_factory,
 )
+from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
 
 
 class AppProvider(Provider):
@@ -58,6 +62,36 @@ class AppProvider(Provider):
                 await session.rollback()
         finally:
             await session.close()
+
+    @provide(scope=Scope.REQUEST)
+    def provide_data_source_repository(
+        self,
+        session: AsyncSession,
+    ) -> DataSourceRepository:
+        return DataSourceRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_import_task_repository(
+        self,
+        session: AsyncSession,
+    ) -> ImportTaskRepository:
+        return ImportTaskRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_data_source_service(
+        self,
+        repository: DataSourceRepository,
+        session: AsyncSession,
+    ) -> DataSourceService:
+        return DataSourceService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_import_service(
+        self,
+        repository: ImportTaskRepository,
+        session: AsyncSession,
+    ) -> ImportService:
+        return ImportService(repository, session)
 
     @provide(scope=Scope.APP)
     async def provide_llm_model(
