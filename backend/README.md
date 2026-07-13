@@ -1,58 +1,346 @@
 # ARTIFEX Backend
 
-ARTIFEX 后端服务，使用 FastAPI 构建，使用 `uv` 管理 Python 环境和依赖。
+ARTIFEX 后端服务基于 FastAPI 构建，负责多源岗位数据导入、岗位与技能信息抽取、知识图谱构建、岗位演化分析、能力匹配与推荐等功能。
 
-## 技术选型
+项目使用 `uv` 管理 Python 版本、虚拟环境和依赖。
 
-- Python: `>=3.12,<3.15`
-- 包管理: `uv`
-- Web 框架: FastAPI
-- ASGI 服务: Uvicorn
-- 测试: Pytest
+## 技术栈
 
-推荐使用 Python 3.12 作为开发和部署基线。它对当前 FastAPI 生态支持稳定，也便于后续配置 CI、Docker 和生产环境。
+* Python：`>=3.12,<3.15`
+* 包管理与环境管理：uv
+* Web 框架：FastAPI
+* ASGI 服务：Uvicorn
+* 数据库：PostgreSQL
+* 图数据库：Neo4j
+* LLM 接口：OpenAI 兼容接口
+* 依赖注入：Dishka
+* ORM：SQLAlchemy
+* 数据校验与配置：Pydantic
+* 数据库迁移：Alembic
+* 测试框架：Pytest
+* 日志：Loguru
 
-## 初始化环境
+推荐使用 Python 3.12 作为开发和部署基线，以保证当前依赖生态、CI、Docker 和生产环境的一致性。
+
+## 环境要求
+
+开始前请确保本地已经安装以下软件：
+
+* Python 3.12
+* uv
+* PostgreSQL
+* Neo4j
+
+检查 Python 和 uv 是否安装成功：
+
+```bash
+python --version
+uv --version
+```
+
+安装 uv：
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+## 初始化项目
+
+进入后端目录：
 
 ```bash
 cd backend
+```
+
+根据 `pyproject.toml` 创建虚拟环境并安装依赖：
+
+```bash
 uv sync
 ```
 
-## 配置 LLM
+如需安装开发依赖：
 
-复制环境变量示例文件，并填写所使用的 OpenAI 兼容服务：
+```bash
+uv sync --group dev
+```
+
+## 环境变量配置
+
+复制环境变量示例文件：
 
 ```bash
 cp .env.example .env
 ```
 
-必须配置以下变量：
+然后编辑 `.env`，填写本地开发环境所需的配置信息：
 
-- `ARTIFEX_LLM_BASE_URL`：兼容服务的 API 基础地址。
-- `ARTIFEX_LLM_API_KEY`：服务 API Key。
-- `ARTIFEX_LLM_MODEL`：调用的模型名称。
+```dotenv
+# LLM
+ARTIFEX_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_LLM_API_KEY=your_llm_api_key
+ARTIFEX_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_LLM_MAX_RETRIES=2
+ARTIFEX_LLM_TEMPERATURE=0.0
 
-超时、重试次数和温度可分别通过 `ARTIFEX_LLM_TIMEOUT_SECONDS`、
-`ARTIFEX_LLM_MAX_RETRIES` 和 `ARTIFEX_LLM_TEMPERATURE` 调整。真实 `.env`
-文件已被 Git 忽略，不要提交 API Key。
+# Neo4j
+ARTIFEX_NEO4J_URI=bolt://localhost:7687
+ARTIFEX_NEO4J_USER=neo4j
+ARTIFEX_NEO4J_PASSWORD=your_neo4j_password
+ARTIFEX_NEO4J_DB=neo4j
 
-## 本地启动
+# PostgreSQL
+ARTIFEX_POSTGRES_HOST=localhost
+ARTIFEX_POSTGRES_PORT=5432
+ARTIFEX_POSTGRES_USER=artifex
+ARTIFEX_POSTGRES_PASSWORD=your_postgres_password
+ARTIFEX_POSTGRES_DB=artifex
+```
+
+### LLM 配置
+
+| 环境变量                          | 说明                    | 示例                         |
+| ----------------------------- | --------------------- | -------------------------- |
+| `ARTIFEX_LLM_BASE_URL`        | OpenAI 兼容服务的 API 基础地址 | `https://api.deepseek.com` |
+| `ARTIFEX_LLM_API_KEY`         | LLM 服务的 API Key       | `your_llm_api_key`         |
+| `ARTIFEX_LLM_MODEL`           | 调用的模型名称               | `deepseek-v4-flash`        |
+| `ARTIFEX_LLM_TIMEOUT_SECONDS` | 单次请求超时时间，单位为秒         | `60`                       |
+| `ARTIFEX_LLM_MAX_RETRIES`     | 请求失败后的最大重试次数          | `2`                        |
+| `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
+
+项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
+
+### Neo4j 配置
+
+| 环境变量                     | 说明              | 示例                      |
+| ------------------------ | --------------- | ----------------------- |
+| `ARTIFEX_NEO4J_URI`      | Neo4j Bolt 连接地址 | `bolt://localhost:7687` |
+| `ARTIFEX_NEO4J_USER`     | Neo4j 用户名       | `neo4j`                 |
+| `ARTIFEX_NEO4J_PASSWORD` | Neo4j 密码        | `your_neo4j_password`   |
+| `ARTIFEX_NEO4J_DB`       | Neo4j 数据库名称     | `neo4j`                 |
+
+Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持知识图谱查询和演化分析。
+
+### PostgreSQL 配置
+
+| 环境变量                        | 说明               | 示例                       |
+| --------------------------- | ---------------- | ------------------------ |
+| `ARTIFEX_POSTGRES_HOST`     | PostgreSQL 主机地址  | `localhost`              |
+| `ARTIFEX_POSTGRES_PORT`     | PostgreSQL 端口    | `5432`                   |
+| `ARTIFEX_POSTGRES_USER`     | PostgreSQL 用户名   | `artifex`                |
+| `ARTIFEX_POSTGRES_PASSWORD` | PostgreSQL 密码    | `your_postgres_password` |
+| `ARTIFEX_POSTGRES_DB`       | PostgreSQL 数据库名称 | `artifex`                |
+
+PostgreSQL 用于存储数据源、导入任务、原始岗位数据、结构化岗位信息、技能信息、评估记录和审计日志等事务型数据。
+
+> `.env` 文件包含数据库密码和 API Key，已经被 Git 忽略。不要将真实的 `.env` 文件、密码或 API Key 提交到代码仓库。
+
+## 准备 PostgreSQL
+
+确保 PostgreSQL 服务已经启动，并创建项目所需的用户和数据库。
+
+进入 PostgreSQL：
+
+```bash
+psql postgres
+```
+
+创建用户：
+
+```sql
+CREATE USER artifex WITH PASSWORD 'your_postgres_password';
+```
+
+创建数据库：
+
+```sql
+CREATE DATABASE artifex OWNER artifex;
+```
+
+退出 PostgreSQL：
+
+```sql
+\q
+```
+
+确保 `.env` 中的 PostgreSQL 用户名、密码和数据库名称与实际配置一致。
+
+## 准备 Neo4j
+
+启动 Neo4j 服务后，确认 Bolt 服务可通过以下地址访问：
+
+```text
+bolt://localhost:7687
+```
+
+Neo4j Browser 默认通常可以通过以下地址访问：
+
+```text
+http://localhost:7474
+```
+
+首次登录时，请根据 Neo4j 提示设置密码，并将密码填写到：
+
+```dotenv
+ARTIFEX_NEO4J_PASSWORD=your_neo4j_password
+```
+
+## 启动开发服务器
+
+在 `backend` 目录下运行：
 
 ```bash
 uv run uvicorn artifex.main:app --reload
 ```
 
-启动后访问：
+默认启动地址：
+
+```text
+http://127.0.0.1:8000
+```
+
+其中：
+
+* `artifex.main` 表示 `src/artifex/main.py`
+* `app` 表示该模块中的 FastAPI 应用实例
+* `--reload` 表示检测到代码变化后自动重启服务，仅建议在开发环境使用
+
+## 健康检查
+
+启动完成后，可以访问健康检查接口：
 
 ```text
 http://127.0.0.1:8000/health
 ```
 
+如项目启用了依赖服务检查，也可以访问：
+
+```text
+http://127.0.0.1:8000/health/dependencies
+```
+
+该接口用于检查 PostgreSQL、Neo4j、LLM 和其他外部依赖是否可以正常连接。
+
+也可以通过命令行测试：
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+## API 文档
+
+FastAPI 会自动生成交互式 API 文档。
+
+Swagger UI：
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+ReDoc：
+
+```text
+http://127.0.0.1:8000/redoc
+```
+
+OpenAPI Schema：
+
+```text
+http://127.0.0.1:8000/openapi.json
+```
+
+## 数据库迁移
+
+项目使用 Alembic 管理 PostgreSQL 数据库结构。
+
+执行已有迁移：
+
+```bash
+uv run alembic upgrade head
+```
+
+创建新的自动迁移：
+
+```bash
+uv run alembic revision --autogenerate -m "describe migration"
+```
+
+回退最近一次迁移：
+
+```bash
+uv run alembic downgrade -1
+```
+
+提交迁移文件前，请检查自动生成的迁移内容是否符合预期。
+
 ## 运行测试
+
+运行全部测试：
 
 ```bash
 uv run pytest
+```
+
+显示更详细的测试信息：
+
+```bash
+uv run pytest -v
+```
+
+运行单元测试：
+
+```bash
+uv run pytest tests/unit
+```
+
+运行集成测试：
+
+```bash
+uv run pytest tests/integration
+```
+
+运行指定测试文件：
+
+```bash
+uv run pytest tests/unit/test_example.py
+```
+
+## 常用开发命令
+
+同步项目依赖：
+
+```bash
+uv sync
+```
+
+添加运行依赖：
+
+```bash
+uv add package-name
+```
+
+添加开发依赖：
+
+```bash
+uv add --dev package-name
+```
+
+删除依赖：
+
+```bash
+uv remove package-name
+```
+
+在项目虚拟环境中运行 Python：
+
+```bash
+uv run python
+```
+
+启动开发服务器：
+
+```bash
+uv run uvicorn artifex.main:app --reload
 ```
 
 ## 目录结构
@@ -62,30 +350,114 @@ backend/
 ├── README.md
 ├── Dockerfile
 ├── pyproject.toml
+├── uv.lock
+├── .env.example
+├── alembic.ini
+├── migrations/
+│
 ├── src/
 │   └── artifex/
 │       ├── __init__.py
 │       ├── main.py
-│       ├── api/
-│       ├── core/
-│       ├── models/
-│       ├── ingestion/
-│       ├── cleaning/
-│       ├── extraction/
-│       ├── ontology/
-│       ├── graph/
-│       ├── evolution/
-│       ├── matching/
-│       ├── recommendation/
-│       ├── llm/
-│       ├── storage/
-│       └── evaluation/
+│       ├── api/                # API 路由、请求模型和响应模型
+│       ├── core/               # 配置、依赖注入、日志和应用基础设施
+│       ├── models/             # 领域模型和共享数据结构
+│       ├── ingestion/          # 数据采集、导入任务和原始数据管理
+│       ├── ioc                 # 放置 IoC 容器、配置依赖注入
+│       ├── cleaning/           # 数据清洗、规范化和去重
+│       ├── extraction/         # 岗位、技能和关系抽取
+│       ├── ontology/           # 岗位与技能本体定义
+│       ├── graph/              # Neo4j 图谱构建与查询
+│       ├── evolution/          # 岗位与技能动态演化分析
+│       ├── matching/           # 岗位、简历和能力匹配
+│       ├── recommendation/     # 岗位与能力提升推荐
+│       ├── llm/                # LLM 客户端、提示词和结构化调用
+│       ├── storage/            # PostgreSQL、Neo4j 和其他存储实现
+│       └── evaluation/         # 抽取效果、匹配效果和系统评估
+│
 ├── tests/
-│   ├── unit/
-│   ├── integration/
-│   └── fixtures/
+│   ├── unit/                   # 单元测试
+│   ├── integration/            # 集成测试
+│   └── fixtures/               # 测试数据和公共夹具
+│
 └── tools/
-    ├── import_jd.py
-    ├── build_graph.py
-    └── evaluate.py
+    ├── import_jd.py            # 导入岗位描述数据
+    ├── build_graph.py          # 构建或更新知识图谱
+    └── evaluate.py             # 运行系统评估
 ```
+
+## 开发约定
+
+* 不要提交 `.env`、API Key、数据库密码或其他敏感信息。
+* 新增配置项时，应同步更新 `.env.example`。
+* 修改 PostgreSQL 表结构时，应创建对应的 Alembic 迁移。
+* API 路由应按业务模块组织，不要将全部接口写在 `main.py` 中。
+* 数据库访问、业务逻辑和 API 层应保持职责分离。
+* 新增功能时，应尽量补充对应的单元测试或集成测试。
+* 提交代码前，应确保测试可以正常通过。
+
+## 故障排查
+
+### 无法读取环境变量
+
+确认当前工作目录为 `backend`，并检查 `.env` 是否存在：
+
+```bash
+ls -la
+```
+
+检查环境变量名称是否以 `ARTIFEX_` 开头。
+
+### 无法连接 PostgreSQL
+
+检查 PostgreSQL 服务是否正在运行：
+
+```bash
+pg_isready
+```
+
+检查端口：
+
+```bash
+lsof -i :5432
+```
+
+确认 `.env` 中的主机、端口、用户名、密码和数据库名称正确。
+
+### 无法连接 Neo4j
+
+检查 Neo4j 服务是否正在运行，并确认端口：
+
+```bash
+lsof -i :7687
+```
+
+确认使用的是 Bolt 地址：
+
+```dotenv
+ARTIFEX_NEO4J_URI=bolt://localhost:7687
+```
+
+### LLM 健康检查失败
+
+检查以下配置：
+
+* API Key 是否有效
+* `ARTIFEX_LLM_BASE_URL` 是否正确
+* 模型名称是否受到当前服务支持
+* 当前网络是否能够访问对应的 LLM 服务
+* 请求超时时间是否过短
+
+## 安全说明
+
+以下内容不得提交到 Git 仓库：
+
+* `.env`
+* LLM API Key
+* PostgreSQL 密码
+* Neo4j 密码
+* 生产环境连接地址
+* 用户隐私数据
+* 未脱敏的岗位或简历原始数据
+
+仓库中只应保留不包含真实凭据的 `.env.example`。
