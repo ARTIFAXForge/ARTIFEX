@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -21,7 +22,25 @@ class CreateDataSourceRequest(BaseModel):
     description: NonEmptyString | None = None
 
 
-class DataSourceRead(BaseModel):
+class ApiMeta(BaseModel):
+    request_id: str
+    timestamp: datetime
+
+
+class ApiError(BaseModel):
+    code: str
+    message: str
+    details: list[dict[str, Any]] | None = None
+
+
+class ErrorResponse(BaseModel):
+    success: Literal[False]
+    data: None
+    error: ApiError
+    meta: ApiMeta
+
+
+class DataSource(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     source_id: str
@@ -35,8 +54,26 @@ class DataSourceRead(BaseModel):
 
 
 class DataSourcePage(BaseModel):
-    items: list[DataSourceRead]
+    items: list[DataSource]
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
     total: int = Field(ge=0)
     has_next: bool
+
+
+class DataSourceResponse(BaseModel):
+    success: Literal[True]
+    data: DataSource
+    error: None
+    meta: ApiMeta
+
+
+class DataSourceListResponse(BaseModel):
+    success: Literal[True]
+    data: DataSourcePage
+    error: None
+    meta: ApiMeta
+
+
+# Backwards-compatible name for internal callers.
+DataSourceRead = DataSource

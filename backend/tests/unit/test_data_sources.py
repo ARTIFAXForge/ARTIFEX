@@ -192,3 +192,30 @@ def test_invalid_list_pagination_uses_contract_error_envelope() -> None:
     assert response.status_code == 400
     fields = {detail["field"] for detail in response.json()["error"]["details"]}
     assert fields == {"page", "page_size"}
+
+
+def test_openapi_declares_data_source_response_models() -> None:
+    schema = create_app().openapi()
+    operations = schema["paths"]["/api/v1/data-sources"]
+
+    assert operations["get"]["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/DataSourceListResponse"}
+    assert operations["post"]["responses"]["201"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/DataSourceResponse"}
+
+
+def test_openapi_documents_validation_as_400_instead_of_422() -> None:
+    schema = create_app().openapi()
+    operations = schema["paths"]["/api/v1/data-sources"]
+
+    for method in ("get", "post"):
+        responses = operations[method]["responses"]
+        assert "422" not in responses
+        assert responses["400"]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/ErrorResponse"
+        }
+
+    assert "HTTPValidationError" not in schema["components"]["schemas"]
+    assert "ValidationError" not in schema["components"]["schemas"]

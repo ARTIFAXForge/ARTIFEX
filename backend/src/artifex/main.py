@@ -126,6 +126,23 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router)
 
+    default_openapi = app.openapi
+
+    def openapi_with_contract_validation_errors() -> dict[str, object]:
+        schema = default_openapi()
+        for path in schema.get("paths", {}).values():
+            for operation in path.values():
+                if isinstance(operation, dict):
+                    operation.get("responses", {}).pop("422", None)
+        schemas = schema.get("components", {}).get("schemas", {})
+        schemas.pop("HTTPValidationError", None)
+        schemas.pop("ValidationError", None)
+        return schema
+
+    # RequestValidationError is handled as HTTP 400, so the generated contract
+    # must not advertise FastAPI's default HTTP 422 response.
+    app.openapi = openapi_with_contract_validation_errors
+
     return app
 
 

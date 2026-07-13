@@ -9,8 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import (
     CreateDataSourceRequest,
+    DataSourceListResponse,
     DataSourcePage,
     DataSourceRead,
+    DataSourceResponse,
+    ErrorResponse,
 )
 from artifex.models.data_source import SourceType
 from artifex.storage.postgres.data_sources import DataSourceRepository
@@ -23,7 +26,19 @@ router = APIRouter(
 )
 
 
-@router.get("")
+validation_error_response = {
+    status.HTTP_400_BAD_REQUEST: {
+        "model": ErrorResponse,
+        "description": "请求参数不合法",
+    }
+}
+
+
+@router.get(
+    "",
+    response_model=DataSourceListResponse,
+    responses=validation_error_response,
+)
 async def list_data_sources(
     session: FromDishka[AsyncSession],
     page: int = Query(default=1, ge=1),
@@ -46,7 +61,18 @@ async def list_data_sources(
     return api_success(data.model_dump(mode="json"))
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=DataSourceResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "同名且同类型的数据源已存在",
+        },
+    },
+)
 async def create_data_source(
     payload: CreateDataSourceRequest,
     session: FromDishka[AsyncSession],
