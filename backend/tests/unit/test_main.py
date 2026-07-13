@@ -59,6 +59,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
 
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
+        "/api/v1/data-sources",
         "/api/v1/health",
         "/api/v1/health/dependencies",
     ]

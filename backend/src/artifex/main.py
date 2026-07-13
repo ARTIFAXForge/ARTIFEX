@@ -3,10 +3,13 @@ from contextlib import asynccontextmanager
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
-from fastapi import FastAPI
+from fastapi import FastAPI, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 from artifex.api.router import api_router
+from artifex.api.responses import api_error
 from artifex.core.health import (
     HealthCheckService,
     format_health_report,
@@ -95,6 +98,31 @@ def create_app() -> FastAPI:
         container=container,
         app=app,
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_error_handler(
+        _request: object,
+        exception: RequestValidationError,
+    ) -> JSONResponse:
+        details = [
+            {
+                "field": ".".join(
+                    str(part)
+                    for part in error["loc"]
+                    if part not in {"body", "query", "path", "header", "cookie"}
+                ),
+                "reason": error["msg"],
+            }
+            for error in exception.errors()
+        ]
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "VALIDATION_ERROR",
+                "请求参数不合法",
+                details,
+            ),
+        )
 
     app.include_router(api_router)
 
