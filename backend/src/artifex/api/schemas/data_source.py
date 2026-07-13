@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
 
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
+from artifex.models.import_task import TaskStatus
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -77,3 +78,59 @@ class DataSourceListResponse(BaseModel):
 
 # Backwards-compatible name for internal callers.
 DataSourceRead = DataSource
+
+
+class RawJobPostingInput(BaseModel):
+    external_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1)
+    ]
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+    ]
+    company: Annotated[
+        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+    ] = None
+    location: Annotated[
+        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] = None
+    raw_text: NonEmptyString
+    url: AnyHttpUrl | None = None
+    published_at: datetime | None = None
+
+
+class ImportJobPostingsRequest(BaseModel):
+    source_id: NonEmptyString
+    items: list[RawJobPostingInput] = Field(min_length=1)
+
+
+class ImportTaskAccepted(BaseModel):
+    task_id: str
+    status: TaskStatus
+    accepted_count: int = Field(ge=0)
+    rejected_count: int = Field(ge=0)
+
+
+class ImportTaskAcceptedResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskAccepted
+    error: None
+    meta: ApiMeta
+
+
+class Task(BaseModel):
+    task_id: str
+    task_type: Literal["import_job_postings"]
+    status: TaskStatus
+    progress: float = Field(ge=0, le=1)
+    message: str | None = None
+    result_id: str | None = None
+    result: dict[str, Any] | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TaskResponse(BaseModel):
+    success: Literal[True]
+    data: Task
+    error: None
+    meta: ApiMeta

@@ -4,8 +4,10 @@ from fastapi import APIRouter
 
 from artifex.api.routers.health import router as health_router
 from artifex.api.routers.data_sources import router as data_sources_router
+from artifex.api.routers.imports import router as imports_router
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(health_router)
 api_router.include_router(data_sources_router)
+api_router.include_router(imports_router)
