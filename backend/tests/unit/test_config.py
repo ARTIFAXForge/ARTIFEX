@@ -21,6 +21,12 @@ POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_PASSWORD",
     "ARTIFEX_POSTGRES_DB",
 )
+NEO4J_ENV_KEYS = (
+    "ARTIFEX_NEO4J_URI",
+    "ARTIFEX_NEO4J_USER",
+    "ARTIFEX_NEO4J_PASSWORD",
+    "ARTIFEX_NEO4J_DB",
+)
 
 
 def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -33,6 +39,11 @@ def clear_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
+def clear_neo4j_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in NEO4J_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
 def set_required_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_postgres_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_POSTGRES_USER", "artifex_user")
@@ -40,11 +51,19 @@ def set_required_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ARTIFEX_POSTGRES_DB", "artifex_db")
 
 
+def set_required_neo4j_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_NEO4J_USER", "neo4j")
+    monkeypatch.setenv("ARTIFEX_NEO4J_PASSWORD", "neo4j-secret")
+    monkeypatch.setenv("ARTIFEX_NEO4J_DB", "neo4j")
+
+
 def test_settings_read_namespaced_llm_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
     monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
     monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
@@ -65,6 +84,7 @@ def test_settings_read_namespaced_llm_environment(
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
     monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
     monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
@@ -81,6 +101,7 @@ def test_settings_require_connection_fields(
 ) -> None:
     clear_llm_environment(monkeypatch)
     clear_postgres_environment(monkeypatch)
+    clear_neo4j_environment(monkeypatch)
 
     with pytest.raises(ValidationError) as error:
         Settings(_env_file=None)
@@ -90,6 +111,9 @@ def test_settings_require_connection_fields(
         "llm_base_url",
         "llm_api_key",
         "llm_model",
+        "neo4j_user",
+        "neo4j_password",
+        "neo4j_db",
         "postgres_user",
         "postgres_password",
         "postgres_db",
@@ -100,6 +124,7 @@ def test_settings_read_namespaced_postgres_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_POSTGRES_HOST", "db.internal")
     monkeypatch.setenv("ARTIFEX_POSTGRES_PORT", "5433")
     monkeypatch.setenv("ARTIFEX_POSTGRES_USER", "artifex_user")
@@ -125,6 +150,7 @@ def test_settings_use_safe_postgres_defaults(
 ) -> None:
     clear_postgres_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
 
     settings = Settings(
         _env_file=None,
