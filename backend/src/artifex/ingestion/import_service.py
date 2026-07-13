@@ -62,6 +62,31 @@ class ImportTaskResult:
     updated_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class ImportTaskSummaryResult:
+    task_id: str
+    source_id: str
+    task_type: str
+    status: str
+    progress: float
+    accepted_count: int
+    rejected_count: int
+    processed_count: int
+    failed_count: int
+    message: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskPageResult:
+    items: list[ImportTaskSummaryResult]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
+
+
 class ImportService:
     def __init__(
         self,
@@ -177,4 +202,42 @@ class ImportService:
             },
             created_at=task.created_at,
             updated_at=task.updated_at,
+        )
+
+    async def list_tasks(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: TaskStatus | None,
+        source_id: str | None,
+    ) -> ImportTaskPageResult:
+        tasks, total = await self._repository.list(
+            page=page,
+            page_size=page_size,
+            status=status.value if status is not None else None,
+            source_id=source_id,
+        )
+        return ImportTaskPageResult(
+            items=[
+                ImportTaskSummaryResult(
+                    task_id=task.task_id,
+                    source_id=task.source_id,
+                    task_type="import_job_postings",
+                    status=task.status,
+                    progress=float(task.progress),
+                    accepted_count=task.accepted_count,
+                    rejected_count=task.rejected_count,
+                    processed_count=task.processed_count,
+                    failed_count=task.failed_count,
+                    message=task.message,
+                    created_at=task.created_at,
+                    updated_at=task.updated_at,
+                )
+                for task in tasks
+            ],
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
         )

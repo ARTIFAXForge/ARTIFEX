@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "task_id": "task_import_001",
+        "source_id": "src_job_board_001",
+        "task_type": "import_job_postings",
+        "status": "pending",
+        "progress": 0.0,
+        "accepted_count": 1,
+        "rejected_count": 0,
+        "processed_count": 0,
+        "failed_count": 0,
+        "message": "岗位数据已接收，等待处理",
+        "created_at": "2026-07-13T10:30:00+08:00",
+        "updated_at": "2026-07-13T10:30:00+08:00"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_import_list_001",
+    "timestamp": "2026-07-13T10:30:00+08:00"
+  }
+}

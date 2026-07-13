@@ -10,19 +10,30 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.api.routers.imports import get_import_task, import_job_postings
+from artifex.api.routers.imports import (
+    get_import_task,
+    import_job_postings,
+    list_import_tasks,
+)
 from artifex.api.schemas.data_source import ImportJobPostingsRequest
 from artifex.ingestion.import_service import (
     ImportAcceptedResult,
     ImportConflictError,
     ImportJobPostingsCommand,
     ImportService,
+    ImportTaskPageResult,
     ImportTaskResult,
+    ImportTaskSummaryResult,
     RawJobPostingCommand,
     SourceNotFoundError,
 )
 from artifex.main import create_app
-from artifex.models.import_task import ImportTask, ImportTaskItem, RawJobPosting
+from artifex.models.import_task import (
+    ImportTask,
+    ImportTaskItem,
+    RawJobPosting,
+    TaskStatus,
+)
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 
 
@@ -159,6 +170,58 @@ def test_service_translates_integrity_error_and_rolls_back() -> None:
     session.rollback.assert_awaited_once_with()
 
 
+def test_repository_lists_filtered_import_tasks() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=3)
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = [make_import_task()]
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    tasks, total = asyncio.run(
+        ImportTaskRepository(session).list(
+            page=2,
+            page_size=1,
+            status="pending",
+            source_id="src_test_001",
+        )
+    )
+
+    assert tasks[0].task_id == "task_import_001"
+    assert total == 3
+    count_query = session.scalar.await_args.args[0]
+    page_query = session.scalars.await_args.args[0]
+    assert "import_tasks.status" in str(count_query)
+    assert "import_tasks.source_id" in str(count_query)
+    assert page_query._offset_clause.value == 1
+    assert page_query._limit_clause.value == 1
+
+
+def test_service_lists_import_task_page() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.list = AsyncMock(return_value=([make_import_task()], 3))
+
+    result = asyncio.run(
+        ImportService(repository, session).list_tasks(
+            page=1,
+            page_size=2,
+            status=TaskStatus.PENDING,
+            source_id="src_test_001",
+        )
+    )
+
+    assert result.total == 3
+    assert result.has_next is True
+    assert result.items[0].source_id == "src_test_001"
+    assert result.items[0].accepted_count == 1
+    repository.list.assert_awaited_once_with(
+        page=1,
+        page_size=2,
+        status="pending",
+        source_id="src_test_001",
+    )
+
+
 def test_import_endpoint_returns_accepted_task() -> None:
     service = MagicMock(spec=ImportService)
     service.create_job_postings_import = AsyncMock(
@@ -179,6 +242,50 @@ def test_import_endpoint_returns_accepted_task() -> None:
         "accepted_count": 1,
         "rejected_count": 2,
     }
+
+
+def test_list_import_tasks_endpoint_returns_pagination() -> None:
+    task = make_import_task()
+    service = MagicMock(spec=ImportService)
+    service.list_tasks = AsyncMock(
+        return_value=ImportTaskPageResult(
+            items=[
+                ImportTaskSummaryResult(
+                    task_id=task.task_id,
+                    source_id=task.source_id,
+                    task_type="import_job_postings",
+                    status=task.status,
+                    progress=float(task.progress),
+                    accepted_count=task.accepted_count,
+                    rejected_count=task.rejected_count,
+                    processed_count=task.processed_count,
+                    failed_count=task.failed_count,
+                    message=task.message,
+                    created_at=task.created_at,
+                    updated_at=task.updated_at,
+                )
+            ],
+            page=1,
+            page_size=20,
+            total=1,
+            has_next=False,
+        )
+    )
+
+    result = asyncio.run(
+        list_import_tasks(
+            service=service,
+            page=1,
+            page_size=20,
+            task_status=TaskStatus.PENDING,
+            source_id="src_test_001",
+        )
+    )
+
+    assert result["success"] is True
+    assert result["data"]["total"] == 1
+    assert result["data"]["items"][0]["task_id"] == "task_import_001"
+    assert result["data"]["items"][0]["source_id"] == "src_test_001"
 
 
 def test_import_endpoint_returns_404_for_unknown_source() -> None:
@@ -253,8 +360,19 @@ def test_import_request_validation_uses_400_error_envelope() -> None:
     assert response.json()["error"]["details"][0]["field"] == "items"
 
 
+def test_import_list_validation_uses_400_error_envelope() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/imports?page=0&page_size=101")
+
+    assert response.status_code == 400
+    fields = {detail["field"] for detail in response.json()["error"]["details"]}
+    assert fields == {"page", "page_size"}
+
+
 def test_import_openapi_matches_contract_response_models() -> None:
     schema = create_app().openapi()
+    list_operation = schema["paths"]["/api/v1/imports"]["get"]
     create_operation = schema["paths"]["/api/v1/imports/job-postings"]["post"]
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
 
@@ -264,5 +382,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert get_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/TaskResponse"}
+    assert list_operation["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskListResponse"}
+    assert "422" not in list_operation["responses"]
     assert "422" not in create_operation["responses"]
     assert "422" not in get_operation["responses"]

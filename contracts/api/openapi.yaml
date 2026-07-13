@@ -117,6 +117,33 @@ paths:
         "400":
           $ref: "#/components/responses/ValidationError"
 
+  /imports:
+    get:
+      tags: [data-sources]
+      summary: 查询导入任务列表
+      operationId: listImportTasks
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/TaskStatus"
+        - name: source_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 导入任务分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-list.json
+
   /imports/job-postings:
     post:
       tags: [data-sources]
@@ -1096,6 +1123,44 @@ components:
           type: string
           format: date-time
 
+    ImportTaskSummary:
+      type: object
+      required: [task_id, source_id, task_type, status, progress, accepted_count, rejected_count, processed_count, failed_count, created_at, updated_at]
+      properties:
+        task_id:
+          type: string
+        source_id:
+          type: string
+        task_type:
+          type: string
+          const: import_job_postings
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        accepted_count:
+          type: integer
+          minimum: 0
+        rejected_count:
+          type: integer
+          minimum: 0
+        processed_count:
+          type: integer
+          minimum: 0
+        failed_count:
+          type: integer
+          minimum: 0
+        message:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
     DataSource:
       type: object
       required: [source_id, name, source_type, trust_level, status]
@@ -1813,6 +1878,21 @@ components:
                   type: integer
                 rejected_count:
                   type: integer
+
+    ImportTaskListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/ImportTaskSummary"
 
     TaskResponse:
       allOf:

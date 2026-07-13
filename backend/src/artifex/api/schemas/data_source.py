@@ -134,3 +134,33 @@ class TaskResponse(BaseModel):
     data: Task
     error: None
     meta: ApiMeta
+
+
+class ImportTaskSummary(BaseModel):
+    task_id: str
+    source_id: str
+    task_type: Literal["import_job_postings"]
+    status: TaskStatus
+    progress: float = Field(ge=0, le=1)
+    accepted_count: int = Field(ge=0)
+    rejected_count: int = Field(ge=0)
+    processed_count: int = Field(ge=0)
+    failed_count: int = Field(ge=0)
+    message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ImportTaskPage(BaseModel):
+    items: list[ImportTaskSummary]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
+class ImportTaskListResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskPage
+    error: None
+    meta: ApiMeta

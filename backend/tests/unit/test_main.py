@@ -62,6 +62,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/data-sources",
         "/api/v1/health",
         "/api/v1/health/dependencies",
+        "/api/v1/imports",
         "/api/v1/imports/job-postings",
         "/api/v1/imports/{task_id}",
     ]
