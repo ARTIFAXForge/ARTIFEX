@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -107,3 +108,56 @@ def test_shared_enums_match_openapi(
     openapi_schema = load_openapi_schemas()[openapi_schema_name]
 
     assert nested_value(data_schema, data_path) == nested_value(openapi_schema, openapi_path), case_name
+
+
+def test_job_extraction_fixture_matches_intermediate_schema() -> None:
+    schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
+
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    assert not list(validator.iter_errors(result))
+
+
+@pytest.mark.parametrize(
+    ("property_name", "openapi_schema_name"),
+    [
+        ("field", "Field"),
+        ("level", "JobLevel"),
+    ],
+)
+def test_job_extraction_enums_match_openapi(
+    property_name: str,
+    openapi_schema_name: str,
+) -> None:
+    extraction_schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
+    openapi_schema = load_openapi_schemas()[openapi_schema_name]
+
+    assert extraction_schema["properties"][property_name]["enum"] == openapi_schema[
+        "enum"
+    ]
+
+
+def test_job_extraction_rejects_downstream_generated_ids() -> None:
+    schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
+    validator = Draft202012Validator(schema)
+
+    result_with_job_id = deepcopy(result)
+    result_with_job_id["job_id"] = "job_generated_downstream"
+    result_with_skill_id = deepcopy(result)
+    result_with_skill_id["skills"][0]["skill_id"] = "skill_generated_downstream"
+
+    assert list(validator.iter_errors(result_with_job_id))
+    assert list(validator.iter_errors(result_with_skill_id))
+
+
+def test_job_extraction_requires_evidence_for_model_conclusions() -> None:
+    schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
+    validator = Draft202012Validator(schema)
+
+    result["skills"][0]["evidence_segment_ids"] = []
+
+    assert list(validator.iter_errors(result))

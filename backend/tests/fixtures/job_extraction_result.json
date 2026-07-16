@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "normalized_title": "高级机器学习工程师",
+  "normalized_title_confidence": 0.98,
+  "normalized_title_evidence_segment_ids": [
+    "seg_title"
+  ],
+  "field": "artificial_intelligence",
+  "field_confidence": 0.96,
+  "field_evidence_segment_ids": [
+    "seg_002"
+  ],
+  "level": "senior",
+  "level_confidence": 0.91,
+  "level_evidence_segment_ids": [
+    "seg_title",
+    "seg_001"
+  ],
+  "definition": {
+    "text": "负责机器学习模型的研发、训练与生产部署。",
+    "confidence": 0.94,
+    "evidence_segment_ids": [
+      "seg_001",
+      "seg_003"
+    ]
+  },
+  "responsibilities": [
+    {
+      "text": "研发并优化机器学习模型。",
+      "confidence": 0.97,
+      "evidence_segment_ids": [
+        "seg_001"
+      ]
+    },
+    {
+      "text": "将模型部署到生产环境并持续监控。",
+      "confidence": 0.93,
+      "evidence_segment_ids": [
+        "seg_003"
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "name": "Python",
+      "requirement_type": "required",
+      "weight": 0.95,
+      "confidence": 0.99,
+      "evidence_segment_ids": [
+        "seg_002"
+      ]
+    },
+    {
+      "name": "PyTorch",
+      "requirement_type": "preferred",
+      "weight": 0.75,
+      "confidence": 0.9,
+      "evidence_segment_ids": [
+        "seg_004"
+      ]
+    }
+  ],
+  "application_scenarios": [
+    {
+      "text": "面向推荐系统训练和部署模型。",
+      "confidence": 0.88,
+      "evidence_segment_ids": [
+        "seg_003"
+      ]
+    }
+  ],
+  "overall_confidence": 0.93,
+  "warnings": []
+}

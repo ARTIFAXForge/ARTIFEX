@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/job-extraction.schema.json",
+  "title": "ARTIFEX Job Extraction Result",
+  "description": "LLM 岗位抽取的中间结果；稳定业务 ID 和版本号由下游确定性流程生成。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "normalized_title",
+    "normalized_title_confidence",
+    "normalized_title_evidence_segment_ids",
+    "field",
+    "field_confidence",
+    "field_evidence_segment_ids",
+    "level",
+    "level_confidence",
+    "level_evidence_segment_ids",
+    "definition",
+    "responsibilities",
+    "skills",
+    "application_scenarios",
+    "overall_confidence",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "normalized_title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "normalized_title_confidence": {
+      "$ref": "#/$defs/confidence"
+    },
+    "normalized_title_evidence_segment_ids": {
+      "$ref": "#/$defs/evidence_segment_ids"
+    },
+    "field": {
+      "type": "string",
+      "enum": [
+        "artificial_intelligence",
+        "big_data",
+        "intelligent_system",
+        "iot",
+        "cloud_computing",
+        "software_engineering"
+      ]
+    },
+    "field_confidence": {
+      "$ref": "#/$defs/confidence"
+    },
+    "field_evidence_segment_ids": {
+      "$ref": "#/$defs/evidence_segment_ids"
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "intern",
+        "junior",
+        "intermediate",
+        "senior",
+        "expert"
+      ]
+    },
+    "level_confidence": {
+      "$ref": "#/$defs/confidence"
+    },
+    "level_evidence_segment_ids": {
+      "$ref": "#/$defs/evidence_segment_ids"
+    },
+    "definition": {
+      "$ref": "#/$defs/supported_text"
+    },
+    "responsibilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/supported_text"
+      }
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/extracted_skill"
+      }
+    },
+    "application_scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/supported_text"
+      }
+    },
+    "overall_confidence": {
+      "$ref": "#/$defs/confidence"
+    },
+    "warnings": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "evidence_segment_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^seg_[A-Za-z0-9_-]+$"
+      }
+    },
+    "supported_text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "confidence",
+        "evidence_segment_ids"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confidence": {
+          "$ref": "#/$defs/confidence"
+        },
+        "evidence_segment_ids": {
+          "$ref": "#/$defs/evidence_segment_ids"
+        }
+      }
+    },
+    "extracted_skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "requirement_type",
+        "weight",
+        "confidence",
+        "evidence_segment_ids"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "requirement_type": {
+          "type": "string",
+          "enum": [
+            "required",
+            "preferred"
+          ]
+        },
+        "weight": {
+          "$ref": "#/$defs/confidence"
+        },
+        "confidence": {
+          "$ref": "#/$defs/confidence"
+        },
+        "evidence_segment_ids": {
+          "$ref": "#/$defs/evidence_segment_ids"
+        }
+      }
+    }
+  }
+}
