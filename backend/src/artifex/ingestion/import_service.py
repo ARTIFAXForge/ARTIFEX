@@ -8,7 +8,9 @@ from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.cleaning import EmptyJobPostingError, JobPostingCleaner
 from artifex.models.import_task import (
+    CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -92,9 +94,11 @@ class ImportService:
         self,
         repository: ImportTaskRepository,
         session: AsyncSession,
+        cleaner: JobPostingCleaner,
     ) -> None:
         self._repository = repository
         self._session = session
+        self._cleaner = cleaner
 
     async def create_job_postings_import(
         self, command: ImportJobPostingsCommand
@@ -110,6 +114,7 @@ class ImportService:
         seen: set[str] = set()
         recorded: set[str] = set()
         raw_postings: list[RawJobPosting] = []
+        cleaned_postings: list[CleanedJobPosting] = []
         task_items: list[ImportTaskItem] = []
         rejected_count = 0
 
@@ -131,6 +136,24 @@ class ImportService:
 
             seen.add(item.external_id)
             recorded.add(item.external_id)
+            try:
+                cleaning_result = self._cleaner.clean(
+                    title=item.title,
+                    raw_text=item.raw_text,
+                )
+            except EmptyJobPostingError as error:
+                rejected_count += 1
+                task_items.append(
+                    ImportTaskItem(
+                        task_id=task_id,
+                        external_id=item.external_id,
+                        status="rejected",
+                        error_code="CLEANING_EMPTY_CONTENT",
+                        error_message=str(error),
+                    )
+                )
+                continue
+
             raw_posting_id = f"raw_job_{uuid4().hex}"
             raw_postings.append(
                 RawJobPosting(
@@ -145,6 +168,14 @@ class ImportService:
                     content_hash=sha256(item.raw_text.encode("utf-8")).hexdigest(),
                     published_at=item.published_at,
                     processing_status=TaskStatus.PENDING.value,
+                )
+            )
+            cleaned_postings.append(
+                CleanedJobPosting(
+                    cleaned_posting_id=f"cleaned_job_{uuid4().hex}",
+                    raw_posting_id=raw_posting_id,
+                    content_hash=cleaning_result.content_hash,
+                    cleaning_result=cleaning_result.to_dict(),
                 )
             )
             task_items.append(
@@ -165,11 +196,13 @@ class ImportService:
             processed_count=0,
             failed_count=0,
             progress=0,
-            message="岗位数据已接收，等待处理",
+            message="岗位数据已完成清洗，等待后续处理",
         )
         try:
             self._repository.add_task(task)
             self._repository.add_raw_postings(raw_postings)
+            await self._repository.flush()
+            self._repository.add_cleaned_postings(cleaned_postings)
             await self._repository.flush()
             self._repository.add_task_items(task_items)
             await self._repository.flush()

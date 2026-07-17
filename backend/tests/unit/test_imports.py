@@ -2,11 +2,13 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,7 @@ from artifex.api.routers.imports import (
     list_import_tasks,
 )
 from artifex.api.schemas.data_source import ImportJobPostingsRequest
+from artifex.cleaning import JobPostingCleaner
 from artifex.ingestion.import_service import (
     ImportAcceptedResult,
     ImportConflictError,
@@ -29,12 +32,16 @@ from artifex.ingestion.import_service import (
 )
 from artifex.main import create_app
 from artifex.models.import_task import (
+    CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
     TaskStatus,
 )
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def import_payload() -> ImportJobPostingsRequest:
@@ -108,7 +115,9 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     repository.flush = AsyncMock()
 
     result = asyncio.run(
-        ImportService(repository, session).create_job_postings_import(import_command())
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).create_job_postings_import(import_command())
     )
 
     assert result.task_id.startswith("task_import_")
@@ -116,23 +125,74 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert result.accepted_count == 1
     assert result.rejected_count == 2
     raw_postings = repository.add_raw_postings.call_args.args[0]
+    cleaned_postings = repository.add_cleaned_postings.call_args.args[0]
     task_items = repository.add_task_items.call_args.args[0]
     assert all(isinstance(record, RawJobPosting) for record in raw_postings)
+    assert all(isinstance(record, CleanedJobPosting) for record in cleaned_postings)
     assert all(isinstance(record, ImportTaskItem) for record in task_items)
     assert len(raw_postings) == 1
     assert raw_postings[0].external_id == "job_new"
     assert len(raw_postings[0].content_hash) == 64
+    assert len(cleaned_postings) == 1
+    assert cleaned_postings[0].raw_posting_id == raw_postings[0].raw_posting_id
+    cleaning_schema = json.loads(
+        (ROOT / "contracts/data/job-cleaning.schema.json").read_text(encoding="utf-8")
+    )
+    assert not list(
+        Draft202012Validator(cleaning_schema).iter_errors(
+            cleaned_postings[0].cleaning_result
+        )
+    )
     assert {item.status for item in task_items} == {"accepted", "rejected"}
-    assert repository.flush.await_count == 2
+    assert repository.flush.await_count == 3
     assert [call[0] for call in repository.method_calls] == [
         "source_exists",
         "existing_external_ids",
         "add_task",
         "add_raw_postings",
         "flush",
+        "add_cleaned_postings",
+        "flush",
         "add_task_items",
         "flush",
     ]
+
+
+def test_service_rejects_item_when_cleaning_produces_no_body() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.flush = AsyncMock()
+    command = ImportJobPostingsCommand(
+        source_id="src_test_001",
+        items=[
+            RawJobPostingCommand(
+                external_id="job_empty_after_cleaning",
+                title="AI Engineer",
+                company=None,
+                location=None,
+                raw_text="---\n===",
+                url=None,
+                published_at=None,
+            )
+        ],
+    )
+
+    result = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).create_job_postings_import(command)
+    )
+
+    assert result.accepted_count == 0
+    assert result.rejected_count == 1
+    repository.add_raw_postings.assert_called_once_with([])
+    repository.add_cleaned_postings.assert_called_once_with([])
+    task_item = repository.add_task_items.call_args.args[0][0]
+    assert task_item.status == "rejected"
+    assert task_item.error_code == "CLEANING_EMPTY_CONTENT"
+    assert task_item.raw_posting_id is None
 
 
 def test_service_rejects_unknown_data_source() -> None:
@@ -142,9 +202,9 @@ def test_service_rejects_unknown_data_source() -> None:
 
     with pytest.raises(SourceNotFoundError):
         asyncio.run(
-            ImportService(repository, session).create_job_postings_import(
-                import_command()
-            )
+            ImportService(
+                repository, session, JobPostingCleaner()
+            ).create_job_postings_import(import_command())
         )
 
     repository.add_task.assert_not_called()
@@ -162,9 +222,9 @@ def test_service_translates_integrity_error_and_rolls_back() -> None:
 
     with pytest.raises(ImportConflictError):
         asyncio.run(
-            ImportService(repository, session).create_job_postings_import(
-                import_command()
-            )
+            ImportService(
+                repository, session, JobPostingCleaner()
+            ).create_job_postings_import(import_command())
         )
 
     session.rollback.assert_awaited_once_with()
@@ -202,7 +262,7 @@ def test_service_lists_import_task_page() -> None:
     repository.list = AsyncMock(return_value=([make_import_task()], 3))
 
     result = asyncio.run(
-        ImportService(repository, session).list_tasks(
+        ImportService(repository, session, JobPostingCleaner()).list_tasks(
             page=1,
             page_size=2,
             status=TaskStatus.PENDING,
