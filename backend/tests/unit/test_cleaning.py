@@ -98,6 +98,16 @@ def test_cleaner_uses_injected_html_to_markdown_converter() -> None:
     assert result.normalized_text == "Python\nSQL"
 
 
+def test_cleaner_preserves_literal_html_tag_names_without_content_type() -> None:
+    result = JobPostingCleaner().clean(
+        title="Frontend Engineer",
+        raw_text="Required knowledge: <div> and <p> tags",
+    )
+
+    assert result.normalized_text == "Required knowledge: <div> and <p> tags"
+    assert result.warnings == ()
+
+
 @pytest.mark.parametrize(
     ("title", "raw_text"),
     [

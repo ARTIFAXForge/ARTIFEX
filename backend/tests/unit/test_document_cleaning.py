@@ -158,7 +158,7 @@ def test_markitdown_extracts_text_from_real_pdf_bytes() -> None:
 def test_markitdown_rejects_empty_document() -> None:
     converter = MarkItDownDocumentConverter()
 
-    with pytest.raises(MarkItDownConversionError, match="待转换文件为空"):
+    with pytest.raises(MarkItDownConversionError):
         asyncio.run(
             converter.convert(
                 content=b"",

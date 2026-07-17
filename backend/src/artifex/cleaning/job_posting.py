@@ -13,9 +13,11 @@ from artifex.cleaning.markitdown_document import convert_html_to_markdown
 
 SCHEMA_VERSION = "1.0.0"
 
-_HTML_RE = re.compile(
-    r"</?(?:html|body|p|div|br|li|ul|ol|h[1-6]|section|article|script|style)\b",
-    re.IGNORECASE,
+_HTML_DOCTYPE_RE = re.compile(r"<!doctype\s+html\b", re.IGNORECASE)
+_HTML_PAIRED_TAG_RE = re.compile(
+    r"<(?P<tag>html|body|p|div|li|ul|ol|h[1-6]|section|article|script|style)"
+    r"\b[^>]*>.*?</(?P=tag)\s*>",
+    re.IGNORECASE | re.DOTALL,
 )
 _BULLET_RE = re.compile(r"^(?:(?:\d+[.)、])|[\-*•●▪◦·])\s*")
 _SEPARATOR_RE = re.compile(r"^[\-=_*~·•]{3,}$")
@@ -139,13 +141,21 @@ class JobPostingCleaner:
             if content_type is not None
             else None
         )
-        is_html = normalized_content_type in {"text/html", "application/xhtml+xml"} or (
-            normalized_content_type is None and _HTML_RE.search(raw_text) is not None
-        )
+        is_html = normalized_content_type in {
+            "text/html",
+            "application/xhtml+xml",
+        } or (normalized_content_type is None and _looks_like_html(raw_text))
         if not is_html:
             return raw_text, False
 
         return self._html_converter(raw_text), True
+
+
+def _looks_like_html(value: str) -> bool:
+    return (
+        _HTML_DOCTYPE_RE.search(value) is not None
+        or _HTML_PAIRED_TAG_RE.search(value) is not None
+    )
 
 
 def _clean_body(text: str) -> tuple[list[tuple[int, str, str]], int]:

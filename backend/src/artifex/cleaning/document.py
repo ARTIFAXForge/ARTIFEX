@@ -7,16 +7,14 @@ from typing import Protocol
 from artifex.cleaning.job_posting import JobCleaningResult, JobPostingCleaner
 
 
-_LOCAL_TEXT_MEDIA_TYPES = {
+_LOCAL_UTF8_MEDIA_TYPES = {
     "application/json",
     "application/markdown",
+    "application/xhtml+xml",
     "text/csv",
+    "text/html",
     "text/markdown",
     "text/plain",
-}
-_LOCAL_HTML_MEDIA_TYPES = {
-    "application/xhtml+xml",
-    "text/html",
 }
 _MARKITDOWN_DOCUMENT_MEDIA_TYPES = {
     "application/pdf",
@@ -69,19 +67,11 @@ class DocumentCleaningService:
             content_type=content_type,
         )
 
-        if media_type in _LOCAL_TEXT_MEDIA_TYPES:
+        if media_type in _LOCAL_UTF8_MEDIA_TYPES:
             text = _decode_utf8(content)
             return self._cleaner.clean(
                 title=title,
                 raw_text=text,
-                content_type=media_type,
-            )
-
-        if media_type in _LOCAL_HTML_MEDIA_TYPES:
-            html = _decode_utf8(content)
-            return self._cleaner.clean(
-                title=title,
-                raw_text=html,
                 content_type=media_type,
             )
 
