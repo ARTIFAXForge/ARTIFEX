@@ -23,7 +23,7 @@ class MarkItDownDocumentConverter:
         filename: str | None,
     ) -> str:
         if not content:
-            raise MarkItDownConversionError("待转换文件为空")
+            raise MarkItDownConversionError("Document content is empty")
 
         try:
             markdown = await asyncio.to_thread(
@@ -34,11 +34,11 @@ class MarkItDownDocumentConverter:
             )
         except Exception as error:
             raise MarkItDownConversionError(
-                f"MarkItDown 无法转换 {media_type} 文件"
+                f"MarkItDown failed to convert {media_type} document"
             ) from error
 
         if not markdown:
-            raise MarkItDownConversionError("MarkItDown 返回了空文档")
+            raise MarkItDownConversionError("MarkItDown returned an empty document")
         return markdown
 
     @staticmethod
