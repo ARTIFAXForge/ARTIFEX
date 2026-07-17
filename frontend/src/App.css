@@ -1,0 +1,245 @@
+#root {
+  width: 100%;
+  max-width: none;
+  border: 0;
+  text-align: left;
+}
+
+#center {
+  width: min(1080px, calc(100% - 40px));
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: 64px 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 32px;
+}
+
+#center > header {
+  max-width: 720px;
+}
+
+#center > header > p:first-child {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+#center > header h1 {
+  margin: 12px 0 16px;
+  font-size: clamp(36px, 5vw, 56px);
+  line-height: 1.08;
+}
+
+#center > header > p:last-child {
+  max-width: 640px;
+  line-height: 1.7;
+}
+
+#center > section {
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+#center > section > header {
+  padding-bottom: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+#center > section > header > p:first-child {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+#center > section > header h2 {
+  margin: 6px 0 8px;
+  font-size: 30px;
+}
+
+#center section section {
+  margin-bottom: 28px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--code-bg);
+}
+
+#center section section h3 {
+  margin: 0 0 20px;
+  color: var(--text-h);
+  font-size: 20px;
+}
+
+#center .data-source-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+#center .data-source-form__field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#center .data-source-form__field--wide {
+  grid-column: 1 / -1;
+}
+
+#center .data-source-form label {
+  color: var(--text-h);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#center .data-source-form input,
+#center .data-source-form select,
+#center .data-source-form textarea,
+#center .data-source-form button {
+  box-sizing: border-box;
+  border-radius: 9px;
+  font: inherit;
+}
+
+#center .data-source-form input,
+#center .data-source-form select {
+  min-height: 42px;
+}
+
+#center .data-source-form input,
+#center .data-source-form select,
+#center .data-source-form textarea {
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+#center .data-source-form textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+#center .data-source-form input:focus,
+#center .data-source-form select:focus,
+#center .data-source-form textarea:focus {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+#center .data-source-form button {
+  grid-column: 1 / -1;
+  justify-self: end;
+  min-width: 180px;
+  min-height: 42px;
+  padding: 8px 18px;
+  color: var(--bg);
+  font-weight: 700;
+  background: var(--text-h);
+  border: 1px solid var(--text-h);
+  cursor: pointer;
+}
+
+#center .data-source-form button:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+#center .data-source-form button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+#center .data-source-form > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+#center section section > p {
+  margin-top: 16px;
+}
+
+#center [role='alert'] {
+  color: #c2413b;
+}
+
+#center ul {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+#center li {
+  min-width: 0;
+}
+
+#center article {
+  height: 100%;
+  padding: 22px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+#center article h3 {
+  margin: 0 0 12px;
+  color: var(--text-h);
+  font-size: 20px;
+}
+
+#center article p {
+  line-height: 1.6;
+}
+
+#center article p + p {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+@media (max-width: 760px) {
+  #center {
+    width: min(100% - 28px, 1080px);
+    padding: 32px 0;
+  }
+
+  #center > section {
+    padding: 22px;
+  }
+
+  #center section section {
+    padding: 18px;
+  }
+
+  #center .data-source-form {
+    grid-template-columns: 1fr;
+  }
+
+  #center .data-source-form__field--wide,
+  #center .data-source-form button,
+  #center .data-source-form > p {
+    grid-column: 1;
+  }
+
+  #center .data-source-form button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #center ul {
+    grid-template-columns: 1fr;
+  }
+}
