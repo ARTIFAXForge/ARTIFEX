@@ -25,6 +25,7 @@ pipelines/
 
 流水线输出应能通过以下 schema 校验：
 
+- `contracts/data/job-cleaning.schema.json`
 - `contracts/data/job.schema.json`
 - `contracts/data/job-extraction.schema.json`
 - `contracts/data/skill.schema.json`
@@ -34,6 +35,8 @@ pipelines/
 `contracts/api/openapi.yaml` 和 `contracts/api/examples/` 是对外 API 业务对象字段与枚举的规范源。`contracts/data/` 中的 Schema 镜像统一响应中 `data` 字段的对象结构，供流水线输出和 Mock 数据执行一致性校验。
 
 `job-extraction.schema.json` 是 LLM 抽取阶段的中间契约，只包含可由源文本支持的结论和 evidence segment 引用。`job_id`、`skill_id` 和岗位版本号由下游确定性流程生成，不属于模型输出。
+
+`job-cleaning.schema.json` 是清洗阶段的中间契约。TXT、Markdown 和 HTML 由轻量文本组件处理；PDF、DOCX、XLS/XLSX 和 PPTX 通过 MarkItDown 在本地转换为 Markdown，不调用远程模型，也不加载本地大语言模型。所有输入随后统一执行 Unicode、空白和列表符号归一化、重复片段移除，并为标题及正文片段生成稳定的 `seg_*` 标识。文档转换结果会写入 `markitdown_conversion` 警告，方便下游审核和评估。扫描版 PDF 和图片简历需要额外 OCR 能力，当前不会把仅含图片元数据的结果当作正文。
 
 面向 API 的 mock 或 fixture 输出，也应和 `contracts/api/openapi.yaml`、`contracts/api/examples/` 保持一致。
 
