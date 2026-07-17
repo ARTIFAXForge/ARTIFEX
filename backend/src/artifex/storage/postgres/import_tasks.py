@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.data_source import DataSource
 from artifex.models.import_task import (
+    CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -34,6 +35,9 @@ class ImportTaskRepository:
 
     def add_raw_postings(self, raw_postings: list[RawJobPosting]) -> None:
         self._session.add_all(raw_postings)
+
+    def add_cleaned_postings(self, cleaned_postings: list[CleanedJobPosting]) -> None:
+        self._session.add_all(cleaned_postings)
 
     def add_task_items(self, task_items: list[ImportTaskItem]) -> None:
         self._session.add_all(task_items)

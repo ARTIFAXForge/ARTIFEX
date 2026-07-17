@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -10,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
@@ -114,6 +116,30 @@ class RawJobPosting(Base):
     )
 
 
+class CleanedJobPosting(Base):
+    __tablename__ = "cleaned_job_postings"
+    __table_args__ = (
+        UniqueConstraint("raw_posting_id", name="uq_cleaned_job_postings_raw_posting"),
+    )
+
+    cleaned_posting_id: Mapped[str] = mapped_column(String, primary_key=True)
+    raw_posting_id: Mapped[str] = mapped_column(
+        ForeignKey("raw_job_postings.raw_posting_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    cleaning_result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class ImportTaskItem(Base):
     __tablename__ = "import_task_items"
     __table_args__ = (
@@ -122,7 +148,9 @@ class ImportTaskItem(Base):
         ),
     )
 
-    item_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    item_id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
     task_id: Mapped[str] = mapped_column(
         ForeignKey("import_tasks.task_id", ondelete="CASCADE"),
         nullable=False,

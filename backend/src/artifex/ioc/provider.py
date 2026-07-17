@@ -113,8 +113,9 @@ class AppProvider(Provider):
         self,
         repository: ImportTaskRepository,
         session: AsyncSession,
+        cleaner: JobPostingCleaner,
     ) -> ImportService:
-        return ImportService(repository, session)
+        return ImportService(repository, session, cleaner)
 
     @provide(scope=Scope.APP)
     async def provide_llm_model(
