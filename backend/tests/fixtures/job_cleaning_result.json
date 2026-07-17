@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "normalized_title": "高级AI工程师",
+  "normalized_text": "职位描述:\n- 负责 AI 模型训练与部署。\n任职要求:\nPython 3.12",
+  "content_hash": "932f840f45d227d0ddac87237b948362e5cc1bb2503bf647989973e89aecd0df",
+  "segments": [
+    {
+      "segment_id": "seg_title",
+      "kind": "title",
+      "text": "高级AI工程师",
+      "source_text": "高级ＡＩ工程师​",
+      "source_order": 0
+    },
+    {
+      "segment_id": "seg_95b50c847ee5fea9",
+      "kind": "body",
+      "text": "职位描述:",
+      "source_text": "职位描述：",
+      "source_order": 1
+    },
+    {
+      "segment_id": "seg_717b1c245e90df30",
+      "kind": "body",
+      "text": "- 负责 AI 模型训练与部署。",
+      "source_text": "• 负责　AI 模型训练与部署。",
+      "source_order": 3
+    },
+    {
+      "segment_id": "seg_0deb04008ed78432",
+      "kind": "body",
+      "text": "任职要求:",
+      "source_text": "​任职要求：",
+      "source_order": 5
+    },
+    {
+      "segment_id": "seg_b8688dde49bc7a83",
+      "kind": "body",
+      "text": "Python 3.12",
+      "source_text": "Python   3.12",
+      "source_order": 6
+    }
+  ],
+  "removed_duplicate_count": 1,
+  "warnings": [
+    "duplicate_segments_removed"
+  ]
+}

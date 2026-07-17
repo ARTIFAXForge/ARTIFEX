@@ -2,10 +2,15 @@ from collections.abc import AsyncIterator
 
 from dishka import Provider, Scope, provide
 from loguru import logger
-from neo4j import AsyncDriver, Neo4jDriver
+from neo4j import AsyncDriver
 from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from artifex.cleaning import (
+    DocumentCleaningService,
+    JobPostingCleaner,
+    MarkItDownDocumentConverter,
+)
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.llm import create_llm_model
@@ -25,6 +30,24 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_logger(self) -> type(logger):
         return logger
+
+    @provide(scope=Scope.APP)
+    def provide_job_posting_cleaner(self) -> JobPostingCleaner:
+        return JobPostingCleaner()
+
+    @provide(scope=Scope.APP)
+    def provide_markitdown_document_converter(
+        self,
+    ) -> MarkItDownDocumentConverter:
+        return MarkItDownDocumentConverter()
+
+    @provide(scope=Scope.APP)
+    def provide_document_cleaning_service(
+        self,
+        cleaner: JobPostingCleaner,
+        document_converter: MarkItDownDocumentConverter,
+    ) -> DocumentCleaningService:
+        return DocumentCleaningService(cleaner, document_converter)
 
     @provide(scope=Scope.APP)
     def provide_settings(self) -> Settings:
@@ -95,8 +118,8 @@ class AppProvider(Provider):
 
     @provide(scope=Scope.APP)
     async def provide_llm_model(
-            self,
-            settings: Settings,
+        self,
+        settings: Settings,
     ) -> AsyncIterator[Model]:
         model, client = create_llm_model(settings)
 
@@ -107,8 +130,8 @@ class AppProvider(Provider):
 
     @provide(scope=Scope.APP)
     async def provide_neo4j_driver(
-            self,
-            settings: Settings,
+        self,
+        settings: Settings,
     ) -> AsyncIterator[AsyncDriver]:
         driver = create_neo4j_driver(settings)
 
@@ -120,11 +143,11 @@ class AppProvider(Provider):
 
     @provide(scope=Scope.APP)
     def provide_health_check_service(
-            self,
-            session_factory: AsyncSessionFactory,
-            llm_model: Model,
-            neo4j_driver: AsyncDriver,
-            settings: Settings,
+        self,
+        session_factory: AsyncSessionFactory,
+        llm_model: Model,
+        neo4j_driver: AsyncDriver,
+        settings: Settings,
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,

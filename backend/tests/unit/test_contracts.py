@@ -120,6 +120,16 @@ def test_job_extraction_fixture_matches_intermediate_schema() -> None:
     assert not list(validator.iter_errors(result))
 
 
+def test_job_cleaning_result_matches_intermediate_schema() -> None:
+    schema = load_json(DATA_CONTRACTS / "job-cleaning.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/job_cleaning_result.json")
+
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    assert not list(validator.iter_errors(result))
+
+
 @pytest.mark.parametrize(
     ("property_name", "openapi_schema_name"),
     [

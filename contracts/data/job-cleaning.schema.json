@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/job-cleaning.schema.json",
+  "title": "ARTIFEX Job Cleaning Result",
+  "description": "岗位清洗阶段的确定性输出，为后续抽取提供可追溯的证据片段。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "normalized_title",
+    "normalized_text",
+    "content_hash",
+    "segments",
+    "removed_duplicate_count",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "normalized_title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "normalized_text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "$ref": "#/$defs/segment"
+      }
+    },
+    "removed_duplicate_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "html_markup_removed",
+          "duplicate_segments_removed",
+          "markitdown_conversion"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segment_id",
+        "kind",
+        "text",
+        "source_text",
+        "source_order"
+      ],
+      "properties": {
+        "segment_id": {
+          "type": "string",
+          "pattern": "^seg_[A-Za-z0-9_-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "title",
+            "body"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_order": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

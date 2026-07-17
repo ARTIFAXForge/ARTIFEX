@@ -2,6 +2,11 @@ import asyncio
 
 import pytest
 
+from artifex.cleaning import (
+    DocumentCleaningService,
+    JobPostingCleaner,
+    MarkItDownDocumentConverter,
+)
 from artifex.core.settings import Settings
 from artifex.ioc.container import create_container
 
@@ -30,3 +35,38 @@ def test_container_provides_application_settings(
 
     settings = asyncio.run(resolve_settings())
     assert settings.llm_model == "example-model"
+
+
+def test_container_provides_singleton_job_posting_cleaner() -> None:
+    async def resolve_cleaner() -> tuple[JobPostingCleaner, JobPostingCleaner]:
+        container = create_container()
+        try:
+            first = await container.get(JobPostingCleaner)
+            second = await container.get(JobPostingCleaner)
+            return first, second
+        finally:
+            await container.close()
+
+    first, second = asyncio.run(resolve_cleaner())
+
+    assert first is second
+
+
+def test_container_provides_markitdown_document_cleaning_service() -> None:
+    async def resolve_components() -> tuple[
+        DocumentCleaningService,
+        MarkItDownDocumentConverter,
+    ]:
+        container = create_container()
+        try:
+            return (
+                await container.get(DocumentCleaningService),
+                await container.get(MarkItDownDocumentConverter),
+            )
+        finally:
+            await container.close()
+
+    service, converter = asyncio.run(resolve_components())
+
+    assert isinstance(service, DocumentCleaningService)
+    assert isinstance(converter, MarkItDownDocumentConverter)
