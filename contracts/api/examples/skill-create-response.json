@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "data": {
+    "skill_id": "skill_langgraph",
+    "status": "draft"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_skill_create_001",
+    "timestamp": "2026-07-18T08:01:00Z"
+  }
+}

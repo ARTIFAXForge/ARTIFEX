@@ -1,0 +1,8 @@
+{
+  "skill_name": "LangGraph",
+  "category": "ai_application",
+  "description": "用于构建有状态大模型工作流的框架。",
+  "aliases": [
+    "LangGraph Framework"
+  ]
+}

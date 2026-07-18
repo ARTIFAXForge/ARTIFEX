@@ -15,7 +15,7 @@ database/postgres/
 ## 设计原则
 
 - 表名和字段名使用 `snake_case`。
-- 主业务实体使用带前缀的稳定文本 ID，例如 `src_*`、`task_*`、`job_*`、`jobv_*`、`skill_*` 和 `evd_*`。
+- 主业务实体使用带前缀的稳定文本 ID，例如 `src_*`、`task_*`、`job_*`、`jobv_*`、`skill_*` 和 `ev_*`。
 - 时间字段统一使用 `timestamptz`，应用和数据库内部以 UTC 保存，对外按调用方时区展示。
 - 所有外键列都建立索引；高频筛选字段根据查询计划补充组合索引。
 - 置信度和权重使用 `numeric(5,4)`，并限制在 `0` 到 `1` 之间。
@@ -31,7 +31,7 @@ database/postgres/
 | 层级 | 内容 | 主要表 |
 |---|---|---|
 | 来源层 | 数据来自哪里 | `data_sources` |
-| 原始层 | 未清洗、未确认的数据 | `raw_job_postings` |
+| 原始层 | 原始和确定性清洗后的数据 | `raw_job_postings`、`cleaned_job_postings` |
 | 任务层 | 导入和处理状态 | `import_tasks`、`import_task_items` |
 | 抽取层 | LLM 运行记录和原文证据 | `extraction_runs`、`evidences` |
 | 业务层 | 审核后的岗位和技能 | `jobs`、`job_versions`、`skills` |
@@ -47,8 +47,12 @@ erDiagram
     IMPORT_TASKS ||--o{ IMPORT_TASK_ITEMS : contains
     RAW_JOB_POSTINGS ||--o{ IMPORT_TASK_ITEMS : imported_as
 
+    RAW_JOB_POSTINGS ||--|| CLEANED_JOB_POSTINGS : cleaned_as
     RAW_JOB_POSTINGS ||--o{ EXTRACTION_RUNS : processed_by
+    CLEANED_JOB_POSTINGS ||--o{ EXTRACTION_RUNS : input_to
     RAW_JOB_POSTINGS ||--o{ EVIDENCES : contains
+    CLEANED_JOB_POSTINGS ||--o{ EVIDENCES : segments
+    EXTRACTION_RUNS ||--o{ EVIDENCES : emits
 
     JOBS ||--o{ JOB_VERSIONS : has
     JOB_VERSIONS ||--o{ JOB_VERSION_SOURCES : supported_by
@@ -132,6 +136,23 @@ UNIQUE (source_id, external_id)
 
 MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增加 `object_key`、`content_type` 和 `file_size`，正文文件转入对象存储。
 
+### `cleaned_job_postings`
+
+保存当前 Cleaner 的确定性输出。该表已经由 migration `20260717_0003` 创建，
+每条原始 JD 当前只保留一份清洗结果。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `cleaned_posting_id` | `text` PK | 例如 `cleaned_job_*` |
+| `raw_posting_id` | `text` FK, UNIQUE | 关联 `raw_job_postings.raw_posting_id` |
+| `content_hash` | `varchar(64)` | `normalized_title + normalized_text` 的 SHA-256 |
+| `cleaning_result` | `json` | 完整 `JobCleaningResult`，含 `segments[].segment_id` |
+| `created_at` | `timestamptz` | 创建时间 |
+| `updated_at` | `timestamptz` | 更新时间 |
+
+`cleaning_result` 必须先通过 `contracts/data/job-cleaning.schema.json` 校验。抽取器
+只能引用其中实际存在的 `segment_id`，不得生成新的 segment ID。
+
 ## 导入任务
 
 ### `import_tasks`
@@ -194,6 +215,7 @@ UNIQUE (task_id, external_id)
 |---|---|---|
 | `extraction_id` | `text` PK | 例如 `ext_*` |
 | `raw_posting_id` | `text` FK | 被处理的原始 JD |
+| `cleaned_posting_id` | `text` FK | 本次抽取使用的确定性清洗结果 |
 | `model_name` | `varchar(200)` | 模型名称 |
 | `prompt_version` | `varchar(50)` | 提示词版本 |
 | `schema_version` | `varchar(50)` | 结构化输出版本 |
@@ -210,14 +232,21 @@ UNIQUE (task_id, external_id)
 ### `evidences`
 
 保存结构化结论所引用的原文片段。任何模型派生的岗位职责和技能都应能追溯到这里。
+本表只保存可复用的“证据事实”，不直接表达它证明了哪个技能。岗位技能语义由
+`job_version_skills` 与 `job_skill_evidences` 共同表达。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `evidence_id` | `text` PK | 例如 `evd_*` |
+| `evidence_id` | `text` PK | 例如 `ev_*` |
+| `extraction_id` | `text` FK | 产生证据的 `extraction_runs.extraction_id` |
 | `raw_posting_id` | `text` FK | 原始 JD |
-| `start_offset` | `integer` | 原文起始字符位置 |
-| `end_offset` | `integer` | 原文结束字符位置 |
-| `text_span` | `text` | 证据原文 |
+| `cleaned_posting_id` | `text` FK | 证据所在的清洗结果 |
+| `segment_id` | `varchar(100)` | `JobCleaningResult.segments[].segment_id` |
+| `start_offset` | `integer` | 能映射回 `raw_text` 时的起始字符位置，可空 |
+| `end_offset` | `integer` | 能映射回 `raw_text` 时的结束字符位置，可空 |
+| `text_span` | `text` | 清洗 segment 的 `text` |
+| `source_text` | `text` | 清洗 segment 的 `source_text` |
+| `source_order` | `integer` | 清洗 segment 的 `source_order` |
 | `confidence` | `numeric(5,4)` | 抽取置信度 |
 | `extractor_version` | `varchar(50)` | 抽取器版本 |
 | `created_at` | `timestamptz` | 创建时间 |
@@ -225,11 +254,24 @@ UNIQUE (task_id, external_id)
 建议约束：
 
 ```sql
-CHECK (start_offset >= 0)
-CHECK (end_offset > start_offset)
+CHECK (
+    (start_offset IS NULL AND end_offset IS NULL)
+    OR (start_offset >= 0 AND end_offset > start_offset)
+)
+CHECK (source_order >= 0)
 CHECK (confidence BETWEEN 0 AND 1)
-UNIQUE (raw_posting_id, start_offset, end_offset, extractor_version)
+UNIQUE (extraction_id, segment_id)
 ```
+
+`segment_id` 是当前清洗和抽取契约之间的权威引用。HTML 转 Markdown 或文本
+归一化后不一定能可靠恢复 raw text offset，因此 offsets 必须成对出现且允许为空，
+不能为了满足非空约束伪造位置。`extraction_id` 负责把证据追溯到具体模型、Prompt、
+Schema 和原始响应。
+
+持久化时为本次抽取引用到的每个唯一 segment 创建一条 evidence；同一 segment
+支持多个结论时只创建一次。`evidences.confidence` 取所有引用该 segment 的结论
+置信度最大值，具体岗位技能结论的置信度仍保存在
+`job_version_skills.confidence`，两者不得混用。
 
 ## 岗位及版本
 
@@ -299,6 +341,11 @@ draft → needs_review → published → archived
 PRIMARY KEY (job_version_id, raw_posting_id)
 ```
 
+创建岗位版本时，Service 应根据所有 `JobSkillInput.evidence_ids` 查询
+`evidences.raw_posting_id`，去重后写入 `job_version_sources`，保证岗位版本可以
+回溯到原始 JD。`contribution_weight` 的计算口径目前没有 API 或评测依据，保持
+“待确认”；实现前不得自行填入随机权重。
+
 ### `job_responsibilities`
 
 保存岗位版本的核心职责。
@@ -339,8 +386,8 @@ PRIMARY KEY (job_version_id, raw_posting_id)
 | `normalized_name` | `varchar(200)` | 用于去重和查找的名称 |
 | `category` | `varchar(50)` | 技能类别 |
 | `description` | `text` | 技能说明，可空 |
-| `status` | `varchar(20)` | `active`、`merged` 或 `deprecated` |
-| `merged_into_skill_id` | `text` FK | 合并后的技能，可空 |
+| `status` | `varchar(20)` | 审核状态，取值与 OpenAPI `ReviewStatus` 完全一致 |
+| `merged_into_skill_id` | `text` FK | 因合并而归档时指向保留的规范技能，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -348,12 +395,32 @@ PRIMARY KEY (job_version_id, raw_posting_id)
 
 ```sql
 UNIQUE (normalized_name)
-CHECK (status IN ('active', 'merged', 'deprecated'))
 CHECK (
-    (status = 'merged' AND merged_into_skill_id IS NOT NULL)
-    OR (status <> 'merged' AND merged_into_skill_id IS NULL)
+    status IN (
+        'draft',
+        'needs_review',
+        'published',
+        'archived',
+        'approved',
+        'rejected'
+    )
 )
+CHECK (
+    merged_into_skill_id IS NULL
+    OR status = 'archived'
+)
+CHECK (merged_into_skill_id IS NULL OR merged_into_skill_id <> skill_id)
 ```
+
+`contracts/api/openapi.yaml` 是技能状态的唯一规范源。普通归档使用
+`status = 'archived'` 且 `merged_into_skill_id IS NULL`；技能合并使用
+`status = 'archived'` 且 `merged_into_skill_id` 指向目标技能。禁止在数据库中
+另行引入 `active`、`merged` 或 `deprecated` 状态。
+
+`POST /api/v1/skills` 只负责创建规范技能词典项，不携带岗位证据。
+岗位 JD 中“某岗位要求某技能”的证据应在建立 `job_version_skills` 关系时写入，
+再通过 `job_skill_evidences` 关联，不能把关系证据直接挂到 `skills`。
+新建技能的初始状态固定为 `draft`。
 
 ### `skill_aliases`
 
@@ -378,6 +445,12 @@ UNIQUE (normalized_alias)
 
 保存岗位版本与技能的多对多关系。
 
+接口层的每个岗位技能项必须同时携带 `skill_id`、`weight`、`confidence` 和
+非空且不重复的 `evidence_ids`。`required_skills` 和 `preferred_skills` 分别映射
+为 `requirement_type = 'required'` 和 `requirement_type = 'preferred'`。岗位请求
+不再接受顶层 `evidence_ids`；岗位详情中的顶层 `evidence` 是所有岗位技能关系
+证据的去重展开结果，不对应额外的证据内容表。
+
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_version_skill_id` | `text` PK | 关系的稳定 ID |
@@ -391,11 +464,14 @@ UNIQUE (normalized_alias)
 建议约束：
 
 ```sql
-UNIQUE (job_version_id, skill_id, requirement_type)
+UNIQUE (job_version_id, skill_id)
 CHECK (requirement_type IN ('required', 'preferred'))
 CHECK (weight BETWEEN 0 AND 1)
 CHECK (confidence BETWEEN 0 AND 1)
 ```
+
+同一 `skill_id` 不得同时出现在请求的 `required_skills` 和 `preferred_skills` 中；
+新建或更新岗位时遇到该冲突返回 `400`，不做静默覆盖。
 
 ### `job_skill_evidences`
 
@@ -412,6 +488,42 @@ CHECK (confidence BETWEEN 0 AND 1)
 ```sql
 PRIMARY KEY (job_version_skill_id, evidence_id)
 ```
+
+`evidences` 是全项目共用的证据内容表，不为技能另建重复的证据内容表。
+`job_skill_evidences` 只是多对多关联表：一条原文证据可以支持多条岗位技能
+关系，一条岗位技能关系也可以由多条原文证据共同支持。
+
+写入关系前必须 `SELECT` 校验全部 `skill_id` 和 `evidence_id` 存在，技能未归档，
+且 evidence 关联的 `raw_posting_id` 有效；任一 ID 无效时整个岗位版本事务回滚。
+`job_skill_evidences.job_version_skill_id` 删除时级联清理关联行，
+`evidence_id` 默认使用 `ON DELETE RESTRICT`，避免仍被业务关系引用的证据被删除。
+
+### 技能合并事务
+
+`POST /api/v1/skills/merge` 必须在一个 PostgreSQL 事务中完成全部迁移：
+
+1. 使用 `SELECT ... FOR UPDATE` 锁定目标技能和所有来源技能。
+2. 目标和来源状态只允许 `draft`、`needs_review`、`approved` 或 `published`；
+   拒绝目标技能出现在来源列表、来源 ID 重复、状态为 `archived/rejected`、
+   `merged_into_skill_id` 非空，或任一技能不存在。这些冲突返回 `400`、`404`
+   或 `409`，事务不产生任何写入。
+3. 把每个来源技能的规范名称转成目标技能别名，并把来源技能已有别名迁移到
+   目标技能；目标已有同一 `normalized_alias` 时去重，别名属于第三个技能时
+   返回 `409`。
+4. 把来源 `job_version_skills` 迁移到目标技能。
+5. 同一岗位版本出现重复关系时，已有目标关系优先保留；没有已有目标关系时，
+   按 `created_at`、`job_version_skill_id` 升序保留第一条，保证结果可重复。
+   `required` 优先于 `preferred`，`weight` 和 `confidence` 分别取所有候选关系的
+   最大值。
+6. 把来源关系的 `job_skill_evidences` 全部迁移到保留关系，并按联合主键去重。
+7. 将所有来源技能更新为 `status = 'archived'`，并设置
+   `merged_into_skill_id = target_skill_id`。
+8. 写入 `audit_logs` 和 `outbox_events`，随后一次提交；任一步骤失败全部回滚。
+
+合并成功响应中的 `status` 固定为 `succeeded`，并返回实际迁移的别名数、
+实际改写 `skill_id` 的关系数、迁移后新增的证据关联数和被折叠的关系数。
+目标侧已经存在的别名或证据关联不计入迁移数。Outbox Worker 根据事件更新
+Neo4j 中的 `Skill` 节点和岗位技能关系。
 
 ## 审计和 Neo4j 同步
 
@@ -434,7 +546,7 @@ PRIMARY KEY (job_version_skill_id, evidence_id)
 
 ### `outbox_events`
 
-通过事务型 Outbox 可靠地把已发布岗位同步到 Neo4j，避免同一个请求同时写两个数据库造成不一致。
+通过事务型 Outbox 可靠地把已发布岗位和技能合并结果同步到 Neo4j，避免同一个请求同时写两个数据库造成不一致。
 
 | 字段 | 类型 |
 |---|---|
@@ -453,9 +565,9 @@ PRIMARY KEY (job_version_skill_id, evidence_id)
 推荐同步流程：
 
 ```text
-发布岗位版本
+发布岗位版本或合并技能
     ↓ 同一个 PostgreSQL 事务
-更新 job_versions + 写入 outbox_events
+更新 PostgreSQL 业务表 + 写入 outbox_events
     ↓ 后台任务
 写入 Neo4j
     ↓
@@ -500,16 +612,17 @@ CREATE INDEX idx_outbox_events_pending
 2. `import_tasks`
 3. `raw_job_postings`
 4. `import_task_items`
-5. `extraction_runs`
-6. `evidences`
-7. `jobs`
-8. `job_versions`
-9. `job_version_sources`
-10. `job_responsibilities`、`job_scenarios`
-11. `skills`、`skill_aliases`
-12. `job_version_skills`、`job_skill_evidences`
-13. `audit_logs`
-14. `outbox_events`
+5. `cleaned_job_postings`（已由 `20260717_0003` 创建）
+6. `extraction_runs`
+7. `evidences`
+8. `jobs`
+9. `job_versions`
+10. `job_version_sources`
+11. `job_responsibilities`、`job_scenarios`
+12. `skills`、`skill_aliases`
+13. `job_version_skills`、`job_skill_evidences`
+14. `audit_logs`
+15. `outbox_events`
 
 MVP 先实现以上表。简历、匹配、推荐、岗位演化和评测对应的表，在相关功能进入开发时再单独设计和迁移。
 

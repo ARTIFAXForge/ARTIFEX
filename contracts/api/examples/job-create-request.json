@@ -1,0 +1,28 @@
+{
+  "job_name": "大模型应用工程师",
+  "field": "artificial_intelligence",
+  "level": "intermediate",
+  "definition": "负责大模型应用、检索增强生成和服务化能力建设。",
+  "core_responsibilities": [
+    "开发和维护大模型应用服务"
+  ],
+  "required_skills": [
+    {
+      "skill_id": "skill_python",
+      "weight": 0.95,
+      "confidence": 0.96,
+      "evidence_ids": ["ev_001"]
+    }
+  ],
+  "preferred_skills": [
+    {
+      "skill_id": "skill_langgraph",
+      "weight": 0.75,
+      "confidence": 0.84,
+      "evidence_ids": ["ev_003"]
+    }
+  ],
+  "application_scenarios": [
+    "企业知识库问答"
+  ]
+}

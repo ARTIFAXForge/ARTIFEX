@@ -9,7 +9,8 @@
     "skill_name",
     "normalized_name",
     "category",
-    "status"
+    "status",
+    "merged_into_skill_id"
   ],
   "properties": {
     "skill_id": {
@@ -55,6 +56,13 @@
         "approved",
         "rejected"
       ]
+    },
+    "merged_into_skill_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
     }
   }
 }

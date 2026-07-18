@@ -17,12 +17,14 @@
         "skill_id": "skill_python",
         "skill_name": "Python",
         "weight": 0.9,
+        "confidence": 0.94,
         "evidence_ids": ["ev_001"]
       },
       {
         "skill_id": "skill_rag",
         "skill_name": "RAG",
         "weight": 0.85,
+        "confidence": 0.92,
         "evidence_ids": ["ev_002"]
       }
     ],
@@ -31,6 +33,7 @@
         "skill_id": "skill_langgraph",
         "skill_name": "LangGraph",
         "weight": 0.6,
+        "confidence": 0.86,
         "evidence_ids": ["ev_003"]
       }
     ],
@@ -43,11 +46,12 @@
       {
         "evidence_id": "ev_001",
         "source_id": "src_job_board_001",
+        "raw_posting_id": "raw_job_001",
+        "segment_id": "seg_python_requirement",
         "source_type": "job_board",
         "source_name": "示例招聘网站",
         "url": "https://example.com/jobs/001",
         "collected_at": "2026-07-09T09:00:00+08:00",
-        "field": "required_skills",
         "text_span": "熟悉 Python，有大模型应用开发经验",
         "confidence": 0.94
       }
