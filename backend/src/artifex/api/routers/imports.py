@@ -20,6 +20,8 @@ from artifex.ingestion.import_service import (
     ImportConflictError,
     ImportJobPostingsCommand,
     ImportService,
+    ImportTaskNotFoundError,
+    ImportTaskNotRerunnableError,
     RawJobPostingCommand,
     SourceNotFoundError,
 )
@@ -120,6 +122,53 @@ async def import_job_postings(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("IMPORT_CONFLICT", "导入数据发生唯一性冲突，请重试"),
+        )
+
+    data = ImportTaskAccepted(
+        task_id=task.task_id,
+        status=task.status,
+        accepted_count=task.accepted_count,
+        rejected_count=task.rejected_count,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{task_id}/rerun",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ImportTaskAcceptedResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "导入任务不存在",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "导入任务当前不能重新运行",
+        },
+    },
+)
+async def rerun_import_task(
+    task_id: str,
+    service: FromDishka[ImportService],
+) -> Any:
+    """Clone a completed import task into a new pending task."""
+    try:
+        task = await service.rerun_task(task_id)
+    except ImportTaskNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("IMPORT_TASK_NOT_FOUND", "导入任务不存在"),
+        )
+    except ImportTaskNotRerunnableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("IMPORT_TASK_NOT_RERUNNABLE", str(error)),
+        )
+    except ImportConflictError:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("IMPORT_CONFLICT", "重新运行任务创建失败，请重试"),
         )
 
     data = ImportTaskAccepted(

@@ -8,6 +8,8 @@ from artifex.cleaning import (
     MarkItDownDocumentConverter,
 )
 from artifex.core.settings import Settings
+from artifex.extraction import JobPostingExtractor
+from artifex.ingestion.import_worker import ImportWorker
 from artifex.ioc.container import create_container
 
 
@@ -70,3 +72,32 @@ def test_container_provides_markitdown_document_cleaning_service() -> None:
 
     assert isinstance(service, DocumentCleaningService)
     assert isinstance(converter, MarkItDownDocumentConverter)
+
+
+def test_container_provides_import_worker_and_extractor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
+    monkeypatch.setenv("ARTIFEX_NEO4J_USER", "neo4j")
+    monkeypatch.setenv("ARTIFEX_NEO4J_PASSWORD", "neo4j-secret")
+    monkeypatch.setenv("ARTIFEX_NEO4J_DB", "neo4j")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_USER", "artifex_user")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_PASSWORD", "postgres-secret")
+    monkeypatch.setenv("ARTIFEX_POSTGRES_DB", "artifex_db")
+
+    async def resolve_components() -> tuple[ImportWorker, JobPostingExtractor]:
+        container = create_container()
+        try:
+            return (
+                await container.get(ImportWorker),
+                await container.get(JobPostingExtractor),
+            )
+        finally:
+            await container.close()
+
+    worker, extractor = asyncio.run(resolve_components())
+
+    assert isinstance(worker, ImportWorker)
+    assert isinstance(extractor, JobPostingExtractor)

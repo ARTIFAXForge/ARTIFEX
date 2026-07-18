@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import yaml
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
@@ -16,6 +17,7 @@ from artifex.api.routers.imports import (
     get_import_task,
     import_job_postings,
     list_import_tasks,
+    rerun_import_task,
 )
 from artifex.api.schemas.data_source import ImportJobPostingsRequest
 from artifex.cleaning import JobPostingCleaner
@@ -26,6 +28,8 @@ from artifex.ingestion.import_service import (
     ImportService,
     ImportTaskPageResult,
     ImportTaskResult,
+    ImportTaskNotFoundError,
+    ImportTaskNotRerunnableError,
     ImportTaskSummaryResult,
     RawJobPostingCommand,
     SourceNotFoundError,
@@ -38,7 +42,10 @@ from artifex.models.import_task import (
     RawJobPosting,
     TaskStatus,
 )
-from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.import_tasks import (
+    ImportRerunItem,
+    ImportTaskRepository,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -256,6 +263,29 @@ def test_repository_lists_filtered_import_tasks() -> None:
     assert page_query._limit_clause.value == 1
 
 
+def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
+    session = MagicMock(spec=AsyncSession)
+    query_result = MagicMock()
+    query_result.all.return_value = [
+        MagicMock(raw_posting_id="raw_job_001", external_id="job_001"),
+        MagicMock(raw_posting_id="raw_job_002", external_id="job_002"),
+    ]
+    session.execute = AsyncMock(return_value=query_result)
+
+    items = asyncio.run(
+        ImportTaskRepository(session).list_rerunnable_items("task_import_001")
+    )
+
+    assert items == [
+        ImportRerunItem("raw_job_001", "job_001"),
+        ImportRerunItem("raw_job_002", "job_002"),
+    ]
+    query = str(session.execute.await_args.args[0])
+    assert "JOIN raw_job_postings" in query
+    assert "JOIN cleaned_job_postings" in query
+    assert "import_task_items.task_id" in query
+
+
 def test_service_lists_import_task_page() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=ImportTaskRepository)
@@ -280,6 +310,146 @@ def test_service_lists_import_task_page() -> None:
         status="pending",
         source_id="src_test_001",
     )
+
+
+def test_service_reruns_terminal_task_without_modifying_source() -> None:
+    source_task = make_import_task(
+        status=TaskStatus.FAILED.value,
+        accepted_count=2,
+        rejected_count=1,
+        processed_count=2,
+        failed_count=2,
+        progress=Decimal("1"),
+        message="岗位数据 LLM 抽取全部失败",
+    )
+    source_values = {
+        "task_id": source_task.task_id,
+        "status": source_task.status,
+        "processed_count": source_task.processed_count,
+        "failed_count": source_task.failed_count,
+        "message": source_task.message,
+    }
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(return_value=source_task)
+    repository.list_rerunnable_items = AsyncMock(
+        return_value=[
+            ImportRerunItem("raw_job_001", "job_001"),
+            ImportRerunItem("raw_job_002", "job_002"),
+        ]
+    )
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).rerun_task(
+            source_task.task_id
+        )
+    )
+
+    assert result.task_id.startswith("task_import_")
+    assert result.task_id != source_task.task_id
+    assert result.status == TaskStatus.PENDING.value
+    assert result.accepted_count == 2
+    assert result.rejected_count == 0
+    assert {
+        "task_id": source_task.task_id,
+        "status": source_task.status,
+        "processed_count": source_task.processed_count,
+        "failed_count": source_task.failed_count,
+        "message": source_task.message,
+    } == source_values
+
+    new_task = repository.add_task.call_args.args[0]
+    assert new_task.task_id == result.task_id
+    assert new_task.source_id == source_task.source_id
+    assert new_task.progress == 0
+    assert source_task.task_id in new_task.message
+    new_items = repository.add_task_items.call_args.args[0]
+    assert {item.task_id for item in new_items} == {result.task_id}
+    assert {item.raw_posting_id for item in new_items} == {
+        "raw_job_001",
+        "raw_job_002",
+    }
+    assert {item.status for item in new_items} == {"accepted"}
+    assert repository.flush.await_count == 2
+
+
+@pytest.mark.parametrize("task_status", [TaskStatus.PENDING, TaskStatus.RUNNING])
+def test_service_rejects_rerun_for_non_terminal_task(
+    task_status: TaskStatus,
+) -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(
+        return_value=make_import_task(status=task_status.value)
+    )
+    repository.list_rerunnable_items = AsyncMock()
+
+    with pytest.raises(ImportTaskNotRerunnableError):
+        asyncio.run(
+            ImportService(repository, session, JobPostingCleaner()).rerun_task(
+                "task_import_001"
+            )
+        )
+
+    repository.list_rerunnable_items.assert_not_awaited()
+    repository.add_task.assert_not_called()
+
+
+def test_service_rejects_rerun_when_source_task_has_no_processable_items() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(
+        return_value=make_import_task(status=TaskStatus.FAILED.value)
+    )
+    repository.list_rerunnable_items = AsyncMock(return_value=[])
+
+    with pytest.raises(ImportTaskNotRerunnableError):
+        asyncio.run(
+            ImportService(repository, session, JobPostingCleaner()).rerun_task(
+                "task_import_001"
+            )
+        )
+
+    repository.add_task.assert_not_called()
+
+
+def test_service_rejects_rerun_when_source_task_is_missing() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(return_value=None)
+
+    with pytest.raises(ImportTaskNotFoundError):
+        asyncio.run(
+            ImportService(repository, session, JobPostingCleaner()).rerun_task(
+                "task_missing"
+            )
+        )
+
+    repository.add_task.assert_not_called()
+
+
+def test_service_rolls_back_when_rerun_task_conflicts() -> None:
+    source_task = make_import_task(status=TaskStatus.FAILED.value)
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(return_value=source_task)
+    repository.list_rerunnable_items = AsyncMock(
+        return_value=[ImportRerunItem("raw_job_001", "job_001")]
+    )
+    repository.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("conflict"))
+    )
+
+    with pytest.raises(ImportConflictError):
+        asyncio.run(
+            ImportService(repository, session, JobPostingCleaner()).rerun_task(
+                source_task.task_id
+            )
+        )
+
+    session.rollback.assert_awaited_once_with()
 
 
 def test_import_endpoint_returns_accepted_task() -> None:
@@ -361,6 +531,59 @@ def test_import_endpoint_returns_404_for_unknown_source() -> None:
     assert json.loads(result.body)["error"]["code"] == "DATA_SOURCE_NOT_FOUND"
 
 
+def test_rerun_import_endpoint_returns_new_accepted_task() -> None:
+    service = MagicMock(spec=ImportService)
+    service.rerun_task = AsyncMock(
+        return_value=ImportAcceptedResult(
+            task_id="task_import_new",
+            status=TaskStatus.PENDING.value,
+            accepted_count=2,
+            rejected_count=0,
+        )
+    )
+
+    result = asyncio.run(rerun_import_task("task_import_old", service))
+
+    assert result["success"] is True
+    assert result["data"] == {
+        "task_id": "task_import_new",
+        "status": "pending",
+        "accepted_count": 2,
+        "rejected_count": 0,
+    }
+    service.rerun_task.assert_awaited_once_with("task_import_old")
+
+
+def test_rerun_import_endpoint_returns_404_when_task_is_missing() -> None:
+    service = MagicMock(spec=ImportService)
+    service.rerun_task = AsyncMock(
+        side_effect=ImportTaskNotFoundError("task_missing")
+    )
+
+    result = asyncio.run(rerun_import_task("task_missing", service))
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 404
+    assert json.loads(result.body)["error"]["code"] == "IMPORT_TASK_NOT_FOUND"
+
+
+def test_rerun_import_endpoint_returns_409_when_task_is_not_rerunnable() -> None:
+    service = MagicMock(spec=ImportService)
+    service.rerun_task = AsyncMock(
+        side_effect=ImportTaskNotRerunnableError("导入任务尚未结束，不能重新运行")
+    )
+
+    result = asyncio.run(rerun_import_task("task_import_running", service))
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 409
+    body = json.loads(result.body)
+    assert body["error"] == {
+        "code": "IMPORT_TASK_NOT_RERUNNABLE",
+        "message": "导入任务尚未结束，不能重新运行",
+    }
+
+
 def test_get_import_task_returns_contract_task() -> None:
     task = make_import_task()
     service = MagicMock(spec=ImportService)
@@ -435,6 +658,7 @@ def test_import_openapi_matches_contract_response_models() -> None:
     list_operation = schema["paths"]["/api/v1/imports"]["get"]
     create_operation = schema["paths"]["/api/v1/imports/job-postings"]["post"]
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
+    rerun_operation = schema["paths"]["/api/v1/imports/{task_id}/rerun"]["post"]
 
     assert create_operation["responses"]["202"]["content"]["application/json"][
         "schema"
@@ -445,6 +669,20 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert list_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskListResponse"}
+    assert rerun_operation["responses"]["202"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
     assert "422" not in list_operation["responses"]
     assert "422" not in create_operation["responses"]
     assert "422" not in get_operation["responses"]
+    assert "422" not in rerun_operation["responses"]
+
+    static_schema = yaml.safe_load(
+        (ROOT / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
+    )
+    static_rerun = static_schema["paths"]["/imports/{task_id}/rerun"]["post"]
+    assert static_rerun["operationId"] == "rerunImportTask"
+    assert set(static_rerun["responses"]) == {"202", "404", "409"}
+    assert static_rerun["responses"]["202"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}

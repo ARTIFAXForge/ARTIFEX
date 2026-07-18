@@ -183,6 +183,10 @@ pending → running → succeeded
 pending/running → cancelled
 ```
 
+重新运行只接受 `succeeded`、`failed` 或 `cancelled` 终态任务。系统生成新的
+`task_import_*`，并为原任务中具有完整原始与清洗数据的岗位创建新的
+`import_task_items`；原任务、原任务明细和既有 `extraction_runs` 均保持不变。
+
 ### `import_task_items`
 
 记录批量导入中每条 JD 的处理结果，支持部分成功和失败定位。
@@ -210,6 +214,7 @@ UNIQUE (task_id, external_id)
 ### `extraction_runs`
 
 记录每一次模型抽取，支持重试、模型对比、提示词回归和评测。
+该表已经由 migration `20260718_0004` 创建，并由岗位导入 Worker 写入。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -232,6 +237,7 @@ UNIQUE (task_id, external_id)
 ### `evidences`
 
 保存结构化结论所引用的原文片段。任何模型派生的岗位职责和技能都应能追溯到这里。
+该表已经由 migration `20260718_0004` 创建。
 本表只保存可复用的“证据事实”，不直接表达它证明了哪个技能。岗位技能语义由
 `job_version_skills` 与 `job_skill_evidences` 共同表达。
 
@@ -613,8 +619,8 @@ CREATE INDEX idx_outbox_events_pending
 3. `raw_job_postings`
 4. `import_task_items`
 5. `cleaned_job_postings`（已由 `20260717_0003` 创建）
-6. `extraction_runs`
-7. `evidences`
+6. `extraction_runs`（已由 `20260718_0004` 创建）
+7. `evidences`（已由 `20260718_0004` 创建）
 8. `jobs`
 9. `job_versions`
 10. `job_version_sources`

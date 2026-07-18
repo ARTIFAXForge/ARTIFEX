@@ -1,4 +1,4 @@
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_temperature: float = 0.0
+    import_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    import_worker_stale_after_seconds: float = Field(default=900.0, gt=0)
 
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str
@@ -27,5 +29,3 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
-    
-    

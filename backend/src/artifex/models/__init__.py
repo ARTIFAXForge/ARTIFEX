@@ -14,6 +14,11 @@ from artifex.models.import_task import (
     RawJobPosting,
     TaskStatus,
 )
+from artifex.models.extraction import (
+    Evidence,
+    ExtractionRun,
+    ExtractionStatus,
+)
 
 __all__ = [
     "Base",
@@ -21,6 +26,9 @@ __all__ = [
     "DataSourceStatus",
     "SourceType",
     "TrustLevel",
+    "Evidence",
+    "ExtractionRun",
+    "ExtractionStatus",
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",

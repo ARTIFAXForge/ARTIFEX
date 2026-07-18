@@ -1,5 +1,7 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from contextlib import suppress
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
@@ -16,6 +18,7 @@ from artifex.core.health import (
 )
 from artifex.core.logging import configure_logging
 from artifex.ioc.container import create_container
+from artifex.ingestion.import_worker import ImportWorker
 
 
 @asynccontextmanager
@@ -25,6 +28,9 @@ async def lifespan(
     container: AsyncContainer = (
         app.state.dishka_container
     )
+
+    import_worker: ImportWorker | None = None
+    worker_task: asyncio.Task[None] | None = None
 
     try:
         logger.info(
@@ -77,9 +83,23 @@ async def lifespan(
                 "in degraded mode"
             )
 
+        import_worker = await container.get(ImportWorker)
+        worker_task = asyncio.create_task(
+            import_worker.run(),
+            name="artifex-import-worker",
+        )
         yield
 
     finally:
+        if import_worker is not None:
+            import_worker.stop()
+        if worker_task is not None:
+            try:
+                await asyncio.wait_for(worker_task, timeout=5)
+            except TimeoutError:
+                worker_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker_task
         await container.close()
         logger.info("Dishka container closed")
 

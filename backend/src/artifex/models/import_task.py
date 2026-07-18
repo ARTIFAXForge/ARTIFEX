@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     JSON,
     Numeric,
     String,
@@ -46,6 +47,11 @@ class ImportTask(Base):
             "accepted_count >= 0 AND rejected_count >= 0 "
             "AND processed_count >= 0 AND failed_count >= 0",
             name="ck_import_tasks_counts",
+        ),
+        Index(
+            "ix_import_tasks_status_created_at",
+            "status",
+            "created_at",
         ),
     )
 

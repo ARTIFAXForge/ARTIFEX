@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from time import perf_counter
+from typing import Annotated, Any, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_ai import Agent, RunContext
+from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.models import Model
+
+from artifex.cleaning import JobCleaningResult
+from artifex.core.settings import Settings
+from artifex.llm.prompts import (
+    JOB_POSTING_EXTRACTION_INSTRUCTIONS,
+    JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
+    render_job_posting_extraction_prompt,
+)
+
+
+SCHEMA_VERSION = "1.0.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.0.0"
+
+_CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
+
+
+class JobField(StrEnum):
+    ARTIFICIAL_INTELLIGENCE = "artificial_intelligence"
+    BIG_DATA = "big_data"
+    INTELLIGENT_SYSTEM = "intelligent_system"
+    IOT = "iot"
+    CLOUD_COMPUTING = "cloud_computing"
+    SOFTWARE_ENGINEERING = "software_engineering"
+
+
+class JobLevel(StrEnum):
+    INTERN = "intern"
+    JUNIOR = "junior"
+    INTERMEDIATE = "intermediate"
+    SENIOR = "senior"
+    EXPERT = "expert"
+
+
+class RequirementType(StrEnum):
+    REQUIRED = "required"
+    PREFERRED = "preferred"
+
+
+Confidence = Annotated[float, Field(ge=0, le=1)]
+EvidenceSegmentId = Annotated[
+    str,
+    StringConstraints(pattern=r"^seg_[A-Za-z0-9_-]+$"),
+]
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SupportedText(_StrictModel):
+    text: Annotated[str, StringConstraints(min_length=1)]
+    confidence: Confidence
+    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+
+    @field_validator("evidence_segment_ids")
+    @classmethod
+    def validate_unique_evidence_ids(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("evidence_segment_ids 不能包含重复值")
+        return values
+
+
+class ExtractedSkill(_StrictModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    requirement_type: RequirementType
+    weight: Confidence
+    confidence: Confidence
+    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+
+    @field_validator("evidence_segment_ids")
+    @classmethod
+    def validate_unique_evidence_ids(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("evidence_segment_ids 不能包含重复值")
+        return values
+
+
+class JobExtractionResult(_StrictModel):
+    schema_version: Literal["1.0.0"]
+    normalized_title: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    normalized_title_confidence: Confidence
+    normalized_title_evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId], Field(min_length=1)
+    ]
+    field: JobField
+    field_confidence: Confidence
+    field_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    level: JobLevel
+    level_confidence: Confidence
+    level_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    definition: SupportedText
+    responsibilities: Annotated[list[SupportedText], Field(min_length=1)]
+    skills: Annotated[list[ExtractedSkill], Field(min_length=1)]
+    application_scenarios: list[SupportedText]
+    overall_confidence: Confidence
+    warnings: list[Annotated[str, StringConstraints(min_length=1)]]
+
+    @field_validator(
+        "normalized_title_evidence_segment_ids",
+        "field_evidence_segment_ids",
+        "level_evidence_segment_ids",
+        "warnings",
+    )
+    @classmethod
+    def validate_unique_values(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("列表不能包含重复值")
+        return values
+
+    @model_validator(mode="after")
+    def validate_evidence_references(self, info: ValidationInfo) -> JobExtractionResult:
+        context = info.context if isinstance(info.context, dict) else {}
+        allowed = context.get("evidence_segment_ids")
+        if allowed is None:
+            return self
+
+        unknown = self.evidence_segment_ids() - set(allowed)
+        if unknown:
+            values = ", ".join(sorted(unknown))
+            raise ValueError(f"抽取结果引用了不存在的 evidence segment: {values}")
+        return self
+
+    def evidence_segment_ids(self) -> set[str]:
+        return {segment_id for segment_id, _ in self.evidence_references()}
+
+    def evidence_references(self) -> list[tuple[str, float]]:
+        references: list[tuple[str, float]] = []
+
+        def append(segment_ids: list[str], confidence: float) -> None:
+            references.extend((segment_id, confidence) for segment_id in segment_ids)
+
+        append(
+            self.normalized_title_evidence_segment_ids,
+            self.normalized_title_confidence,
+        )
+        append(self.field_evidence_segment_ids, self.field_confidence)
+        append(self.level_evidence_segment_ids, self.level_confidence)
+        append(self.definition.evidence_segment_ids, self.definition.confidence)
+        for item in self.responsibilities:
+            append(item.evidence_segment_ids, item.confidence)
+        for item in self.skills:
+            append(item.evidence_segment_ids, item.confidence)
+        for item in self.application_scenarios:
+            append(item.evidence_segment_ids, item.confidence)
+        return references
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionDependencies:
+    evidence_segment_ids: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class JobExtractionOutcome:
+    result: JobExtractionResult
+    raw_response: dict[str, Any]
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+
+
+class JobExtractionError(RuntimeError):
+    """Raised when an LLM extraction cannot produce a valid contract result."""
+
+
+class JobPostingExtractor:
+    def __init__(self, model: Model, settings: Settings) -> None:
+        self.model_name = settings.llm_model
+        self.prompt_version = PROMPT_VERSION
+        self.schema_version = SCHEMA_VERSION
+        self.extractor_version = EXTRACTOR_VERSION
+        self._agent = Agent[ExtractionDependencies, JobExtractionResult](
+            model,
+            output_type=JobExtractionResult,
+            instructions=JOB_POSTING_EXTRACTION_INSTRUCTIONS,
+            deps_type=ExtractionDependencies,
+            validation_context=self._validation_context,
+            retries=settings.llm_max_retries,
+            model_settings={"temperature": settings.llm_temperature},
+        )
+
+    @staticmethod
+    def _validation_context(
+        context: RunContext[ExtractionDependencies],
+    ) -> dict[str, frozenset[str]]:
+        return {"evidence_segment_ids": context.deps.evidence_segment_ids}
+
+    async def extract(self, cleaning_result: dict[str, Any]) -> JobExtractionOutcome:
+        try:
+            document = _CLEANING_RESULT_ADAPTER.validate_python(cleaning_result)
+        except Exception as error:
+            raise JobExtractionError("持久化的岗位清洗结果不符合契约") from error
+
+        prompt_payload = {
+            "schema_version": document.schema_version,
+            "normalized_title": document.normalized_title,
+            "segments": [
+                {
+                    "segment_id": segment.segment_id,
+                    "kind": str(segment.kind),
+                    "text": segment.text,
+                }
+                for segment in document.segments
+            ],
+        }
+        dependencies = ExtractionDependencies(
+            evidence_segment_ids=frozenset(
+                segment.segment_id for segment in document.segments
+            )
+        )
+        started_at = perf_counter()
+        try:
+            run_result = await self._agent.run(
+                render_job_posting_extraction_prompt(prompt_payload),
+                deps=dependencies,
+            )
+        except Exception as error:
+            raise JobExtractionError(
+                f"LLM 岗位抽取失败：{type(error).__name__}: {error}"
+            ) from error
+
+        latency_ms = round((perf_counter() - started_at) * 1000)
+        raw_response = ModelMessagesTypeAdapter.dump_python(
+            [run_result.response], mode="json"
+        )[0]
+        usage = run_result.usage
+        return JobExtractionOutcome(
+            result=run_result.output,
+            raw_response=raw_response,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            latency_ms=latency_ms,
+        )
+
+
+__all__ = [
+    "EXTRACTOR_VERSION",
+    "PROMPT_VERSION",
+    "SCHEMA_VERSION",
+    "ExtractedSkill",
+    "JobExtractionError",
+    "JobExtractionOutcome",
+    "JobExtractionResult",
+    "JobField",
+    "JobLevel",
+    "JobPostingExtractor",
+    "RequirementType",
+    "SupportedText",
+]

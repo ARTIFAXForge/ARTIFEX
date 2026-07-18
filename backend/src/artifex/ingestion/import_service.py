@@ -27,6 +27,14 @@ class ImportConflictError(Exception):
     pass
 
 
+class ImportTaskNotFoundError(Exception):
+    pass
+
+
+class ImportTaskNotRerunnableError(Exception):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class RawJobPostingCommand:
     external_id: str
@@ -235,6 +243,58 @@ class ImportService:
             },
             created_at=task.created_at,
             updated_at=task.updated_at,
+        )
+
+    async def rerun_task(self, task_id: str) -> ImportAcceptedResult:
+        source_task = await self._repository.get(task_id)
+        if source_task is None:
+            raise ImportTaskNotFoundError(task_id)
+        if source_task.status not in {
+            TaskStatus.SUCCEEDED.value,
+            TaskStatus.FAILED.value,
+            TaskStatus.CANCELLED.value,
+        }:
+            raise ImportTaskNotRerunnableError("导入任务尚未结束，不能重新运行")
+
+        source_items = await self._repository.list_rerunnable_items(task_id)
+        if not source_items:
+            raise ImportTaskNotRerunnableError("导入任务没有可重新运行的岗位数据")
+
+        new_task_id = f"task_import_{uuid4().hex}"
+        new_task = ImportTask(
+            task_id=new_task_id,
+            source_id=source_task.source_id,
+            status=TaskStatus.PENDING.value,
+            accepted_count=len(source_items),
+            rejected_count=0,
+            processed_count=0,
+            failed_count=0,
+            progress=0,
+            message=f"由任务 {task_id} 重新运行，等待 LLM 岗位结构化抽取",
+        )
+        new_items = [
+            ImportTaskItem(
+                task_id=new_task_id,
+                raw_posting_id=item.raw_posting_id,
+                external_id=item.external_id,
+                status="accepted",
+            )
+            for item in source_items
+        ]
+        try:
+            self._repository.add_task(new_task)
+            await self._repository.flush()
+            self._repository.add_task_items(new_items)
+            await self._repository.flush()
+        except IntegrityError as error:
+            await self._session.rollback()
+            raise ImportConflictError from error
+
+        return ImportAcceptedResult(
+            task_id=new_task.task_id,
+            status=new_task.status,
+            accepted_count=new_task.accepted_count,
+            rejected_count=new_task.rejected_count,
         )
 
     async def list_tasks(

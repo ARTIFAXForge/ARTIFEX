@@ -1,0 +1,20 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.models.extraction import Evidence, ExtractionRun
+
+
+class ExtractionRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    def add_run(self, run: ExtractionRun) -> None:
+        self._session.add(run)
+
+    async def flush(self) -> None:
+        await self._session.flush()
+
+    def add_evidences(self, evidences: list[Evidence]) -> None:
+        self._session.add_all(evidences)
+
+
+__all__ = ["ExtractionRepository"]
