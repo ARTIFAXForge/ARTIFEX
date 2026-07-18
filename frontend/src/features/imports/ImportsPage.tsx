@@ -4,6 +4,7 @@ import {
   type FormEvent,
 } from 'react'
 import { ApiRequestError } from '../../api/client'
+import { ImportJobPostingsForm } from './ImportJobPostingsForm'
 import {
   getImportTasks,
   type ImportTaskPage,
@@ -140,6 +141,17 @@ export function ImportsPage() {
     setSourceIdFilter(normalizedSourceId)
   }
 
+  function handleImportAccepted(sourceId: string) {
+    setState({ status: 'loading' })
+    setStatusFilter('')
+    setSourceIdInput(sourceId)
+    setSourceIdFilter(sourceId)
+    setPage(1)
+    setRequestVersion(
+      (currentVersion) => currentVersion + 1,
+    )
+  }
+
   return (
     <section aria-labelledby="imports-heading">
       <header>
@@ -149,6 +161,10 @@ export function ImportsPage() {
           跟踪岗位 JD 数据的接收、处理进度和异常情况。
         </p>
       </header>
+
+      <ImportJobPostingsForm
+        onAccepted={handleImportAccepted}
+      />
 
       <form
         className="import-task-filters"
@@ -235,8 +251,7 @@ export function ImportsPage() {
             <div className="import-task-empty">
               <h3>暂无符合条件的导入任务</h3>
               <p>
-                当前共享 Mock 尚未创建导入任务；后续可通过
-                JD 导入表单生成任务。
+                请使用上方 JD 导入表单创建任务，或调整当前筛选条件。
               </p>
             </div>
           ) : (

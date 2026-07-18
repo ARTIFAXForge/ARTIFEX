@@ -348,6 +348,149 @@
   gap: 16px;
 }
 
+#center .import-job-form-section > p:first-of-type {
+  margin: -10px 0 22px;
+}
+
+#center .import-job-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+#center .import-job-form__field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#center .import-job-form__field--wide {
+  grid-column: 1 / -1;
+}
+
+#center .import-job-form label {
+  color: var(--text-h);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#center .import-job-form label span {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#center .import-job-form input,
+#center .import-job-form select,
+#center .import-job-form textarea,
+#center .import-job-form button,
+#center .import-job-form__source-error button {
+  box-sizing: border-box;
+  border-radius: 9px;
+  font: inherit;
+}
+
+#center .import-job-form input,
+#center .import-job-form select {
+  min-height: 42px;
+}
+
+#center .import-job-form input,
+#center .import-job-form select,
+#center .import-job-form textarea {
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+#center .import-job-form textarea {
+  min-height: 150px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+#center .import-job-form input:focus,
+#center .import-job-form select:focus,
+#center .import-job-form textarea:focus,
+#center .import-job-form button:focus-visible,
+#center .import-job-form__source-error button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+#center .import-job-form input:disabled,
+#center .import-job-form select:disabled,
+#center .import-job-form textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+#center .import-job-form > button {
+  grid-column: 1 / -1;
+  justify-self: end;
+  min-width: 190px;
+  min-height: 42px;
+  padding: 8px 18px;
+  color: var(--bg);
+  font-weight: 700;
+  background: var(--text-h);
+  border: 1px solid var(--text-h);
+  cursor: pointer;
+}
+
+#center .import-job-form > button:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+#center .import-job-form > button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+#center .import-job-form__source-error {
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#center .import-job-form__source-error button {
+  min-height: 40px;
+  padding: 8px 16px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+#center .import-job-form__success {
+  margin-top: 20px;
+  padding: 16px;
+  color: #067647;
+  background: rgba(6, 118, 71, 0.1);
+  border: 1px solid rgba(6, 118, 71, 0.35);
+  border-radius: 10px;
+}
+
+#center .import-job-form__success h4 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+#center .import-job-form__success p {
+  margin-top: 6px;
+}
+
+#center .import-job-form__success code {
+  display: inline;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 #center .import-task-filters > div {
   min-width: 0;
   display: flex;
@@ -615,6 +758,20 @@
   #center .import-task-filters {
     grid-template-columns: 1fr;
     align-items: stretch;
+  }
+
+  #center .import-job-form {
+    grid-template-columns: 1fr;
+  }
+
+  #center .import-job-form__field--wide,
+  #center .import-job-form > button {
+    grid-column: 1;
+  }
+
+  #center .import-job-form > button {
+    width: 100%;
+    min-width: 0;
   }
 
   #center .import-task-metrics {
