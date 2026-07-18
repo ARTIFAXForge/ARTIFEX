@@ -683,6 +683,168 @@
   font-weight: 700;
 }
 
+#center .import-task-card__actions {
+  margin-top: 18px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+#center .import-task-card__actions button,
+#center .import-task-detail-dialog button {
+  min-height: 40px;
+  padding: 8px 16px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#center .import-task-card__actions button:hover,
+#center .import-task-detail-dialog button:hover {
+  border-color: var(--accent-border);
+}
+
+#center .import-task-card__actions button:focus-visible,
+#center .import-task-detail-dialog button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+#center .import-task-detail-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+#center .import-task-detail-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+#center .import-task-detail-dialog__panel {
+  max-height: calc(100vh - 32px);
+  padding: 28px;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+#center .import-task-detail-dialog__header {
+  margin-bottom: 20px;
+  padding-bottom: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+#center .import-task-detail-dialog__header p {
+  margin: 0 0 4px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#center .import-task-detail-dialog__header h2 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 26px;
+}
+
+#center .import-task-detail-dialog__task-id {
+  margin-bottom: 22px;
+}
+
+#center .import-task-detail-dialog__task-id code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+#center .import-task-detail-dialog__error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#center .import-task-detail-dialog__summary {
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+#center .import-task-detail-dialog__summary strong {
+  color: var(--text-h);
+  font-size: 20px;
+}
+
+#center .import-task-detail-dialog__content > progress {
+  width: 100%;
+  height: 11px;
+  accent-color: var(--accent);
+}
+
+#center .import-task-detail-dialog__metadata {
+  margin: 24px 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#center .import-task-detail-dialog__metadata > div {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--code-bg);
+}
+
+#center .import-task-detail-dialog__metadata dt {
+  font-size: 13px;
+}
+
+#center .import-task-detail-dialog__metadata dd {
+  margin: 5px 0 0;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+#center .import-task-detail-dialog__message,
+#center .import-task-detail-dialog__result {
+  margin-top: 22px;
+}
+
+#center .import-task-detail-dialog__message h3,
+#center .import-task-detail-dialog__result h3 {
+  margin: 0 0 10px;
+  color: var(--text-h);
+  font-size: 17px;
+}
+
+#center .import-task-detail-dialog__result pre {
+  max-height: 240px;
+  margin: 0;
+  padding: 16px;
+  color: var(--text-h);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 #center .import-task-pagination {
   margin-top: 24px;
   display: flex;
@@ -776,5 +938,23 @@
 
   #center .import-task-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #center .import-task-card__actions button {
+    width: 100%;
+  }
+
+  #center .import-task-detail-dialog {
+    width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+  }
+
+  #center .import-task-detail-dialog__panel {
+    max-height: calc(100vh - 24px);
+    padding: 18px;
+  }
+
+  #center .import-task-detail-dialog__metadata {
+    grid-template-columns: 1fr;
   }
 }

@@ -5,6 +5,7 @@ import {
 } from 'react'
 import { ApiRequestError } from '../../api/client'
 import { ImportJobPostingsForm } from './ImportJobPostingsForm'
+import { ImportTaskDetail } from './ImportTaskDetail'
 import {
   getImportTasks,
   type ImportTaskPage,
@@ -79,6 +80,9 @@ export function ImportsPage() {
   const [sourceIdFilter, setSourceIdFilter] = useState('')
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
+  const [selectedTaskId, setSelectedTaskId] = useState<
+    string | null
+  >(null)
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
@@ -321,6 +325,16 @@ export function ImportsPage() {
                         <p>
                           更新时间：{formatDateTime(task.updated_at)}
                         </p>
+                        <div className="import-task-card__actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTaskId(task.task_id)
+                            }}
+                          >
+                            查看详情
+                          </button>
+                        </div>
                       </article>
                     </li>
                   )
@@ -362,6 +376,15 @@ export function ImportsPage() {
             </nav>
           )}
         </>
+      )}
+
+      {selectedTaskId && (
+        <ImportTaskDetail
+          taskId={selectedTaskId}
+          onClose={() => {
+            setSelectedTaskId(null)
+          }}
+        />
       )}
     </section>
   )
