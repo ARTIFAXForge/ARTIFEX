@@ -3,7 +3,6 @@ import { ApiRequestError } from '../../api/client'
 import { CreateDataSourceForm } from './CreateDataSourceForm'
 import {
   getDataSources,
-  type DataSource,
   type DataSourcePage,
   type SourceType,
   type TrustLevel,
@@ -72,41 +71,25 @@ export function DataSourcesPage() {
   const [sourceTypeFilter, setSourceTypeFilter] =
     useState<SourceType | ''>('')
 
+  const [page, setPage] = useState(1)
+  const [requestVersion, setRequestVersion] = useState(0)
+
   const [state, setState] = useState<DataSourcesState>({
     status: 'loading',
   })
 
-  function handleCreated(dataSource: DataSource) {
-    setState((currentState) => {
-      if (currentState.status !== 'success') {
-        return currentState
-      }
-
-      if (
-        sourceTypeFilter &&
-        dataSource.source_type !== sourceTypeFilter
-      ) {
-        return currentState
-      }
-
-      return {
-        status: 'success',
-        data: {
-          ...currentState.data,
-          items: [
-            dataSource,
-            ...currentState.data.items,
-          ],
-          total: currentState.data.total + 1,
-        },
-      }
-    })
+  function handleCreated() {
+    setPage(1)
+    setRequestVersion(
+      (currentVersion) => currentVersion + 1,
+    )
   }
 
   useEffect(() => {
     const controller = new AbortController()
 
     void getDataSources({
+      page,
       sourceType: sourceTypeFilter || undefined,
       signal: controller.signal,
     })
@@ -130,7 +113,7 @@ export function DataSourcesPage() {
     return () => {
       controller.abort()
     }
-  }, [sourceTypeFilter])
+  }, [page, requestVersion, sourceTypeFilter])
 
   return (
     <section aria-labelledby="data-sources-heading">
@@ -149,6 +132,7 @@ export function DataSourcesPage() {
           id="data-source-type-filter"
           value={sourceTypeFilter}
           onChange={(event) => {
+            setPage(1)
             setSourceTypeFilter(
               event.target.value as SourceType | '',
             )
@@ -169,9 +153,23 @@ export function DataSourcesPage() {
       )}
 
       {state.status === 'error' && (
-        <p role="alert">
-          无法加载数据源：{state.message}
-        </p>
+        <div className="data-source-error">
+          <p role="alert">
+            无法加载数据源：{state.message}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => {
+              setState({ status: 'loading' })
+              setRequestVersion(
+                (currentVersion) => currentVersion + 1,
+              )
+            }}
+          >
+            重新加载
+          </button>
+        </div>
       )}
 
       {state.status === 'success' && (
@@ -230,6 +228,38 @@ export function DataSourcesPage() {
                 ))}
               </ul>
             </>
+          )}
+          {state.data.total > 0 && (
+            <nav
+              className="data-source-pagination"
+              aria-label="数据源分页"
+            >
+              <button
+                type="button"
+                disabled={page === 1}
+                onClick={() => {
+                  setPage((currentPage) =>
+                    Math.max(1, currentPage - 1),
+                  )
+                }}
+              >
+                上一页
+              </button>
+
+              <span>第 {state.data.page} 页</span>
+
+              <button
+                type="button"
+                disabled={!state.data.has_next}
+                onClick={() => {
+                  setPage(
+                    (currentPage) => currentPage + 1,
+                  )
+                }}
+              >
+                下一页
+              </button>
+            </nav>
           )}
         </>
       )}

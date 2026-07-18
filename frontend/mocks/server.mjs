@@ -42,20 +42,35 @@ const server = createServer(async (request, response) => {
   ) {
     const sourceType =
       requestUrl.searchParams.get('source_type')
+    const page = Number(
+      requestUrl.searchParams.get('page') ?? '1',
+    )
+    const pageSize = Number(
+      requestUrl.searchParams.get('page_size') ?? '20',
+    )
 
-    const items = sourceType
+    const filteredItems = sourceType
       ? dataSources.filter(
           (source) => source.source_type === sourceType,
         )
       : dataSources
+
+    const startIndex = (page - 1) * pageSize
+    const items = filteredItems.slice(
+      startIndex,
+      startIndex + pageSize,
+    )
 
     sendJson(response, 200, {
       ...dataSourceExample,
       data: {
         ...dataSourceExample.data,
         items,
-        total: items.length,
-        has_next: false,
+        page,
+        page_size: pageSize,
+        total: filteredItems.length,
+        has_next:
+          startIndex + pageSize < filteredItems.length,
       },
       meta: createMeta('req_mock_sources'),
     })

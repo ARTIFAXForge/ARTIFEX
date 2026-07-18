@@ -78,6 +78,36 @@
   font-size: 20px;
 }
 
+#center .data-source-filter {
+  margin-bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#center .data-source-filter label {
+  color: var(--text-h);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#center .data-source-filter select {
+  min-width: 180px;
+  min-height: 42px;
+  padding: 8px 36px 8px 12px;
+  box-sizing: border-box;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font: inherit;
+}
+
+#center .data-source-filter select:focus {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 #center .data-source-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -173,6 +203,33 @@
   color: #c2413b;
 }
 
+#center .data-source-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#center .data-source-error button {
+  min-height: 40px;
+  padding: 8px 16px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+
+#center .data-source-error button:hover {
+  border-color: var(--accent-border);
+}
+
+#center .data-source-error button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 #center ul {
   list-style: none;
   padding: 0;
@@ -210,7 +267,55 @@
   font-size: 14px;
 }
 
+#center .data-source-pagination {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+#center .data-source-pagination button {
+  min-height: 40px;
+  padding: 8px 16px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+
+#center .data-source-pagination button:hover:not(:disabled) {
+  border-color: var(--accent-border);
+}
+
+#center .data-source-pagination button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+#center .data-source-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+#center .data-source-pagination span {
+  min-width: 72px;
+  color: var(--text-h);
+  text-align: center;
+}
+
 @media (max-width: 760px) {
+  #center .data-source-filter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  #center .data-source-filter select {
+    width: 100%;
+  }
+
   #center {
     width: min(100% - 28px, 1080px);
     padding: 32px 0;
