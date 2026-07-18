@@ -9,7 +9,8 @@
         "category": "programming_language",
         "description": "通用编程语言，常用于后端、数据分析、AI 应用开发。",
         "aliases": ["Python 编程", "python3"],
-        "status": "published"
+        "status": "published",
+        "merged_into_skill_id": null
       },
       {
         "skill_id": "skill_rag",
@@ -18,7 +19,8 @@
         "category": "ai_application",
         "description": "检索增强生成技术。",
         "aliases": ["Retrieval-Augmented Generation", "检索增强生成"],
-        "status": "published"
+        "status": "published",
+        "merged_into_skill_id": null
       }
     ],
     "page": 1,

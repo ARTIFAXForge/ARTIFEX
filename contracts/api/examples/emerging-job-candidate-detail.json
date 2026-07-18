@@ -20,11 +20,12 @@
       {
         "evidence_id": "ev_101",
         "source_id": "src_job_board_001",
+        "raw_posting_id": "raw_job_agent_001",
+        "segment_id": "seg_agent_workflow",
         "source_type": "job_board",
         "source_name": "示例招聘网站",
         "url": "https://example.com/jobs/agent-001",
         "collected_at": "2026-07-09T09:20:00+08:00",
-        "field": "core_responsibilities",
         "text_span": "负责智能体工具链设计和自动化流程搭建",
         "confidence": 0.88
       }

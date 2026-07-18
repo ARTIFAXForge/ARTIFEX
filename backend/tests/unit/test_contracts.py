@@ -1,5 +1,5 @@
-from copy import deepcopy
 import json
+from copy import deepcopy
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -19,11 +19,14 @@ def load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_openapi_schemas() -> dict[str, Any]:
-    openapi = yaml.safe_load(
+def load_openapi_document() -> dict[str, Any]:
+    return yaml.safe_load(
         (CONTRACTS / "api" / "openapi.yaml").read_text(encoding="utf-8")
     )
-    return openapi["components"]["schemas"]
+
+
+def load_openapi_schemas() -> dict[str, Any]:
+    return load_openapi_document()["components"]["schemas"]
 
 
 def nested_value(value: Any, path: Sequence[str]) -> Any:
@@ -171,3 +174,130 @@ def test_job_extraction_requires_evidence_for_model_conclusions() -> None:
     result["skills"][0]["evidence_segment_ids"] = []
 
     assert list(validator.iter_errors(result))
+
+
+def test_create_skill_does_not_accept_job_relation_evidence() -> None:
+    schemas = load_openapi_schemas()
+    request = schemas["CreateSkillRequest"]
+    skill_schema = load_json(DATA_CONTRACTS / "skill.schema.json")
+
+    assert request["required"] == ["skill_name", "category"]
+    assert "evidence_ids" not in request["properties"]
+    assert schemas["Skill"]["properties"]["merged_into_skill_id"]["type"] == [
+        "string",
+        "null",
+    ]
+    assert skill_schema["properties"]["merged_into_skill_id"]["type"] == [
+        "string",
+        "null",
+    ]
+
+
+def test_job_skill_inputs_own_their_evidence() -> None:
+    schemas = load_openapi_schemas()
+    job_skill = schemas["JobSkillInput"]
+    job_skill_output = schemas["JobSkill"]
+
+    assert job_skill["required"] == [
+        "skill_id",
+        "weight",
+        "confidence",
+        "evidence_ids",
+    ]
+    assert job_skill["properties"]["evidence_ids"]["minItems"] == 1
+    assert job_skill["properties"]["evidence_ids"]["uniqueItems"] is True
+    assert job_skill_output["required"] == [
+        "skill_id",
+        "skill_name",
+        "weight",
+        "confidence",
+        "evidence_ids",
+    ]
+    assert job_skill_output["properties"]["evidence_ids"]["minItems"] == 1
+    assert job_skill_output["properties"]["evidence_ids"]["uniqueItems"] is True
+
+    for request_name in ("CreateJobRequest", "UpdateJobRequest"):
+        request = schemas[request_name]
+        assert "evidence_ids" not in request["properties"]
+        assert "required_skill_ids" not in request["properties"]
+        assert "preferred_skill_ids" not in request["properties"]
+        assert request["properties"]["required_skills"]["items"]["$ref"].endswith(
+            "/JobSkillInput"
+        )
+        assert request["properties"]["preferred_skills"]["items"]["$ref"].endswith(
+            "/JobSkillInput"
+        )
+
+
+def test_skill_merge_contract_is_deterministic() -> None:
+    schemas = load_openapi_schemas()
+    request = schemas["MergeSkillsRequest"]
+    merged_skill_ids = request["properties"]["merged_skill_ids"]
+
+    assert merged_skill_ids["minItems"] == 1
+    assert merged_skill_ids["uniqueItems"] is True
+    assert request["properties"]["reason"]["minLength"] == 1
+
+    response = schemas["MergeSkillsResponse"]["allOf"][1]["properties"]["data"]
+    assert response["properties"]["status"]["const"] == "succeeded"
+    assert response["required"] == [
+        "target_skill_id",
+        "merged_skill_ids",
+        "status",
+        "migrated_alias_count",
+        "migrated_relation_count",
+        "migrated_evidence_count",
+        "collapsed_relation_count",
+    ]
+
+
+def test_skill_and_job_reference_errors_are_explicit() -> None:
+    paths = load_openapi_document()["paths"]
+    skill_parameters = paths["/skills"]["get"]["parameters"]
+    status_parameter = next(
+        parameter for parameter in skill_parameters if parameter.get("name") == "status"
+    )
+
+    assert status_parameter["schema"]["$ref"].endswith("/ReviewStatus")
+    assert set(paths["/jobs"]["post"]["responses"]) == {
+        "201",
+        "400",
+        "404",
+        "409",
+    }
+    assert set(paths["/jobs/{job_id}"]["patch"]["responses"]) == {
+        "200",
+        "400",
+        "404",
+        "409",
+    }
+
+
+OPENAPI_EXAMPLE_CASES = [
+    ("CreateJobRequest", "job-create-request.json"),
+    ("JobMutationResponse", "job-create-response.json"),
+    ("JobDetailResponse", "job-detail.json"),
+    (
+        "EmergingJobCandidateDetailResponse",
+        "emerging-job-candidate-detail.json",
+    ),
+    ("SkillListResponse", "skill-list.json"),
+    ("CreateSkillRequest", "skill-create-request.json"),
+    ("SkillMutationResponse", "skill-create-response.json"),
+    ("MergeSkillsRequest", "skill-merge-request.json"),
+    ("MergeSkillsResponse", "skill-merge-response.json"),
+]
+
+
+@pytest.mark.parametrize(("schema_name", "example_name"), OPENAPI_EXAMPLE_CASES)
+def test_new_examples_match_openapi_schema(
+    schema_name: str,
+    example_name: str,
+) -> None:
+    schema = deepcopy(load_openapi_document())
+    schema["$ref"] = f"#/components/schemas/{schema_name}"
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    errors = list(validator.iter_errors(load_json(API_EXAMPLES / example_name)))
+
+    assert not errors, "\n".join(error.message for error in errors)

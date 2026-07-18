@@ -1,0 +1,20 @@
+{
+  "success": true,
+  "data": {
+    "target_skill_id": "skill_python",
+    "merged_skill_ids": [
+      "skill_python_development",
+      "skill_python_programming"
+    ],
+    "status": "succeeded",
+    "migrated_alias_count": 3,
+    "migrated_relation_count": 12,
+    "migrated_evidence_count": 18,
+    "collapsed_relation_count": 2
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_skill_merge_001",
+    "timestamp": "2026-07-18T08:02:00Z"
+  }
+}

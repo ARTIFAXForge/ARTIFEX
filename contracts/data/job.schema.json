@@ -114,7 +114,9 @@
       "required": [
         "skill_id",
         "skill_name",
-        "weight"
+        "weight",
+        "confidence",
+        "evidence_ids"
       ],
       "properties": {
         "skill_id": {
@@ -128,10 +130,18 @@
           "minimum": 0,
           "maximum": 1
         },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "evidence_ids": {
           "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -142,6 +152,8 @@
       "required": [
         "evidence_id",
         "source_id",
+        "raw_posting_id",
+        "segment_id",
         "text_span",
         "confidence"
       ],
@@ -151,6 +163,13 @@
         },
         "source_id": {
           "type": "string"
+        },
+        "raw_posting_id": {
+          "type": "string"
+        },
+        "segment_id": {
+          "type": "string",
+          "pattern": "^seg_[A-Za-z0-9_-]+$"
         },
         "source_type": {
           "type": "string",
@@ -175,11 +194,9 @@
           "type": "string",
           "format": "date-time"
         },
-        "field": {
-          "type": "string"
-        },
         "text_span": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "confidence": {
           "type": "number",

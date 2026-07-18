@@ -1,0 +1,8 @@
+{
+  "target_skill_id": "skill_python",
+  "merged_skill_ids": [
+    "skill_python_development",
+    "skill_python_programming"
+  ],
+  "reason": "两个来源技能均为 Python 的同义项，统一到规范技能。"
+}

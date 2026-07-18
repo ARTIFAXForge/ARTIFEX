@@ -226,6 +226,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateJobRequest"
+            examples:
+              default:
+                externalValue: ./examples/job-create-request.json
       responses:
         "201":
           description: 岗位草稿创建成功
@@ -233,8 +236,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JobMutationResponse"
+              examples:
+                default:
+                  externalValue: ./examples/job-create-response.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "404":
+          description: 请求引用的技能或 evidence 不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: 请求引用已归档技能或产生岗位技能关系冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /jobs/{job_id}:
     get:
@@ -274,8 +292,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JobMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: 岗位、技能或 evidence 不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: 请求引用已归档技能或产生岗位技能关系冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /jobs/{job_id}/publish:
     post:
@@ -458,6 +488,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/SkillCategory"
+        - name: status
+          in: query
+          description: 按审核状态精确筛选；省略时返回全部状态
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
       responses:
         "200":
           description: 技能分页列表
@@ -468,6 +503,8 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/skill-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
     post:
       tags: [skills]
       summary: 创建技能
@@ -478,6 +515,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateSkillRequest"
+            examples:
+              default:
+                externalValue: ./examples/skill-create-request.json
       responses:
         "201":
           description: 技能创建成功
@@ -485,6 +525,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SkillMutationResponse"
+              examples:
+                default:
+                  externalValue: ./examples/skill-create-response.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          description: 规范名称或别名已被其他技能占用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /skills/merge:
     post:
@@ -497,6 +548,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/MergeSkillsRequest"
+            examples:
+              default:
+                externalValue: ./examples/skill-merge-request.json
       responses:
         "200":
           description: 技能合并成功
@@ -504,6 +558,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MergeSkillsResponse"
+              examples:
+                default:
+                  externalValue: ./examples/skill-merge-response.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 技能状态、别名或岗位技能关系发生合并冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /graphs/jobs/{job_id}:
     get:
@@ -1070,12 +1137,18 @@ components:
 
     Evidence:
       type: object
-      required: [evidence_id, source_id, text_span, confidence]
+      additionalProperties: false
+      required: [evidence_id, source_id, raw_posting_id, segment_id, text_span, confidence]
       properties:
         evidence_id:
           type: string
         source_id:
           type: string
+        raw_posting_id:
+          type: string
+        segment_id:
+          type: string
+          pattern: ^seg_[A-Za-z0-9_-]+$
         source_type:
           $ref: "#/components/schemas/SourceType"
         source_name:
@@ -1086,10 +1159,9 @@ components:
         collected_at:
           type: string
           format: date-time
-        field:
-          type: string
         text_span:
           type: string
+          minLength: 1
         confidence:
           type: number
           minimum: 0
@@ -1261,20 +1333,30 @@ components:
 
     JobSkill:
       type: object
-      required: [skill_id, skill_name, weight]
+      additionalProperties: false
+      required: [skill_id, skill_name, weight, confidence, evidence_ids]
       properties:
         skill_id:
           type: string
+          minLength: 1
         skill_name:
           type: string
+          minLength: 1
         weight:
+          type: number
+          minimum: 0
+          maximum: 1
+        confidence:
           type: number
           minimum: 0
           maximum: 1
         evidence_ids:
           type: array
+          minItems: 1
+          uniqueItems: true
           items:
             type: string
+            minLength: 1
 
     JobDetail:
       allOf:
@@ -1304,62 +1386,92 @@ components:
               type: integer
             evidence:
               type: array
+              description: required_skills 和 preferred_skills 所引用证据的去重展开结果
               items:
                 $ref: "#/components/schemas/Evidence"
 
+    JobSkillInput:
+      type: object
+      additionalProperties: false
+      required: [skill_id, weight, confidence, evidence_ids]
+      properties:
+        skill_id:
+          type: string
+          minLength: 1
+        weight:
+          type: number
+          minimum: 0
+          maximum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence_ids:
+          type: array
+          description: evidences.evidence_id；证据内容在共享 evidences 表中只保存一次
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+
     CreateJobRequest:
       type: object
-      required: [job_name, field, definition, evidence_ids]
+      additionalProperties: false
+      required: [job_name, field, definition]
       properties:
         job_name:
           type: string
+          minLength: 1
         field:
           $ref: "#/components/schemas/Field"
         level:
           $ref: "#/components/schemas/JobLevel"
         definition:
           type: string
+          minLength: 1
         core_responsibilities:
           type: array
           items:
             type: string
-        required_skill_ids:
+        required_skills:
           type: array
+          description: 必需技能；不得与 preferred_skills 包含相同 skill_id
           items:
-            type: string
-        preferred_skill_ids:
+            $ref: "#/components/schemas/JobSkillInput"
+        preferred_skills:
           type: array
+          description: 优先技能；不得与 required_skills 包含相同 skill_id
           items:
-            type: string
+            $ref: "#/components/schemas/JobSkillInput"
         application_scenarios:
           type: array
           items:
             type: string
-        evidence_ids:
-          type: array
-          items:
-            type: string
-
     UpdateJobRequest:
       type: object
+      additionalProperties: false
       required: [change_reason]
       properties:
         definition:
           type: string
-        required_skill_ids:
+        required_skills:
           type: array
+          description: 完整替换必需技能集合；不得与 preferred_skills 包含相同 skill_id
           items:
-            type: string
-        preferred_skill_ids:
+            $ref: "#/components/schemas/JobSkillInput"
+        preferred_skills:
           type: array
+          description: 完整替换优先技能集合；不得与 required_skills 包含相同 skill_id
           items:
-            type: string
+            $ref: "#/components/schemas/JobSkillInput"
         application_scenarios:
           type: array
           items:
             type: string
         change_reason:
           type: string
+          minLength: 1
 
     PublishJobRequest:
       type: object
@@ -1509,7 +1621,7 @@ components:
 
     Skill:
       type: object
-      required: [skill_id, skill_name, normalized_name, category, status]
+      required: [skill_id, skill_name, normalized_name, category, status, merged_into_skill_id]
       properties:
         skill_id:
           type: string
@@ -1527,38 +1639,50 @@ components:
             type: string
         status:
           $ref: "#/components/schemas/ReviewStatus"
+        merged_into_skill_id:
+          type: [string, "null"]
+          description: 技能因合并而归档时指向保留的规范技能
 
     CreateSkillRequest:
       type: object
-      required: [skill_name, category, evidence_ids]
+      additionalProperties: false
+      required: [skill_name, category]
       properties:
         skill_name:
           type: string
+          minLength: 1
+          maxLength: 200
         category:
           $ref: "#/components/schemas/SkillCategory"
         description:
           type: string
         aliases:
           type: array
+          uniqueItems: true
           items:
             type: string
-        evidence_ids:
-          type: array
-          items:
-            type: string
+            minLength: 1
+            maxLength: 200
 
     MergeSkillsRequest:
       type: object
+      additionalProperties: false
       required: [target_skill_id, merged_skill_ids, reason]
       properties:
         target_skill_id:
           type: string
+          minLength: 1
         merged_skill_ids:
           type: array
+          description: 待归档并迁移到目标技能的 ID；不得包含 target_skill_id
+          minItems: 1
+          uniqueItems: true
           items:
             type: string
+            minLength: 1
         reason:
           type: string
+          minLength: 1
 
     GraphNode:
       type: object
@@ -1932,6 +2056,7 @@ components:
           properties:
             data:
               type: object
+              required: [job_id, status, version, change_log_id]
               properties:
                 job_id:
                   type: string
@@ -2075,16 +2200,32 @@ components:
           properties:
             data:
               type: object
-              required: [target_skill_id, merged_skill_ids, status]
+              required: [target_skill_id, merged_skill_ids, status, migrated_alias_count, migrated_relation_count, migrated_evidence_count, collapsed_relation_count]
               properties:
                 target_skill_id:
                   type: string
                 merged_skill_ids:
                   type: array
+                  minItems: 1
+                  uniqueItems: true
                   items:
                     type: string
+                    minLength: 1
                 status:
                   type: string
+                  const: succeeded
+                migrated_alias_count:
+                  type: integer
+                  minimum: 0
+                migrated_relation_count:
+                  type: integer
+                  minimum: 0
+                migrated_evidence_count:
+                  type: integer
+                  minimum: 0
+                collapsed_relation_count:
+                  type: integer
+                  minimum: 0
 
     GraphResponse:
       allOf:

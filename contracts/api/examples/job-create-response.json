@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "job_id": "job_llm_application_engineer",
+    "status": "draft",
+    "version": 1,
+    "change_log_id": "audit_job_create_001"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_job_create_001",
+    "timestamp": "2026-07-18T08:00:00Z"
+  }
+}
