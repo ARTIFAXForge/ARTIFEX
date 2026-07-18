@@ -39,6 +39,40 @@
   line-height: 1.7;
 }
 
+#center .workspace-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--code-bg);
+}
+
+#center .workspace-nav button {
+  min-height: 42px;
+  padding: 8px 18px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#center .workspace-nav button[aria-pressed='true'] {
+  color: var(--text-h);
+  background: var(--bg);
+  border-color: var(--border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+#center .workspace-nav button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 #center > section {
   padding: 32px;
   border: 1px solid var(--border);
@@ -306,7 +340,237 @@
   text-align: center;
 }
 
+#center .import-task-filters {
+  margin-bottom: 24px;
+  display: grid;
+  grid-template-columns: minmax(180px, 0.7fr) minmax(260px, 1.3fr) auto;
+  align-items: end;
+  gap: 16px;
+}
+
+#center .import-task-filters > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#center .import-task-filters label {
+  color: var(--text-h);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#center .import-task-filters input,
+#center .import-task-filters select,
+#center .import-task-filters button,
+#center .import-task-filter-summary button,
+#center .import-task-error button,
+#center .import-task-pagination button {
+  min-height: 42px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  font: inherit;
+}
+
+#center .import-task-filters input,
+#center .import-task-filters select {
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+#center .import-task-filters input:focus,
+#center .import-task-filters select:focus,
+#center .import-task-filters button:focus-visible,
+#center .import-task-filter-summary button:focus-visible,
+#center .import-task-error button:focus-visible,
+#center .import-task-pagination button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+#center .import-task-filters button,
+#center .import-task-filter-summary button,
+#center .import-task-error button,
+#center .import-task-pagination button {
+  padding: 8px 16px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+#center .import-task-filters button {
+  color: var(--bg);
+  font-weight: 700;
+  background: var(--text-h);
+  border-color: var(--text-h);
+}
+
+#center .import-task-filter-summary {
+  margin: -8px 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#center .import-task-filter-summary button {
+  min-height: 34px;
+  padding: 4px 10px;
+}
+
+#center .import-task-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#center .import-task-empty {
+  padding: 28px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: var(--code-bg);
+  text-align: center;
+}
+
+#center .import-task-empty h3 {
+  margin: 0 0 8px;
+  color: var(--text-h);
+  font-size: 20px;
+}
+
+#center .import-task-list {
+  grid-template-columns: 1fr;
+}
+
+#center .import-task-card__header {
+  margin-bottom: 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+#center .import-task-card__header p {
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#center .import-task-card__header h3 {
+  margin: 0;
+}
+
+#center .import-task-status {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#center .import-task-status--pending {
+  color: #8a5b00;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+#center .import-task-status--running {
+  color: #175cd3;
+  background: rgba(23, 92, 211, 0.1);
+}
+
+#center .import-task-status--succeeded {
+  color: #067647;
+  background: rgba(6, 118, 71, 0.1);
+}
+
+#center .import-task-status--failed,
+#center .import-task-status--cancelled {
+  color: #b42318;
+  background: rgba(180, 35, 24, 0.1);
+}
+
+#center .import-task-progress {
+  margin-bottom: 20px;
+}
+
+#center .import-task-progress > div {
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-h);
+  font-size: 14px;
+}
+
+#center .import-task-progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--accent);
+}
+
+#center .import-task-metrics {
+  margin: 0 0 20px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+#center .import-task-metrics > div {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--code-bg);
+}
+
+#center .import-task-metrics dt {
+  font-size: 13px;
+}
+
+#center .import-task-metrics dd {
+  margin: 4px 0 0;
+  color: var(--text-h);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+#center .import-task-pagination {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+#center .import-task-pagination button:hover:not(:disabled),
+#center .import-task-error button:hover,
+#center .import-task-filter-summary button:hover {
+  border-color: var(--accent-border);
+}
+
+#center .import-task-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+#center .import-task-pagination span {
+  min-width: 72px;
+  color: var(--text-h);
+  text-align: center;
+}
+
 @media (max-width: 760px) {
+  #center .workspace-nav {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   #center .data-source-filter {
     align-items: stretch;
     flex-direction: column;
@@ -346,5 +610,14 @@
 
   #center ul {
     grid-template-columns: 1fr;
+  }
+
+  #center .import-task-filters {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  #center .import-task-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
