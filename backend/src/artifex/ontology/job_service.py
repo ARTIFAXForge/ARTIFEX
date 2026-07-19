@@ -53,6 +53,14 @@ class JobDetailResult:
     updated_at: object
 
 
+@dataclass(frozen=True, slots=True)
+class JobMutationResult:
+    job_id: str
+    status: str
+    version: int
+    change_log_id: str
+
+
 class JobNotFoundError(LookupError):
     pass
 
@@ -143,21 +151,23 @@ class JobService:
         *,
         job_name: str,
         field: JobField,
-        level: JobLevel,
+        level: JobLevel | None = None,
         definition: str,
         required_skills: list[dict],
         preferred_skills: list[dict],
         core_responsibilities: list[str],
         application_scenarios: list[str],
-    ) -> JobSummaryResult:
+    ) -> JobMutationResult:
         normalized_name = self._normalize_name(job_name)
         job_id = f"job_{normalized_name}_{uuid4().hex[:8]}"
+        change_log_id = f"cl_{uuid4().hex}"
+        level_value = level.value if level is not None else JobLevel.INTERMEDIATE.value
 
         job = Job(
             job_id=job_id,
             normalized_name=normalized_name,
             field=field.value,
-            level=level.value,
+            level=level_value,
             status=ReviewStatus.DRAFT.value,
             current_version=1,
         )
@@ -177,15 +187,11 @@ class JobService:
         self._repository.add_version(version)
         await self._repository.flush()
 
-        return JobSummaryResult(
+        return JobMutationResult(
             job_id=job.job_id,
-            job_name=version.job_name,
-            normalized_name=job.normalized_name,
-            field=job.field,
-            level=job.level,
             status=job.status,
-            confidence=float(version.confidence),
-            updated_at=job.updated_at,
+            version=1,
+            change_log_id=change_log_id,
         )
 
     async def update_job(
@@ -198,7 +204,7 @@ class JobService:
         preferred_skills: list[dict] | None = None,
         core_responsibilities: list[str] | None = None,
         application_scenarios: list[str] | None = None,
-    ) -> JobSummaryResult:
+    ) -> JobMutationResult:
         job = await self._repository.get_by_id(job_id)
         if job is None:
             raise JobNotFoundError(job_id)
@@ -216,6 +222,7 @@ class JobService:
         if current_version is None:
             raise JobNotFoundError(job_id)
 
+        change_log_id = f"cl_{uuid4().hex}"
         new_version_num = job.current_version + 1
         new_version = JobVersion(
             job_version_id=f"jv_{uuid4().hex}",
@@ -234,15 +241,11 @@ class JobService:
         self._repository.add_version(new_version)
         await self._repository.flush()
 
-        return JobSummaryResult(
+        return JobMutationResult(
             job_id=job.job_id,
-            job_name=new_version.job_name,
-            normalized_name=job.normalized_name,
-            field=job.field,
-            level=job.level,
             status=job.status,
-            confidence=float(new_version.confidence),
-            updated_at=job.updated_at,
+            version=new_version_num,
+            change_log_id=change_log_id,
         )
 
     @staticmethod
@@ -256,6 +259,7 @@ class JobService:
 __all__ = [
     "JobConflictError",
     "JobDetailResult",
+    "JobMutationResult",
     "JobNotFoundError",
     "JobPageResult",
     "JobService",

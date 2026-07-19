@@ -81,7 +81,7 @@ class JobSkillInput(BaseModel):
 class CreateJobRequest(BaseModel):
     job_name: NonEmptyString
     field: JobField
-    level: JobLevel
+    level: JobLevel | None = None
     definition: NonEmptyString
     required_skills: list[JobSkillInput] = []
     preferred_skills: list[JobSkillInput] = []
@@ -93,6 +93,7 @@ class JobMutationResult(BaseModel):
     job_id: str
     status: ReviewStatus
     version: int = Field(ge=1)
+    change_log_id: str
 
 
 class JobMutationResponse(BaseModel):

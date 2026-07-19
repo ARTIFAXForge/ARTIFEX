@@ -12,6 +12,7 @@ from artifex.api.schemas.job import (
     JobDetailResponse,
     JobListResponse,
     JobMutationResponse,
+    JobMutationResult,
     JobPage,
     JobSummary,
     PublishedJob,
@@ -117,13 +118,8 @@ async def create_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
-    return api_success(
-        {
-            "job_id": result.job_id,
-            "status": result.status,
-            "version": 1,
-        }
-    )
+    data = JobMutationResult.model_validate(result)
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.get(
@@ -206,14 +202,8 @@ async def update_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
-    detail = await service.get_detail(job_id)
-    return api_success(
-        {
-            "job_id": detail.job_id,
-            "status": detail.status,
-            "version": detail.version,
-        }
-    )
+    data = JobMutationResult.model_validate(result)
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.post(
