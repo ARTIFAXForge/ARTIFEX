@@ -18,10 +18,12 @@ from artifex.cleaning import (
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor
+from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ontology.job_publication import JobPublicationService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -34,6 +36,8 @@ from artifex.storage.postgres import (
 )
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.job_publication import JobPublicationRepository
+from artifex.storage.postgres.outbox import OutboxRepository
 
 
 class AppProvider(Provider):
@@ -111,6 +115,20 @@ class AppProvider(Provider):
         return ImportTaskRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_publication_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobPublicationRepository:
+        return JobPublicationRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_outbox_repository(
+        self,
+        session: AsyncSession,
+    ) -> OutboxRepository:
+        return OutboxRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -126,6 +144,14 @@ class AppProvider(Provider):
         cleaner: JobPostingCleaner,
     ) -> ImportService:
         return ImportService(repository, session, cleaner)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_publication_service(
+        self,
+        repository: JobPublicationRepository,
+        outbox_repository: OutboxRepository,
+    ) -> JobPublicationService:
+        return JobPublicationService(repository, outbox_repository)
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
@@ -143,6 +169,19 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> ImportWorker:
         return ImportWorker(session_factory, extractor, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_graph_sync_worker(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+        settings: Settings,
+    ) -> GraphSyncWorker:
+        return GraphSyncWorker(
+            postgres_session_factory,
+            neo4j_session_factory,
+            settings,
+        )
 
     @provide(scope=Scope.APP)
     async def provide_llm_model(

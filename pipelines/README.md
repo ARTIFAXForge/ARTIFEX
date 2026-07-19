@@ -21,6 +21,13 @@ pipelines/
 4. `graph_loader` 将归一化对象映射为图谱节点和关系。
 5. `jobs` 负责编排可重复运行的任务，并为 API 记录任务状态。
 
+当前 `graph_loader` 的在线实现由 PostgreSQL `outbox_events`、
+`artifex.graph.sync_worker.GraphSyncWorker` 和
+`database/neo4j/queries/replace_job_projection.cypher` 组成，只消费已发布岗位。
+离线或灾难恢复使用 `backend/tools/build_graph.py`，从 PostgreSQL 的最新已发布版本
+完整生成同一套幂等投影。两条路径共享相同的 PostgreSQL 快照读取和 Neo4j
+Repository，不维护第二套映射规则。
+
 ## 契约
 
 流水线输出应能通过以下 schema 校验：

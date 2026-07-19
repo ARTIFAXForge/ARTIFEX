@@ -98,6 +98,10 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.import_worker_concurrency == 4
     assert settings.import_worker_poll_interval_seconds == 1.0
     assert settings.import_worker_stale_after_seconds == 900.0
+    assert settings.graph_sync_poll_interval_seconds == 1.0
+    assert settings.graph_sync_max_retries == 10
+    assert settings.graph_sync_retry_base_seconds == 2.0
+    assert settings.graph_sync_retry_max_seconds == 300.0
 
 
 def test_settings_require_connection_fields(
@@ -199,6 +203,10 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_IMPORT_WORKER_CONCURRENCY=" in example
     assert "ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=" in example
+    assert "ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=" in example
+    assert "ARTIFEX_GRAPH_SYNC_MAX_RETRIES=" in example
+    assert "ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS=" in example
+    assert "ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS=" in example
 
 
 def test_postgres_environment_example_documents_all_settings() -> None:

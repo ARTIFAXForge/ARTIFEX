@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from artifex.graph.projection import (
+    GraphEvidence,
+    GraphSkillRelation,
+    GraphSource,
+    JobGraphProjection,
+)
+from artifex.storage.neo4j.graph import Neo4jGraphRepository
+from artifex.storage.neo4j.queries import load_cypher_query
+
+
+class FakeResult:
+    def __init__(self) -> None:
+        self.consumed = False
+
+    async def consume(self) -> None:
+        self.consumed = True
+
+
+class FakeTransaction:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.results: list[FakeResult] = []
+
+    async def run(
+        self,
+        query: str,
+        parameters: dict[str, Any],
+    ) -> FakeResult:
+        self.calls.append((query, parameters))
+        result = FakeResult()
+        self.results.append(result)
+        return result
+
+
+def projection() -> JobGraphProjection:
+    source = GraphSource(
+        source_id="src_001",
+        name="测试来源",
+        source_type="manual",
+        trust_level="high",
+        status="active",
+        raw_posting_id="raw_001",
+        external_id="external-001",
+        source_url="https://example.com/jobs/1",
+    )
+    evidence = GraphEvidence(
+        evidence_id="ev_001",
+        segment_id="seg_001",
+        text_span="熟练掌握 Python",
+        source_text="熟练掌握 Python",
+        source_order=1,
+        confidence=0.95,
+        extractor_version="extractor-v1",
+        source=source,
+    )
+    relation = GraphSkillRelation(
+        edge_id="jobvs_001",
+        skill_id="skill_python",
+        name="Python",
+        normalized_name="python",
+        category="programming_language",
+        description=None,
+        status="approved",
+        requirement_type="required",
+        weight=0.8,
+        confidence=0.9,
+        evidences=(evidence,),
+    )
+    return JobGraphProjection(
+        job_id="job_001",
+        job_version_id="jobv_001",
+        version=1,
+        normalized_name="机器学习工程师",
+        job_name="机器学习工程师",
+        definition="负责机器学习系统研发。",
+        field="artificial_intelligence",
+        level="senior",
+        status="published",
+        confidence=0.9,
+        published_at=datetime(2026, 7, 19, tzinfo=UTC),
+        skills=(relation,),
+    )
+
+
+def test_graph_repository_uses_checked_in_idempotent_query_and_parameters() -> None:
+    transaction = FakeTransaction()
+
+    asyncio.run(
+        Neo4jGraphRepository(  # type: ignore[arg-type]
+            transaction
+        ).replace_job_projection(projection())
+    )
+
+    query, parameters = transaction.calls[0]
+    assert "MERGE (job:Job" in query
+    assert "MERGE (skill:Skill" in query
+    assert "MERGE (evidence:Evidence" in query
+    assert parameters["job"]["job_id"] == "job_001"
+    assert parameters["skills"][0]["evidence_ids"] == ["ev_001"]
+    assert transaction.results[0].consumed is True
+
+
+def test_graph_repository_can_clear_business_graph_and_delete_merged_skills() -> None:
+    transaction = FakeTransaction()
+    repository = Neo4jGraphRepository(transaction)  # type: ignore[arg-type]
+
+    async def exercise() -> None:
+        await repository.delete_merged_skills(["skill_old", "skill_old"])
+        await repository.clear_business_graph()
+
+    asyncio.run(exercise())
+
+    assert transaction.calls[0][1] == {"skill_ids": ["skill_old"]}
+    assert transaction.calls[1][1] == {"migration_label": "ArtifexMigration"}
+
+
+def test_query_loader_rejects_path_traversal_and_empty_queries(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Invalid"):
+        load_cypher_query("../secret", tmp_path)
+
+    (tmp_path / "empty.cypher").write_text("\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="empty"):
+        load_cypher_query("empty", tmp_path)

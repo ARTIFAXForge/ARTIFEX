@@ -21,7 +21,9 @@ database/neo4j/
 ```text
 backend/src/artifex/storage/neo4j/
 ├── database.py           # Driver 和绑定数据库的 SessionFactory
-└── migrations.py         # migration 发现、校验、升级和回退
+├── graph.py              # 幂等图投影 Repository
+├── migrations.py         # migration 发现、校验、升级和回退
+└── queries.py            # 受控加载 database/neo4j/queries 中的 Cypher
 ```
 
 ## 连接和事务生命周期
@@ -114,6 +116,56 @@ uv run python tools/neo4j_migrate.py downgrade base
 - 抽取生成的关系必须保留 `confidence` 和可追溯的 `evidence_ids`。
 - 复杂 Cypher 放在 `database/neo4j/queries/`，Python 只负责调用和传参。
 
+## PostgreSQL Outbox 同步
+
+岗位图谱采用最终一致的事务型 Outbox，不执行请求内的 PostgreSQL/Neo4j 同步
+两次提交：
+
+```text
+POST /api/v1/jobs/{job_id}/publish
+    ↓ 一个 PostgreSQL 事务
+发布 job_versions + 更新 jobs + 插入 job.published Outbox
+    ↓ GraphSyncWorker
+读取 PostgreSQL 已发布快照
+    ↓ 一个 Neo4j 写事务
+替换 Job 当前投影并 MERGE Skill / Evidence / Source
+    ↓
+PostgreSQL Outbox 标记 processed
+```
+
+当前支持的事件：
+
+- `job.published`：按 `job_version_id` 重建岗位当前投影。
+- `skill.merged`：重建所有引用目标技能的已发布岗位，并删除无引用的旧技能节点；
+  事件生产接口已预留给技能合并事务。
+
+领取事件使用 `FOR UPDATE SKIP LOCKED`。Neo4j 写入由参数化的
+`replace_job_projection.cypher` 完成：先替换指定岗位的派生关系，再使用稳定业务 ID
+执行 `MERGE`，并在 `REQUIRES` / `PREFERS` 上保留 `weight`、`confidence` 和
+`evidence_ids`。每条证据通过 `SUPPORTED_BY` 回到岗位，通过 `FROM_SOURCE` 回到来源。
+因此 Worker 在 Neo4j 已提交但 Outbox 尚未提交时崩溃，也可以安全重放。
+
+可重试错误按指数退避重新进入队列；达到配置的最大次数后事件进入 `failed`，错误摘要
+保存在 `last_error`。PostgreSQL 始终是恢复依据，修复故障后可以执行全量重建。
+
+## 从 PostgreSQL 构建图谱
+
+只更新每个岗位最新的已发布版本，不删除现有业务图：
+
+```bash
+uv run python tools/build_graph.py
+```
+
+开发环境清空业务图后完整重建：
+
+```bash
+uv run python tools/build_graph.py --replace
+```
+
+`--replace` 保留约束、索引和 `ArtifexMigration` 记录，默认要求输入数据库名称确认；
+`-y` 可跳过确认。生产环境禁止 `--replace`。重建开始前会执行 Neo4j migration
+`check`，数据库不在 head 时拒绝继续。
+
 ## 清空业务图数据
 
 开发环境可以清空全部业务节点和关系，同时保留约束、索引和
@@ -140,7 +192,7 @@ uv run python tools/clear_graph.py
 
 ## 当前实现边界
 
-本目录已经实现连接生命周期、请求事务、健康检查、schema migration 和安全清图。
-`backend/tools/build_graph.py` 仍是图业务构建占位，PostgreSQL
-`outbox_events` 及 Outbox-to-Neo4j Worker 也尚未实现。因此当前基础设施可管理
-Neo4j，但不会把 PostgreSQL 的岗位和技能自动同步到图数据库。
+连接生命周期、请求事务、健康检查、schema migration、安全清图、已发布岗位的
+Outbox 自动同步和全量重建均已实现。Neo4j 只投影已发布岗位；导入 Worker 生成的
+`draft` 岗位和技能不会提前进入正式图谱。技能合并事件的消费逻辑已实现，待技能合并
+业务接口落地时在其 PostgreSQL 事务中调用 `enqueue_skill_merged()` 即可接入。

@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     import_worker_concurrency: int = Field(default=4, ge=1)
     import_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     import_worker_stale_after_seconds: float = Field(default=900.0, gt=0)
+    graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    graph_sync_max_retries: int = Field(default=10, ge=1)
+    graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)
+    graph_sync_retry_max_seconds: float = Field(default=300.0, gt=0)
 
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str

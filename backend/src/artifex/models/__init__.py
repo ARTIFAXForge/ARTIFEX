@@ -27,6 +27,7 @@ from artifex.models.import_task import (
     RawJobPosting,
     TaskStatus,
 )
+from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill
 
 __all__ = [
@@ -53,4 +54,7 @@ __all__ = [
     "ImportTaskItem",
     "RawJobPosting",
     "TaskStatus",
+    "OutboxEvent",
+    "OutboxEventType",
+    "OutboxStatus",
 ]
