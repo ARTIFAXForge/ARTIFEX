@@ -287,7 +287,19 @@ Schema 和原始响应。
 置信度最大值，具体岗位技能结论的置信度仍保存在
 `job_version_skills.confidence`，两者不得混用。
 
+岗位抽取 Schema `1.1.0` 要求每个 `skills[]` 项同时输出规范名称、类别、
+`requirement_type`、权重、置信度和非空的 `evidence_segment_ids`。Worker 先把唯一
+segment 写入 `evidences`，再把每个技能引用的 segment 映射为本次生成的
+`evidence_id`，最终写入 `job_version_skills` 和 `job_skill_evidences`。整个成功结果
+与任务明细终态在同一个 PostgreSQL 事务中提交，任一关联失败时不会留下半成品。
+
 ## 岗位及版本
+
+`jobs`、`job_versions`、`skills`、`job_version_skills` 和
+`job_skill_evidences` 已由 migration `20260719_0006` 创建，并由岗位导入 Worker
+在抽取成功后写入。LLM 生成的岗位版本和新技能均以 `draft` 状态进入审核流程。
+岗位概念 ID 由规范岗位名、领域和级别稳定生成；同一概念的后续抽取会在行锁保护下
+递增版本号。技能 ID 由规范化技能名稳定生成，同名技能复用已有词典项。
 
 ### `jobs`
 
@@ -458,6 +470,7 @@ UNIQUE (normalized_alias)
 ### `job_version_skills`
 
 保存岗位版本与技能的多对多关系。
+该表已经由 migration `20260719_0006` 创建。
 
 接口层的每个岗位技能项必须同时携带 `skill_id`、`weight`、`confidence` 和
 非空且不重复的 `evidence_ids`。`required_skills` 和 `preferred_skills` 分别映射
@@ -490,6 +503,8 @@ CHECK (confidence BETWEEN 0 AND 1)
 ### `job_skill_evidences`
 
 保存岗位技能关系由哪些原文证据支持。
+该表已经由 migration `20260719_0006` 创建，并由岗位导入 Worker 根据
+`skills[].evidence_segment_ids` 写入。
 
 | 字段 | 类型 |
 |---|---|
@@ -629,12 +644,12 @@ CREATE INDEX idx_outbox_events_pending
 5. `cleaned_job_postings`（已由 `20260717_0003` 创建）
 6. `extraction_runs`（已由 `20260718_0004` 创建）
 7. `evidences`（已由 `20260718_0004` 创建）
-8. `jobs`
-9. `job_versions`
+8. `jobs`（已由 `20260719_0006` 创建）
+9. `job_versions`（已由 `20260719_0006` 创建）
 10. `job_version_sources`
 11. `job_responsibilities`、`job_scenarios`
-12. `skills`、`skill_aliases`
-13. `job_version_skills`、`job_skill_evidences`
+12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`
+13. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 14. `audit_logs`
 15. `outbox_events`
 

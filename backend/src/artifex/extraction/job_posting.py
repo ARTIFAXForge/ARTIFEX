@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
@@ -26,34 +25,19 @@ from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
     render_job_posting_extraction_prompt,
 )
+from artifex.models.enums import (
+    JobField,
+    JobLevel,
+    RequirementType,
+    SkillCategory,
+)
+from artifex.ontology import normalize_ontology_name
 
 
-SCHEMA_VERSION = "1.0.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.0.0"
+SCHEMA_VERSION = "1.1.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.1.0"
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
-
-
-class JobField(StrEnum):
-    ARTIFICIAL_INTELLIGENCE = "artificial_intelligence"
-    BIG_DATA = "big_data"
-    INTELLIGENT_SYSTEM = "intelligent_system"
-    IOT = "iot"
-    CLOUD_COMPUTING = "cloud_computing"
-    SOFTWARE_ENGINEERING = "software_engineering"
-
-
-class JobLevel(StrEnum):
-    INTERN = "intern"
-    JUNIOR = "junior"
-    INTERMEDIATE = "intermediate"
-    SENIOR = "senior"
-    EXPERT = "expert"
-
-
-class RequirementType(StrEnum):
-    REQUIRED = "required"
-    PREFERRED = "preferred"
 
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
@@ -82,6 +66,7 @@ class SupportedText(_StrictModel):
 
 class ExtractedSkill(_StrictModel):
     name: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    category: SkillCategory
     requirement_type: RequirementType
     weight: Confidence
     confidence: Confidence
@@ -96,7 +81,7 @@ class ExtractedSkill(_StrictModel):
 
 
 class JobExtractionResult(_StrictModel):
-    schema_version: Literal["1.0.0"]
+    schema_version: Literal["1.1.0"]
     normalized_title: Annotated[str, StringConstraints(min_length=1, max_length=300)]
     normalized_title_confidence: Confidence
     normalized_title_evidence_segment_ids: Annotated[
@@ -138,6 +123,15 @@ class JobExtractionResult(_StrictModel):
         if unknown:
             values = ", ".join(sorted(unknown))
             raise ValueError(f"抽取结果引用了不存在的 evidence segment: {values}")
+        return self
+
+    @model_validator(mode="after")
+    def validate_unique_skills(self) -> JobExtractionResult:
+        normalized_names = [
+            normalize_ontology_name(skill.name) for skill in self.skills
+        ]
+        if len(normalized_names) != len(set(normalized_names)):
+            raise ValueError("skills 不能包含重复的规范化技能名称")
         return self
 
     def evidence_segment_ids(self) -> set[str]:
@@ -265,5 +259,6 @@ __all__ = [
     "JobLevel",
     "JobPostingExtractor",
     "RequirementType",
+    "SkillCategory",
     "SupportedText",
 ]

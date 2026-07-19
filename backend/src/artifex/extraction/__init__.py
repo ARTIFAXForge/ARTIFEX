@@ -12,6 +12,7 @@ from artifex.extraction.job_posting import (
     JobLevel,
     JobPostingExtractor,
     RequirementType,
+    SkillCategory,
     SupportedText,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "JobLevel",
     "JobPostingExtractor",
     "RequirementType",
+    "SkillCategory",
     "SupportedText",
 ]

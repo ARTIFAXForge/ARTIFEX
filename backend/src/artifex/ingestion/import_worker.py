@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from time import perf_counter
 from uuid import uuid4
 
@@ -22,16 +23,20 @@ from artifex.models.extraction import (
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.job import JobSkillEvidence, JobVersionSkill
+from artifex.ontology import normalize_ontology_name
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
 )
+from artifex.storage.postgres.job_skills import JobSkillRepository
 
 
 ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
 ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
+JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
@@ -49,6 +54,7 @@ class ImportWorker:
         *,
         import_repository_factory: ImportRepositoryFactory = ImportTaskRepository,
         extraction_repository_factory: ExtractionRepositoryFactory = ExtractionRepository,
+        job_skill_repository_factory: JobSkillRepositoryFactory = JobSkillRepository,
     ) -> None:
         self._session_factory = session_factory
         self._extractor = extractor
@@ -56,6 +62,7 @@ class ImportWorker:
         self._stale_after = settings.import_worker_stale_after_seconds
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
+        self._job_skill_repository_factory = job_skill_repository_factory
         self._stop_event = asyncio.Event()
 
     async def run(self) -> None:
@@ -180,13 +187,96 @@ class ImportWorker:
             outcome=outcome,
             extractor_version=self._extractor.extractor_version,
         )
+        evidence_by_segment = {
+            evidence.segment_id: evidence for evidence in evidences
+        }
 
         async with self._session_factory() as session:
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
+            job_skill_repository = self._job_skill_repository_factory(session)
             extraction_repository.add_run(run)
             await extraction_repository.flush()
             extraction_repository.add_evidences(evidences)
+            await extraction_repository.flush()
+
+            normalized_job_name = normalize_ontology_name(
+                outcome.result.normalized_title
+            )
+            job_field = str(outcome.result.field)
+            job_level = str(outcome.result.level)
+            job_version = await job_skill_repository.create_extracted_job_version(
+                job_id=_stable_id(
+                    "job",
+                    normalized_job_name,
+                    job_field,
+                    job_level,
+                ),
+                job_version_id=f"jobv_{extraction_id.removeprefix('ext_')}",
+                normalized_name=normalized_job_name,
+                field=job_field,
+                level=job_level,
+                job_name=outcome.result.normalized_title,
+                definition=outcome.result.definition.text,
+                confidence=outcome.result.overall_confidence,
+            )
+            relation_by_skill_id: dict[str, JobVersionSkill] = {}
+            evidence_segments_by_relation: dict[str, set[str]] = {}
+            for extracted_skill in outcome.result.skills:
+                normalized_skill_name = normalize_ontology_name(extracted_skill.name)
+                skill = await job_skill_repository.ensure_skill(
+                    proposed_skill_id=_stable_id("skill", normalized_skill_name),
+                    name=extracted_skill.name,
+                    normalized_name=normalized_skill_name,
+                    category=str(extracted_skill.category),
+                )
+                relation_id = _stable_id(
+                    "jobvs",
+                    job_version.job_version_id,
+                    skill.skill_id,
+                )
+                relation = relation_by_skill_id.get(skill.skill_id)
+                if relation is None:
+                    relation = JobVersionSkill(
+                        job_version_skill_id=relation_id,
+                        job_version_id=job_version.job_version_id,
+                        skill_id=skill.skill_id,
+                        requirement_type=str(extracted_skill.requirement_type),
+                        weight=extracted_skill.weight,
+                        confidence=extracted_skill.confidence,
+                    )
+                    relation_by_skill_id[skill.skill_id] = relation
+                else:
+                    if str(extracted_skill.requirement_type) == "required":
+                        relation.requirement_type = "required"
+                    relation.weight = max(
+                        float(relation.weight),
+                        extracted_skill.weight,
+                    )
+                    relation.confidence = max(
+                        float(relation.confidence),
+                        extracted_skill.confidence,
+                    )
+                evidence_segments_by_relation.setdefault(relation_id, set()).update(
+                    extracted_skill.evidence_segment_ids
+                )
+
+            relations = list(relation_by_skill_id.values())
+            evidence_links = [
+                JobSkillEvidence(
+                    job_version_skill_id=relation.job_version_skill_id,
+                    evidence_id=evidence_by_segment[segment_id].evidence_id,
+                )
+                for relation in relations
+                for segment_id in sorted(
+                    evidence_segments_by_relation[relation.job_version_skill_id]
+                )
+            ]
+
+            job_skill_repository.add_job_version_skills(relations)
+            await job_skill_repository.flush()
+            job_skill_repository.add_job_skill_evidences(evidence_links)
+            await job_skill_repository.flush()
             await import_repository.record_item_outcome(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
@@ -307,6 +397,11 @@ def _build_evidences(
             key=lambda pair: (segments[pair[0]].source_order, pair[0]),
         )
     ]
+
+
+def _stable_id(prefix: str, *parts: str) -> str:
+    value = "\x1f".join(parts).encode("utf-8")
+    return f"{prefix}_{sha256(value).hexdigest()[:32]}"
 
 
 __all__ = ["ImportWorker"]

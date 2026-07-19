@@ -7,6 +7,19 @@ from artifex.models.data_source import (
     SourceType,
     TrustLevel,
 )
+from artifex.models.enums import (
+    JobField,
+    JobLevel,
+    RequirementType,
+    ReviewStatus,
+    SkillCategory,
+)
+from artifex.models.extraction import (
+    Evidence,
+    ExtractionRun,
+    ExtractionStatus,
+)
+from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
@@ -14,11 +27,7 @@ from artifex.models.import_task import (
     RawJobPosting,
     TaskStatus,
 )
-from artifex.models.extraction import (
-    Evidence,
-    ExtractionRun,
-    ExtractionStatus,
-)
+from artifex.models.skill import Skill
 
 __all__ = [
     "Base",
@@ -26,9 +35,19 @@ __all__ = [
     "DataSourceStatus",
     "SourceType",
     "TrustLevel",
+    "JobField",
+    "JobLevel",
+    "RequirementType",
+    "ReviewStatus",
+    "SkillCategory",
     "Evidence",
     "ExtractionRun",
     "ExtractionStatus",
+    "Job",
+    "JobSkillEvidence",
+    "JobVersion",
+    "JobVersionSkill",
+    "Skill",
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
