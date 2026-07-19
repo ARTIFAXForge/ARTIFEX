@@ -21,7 +21,12 @@ from artifex.extraction import (
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.models.extraction import ExtractionStatus
-from artifex.models.import_task import ImportTask, TaskStatus
+from artifex.models.import_task import (
+    ImportTask,
+    ImportTaskItem,
+    RawJobPosting,
+    TaskStatus,
+)
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
@@ -205,6 +210,7 @@ def make_worker_components(
     import_repository.list_processable_items = AsyncMock(return_value=[item])
     import_repository.mark_item_processing = AsyncMock()
     import_repository.record_item_outcome = AsyncMock()
+    import_repository.record_processing_failure = AsyncMock(return_value=True)
     import_repository.refresh_task_progress = AsyncMock()
     extraction_repository = MagicMock(spec=ExtractionRepository)
     extraction_repository.attach_mock(AsyncMock(), "flush")
@@ -310,6 +316,203 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
         error_message=str(error),
     )
     assert session.commit.await_count == 3
+
+
+def test_import_worker_recovers_when_success_persistence_fails() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(outcome)
+    extraction_repository.flush.side_effect = RuntimeError("database write failed")
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert recovery["raw_posting_id"] == item.raw_posting_id
+    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "RuntimeError: database write failed" in recovery["error_message"]
+    import_repository.refresh_task_progress.assert_awaited_once()
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_recovers_when_evidence_build_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(outcome)
+    monkeypatch.setattr(
+        "artifex.ingestion.import_worker._build_evidences",
+        MagicMock(side_effect=ValueError("unknown evidence segment")),
+    )
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    extraction_repository.add_run.assert_not_called()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "ValueError: unknown evidence segment" in recovery["error_message"]
+    import_repository.refresh_task_progress.assert_awaited_once()
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_recovers_when_failure_persistence_fails() -> None:
+    extraction_error = JobExtractionError("LLM 岗位抽取失败：temporary error")
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(extraction_error)
+    extraction_repository.add_run.side_effect = RuntimeError("database write failed")
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert recovery["raw_posting_id"] == item.raw_posting_id
+    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "RuntimeError: database write failed" in recovery["error_message"]
+    import_repository.refresh_task_progress.assert_awaited_once()
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        _item,
+        _session,
+    ) = make_worker_components(outcome)
+    extraction_repository.flush.side_effect = RuntimeError("primary write failed")
+    import_repository.record_processing_failure.side_effect = RuntimeError(
+        "recovery write failed"
+    )
+
+    with pytest.raises(RuntimeError, match="recovery write failed"):
+        asyncio.run(worker.run_once())
+
+    import_repository.record_processing_failure.assert_awaited_once()
+    import_repository.refresh_task_progress.assert_not_awaited()
+
+
+def test_repository_records_failure_only_for_processing_item() -> None:
+    session = MagicMock()
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="processing",
+    )
+    raw_posting = RawJobPosting(
+        raw_posting_id="raw_job_001",
+        source_id="src_test_001",
+        external_id="job_001",
+        title="测试岗位",
+        raw_text="测试岗位描述",
+        content_hash="a" * 64,
+        processing_status=TaskStatus.RUNNING.value,
+    )
+    session.get = AsyncMock(side_effect=[item, raw_posting])
+
+    changed = asyncio.run(
+        ImportTaskRepository(session).record_processing_failure(
+            item_id=item.item_id,
+            raw_posting_id=raw_posting.raw_posting_id,
+            error_code="EXTRACTION_PROCESSING_FAILED",
+            error_message="岗位抽取处理异常",
+        )
+    )
+
+    assert changed is True
+    assert item.status == "failed"
+    assert item.error_code == "EXTRACTION_PROCESSING_FAILED"
+    assert item.error_message == "岗位抽取处理异常"
+    assert raw_posting.processing_status == TaskStatus.FAILED.value
+
+
+def test_repository_preserves_existing_terminal_item_during_recovery() -> None:
+    session = MagicMock()
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="succeeded",
+    )
+    raw_posting = RawJobPosting(
+        raw_posting_id="raw_job_001",
+        source_id="src_test_001",
+        external_id="job_001",
+        title="测试岗位",
+        raw_text="测试岗位描述",
+        content_hash="a" * 64,
+        processing_status=TaskStatus.SUCCEEDED.value,
+    )
+    session.get = AsyncMock(side_effect=[item, raw_posting])
+
+    changed = asyncio.run(
+        ImportTaskRepository(session).record_processing_failure(
+            item_id=item.item_id,
+            raw_posting_id=raw_posting.raw_posting_id,
+            error_code="EXTRACTION_PROCESSING_FAILED",
+            error_message="岗位抽取处理异常",
+        )
+    )
+
+    assert changed is False
+    assert item.status == "succeeded"
+    assert item.error_code is None
+    assert item.error_message is None
+    assert raw_posting.processing_status == TaskStatus.SUCCEEDED.value
 
 
 def make_import_task(**overrides: object) -> ImportTask:

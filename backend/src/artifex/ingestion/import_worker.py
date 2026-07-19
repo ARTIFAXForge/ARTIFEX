@@ -34,6 +34,8 @@ ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
 ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
+_UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
+_MAX_ERROR_MESSAGE_LENGTH = 4000
 
 
 class ImportWorker:
@@ -100,26 +102,41 @@ class ImportWorker:
             await self._mark_item_processing(item)
             started_at = perf_counter()
             try:
-                outcome = await self._extractor.extract(item.cleaning_result)
-            except JobExtractionError as error:
-                latency_ms = round((perf_counter() - started_at) * 1000)
-                await self._store_failure(
-                    task_id=task_id,
-                    item=item,
-                    error=error,
-                    latency_ms=latency_ms,
-                )
-                logger.warning(
-                    "Import item extraction failed: task_id={}, raw_posting_id={}, error={}",
+                try:
+                    outcome = await self._extractor.extract(item.cleaning_result)
+                except JobExtractionError as error:
+                    latency_ms = round((perf_counter() - started_at) * 1000)
+                    logger.warning(
+                        "Import item extraction failed: task_id={}, "
+                        "raw_posting_id={}, error={}",
+                        task_id,
+                        item.raw_posting_id,
+                        error,
+                    )
+                    await self._store_failure(
+                        task_id=task_id,
+                        item=item,
+                        error=error,
+                        latency_ms=latency_ms,
+                    )
+                else:
+                    await self._store_success(
+                        task_id=task_id,
+                        item=item,
+                        outcome=outcome,
+                    )
+            except Exception as error:
+                logger.exception(
+                    "Import item processing failed unexpectedly; attempting "
+                    "terminal recovery: task_id={}, raw_posting_id={}, error={}",
                     task_id,
                     item.raw_posting_id,
                     error,
                 )
-            else:
-                await self._store_success(
+                await self._recover_processing_failure(
                     task_id=task_id,
                     item=item,
-                    outcome=outcome,
+                    error=error,
                 )
 
         return True
@@ -187,7 +204,7 @@ class ImportWorker:
         latency_ms: int,
     ) -> None:
         finished_at = datetime.now(UTC)
-        error_message = str(error)[:4000]
+        error_message = str(error)[:_MAX_ERROR_MESSAGE_LENGTH]
         run = ExtractionRun(
             extraction_id=f"ext_{uuid4().hex}",
             raw_posting_id=item.raw_posting_id,
@@ -213,6 +230,29 @@ class ImportWorker:
                 error_message=error_message,
             )
             await import_repository.refresh_task_progress(task_id, now=finished_at)
+            await session.commit()
+
+    async def _recover_processing_failure(
+        self,
+        *,
+        task_id: str,
+        item: ImportWorkItem,
+        error: Exception,
+    ) -> None:
+        finished_at = datetime.now(UTC)
+        error_message = (
+            f"岗位抽取处理异常：{type(error).__name__}: {error}"
+        )[:_MAX_ERROR_MESSAGE_LENGTH]
+
+        async with self._session_factory() as session:
+            repository = self._import_repository_factory(session)
+            await repository.record_processing_failure(
+                item_id=item.item_id,
+                raw_posting_id=item.raw_posting_id,
+                error_code=_UNEXPECTED_PROCESSING_ERROR_CODE,
+                error_message=error_message,
+            )
+            await repository.refresh_task_progress(task_id, now=finished_at)
             await session.commit()
 
     async def _refresh_task(self, task_id: str) -> None:

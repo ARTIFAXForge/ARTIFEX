@@ -193,6 +193,28 @@ class ImportTaskRepository:
             TaskStatus.SUCCEEDED.value if succeeded else TaskStatus.FAILED.value
         )
 
+    async def record_processing_failure(
+        self,
+        *,
+        item_id: int,
+        raw_posting_id: str,
+        error_code: str,
+        error_message: str,
+    ) -> bool:
+        """Fail a processing item without overwriting an existing terminal outcome."""
+        item = await self._session.get(ImportTaskItem, item_id)
+        raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
+        if item is None or raw_posting is None:
+            raise LookupError("导入任务明细或原始岗位不存在")
+        if item.status != "processing":
+            return False
+
+        item.status = "failed"
+        item.error_code = error_code
+        item.error_message = error_message
+        raw_posting.processing_status = TaskStatus.FAILED.value
+        return True
+
     async def refresh_task_progress(
         self,
         task_id: str,
