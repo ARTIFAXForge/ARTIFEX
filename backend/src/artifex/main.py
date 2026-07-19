@@ -1,5 +1,4 @@
 import asyncio
-import selectors
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager

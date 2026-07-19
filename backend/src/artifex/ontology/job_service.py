@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -246,8 +247,6 @@ class JobService:
 
     @staticmethod
     def _normalize_name(name: str) -> str:
-        import re
-
         result = name.lower().strip()
         result = re.sub(r"[^\w\s]", "", result)
         result = re.sub(r"\s+", "_", result)
