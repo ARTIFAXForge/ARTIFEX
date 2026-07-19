@@ -1,7 +1,14 @@
 import asyncio
+import selectors
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextlib import suppress
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(
+        asyncio.WindowsSelectorEventLoopPolicy()
+    )
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
