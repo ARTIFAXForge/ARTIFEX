@@ -1,0 +1,669 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+from jsonschema import Draft202012Validator
+import pytest
+from pydantic_ai.models.test import TestModel
+
+from artifex.cleaning import JobPostingCleaner
+from artifex.core.settings import Settings
+from artifex.extraction import (
+    JobExtractionError,
+    JobExtractionOutcome,
+    JobExtractionResult,
+    JobPostingExtractor,
+)
+from artifex.ingestion.import_worker import ImportWorker
+from artifex.models.extraction import ExtractionStatus
+from artifex.models.import_task import (
+    ImportTask,
+    ImportTaskItem,
+    RawJobPosting,
+    TaskStatus,
+)
+from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.import_tasks import (
+    ImportTaskRepository,
+    ImportWorkItem,
+)
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def make_settings(**overrides: object) -> Settings:
+    values = {
+        "llm_base_url": "https://llm.example.com/v1",
+        "llm_api_key": "secret-key",
+        "llm_model": "example-model",
+        "llm_max_retries": 0,
+        "neo4j_user": "neo4j",
+        "neo4j_password": "neo4j-secret",
+        "neo4j_db": "neo4j",
+        "postgres_user": "artifex",
+        "postgres_password": "postgres-secret",
+        "postgres_db": "artifex",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+def make_cleaning_result() -> dict[str, object]:
+    return (
+        JobPostingCleaner()
+        .clean(
+            title="高级机器学习工程师",
+            raw_text="负责机器学习模型研发。\n要求熟练使用 Python。",
+        )
+        .to_dict()
+    )
+
+
+def make_extraction_data(
+    *,
+    title_segment_id: str,
+    body_segment_ids: list[str],
+) -> dict[str, object]:
+    first_body = body_segment_ids[0]
+    skill_body = body_segment_ids[-1]
+    return {
+        "schema_version": "1.0.0",
+        "normalized_title": "高级机器学习工程师",
+        "normalized_title_confidence": 0.98,
+        "normalized_title_evidence_segment_ids": [title_segment_id],
+        "field": "artificial_intelligence",
+        "field_confidence": 0.96,
+        "field_evidence_segment_ids": [first_body],
+        "level": "senior",
+        "level_confidence": 0.91,
+        "level_evidence_segment_ids": [title_segment_id],
+        "definition": {
+            "text": "负责机器学习模型研发。",
+            "confidence": 0.94,
+            "evidence_segment_ids": [first_body],
+        },
+        "responsibilities": [
+            {
+                "text": "研发机器学习模型。",
+                "confidence": 0.97,
+                "evidence_segment_ids": [first_body],
+            }
+        ],
+        "skills": [
+            {
+                "name": "Python",
+                "requirement_type": "required",
+                "weight": 0.95,
+                "confidence": 0.99,
+                "evidence_segment_ids": [skill_body],
+            }
+        ],
+        "application_scenarios": [],
+        "overall_confidence": 0.93,
+        "warnings": [],
+    }
+
+
+def extraction_result_for(
+    cleaning_result: dict[str, object],
+) -> JobExtractionResult:
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    return JobExtractionResult.model_validate(
+        make_extraction_data(
+            title_segment_id=segment_ids[0],
+            body_segment_ids=segment_ids[1:],
+        ),
+        context={"evidence_segment_ids": set(segment_ids)},
+    )
+
+
+def test_extractor_returns_contract_valid_result_and_usage() -> None:
+    cleaning_result = make_cleaning_result()
+    expected = extraction_result_for(cleaning_result)
+    extractor = JobPostingExtractor(
+        TestModel(custom_output_args=expected.model_dump(mode="json")),
+        make_settings(),
+    )
+
+    outcome = asyncio.run(extractor.extract(cleaning_result))
+
+    schema = Draft202012Validator(
+        json.loads(
+            (ROOT / "contracts/data/job-extraction.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    )
+    assert not list(schema.iter_errors(outcome.result.model_dump(mode="json")))
+    assert outcome.input_tokens > 0
+    assert outcome.output_tokens > 0
+    assert outcome.latency_ms >= 0
+    assert outcome.raw_response["kind"] == "response"
+
+
+def test_extractor_rejects_unknown_evidence_segment() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    body_ids = [str(segment["segment_id"]) for segment in segments[1:]]
+    invalid = make_extraction_data(
+        title_segment_id="seg_missing",
+        body_segment_ids=body_ids,
+    )
+    extractor = JobPostingExtractor(
+        TestModel(custom_output_args=invalid),
+        make_settings(),
+    )
+
+    with pytest.raises(JobExtractionError) as error:
+        asyncio.run(extractor.extract(cleaning_result))
+
+    assert "LLM 岗位抽取失败" in str(error.value)
+
+
+class FakeSession:
+    def __init__(self) -> None:
+        self.commit = AsyncMock()
+
+    async def __aenter__(self) -> FakeSession:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
+class FakeSessionFactory:
+    def __init__(self, session: FakeSession) -> None:
+        self._session = session
+
+    def __call__(self) -> FakeSession:
+        return self._session
+
+
+def make_worker_components(
+    outcome: JobExtractionOutcome | Exception,
+) -> tuple[
+    ImportWorker,
+    MagicMock,
+    MagicMock,
+    MagicMock,
+    ImportWorkItem,
+    FakeSession,
+]:
+    cleaning_result = make_cleaning_result()
+    item = ImportWorkItem(
+        item_id=1,
+        raw_posting_id="raw_job_001",
+        cleaned_posting_id="cleaned_job_001",
+        cleaning_result=cleaning_result,
+    )
+    import_repository = MagicMock(spec=ImportTaskRepository)
+    import_repository.claim_next_task = AsyncMock(return_value="task_import_001")
+    import_repository.list_processable_items = AsyncMock(return_value=[item])
+    import_repository.mark_item_processing = AsyncMock()
+    import_repository.record_item_outcome = AsyncMock()
+    import_repository.record_processing_failure = AsyncMock(return_value=True)
+    import_repository.refresh_task_progress = AsyncMock()
+    extraction_repository = MagicMock(spec=ExtractionRepository)
+    extraction_repository.attach_mock(AsyncMock(), "flush")
+    extractor = MagicMock(spec=JobPostingExtractor)
+    extractor.model_name = "example-model"
+    extractor.prompt_version = "1.0.0"
+    extractor.schema_version = "1.0.0"
+    extractor.extractor_version = "llm-job-extractor/1.0.0"
+    if isinstance(outcome, Exception):
+        extractor.extract = AsyncMock(side_effect=outcome)
+    else:
+        extractor.extract = AsyncMock(return_value=outcome)
+
+    session = FakeSession()
+    worker = ImportWorker(
+        FakeSessionFactory(session),  # type: ignore[arg-type]
+        extractor,
+        make_settings(),
+        import_repository_factory=lambda _session: import_repository,
+        extraction_repository_factory=lambda _session: extraction_repository,
+    )
+    return (
+        worker,
+        import_repository,
+        extraction_repository,
+        extractor,
+        item,
+        session,
+    )
+
+
+def test_import_worker_persists_extraction_and_unique_evidences() -> None:
+    cleaning_result = make_cleaning_result()
+    result = extraction_result_for(cleaning_result)
+    outcome = JobExtractionOutcome(
+        result=result,
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        extractor,
+        item,
+        session,
+    ) = make_worker_components(outcome)
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    extractor.extract.assert_awaited_once_with(item.cleaning_result)
+    run = extraction_repository.add_run.call_args.args[0]
+    assert run.status == ExtractionStatus.SUCCEEDED.value
+    assert run.parsed_result == result.model_dump(mode="json")
+    extraction_repository.flush.assert_awaited_once_with()
+    assert [call[0] for call in extraction_repository.method_calls] == [
+        "add_run",
+        "flush",
+        "add_evidences",
+    ]
+    evidences = extraction_repository.add_evidences.call_args.args[0]
+    expected_segment_ids = result.evidence_segment_ids()
+    assert {evidence.segment_id for evidence in evidences} == expected_segment_ids
+    assert len(evidences) == len(expected_segment_ids)
+    assert max(float(evidence.confidence) for evidence in evidences) == 0.99
+    import_repository.record_item_outcome.assert_awaited_once_with(
+        item_id=item.item_id,
+        raw_posting_id=item.raw_posting_id,
+        succeeded=True,
+    )
+    assert import_repository.refresh_task_progress.await_count == 1
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_records_per_item_extraction_failure() -> None:
+    error = JobExtractionError("LLM 岗位抽取失败：temporary error")
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(error)
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    run = extraction_repository.add_run.call_args.args[0]
+    assert run.status == ExtractionStatus.FAILED.value
+    assert run.error_message == str(error)
+    extraction_repository.flush.assert_not_awaited()
+    extraction_repository.add_evidences.assert_not_called()
+    assert [call[0] for call in extraction_repository.method_calls] == ["add_run"]
+    import_repository.record_item_outcome.assert_awaited_once_with(
+        item_id=item.item_id,
+        raw_posting_id=item.raw_posting_id,
+        succeeded=False,
+        error_code="LLM_EXTRACTION_FAILED",
+        error_message=str(error),
+    )
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_recovers_when_success_persistence_fails() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(outcome)
+    extraction_repository.flush.side_effect = RuntimeError("database write failed")
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert recovery["raw_posting_id"] == item.raw_posting_id
+    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "RuntimeError: database write failed" in recovery["error_message"]
+    import_repository.refresh_task_progress.assert_awaited_once()
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_recovers_when_evidence_build_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(outcome)
+    monkeypatch.setattr(
+        "artifex.ingestion.import_worker._build_evidences",
+        MagicMock(side_effect=ValueError("unknown evidence segment")),
+    )
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    extraction_repository.add_run.assert_not_called()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "ValueError: unknown evidence segment" in recovery["error_message"]
+    import_repository.refresh_task_progress.assert_awaited_once()
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_recovers_when_failure_persistence_fails() -> None:
+    extraction_error = JobExtractionError("LLM 岗位抽取失败：temporary error")
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(extraction_error)
+    extraction_repository.add_run.side_effect = RuntimeError("database write failed")
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert recovery["raw_posting_id"] == item.raw_posting_id
+    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "RuntimeError: database write failed" in recovery["error_message"]
+    import_repository.refresh_task_progress.assert_awaited_once()
+    assert session.commit.await_count == 3
+
+
+def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _extractor,
+        _item,
+        _session,
+    ) = make_worker_components(outcome)
+    extraction_repository.flush.side_effect = RuntimeError("primary write failed")
+    import_repository.record_processing_failure.side_effect = RuntimeError(
+        "recovery write failed"
+    )
+
+    with pytest.raises(RuntimeError, match="recovery write failed"):
+        asyncio.run(worker.run_once())
+
+    import_repository.record_processing_failure.assert_awaited_once()
+    import_repository.refresh_task_progress.assert_not_awaited()
+
+
+def test_repository_records_failure_only_for_processing_item() -> None:
+    session = MagicMock()
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="processing",
+    )
+    raw_posting = RawJobPosting(
+        raw_posting_id="raw_job_001",
+        source_id="src_test_001",
+        external_id="job_001",
+        title="测试岗位",
+        raw_text="测试岗位描述",
+        content_hash="a" * 64,
+        processing_status=TaskStatus.RUNNING.value,
+    )
+    session.get = AsyncMock(side_effect=[item, raw_posting])
+
+    changed = asyncio.run(
+        ImportTaskRepository(session).record_processing_failure(
+            item_id=item.item_id,
+            raw_posting_id=raw_posting.raw_posting_id,
+            error_code="EXTRACTION_PROCESSING_FAILED",
+            error_message="岗位抽取处理异常",
+        )
+    )
+
+    assert changed is True
+    assert item.status == "failed"
+    assert item.error_code == "EXTRACTION_PROCESSING_FAILED"
+    assert item.error_message == "岗位抽取处理异常"
+    assert raw_posting.processing_status == TaskStatus.FAILED.value
+
+
+def test_repository_preserves_existing_terminal_item_during_recovery() -> None:
+    session = MagicMock()
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="succeeded",
+    )
+    raw_posting = RawJobPosting(
+        raw_posting_id="raw_job_001",
+        source_id="src_test_001",
+        external_id="job_001",
+        title="测试岗位",
+        raw_text="测试岗位描述",
+        content_hash="a" * 64,
+        processing_status=TaskStatus.SUCCEEDED.value,
+    )
+    session.get = AsyncMock(side_effect=[item, raw_posting])
+
+    changed = asyncio.run(
+        ImportTaskRepository(session).record_processing_failure(
+            item_id=item.item_id,
+            raw_posting_id=raw_posting.raw_posting_id,
+            error_code="EXTRACTION_PROCESSING_FAILED",
+            error_message="岗位抽取处理异常",
+        )
+    )
+
+    assert changed is False
+    assert item.status == "succeeded"
+    assert item.error_code is None
+    assert item.error_message is None
+    assert raw_posting.processing_status == TaskStatus.SUCCEEDED.value
+
+
+def make_import_task(**overrides: object) -> ImportTask:
+    now = datetime.now(UTC)
+    values = {
+        "task_id": "task_import_001",
+        "source_id": "src_test_001",
+        "status": TaskStatus.RUNNING.value,
+        "accepted_count": 2,
+        "rejected_count": 0,
+        "processed_count": 0,
+        "failed_count": 0,
+        "progress": Decimal("0"),
+        "message": "正在执行 LLM 岗位结构化抽取",
+        "started_at": now,
+        "created_at": now,
+        "updated_at": now,
+    }
+    values.update(overrides)
+    return ImportTask(**values)
+
+
+def test_repository_claims_pending_task_with_skip_locked() -> None:
+    session = MagicMock()
+    task = make_import_task(
+        status=TaskStatus.PENDING.value,
+        started_at=None,
+    )
+    session.scalar = AsyncMock(return_value=task)
+    locked_items = MagicMock()
+    locked_items.all.return_value = []
+    session.scalars = AsyncMock(return_value=locked_items)
+    now = datetime.now(UTC)
+
+    task_id = asyncio.run(
+        ImportTaskRepository(session).claim_next_task(
+            stale_before=now,
+            now=now,
+        )
+    )
+
+    assert task_id == task.task_id
+    assert task.status == TaskStatus.RUNNING.value
+    assert task.started_at == now
+    assert task.updated_at == now
+    query = session.scalar.await_args.args[0]
+    assert query._for_update_arg.skip_locked is True
+    query_text = str(query)
+    assert "EXISTS" in query_text
+    assert "import_task_items.updated_at <" in query_text
+    assert "processing" in query.compile().params.values()
+
+    requeue_query = session.scalars.await_args.args[0]
+    assert requeue_query._for_update_arg is not None
+    assert task.task_id in requeue_query.compile().params.values()
+
+
+def test_repository_requeues_stale_processing_items() -> None:
+    session = MagicMock()
+    old_updated_at = datetime(2026, 7, 19, tzinfo=UTC)
+    now = datetime(2026, 7, 19, 1, tzinfo=UTC)
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="processing",
+        error_code="OLD_ERROR",
+        error_message="旧错误",
+        updated_at=old_updated_at,
+    )
+    locked_items = MagicMock()
+    locked_items.all.return_value = [item]
+    session.scalars = AsyncMock(return_value=locked_items)
+
+    count = asyncio.run(
+        ImportTaskRepository(session).requeue_stale_processing_items(
+            item.task_id,
+            stale_before=now,
+            now=now,
+        )
+    )
+
+    assert count == 1
+    assert item.status == "accepted"
+    assert item.error_code is None
+    assert item.error_message is None
+    assert item.updated_at == now
+    query = session.scalars.await_args.args[0]
+    assert query._for_update_arg is not None
+    params = query.compile().params.values()
+    assert item.task_id in params
+    assert "processing" in params
+    assert now in params
+
+
+def test_repository_lists_only_accepted_items_for_processing() -> None:
+    session = MagicMock()
+    rows = MagicMock()
+    rows.all.return_value = []
+    session.execute = AsyncMock(return_value=rows)
+
+    work_items = asyncio.run(
+        ImportTaskRepository(session).list_processable_items("task_import_001")
+    )
+
+    assert work_items == []
+    query = session.execute.await_args.args[0]
+    params = query.compile().params.values()
+    assert "accepted" in params
+    assert "processing" not in params
+
+
+def test_import_task_item_has_recovery_lookup_index() -> None:
+    index_names = {index.name for index in ImportTaskItem.__table__.indexes}
+
+    assert "ix_import_task_items_task_status_updated_at" in index_names
+
+
+def test_repository_completes_partially_successful_task() -> None:
+    session = MagicMock()
+    task = make_import_task()
+    session.get = AsyncMock(return_value=task)
+    session.scalar = AsyncMock(side_effect=[2, 1])
+    now = datetime.now(UTC)
+
+    result = asyncio.run(
+        ImportTaskRepository(session).refresh_task_progress(
+            task.task_id,
+            now=now,
+        )
+    )
+
+    assert result.status == TaskStatus.SUCCEEDED.value
+    assert result.progress == Decimal("1")
+    assert result.processed_count == 2
+    assert result.failed_count == 1
+    assert result.finished_at == now
+    assert result.message == "岗位数据导入完成，1 条抽取失败"
+
+
+def test_repository_marks_task_failed_when_every_extraction_fails() -> None:
+    session = MagicMock()
+    task = make_import_task()
+    session.get = AsyncMock(return_value=task)
+    session.scalar = AsyncMock(side_effect=[2, 2])
+
+    result = asyncio.run(
+        ImportTaskRepository(session).refresh_task_progress(task.task_id)
+    )
+
+    assert result.status == TaskStatus.FAILED.value
+    assert result.progress == Decimal("1")
+    assert result.message == "岗位数据 LLM 抽取全部失败"

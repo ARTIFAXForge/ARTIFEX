@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     JSON,
     Numeric,
     String,
@@ -46,6 +47,11 @@ class ImportTask(Base):
             "accepted_count >= 0 AND rejected_count >= 0 "
             "AND processed_count >= 0 AND failed_count >= 0",
             name="ck_import_tasks_counts",
+        ),
+        Index(
+            "ix_import_tasks_status_created_at",
+            "status",
+            "created_at",
         ),
     )
 
@@ -145,6 +151,12 @@ class ImportTaskItem(Base):
     __table_args__ = (
         UniqueConstraint(
             "task_id", "external_id", name="uq_import_task_items_task_external"
+        ),
+        Index(
+            "ix_import_task_items_task_status_updated_at",
+            "task_id",
+            "status",
+            "updated_at",
         ),
     )
 

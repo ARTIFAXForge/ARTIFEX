@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
-from artifex.main import create_app
+from artifex.ingestion.import_worker import ImportWorker
+from artifex.main import create_app, lifespan
 
 
 REQUEST_ID_PATTERN = re.compile(r"^req_[0-9a-f]{32}$")
@@ -105,6 +106,36 @@ def test_dependency_health_endpoint_returns_503_when_unhealthy() -> None:
     assert body["data"]["postgres"]["status"] == "error"
 
 
+def test_lifespan_starts_and_stops_import_worker() -> None:
+    health_service = MagicMock(spec=HealthCheckService)
+    health_service.check_dependencies = AsyncMock(
+        return_value={
+            "status": "ok",
+            "dependencies": {
+                "postgres": {"status": "ok", "latency_ms": 1},
+                "llm": {"status": "ok", "latency_ms": 1},
+            },
+        }
+    )
+    worker = MagicMock(spec=ImportWorker)
+    worker.run = AsyncMock()
+    container = MagicMock()
+    container.get = AsyncMock(side_effect=[health_service, worker])
+    container.close = AsyncMock()
+    app = MagicMock()
+    app.state.dishka_container = container
+
+    async def run_lifespan() -> None:
+        async with lifespan(app):
+            await asyncio.sleep(0)
+
+    asyncio.run(run_lifespan())
+
+    worker.run.assert_awaited_once_with()
+    worker.stop.assert_called_once_with()
+    container.close.assert_awaited_once_with()
+
+
 def test_generated_openapi_uses_versioned_api_paths() -> None:
     client = TestClient(create_app())
 
@@ -118,4 +149,5 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports",
         "/api/v1/imports/job-postings",
         "/api/v1/imports/{task_id}",
+        "/api/v1/imports/{task_id}/rerun",
     ]

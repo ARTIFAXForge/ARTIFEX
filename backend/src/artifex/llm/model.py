@@ -1,6 +1,9 @@
+from urllib.parse import urlparse
+
 from openai import AsyncOpenAI
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.deepseek import DeepSeekProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from artifex.core.settings import Settings
@@ -21,12 +24,13 @@ def create_llm_model(
         max_retries=settings.llm_max_retries,
     )
 
-    model = OpenAIChatModel(
-        settings.llm_model,
-        provider=OpenAIProvider(
-            openai_client=client,
-        ),
+    hostname = urlparse(settings.llm_base_url).hostname
+    provider = (
+        DeepSeekProvider(openai_client=client)
+        if hostname == "api.deepseek.com"
+        else OpenAIProvider(openai_client=client)
     )
+    model = OpenAIChatModel(settings.llm_model, provider=provider)
 
     return model, client
 

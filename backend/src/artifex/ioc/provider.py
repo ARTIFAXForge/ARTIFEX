@@ -13,9 +13,11 @@ from artifex.cleaning import (
 )
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
+from artifex.extraction import JobPostingExtractor
 from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
+from artifex.ingestion.import_worker import ImportWorker
 from artifex.storage.neo4j import create_neo4j_driver
 from artifex.storage.postgres import (
     AsyncSessionFactory,
@@ -116,6 +118,23 @@ class AppProvider(Provider):
         cleaner: JobPostingCleaner,
     ) -> ImportService:
         return ImportService(repository, session, cleaner)
+
+    @provide(scope=Scope.APP)
+    def provide_job_posting_extractor(
+        self,
+        llm_model: Model,
+        settings: Settings,
+    ) -> JobPostingExtractor:
+        return JobPostingExtractor(llm_model, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_import_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        extractor: JobPostingExtractor,
+        settings: Settings,
+    ) -> ImportWorker:
+        return ImportWorker(session_factory, extractor, settings)
 
     @provide(scope=Scope.APP)
     async def provide_llm_model(

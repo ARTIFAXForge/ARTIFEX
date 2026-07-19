@@ -1,4 +1,9 @@
-from sqlalchemy import func, select
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.data_source import DataSource
@@ -7,7 +12,22 @@ from artifex.models.import_task import (
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
+    TaskStatus,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class ImportWorkItem:
+    item_id: int
+    raw_posting_id: str
+    cleaned_posting_id: str
+    cleaning_result: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ImportRerunItem:
+    raw_posting_id: str
+    external_id: str
 
 
 class ImportTaskRepository:
@@ -48,6 +68,255 @@ class ImportTaskRepository:
     async def get(self, task_id: str) -> ImportTask | None:
         return await self._session.get(ImportTask, task_id)
 
+    async def list_rerunnable_items(self, task_id: str) -> list[ImportRerunItem]:
+        rows = await self._session.execute(
+            select(
+                ImportTaskItem.raw_posting_id,
+                ImportTaskItem.external_id,
+            )
+            .join(
+                RawJobPosting,
+                RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
+            )
+            .join(
+                CleanedJobPosting,
+                CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+            )
+            .where(ImportTaskItem.task_id == task_id)
+            .order_by(ImportTaskItem.item_id.asc())
+        )
+        return [
+            ImportRerunItem(
+                raw_posting_id=row.raw_posting_id,
+                external_id=row.external_id,
+            )
+            for row in rows.all()
+        ]
+
+    async def claim_next_task(
+        self,
+        *,
+        stale_before: datetime,
+        now: datetime,
+    ) -> str | None:
+        stale_processing_item_exists = (
+            select(ImportTaskItem.item_id)
+            .where(
+                ImportTaskItem.task_id == ImportTask.task_id,
+                ImportTaskItem.status == "processing",
+                ImportTaskItem.updated_at < stale_before,
+            )
+            .exists()
+        )
+        task = await self._session.scalar(
+            select(ImportTask)
+            .where(
+                or_(
+                    ImportTask.status == TaskStatus.PENDING.value,
+                    and_(
+                        ImportTask.status == TaskStatus.RUNNING.value,
+                        or_(
+                            ImportTask.updated_at < stale_before,
+                            stale_processing_item_exists,
+                        ),
+                    ),
+                )
+            )
+            .order_by(ImportTask.created_at.asc(), ImportTask.task_id.asc())
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if task is None:
+            return None
+
+        await self.requeue_stale_processing_items(
+            task.task_id,
+            stale_before=stale_before,
+            now=now,
+        )
+        task.status = TaskStatus.RUNNING.value
+        task.message = "正在执行 LLM 岗位结构化抽取"
+        task.started_at = task.started_at or now
+        task.finished_at = None
+        task.updated_at = now
+        return task.task_id
+
+    async def list_processable_items(self, task_id: str) -> list[ImportWorkItem]:
+        rows = await self._session.execute(
+            select(
+                ImportTaskItem.item_id,
+                RawJobPosting.raw_posting_id,
+                CleanedJobPosting.cleaned_posting_id,
+                CleanedJobPosting.cleaning_result,
+            )
+            .join(
+                RawJobPosting,
+                RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
+            )
+            .join(
+                CleanedJobPosting,
+                CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+            )
+            .where(
+                ImportTaskItem.task_id == task_id,
+                ImportTaskItem.status == "accepted",
+            )
+            .order_by(ImportTaskItem.item_id.asc())
+        )
+        return [
+            ImportWorkItem(
+                item_id=row.item_id,
+                raw_posting_id=row.raw_posting_id,
+                cleaned_posting_id=row.cleaned_posting_id,
+                cleaning_result=row.cleaning_result,
+            )
+            for row in rows.all()
+        ]
+
+    async def requeue_stale_processing_items(
+        self,
+        task_id: str,
+        *,
+        stale_before: datetime,
+        now: datetime,
+    ) -> int:
+        """Return expired processing items to the accepted state for retry."""
+        result = await self._session.scalars(
+            select(ImportTaskItem)
+            .where(
+                ImportTaskItem.task_id == task_id,
+                ImportTaskItem.status == "processing",
+                ImportTaskItem.updated_at < stale_before,
+            )
+            .order_by(ImportTaskItem.item_id.asc())
+            .with_for_update()
+        )
+        items = list(result.all())
+        for item in items:
+            item.status = "accepted"
+            item.error_code = None
+            item.error_message = None
+            item.updated_at = now
+        return len(items)
+
+    async def mark_item_processing(
+        self,
+        *,
+        item_id: int,
+        raw_posting_id: str,
+    ) -> None:
+        item = await self._session.get(ImportTaskItem, item_id)
+        raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
+        if item is None or raw_posting is None:
+            raise LookupError("导入任务明细或原始岗位不存在")
+
+        item.status = "processing"
+        item.error_code = None
+        item.error_message = None
+        raw_posting.processing_status = TaskStatus.RUNNING.value
+
+    async def record_item_outcome(
+        self,
+        *,
+        item_id: int,
+        raw_posting_id: str,
+        succeeded: bool,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        item = await self._session.get(ImportTaskItem, item_id)
+        raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
+        if item is None or raw_posting is None:
+            raise LookupError("导入任务明细或原始岗位不存在")
+
+        item.status = "succeeded" if succeeded else "failed"
+        item.error_code = error_code
+        item.error_message = error_message
+        raw_posting.processing_status = (
+            TaskStatus.SUCCEEDED.value if succeeded else TaskStatus.FAILED.value
+        )
+
+    async def record_processing_failure(
+        self,
+        *,
+        item_id: int,
+        raw_posting_id: str,
+        error_code: str,
+        error_message: str,
+    ) -> bool:
+        """Fail a processing item without overwriting an existing terminal outcome."""
+        item = await self._session.get(ImportTaskItem, item_id)
+        raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
+        if item is None or raw_posting is None:
+            raise LookupError("导入任务明细或原始岗位不存在")
+        if item.status != "processing":
+            return False
+
+        item.status = "failed"
+        item.error_code = error_code
+        item.error_message = error_message
+        raw_posting.processing_status = TaskStatus.FAILED.value
+        return True
+
+    async def refresh_task_progress(
+        self,
+        task_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> ImportTask:
+        current_time = now or datetime.now(UTC)
+        task = await self._session.get(ImportTask, task_id)
+        if task is None:
+            raise LookupError("导入任务不存在")
+
+        processed_count = int(
+            await self._session.scalar(
+                select(func.count())
+                .select_from(ImportTaskItem)
+                .where(
+                    ImportTaskItem.task_id == task_id,
+                    ImportTaskItem.status.in_(("succeeded", "failed")),
+                )
+            )
+            or 0
+        )
+        failed_count = int(
+            await self._session.scalar(
+                select(func.count())
+                .select_from(ImportTaskItem)
+                .where(
+                    ImportTaskItem.task_id == task_id,
+                    ImportTaskItem.status == "failed",
+                )
+            )
+            or 0
+        )
+        task.processed_count = processed_count
+        task.failed_count = failed_count
+        task.updated_at = current_time
+
+        if task.accepted_count == 0 or processed_count >= task.accepted_count:
+            task.progress = Decimal("1")
+            task.finished_at = current_time
+            if task.accepted_count > 0 and failed_count == task.accepted_count:
+                task.status = TaskStatus.FAILED.value
+                task.message = "岗位数据 LLM 抽取全部失败"
+            else:
+                task.status = TaskStatus.SUCCEEDED.value
+                task.message = (
+                    f"岗位数据导入完成，{failed_count} 条抽取失败"
+                    if failed_count
+                    else "岗位数据导入完成"
+                )
+        else:
+            task.status = TaskStatus.RUNNING.value
+            task.progress = Decimal(processed_count) / Decimal(task.accepted_count)
+            task.message = (
+                f"正在执行 LLM 岗位结构化抽取（{processed_count}/"
+                f"{task.accepted_count}）"
+            )
+        return task
+
     async def list(
         self,
         *,
@@ -73,3 +342,6 @@ class ImportTaskRepository:
             .limit(page_size)
         )
         return list(result.all()), int(total or 0)
+
+
+__all__ = ["ImportRerunItem", "ImportTaskRepository", "ImportWorkItem"]

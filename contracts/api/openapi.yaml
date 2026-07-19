@@ -186,6 +186,33 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /imports/{task_id}/rerun:
+    post:
+      tags: [data-sources]
+      summary: 重新运行导入任务
+      description: 复制终态导入任务中可处理的岗位条目，创建新的待处理任务；原任务及历史结果保持不变。
+      operationId: rerunImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "202":
+          description: 新的导入任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskAcceptedResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-accepted.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 原任务尚未结束、没有可重新运行的条目或创建新任务时发生冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /jobs:
     get:
       tags: [jobs]
