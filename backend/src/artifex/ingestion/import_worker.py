@@ -58,6 +58,7 @@ class ImportWorker:
     ) -> None:
         self._session_factory = session_factory
         self._extractor = extractor
+        self._concurrency = settings.import_worker_concurrency
         self._poll_interval = settings.import_worker_poll_interval_seconds
         self._stale_after = settings.import_worker_stale_after_seconds
         self._import_repository_factory = import_repository_factory
@@ -66,7 +67,10 @@ class ImportWorker:
         self._stop_event = asyncio.Event()
 
     async def run(self) -> None:
-        logger.info("Import worker started")
+        logger.info(
+            "Import worker started: concurrency={}",
+            self._concurrency,
+        )
         try:
             while not self._stop_event.is_set():
                 try:
@@ -105,48 +109,67 @@ class ImportWorker:
             await self._refresh_task(task_id)
             return True
 
-        for item in work_items:
-            await self._mark_item_processing(item)
-            started_at = perf_counter()
+        semaphore = asyncio.Semaphore(self._concurrency)
+
+        async def process_with_limit(item: ImportWorkItem) -> None:
+            async with semaphore:
+                await self._process_item(task_id=task_id, item=item)
+
+        results = await asyncio.gather(
+            *(process_with_limit(item) for item in work_items),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+
+        return True
+
+    async def _process_item(
+        self,
+        *,
+        task_id: str,
+        item: ImportWorkItem,
+    ) -> None:
+        await self._mark_item_processing(item)
+        started_at = perf_counter()
+        try:
             try:
-                try:
-                    outcome = await self._extractor.extract(item.cleaning_result)
-                except JobExtractionError as error:
-                    latency_ms = round((perf_counter() - started_at) * 1000)
-                    logger.warning(
-                        "Import item extraction failed: task_id={}, "
-                        "raw_posting_id={}, error={}",
-                        task_id,
-                        item.raw_posting_id,
-                        error,
-                    )
-                    await self._store_failure(
-                        task_id=task_id,
-                        item=item,
-                        error=error,
-                        latency_ms=latency_ms,
-                    )
-                else:
-                    await self._store_success(
-                        task_id=task_id,
-                        item=item,
-                        outcome=outcome,
-                    )
-            except Exception as error:
-                logger.exception(
-                    "Import item processing failed unexpectedly; attempting "
-                    "terminal recovery: task_id={}, raw_posting_id={}, error={}",
+                outcome = await self._extractor.extract(item.cleaning_result)
+            except JobExtractionError as error:
+                latency_ms = round((perf_counter() - started_at) * 1000)
+                logger.warning(
+                    "Import item extraction failed: task_id={}, "
+                    "raw_posting_id={}, error={}",
                     task_id,
                     item.raw_posting_id,
                     error,
                 )
-                await self._recover_processing_failure(
+                await self._store_failure(
                     task_id=task_id,
                     item=item,
                     error=error,
+                    latency_ms=latency_ms,
                 )
-
-        return True
+            else:
+                await self._store_success(
+                    task_id=task_id,
+                    item=item,
+                    outcome=outcome,
+                )
+        except Exception as error:
+            logger.exception(
+                "Import item processing failed unexpectedly; attempting "
+                "terminal recovery: task_id={}, raw_posting_id={}, error={}",
+                task_id,
+                item.raw_posting_id,
+                error,
+            )
+            await self._recover_processing_failure(
+                task_id=task_id,
+                item=item,
+                error=error,
+            )
 
     async def _mark_item_processing(self, item: ImportWorkItem) -> None:
         async with self._session_factory() as session:

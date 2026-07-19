@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_temperature: float = 0.0
+    import_worker_concurrency: int = Field(default=4, ge=1)
     import_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     import_worker_stale_after_seconds: float = Field(default=900.0, gt=0)
 

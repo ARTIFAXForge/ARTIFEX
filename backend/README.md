@@ -83,6 +83,11 @@ ARTIFEX_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_LLM_MAX_RETRIES=2
 ARTIFEX_LLM_TEMPERATURE=0.0
 
+# Import worker
+ARTIFEX_IMPORT_WORKER_CONCURRENCY=4
+ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=1
+ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=900
+
 # Neo4j
 ARTIFEX_NEO4J_URI=bolt://localhost:7687
 ARTIFEX_NEO4J_USER=neo4j
@@ -109,6 +114,16 @@ ARTIFEX_POSTGRES_DB=artifex
 | `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
 
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
+
+### 导入 Worker 配置
+
+| 环境变量                                         | 说明                         | 示例    |
+| -------------------------------------------- | -------------------------- | ----- |
+| `ARTIFEX_IMPORT_WORKER_CONCURRENCY`           | 同时执行的 LLM 岗位抽取任务上限          | `4`   |
+| `ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS` | 无可处理任务时的轮询间隔，单位为秒          | `1`   |
+| `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS`   | 运行中任务和明细的超时恢复阈值，单位为秒      | `900` |
+
+Worker 会并行处理同一导入任务中的岗位文本，并使用并发上限控制 LLM 请求和数据库连接压力。请根据模型服务的限流额度与 PostgreSQL 连接池容量调整并发数。
 
 ### Neo4j 配置
 
