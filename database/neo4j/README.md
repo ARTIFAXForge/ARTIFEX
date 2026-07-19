@@ -76,10 +76,13 @@ YYYYMMDD_NNNN_description.down.cypher
 `artifex_migration_version_unique` 约束保护版本唯一性。`check` 会拒绝未知版本、
 历史断层和 checksum 漂移。
 
-Neo4j schema 命令不能与所有数据变更一样保证整组 DDL 原子提交，因此每条
-migration 必须可安全重试：约束和索引使用 `IF NOT EXISTS`，回退使用
-`IF EXISTS`，数据迁移使用确定性的 `MERGE` 或其他幂等写法。只有所有 up 语句成功后
-才记录 migration 版本。
+Neo4j 禁止在同一事务中混合 schema 写入与数据写入，因此同一个 migration 方向
+只能包含一种语句类型，混合文件会在加载时被拒绝。数据 migration 的全部语句及其
+版本记录在同一个事务中提交，任一步失败都会整体回滚。Schema migration 的全部 DDL
+在一个事务中提交，版本记录随后在独立事务中写入；若记录失败，下次运行会重新执行
+该组 DDL。因此 schema `CREATE` 必须使用 `IF NOT EXISTS`，`DROP` 必须使用
+`IF EXISTS`，当前不接受无法保证安全重试的 `ALTER` schema DDL。只有 migration 的
+目标变更全部成功后才会新增或删除版本记录。
 
 从 `backend/` 执行：
 

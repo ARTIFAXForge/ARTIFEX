@@ -59,13 +59,12 @@ def show_local_state(args: argparse.Namespace) -> int | None:
 async def run_online(args: argparse.Namespace) -> int:
     settings = Settings()
     driver = create_neo4j_driver(settings)
-    manager = Neo4jMigrationManager(
-        driver,
-        settings.neo4j_db,
-        args.migrations_path,
-    )
-
     try:
+        manager = Neo4jMigrationManager(
+            driver,
+            settings.neo4j_db,
+            args.migrations_path,
+        )
         if args.command == "current":
             print(await manager.current() or "<base>")
         elif args.command == "check":

@@ -43,13 +43,11 @@ class GraphRebuilder:
             projections = tuple(projection_items)
 
         async with self._neo4j_session_factory() as neo4j_session:
-            if replace:
-                await neo4j_session.execute_write(self._clear_graph)
-            for projection in projections:
-                await neo4j_session.execute_write(
-                    self._write_projection,
-                    projection,
-                )
+            await neo4j_session.execute_write(
+                self._rebuild_graph,
+                projections,
+                replace,
+            )
 
         return GraphRebuildResult(
             discovered_jobs=len(version_ids),
@@ -58,15 +56,16 @@ class GraphRebuilder:
         )
 
     @staticmethod
-    async def _clear_graph(transaction: AsyncTransaction) -> None:
-        await Neo4jGraphRepository(transaction).clear_business_graph()
-
-    @staticmethod
-    async def _write_projection(
+    async def _rebuild_graph(
         transaction: AsyncTransaction,
-        projection: JobGraphProjection,
+        projections: tuple[JobGraphProjection, ...],
+        replace: bool,
     ) -> None:
-        await Neo4jGraphRepository(transaction).replace_job_projection(projection)
+        graph_repository = Neo4jGraphRepository(transaction)
+        if replace:
+            await graph_repository.clear_business_graph()
+        for projection in projections:
+            await graph_repository.replace_job_projection(projection)
 
 
 __all__ = ["GraphRebuilder", "GraphRebuildResult"]

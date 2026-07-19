@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-from neo4j import AsyncDriver, RoutingControl
+from neo4j import AsyncDriver, AsyncManagedTransaction, RoutingControl
 
 
 MIGRATION_LABEL = "ArtifexMigration"
@@ -23,6 +23,16 @@ _MIGRATION_FILE_PATTERN = re.compile(
     r"(?P<name>[a-z][a-z0-9_]*)\."
     r"(?P<direction>up|down)\.cypher$"
 )
+
+_SCHEMA_STATEMENT_PATTERN = re.compile(
+    r"^(?P<action>CREATE|DROP|ALTER)\s+"
+    r"(?:OR\s+REPLACE\s+)?"
+    r"(?:(?:BTREE|FULLTEXT|LOOKUP|POINT|RANGE|TEXT|VECTOR)\s+)?"
+    r"(?:CONSTRAINT|INDEX)\b",
+    re.IGNORECASE,
+)
+_IF_NOT_EXISTS_PATTERN = re.compile(r"\bIF\s+NOT\s+EXISTS\b", re.IGNORECASE)
+_IF_EXISTS_PATTERN = re.compile(r"\bIF\s+EXISTS\b", re.IGNORECASE)
 
 _MIGRATION_LABEL_EXISTS_QUERY = """
 CALL db.labels() YIELD label
@@ -76,6 +86,8 @@ class Neo4jMigration:
     down_path: Path
     up_statements: tuple[str, ...]
     down_statements: tuple[str, ...]
+    up_is_schema: bool
+    down_is_schema: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +183,67 @@ def split_cypher_statements(source: str) -> tuple[str, ...]:
     return tuple(statements)
 
 
+def _without_leading_comments(statement: str) -> str:
+    remaining = statement.lstrip()
+    while remaining:
+        if remaining.startswith("//"):
+            newline = remaining.find("\n")
+            if newline < 0:
+                return ""
+            remaining = remaining[newline + 1 :].lstrip()
+            continue
+        if remaining.startswith("/*"):
+            comment_end = remaining.find("*/", 2)
+            if comment_end < 0:
+                return ""
+            remaining = remaining[comment_end + 2 :].lstrip()
+            continue
+        break
+    return remaining
+
+
+def _schema_action(statement: str) -> str | None:
+    match = _SCHEMA_STATEMENT_PATTERN.match(
+        _without_leading_comments(statement)
+    )
+    return match.group("action").upper() if match is not None else None
+
+
+def _validate_migration_direction(
+    version: str,
+    direction: str,
+    statements: tuple[str, ...],
+) -> bool:
+    actions = tuple(_schema_action(statement) for statement in statements)
+    schema_statement_count = sum(action is not None for action in actions)
+    if schema_statement_count == 0:
+        return False
+    if schema_statement_count != len(statements):
+        raise Neo4jMigrationError(
+            f"Neo4j migration {version} {direction} direction mixes schema "
+            "and data statements; split them into separate migrations"
+        )
+
+    for statement, action in zip(statements, actions, strict=True):
+        executable = _without_leading_comments(statement)
+        if action == "CREATE" and not _IF_NOT_EXISTS_PATTERN.search(executable):
+            raise Neo4jMigrationError(
+                f"Neo4j migration {version} {direction} schema CREATE must "
+                "use IF NOT EXISTS so it can be retried safely"
+            )
+        if action == "DROP" and not _IF_EXISTS_PATTERN.search(executable):
+            raise Neo4jMigrationError(
+                f"Neo4j migration {version} {direction} schema DROP must "
+                "use IF EXISTS so it can be retried safely"
+            )
+        if action == "ALTER":
+            raise Neo4jMigrationError(
+                f"Neo4j migration {version} {direction} contains ALTER schema "
+                "DDL, which is not guaranteed to be retry-safe"
+            )
+    return True
+
+
 def load_neo4j_migrations(
     migrations_path: Path = DEFAULT_MIGRATIONS_PATH,
 ) -> tuple[Neo4jMigration, ...]:
@@ -222,6 +295,16 @@ def load_neo4j_migrations(
             raise Neo4jMigrationError(
                 f"Neo4j migration {version} cannot contain an empty direction"
             )
+        up_is_schema = _validate_migration_direction(
+            version,
+            "up",
+            up_statements,
+        )
+        down_is_schema = _validate_migration_direction(
+            version,
+            "down",
+            down_statements,
+        )
 
         checksum = sha256(
             up_source.encode("utf-8") + b"\0" + down_source.encode("utf-8")
@@ -235,10 +318,63 @@ def load_neo4j_migrations(
                 down_path=down_path,
                 up_statements=up_statements,
                 down_statements=down_statements,
+                up_is_schema=up_is_schema,
+                down_is_schema=down_is_schema,
             )
         )
 
     return tuple(migrations)
+
+
+async def _run_statements(
+    transaction: AsyncManagedTransaction,
+    statements: tuple[str, ...],
+) -> None:
+    for statement in statements:
+        result = await transaction.run(statement)
+        await result.consume()
+
+
+async def _record_migration(
+    transaction: AsyncManagedTransaction,
+    migration: Neo4jMigration,
+) -> None:
+    result = await transaction.run(
+        _RECORD_MIGRATION_QUERY,
+        parameters={
+            "version": migration.version,
+            "name": migration.name,
+            "checksum": migration.checksum,
+        },
+    )
+    await result.consume()
+
+
+async def _delete_migration(
+    transaction: AsyncManagedTransaction,
+    migration: Neo4jMigration,
+) -> None:
+    result = await transaction.run(
+        _DELETE_MIGRATION_QUERY,
+        parameters={"version": migration.version},
+    )
+    await result.consume()
+
+
+async def _upgrade_data_migration(
+    transaction: AsyncManagedTransaction,
+    migration: Neo4jMigration,
+) -> None:
+    await _run_statements(transaction, migration.up_statements)
+    await _record_migration(transaction, migration)
+
+
+async def _downgrade_data_migration(
+    transaction: AsyncManagedTransaction,
+    migration: Neo4jMigration,
+) -> None:
+    await _run_statements(transaction, migration.down_statements)
+    await _delete_migration(transaction, migration)
 
 
 class Neo4jMigrationManager:
@@ -318,24 +454,20 @@ class Neo4jMigrationManager:
         )
 
         upgraded: list[str] = []
-        for migration in self._migrations[len(applied) : target_count]:
-            for statement in migration.up_statements:
-                await self._driver.execute_query(
-                    statement,
-                    database_=self._database,
-                    routing_=RoutingControl.WRITE,
-                )
-            await self._driver.execute_query(
-                _RECORD_MIGRATION_QUERY,
-                parameters_={
-                    "version": migration.version,
-                    "name": migration.name,
-                    "checksum": migration.checksum,
-                },
-                database_=self._database,
-                routing_=RoutingControl.WRITE,
-            )
-            upgraded.append(migration.version)
+        async with self._driver.session(database=self._database) as session:
+            for migration in self._migrations[len(applied) : target_count]:
+                if migration.up_is_schema:
+                    await session.execute_write(
+                        _run_statements,
+                        migration.up_statements,
+                    )
+                    await session.execute_write(_record_migration, migration)
+                else:
+                    await session.execute_write(
+                        _upgrade_data_migration,
+                        migration,
+                    )
+                upgraded.append(migration.version)
         return tuple(upgraded)
 
     async def downgrade(self, target: str = "-1") -> tuple[str, ...]:
@@ -354,21 +486,21 @@ class Neo4jMigrationManager:
         migration_by_version = {
             migration.version: migration for migration in self._migrations
         }
-        for applied_migration in reversed(applied[target_count:]):
-            migration = migration_by_version[applied_migration.version]
-            for statement in migration.down_statements:
-                await self._driver.execute_query(
-                    statement,
-                    database_=self._database,
-                    routing_=RoutingControl.WRITE,
-                )
-            await self._driver.execute_query(
-                _DELETE_MIGRATION_QUERY,
-                parameters_={"version": migration.version},
-                database_=self._database,
-                routing_=RoutingControl.WRITE,
-            )
-            downgraded.append(migration.version)
+        async with self._driver.session(database=self._database) as session:
+            for applied_migration in reversed(applied[target_count:]):
+                migration = migration_by_version[applied_migration.version]
+                if migration.down_is_schema:
+                    await session.execute_write(
+                        _run_statements,
+                        migration.down_statements,
+                    )
+                    await session.execute_write(_delete_migration, migration)
+                else:
+                    await session.execute_write(
+                        _downgrade_data_migration,
+                        migration,
+                    )
+                downgraded.append(migration.version)
         return tuple(downgraded)
 
     def _target_count(self, target: str) -> int:

@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from artifex.graph.rebuild import GraphRebuilder
 from artifex.graph.projection import JobGraphProjection
 
@@ -52,9 +54,14 @@ def test_rebuilder_optionally_clears_then_projects_all_latest_jobs() -> None:
     projection_repository.get_published_job_projection = AsyncMock(
         side_effect=[projection(1), projection(2)]
     )
+    operation_order: list[str] = []
     graph_repository = MagicMock()
-    graph_repository.clear_business_graph = AsyncMock()
-    graph_repository.replace_job_projection = AsyncMock()
+    graph_repository.clear_business_graph = AsyncMock(
+        side_effect=lambda: operation_order.append("clear")
+    )
+    graph_repository.replace_job_projection = AsyncMock(
+        side_effect=lambda item: operation_order.append(item.job_id)
+    )
 
     with (
         patch(
@@ -78,4 +85,44 @@ def test_rebuilder_optionally_clears_then_projects_all_latest_jobs() -> None:
     assert result.replaced_graph is True
     graph_repository.clear_business_graph.assert_awaited_once_with()
     assert graph_repository.replace_job_projection.await_count == 2
-    assert len(neo4j_session.callbacks) == 3
+    assert operation_order == ["clear", "job_1", "job_2"]
+    assert len(neo4j_session.callbacks) == 1
+
+
+def test_rebuilder_uses_one_transaction_when_projection_write_fails() -> None:
+    postgres_session = FakeSessionContext()
+    neo4j_session = FakeNeo4jSession()
+    projection_repository = MagicMock()
+    projection_repository.list_latest_published_job_version_ids = AsyncMock(
+        return_value=("jobv_1", "jobv_2")
+    )
+    projection_repository.get_published_job_projection = AsyncMock(
+        side_effect=[projection(1), projection(2)]
+    )
+    graph_repository = MagicMock()
+    graph_repository.clear_business_graph = AsyncMock()
+    graph_repository.replace_job_projection = AsyncMock(
+        side_effect=[None, RuntimeError("projection failed")]
+    )
+
+    with (
+        patch(
+            "artifex.graph.rebuild.GraphProjectionRepository",
+            return_value=projection_repository,
+        ),
+        patch(
+            "artifex.graph.rebuild.Neo4jGraphRepository",
+            return_value=graph_repository,
+        ),
+        pytest.raises(RuntimeError, match="projection failed"),
+    ):
+        asyncio.run(
+            GraphRebuilder(
+                lambda: postgres_session,  # type: ignore[arg-type,return-value]
+                lambda: neo4j_session,  # type: ignore[arg-type,return-value]
+            ).rebuild(replace=True)
+        )
+
+    assert len(neo4j_session.callbacks) == 1
+    graph_repository.clear_business_graph.assert_awaited_once_with()
+    assert graph_repository.replace_job_projection.await_count == 2
