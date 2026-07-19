@@ -99,6 +99,15 @@ class ImportTaskRepository:
         stale_before: datetime,
         now: datetime,
     ) -> str | None:
+        stale_processing_item_exists = (
+            select(ImportTaskItem.item_id)
+            .where(
+                ImportTaskItem.task_id == ImportTask.task_id,
+                ImportTaskItem.status == "processing",
+                ImportTaskItem.updated_at < stale_before,
+            )
+            .exists()
+        )
         task = await self._session.scalar(
             select(ImportTask)
             .where(
@@ -106,7 +115,10 @@ class ImportTaskRepository:
                     ImportTask.status == TaskStatus.PENDING.value,
                     and_(
                         ImportTask.status == TaskStatus.RUNNING.value,
-                        ImportTask.updated_at < stale_before,
+                        or_(
+                            ImportTask.updated_at < stale_before,
+                            stale_processing_item_exists,
+                        ),
                     ),
                 )
             )
@@ -117,6 +129,11 @@ class ImportTaskRepository:
         if task is None:
             return None
 
+        await self.requeue_stale_processing_items(
+            task.task_id,
+            stale_before=stale_before,
+            now=now,
+        )
         task.status = TaskStatus.RUNNING.value
         task.message = "正在执行 LLM 岗位结构化抽取"
         task.started_at = task.started_at or now
@@ -142,7 +159,7 @@ class ImportTaskRepository:
             )
             .where(
                 ImportTaskItem.task_id == task_id,
-                ImportTaskItem.status.in_(("accepted", "processing")),
+                ImportTaskItem.status == "accepted",
             )
             .order_by(ImportTaskItem.item_id.asc())
         )
@@ -155,6 +172,32 @@ class ImportTaskRepository:
             )
             for row in rows.all()
         ]
+
+    async def requeue_stale_processing_items(
+        self,
+        task_id: str,
+        *,
+        stale_before: datetime,
+        now: datetime,
+    ) -> int:
+        """Return expired processing items to the accepted state for retry."""
+        result = await self._session.scalars(
+            select(ImportTaskItem)
+            .where(
+                ImportTaskItem.task_id == task_id,
+                ImportTaskItem.status == "processing",
+                ImportTaskItem.updated_at < stale_before,
+            )
+            .order_by(ImportTaskItem.item_id.asc())
+            .with_for_update()
+        )
+        items = list(result.all())
+        for item in items:
+            item.status = "accepted"
+            item.error_code = None
+            item.error_message = None
+            item.updated_at = now
+        return len(items)
 
     async def mark_item_processing(
         self,

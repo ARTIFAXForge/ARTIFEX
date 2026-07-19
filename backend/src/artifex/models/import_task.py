@@ -152,6 +152,12 @@ class ImportTaskItem(Base):
         UniqueConstraint(
             "task_id", "external_id", name="uq_import_task_items_task_external"
         ),
+        Index(
+            "ix_import_task_items_task_status_updated_at",
+            "task_id",
+            "status",
+            "updated_at",
+        ),
     )
 
     item_id: Mapped[int] = mapped_column(

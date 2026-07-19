@@ -542,6 +542,9 @@ def test_repository_claims_pending_task_with_skip_locked() -> None:
         started_at=None,
     )
     session.scalar = AsyncMock(return_value=task)
+    locked_items = MagicMock()
+    locked_items.all.return_value = []
+    session.scalars = AsyncMock(return_value=locked_items)
     now = datetime.now(UTC)
 
     task_id = asyncio.run(
@@ -557,6 +560,76 @@ def test_repository_claims_pending_task_with_skip_locked() -> None:
     assert task.updated_at == now
     query = session.scalar.await_args.args[0]
     assert query._for_update_arg.skip_locked is True
+    query_text = str(query)
+    assert "EXISTS" in query_text
+    assert "import_task_items.updated_at <" in query_text
+    assert "processing" in query.compile().params.values()
+
+    requeue_query = session.scalars.await_args.args[0]
+    assert requeue_query._for_update_arg is not None
+    assert task.task_id in requeue_query.compile().params.values()
+
+
+def test_repository_requeues_stale_processing_items() -> None:
+    session = MagicMock()
+    old_updated_at = datetime(2026, 7, 19, tzinfo=UTC)
+    now = datetime(2026, 7, 19, 1, tzinfo=UTC)
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="processing",
+        error_code="OLD_ERROR",
+        error_message="旧错误",
+        updated_at=old_updated_at,
+    )
+    locked_items = MagicMock()
+    locked_items.all.return_value = [item]
+    session.scalars = AsyncMock(return_value=locked_items)
+
+    count = asyncio.run(
+        ImportTaskRepository(session).requeue_stale_processing_items(
+            item.task_id,
+            stale_before=now,
+            now=now,
+        )
+    )
+
+    assert count == 1
+    assert item.status == "accepted"
+    assert item.error_code is None
+    assert item.error_message is None
+    assert item.updated_at == now
+    query = session.scalars.await_args.args[0]
+    assert query._for_update_arg is not None
+    params = query.compile().params.values()
+    assert item.task_id in params
+    assert "processing" in params
+    assert now in params
+
+
+def test_repository_lists_only_accepted_items_for_processing() -> None:
+    session = MagicMock()
+    rows = MagicMock()
+    rows.all.return_value = []
+    session.execute = AsyncMock(return_value=rows)
+
+    work_items = asyncio.run(
+        ImportTaskRepository(session).list_processable_items("task_import_001")
+    )
+
+    assert work_items == []
+    query = session.execute.await_args.args[0]
+    params = query.compile().params.values()
+    assert "accepted" in params
+    assert "processing" not in params
+
+
+def test_import_task_item_has_recovery_lookup_index() -> None:
+    index_names = {index.name for index in ImportTaskItem.__table__.indexes}
+
+    assert "ix_import_task_items_task_status_updated_at" in index_names
 
 
 def test_repository_completes_partially_successful_task() -> None:

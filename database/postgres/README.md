@@ -203,11 +203,19 @@ pending/running → cancelled
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
-建议增加：
+约束与索引：
 
 ```sql
 UNIQUE (task_id, external_id)
+CREATE INDEX ix_import_task_items_task_status_updated_at
+    ON import_task_items (task_id, status, updated_at);
 ```
+
+当明细处于 `processing` 状态时，`updated_at` 同时作为该次处理的租约起始时间。
+Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约是否过期，
+并在锁定任务的同一事务中把超时明细重置为 `accepted`。后续查询只消费
+`accepted` 明细，因此 Worker 异常退出后可以恢复处理，同时不会重复消费租约尚未
+过期的 `processing` 明细。
 
 ## LLM 抽取和证据
 
