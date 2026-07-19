@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
+from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.main import create_app, lifespan
 
@@ -106,7 +107,7 @@ def test_dependency_health_endpoint_returns_503_when_unhealthy() -> None:
     assert body["data"]["postgres"]["status"] == "error"
 
 
-def test_lifespan_starts_and_stops_import_worker() -> None:
+def test_lifespan_starts_and_stops_background_workers() -> None:
     health_service = MagicMock(spec=HealthCheckService)
     health_service.check_dependencies = AsyncMock(
         return_value={
@@ -117,10 +118,14 @@ def test_lifespan_starts_and_stops_import_worker() -> None:
             },
         }
     )
-    worker = MagicMock(spec=ImportWorker)
-    worker.run = AsyncMock()
+    import_worker = MagicMock(spec=ImportWorker)
+    import_worker.run = AsyncMock()
+    graph_sync_worker = MagicMock(spec=GraphSyncWorker)
+    graph_sync_worker.run = AsyncMock()
     container = MagicMock()
-    container.get = AsyncMock(side_effect=[health_service, worker])
+    container.get = AsyncMock(
+        side_effect=[health_service, import_worker, graph_sync_worker]
+    )
     container.close = AsyncMock()
     app = MagicMock()
     app.state.dishka_container = container
@@ -131,8 +136,10 @@ def test_lifespan_starts_and_stops_import_worker() -> None:
 
     asyncio.run(run_lifespan())
 
-    worker.run.assert_awaited_once_with()
-    worker.stop.assert_called_once_with()
+    import_worker.run.assert_awaited_once_with()
+    import_worker.stop.assert_called_once_with()
+    graph_sync_worker.run.assert_awaited_once_with()
+    graph_sync_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
 
 
@@ -150,4 +157,5 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/job-postings",
         "/api/v1/imports/{task_id}",
         "/api/v1/imports/{task_id}/rerun",
+        "/api/v1/jobs/{job_id}/publish",
     ]

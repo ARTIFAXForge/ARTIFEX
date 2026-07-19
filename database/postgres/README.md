@@ -591,6 +591,12 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 | `last_error` | `text` |
 | `created_at` | `timestamptz` |
 
+该表已由 `20260719_0007` 创建。`status` 只允许 `pending`、`processed` 和
+`failed`，`retry_count` 不能为负数。`(status, available_at)` 的部分索引只覆盖
+`pending` 事件；`(aggregate_type, aggregate_id, created_at)` 用于按业务对象排障。
+升级 migration 时，会为数据库中每个岗位最新的已发布版本补一条
+`job.published` 事件，防止启用同步后遗漏历史数据。
+
 推荐同步流程：
 
 ```text
@@ -602,6 +608,12 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
     ↓
 标记 outbox event 已处理
 ```
+
+Worker 使用 `FOR UPDATE SKIP LOCKED` 领取事件，并在持有该行锁的 PostgreSQL
+事务中读取权威快照。Neo4j 幂等写成功后，Worker 才把事件标记为 `processed` 并
+提交 PostgreSQL。若进程死在 Neo4j 提交后、PostgreSQL 提交前，行锁会随事务回滚，
+事件仍为 `pending`，下一次执行会安全重放。可重试错误使用指数退避；达到上限后
+进入 `failed` 并保留 `last_error`，可通过修复依赖后全量重建恢复图谱。
 
 ## 索引建议
 
@@ -651,7 +663,7 @@ CREATE INDEX idx_outbox_events_pending
 12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`
 13. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 14. `audit_logs`
-15. `outbox_events`
+15. `outbox_events`（已由 `20260719_0007` 创建）
 
 MVP 先实现以上表。简历、匹配、推荐、岗位演化和评测对应的表，在相关功能进入开发时再单独设计和迁移。
 

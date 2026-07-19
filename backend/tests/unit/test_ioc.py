@@ -9,6 +9,7 @@ from artifex.cleaning import (
 )
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor
+from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ioc.container import create_container
 
@@ -74,7 +75,7 @@ def test_container_provides_markitdown_document_cleaning_service() -> None:
     assert isinstance(converter, MarkItDownDocumentConverter)
 
 
-def test_container_provides_import_worker_and_extractor(
+def test_container_provides_workers_and_extractor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
@@ -87,17 +88,23 @@ def test_container_provides_import_worker_and_extractor(
     monkeypatch.setenv("ARTIFEX_POSTGRES_PASSWORD", "postgres-secret")
     monkeypatch.setenv("ARTIFEX_POSTGRES_DB", "artifex_db")
 
-    async def resolve_components() -> tuple[ImportWorker, JobPostingExtractor]:
+    async def resolve_components() -> tuple[
+        ImportWorker,
+        GraphSyncWorker,
+        JobPostingExtractor,
+    ]:
         container = create_container()
         try:
             return (
                 await container.get(ImportWorker),
+                await container.get(GraphSyncWorker),
                 await container.get(JobPostingExtractor),
             )
         finally:
             await container.close()
 
-    worker, extractor = asyncio.run(resolve_components())
+    import_worker, graph_sync_worker, extractor = asyncio.run(resolve_components())
 
-    assert isinstance(worker, ImportWorker)
+    assert isinstance(import_worker, ImportWorker)
+    assert isinstance(graph_sync_worker, GraphSyncWorker)
     assert isinstance(extractor, JobPostingExtractor)

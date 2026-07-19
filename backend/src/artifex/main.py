@@ -17,6 +17,7 @@ from artifex.core.health import (
     format_health_report,
 )
 from artifex.core.logging import configure_logging
+from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
 
@@ -30,7 +31,8 @@ async def lifespan(
     )
 
     import_worker: ImportWorker | None = None
-    worker_task: asyncio.Task[None] | None = None
+    graph_sync_worker: GraphSyncWorker | None = None
+    worker_tasks: list[asyncio.Task[None]] = []
 
     try:
         logger.info(
@@ -84,16 +86,27 @@ async def lifespan(
             )
 
         import_worker = await container.get(ImportWorker)
-        worker_task = asyncio.create_task(
-            import_worker.run(),
-            name="artifex-import-worker",
+        graph_sync_worker = await container.get(GraphSyncWorker)
+        worker_tasks.extend(
+            (
+                asyncio.create_task(
+                    import_worker.run(),
+                    name="artifex-import-worker",
+                ),
+                asyncio.create_task(
+                    graph_sync_worker.run(),
+                    name="artifex-graph-sync-worker",
+                ),
+            )
         )
         yield
 
     finally:
         if import_worker is not None:
             import_worker.stop()
-        if worker_task is not None:
+        if graph_sync_worker is not None:
+            graph_sync_worker.stop()
+        for worker_task in worker_tasks:
             try:
                 await asyncio.wait_for(worker_task, timeout=5)
             except TimeoutError:

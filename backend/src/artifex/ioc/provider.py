@@ -2,7 +2,11 @@ from collections.abc import AsyncIterator
 
 from dishka import Provider, Scope, provide
 from loguru import logger
-from neo4j import AsyncDriver
+from neo4j import (
+    AsyncDriver,
+    AsyncSession as Neo4jAsyncSession,
+    AsyncTransaction as Neo4jAsyncTransaction,
+)
 from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -14,11 +18,17 @@ from artifex.cleaning import (
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor
+from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
-from artifex.storage.neo4j import create_neo4j_driver
+from artifex.ontology.job_publication import JobPublicationService
+from artifex.storage.neo4j import (
+    Neo4jSessionFactory,
+    create_neo4j_driver,
+    create_neo4j_session_factory,
+)
 from artifex.storage.postgres import (
     AsyncSessionFactory,
     create_postgres_engine,
@@ -26,6 +36,8 @@ from artifex.storage.postgres import (
 )
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.job_publication import JobPublicationRepository
+from artifex.storage.postgres.outbox import OutboxRepository
 
 
 class AppProvider(Provider):
@@ -103,6 +115,20 @@ class AppProvider(Provider):
         return ImportTaskRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_publication_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobPublicationRepository:
+        return JobPublicationRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_outbox_repository(
+        self,
+        session: AsyncSession,
+    ) -> OutboxRepository:
+        return OutboxRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -118,6 +144,14 @@ class AppProvider(Provider):
         cleaner: JobPostingCleaner,
     ) -> ImportService:
         return ImportService(repository, session, cleaner)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_publication_service(
+        self,
+        repository: JobPublicationRepository,
+        outbox_repository: OutboxRepository,
+    ) -> JobPublicationService:
+        return JobPublicationService(repository, outbox_repository)
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
@@ -135,6 +169,19 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> ImportWorker:
         return ImportWorker(session_factory, extractor, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_graph_sync_worker(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+        settings: Settings,
+    ) -> GraphSyncWorker:
+        return GraphSyncWorker(
+            postgres_session_factory,
+            neo4j_session_factory,
+            settings,
+        )
 
     @provide(scope=Scope.APP)
     async def provide_llm_model(
@@ -156,10 +203,43 @@ class AppProvider(Provider):
         driver = create_neo4j_driver(settings)
 
         try:
-            await driver.verify_connectivity()
             yield driver
         finally:
             await driver.close()
+
+    @provide(scope=Scope.APP)
+    def provide_neo4j_session_factory(
+        self,
+        driver: AsyncDriver,
+        settings: Settings,
+    ) -> Neo4jSessionFactory:
+        return create_neo4j_session_factory(driver, settings)
+
+    @provide(scope=Scope.REQUEST)
+    async def provide_neo4j_session(
+        self,
+        session_factory: Neo4jSessionFactory,
+    ) -> AsyncIterator[Neo4jAsyncSession]:
+        session = session_factory()
+        try:
+            yield session
+        finally:
+            await session.close()
+
+    @provide(scope=Scope.REQUEST)
+    async def provide_neo4j_transaction(
+        self,
+        session: Neo4jAsyncSession,
+    ) -> AsyncIterator[Neo4jAsyncTransaction]:
+        transaction = await session.begin_transaction()
+        try:
+            exception = yield transaction
+            if exception is None:
+                await transaction.commit()
+            else:
+                await transaction.rollback()
+        finally:
+            await transaction.close()
 
     @provide(scope=Scope.APP)
     def provide_health_check_service(

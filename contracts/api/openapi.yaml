@@ -352,8 +352,18 @@ paths:
           description: 岗位发布成功
           content:
             application/json:
+                schema:
+                  $ref: "#/components/schemas/PublishJobResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 指定版本不是最新版本，或版本状态不允许发布
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/PublishJobResponse"
+                $ref: "#/components/schemas/ErrorResponse"
 
   /emerging-jobs/discover:
     post:

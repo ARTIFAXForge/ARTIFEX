@@ -88,6 +88,12 @@ ARTIFEX_IMPORT_WORKER_CONCURRENCY=4
 ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=1
 ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=900
 
+# PostgreSQL Outbox -> Neo4j
+ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=1
+ARTIFEX_GRAPH_SYNC_MAX_RETRIES=10
+ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS=2
+ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS=300
+
 # Neo4j
 ARTIFEX_NEO4J_URI=bolt://localhost:7687
 ARTIFEX_NEO4J_USER=neo4j
@@ -125,6 +131,20 @@ ARTIFEX_POSTGRES_DB=artifex
 
 Worker 会并行处理同一导入任务中的岗位文本，并使用并发上限控制 LLM 请求和数据库连接压力。请根据模型服务的限流额度与 PostgreSQL 连接池容量调整并发数。
 
+### 图同步 Worker 配置
+
+| 环境变量 | 说明 | 默认值 |
+|---|---|---|
+| `ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS` | 没有待处理 Outbox 事件时的轮询间隔 | `1` |
+| `ARTIFEX_GRAPH_SYNC_MAX_RETRIES` | 单个事件进入 `failed` 前的最大尝试次数 | `10` |
+| `ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS` | 指数退避的初始秒数 | `2` |
+| `ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
+
+应用启动时会同时启动导入 Worker 和图同步 Worker。岗位发布请求只在同一个
+PostgreSQL 事务中更新岗位并写入 `outbox_events`；图同步 Worker 随后执行幂等
+Neo4j 投影。它不是请求内的跨库两次提交，因此 Neo4j 暂时不可用时不会回滚已经
+成功发布的 PostgreSQL 事实数据。
+
 ### Neo4j 配置
 
 | 环境变量                     | 说明              | 示例                      |
@@ -135,6 +155,15 @@ Worker 会并行处理同一导入任务中的岗位文本，并使用并发上�
 | `ARTIFEX_NEO4J_DB`       | Neo4j 数据库名称     | `neo4j`                 |
 
 Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持知识图谱查询和演化分析。
+
+### 运行环境保护
+
+| 环境变量 | 说明 | 示例 |
+|---|---|---|
+| `ARTIFEX_ENV` | 维护工具的环境保护标识 | `development` |
+
+当 `ARTIFEX_ENV` 为 `production` 或 `prod` 时，PostgreSQL 清库和 Neo4j 清图工具
+都会拒绝执行。该保护不能替代备份、权限隔离和目标数据库核验。
 
 ### PostgreSQL 配置
 
@@ -200,6 +229,19 @@ http://localhost:7474
 ARTIFEX_NEO4J_PASSWORD=your_neo4j_password
 ```
 
+初始化 Neo4j schema：
+
+```bash
+uv run python tools/neo4j_migrate.py heads
+uv run python tools/neo4j_migrate.py current
+uv run python tools/neo4j_migrate.py upgrade head
+uv run python tools/neo4j_migrate.py check
+```
+
+应用不会在启动时自动升级 Neo4j。首次运行和拉取新的 Neo4j migration 后，必须先
+手动执行 `upgrade head`。完整的 migration、回退和清图说明见
+`../database/neo4j/README.md`。
+
 ## 启动开发服务器
 
 在 `backend` 目录下运行：
@@ -264,7 +306,7 @@ OpenAPI Schema：
 http://127.0.0.1:8000/openapi.json
 ```
 
-## 数据库迁移
+## PostgreSQL 数据库迁移
 
 项目使用 Alembic 管理 PostgreSQL 数据库结构。
 
@@ -287,6 +329,48 @@ uv run alembic downgrade -1
 ```
 
 提交迁移文件前，请检查自动生成的迁移内容是否符合预期。
+
+## Neo4j Schema migration
+
+项目使用版本化 Cypher 管理 Neo4j 约束、索引和图结构变更：
+
+```bash
+uv run python tools/neo4j_migrate.py heads
+uv run python tools/neo4j_migrate.py history
+uv run python tools/neo4j_migrate.py current
+uv run python tools/neo4j_migrate.py upgrade head
+uv run python tools/neo4j_migrate.py check
+uv run python tools/neo4j_migrate.py downgrade -1
+```
+
+开发环境需要清空业务图数据时，使用以下交互式工具；它会保留约束、索引和
+migration 记录：
+
+```bash
+uv run python tools/clear_graph.py
+```
+
+## 岗位发布和图谱构建
+
+`POST /api/v1/jobs/{job_id}/publish` 只允许发布岗位当前最新版本。发布状态、审核人、
+审核备注和 `job.published` Outbox 事件在同一个 PostgreSQL 请求事务中提交。后台
+Worker 会把岗位、技能、证据、来源以及 `REQUIRES`、`PREFERS`、`SUPPORTED_BY`
+等关系写入 Neo4j，并在成功后把事件标记为 `processed`。
+
+可以随时从 PostgreSQL 的每个岗位最新已发布版本执行幂等更新：
+
+```bash
+uv run python tools/build_graph.py
+```
+
+开发环境需要丢弃已有业务图并做完整重建时使用：
+
+```bash
+uv run python tools/build_graph.py --replace
+```
+
+`--replace` 默认要求输入 Neo4j 数据库名称确认，并在 `production` / `prod` 环境中
+拒绝执行。完整一致性、重试与故障恢复说明见 `../database/neo4j/README.md`。
 
 ## 运行测试
 
