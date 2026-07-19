@@ -10,6 +10,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    environment: str = Field(
+        default="development",
+        validation_alias="ARTIFEX_ENV",
+    )
+
     llm_base_url: str
     llm_api_key: SecretStr
     llm_model: str

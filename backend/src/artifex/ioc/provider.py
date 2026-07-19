@@ -2,7 +2,11 @@ from collections.abc import AsyncIterator
 
 from dishka import Provider, Scope, provide
 from loguru import logger
-from neo4j import AsyncDriver
+from neo4j import (
+    AsyncDriver,
+    AsyncSession as Neo4jAsyncSession,
+    AsyncTransaction as Neo4jAsyncTransaction,
+)
 from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -18,7 +22,11 @@ from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
-from artifex.storage.neo4j import create_neo4j_driver
+from artifex.storage.neo4j import (
+    Neo4jSessionFactory,
+    create_neo4j_driver,
+    create_neo4j_session_factory,
+)
 from artifex.storage.postgres import (
     AsyncSessionFactory,
     create_postgres_engine,
@@ -156,10 +164,43 @@ class AppProvider(Provider):
         driver = create_neo4j_driver(settings)
 
         try:
-            await driver.verify_connectivity()
             yield driver
         finally:
             await driver.close()
+
+    @provide(scope=Scope.APP)
+    def provide_neo4j_session_factory(
+        self,
+        driver: AsyncDriver,
+        settings: Settings,
+    ) -> Neo4jSessionFactory:
+        return create_neo4j_session_factory(driver, settings)
+
+    @provide(scope=Scope.REQUEST)
+    async def provide_neo4j_session(
+        self,
+        session_factory: Neo4jSessionFactory,
+    ) -> AsyncIterator[Neo4jAsyncSession]:
+        session = session_factory()
+        try:
+            yield session
+        finally:
+            await session.close()
+
+    @provide(scope=Scope.REQUEST)
+    async def provide_neo4j_transaction(
+        self,
+        session: Neo4jAsyncSession,
+    ) -> AsyncIterator[Neo4jAsyncTransaction]:
+        transaction = await session.begin_transaction()
+        try:
+            exception = yield transaction
+            if exception is None:
+                await transaction.commit()
+            else:
+                await transaction.rollback()
+        finally:
+            await transaction.close()
 
     @provide(scope=Scope.APP)
     def provide_health_check_service(

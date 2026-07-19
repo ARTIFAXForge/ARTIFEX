@@ -94,6 +94,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_timeout_seconds == 60.0
     assert settings.llm_max_retries == 2
     assert settings.llm_temperature == 0.0
+    assert settings.environment == "development"
     assert settings.import_worker_concurrency == 4
     assert settings.import_worker_poll_interval_seconds == 1.0
     assert settings.import_worker_stale_after_seconds == 900.0
@@ -121,6 +122,24 @@ def test_settings_require_connection_fields(
         "postgres_password",
         "postgres_db",
     }
+
+
+def test_settings_read_runtime_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_ENV", "production")
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.environment == "production"
 
 
 def test_settings_read_namespaced_postgres_environment(
@@ -170,6 +189,7 @@ def test_llm_environment_example_documents_all_settings() -> None:
     backend_root = Path(__file__).resolve().parents[2]
     example = (backend_root / ".env.example").read_text(encoding="utf-8")
 
+    assert "ARTIFEX_ENV=development" in example
     assert "ARTIFEX_LLM_BASE_URL=" in example
     assert "ARTIFEX_LLM_API_KEY=" in example
     assert "ARTIFEX_LLM_MODEL=" in example

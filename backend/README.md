@@ -136,6 +136,15 @@ Worker 会并行处理同一导入任务中的岗位文本，并使用并发上�
 
 Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持知识图谱查询和演化分析。
 
+### 运行环境保护
+
+| 环境变量 | 说明 | 示例 |
+|---|---|---|
+| `ARTIFEX_ENV` | 维护工具的环境保护标识 | `development` |
+
+当 `ARTIFEX_ENV` 为 `production` 或 `prod` 时，PostgreSQL 清库和 Neo4j 清图工具
+都会拒绝执行。该保护不能替代备份、权限隔离和目标数据库核验。
+
 ### PostgreSQL 配置
 
 | 环境变量                        | 说明               | 示例                       |
@@ -199,6 +208,19 @@ http://localhost:7474
 ```dotenv
 ARTIFEX_NEO4J_PASSWORD=your_neo4j_password
 ```
+
+初始化 Neo4j schema：
+
+```bash
+uv run python tools/neo4j_migrate.py heads
+uv run python tools/neo4j_migrate.py current
+uv run python tools/neo4j_migrate.py upgrade head
+uv run python tools/neo4j_migrate.py check
+```
+
+应用不会在启动时自动升级 Neo4j。首次运行和拉取新的 Neo4j migration 后，必须先
+手动执行 `upgrade head`。完整的 migration、回退和清图说明见
+`../database/neo4j/README.md`。
 
 ## 启动开发服务器
 
@@ -264,7 +286,7 @@ OpenAPI Schema：
 http://127.0.0.1:8000/openapi.json
 ```
 
-## 数据库迁移
+## PostgreSQL 数据库迁移
 
 项目使用 Alembic 管理 PostgreSQL 数据库结构。
 
@@ -287,6 +309,26 @@ uv run alembic downgrade -1
 ```
 
 提交迁移文件前，请检查自动生成的迁移内容是否符合预期。
+
+## Neo4j Schema migration
+
+项目使用版本化 Cypher 管理 Neo4j 约束、索引和图结构变更：
+
+```bash
+uv run python tools/neo4j_migrate.py heads
+uv run python tools/neo4j_migrate.py history
+uv run python tools/neo4j_migrate.py current
+uv run python tools/neo4j_migrate.py upgrade head
+uv run python tools/neo4j_migrate.py check
+uv run python tools/neo4j_migrate.py downgrade -1
+```
+
+开发环境需要清空业务图数据时，使用以下交互式工具；它会保留约束、索引和
+migration 记录：
+
+```bash
+uv run python tools/clear_graph.py
+```
 
 ## 运行测试
 

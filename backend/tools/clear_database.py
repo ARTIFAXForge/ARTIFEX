@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 import sys
 from typing import Final
 
@@ -145,11 +144,8 @@ async def truncate_tables(
 
 async def async_main() -> int:
     args = parse_args()
-
-    environment = os.getenv(
-        "ARTIFEX_ENV",
-        "development",
-    ).lower()
+    settings = Settings()
+    environment = settings.environment.strip().lower()
 
     if environment in {"production", "prod"}:
         print(
@@ -158,7 +154,6 @@ async def async_main() -> int:
         )
         return 1
 
-    settings = Settings()
     engine = create_postgres_engine(settings)
 
     try:
