@@ -26,7 +26,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0.0"
+      "const": "1.1.0"
     },
     "normalized_title": {
       "type": "string",
@@ -148,6 +148,7 @@
       "additionalProperties": false,
       "required": [
         "name",
+        "category",
         "requirement_type",
         "weight",
         "confidence",
@@ -158,6 +159,21 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "programming_language",
+            "framework",
+            "database",
+            "cloud_native",
+            "ai_foundation",
+            "ai_application",
+            "data_engineering",
+            "iot",
+            "engineering_practice",
+            "soft_skill"
+          ]
         },
         "requirement_type": {
           "type": "string",

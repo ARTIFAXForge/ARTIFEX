@@ -21,17 +21,20 @@ from artifex.extraction import (
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.models.extraction import ExtractionStatus
+from artifex.models.job import JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.import_task import (
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
     TaskStatus,
 )
+from artifex.models.skill import Skill
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
 )
+from artifex.storage.postgres.job_skills import JobSkillRepository
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -73,7 +76,7 @@ def make_extraction_data(
     first_body = body_segment_ids[0]
     skill_body = body_segment_ids[-1]
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "normalized_title": "高级机器学习工程师",
         "normalized_title_confidence": 0.98,
         "normalized_title_evidence_segment_ids": [title_segment_id],
@@ -98,6 +101,7 @@ def make_extraction_data(
         "skills": [
             {
                 "name": "Python",
+                "category": "programming_language",
                 "requirement_type": "required",
                 "weight": 0.95,
                 "confidence": 0.99,
@@ -169,6 +173,29 @@ def test_extractor_rejects_unknown_evidence_segment() -> None:
     assert "LLM 岗位抽取失败" in str(error.value)
 
 
+def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = data["skills"]
+    assert isinstance(skills, list)
+    duplicate = dict(skills[0])
+    duplicate["name"] = "Ｐｙｔｈｏｎ"
+    duplicate["requirement_type"] = "preferred"
+    skills.append(duplicate)
+
+    with pytest.raises(ValueError, match="重复的规范化技能名称"):
+        JobExtractionResult.model_validate(
+            data,
+            context={"evidence_segment_ids": set(segment_ids)},
+        )
+
+
 class FakeSession:
     def __init__(self) -> None:
         self.commit = AsyncMock()
@@ -195,6 +222,7 @@ def make_worker_components(
     MagicMock,
     MagicMock,
     MagicMock,
+    MagicMock,
     ImportWorkItem,
     FakeSession,
 ]:
@@ -214,11 +242,33 @@ def make_worker_components(
     import_repository.refresh_task_progress = AsyncMock()
     extraction_repository = MagicMock(spec=ExtractionRepository)
     extraction_repository.attach_mock(AsyncMock(), "flush")
+    job_skill_repository = MagicMock(spec=JobSkillRepository)
+    job_skill_repository.create_extracted_job_version = AsyncMock(
+        return_value=JobVersion(
+            job_version_id="jobv_001",
+            job_id="job_001",
+            version=1,
+            job_name="高级机器学习工程师",
+            definition="负责机器学习模型研发。",
+            confidence=0.93,
+            review_status="draft",
+        )
+    )
+    job_skill_repository.ensure_skill = AsyncMock(
+        return_value=Skill(
+            skill_id="skill_python",
+            name="Python",
+            normalized_name="python",
+            category="programming_language",
+            status="draft",
+        )
+    )
+    job_skill_repository.attach_mock(AsyncMock(), "flush")
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
-    extractor.prompt_version = "1.0.0"
-    extractor.schema_version = "1.0.0"
-    extractor.extractor_version = "llm-job-extractor/1.0.0"
+    extractor.prompt_version = "1.1.0"
+    extractor.schema_version = "1.1.0"
+    extractor.extractor_version = "llm-job-extractor/1.1.0"
     if isinstance(outcome, Exception):
         extractor.extract = AsyncMock(side_effect=outcome)
     else:
@@ -231,11 +281,13 @@ def make_worker_components(
         make_settings(),
         import_repository_factory=lambda _session: import_repository,
         extraction_repository_factory=lambda _session: extraction_repository,
+        job_skill_repository_factory=lambda _session: job_skill_repository,
     )
     return (
         worker,
         import_repository,
         extraction_repository,
+        job_skill_repository,
         extractor,
         item,
         session,
@@ -256,6 +308,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         worker,
         import_repository,
         extraction_repository,
+        job_skill_repository,
         extractor,
         item,
         session,
@@ -268,17 +321,38 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     run = extraction_repository.add_run.call_args.args[0]
     assert run.status == ExtractionStatus.SUCCEEDED.value
     assert run.parsed_result == result.model_dump(mode="json")
-    extraction_repository.flush.assert_awaited_once_with()
+    assert extraction_repository.flush.await_count == 2
     assert [call[0] for call in extraction_repository.method_calls] == [
         "add_run",
         "flush",
         "add_evidences",
+        "flush",
     ]
     evidences = extraction_repository.add_evidences.call_args.args[0]
     expected_segment_ids = result.evidence_segment_ids()
     assert {evidence.segment_id for evidence in evidences} == expected_segment_ids
     assert len(evidences) == len(expected_segment_ids)
     assert max(float(evidence.confidence) for evidence in evidences) == 0.99
+    job_skill_repository.create_extracted_job_version.assert_awaited_once()
+    job_skill_repository.ensure_skill.assert_awaited_once()
+    skill_args = job_skill_repository.ensure_skill.await_args.kwargs
+    assert skill_args["name"] == "Python"
+    assert skill_args["normalized_name"] == "python"
+    assert skill_args["category"] == "programming_language"
+    relations = job_skill_repository.add_job_version_skills.call_args.args[0]
+    assert len(relations) == 1
+    assert isinstance(relations[0], JobVersionSkill)
+    assert relations[0].skill_id == "skill_python"
+    assert relations[0].requirement_type == "required"
+    links = job_skill_repository.add_job_skill_evidences.call_args.args[0]
+    assert len(links) == 1
+    assert isinstance(links[0], JobSkillEvidence)
+    skill_segment_id = result.skills[0].evidence_segment_ids[0]
+    evidence_by_segment = {
+        evidence.segment_id: evidence.evidence_id for evidence in evidences
+    }
+    assert links[0].evidence_id == evidence_by_segment[skill_segment_id]
+    assert job_skill_repository.flush.await_count == 2
     import_repository.record_item_outcome.assert_awaited_once_with(
         item_id=item.item_id,
         raw_posting_id=item.raw_posting_id,
@@ -288,12 +362,64 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert session.commit.await_count == 3
 
 
+def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = data["skills"]
+    assert isinstance(skills, list)
+    alias = dict(skills[0])
+    alias["name"] = "CPython"
+    alias["requirement_type"] = "preferred"
+    alias["weight"] = 1.0
+    alias["confidence"] = 0.8
+    skills.append(alias)
+    result = JobExtractionResult.model_validate(
+        data,
+        context={"evidence_segment_ids": set(segment_ids)},
+    )
+    outcome = JobExtractionOutcome(
+        result=result,
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        _import_repository,
+        _extraction_repository,
+        job_skill_repository,
+        _extractor,
+        _item,
+        _session,
+    ) = make_worker_components(outcome)
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    assert job_skill_repository.ensure_skill.await_count == 2
+    relations = job_skill_repository.add_job_version_skills.call_args.args[0]
+    assert len(relations) == 1
+    assert relations[0].requirement_type == "required"
+    assert float(relations[0].weight) == 1.0
+    assert float(relations[0].confidence) == 0.99
+    links = job_skill_repository.add_job_skill_evidences.call_args.args[0]
+    assert len(links) == 1
+
+
 def test_import_worker_records_per_item_extraction_failure() -> None:
     error = JobExtractionError("LLM 岗位抽取失败：temporary error")
     (
         worker,
         import_repository,
         extraction_repository,
+        _job_skill_repository,
         _extractor,
         item,
         session,
@@ -331,6 +457,7 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
         worker,
         import_repository,
         extraction_repository,
+        _job_skill_repository,
         _extractor,
         item,
         session,
@@ -351,6 +478,39 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
     assert session.commit.await_count == 3
 
 
+def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        job_skill_repository,
+        _extractor,
+        item,
+        session,
+    ) = make_worker_components(outcome)
+    job_skill_repository.flush.side_effect = RuntimeError(
+        "job skill evidence write failed"
+    )
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.record_processing_failure.assert_awaited_once()
+    recovery = import_repository.record_processing_failure.await_args.kwargs
+    assert recovery["item_id"] == item.item_id
+    assert "job skill evidence write failed" in recovery["error_message"]
+    assert session.commit.await_count == 3
+
+
 def test_import_worker_recovers_when_evidence_build_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -366,6 +526,7 @@ def test_import_worker_recovers_when_evidence_build_fails(
         worker,
         import_repository,
         extraction_repository,
+        _job_skill_repository,
         _extractor,
         item,
         session,
@@ -394,6 +555,7 @@ def test_import_worker_recovers_when_failure_persistence_fails() -> None:
         worker,
         import_repository,
         extraction_repository,
+        _job_skill_repository,
         _extractor,
         item,
         session,
@@ -427,6 +589,7 @@ def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
         worker,
         import_repository,
         extraction_repository,
+        _job_skill_repository,
         _extractor,
         _item,
         _session,

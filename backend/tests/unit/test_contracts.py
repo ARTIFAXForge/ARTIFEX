@@ -152,6 +152,15 @@ def test_job_extraction_enums_match_openapi(
     ]
 
 
+def test_job_extraction_skill_category_matches_openapi() -> None:
+    extraction_schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
+    openapi_schema = load_openapi_schemas()["SkillCategory"]
+
+    assert extraction_schema["$defs"]["extracted_skill"]["properties"]["category"][
+        "enum"
+    ] == openapi_schema["enum"]
+
+
 def test_job_extraction_rejects_downstream_generated_ids() -> None:
     schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
     result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
