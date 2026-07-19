@@ -94,6 +94,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_timeout_seconds == 60.0
     assert settings.llm_max_retries == 2
     assert settings.llm_temperature == 0.0
+    assert settings.import_worker_concurrency == 4
     assert settings.import_worker_poll_interval_seconds == 1.0
     assert settings.import_worker_stale_after_seconds == 900.0
 
@@ -175,6 +176,7 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_LLM_TIMEOUT_SECONDS=" in example
     assert "ARTIFEX_LLM_MAX_RETRIES=" in example
     assert "ARTIFEX_LLM_TEMPERATURE=" in example
+    assert "ARTIFEX_IMPORT_WORKER_CONCURRENCY=" in example
     assert "ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=" in example
 

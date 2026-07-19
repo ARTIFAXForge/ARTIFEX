@@ -362,6 +362,71 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert session.commit.await_count == 3
 
 
+def test_import_worker_processes_items_with_bounded_parallelism(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome = JobExtractionError("unused")
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        item,
+        _session,
+    ) = make_worker_components(outcome)
+    worker._concurrency = 2
+    work_items = [
+        ImportWorkItem(
+            item_id=index,
+            raw_posting_id=f"raw_job_{index:03d}",
+            cleaned_posting_id=f"cleaned_job_{index:03d}",
+            cleaning_result=item.cleaning_result,
+        )
+        for index in range(1, 4)
+    ]
+    import_repository.list_processable_items.return_value = work_items
+
+    async def run_scenario() -> tuple[int, list[int], AsyncMock]:
+        active_count = 0
+        max_active_count = 0
+        started_item_ids: list[int] = []
+        first_wave_started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def process_item(*, task_id: str, item: ImportWorkItem) -> None:
+            nonlocal active_count, max_active_count
+            assert task_id == "task_import_001"
+            active_count += 1
+            max_active_count = max(max_active_count, active_count)
+            started_item_ids.append(item.item_id)
+            if active_count == 2:
+                first_wave_started.set()
+            try:
+                await release.wait()
+            finally:
+                active_count -= 1
+
+        process_mock = AsyncMock(side_effect=process_item)
+        monkeypatch.setattr(worker, "_process_item", process_mock)
+        run_task = asyncio.create_task(worker.run_once())
+
+        await asyncio.wait_for(first_wave_started.wait(), timeout=1)
+        assert active_count == 2
+        assert len(started_item_ids) == 2
+        assert not run_task.done()
+
+        release.set()
+        assert await run_task is True
+        return max_active_count, started_item_ids, process_mock
+
+    max_active_count, started_item_ids, process_mock = asyncio.run(run_scenario())
+
+    assert max_active_count == 2
+    assert started_item_ids == [1, 2, 3]
+    assert process_mock.await_count == 3
+
+
 def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> None:
     cleaning_result = make_cleaning_result()
     segments = cleaning_result["segments"]
@@ -798,8 +863,7 @@ def test_import_task_item_has_recovery_lookup_index() -> None:
 def test_repository_completes_partially_successful_task() -> None:
     session = MagicMock()
     task = make_import_task()
-    session.get = AsyncMock(return_value=task)
-    session.scalar = AsyncMock(side_effect=[2, 1])
+    session.scalar = AsyncMock(side_effect=[task, 2, 1])
     now = datetime.now(UTC)
 
     result = asyncio.run(
@@ -815,13 +879,14 @@ def test_repository_completes_partially_successful_task() -> None:
     assert result.failed_count == 1
     assert result.finished_at == now
     assert result.message == "岗位数据导入完成，1 条抽取失败"
+    task_query = session.scalar.await_args_list[0].args[0]
+    assert task_query._for_update_arg is not None
 
 
 def test_repository_marks_task_failed_when_every_extraction_fails() -> None:
     session = MagicMock()
     task = make_import_task()
-    session.get = AsyncMock(return_value=task)
-    session.scalar = AsyncMock(side_effect=[2, 2])
+    session.scalar = AsyncMock(side_effect=[task, 2, 2])
 
     result = asyncio.run(
         ImportTaskRepository(session).refresh_task_progress(task.task_id)

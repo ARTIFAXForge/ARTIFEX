@@ -265,7 +265,11 @@ class ImportTaskRepository:
         now: datetime | None = None,
     ) -> ImportTask:
         current_time = now or datetime.now(UTC)
-        task = await self._session.get(ImportTask, task_id)
+        task = await self._session.scalar(
+            select(ImportTask)
+            .where(ImportTask.task_id == task_id)
+            .with_for_update()
+        )
         if task is None:
             raise LookupError("导入任务不存在")
 
