@@ -22,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from artifex.models.data_source import Base
+from artifex.models.raw_job_posting import RawJobPosting
 
 
 class TaskStatus(StrEnum):
@@ -72,45 +73,6 @@ class ImportTask(Base):
     message: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-        onupdate=func.now(),
-    )
-
-
-class RawJobPosting(Base):
-    __tablename__ = "raw_job_postings"
-    __table_args__ = (
-        UniqueConstraint(
-            "source_id", "external_id", name="uq_raw_job_postings_source_external"
-        ),
-    )
-
-    raw_posting_id: Mapped[str] = mapped_column(String, primary_key=True)
-    source_id: Mapped[str] = mapped_column(
-        ForeignKey("data_sources.source_id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    external_id: Mapped[str] = mapped_column(Text, nullable=False)
-    title: Mapped[str] = mapped_column(String(300), nullable=False)
-    company: Mapped[str | None] = mapped_column(String(300))
-    location: Mapped[str | None] = mapped_column(String(200))
-    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
-    source_url: Mapped[str | None] = mapped_column(Text)
-    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    collected_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-    processing_status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default=TaskStatus.PENDING.value
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

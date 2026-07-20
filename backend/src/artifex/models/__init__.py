@@ -24,12 +24,12 @@ from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
-    RawJobPosting,
+    #RawJobPosting,
     TaskStatus,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill
-
+from artifex.models.raw_job_posting import RawJobPosting
 __all__ = [
     "Base",
     "DataSource",
