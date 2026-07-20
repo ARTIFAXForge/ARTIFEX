@@ -116,14 +116,17 @@ export function DataSourcesPage() {
   }, [page, requestVersion, sourceTypeFilter])
 
   return (
-    <section aria-labelledby="data-sources-heading">
-      <header>
+    <section
+      className="workspace-page data-sources-page"
+      aria-labelledby="data-sources-heading"
+    >
+      <header className="workspace-page__header">
         <p>数据接入</p>
         <h2 id="data-sources-heading">数据源</h2>
         <p>管理用于岗位发现与能力演化分析的多源数据。</p>
       </header>
 
-      <div className="data-source-filter">
+      <div className="workspace-panel workspace-toolbar data-source-filter">
         <label htmlFor="data-source-type-filter">
           按数据源类型筛选
         </label>
@@ -179,54 +182,90 @@ export function DataSourcesPage() {
           />
 
           {state.data.items.length === 0 ? (
-            <p>当前类型下暂无数据源。</p>
+            <div className="workspace-panel workspace-empty-state">
+              <h3>当前类型下暂无数据源</h3>
+              <p>调整筛选条件，或使用上方表单新增数据源。</p>
+            </div>
           ) : (
             <>
-              <p>共 {state.data.total} 个数据源</p>
+              <div className="workspace-panel resource-table-panel">
+                <div className="resource-table-panel__header">
+                  <div>
+                    <h3>数据源列表</h3>
+                    <p>共 {state.data.total} 个数据源</p>
+                  </div>
+                </div>
 
-              <ul>
-                {state.data.items.map((source) => (
-                  <li key={source.source_id}>
-                    <article>
-                      <h3>{source.name}</h3>
-
-                      <p>
-                        {source.description ?? '暂无描述'}
-                      </p>
-
-                      <p>
-                        类型：
-                        {sourceTypeLabels[source.source_type]}
-                        {' · '}
-                        可信度：
-                        {trustLevelLabels[source.trust_level]}
-                        {' · '}
-                        状态：
-                        {statusLabels[source.status]}
-                      </p>
-
-                      {source.base_url && (
-                        <p>
-                          来源地址：
-                          <a
-                            href={source.base_url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {source.base_url}
-                          </a>
-                        </p>
-                      )}
-
-                      {source.license && (
-                        <p>
-                          授权信息：{source.license}
-                        </p>
-                      )}
-                    </article>
-                  </li>
-                ))}
-              </ul>
+                <div className="resource-table-shell">
+                  <table className="resource-table data-source-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">数据源</th>
+                        <th scope="col">类型</th>
+                        <th scope="col">可信度</th>
+                        <th scope="col">状态</th>
+                        <th scope="col">来源地址</th>
+                        <th scope="col">授权信息</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {state.data.items.map((source) => (
+                        <tr key={source.source_id}>
+                          <td data-label="数据源">
+                            <div className="resource-table__primary">
+                              <strong>{source.name}</strong>
+                              <code>{source.source_id}</code>
+                              <span>
+                                {source.description ?? '暂无描述'}
+                              </span>
+                            </div>
+                          </td>
+                          <td data-label="类型">
+                            {sourceTypeLabels[source.source_type]}
+                          </td>
+                          <td data-label="可信度">
+                            <span
+                              className={
+                                'trust-level-tag ' +
+                                `trust-level-tag--${source.trust_level}`
+                              }
+                            >
+                              {trustLevelLabels[source.trust_level]}
+                            </span>
+                          </td>
+                          <td data-label="状态">
+                            <span
+                              className={
+                                'data-source-status ' +
+                                `data-source-status--${source.status}`
+                              }
+                            >
+                              {statusLabels[source.status]}
+                            </span>
+                          </td>
+                          <td data-label="来源地址">
+                            {source.base_url ? (
+                              <a
+                                className="resource-table__link"
+                                href={source.base_url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {source.base_url}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td data-label="授权信息">
+                            {source.license ?? '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </>
           )}
           {state.data.total > 0 && (

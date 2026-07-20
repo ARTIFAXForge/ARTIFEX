@@ -157,8 +157,11 @@ export function ImportsPage() {
   }
 
   return (
-    <section aria-labelledby="imports-heading">
-      <header>
+    <section
+      className="workspace-page imports-page"
+      aria-labelledby="imports-heading"
+    >
+      <header className="workspace-page__header">
         <p>数据导入</p>
         <h2 id="imports-heading">导入任务</h2>
         <p>
@@ -171,7 +174,7 @@ export function ImportsPage() {
       />
 
       <form
-        className="import-task-filters"
+        className="workspace-panel import-task-filters"
         onSubmit={handleFilterSubmit}
       >
         <div>
@@ -260,86 +263,112 @@ export function ImportsPage() {
             </div>
           ) : (
             <>
-              <p>共 {state.data.total} 个导入任务</p>
-              <ul className="import-task-list">
-                {state.data.items.map((task) => {
-                  const progressPercent =
-                    getProgressPercent(task.progress)
+              <div className="workspace-panel resource-table-panel">
+                <div className="resource-table-panel__header">
+                  <div>
+                    <h3>任务列表</h3>
+                    <p>共 {state.data.total} 个导入任务</p>
+                  </div>
+                </div>
 
-                  return (
-                    <li key={task.task_id}>
-                      <article>
-                        <header className="import-task-card__header">
-                          <div>
-                            <p>{task.task_id}</p>
-                            <h3>岗位 JD 导入</h3>
-                          </div>
-                          <span
-                            className={
-                              'import-task-status ' +
-                              `import-task-status--${task.status}`
-                            }
-                          >
-                            {taskStatusLabels[task.status]}
-                          </span>
-                        </header>
+                <div className="resource-table-shell">
+                  <table className="resource-table import-task-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">任务</th>
+                        <th scope="col">数据源</th>
+                        <th scope="col">状态</th>
+                        <th scope="col">处理进度</th>
+                        <th scope="col">处理统计</th>
+                        <th scope="col">更新时间</th>
+                        <th scope="col">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {state.data.items.map((task) => {
+                        const progressPercent =
+                          getProgressPercent(task.progress)
 
-                        <div className="import-task-progress">
-                          <div>
-                            <span>处理进度</span>
-                            <strong>{progressPercent}%</strong>
-                          </div>
-                          <progress
-                            value={progressPercent}
-                            max={100}
-                          >
-                            {progressPercent}%
-                          </progress>
-                        </div>
-
-                        <dl className="import-task-metrics">
-                          <div>
-                            <dt>已接收</dt>
-                            <dd>{task.accepted_count}</dd>
-                          </div>
-                          <div>
-                            <dt>已拒绝</dt>
-                            <dd>{task.rejected_count}</dd>
-                          </div>
-                          <div>
-                            <dt>已处理</dt>
-                            <dd>{task.processed_count}</dd>
-                          </div>
-                          <div>
-                            <dt>失败</dt>
-                            <dd>{task.failed_count}</dd>
-                          </div>
-                        </dl>
-
-                        <p>
-                          数据源：<code>{task.source_id}</code>
-                        </p>
-                        <p>
-                          {task.message ?? '任务暂时没有补充说明'}
-                        </p>
-                        <p>
-                          更新时间：{formatDateTime(task.updated_at)}
-                        </p>
-                        <div className="import-task-card__actions">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedTaskId(task.task_id)
-                            }}
-                          >
-                            查看详情
-                          </button>
-                        </div>
-                      </article>
-                    </li>
-                  )
-                })}
-              </ul>
+                        return (
+                          <tr key={task.task_id}>
+                            <td data-label="任务">
+                              <div className="resource-table__primary">
+                                <strong>岗位 JD 导入</strong>
+                                <code>{task.task_id}</code>
+                                <span>
+                                  {task.message ??
+                                    '任务暂时没有补充说明'}
+                                </span>
+                              </div>
+                            </td>
+                            <td data-label="数据源">
+                              <code>{task.source_id}</code>
+                            </td>
+                            <td data-label="状态">
+                              <span
+                                className={
+                                  'import-task-status ' +
+                                  `import-task-status--${task.status}`
+                                }
+                              >
+                                {taskStatusLabels[task.status]}
+                              </span>
+                            </td>
+                            <td data-label="处理进度">
+                              <div className="import-task-progress">
+                                <div>
+                                  <span>进度</span>
+                                  <strong>{progressPercent}%</strong>
+                                </div>
+                                <progress
+                                  value={progressPercent}
+                                  max={100}
+                                >
+                                  {progressPercent}%
+                                </progress>
+                              </div>
+                            </td>
+                            <td data-label="处理统计">
+                              <dl className="import-task-metrics">
+                                <div>
+                                  <dt>接收</dt>
+                                  <dd>{task.accepted_count}</dd>
+                                </div>
+                                <div>
+                                  <dt>处理</dt>
+                                  <dd>{task.processed_count}</dd>
+                                </div>
+                                <div>
+                                  <dt>拒绝</dt>
+                                  <dd>{task.rejected_count}</dd>
+                                </div>
+                                <div>
+                                  <dt>失败</dt>
+                                  <dd>{task.failed_count}</dd>
+                                </div>
+                              </dl>
+                            </td>
+                            <td data-label="更新时间">
+                              {formatDateTime(task.updated_at)}
+                            </td>
+                            <td data-label="操作">
+                              <button
+                                className="resource-table__action"
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTaskId(task.task_id)
+                                }}
+                              >
+                                查看详情
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </>
           )}
 
