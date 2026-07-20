@@ -164,6 +164,9 @@ def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:
         "skills",
         "job_version_skills",
         "job_skill_evidences",
+        "job_version_sources",
+        "job_responsibilities",
+        "job_scenarios",
     }
 
     assert expected <= set(Base.metadata.tables)
@@ -178,3 +181,54 @@ def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:
         if foreign_key.parent.name == "evidence_id"
     )
     assert evidence_fk.ondelete == "RESTRICT"
+
+def test_job_version_source_table_matches_contract() -> None:
+    source_table = Base.metadata.tables["job_version_sources"]
+
+    assert set(source_table.primary_key.columns.keys()) == {
+        "job_version_id",
+        "raw_posting_id",
+    }
+    assert source_table.c.contribution_weight.nullable is True
+    raw_posting_fk = next(
+        foreign_key
+        for foreign_key in source_table.foreign_keys
+        if foreign_key.parent.name == "raw_posting_id"
+    )
+    version_fk = next(
+        foreign_key
+        for foreign_key in source_table.foreign_keys
+        if foreign_key.parent.name == "job_version_id"
+    )
+    assert raw_posting_fk.ondelete == "RESTRICT"
+    assert version_fk.ondelete == "CASCADE"
+
+
+def test_job_responsibility_and_scenario_tables_match_contract() -> None:
+    responsibility_table = Base.metadata.tables["job_responsibilities"]
+    scenario_table = Base.metadata.tables["job_scenarios"]
+
+    assert set(responsibility_table.c.keys()) == {
+        "responsibility_id",
+        "job_version_id",
+        "content",
+        "sort_order",
+        "confidence",
+        "created_at",
+    }
+    assert set(scenario_table.c.keys()) == {
+        "scenario_id",
+        "job_version_id",
+        "content",
+        "sort_order",
+        "created_at",
+    }
+    assert responsibility_table.c.confidence.nullable is False
+    assert "confidence" not in scenario_table.c
+    for table in (responsibility_table, scenario_table):
+        version_fk = next(
+            foreign_key
+            for foreign_key in table.foreign_keys
+            if foreign_key.parent.name == "job_version_id"
+        )
+        assert version_fk.ondelete == "CASCADE"

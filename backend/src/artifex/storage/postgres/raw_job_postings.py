@@ -57,15 +57,16 @@ class RawJobPostingRepository:
         self,
         *,
         raw_posting_id: str,
-        status: TaskStatus | str,
+        status: TaskStatus,
     ) -> RawJobPosting:
         raw_posting = await self.get(raw_posting_id)
         if raw_posting is None:
-            raise LookupError("原始岗位不存在")
+            raise LookupError("raw job posting does not exist")
 
-        raw_posting.processing_status = (
-            status.value if isinstance(status, TaskStatus) else status
-        )
+        if not isinstance(status, TaskStatus):
+            raise TypeError("status must be a TaskStatus")
+
+        raw_posting.processing_status = status.value
         await self._session.flush()
         return raw_posting
 

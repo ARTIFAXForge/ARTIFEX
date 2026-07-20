@@ -3,8 +3,6 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
-
 from artifex.models import Base
 from artifex.models.import_task import TaskStatus
 from artifex.models.raw_job_posting import RawJobPosting
@@ -94,3 +92,57 @@ def test_repository_skips_empty_external_id_lookup() -> None:
 
 def test_repository_gets_raw_posting_by_source_external_id() -> None:
     session = MagicMock()
+    raw_posting = make_raw_posting()
+    session.scalar = AsyncMock(return_value=raw_posting)
+
+    result = asyncio.run(
+        RawJobPostingRepository(session).get_by_source_external_id(
+            source_id="src_test_001",
+            external_id="job_001",
+        )
+    )
+
+    assert result is raw_posting
+    query = str(session.scalar.await_args.args[0])
+    assert "raw_job_postings.source_id" in query
+    assert "raw_job_postings.external_id" in query
+
+
+def test_repository_updates_processing_status_with_task_status() -> None:
+    raw_posting = make_raw_posting()
+    session = MagicMock()
+    session.get = AsyncMock(return_value=raw_posting)
+    session.flush = AsyncMock()
+
+    result = asyncio.run(
+        RawJobPostingRepository(session).update_processing_status(
+            raw_posting_id="raw_job_001",
+            status=TaskStatus.SUCCEEDED,
+        )
+    )
+
+    assert result is raw_posting
+    assert raw_posting.processing_status == TaskStatus.SUCCEEDED.value
+    session.flush.assert_awaited_once()
+
+
+def test_repository_rejects_invalid_processing_status_string() -> None:
+    raw_posting = make_raw_posting()
+    session = MagicMock()
+    session.get = AsyncMock(return_value=raw_posting)
+    session.flush = AsyncMock()
+
+    try:
+        asyncio.run(
+            RawJobPostingRepository(session).update_processing_status(
+                raw_posting_id="raw_job_001",
+                status="suceeded",  # type: ignore[arg-type]
+            )
+        )
+    except TypeError as exc:
+        assert "TaskStatus" in str(exc)
+    else:
+        raise AssertionError("Expected invalid status to fail before flush")
+
+    assert raw_posting.processing_status == TaskStatus.PENDING.value
+    session.flush.assert_not_awaited()

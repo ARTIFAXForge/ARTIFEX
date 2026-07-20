@@ -167,3 +167,95 @@ class JobSkillEvidence(Base):
 
 
 __all__ = ["Job", "JobSkillEvidence", "JobVersion", "JobVersionSkill"]
+
+class JobVersionSource(Base):
+    __tablename__ = "job_version_sources"
+    __table_args__ = (
+        CheckConstraint(
+            "contribution_weight IS NULL OR "
+            "(contribution_weight >= 0 AND contribution_weight <= 1)",
+            name="ck_job_version_sources_contribution_weight",
+        ),
+        Index("ix_job_version_sources_raw_posting_id", "raw_posting_id"),
+    )
+
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    raw_posting_id: Mapped[str] = mapped_column(
+        ForeignKey("raw_job_postings.raw_posting_id", ondelete="RESTRICT"),
+        primary_key=True,
+    )
+    contribution_weight: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class JobResponsibility(Base):
+    __tablename__ = "job_responsibilities"
+    __table_args__ = (
+        CheckConstraint(
+            "sort_order >= 0",
+            name="ck_job_responsibilities_sort_order",
+        ),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1",
+            name="ck_job_responsibilities_confidence",
+        ),
+        Index(
+            "ix_job_responsibilities_job_version_sort_order",
+            "job_version_id",
+            "sort_order",
+        ),
+    )
+
+    responsibility_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class JobScenario(Base):
+    __tablename__ = "job_scenarios"
+    __table_args__ = (
+        CheckConstraint(
+            "sort_order >= 0",
+            name="ck_job_scenarios_sort_order",
+        ),
+        Index(
+            "ix_job_scenarios_job_version_sort_order",
+            "job_version_id",
+            "sort_order",
+        ),
+    )
+
+    scenario_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = [
+    "Job",
+    "JobResponsibility",
+    "JobScenario",
+    "JobSkillEvidence",
+    "JobVersion",
+    "JobVersionSkill",
+    "JobVersionSource",
+]

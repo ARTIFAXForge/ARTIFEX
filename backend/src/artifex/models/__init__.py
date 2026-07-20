@@ -20,6 +20,15 @@ from artifex.models.extraction import (
     ExtractionStatus,
 )
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.job import (
+    Job,
+    JobResponsibility,
+    JobScenario,
+    JobSkillEvidence,
+    JobVersion,
+    JobVersionSkill,
+    JobVersionSource,
+)
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
@@ -53,4 +62,7 @@ __all__ = [
     "ImportTaskItem",
     "RawJobPosting",
     "TaskStatus",
+    "JobResponsibility",
+    "JobScenario",
+    "JobVersionSource",
 ]

@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from artifex.models.data_source import Base
@@ -13,6 +21,11 @@ class RawJobPosting(Base):
     __table_args__ = (
         UniqueConstraint(
             "source_id", "external_id", name="uq_raw_job_postings_source_external"
+        ),
+        CheckConstraint(
+            "processing_status IN "
+            "('pending', 'running', 'succeeded', 'failed', 'cancelled')",
+            name="ck_raw_job_postings_processing_status",
         ),
     )
 
