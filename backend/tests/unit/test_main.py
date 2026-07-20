@@ -158,4 +158,6 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}",
         "/api/v1/imports/{task_id}/rerun",
         "/api/v1/jobs/{job_id}/publish",
+        "/api/v1/skills",
+        "/api/v1/skills/merge",
     ]
