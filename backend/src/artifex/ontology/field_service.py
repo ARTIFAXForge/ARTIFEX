@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.models.enums import ReviewStatus
+from artifex.models.occupation_field import OccupationField
+from artifex.storage.postgres.fields import OccupationFieldRepository
+
+
+class OccupationFieldAlreadyExistsError(Exception):
+    pass
+
+
+class OccupationFieldNotFoundError(LookupError):
+    pass
+
+
+class OccupationFieldTransitionError(ValueError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class CreateOccupationFieldCommand:
+    code: str
+    display_name: str
+    description: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateOccupationFieldCommand:
+    display_name: str | None
+    description: str | None
+    description_provided: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OccupationFieldResult:
+    code: str
+    display_name: str
+    description: str | None
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class OccupationFieldPageResult:
+    items: list[OccupationFieldResult]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
+
+
+class OccupationFieldService:
+    def __init__(
+        self,
+        repository: OccupationFieldRepository,
+        session: AsyncSession,
+    ) -> None:
+        self._repository = repository
+        self._session = session
+
+    @staticmethod
+    def _result(field: OccupationField) -> OccupationFieldResult:
+        return OccupationFieldResult(
+            code=field.code,
+            display_name=field.display_name,
+            description=field.description,
+            status=field.status,
+        )
+
+    async def create(
+        self, command: CreateOccupationFieldCommand
+    ) -> OccupationFieldResult:
+        field = OccupationField(
+            code=command.code,
+            display_name=command.display_name,
+            description=command.description,
+            status=ReviewStatus.DRAFT.value,
+        )
+        try:
+            self._repository.add(field)
+            await self._repository.flush()
+        except IntegrityError as error:
+            await self._session.rollback()
+            raise OccupationFieldAlreadyExistsError(command.code) from error
+        return self._result(field)
+
+    async def get(self, code: str) -> OccupationFieldResult:
+        field = await self._repository.get(code)
+        if field is None:
+            raise OccupationFieldNotFoundError(code)
+        return self._result(field)
+
+    async def list(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: ReviewStatus | None,
+    ) -> OccupationFieldPageResult:
+        fields, total = await self._repository.list(
+            page=page,
+            page_size=page_size,
+            status=status,
+        )
+        return OccupationFieldPageResult(
+            items=[self._result(field) for field in fields],
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
+
+    async def update(
+        self,
+        code: str,
+        command: UpdateOccupationFieldCommand,
+    ) -> OccupationFieldResult:
+        field = await self._repository.get_for_update(code)
+        if field is None:
+            raise OccupationFieldNotFoundError(code)
+        if field.status == ReviewStatus.ARCHIVED.value:
+            raise OccupationFieldTransitionError("已归档领域不能修改")
+        if command.display_name is not None:
+            field.display_name = command.display_name
+        if command.description_provided:
+            field.description = command.description
+        await self._repository.flush()
+        return self._result(field)
+
+    async def publish(self, code: str) -> OccupationFieldResult:
+        field = await self._repository.get_for_update(code)
+        if field is None:
+            raise OccupationFieldNotFoundError(code)
+        if field.status == ReviewStatus.PUBLISHED.value:
+            return self._result(field)
+        if field.status != ReviewStatus.DRAFT.value:
+            raise OccupationFieldTransitionError(
+                f"状态为 {field.status!r} 的领域不能发布"
+            )
+        field.status = ReviewStatus.PUBLISHED.value
+        await self._repository.flush()
+        return self._result(field)
+
+    async def archive(self, code: str) -> OccupationFieldResult:
+        field = await self._repository.get_for_update(code)
+        if field is None:
+            raise OccupationFieldNotFoundError(code)
+        if field.status == ReviewStatus.ARCHIVED.value:
+            return self._result(field)
+        if field.status != ReviewStatus.PUBLISHED.value:
+            raise OccupationFieldTransitionError(
+                f"状态为 {field.status!r} 的领域不能归档"
+            )
+        field.status = ReviewStatus.ARCHIVED.value
+        await self._repository.flush()
+        return self._result(field)
+
+
+__all__ = [
+    "CreateOccupationFieldCommand",
+    "OccupationFieldAlreadyExistsError",
+    "OccupationFieldNotFoundError",
+    "OccupationFieldPageResult",
+    "OccupationFieldResult",
+    "OccupationFieldService",
+    "OccupationFieldTransitionError",
+    "UpdateOccupationFieldCommand",
+]

@@ -8,7 +8,6 @@ from artifex.models.data_source import (
     TrustLevel,
 )
 from artifex.models.enums import (
-    JobField,
     JobLevel,
     RequirementType,
     ReviewStatus,
@@ -29,6 +28,7 @@ from artifex.models.import_task import (
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
+from artifex.models.occupation_field import OccupationField
 from artifex.models.raw_job_posting import RawJobPosting
 __all__ = [
     "Base",
@@ -36,7 +36,6 @@ __all__ = [
     "DataSourceStatus",
     "SourceType",
     "TrustLevel",
-    "JobField",
     "JobLevel",
     "RequirementType",
     "ReviewStatus",
@@ -58,4 +57,5 @@ __all__ = [
     "OutboxEvent",
     "OutboxEventType",
     "OutboxStatus",
+    "OccupationField",
 ]

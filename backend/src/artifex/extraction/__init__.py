@@ -2,13 +2,13 @@
 
 from artifex.extraction.job_posting import (
     EXTRACTOR_VERSION,
+    FieldCode,
     PROMPT_VERSION,
     SCHEMA_VERSION,
     ExtractedSkill,
     JobExtractionError,
     JobExtractionOutcome,
     JobExtractionResult,
-    JobField,
     JobLevel,
     JobPostingExtractor,
     RequirementType,
@@ -18,13 +18,13 @@ from artifex.extraction.job_posting import (
 
 __all__ = [
     "EXTRACTOR_VERSION",
+    "FieldCode",
     "PROMPT_VERSION",
     "SCHEMA_VERSION",
     "ExtractedSkill",
     "JobExtractionError",
     "JobExtractionOutcome",
     "JobExtractionResult",
-    "JobField",
     "JobLevel",
     "JobPostingExtractor",
     "RequirementType",

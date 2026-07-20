@@ -306,6 +306,17 @@ OpenAPI Schema：
 http://127.0.0.1:8000/openapi.json
 ```
 
+### 动态领域字典
+
+领域是独立的全局字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
+初始为 `draft`，再调用 `POST /api/v1/fields/{code}/publish` 发布。下一个岗位导入
+任务会自动读取全部 `published` 领域并将其作为本次 LLM 抽取的允许集合，无需重启
+服务。归档接口为 `POST /api/v1/fields/{code}/archive`；归档领域不再进入新任务，
+但历史岗位引用仍然保留。
+
+领域 `code` 发布后视为不可变稳定标识，只允许通过 `PATCH /api/v1/fields/{code}`
+修改展示名称或说明。岗位和图谱对外仍使用简单的领域 code 字符串。
+
 ## PostgreSQL 数据库迁移
 
 项目使用 Alembic 管理 PostgreSQL 数据库结构。
