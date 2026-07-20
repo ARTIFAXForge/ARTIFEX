@@ -11,6 +11,8 @@ NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 
 
 class JobSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     job_id: str
     job_name: str
     normalized_name: str
@@ -45,6 +47,8 @@ class JobSkill(BaseModel):
 
 
 class JobDetail(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     job_id: str
     job_name: str
     normalized_name: str
@@ -90,6 +94,8 @@ class CreateJobRequest(BaseModel):
 
 
 class JobMutationResult(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     job_id: str
     status: ReviewStatus
     version: int = Field(ge=1)

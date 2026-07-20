@@ -74,7 +74,19 @@ async def list_jobs(
         status=status_filter,
     )
     data = JobPage(
-        items=[JobSummary.model_validate(item) for item in result.items],
+        items=[
+            JobSummary(
+                job_id=item.job_id,
+                job_name=item.job_name,
+                normalized_name=item.normalized_name,
+                field=item.field,
+                level=item.level,
+                status=item.status,
+                confidence=item.confidence,
+                updated_at=item.updated_at,
+            )
+            for item in result.items
+        ],
         page=result.page,
         page_size=result.page_size,
         total=result.total,
@@ -118,7 +130,12 @@ async def create_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
-    data = JobMutationResult.model_validate(result)
+    data = JobMutationResult(
+        job_id=result.job_id,
+        status=result.status,
+        version=result.version,
+        change_log_id=result.change_log_id,
+    )
     return api_success(data.model_dump(mode="json"))
 
 
@@ -147,7 +164,25 @@ async def get_job(
             content=api_error("JOB_NOT_FOUND", "岗位不存在"),
         )
 
-    data = JobDetail.model_validate(result)
+    data = JobDetail(
+        job_id=result.job_id,
+        job_name=result.job_name,
+        normalized_name=result.normalized_name,
+        field=result.field,
+        level=result.level,
+        status=result.status,
+        version=result.version,
+        definition=result.definition,
+        confidence=result.confidence,
+        review_status=result.review_status,
+        change_reason=result.change_reason,
+        core_responsibilities=result.core_responsibilities,
+        application_scenarios=result.application_scenarios,
+        required_skills=[],
+        preferred_skills=[],
+        created_at=result.created_at,
+        updated_at=result.updated_at,
+    )
     return api_success(data.model_dump(mode="json"))
 
 
@@ -202,7 +237,12 @@ async def update_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
-    data = JobMutationResult.model_validate(result)
+    data = JobMutationResult(
+        job_id=result.job_id,
+        status=result.status,
+        version=result.version,
+        change_log_id=result.change_log_id,
+    )
     return api_success(data.model_dump(mode="json"))
 
 
@@ -253,7 +293,11 @@ async def publish_job(
             content=api_error("JOB_PUBLICATION_CONFLICT", str(error)),
         )
 
-    data = PublishedJob.model_validate(result, from_attributes=True)
+    data = PublishedJob(
+        job_id=result.job_id,
+        status=result.status,
+        published_version=result.published_version,
+    )
     return api_success(data.model_dump(mode="json"))
 
 
