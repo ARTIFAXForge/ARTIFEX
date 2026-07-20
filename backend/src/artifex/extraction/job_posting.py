@@ -26,16 +26,15 @@ from artifex.llm.prompts import (
     render_job_posting_extraction_prompt,
 )
 from artifex.models.enums import (
-    JobField,
     JobLevel,
     RequirementType,
     SkillCategory,
 )
-from artifex.ontology import normalize_ontology_name
+from artifex.ontology import FieldCatalogEntry, normalize_ontology_name
 
 
-SCHEMA_VERSION = "1.1.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.1.0"
+SCHEMA_VERSION = "1.2.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.2.0"
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 
@@ -44,6 +43,10 @@ Confidence = Annotated[float, Field(ge=0, le=1)]
 EvidenceSegmentId = Annotated[
     str,
     StringConstraints(pattern=r"^seg_[A-Za-z0-9_-]+$"),
+]
+FieldCode = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", min_length=1, max_length=64),
 ]
 
 
@@ -81,13 +84,13 @@ class ExtractedSkill(_StrictModel):
 
 
 class JobExtractionResult(_StrictModel):
-    schema_version: Literal["1.1.0"]
+    schema_version: Literal["1.2.0"]
     normalized_title: Annotated[str, StringConstraints(min_length=1, max_length=300)]
     normalized_title_confidence: Confidence
     normalized_title_evidence_segment_ids: Annotated[
         list[EvidenceSegmentId], Field(min_length=1)
     ]
-    field: JobField
+    field: FieldCode
     field_confidence: Confidence
     field_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
     level: JobLevel
@@ -123,6 +126,14 @@ class JobExtractionResult(_StrictModel):
         if unknown:
             values = ", ".join(sorted(unknown))
             raise ValueError(f"抽取结果引用了不存在的 evidence segment: {values}")
+        return self
+
+    @model_validator(mode="after")
+    def validate_published_field(self, info: ValidationInfo) -> JobExtractionResult:
+        context = info.context if isinstance(info.context, dict) else {}
+        allowed = context.get("published_field_codes")
+        if allowed is not None and self.field not in set(allowed):
+            raise ValueError(f"field 不在已发布领域目录中: {self.field}")
         return self
 
     @model_validator(mode="after")
@@ -162,6 +173,7 @@ class JobExtractionResult(_StrictModel):
 @dataclass(frozen=True, slots=True)
 class ExtractionDependencies:
     evidence_segment_ids: frozenset[str]
+    published_field_codes: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,30 +209,45 @@ class JobPostingExtractor:
     def _validation_context(
         context: RunContext[ExtractionDependencies],
     ) -> dict[str, frozenset[str]]:
-        return {"evidence_segment_ids": context.deps.evidence_segment_ids}
+        return {
+            "evidence_segment_ids": context.deps.evidence_segment_ids,
+            "published_field_codes": context.deps.published_field_codes,
+        }
 
-    async def extract(self, cleaning_result: dict[str, Any]) -> JobExtractionOutcome:
+    async def extract(
+        self,
+        cleaning_result: dict[str, Any],
+        *,
+        fields: tuple[FieldCatalogEntry, ...],
+    ) -> JobExtractionOutcome:
+        if not fields:
+            raise JobExtractionError("没有可用于岗位抽取的已发布领域")
         try:
             document = _CLEANING_RESULT_ADAPTER.validate_python(cleaning_result)
         except Exception as error:
             raise JobExtractionError("持久化的岗位清洗结果不符合契约") from error
 
         prompt_payload = {
-            "schema_version": document.schema_version,
-            "normalized_title": document.normalized_title,
-            "segments": [
-                {
-                    "segment_id": segment.segment_id,
-                    "kind": str(segment.kind),
-                    "text": segment.text,
-                }
-                for segment in document.segments
-            ],
+            "schema_version": SCHEMA_VERSION,
+            "available_fields": [field.to_prompt_data() for field in fields],
+            "job_posting": {
+                "cleaning_schema_version": document.schema_version,
+                "normalized_title": document.normalized_title,
+                "segments": [
+                    {
+                        "segment_id": segment.segment_id,
+                        "kind": str(segment.kind),
+                        "text": segment.text,
+                    }
+                    for segment in document.segments
+                ],
+            },
         }
         dependencies = ExtractionDependencies(
             evidence_segment_ids=frozenset(
                 segment.segment_id for segment in document.segments
-            )
+            ),
+            published_field_codes=frozenset(field.code for field in fields),
         )
         started_at = perf_counter()
         try:
@@ -255,7 +282,7 @@ __all__ = [
     "JobExtractionError",
     "JobExtractionOutcome",
     "JobExtractionResult",
-    "JobField",
+    "FieldCode",
     "JobLevel",
     "JobPostingExtractor",
     "RequirementType",
