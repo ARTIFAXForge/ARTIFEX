@@ -59,6 +59,28 @@ def test_repository_enqueues_job_event_without_committing() -> None:
     session.commit.assert_not_called()
 
 
+def test_repository_enqueues_skill_merge_reason_without_committing() -> None:
+    session = MagicMock()
+    repository = OutboxRepository(session)
+
+    event = repository.enqueue_skill_merged(
+        target_skill_id="skill_python",
+        merged_skill_ids=["skill_z", "skill_a"],
+        reason="同义技能",
+    )
+
+    assert event.event_type == "skill.merged"
+    assert event.aggregate_type == "skill"
+    assert event.aggregate_id == "skill_python"
+    assert event.payload == {
+        "target_skill_id": "skill_python",
+        "merged_skill_ids": ["skill_a", "skill_z"],
+        "reason": "同义技能",
+    }
+    session.add.assert_called_once_with(event)
+    session.commit.assert_not_called()
+
+
 def test_repository_claims_pending_event_with_skip_locked() -> None:
     session = MagicMock()
     event = make_event()

@@ -1,5 +1,6 @@
 """Domain and persistence models."""
 
+from artifex.models.audit import AuditLog
 from artifex.models.data_source import (
     Base,
     DataSource,
@@ -27,10 +28,11 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
+from artifex.models.skill import Skill, SkillAlias
 from artifex.models.occupation_field import OccupationField
-from artifex.models.skill import Skill
 from artifex.models.raw_job_posting import RawJobPosting
 __all__ = [
+    "AuditLog",
     "Base",
     "DataSource",
     "DataSourceStatus",
@@ -48,6 +50,7 @@ __all__ = [
     "JobVersion",
     "JobVersionSkill",
     "Skill",
+    "SkillAlias",
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
