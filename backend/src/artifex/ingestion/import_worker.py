@@ -110,25 +110,41 @@ class ImportWorker:
                 return False
             await session.commit()
 
-        async with self._session_factory() as session:
-            repository = self._import_repository_factory(session)
-            work_items = await repository.list_processable_items(task_id)
-            field_repository = self._occupation_field_repository_factory(session)
-            published_fields = await field_repository.list_published()
+        try:
+            async with self._session_factory() as session:
+                repository = self._import_repository_factory(session)
+                work_items = await repository.list_processable_items(task_id)
+                if work_items:
+                    field_repository = self._occupation_field_repository_factory(
+                        session
+                    )
+                    published_fields = await field_repository.list_published()
+                    field_catalog = tuple(
+                        FieldCatalogEntry(
+                            code=field.code,
+                            display_name=field.display_name,
+                            description=field.description,
+                        )
+                        for field in published_fields
+                    )
+                else:
+                    field_catalog = ()
+        except Exception:
+            try:
+                await self._release_task_claim(task_id, claimed_at=now)
+            except Exception:
+                logger.exception(
+                    "Import worker failed to release task after preflight failure: "
+                    "task_id={}",
+                    task_id,
+                )
+            raise
 
         if not work_items:
             await self._refresh_task(task_id)
             return True
 
         semaphore = asyncio.Semaphore(self._concurrency)
-        field_catalog = tuple(
-            FieldCatalogEntry(
-                code=field.code,
-                display_name=field.display_name,
-                description=field.description,
-            )
-            for field in published_fields
-        )
 
         async def process_with_limit(item: ImportWorkItem) -> None:
             async with semaphore:
@@ -400,6 +416,27 @@ class ImportWorker:
             repository = self._import_repository_factory(session)
             await repository.refresh_task_progress(task_id)
             await session.commit()
+
+    async def _release_task_claim(
+        self,
+        task_id: str,
+        *,
+        claimed_at: datetime,
+    ) -> None:
+        async with self._session_factory() as session:
+            repository = self._import_repository_factory(session)
+            released = await repository.release_task_claim(
+                task_id,
+                claimed_at=claimed_at,
+                now=datetime.now(UTC),
+            )
+            await session.commit()
+        if not released:
+            logger.warning(
+                "Import worker claim was not released because ownership changed: "
+                "task_id={}",
+                task_id,
+            )
 
     async def _wait_for_next_poll(self) -> None:
         try:

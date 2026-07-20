@@ -33,6 +33,14 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class ImportItemStatus(StrEnum):
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    PROCESSING = "processing"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 class ImportTask(Base):
     __tablename__ = "import_tasks"
     __table_args__ = (

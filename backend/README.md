@@ -129,7 +129,9 @@ ARTIFEX_POSTGRES_DB=artifex
 | `ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS` | 无可处理任务时的轮询间隔，单位为秒          | `1`   |
 | `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS`   | 运行中任务和明细的超时恢复阈值，单位为秒      | `900` |
 
-Worker 会并行处理同一导入任务中的岗位文本，并使用并发上限控制 LLM 请求和数据库连接压力。请根据模型服务的限流额度与 PostgreSQL 连接池容量调整并发数。
+Worker 会并行处理同一导入任务中的岗位文本，并使用并发上限控制 LLM 请求和数据库连接压力。请根据模型服务的限流额度与 PostgreSQL 连接池容量调整并发数。Worker 认领任务后，如果读取清洗结果或已发布领域目录等前置步骤失败，会校验本次认领时间并立即把任务释放回 `pending`；`STALE_AFTER_SECONDS` 继续用于进程崩溃等无法主动释放时的兜底恢复。
+
+导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
 
 ### 图同步 Worker 配置
 
