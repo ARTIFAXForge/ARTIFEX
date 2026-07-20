@@ -467,6 +467,7 @@ CHECK (merged_into_skill_id IS NULL OR merged_into_skill_id <> skill_id)
 ### `skill_aliases`
 
 保存技能别名，例如“Python 开发”“Python 编程”都可以映射到规范技能“Python”。
+该表已经由 migration `20260720_0009` 创建。
 
 | 字段 | 类型 |
 |---|---|
@@ -575,6 +576,7 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 ### `audit_logs`
 
 记录用户或系统对重要资源的修改。
+该表已经由 migration `20260720_0009` 创建。
 
 | 字段 | 类型 |
 |---|---|
@@ -677,9 +679,10 @@ CREATE INDEX idx_outbox_events_pending
 10. `job_versions`（已由 `20260719_0006` 创建）
 11. `job_version_sources`
 12. `job_responsibilities`、`job_scenarios`
-13. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`
+13. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`（已由
+    `20260720_0009` 创建）
 14. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
-15. `audit_logs`
+15. `audit_logs`（已由 `20260720_0009` 创建）
 16. `outbox_events`（已由 `20260719_0007` 创建）
 
 MVP 先实现以上表。简历、匹配、推荐、岗位演化和评测对应的表，在相关功能进入开发时再单独设计和迁移。

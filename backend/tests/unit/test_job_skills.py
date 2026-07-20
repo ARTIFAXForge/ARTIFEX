@@ -22,6 +22,22 @@ def make_job(*, current_version: int = 1) -> Job:
     )
 
 
+def make_skill(
+    *,
+    skill_id: str = "skill_python",
+    status: str = "draft",
+    merged_into_skill_id: str | None = None,
+) -> Skill:
+    return Skill(
+        skill_id=skill_id,
+        name="Python",
+        normalized_name="python",
+        category="programming_language",
+        status=status,
+        merged_into_skill_id=merged_into_skill_id,
+    )
+
+
 def test_repository_creates_first_extracted_job_version() -> None:
     session = MagicMock()
     job = make_job()
@@ -73,15 +89,9 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
     assert version.version == 3
 
 
-def test_repository_reuses_skill_by_normalized_name() -> None:
+def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
     session = MagicMock()
-    skill = Skill(
-        skill_id="skill_python",
-        name="Python",
-        normalized_name="python",
-        category="programming_language",
-        status="draft",
-    )
+    skill = make_skill()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(return_value=skill)
 
@@ -95,7 +105,47 @@ def test_repository_reuses_skill_by_normalized_name() -> None:
     )
 
     assert result is skill
-    insert_statement = session.execute.await_args.args[0]
+    assert session.execute.await_count == 1
+    assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
+
+
+def test_repository_resolves_existing_alias_before_inserting() -> None:
+    session = MagicMock()
+    skill = make_skill()
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(side_effect=[None, skill])
+
+    result = asyncio.run(
+        JobSkillRepository(session).ensure_skill(
+            proposed_skill_id="skill_proposed",
+            name="Py",
+            normalized_name="py",
+            category="programming_language",
+        )
+    )
+
+    assert result is skill
+    assert session.execute.await_count == 1
+
+
+def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
+    session = MagicMock()
+    created = make_skill(skill_id="skill_proposed")
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(side_effect=[None, None, created])
+
+    result = asyncio.run(
+        JobSkillRepository(session).ensure_skill(
+            proposed_skill_id=created.skill_id,
+            name=created.name,
+            normalized_name=created.normalized_name,
+            category=created.category,
+        )
+    )
+
+    assert result is created
+    assert session.execute.await_count == 2
+    insert_statement = session.execute.await_args_list[1].args[0]
     params = insert_statement.compile().params.values()
     assert "skill_proposed" in params
     assert "python" in params
@@ -103,21 +153,12 @@ def test_repository_reuses_skill_by_normalized_name() -> None:
 
 def test_repository_resolves_archived_skill_to_merge_target() -> None:
     session = MagicMock()
-    archived = Skill(
+    archived = make_skill(
         skill_id="skill_old",
-        name="旧技能",
-        normalized_name="旧技能",
-        category="engineering_practice",
         status="archived",
         merged_into_skill_id="skill_target",
     )
-    target = Skill(
-        skill_id="skill_target",
-        name="目标技能",
-        normalized_name="目标技能",
-        category="engineering_practice",
-        status="approved",
-    )
+    target = make_skill(skill_id="skill_target", status="approved")
     session.execute = AsyncMock()
     session.scalar = AsyncMock(return_value=archived)
     session.get = AsyncMock(return_value=target)
@@ -136,13 +177,7 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
 
 def test_repository_rejects_archived_skill_without_merge_target() -> None:
     session = MagicMock()
-    archived = Skill(
-        skill_id="skill_old",
-        name="旧技能",
-        normalized_name="旧技能",
-        category="engineering_practice",
-        status="archived",
-    )
+    archived = make_skill(skill_id="skill_old", status="archived")
     session.execute = AsyncMock()
     session.scalar = AsyncMock(return_value=archived)
 

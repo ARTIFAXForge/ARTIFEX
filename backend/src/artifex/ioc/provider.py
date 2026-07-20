@@ -36,6 +36,7 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
+from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -140,6 +141,13 @@ class AppProvider(Provider):
         return OutboxRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_audit_log_repository(
+        self,
+        session: AsyncSession,
+    ) -> AuditLogRepository:
+        return AuditLogRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_skill_repository(
         self,
         session: AsyncSession,
@@ -183,9 +191,10 @@ class AppProvider(Provider):
     def provide_skill_service(
         self,
         repository: SkillRepository,
+        audit_repository: AuditLogRepository,
         outbox_repository: OutboxRepository,
     ) -> SkillService:
-        return SkillService(repository, outbox_repository)
+        return SkillService(repository, audit_repository, outbox_repository)
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(

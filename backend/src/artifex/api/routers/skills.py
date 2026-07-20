@@ -116,6 +116,11 @@ async def create_skill(
                 aliases=payload.aliases,
             )
         )
+    except SkillValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("VALIDATION_ERROR", str(error)),
+        )
     except SkillConflictError as error:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,

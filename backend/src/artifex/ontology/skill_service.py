@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from artifex.models.enums import ReviewStatus
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill import normalize_ontology_name
+from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skills import (
     SkillListPage,
@@ -70,9 +71,11 @@ class SkillService:
     def __init__(
         self,
         repository: SkillRepository,
+        audit_repository: AuditLogRepository,
         outbox_repository: OutboxRepository,
     ) -> None:
         self._repository = repository
+        self._audit_repository = audit_repository
         self._outbox_repository = outbox_repository
 
     async def list_skills(self, command: ListSkillsCommand) -> SkillListPage:
@@ -91,15 +94,18 @@ class SkillService:
 
     async def create_skill(self, command: CreateSkillCommand) -> CreateSkillResult:
         normalized_name = normalize_ontology_name(command.skill_name)
-        normalized_aliases = {
-            normalize_ontology_name(alias)
-            for alias in command.aliases
-            if normalize_ontology_name(alias) != normalized_name
-        }
-        if await self._repository.normalized_skill_exists(normalized_name):
-            raise SkillConflictError("技能规范名称已存在")
-        if await self._repository.normalized_alias_exists(normalized_aliases):
-            raise SkillConflictError("技能别名已被占用")
+        normalized_aliases = [
+            normalize_ontology_name(alias) for alias in command.aliases
+        ]
+        if normalized_name in normalized_aliases:
+            raise SkillValidationError("技能别名不能与规范名称重复")
+        if len(set(normalized_aliases)) != len(normalized_aliases):
+            raise SkillValidationError("技能别名不能重复")
+
+        normalized_names = {normalized_name, *normalized_aliases}
+        await self._repository.lock_normalized_names(normalized_names)
+        if await self._repository.normalized_names_in_use(normalized_names):
+            raise SkillConflictError("技能规范名称或别名已被占用")
 
         skill = Skill(
             skill_id=f"skill_{uuid4().hex}",
@@ -110,14 +116,11 @@ class SkillService:
             status=ReviewStatus.DRAFT.value,
         )
         alias_rows: list[SkillAlias] = []
-        seen_aliases: set[str] = set()
-        for alias in command.aliases:
-            normalized_alias = normalize_ontology_name(alias)
-            if (
-                normalized_alias not in normalized_aliases
-                or normalized_alias in seen_aliases
-            ):
-                continue
+        for alias, normalized_alias in zip(
+            command.aliases,
+            normalized_aliases,
+            strict=True,
+        ):
             alias_rows.append(
                 SkillAlias(
                     skill_id=skill.skill_id,
@@ -126,7 +129,6 @@ class SkillService:
                     source="manual",
                 )
             )
-            seen_aliases.add(normalized_alias)
         try:
             created = await self._repository.create_skill(skill, alias_rows)
         except IntegrityError as error:
@@ -149,9 +151,16 @@ class SkillService:
             await self._repository.rollback()
             raise SkillConflictError("技能合并发生持久化冲突") from error
 
+        self._audit_repository.record_skill_merge(
+            target_skill_id=command.target_skill_id,
+            merged_skill_ids=command.merged_skill_ids,
+            reason=command.reason,
+            stats=stats,
+        )
         self._outbox_repository.enqueue_skill_merged(
             target_skill_id=command.target_skill_id,
             merged_skill_ids=command.merged_skill_ids,
+            reason=command.reason,
         )
         return MergeSkillsResult(
             target_skill_id=command.target_skill_id,

@@ -52,7 +52,16 @@ class CreateSkillRequest(BaseModel):
     skill_name: SkillName
     category: SkillCategory
     description: NonEmptyString | None = None
-    aliases: list[SkillName] = Field(default_factory=list)
+    aliases: list[SkillName] = Field(
+        default_factory=list,
+        json_schema_extra={"uniqueItems": True},
+    )
+
+    @model_validator(mode="after")
+    def validate_unique_aliases(self) -> "CreateSkillRequest":
+        if len(set(self.aliases)) != len(self.aliases):
+            raise ValueError("aliases must be unique")
+        return self
 
 
 class SkillMutationData(BaseModel):
@@ -71,7 +80,10 @@ class MergeSkillsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     target_skill_id: NonEmptyString
-    merged_skill_ids: list[NonEmptyString] = Field(min_length=1)
+    merged_skill_ids: list[NonEmptyString] = Field(
+        min_length=1,
+        json_schema_extra={"uniqueItems": True},
+    )
     reason: NonEmptyString
 
     @model_validator(mode="after")
@@ -85,7 +97,10 @@ class MergeSkillsRequest(BaseModel):
 
 class MergeSkillsData(BaseModel):
     target_skill_id: str
-    merged_skill_ids: list[str] = Field(min_length=1)
+    merged_skill_ids: list[str] = Field(
+        min_length=1,
+        json_schema_extra={"uniqueItems": True},
+    )
     status: Literal["succeeded"]
     migrated_alias_count: int = Field(ge=0)
     migrated_relation_count: int = Field(ge=0)

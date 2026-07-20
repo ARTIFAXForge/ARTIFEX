@@ -4,13 +4,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Sequence
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import JobSkillEvidence, JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
+from artifex.storage.postgres.skill_names import lock_skill_names
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,25 +108,25 @@ class SkillRepository:
         await self._session.flush()
         return skill
 
-    async def normalized_skill_exists(self, normalized_name: str) -> bool:
-        return (
-            await self._session.scalar(
-                select(Skill.skill_id).where(Skill.normalized_name == normalized_name)
-            )
-            is not None
-        )
+    async def lock_normalized_names(self, normalized_names: set[str]) -> None:
+        await lock_skill_names(self._session, normalized_names)
 
-    async def normalized_alias_exists(self, normalized_aliases: set[str]) -> bool:
-        if not normalized_aliases:
+    async def normalized_names_in_use(self, normalized_names: set[str]) -> bool:
+        if not normalized_names:
             return False
-        return (
-            await self._session.scalar(
-                select(SkillAlias.alias_id).where(
-                    SkillAlias.normalized_alias.in_(normalized_aliases)
-                )
-            )
-            is not None
+        skill_id = await self._session.scalar(
+            select(Skill.skill_id)
+            .where(Skill.normalized_name.in_(normalized_names))
+            .limit(1)
         )
+        if skill_id is not None:
+            return True
+        alias_id = await self._session.scalar(
+            select(SkillAlias.alias_id)
+            .where(SkillAlias.normalized_alias.in_(normalized_names))
+            .limit(1)
+        )
+        return alias_id is not None
 
     async def merge_skills(
         self,
@@ -139,6 +140,7 @@ class SkillRepository:
                 await self._session.scalars(
                     select(Skill)
                     .where(Skill.skill_id.in_(all_skill_ids))
+                    .order_by(Skill.skill_id)
                     .with_for_update()
                 )
             )
@@ -224,6 +226,7 @@ class SkillRepository:
                 await self._session.scalars(
                     select(SkillAlias)
                     .where(SkillAlias.skill_id.in_([target.skill_id, *source_ids]))
+                    .order_by(SkillAlias.alias_id)
                     .with_for_update()
                 )
             )
@@ -235,51 +238,65 @@ class SkillRepository:
             for alias in aliases
             if alias.skill_id == target.skill_id
         }
-        source_aliases = [
-            alias for alias in aliases if alias.skill_id in set(source_ids)
-        ]
+        source_id_set = set(source_ids)
+        source_aliases = [alias for alias in aliases if alias.skill_id in source_id_set]
         normalized_candidates = {
             source.normalized_name: source.name for source in sources
         }
         for alias in source_aliases:
             normalized_candidates.setdefault(alias.normalized_alias, alias.alias)
 
-        conflicts = (
-            (
-                await self._session.scalars(
-                    select(SkillAlias).where(
-                        SkillAlias.normalized_alias.in_(normalized_candidates),
-                        SkillAlias.skill_id.notin_([target.skill_id, *source_ids]),
-                    )
-                )
+        await lock_skill_names(self._session, normalized_candidates)
+
+        conflicting_alias_id = await self._session.scalar(
+            select(SkillAlias.alias_id)
+            .where(
+                SkillAlias.normalized_alias.in_(normalized_candidates),
+                SkillAlias.skill_id.notin_([target.skill_id, *source_ids]),
             )
-            .unique()
-            .all()
+            .limit(1)
         )
-        if conflicts:
-            raise SkillMergeConflictError("别名已被其他技能占用")
+        conflicting_skill_id = await self._session.scalar(
+            select(Skill.skill_id)
+            .where(
+                Skill.normalized_name.in_(normalized_candidates),
+                Skill.skill_id.notin_([target.skill_id, *source_ids]),
+            )
+            .limit(1)
+        )
+        if conflicting_alias_id is not None or conflicting_skill_id is not None:
+            raise SkillMergeConflictError("别名或规范名称已被其他技能占用")
 
         migrated_alias_count = 0
-        for normalized_alias, alias in normalized_candidates.items():
+        for alias in source_aliases:
             if (
-                normalized_alias == target.normalized_name
-                or normalized_alias in target_normalized_aliases
+                alias.normalized_alias == target.normalized_name
+                or alias.normalized_alias in target_normalized_aliases
+            ):
+                await self._session.delete(alias)
+                continue
+            alias.skill_id = target.skill_id
+            alias.source = "merge"
+            target_normalized_aliases.add(alias.normalized_alias)
+            migrated_alias_count += 1
+
+        for source in sources:
+            if (
+                source.normalized_name == target.normalized_name
+                or source.normalized_name in target_normalized_aliases
             ):
                 continue
             self._session.add(
                 SkillAlias(
                     skill_id=target.skill_id,
-                    alias=alias,
-                    normalized_alias=normalized_alias,
+                    alias=source.name,
+                    normalized_alias=source.normalized_name,
                     source="merge",
                 )
             )
-            target_normalized_aliases.add(normalized_alias)
+            target_normalized_aliases.add(source.normalized_name)
             migrated_alias_count += 1
 
-        await self._session.execute(
-            delete(SkillAlias).where(SkillAlias.skill_id.in_(source_ids))
-        )
         await self._session.flush()
         return migrated_alias_count
 

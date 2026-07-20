@@ -11,7 +11,8 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
-from artifex.models.skill import Skill
+from artifex.models.skill import Skill, SkillAlias
+from artifex.storage.postgres.skill_names import lock_skill_names
 
 
 class JobSkillRepository:
@@ -72,6 +73,21 @@ class JobSkillRepository:
         normalized_name: str,
         category: str,
     ) -> Skill:
+        await lock_skill_names(self._session, [normalized_name])
+        skill = await self._session.scalar(
+            select(Skill).where(Skill.normalized_name == normalized_name)
+        )
+        if skill is not None:
+            return await self._resolve_usable_skill(skill)
+
+        alias_target = await self._session.scalar(
+            select(Skill)
+            .join(SkillAlias, SkillAlias.skill_id == Skill.skill_id)
+            .where(SkillAlias.normalized_alias == normalized_name)
+        )
+        if alias_target is not None:
+            return await self._resolve_usable_skill(alias_target)
+
         await self._session.execute(
             insert(Skill)
             .values(
@@ -88,15 +104,24 @@ class JobSkillRepository:
         )
         if skill is None:
             raise LookupError("技能不存在且无法创建")
-        if skill.status != ReviewStatus.ARCHIVED.value:
-            return skill
-        if skill.merged_into_skill_id is None:
-            raise ValueError("抽取技能已归档，不能建立岗位技能关系")
+        return await self._resolve_usable_skill(skill)
 
-        merged_target = await self._session.get(Skill, skill.merged_into_skill_id)
-        if merged_target is None or merged_target.status == ReviewStatus.ARCHIVED.value:
-            raise ValueError("抽取技能的合并目标无效")
-        return merged_target
+    async def _resolve_usable_skill(self, skill: Skill) -> Skill:
+        visited: set[str] = set()
+        while skill.status == ReviewStatus.ARCHIVED.value:
+            if skill.skill_id in visited:
+                raise ValueError("抽取技能的合并链存在循环")
+            visited.add(skill.skill_id)
+            if skill.merged_into_skill_id is None:
+                raise ValueError("抽取技能已归档，不能建立岗位技能关系")
+            merged_target = await self._session.get(
+                Skill,
+                skill.merged_into_skill_id,
+            )
+            if merged_target is None:
+                raise ValueError("抽取技能的合并目标无效")
+            skill = merged_target
+        return skill
 
     def add_job_version_skills(self, relations: list[JobVersionSkill]) -> None:
         self._session.add_all(relations)

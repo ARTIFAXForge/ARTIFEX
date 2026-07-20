@@ -208,6 +208,7 @@ def test_create_skill_does_not_accept_job_relation_evidence() -> None:
 
     assert request["required"] == ["skill_name", "category"]
     assert "evidence_ids" not in request["properties"]
+    assert request["properties"]["aliases"]["uniqueItems"] is True
     assert schemas["Skill"]["properties"]["merged_into_skill_id"]["type"] == [
         "string",
         "null",
