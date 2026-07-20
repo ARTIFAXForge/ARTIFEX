@@ -24,6 +24,7 @@ from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ontology.job_publication import JobPublicationService
+from artifex.ontology.skill_service import SkillService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -38,6 +39,7 @@ from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.job_publication import JobPublicationRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.skills import SkillRepository
 
 
 class AppProvider(Provider):
@@ -122,6 +124,13 @@ class AppProvider(Provider):
         return JobPublicationRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_skill_repository(
+        self,
+        session: AsyncSession,
+    ) -> SkillRepository:
+        return SkillRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_outbox_repository(
         self,
         session: AsyncSession,
@@ -152,6 +161,15 @@ class AppProvider(Provider):
         outbox_repository: OutboxRepository,
     ) -> JobPublicationService:
         return JobPublicationService(repository, outbox_repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_skill_service(
+        self,
+        repository: SkillRepository,
+        outbox_repository: OutboxRepository,
+        session: AsyncSession,
+    ) -> SkillService:
+        return SkillService(repository, outbox_repository, session)
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(

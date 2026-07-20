@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextlib import suppress
@@ -20,6 +21,10 @@ from artifex.core.logging import configure_logging
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
+
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 @asynccontextmanager

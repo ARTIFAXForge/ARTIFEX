@@ -660,7 +660,7 @@ CREATE INDEX idx_outbox_events_pending
 9. `job_versions`（已由 `20260719_0006` 创建）
 10. `job_version_sources`
 11. `job_responsibilities`、`job_scenarios`
-12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`
+12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`（已由 `20260720_0008` 创建）
 13. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 14. `audit_logs`
 15. `outbox_events`（已由 `20260719_0007` 创建）

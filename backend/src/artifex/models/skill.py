@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -66,4 +67,26 @@ class Skill(Base):
     )
 
 
-__all__ = ["Skill"]
+class SkillAlias(Base):
+    __tablename__ = "skill_aliases"
+    __table_args__ = (
+        UniqueConstraint(
+            "normalized_alias",
+            name="uq_skill_aliases_normalized_alias",
+        ),
+        Index("ix_skill_aliases_skill_id", "skill_id"),
+    )
+
+    alias_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    skill_id: Mapped[str] = mapped_column(
+        ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False
+    )
+    alias: Mapped[str] = mapped_column(String(200), nullable=False)
+    normalized_alias: Mapped[str] = mapped_column(String(200), nullable=False)
+    source: Mapped[str] = mapped_column(String(50), nullable=False, default="manual")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = ["Skill", "SkillAlias"]
