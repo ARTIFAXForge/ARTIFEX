@@ -312,6 +312,7 @@ OPENAPI_EXAMPLE_CASES = [
     ("SkillMutationResponse", "skill-create-response.json"),
     ("MergeSkillsRequest", "skill-merge-request.json"),
     ("MergeSkillsResponse", "skill-merge-response.json"),
+    ("ImportTaskItemListResponse", "import-task-items.json"),
 ]
 
 

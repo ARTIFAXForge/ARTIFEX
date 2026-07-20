@@ -1,0 +1,27 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "item_id": 31,
+        "raw_posting_id": "raw_job_031",
+        "external_id": "job_pdk_manager_031",
+        "title": "PDK 经理",
+        "status": "failed",
+        "error_code": "LLM_EXTRACTION_FAILED",
+        "error_message": "LLM 岗位抽取失败：模型输出超过最大重试次数",
+        "created_at": "2026-07-20T10:30:00+08:00",
+        "updated_at": "2026-07-20T10:31:12+08:00"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_import_items_001",
+    "timestamp": "2026-07-20T10:31:15+08:00"
+  }
+}

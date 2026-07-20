@@ -10,6 +10,9 @@ from artifex.api.schemas.data_source import (
     ImportJobPostingsRequest,
     ImportTaskAccepted,
     ImportTaskAcceptedResponse,
+    ImportTaskItemDetail,
+    ImportTaskItemListResponse,
+    ImportTaskItemPage,
     ImportTaskListResponse,
     ImportTaskPage,
     ImportTaskSummary,
@@ -25,7 +28,7 @@ from artifex.ingestion.import_service import (
     RawJobPostingCommand,
     SourceNotFoundError,
 )
-from artifex.models.import_task import TaskStatus
+from artifex.models.import_task import ImportItemStatus, TaskStatus
 
 
 router = APIRouter(
@@ -133,6 +136,51 @@ async def import_job_postings(
     return api_success(data.model_dump(mode="json"))
 
 
+@router.get(
+    "/{task_id}/items",
+    response_model=ImportTaskItemListResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: error_responses[status.HTTP_400_BAD_REQUEST],
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "导入任务不存在",
+        },
+    },
+)
+async def list_import_task_items(
+    task_id: str,
+    service: FromDishka[ImportService],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    item_status: ImportItemStatus | None = Query(default=None, alias="status"),
+) -> Any:
+    """Return paginated import item outcomes, including failure details."""
+    try:
+        result = await service.list_task_items(
+            task_id,
+            page=page,
+            page_size=page_size,
+            status=item_status,
+        )
+    except ImportTaskNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("IMPORT_TASK_NOT_FOUND", "导入任务不存在"),
+        )
+
+    data = ImportTaskItemPage(
+        items=[
+            ImportTaskItemDetail.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.has_next,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
 @router.post(
     "/{task_id}/rerun",
     status_code=status.HTTP_202_ACCEPTED,
@@ -169,6 +217,53 @@ async def rerun_import_task(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("IMPORT_CONFLICT", "重新运行任务创建失败，请重试"),
+        )
+
+    data = ImportTaskAccepted(
+        task_id=task.task_id,
+        status=task.status,
+        accepted_count=task.accepted_count,
+        rejected_count=task.rejected_count,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{task_id}/retry-failed",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ImportTaskAcceptedResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "导入任务不存在",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "导入任务当前没有可重试的失败条目",
+        },
+    },
+)
+async def retry_failed_import_task(
+    task_id: str,
+    service: FromDishka[ImportService],
+) -> Any:
+    """Create a pending task containing only retryable failed items."""
+    try:
+        task = await service.retry_failed_task(task_id)
+    except ImportTaskNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("IMPORT_TASK_NOT_FOUND", "导入任务不存在"),
+        )
+    except ImportTaskNotRerunnableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("IMPORT_TASK_NOT_RERUNNABLE", str(error)),
+        )
+    except ImportConflictError:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("IMPORT_CONFLICT", "失败条目重试任务创建失败，请重试"),
         )
 
     data = ImportTaskAccepted(
