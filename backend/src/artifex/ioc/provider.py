@@ -24,6 +24,7 @@ from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ontology.job_publication import JobPublicationService
+from artifex.ontology.field_service import OccupationFieldService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -35,6 +36,7 @@ from artifex.storage.postgres import (
     create_postgres_session_factory,
 )
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.job_publication import JobPublicationRepository
 from artifex.storage.postgres.outbox import OutboxRepository
@@ -115,6 +117,13 @@ class AppProvider(Provider):
         return ImportTaskRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_occupation_field_repository(
+        self,
+        session: AsyncSession,
+    ) -> OccupationFieldRepository:
+        return OccupationFieldRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_job_publication_repository(
         self,
         session: AsyncSession,
@@ -144,6 +153,14 @@ class AppProvider(Provider):
         cleaner: JobPostingCleaner,
     ) -> ImportService:
         return ImportService(repository, session, cleaner)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_occupation_field_service(
+        self,
+        repository: OccupationFieldRepository,
+        session: AsyncSession,
+    ) -> OccupationFieldService:
+        return OccupationFieldService(repository, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_job_publication_service(

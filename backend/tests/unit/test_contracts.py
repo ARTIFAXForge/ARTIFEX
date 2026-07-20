@@ -73,7 +73,6 @@ def test_api_example_data_matches_data_schema(
 
 
 ENUM_CASES = [
-    ("job_field", "job.schema.json", ("properties", "field", "enum"), "Field", ("enum",)),
     ("job_level", "job.schema.json", ("properties", "level", "enum"), "JobLevel", ("enum",)),
     ("job_status", "job.schema.json", ("properties", "status", "enum"), "ReviewStatus", ("enum",)),
     ("skill_category", "skill.schema.json", ("properties", "category", "enum"), "SkillCategory", ("enum",)),
@@ -136,7 +135,6 @@ def test_job_cleaning_result_matches_intermediate_schema() -> None:
 @pytest.mark.parametrize(
     ("property_name", "openapi_schema_name"),
     [
-        ("field", "Field"),
         ("level", "JobLevel"),
     ],
 )
@@ -150,6 +148,24 @@ def test_job_extraction_enums_match_openapi(
     assert extraction_schema["properties"][property_name]["enum"] == openapi_schema[
         "enum"
     ]
+
+
+def test_dynamic_field_code_shape_matches_all_contracts() -> None:
+    openapi_field = load_openapi_schemas()["Field"]
+    expected = {
+        key: openapi_field[key]
+        for key in ("type", "pattern", "minLength", "maxLength")
+    }
+    for schema_name in (
+        "job.schema.json",
+        "job-extraction.schema.json",
+        "graph.schema.json",
+    ):
+        field_schema = load_json(DATA_CONTRACTS / schema_name)["properties"]["field"]
+        assert {
+            key: field_schema[key]
+            for key in ("type", "pattern", "minLength", "maxLength")
+        } == expected
 
 
 def test_job_extraction_skill_category_matches_openapi() -> None:

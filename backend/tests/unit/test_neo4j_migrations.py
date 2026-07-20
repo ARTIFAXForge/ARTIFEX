@@ -441,10 +441,14 @@ def test_manager_rejects_applied_migration_checksum_drift(tmp_path: Path) -> Non
         asyncio.run(manager.current())
 
 
-def test_checked_in_initial_migration_covers_documented_constraints() -> None:
+def test_checked_in_migrations_cover_constraints_and_field_code_upgrade() -> None:
     migrations = load_neo4j_migrations()
 
-    assert [migration.version for migration in migrations] == ["20260719_0001"]
+    assert [migration.version for migration in migrations] == [
+        "20260719_0001",
+        "20260720_0002",
+        "20260720_0003",
+    ]
     up = "\n".join(migrations[0].up_statements)
     for expected in (
         "Job",
@@ -454,6 +458,13 @@ def test_checked_in_initial_migration_covers_documented_constraints() -> None:
         "Evidence",
     ):
         assert f":{expected}" in up
+    assert "field.code = coalesce(field.code, field.name)" in (
+        migrations[1].up_statements[0]
+    )
+    assert "REMOVE field.name" in migrations[1].up_statements[0]
+    constraint_up = "\n".join(migrations[2].up_statements)
+    assert "artifex_field_code_unique" in constraint_up
+    assert "node.code IS UNIQUE" in constraint_up
 
 
 def test_online_cli_closes_driver_when_manager_initialization_fails(

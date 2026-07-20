@@ -21,7 +21,7 @@ CALL (job) {
 }
 CALL (job) {
     MATCH (job)-[:BELONGS_TO_FIELD]->(old_field:Field)
-    RETURN collect(DISTINCT old_field.name) AS old_field_names
+    RETURN collect(DISTINCT old_field.code) AS old_field_codes
 }
 CALL (old_evidence_ids) {
     UNWIND old_evidence_ids AS old_evidence_id
@@ -33,13 +33,13 @@ CALL (job) {
     DELETE old_relationship
     RETURN count(*) AS removed_relationship_count
 }
-MERGE (field:Field {name: $job.field})
+MERGE (field:Field {code: $job.field})
 MERGE (job)-[field_relationship:BELONGS_TO_FIELD]->(field)
 SET field_relationship.job_version_id = $job.job_version_id
 WITH job,
      old_evidence_ids,
      old_skill_ids,
-     old_field_names,
+     old_field_codes,
      old_source_ids,
      removed_relationship_count
 CALL (job) {
@@ -116,9 +116,9 @@ CALL (old_skill_ids) {
     DELETE old_skill
     RETURN count(*) AS removed_skill_count
 }
-CALL (old_field_names) {
-    UNWIND old_field_names AS old_field_name
-    MATCH (old_field:Field {name: old_field_name})
+CALL (old_field_codes) {
+    UNWIND old_field_codes AS old_field_code
+    MATCH (old_field:Field {code: old_field_code})
     WHERE NOT (old_field)--()
     DELETE old_field
     RETURN count(*) AS removed_field_count

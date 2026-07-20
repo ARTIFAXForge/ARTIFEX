@@ -1,15 +1,6 @@
 from enum import StrEnum
 
 
-class JobField(StrEnum):
-    ARTIFICIAL_INTELLIGENCE = "artificial_intelligence"
-    BIG_DATA = "big_data"
-    INTELLIGENT_SYSTEM = "intelligent_system"
-    IOT = "iot"
-    CLOUD_COMPUTING = "cloud_computing"
-    SOFTWARE_ENGINEERING = "software_engineering"
-
-
 class JobLevel(StrEnum):
     INTERN = "intern"
     JUNIOR = "junior"
@@ -46,7 +37,6 @@ class SkillCategory(StrEnum):
 
 
 __all__ = [
-    "JobField",
     "JobLevel",
     "RequirementType",
     "ReviewStatus",

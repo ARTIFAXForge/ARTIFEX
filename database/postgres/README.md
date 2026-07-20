@@ -287,13 +287,29 @@ Schema 和原始响应。
 置信度最大值，具体岗位技能结论的置信度仍保存在
 `job_version_skills.confidence`，两者不得混用。
 
-岗位抽取 Schema `1.1.0` 要求每个 `skills[]` 项同时输出规范名称、类别、
+岗位抽取 Schema `1.2.0` 要求每个 `skills[]` 项同时输出规范名称、类别、
 `requirement_type`、权重、置信度和非空的 `evidence_segment_ids`。Worker 先把唯一
 segment 写入 `evidences`，再把每个技能引用的 segment 映射为本次生成的
 `evidence_id`，最终写入 `job_version_skills` 和 `job_skill_evidences`。整个成功结果
 与任务明细终态在同一个 PostgreSQL 事务中提交，任一关联失败时不会留下半成品。
 
 ## 岗位及版本
+
+### `occupation_fields`
+
+`occupation_fields` 是岗位领域的动态字典，由 migration `20260720_0008` 创建。
+领域 `code` 是不可变的稳定标识；创建后为 `draft`，发布为 `published` 后才进入新的
+LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位引用。`jobs.field` 通过外键
+引用该表，新增领域不再需要修改数据库 `CHECK` 约束或重新发布枚举代码。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `code` | `varchar(64)` PK | 小写字母、数字和下划线组成的稳定领域代码 |
+| `display_name` | `varchar(100)` | 领域展示名称 |
+| `description` | `text` | 提供给管理端和 LLM 的领域说明，可为空 |
+| `status` | `varchar(30)` | 复用 ReviewStatus；业务流转为 draft → published → archived |
+| `created_at` | `timestamptz` | 创建时间 |
+| `updated_at` | `timestamptz` | 更新时间 |
 
 `jobs`、`job_versions`、`skills`、`job_version_skills` 和
 `job_skill_evidences` 已由 migration `20260719_0006` 创建，并由岗位导入 Worker
@@ -309,7 +325,7 @@ segment 写入 `evidences`，再把每个技能引用的 segment 映射为本次
 |---|---|---|
 | `job_id` | `text` PK | 例如 `job_*` |
 | `normalized_name` | `varchar(300)` | 归一化岗位名称 |
-| `field` | `varchar(50)` | 所属领域 |
+| `field` | `varchar(64)` FK | 所属领域，引用 `occupation_fields.code` |
 | `level` | `varchar(30)` | 岗位级别 |
 | `status` | `varchar(30)` | 岗位当前状态 |
 | `current_version` | `integer` | 当前版本号 |
@@ -656,14 +672,15 @@ CREATE INDEX idx_outbox_events_pending
 5. `cleaned_job_postings`（已由 `20260717_0003` 创建）
 6. `extraction_runs`（已由 `20260718_0004` 创建）
 7. `evidences`（已由 `20260718_0004` 创建）
-8. `jobs`（已由 `20260719_0006` 创建）
-9. `job_versions`（已由 `20260719_0006` 创建）
-10. `job_version_sources`
-11. `job_responsibilities`、`job_scenarios`
-12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`
-13. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
-14. `audit_logs`
-15. `outbox_events`（已由 `20260719_0007` 创建）
+8. `occupation_fields`（已由 `20260720_0008` 创建，并回填既有领域）
+9. `jobs`（已由 `20260719_0006` 创建，`20260720_0008` 增加领域外键）
+10. `job_versions`（已由 `20260719_0006` 创建）
+11. `job_version_sources`
+12. `job_responsibilities`、`job_scenarios`
+13. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`
+14. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
+15. `audit_logs`
+16. `outbox_events`（已由 `20260719_0007` 创建）
 
 MVP 先实现以上表。简历、匹配、推荐、岗位演化和评测对应的表，在相关功能进入开发时再单独设计和迁移。
 
