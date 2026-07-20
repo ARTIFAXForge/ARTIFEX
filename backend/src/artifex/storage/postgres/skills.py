@@ -262,6 +262,20 @@ class SkillRepository:
         return int(result.rowcount or 0)
 
     @staticmethod
+    def merge_relation_attributes(
+        *,
+        target_relation: JobVersionSkill,
+        source_relation: JobVersionSkill,
+    ) -> None:
+        if source_relation.requirement_type == "required":
+            target_relation.requirement_type = "required"
+        target_relation.weight = max(target_relation.weight, source_relation.weight)
+        target_relation.confidence = max(
+            target_relation.confidence,
+            source_relation.confidence,
+        )
+
+    @staticmethod
     def archive_skill(skill: Skill, *, target_skill_id: str) -> None:
         skill.status = ReviewStatus.ARCHIVED.value
         skill.merged_into_skill_id = target_skill_id

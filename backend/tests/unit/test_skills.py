@@ -204,16 +204,16 @@ def test_service_merges_skills_and_enqueues_outbox() -> None:
         job_version_id="jobv_001",
         skill_id=source.skill_id,
         requirement_type="required",
-        weight=1,
-        confidence=1,
+        weight=0.9,
+        confidence=0.8,
     )
     target_relation = JobVersionSkill(
         job_version_skill_id="jobvs_target",
         job_version_id="jobv_001",
         skill_id=target.skill_id,
-        requirement_type="required",
-        weight=1,
-        confidence=1,
+        requirement_type="preferred",
+        weight=0.4,
+        confidence=0.95,
     )
     repository.list_relations_for_skills = AsyncMock(return_value=[source_relation])
     repository.get_target_relation = AsyncMock(return_value=target_relation)
@@ -241,6 +241,9 @@ def test_service_merges_skills_and_enqueues_outbox() -> None:
     )
     assert source.status == "archived"
     assert source.merged_into_skill_id == "skill_python"
+    assert target_relation.requirement_type == "required"
+    assert target_relation.weight == 0.9
+    assert target_relation.confidence == 0.95
     outbox_repository.enqueue_skill_merged.assert_called_once_with(
         target_skill_id="skill_python",
         merged_skill_ids=["skill_python_dev"],

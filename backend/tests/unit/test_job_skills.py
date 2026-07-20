@@ -35,12 +35,12 @@ def make_skill(**overrides: str | None) -> Skill:
     return Skill(**values)
 
 
-def make_skill_name(skill: Skill, *, name_type: str = "canonical") -> SkillName:
+def make_skill_name(skill: Skill, *, normalized_name: str | None = None) -> SkillName:
     return SkillName(
-        normalized_name=skill.normalized_name,
+        normalized_name=normalized_name or skill.normalized_name,
         skill_id=skill.skill_id,
         display_name=skill.name,
-        name_type=name_type,
+        name_type="canonical",
         source="test",
     )
 
@@ -96,9 +96,37 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
     assert version.version == 3
 
 
-def test_repository_reuses_skill_by_registered_name() -> None:
+def test_repository_atomically_claims_new_skill_name() -> None:
     session = MagicMock()
     skill = make_skill()
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(return_value=skill.skill_id)
+    session.get = AsyncMock(return_value=skill)
+
+    result = asyncio.run(
+        JobSkillRepository(session).ensure_skill(
+            proposed_skill_id=skill.skill_id,
+            name=skill.name,
+            normalized_name=skill.normalized_name,
+            category=skill.category,
+        )
+    )
+
+    assert result is skill
+    assert session.execute.await_count == 1
+    assert session.scalar.await_count == 1
+    assert session.add.call_count == 0
+    skill_insert = session.execute.await_args.args[0]
+    name_insert = session.scalar.await_args.args[0]
+    assert "ON CONFLICT" in str(skill_insert)
+    assert "ON CONFLICT" in str(name_insert)
+
+
+def test_repository_reuses_concurrent_skill_name_owner() -> None:
+    session = MagicMock()
+    skill = make_skill(skill_id="skill_existing")
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(return_value=None)
     session.get = AsyncMock(side_effect=[make_skill_name(skill), skill])
 
     result = asyncio.run(
@@ -111,19 +139,16 @@ def test_repository_reuses_skill_by_registered_name() -> None:
     )
 
     assert result is skill
-    session.add.assert_not_called()
+    assert session.get.await_args_list[0].args == (SkillName, "python")
+    assert session.get.await_args_list[1].args == (Skill, "skill_existing")
 
 
 def test_repository_resolves_alias_name_to_registered_skill() -> None:
     session = MagicMock()
     skill = make_skill()
-    alias_name = SkillName(
-        normalized_name="python3",
-        skill_id=skill.skill_id,
-        display_name="python3",
-        name_type="alias",
-        source="manual",
-    )
+    alias_name = make_skill_name(skill, normalized_name="python3")
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(return_value=None)
     session.get = AsyncMock(side_effect=[alias_name, skill])
 
     result = asyncio.run(
@@ -136,28 +161,6 @@ def test_repository_resolves_alias_name_to_registered_skill() -> None:
     )
 
     assert result is skill
-    session.add.assert_not_called()
-
-
-def test_repository_creates_skill_and_registers_name_when_absent() -> None:
-    session = MagicMock()
-    session.get = AsyncMock(return_value=None)
-
-    result = asyncio.run(
-        JobSkillRepository(session).ensure_skill(
-            proposed_skill_id="skill_python",
-            name="Python",
-            normalized_name="python",
-            category="programming_language",
-        )
-    )
-
-    assert result.skill_id == "skill_python"
-    added = session.add.call_args_list
-    assert isinstance(added[0].args[0], Skill)
-    assert isinstance(added[1].args[0], SkillName)
-    assert added[1].args[0].normalized_name == "python"
-    assert added[1].args[0].name_type == "canonical"
 
 
 def test_repository_resolves_archived_skill_to_merge_target() -> None:
@@ -177,6 +180,8 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
         category="engineering_practice",
         status="approved",
     )
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(return_value=None)
     session.get = AsyncMock(side_effect=[make_skill_name(archived), archived, target])
 
     result = asyncio.run(
@@ -200,6 +205,8 @@ def test_repository_rejects_archived_skill_without_merge_target() -> None:
         category="engineering_practice",
         status="archived",
     )
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(return_value=None)
     session.get = AsyncMock(side_effect=[make_skill_name(archived), archived])
 
     with pytest.raises(ValueError, match="已归档"):

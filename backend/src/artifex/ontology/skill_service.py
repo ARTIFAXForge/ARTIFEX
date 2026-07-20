@@ -316,6 +316,10 @@ class SkillService:
                 )
                 continue
 
+            SkillRepository.merge_relation_attributes(
+                target_relation=target_relation,
+                source_relation=relation,
+            )
             migrated_evidences += await self._repository.migrate_relation_evidences(
                 source_relation_id=relation.job_version_skill_id,
                 target_relation_id=target_relation.job_version_skill_id,
