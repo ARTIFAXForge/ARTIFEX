@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.enums import ReviewStatus, SkillCategory
-from artifex.models.skill import Skill, SkillAlias
+from artifex.models.skill import Skill, SkillAlias, SkillName
 from artifex.ontology.skill import normalize_ontology_name
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skills import SkillRepository
@@ -143,6 +143,14 @@ class SkillService:
 
     async def create(self, command: CreateSkillCommand) -> SkillMutationResult:
         normalized_name = normalize_ontology_name(command.skill_name)
+        normalized_aliases = [
+            normalize_ontology_name(alias) for alias in command.aliases
+        ]
+        requested_names = [normalized_name, *normalized_aliases]
+        if len(requested_names) != len(set(requested_names)):
+            raise SkillAlreadyExistsError
+        await self._ensure_names_available(requested_names)
+
         skill = Skill(
             skill_id=self._skill_id(normalized_name),
             name=command.skill_name,
@@ -155,21 +163,54 @@ class SkillService:
             SkillAlias(
                 skill_id=skill.skill_id,
                 alias=alias,
-                normalized_alias=normalize_ontology_name(alias),
+                normalized_alias=normalized_alias,
                 source="manual",
             )
-            for alias in command.aliases
+            for alias, normalized_alias in zip(
+                command.aliases,
+                normalized_aliases,
+                strict=True,
+            )
+        ]
+        names = [
+            SkillName(
+                skill_id=skill.skill_id,
+                display_name=command.skill_name,
+                normalized_name=normalized_name,
+                name_type="canonical",
+                source="manual",
+            ),
+            *[
+                SkillName(
+                    skill_id=skill.skill_id,
+                    display_name=alias,
+                    normalized_name=normalized_alias,
+                    name_type="alias",
+                    source="manual",
+                )
+                for alias, normalized_alias in zip(
+                    command.aliases,
+                    normalized_aliases,
+                    strict=True,
+                )
+            ],
         ]
 
         try:
             self._repository.add(skill)
             self._repository.add_aliases(aliases)
+            self._repository.add_names(names)
             await self._repository.flush()
         except IntegrityError as error:
             await self._session.rollback()
             raise SkillAlreadyExistsError from error
 
         return SkillMutationResult(skill_id=skill.skill_id, status=skill.status)
+
+    async def _ensure_names_available(self, normalized_names: list[str]) -> None:
+        for normalized_name in normalized_names:
+            if await self._repository.get_name_owner(normalized_name) is not None:
+                raise SkillAlreadyExistsError
 
     async def merge(self, command: MergeSkillsCommand) -> MergeSkillsResult:
         skill_ids = [command.target_skill_id, *command.merged_skill_ids]
@@ -232,7 +273,7 @@ class SkillService:
         }
         for source in sources:
             normalized_alias = source.normalized_name
-            owner = await self._repository.get_alias_owner(normalized_alias)
+            owner = await self._repository.get_name_owner(normalized_alias)
             if owner is not None and owner.skill_id not in merge_participant_ids:
                 raise SkillAliasConflictError("技能别名已被其他技能占用")
             migrated += await self._repository.insert_alias_if_absent(
@@ -242,6 +283,10 @@ class SkillService:
                 source="merge",
             )
         migrated += await self._repository.migrate_aliases_to_target(
+            target_skill_id=target.skill_id,
+            source_skill_ids=[source.skill_id for source in sources],
+        )
+        await self._repository.migrate_names_to_target(
             target_skill_id=target.skill_id,
             source_skill_ids=[source.skill_id for source in sources],
         )

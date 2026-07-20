@@ -15,7 +15,7 @@ from artifex.api.schemas.skill import CreateSkillRequest, MergeSkillsRequest
 from artifex.main import create_app
 from artifex.models.enums import ReviewStatus, SkillCategory
 from artifex.models.job import JobVersionSkill
-from artifex.models.skill import Skill, SkillAlias
+from artifex.models.skill import Skill, SkillAlias, SkillName
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
     MergeSkillsCommand,
@@ -66,6 +66,7 @@ def test_service_creates_draft_skill_with_aliases() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=SkillRepository)
     repository.flush = AsyncMock()
+    repository.get_name_owner = AsyncMock(return_value=None)
     outbox_repository = MagicMock(spec=OutboxRepository)
     command = CreateSkillCommand(
         skill_name="Python",
@@ -87,13 +88,53 @@ def test_service_creates_draft_skill_with_aliases() -> None:
     assert len(aliases) == 1
     assert isinstance(aliases[0], SkillAlias)
     assert aliases[0].normalized_alias == "python 编程"
+    names = repository.add_names.call_args.args[0]
+    assert [name.normalized_name for name in names] == [
+        "python",
+        aliases[0].normalized_alias,
+    ]
+    assert all(isinstance(name, SkillName) for name in names)
     repository.flush.assert_awaited_once_with()
+
+
+def test_service_rejects_cross_namespace_skill_name_conflict() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=SkillRepository)
+    repository.get_name_owner = AsyncMock(
+        return_value=SkillName(
+            normalized_name="java",
+            skill_id="skill_java",
+            display_name="Java",
+            name_type="canonical",
+            source="test",
+        )
+    )
+    service = SkillService(
+        repository,
+        MagicMock(spec=OutboxRepository),
+        session,
+    )
+
+    with pytest.raises(SkillAlreadyExistsError):
+        asyncio.run(
+            service.create(
+                CreateSkillCommand(
+                    skill_name="Kotlin",
+                    category=SkillCategory.PROGRAMMING_LANGUAGE,
+                    description=None,
+                    aliases=["Java"],
+                )
+            )
+        )
+
+    repository.add.assert_not_called()
 
 
 def test_service_translates_duplicate_skill_and_rolls_back() -> None:
     session = MagicMock(spec=AsyncSession)
     session.rollback = AsyncMock()
     repository = MagicMock(spec=SkillRepository)
+    repository.get_name_owner = AsyncMock(return_value=None)
     repository.flush = AsyncMock(
         side_effect=IntegrityError("INSERT", {}, Exception("duplicate"))
     )
@@ -154,8 +195,10 @@ def test_service_merges_skills_and_enqueues_outbox() -> None:
     )
     repository.get_skills_for_update = AsyncMock(return_value=[target, source])
     repository.get_alias_owner = AsyncMock(return_value=None)
+    repository.get_name_owner = AsyncMock(return_value=None)
     repository.insert_alias_if_absent = AsyncMock(return_value=1)
     repository.migrate_aliases_to_target = AsyncMock(return_value=2)
+    repository.migrate_names_to_target = AsyncMock(return_value=2)
     source_relation = JobVersionSkill(
         job_version_skill_id="jobvs_source",
         job_version_id="jobv_001",
@@ -379,4 +422,3 @@ def test_openapi_declares_skill_response_models() -> None:
     assert "422" not in operations["get"]["responses"]
     assert "422" not in operations["post"]["responses"]
     assert "422" not in merge_operation["responses"]
-

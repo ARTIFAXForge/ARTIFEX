@@ -7,7 +7,7 @@ import pytest
 
 from artifex.models import Base
 from artifex.models.job import Job
-from artifex.models.skill import Skill
+from artifex.models.skill import Skill, SkillName
 from artifex.storage.postgres.job_skills import JobSkillRepository
 
 
@@ -19,6 +19,29 @@ def make_job(*, current_version: int = 1) -> Job:
         level="senior",
         status="draft",
         current_version=current_version,
+    )
+
+
+def make_skill(**overrides: str | None) -> Skill:
+    values = {
+        "skill_id": "skill_python",
+        "name": "Python",
+        "normalized_name": "python",
+        "category": "programming_language",
+        "status": "draft",
+        "merged_into_skill_id": None,
+    }
+    values.update(overrides)
+    return Skill(**values)
+
+
+def make_skill_name(skill: Skill, *, name_type: str = "canonical") -> SkillName:
+    return SkillName(
+        normalized_name=skill.normalized_name,
+        skill_id=skill.skill_id,
+        display_name=skill.name,
+        name_type=name_type,
+        source="test",
     )
 
 
@@ -73,17 +96,10 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
     assert version.version == 3
 
 
-def test_repository_reuses_skill_by_normalized_name() -> None:
+def test_repository_reuses_skill_by_registered_name() -> None:
     session = MagicMock()
-    skill = Skill(
-        skill_id="skill_python",
-        name="Python",
-        normalized_name="python",
-        category="programming_language",
-        status="draft",
-    )
-    session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=skill)
+    skill = make_skill()
+    session.get = AsyncMock(side_effect=[make_skill_name(skill), skill])
 
     result = asyncio.run(
         JobSkillRepository(session).ensure_skill(
@@ -95,15 +111,58 @@ def test_repository_reuses_skill_by_normalized_name() -> None:
     )
 
     assert result is skill
-    insert_statement = session.execute.await_args.args[0]
-    params = insert_statement.compile().params.values()
-    assert "skill_proposed" in params
-    assert "python" in params
+    session.add.assert_not_called()
+
+
+def test_repository_resolves_alias_name_to_registered_skill() -> None:
+    session = MagicMock()
+    skill = make_skill()
+    alias_name = SkillName(
+        normalized_name="python3",
+        skill_id=skill.skill_id,
+        display_name="python3",
+        name_type="alias",
+        source="manual",
+    )
+    session.get = AsyncMock(side_effect=[alias_name, skill])
+
+    result = asyncio.run(
+        JobSkillRepository(session).ensure_skill(
+            proposed_skill_id="skill_python3",
+            name="python3",
+            normalized_name="python3",
+            category="programming_language",
+        )
+    )
+
+    assert result is skill
+    session.add.assert_not_called()
+
+
+def test_repository_creates_skill_and_registers_name_when_absent() -> None:
+    session = MagicMock()
+    session.get = AsyncMock(return_value=None)
+
+    result = asyncio.run(
+        JobSkillRepository(session).ensure_skill(
+            proposed_skill_id="skill_python",
+            name="Python",
+            normalized_name="python",
+            category="programming_language",
+        )
+    )
+
+    assert result.skill_id == "skill_python"
+    added = session.add.call_args_list
+    assert isinstance(added[0].args[0], Skill)
+    assert isinstance(added[1].args[0], SkillName)
+    assert added[1].args[0].normalized_name == "python"
+    assert added[1].args[0].name_type == "canonical"
 
 
 def test_repository_resolves_archived_skill_to_merge_target() -> None:
     session = MagicMock()
-    archived = Skill(
+    archived = make_skill(
         skill_id="skill_old",
         name="旧技能",
         normalized_name="旧技能",
@@ -111,16 +170,14 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
         status="archived",
         merged_into_skill_id="skill_target",
     )
-    target = Skill(
+    target = make_skill(
         skill_id="skill_target",
         name="目标技能",
         normalized_name="目标技能",
         category="engineering_practice",
         status="approved",
     )
-    session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=archived)
-    session.get = AsyncMock(return_value=target)
+    session.get = AsyncMock(side_effect=[make_skill_name(archived), archived, target])
 
     result = asyncio.run(
         JobSkillRepository(session).ensure_skill(
@@ -136,15 +193,14 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
 
 def test_repository_rejects_archived_skill_without_merge_target() -> None:
     session = MagicMock()
-    archived = Skill(
+    archived = make_skill(
         skill_id="skill_old",
         name="旧技能",
         normalized_name="旧技能",
         category="engineering_practice",
         status="archived",
     )
-    session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=archived)
+    session.get = AsyncMock(side_effect=[make_skill_name(archived), archived])
 
     with pytest.raises(ValueError, match="已归档"):
         asyncio.run(
@@ -162,6 +218,8 @@ def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:
         "jobs",
         "job_versions",
         "skills",
+        "skill_aliases",
+        "skill_names",
         "job_version_skills",
         "job_skill_evidences",
     }

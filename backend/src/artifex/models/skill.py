@@ -89,4 +89,26 @@ class SkillAlias(Base):
     )
 
 
-__all__ = ["Skill", "SkillAlias"]
+class SkillName(Base):
+    __tablename__ = "skill_names"
+    __table_args__ = (
+        CheckConstraint(
+            "name_type IN ('canonical', 'alias')",
+            name="ck_skill_names_name_type",
+        ),
+        Index("ix_skill_names_skill_id", "skill_id"),
+    )
+
+    normalized_name: Mapped[str] = mapped_column(String(200), primary_key=True)
+    skill_id: Mapped[str] = mapped_column(
+        ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False
+    )
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    name_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    source: Mapped[str] = mapped_column(String(50), nullable=False, default="manual")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = ["Skill", "SkillAlias", "SkillName"]

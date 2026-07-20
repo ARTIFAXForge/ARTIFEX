@@ -28,7 +28,7 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
-from artifex.models.skill import Skill, SkillAlias
+from artifex.models.skill import Skill, SkillAlias, SkillName
 from artifex.models.raw_job_posting import RawJobPosting
 __all__ = [
     "Base",
@@ -50,6 +50,7 @@ __all__ = [
     "JobVersionSkill",
     "Skill",
     "SkillAlias",
+    "SkillName",
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",

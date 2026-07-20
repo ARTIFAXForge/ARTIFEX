@@ -11,7 +11,7 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
-from artifex.models.skill import Skill
+from artifex.models.skill import Skill, SkillName
 
 
 class JobSkillRepository:
@@ -72,22 +72,33 @@ class JobSkillRepository:
         normalized_name: str,
         category: str,
     ) -> Skill:
-        await self._session.execute(
-            insert(Skill)
-            .values(
-                skill_id=proposed_skill_id,
-                name=name,
+        name_owner = await self._session.get(SkillName, normalized_name)
+        if name_owner is not None:
+            skill = await self._session.get(Skill, name_owner.skill_id)
+            if skill is None:
+                raise LookupError("技能名称指向的技能不存在")
+            return await self._resolve_usable_skill(skill)
+
+        skill = Skill(
+            skill_id=proposed_skill_id,
+            name=name,
+            normalized_name=normalized_name,
+            category=category,
+            status=ReviewStatus.DRAFT.value,
+        )
+        self._session.add(skill)
+        self._session.add(
+            SkillName(
                 normalized_name=normalized_name,
-                category=category,
-                status=ReviewStatus.DRAFT.value,
+                skill_id=proposed_skill_id,
+                display_name=name,
+                name_type="canonical",
+                source="extraction",
             )
-            .on_conflict_do_nothing()
         )
-        skill = await self._session.scalar(
-            select(Skill).where(Skill.normalized_name == normalized_name)
-        )
-        if skill is None:
-            raise LookupError("技能不存在且无法创建")
+        return skill
+
+    async def _resolve_usable_skill(self, skill: Skill) -> Skill:
         if skill.status != ReviewStatus.ARCHIVED.value:
             return skill
         if skill.merged_into_skill_id is None:

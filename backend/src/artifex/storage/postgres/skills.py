@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import JobSkillEvidence, JobVersionSkill
-from artifex.models.skill import Skill, SkillAlias
+from artifex.models.skill import Skill, SkillAlias, SkillName
 
 
 class SkillRepository:
@@ -21,6 +21,9 @@ class SkillRepository:
 
     def add_aliases(self, aliases: Sequence[SkillAlias]) -> None:
         self._session.add_all(list(aliases))
+
+    def add_names(self, names: Sequence[SkillName]) -> None:
+        self._session.add_all(list(names))
 
     async def flush(self) -> None:
         await self._session.flush()
@@ -91,6 +94,11 @@ class SkillRepository:
             select(SkillAlias).where(SkillAlias.normalized_alias == normalized_alias)
         )
 
+    async def get_name_owner(self, normalized_name: str) -> SkillName | None:
+        return await self._session.scalar(
+            select(SkillName).where(SkillName.normalized_name == normalized_name)
+        )
+
     async def get_skills_for_update(self, skill_ids: Sequence[str]) -> list[Skill]:
         if not skill_ids:
             return []
@@ -117,6 +125,26 @@ class SkillRepository:
         )
         return int(result.rowcount or 0)
 
+    async def migrate_names_to_target(
+        self,
+        *,
+        target_skill_id: str,
+        source_skill_ids: Sequence[str],
+    ) -> int:
+        source_ids = list(source_skill_ids)
+        if not source_ids:
+            return 0
+        result = await self._session.execute(
+            update(SkillName)
+            .where(SkillName.skill_id.in_(source_ids))
+            .values(
+                skill_id=target_skill_id,
+                name_type="alias",
+                source="merge",
+            )
+        )
+        return int(result.rowcount or 0)
+
     async def insert_alias_if_absent(
         self,
         *,
@@ -135,6 +163,30 @@ class SkillRepository:
             )
             .on_conflict_do_nothing(
                 index_elements=[SkillAlias.normalized_alias],
+            )
+        )
+        return int(result.rowcount or 0)
+
+    async def insert_name_if_absent(
+        self,
+        *,
+        skill_id: str,
+        display_name: str,
+        normalized_name: str,
+        name_type: str,
+        source: str,
+    ) -> int:
+        result = await self._session.execute(
+            insert(SkillName)
+            .values(
+                skill_id=skill_id,
+                display_name=display_name,
+                normalized_name=normalized_name,
+                name_type=name_type,
+                source=source,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[SkillName.normalized_name],
             )
         )
         return int(result.rowcount or 0)

@@ -467,6 +467,27 @@ CHECK (merged_into_skill_id IS NULL OR merged_into_skill_id <> skill_id)
 UNIQUE (normalized_alias)
 ```
 
+### `skill_names`
+
+保存技能规范名和别名共享的归一化名称命名空间。该表已经由 migration
+`20260720_0009` 创建，用 `normalized_name` 主键保证同一个归一化名称只能指向
+一个技能，避免 `skills.normalized_name` 与 `skill_aliases.normalized_alias`
+跨表冲突。
+
+| 字段 | 类型 |
+|---|---|
+| `normalized_name` | `varchar(200)` PK |
+| `skill_id` | `text` FK |
+| `display_name` | `varchar(200)` |
+| `name_type` | `varchar(20)`，`canonical` 或 `alias` |
+| `source` | `varchar(50)` |
+| `created_at` | `timestamptz` |
+
+```sql
+PRIMARY KEY (normalized_name)
+CHECK (name_type IN ('canonical', 'alias'))
+```
+
 ### `job_version_skills`
 
 保存岗位版本与技能的多对多关系。
@@ -660,7 +681,7 @@ CREATE INDEX idx_outbox_events_pending
 9. `job_versions`（已由 `20260719_0006` 创建）
 10. `job_version_sources`
 11. `job_responsibilities`、`job_scenarios`
-12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`（已由 `20260720_0008` 创建）
+12. `skills`（已由 `20260719_0006` 创建）、`skill_aliases`（已由 `20260720_0008` 创建）、`skill_names`（已由 `20260720_0009` 创建）
 13. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 14. `audit_logs`
 15. `outbox_events`（已由 `20260719_0007` 创建）
