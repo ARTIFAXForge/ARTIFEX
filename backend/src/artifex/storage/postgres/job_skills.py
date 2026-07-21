@@ -7,9 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import (
     Job,
+    JobResponsibility,
+    JobScenario,
     JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
+    JobVersionSource,
 )
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
@@ -122,6 +125,29 @@ class JobSkillRepository:
                 raise ValueError("抽取技能的合并目标无效")
             skill = merged_target
         return skill
+
+    async def add_job_version_source(
+        self,
+        *,
+        job_version_id: str,
+        raw_posting_id: str,
+        contribution_weight: float,
+    ) -> None:
+        await self._session.execute(
+            insert(JobVersionSource)
+            .values(
+                job_version_id=job_version_id,
+                raw_posting_id=raw_posting_id,
+                contribution_weight=contribution_weight,
+            )
+            .on_conflict_do_nothing()
+        )
+
+    def add_responsibilities(self, responsibilities: list[JobResponsibility]) -> None:
+        self._session.add_all(responsibilities)
+
+    def add_scenarios(self, scenarios: list[JobScenario]) -> None:
+        self._session.add_all(scenarios)
 
     def add_job_version_skills(self, relations: list[JobVersionSkill]) -> None:
         self._session.add_all(relations)

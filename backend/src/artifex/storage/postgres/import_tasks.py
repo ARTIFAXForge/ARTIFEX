@@ -23,6 +23,7 @@ class ImportWorkItem:
     raw_posting_id: str
     cleaned_posting_id: str
     cleaning_result: dict[str, Any]
+    content_hash: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,28 @@ class ImportTaskRepository:
             )
         )
         return set(result.all())
+
+    async def canonical_raw_posting_ids_by_content_hashes(
+        self,
+        content_hashes: list[str],
+    ) -> dict[str, str]:
+        if not content_hashes:
+            return {}
+        rows = await self._session.execute(
+            select(
+                CleanedJobPosting.content_hash,
+                CleanedJobPosting.raw_posting_id,
+            )
+            .where(
+                CleanedJobPosting.content_hash.in_(content_hashes),
+                CleanedJobPosting.canonical_raw_posting_id.is_(None),
+            )
+            .order_by(CleanedJobPosting.created_at.asc())
+        )
+        canonical_by_hash: dict[str, str] = {}
+        for row in rows:
+            canonical_by_hash.setdefault(row.content_hash, row.raw_posting_id)
+        return canonical_by_hash
 
     def add_task(self, task: ImportTask) -> None:
         self._session.add(task)
@@ -249,6 +272,7 @@ class ImportTaskRepository:
                 ImportTaskItem.item_id,
                 RawJobPosting.raw_posting_id,
                 CleanedJobPosting.cleaned_posting_id,
+                CleanedJobPosting.content_hash,
                 CleanedJobPosting.cleaning_result,
             )
             .join(
@@ -270,6 +294,7 @@ class ImportTaskRepository:
                 item_id=row.item_id,
                 raw_posting_id=row.raw_posting_id,
                 cleaned_posting_id=row.cleaned_posting_id,
+                content_hash=row.content_hash,
                 cleaning_result=row.cleaning_result,
             )
             for row in rows.all()

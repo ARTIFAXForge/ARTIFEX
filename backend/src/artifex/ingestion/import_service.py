@@ -148,6 +148,7 @@ class ImportService:
         cleaned_postings: list[CleanedJobPosting] = []
         task_items: list[ImportTaskItem] = []
         rejected_count = 0
+        canonical_by_hash: dict[str, str] = {}
 
         for item in command.items:
             if item.external_id in duplicates or item.external_id in seen:
@@ -186,6 +187,19 @@ class ImportService:
                 continue
 
             raw_posting_id = f"raw_job_{uuid4().hex}"
+            canonical_raw_posting_id = canonical_by_hash.get(cleaning_result.content_hash)
+            if canonical_raw_posting_id is None:
+                persisted_canonicals = (
+                    await self._repository.canonical_raw_posting_ids_by_content_hashes(
+                        [cleaning_result.content_hash]
+                    )
+                )
+                if isinstance(persisted_canonicals, dict):
+                    canonical_raw_posting_id = persisted_canonicals.get(
+                        cleaning_result.content_hash
+                    )
+                if canonical_raw_posting_id is None:
+                    canonical_by_hash[cleaning_result.content_hash] = raw_posting_id
             raw_postings.append(
                 RawJobPosting(
                     raw_posting_id=raw_posting_id,
@@ -206,6 +220,12 @@ class ImportService:
                     cleaned_posting_id=f"cleaned_job_{uuid4().hex}",
                     raw_posting_id=raw_posting_id,
                     content_hash=cleaning_result.content_hash,
+                    canonical_raw_posting_id=canonical_raw_posting_id,
+                    dedup_status=(
+                        "duplicate_content"
+                        if canonical_raw_posting_id is not None
+                        else "canonical"
+                    ),
                     cleaning_result=cleaning_result.to_dict(),
                 )
             )
@@ -215,6 +235,16 @@ class ImportService:
                     raw_posting_id=raw_posting_id,
                     external_id=item.external_id,
                     status=ImportItemStatus.ACCEPTED.value,
+                    error_code=(
+                        "DUPLICATE_CONTENT_REUSED"
+                        if canonical_raw_posting_id is not None
+                        else None
+                    ),
+                    error_message=(
+                        "清洗后的岗位内容已存在，将复用既有抽取结果并追加来源溯源"
+                        if canonical_raw_posting_id is not None
+                        else None
+                    ),
                 )
             )
 
@@ -222,7 +252,9 @@ class ImportService:
             task_id=task_id,
             source_id=command.source_id,
             status=TaskStatus.PENDING.value,
-            accepted_count=len(raw_postings),
+            accepted_count=sum(
+                item.status == ImportItemStatus.ACCEPTED.value for item in task_items
+            ),
             rejected_count=rejected_count,
             processed_count=0,
             failed_count=0,

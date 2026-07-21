@@ -161,6 +161,7 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert [call[0] for call in repository.method_calls] == [
         "source_exists",
         "existing_external_ids",
+        "canonical_raw_posting_ids_by_content_hashes",
         "add_task",
         "add_raw_postings",
         "flush",
@@ -169,6 +170,50 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
         "add_task_items",
         "flush",
     ]
+
+
+def test_service_rejects_duplicate_cleaned_content_without_reprocessing() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(
+        return_value={
+            JobPostingCleaner()
+            .clean(title="AI Engineer", raw_text="Build reliable AI systems.")
+            .content_hash: "raw_job_canonical"
+        }
+    )
+    repository.flush = AsyncMock()
+    command = ImportJobPostingsCommand(
+        source_id="src_test_001",
+        items=[
+            RawJobPostingCommand(
+                external_id="job_copied_elsewhere",
+                title="AI Engineer",
+                company=None,
+                location=None,
+                raw_text="Build reliable AI systems.",
+                url=None,
+                published_at=None,
+            )
+        ],
+    )
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).create_job_postings_import(
+            command
+        )
+    )
+
+    assert result.accepted_count == 1
+    assert result.rejected_count == 0
+    cleaned_posting = repository.add_cleaned_postings.call_args.args[0][0]
+    assert cleaned_posting.canonical_raw_posting_id == "raw_job_canonical"
+    assert cleaned_posting.dedup_status == "duplicate_content"
+    task_item = repository.add_task_items.call_args.args[0][0]
+    assert task_item.status == ImportItemStatus.ACCEPTED.value
+    assert task_item.error_code == "DUPLICATE_CONTENT_REUSED"
 
 
 def test_service_rejects_item_when_cleaning_produces_no_body() -> None:
