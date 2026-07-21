@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from artifex.models.enums import JobField, JobLevel, ReviewStatus
+from artifex.models.extraction import Evidence
 from artifex.models.job import (
     Job,
     JobResponsibility,
     JobScenario,
+    JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
 )
@@ -166,6 +168,14 @@ class JobRepository:
         )
         return list(result.all())
 
+    async def check_evidences_exist(self, evidence_ids: list[str]) -> list[str]:
+        if not evidence_ids:
+            return []
+        result = await self._session.scalars(
+            select(Evidence.evidence_id).where(Evidence.evidence_id.in_(evidence_ids))
+        )
+        return list(result.all())
+
     async def get_version_skills(self, job_version_id: str) -> list[JobSkillRow]:
         stmt = (
             select(JobVersionSkill)
@@ -216,6 +226,9 @@ class JobRepository:
 
     def add_skill(self, skill: JobVersionSkill) -> None:
         self._session.add(skill)
+
+    def add_skill_evidence(self, skill_evidence: JobSkillEvidence) -> None:
+        self._session.add(skill_evidence)
 
     def add_responsibility(self, responsibility: JobResponsibility) -> None:
         self._session.add(responsibility)

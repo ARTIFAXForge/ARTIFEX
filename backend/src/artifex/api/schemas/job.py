@@ -83,18 +83,14 @@ class JobSkillInput(BaseModel):
     skill_id: NonEmptyString
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
-    evidence_ids: list[NonEmptyString] = []
+    evidence_ids: list[NonEmptyString] = Field(min_length=1)
 
     @field_validator("evidence_ids")
     @classmethod
     def _validate_evidence_ids(cls, v: list[str]) -> list[str]:
-        seen: set[str] = set()
-        result: list[str] = []
-        for eid in v:
-            if eid not in seen:
-                seen.add(eid)
-                result.append(eid)
-        return result
+        if len(v) != len(set(v)):
+            raise ValueError("evidence_ids 不能包含重复值")
+        return v
 
 
 class CreateJobRequest(BaseModel):

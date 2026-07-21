@@ -13,6 +13,7 @@ from artifex.models.job import (
     Job,
     JobResponsibility,
     JobScenario,
+    JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
 )
@@ -127,6 +128,10 @@ class SkillNotFoundError(LookupError):
 
 
 class SkillConflictError(ValueError):
+    pass
+
+
+class EvidenceNotFoundError(LookupError):
     pass
 
 
@@ -256,6 +261,7 @@ class JobService:
 
         self._validate_skill_overlap(req_skill_inputs, pref_skill_inputs)
         await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
+        await self._validate_evidences_exist(req_skill_inputs + pref_skill_inputs)
 
         job_id = f"job_{normalized_name}_{uuid4().hex[:8]}"
         change_log_id = f"cl_{uuid4().hex}"
@@ -353,6 +359,7 @@ class JobService:
 
         self._validate_skill_overlap(req_skill_inputs, pref_skill_inputs)
         await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
+        await self._validate_evidences_exist(req_skill_inputs + pref_skill_inputs)
 
         new_responsibilities = core_responsibilities if core_responsibilities is not None else old_responsibilities
         new_scenarios = application_scenarios if application_scenarios is not None else old_scenarios
@@ -444,6 +451,19 @@ class JobService:
         if missing:
             raise SkillNotFoundError(f"技能不存在: {', '.join(sorted(missing))}")
 
+    async def _validate_evidences_exist(self, skills: list[JobSkillInput]) -> None:
+        evidence_ids = [
+            evidence_id
+            for skill in skills
+            for evidence_id in skill.evidence_ids
+        ]
+        if not evidence_ids:
+            return
+        existing_ids = set(await self._repository.check_evidences_exist(evidence_ids))
+        missing = [evidence_id for evidence_id in evidence_ids if evidence_id not in existing_ids]
+        if missing:
+            raise EvidenceNotFoundError(f"证据不存在: {', '.join(sorted(missing))}")
+
     @staticmethod
     def _calculate_confidence(
         required: list[JobSkillInput],
@@ -471,6 +491,13 @@ class JobService:
                 confidence=Decimal(str(skill.confidence)),
             )
             self._repository.add_skill(jvs)
+            for evidence_id in skill.evidence_ids:
+                self._repository.add_skill_evidence(
+                    JobSkillEvidence(
+                        job_version_skill_id=jvs.job_version_skill_id,
+                        evidence_id=evidence_id,
+                    )
+                )
 
         for idx, skill in enumerate(preferred):
             jvs = JobVersionSkill(
@@ -482,6 +509,13 @@ class JobService:
                 confidence=Decimal(str(skill.confidence)),
             )
             self._repository.add_skill(jvs)
+            for evidence_id in skill.evidence_ids:
+                self._repository.add_skill_evidence(
+                    JobSkillEvidence(
+                        job_version_skill_id=jvs.job_version_skill_id,
+                        evidence_id=evidence_id,
+                    )
+                )
 
         await self._repository.flush()
 
