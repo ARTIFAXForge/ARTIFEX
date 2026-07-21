@@ -23,13 +23,10 @@ from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
-from artifex.ontology.job_publication import JobPublicationService
-<<<<<<< HEAD
-from artifex.ontology.job_service import JobService
-=======
-from artifex.ontology.skill_service import SkillService
 from artifex.ontology.field_service import OccupationFieldService
->>>>>>> origin/main
+from artifex.ontology.job_publication import JobPublicationService
+from artifex.ontology.job_service import JobService
+from artifex.ontology.skill_service import SkillService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -200,14 +197,14 @@ class AppProvider(Provider):
         return JobPublicationService(repository, outbox_repository)
 
     @provide(scope=Scope.REQUEST)
-<<<<<<< HEAD
     def provide_job_service(
         self,
         repository: JobRepository,
         session: AsyncSession,
     ) -> JobService:
         return JobService(repository, session)
-=======
+
+    @provide(scope=Scope.REQUEST)
     def provide_skill_service(
         self,
         repository: SkillRepository,
@@ -215,7 +212,6 @@ class AppProvider(Provider):
         outbox_repository: OutboxRepository,
     ) -> SkillService:
         return SkillService(repository, audit_repository, outbox_repository)
->>>>>>> origin/main
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(

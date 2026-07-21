@@ -15,7 +15,6 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from artifex.models.data_source import Base
@@ -43,17 +42,18 @@ class Job(Base):
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
-<<<<<<< HEAD
-    normalized_name: Mapped[str] = mapped_column(String(300), nullable=False, unique=True)
-    field: Mapped[str] = mapped_column(String(50), nullable=False)
-=======
-    normalized_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(
+        String(300), nullable=False, unique=True
+    )
     field: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("occupation_fields.code", ondelete="RESTRICT", onupdate="RESTRICT"),
+        ForeignKey(
+            "occupation_fields.code",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
         nullable=False,
     )
->>>>>>> origin/main
     level: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -279,27 +279,6 @@ class JobSkillEvidence(Base):
     job_version_skill: Mapped[JobVersionSkill] = relationship(back_populates="evidences")
 
 
-class AuditLog(Base):
-    __tablename__ = "audit_logs"
-    __table_args__ = (
-        Index("ix_audit_logs_resource", "resource_type", "resource_id", "created_at"),
-        Index("ix_audit_logs_actor", "actor_type", "actor_id", "created_at"),
-    )
-
-    audit_id: Mapped[str] = mapped_column(String, primary_key=True)
-    actor_type: Mapped[str] = mapped_column(String(30), nullable=False)
-    actor_id: Mapped[str] = mapped_column(String, nullable=False)
-    action: Mapped[str] = mapped_column(String(100), nullable=False)
-    resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    resource_id: Mapped[str] = mapped_column(String, nullable=False)
-    before_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    after_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    request_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-
-
 __all__ = [
     "Job",
     "JobVersion",
@@ -308,5 +287,4 @@ __all__ = [
     "JobScenario",
     "JobVersionSkill",
     "JobSkillEvidence",
-    "AuditLog",
 ]

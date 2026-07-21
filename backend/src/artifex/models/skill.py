@@ -72,8 +72,6 @@ class Skill(Base):
         cascade="all, delete-orphan",
     )
 
-<<<<<<< HEAD
-
 class SkillAlias(Base):
     __tablename__ = "skill_aliases"
     __table_args__ = (
@@ -81,37 +79,19 @@ class SkillAlias(Base):
         Index("ix_skill_aliases_skill_id", "skill_id"),
     )
 
-    alias_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-=======
-class SkillAlias(Base):
-    __tablename__ = "skill_aliases"
-    __table_args__ = (
-        UniqueConstraint("normalized_alias", name="uq_skill_aliases_normalized_alias"),
-        Index("ix_skill_aliases_skill_id", "skill_id"),
-    )
-
     alias_id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, autoincrement=True
+        Integer, primary_key=True, autoincrement=True
     )
->>>>>>> origin/main
     skill_id: Mapped[str] = mapped_column(
         ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False
     )
     alias: Mapped[str] = mapped_column(String(200), nullable=False)
     normalized_alias: Mapped[str] = mapped_column(String(200), nullable=False)
-<<<<<<< HEAD
     source: Mapped[str | None] = mapped_column(String(50), nullable=True)
-=======
-    source: Mapped[str] = mapped_column(String(50), nullable=False)
->>>>>>> origin/main
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-<<<<<<< HEAD
     skill: Mapped[Skill] = relationship(back_populates="aliases")
-
-=======
->>>>>>> origin/main
 
 __all__ = ["Skill", "SkillAlias"]
