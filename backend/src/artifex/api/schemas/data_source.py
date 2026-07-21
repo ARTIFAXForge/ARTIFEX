@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
 
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
-from artifex.models.import_task import TaskStatus
+from artifex.models.import_task import ImportItemStatus, TaskStatus
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -162,5 +162,32 @@ class ImportTaskPage(BaseModel):
 class ImportTaskListResponse(BaseModel):
     success: Literal[True]
     data: ImportTaskPage
+    error: None
+    meta: ApiMeta
+
+
+class ImportTaskItemDetail(BaseModel):
+    item_id: int = Field(ge=1)
+    raw_posting_id: str | None
+    external_id: str
+    title: str | None
+    status: ImportItemStatus
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ImportTaskItemPage(BaseModel):
+    items: list[ImportTaskItemDetail]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
+class ImportTaskItemListResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskItemPage
     error: None
     meta: ApiMeta

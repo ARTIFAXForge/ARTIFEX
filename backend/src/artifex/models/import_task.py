@@ -33,6 +33,14 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class ImportItemStatus(StrEnum):
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    PROCESSING = "processing"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 class ImportTask(Base):
     __tablename__ = "import_tasks"
     __table_args__ = (
@@ -96,6 +104,12 @@ class CleanedJobPosting(Base):
         nullable=False,
     )
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    canonical_raw_posting_id: Mapped[str | None] = mapped_column(
+        ForeignKey("raw_job_postings.raw_posting_id", ondelete="RESTRICT")
+    )
+    dedup_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="canonical"
+    )
     cleaning_result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

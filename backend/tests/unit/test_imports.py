@@ -16,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.api.routers.imports import (
     get_import_task,
     import_job_postings,
+    list_import_task_items,
     list_import_tasks,
     rerun_import_task,
+    retry_failed_import_task,
 )
 from artifex.api.schemas.data_source import ImportJobPostingsRequest
 from artifex.cleaning import JobPostingCleaner
@@ -26,6 +28,8 @@ from artifex.ingestion.import_service import (
     ImportConflictError,
     ImportJobPostingsCommand,
     ImportService,
+    ImportTaskItemPageResult,
+    ImportTaskItemResult,
     ImportTaskPageResult,
     ImportTaskResult,
     ImportTaskNotFoundError,
@@ -37,6 +41,7 @@ from artifex.ingestion.import_service import (
 from artifex.main import create_app
 from artifex.models.import_task import (
     CleanedJobPosting,
+    ImportItemStatus,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -44,6 +49,7 @@ from artifex.models.import_task import (
 )
 from artifex.storage.postgres.import_tasks import (
     ImportRerunItem,
+    ImportTaskItemRecord,
     ImportTaskRepository,
 )
 
@@ -155,6 +161,7 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert [call[0] for call in repository.method_calls] == [
         "source_exists",
         "existing_external_ids",
+        "canonical_raw_posting_ids_by_content_hashes",
         "add_task",
         "add_raw_postings",
         "flush",
@@ -163,6 +170,50 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
         "add_task_items",
         "flush",
     ]
+
+
+def test_service_rejects_duplicate_cleaned_content_without_reprocessing() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(
+        return_value={
+            JobPostingCleaner()
+            .clean(title="AI Engineer", raw_text="Build reliable AI systems.")
+            .content_hash: "raw_job_canonical"
+        }
+    )
+    repository.flush = AsyncMock()
+    command = ImportJobPostingsCommand(
+        source_id="src_test_001",
+        items=[
+            RawJobPostingCommand(
+                external_id="job_copied_elsewhere",
+                title="AI Engineer",
+                company=None,
+                location=None,
+                raw_text="Build reliable AI systems.",
+                url=None,
+                published_at=None,
+            )
+        ],
+    )
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).create_job_postings_import(
+            command
+        )
+    )
+
+    assert result.accepted_count == 1
+    assert result.rejected_count == 0
+    cleaned_posting = repository.add_cleaned_postings.call_args.args[0][0]
+    assert cleaned_posting.canonical_raw_posting_id == "raw_job_canonical"
+    assert cleaned_posting.dedup_status == "duplicate_content"
+    task_item = repository.add_task_items.call_args.args[0][0]
+    assert task_item.status == ImportItemStatus.ACCEPTED.value
+    assert task_item.error_code == "DUPLICATE_CONTENT_REUSED"
 
 
 def test_service_rejects_item_when_cleaning_produces_no_body() -> None:
@@ -286,6 +337,58 @@ def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
     assert "import_task_items.task_id" in query
 
 
+def test_repository_lists_failed_import_items_with_error_details() -> None:
+    now = datetime.now(UTC)
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=1)
+    query_result = MagicMock()
+    query_result.all.return_value = [
+        MagicMock(
+            item_id=31,
+            raw_posting_id="raw_job_031",
+            external_id="job_031",
+            title="PDK 经理",
+            status=ImportItemStatus.FAILED.value,
+            error_code="LLM_EXTRACTION_FAILED",
+            error_message="模型输出超过最大重试次数",
+            created_at=now,
+            updated_at=now,
+        )
+    ]
+    session.execute = AsyncMock(return_value=query_result)
+
+    items, total = asyncio.run(
+        ImportTaskRepository(session).list_items(
+            "task_import_001",
+            page=2,
+            page_size=1,
+            status=ImportItemStatus.FAILED.value,
+        )
+    )
+
+    assert total == 1
+    assert items == [
+        ImportTaskItemRecord(
+            item_id=31,
+            raw_posting_id="raw_job_031",
+            external_id="job_031",
+            title="PDK 经理",
+            status="failed",
+            error_code="LLM_EXTRACTION_FAILED",
+            error_message="模型输出超过最大重试次数",
+            created_at=now,
+            updated_at=now,
+        )
+    ]
+    count_query = session.scalar.await_args.args[0]
+    page_query = session.execute.await_args.args[0]
+    assert "import_task_items.status" in str(count_query)
+    assert "LEFT OUTER JOIN raw_job_postings" in str(page_query)
+    assert ImportItemStatus.FAILED.value in page_query.compile().params.values()
+    assert page_query._offset_clause.value == 1
+    assert page_query._limit_clause.value == 1
+
+
 def test_service_lists_import_task_page() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=ImportTaskRepository)
@@ -372,6 +475,92 @@ def test_service_reruns_terminal_task_without_modifying_source() -> None:
     }
     assert {item.status for item in new_items} == {"accepted"}
     assert repository.flush.await_count == 2
+    repository.list_rerunnable_items.assert_awaited_once_with(
+        source_task.task_id,
+        status=None,
+    )
+
+
+def test_service_retries_only_failed_items_without_modifying_source() -> None:
+    source_task = make_import_task(
+        status=TaskStatus.SUCCEEDED.value,
+        accepted_count=2,
+        processed_count=2,
+        failed_count=1,
+        progress=Decimal("1"),
+    )
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(return_value=source_task)
+    repository.list_rerunnable_items = AsyncMock(
+        return_value=[ImportRerunItem("raw_job_failed", "job_failed")]
+    )
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).retry_failed_task(
+            source_task.task_id
+        )
+    )
+
+    assert result.status == TaskStatus.PENDING.value
+    assert result.accepted_count == 1
+    assert result.rejected_count == 0
+    repository.list_rerunnable_items.assert_awaited_once_with(
+        source_task.task_id,
+        status=ImportItemStatus.FAILED.value,
+    )
+    new_task = repository.add_task.call_args.args[0]
+    assert source_task.task_id in new_task.message
+    assert "仅重试失败条目" in new_task.message
+    new_items = repository.add_task_items.call_args.args[0]
+    assert [(item.raw_posting_id, item.status) for item in new_items] == [
+        ("raw_job_failed", ImportItemStatus.ACCEPTED.value)
+    ]
+
+
+def test_service_lists_failed_task_items() -> None:
+    now = datetime.now(UTC)
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(return_value=make_import_task())
+    repository.list_items = AsyncMock(
+        return_value=(
+            [
+                ImportTaskItemRecord(
+                    item_id=31,
+                    raw_posting_id="raw_job_031",
+                    external_id="job_031",
+                    title="PDK 经理",
+                    status="failed",
+                    error_code="LLM_EXTRACTION_FAILED",
+                    error_message="模型输出超过最大重试次数",
+                    created_at=now,
+                    updated_at=now,
+                )
+            ],
+            3,
+        )
+    )
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).list_task_items(
+            "task_import_001",
+            page=1,
+            page_size=2,
+            status=ImportItemStatus.FAILED,
+        )
+    )
+
+    assert result.total == 3
+    assert result.has_next is True
+    assert result.items[0].error_code == "LLM_EXTRACTION_FAILED"
+    repository.list_items.assert_awaited_once_with(
+        "task_import_001",
+        page=1,
+        page_size=2,
+        status="failed",
+    )
 
 
 @pytest.mark.parametrize("task_status", [TaskStatus.PENDING, TaskStatus.RUNNING])
@@ -411,6 +600,31 @@ def test_service_rejects_rerun_when_source_task_has_no_processable_items() -> No
             )
         )
 
+    repository.add_task.assert_not_called()
+
+
+def test_service_rejects_retry_when_source_task_has_no_retryable_failures() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(
+        return_value=make_import_task(status=TaskStatus.SUCCEEDED.value)
+    )
+    repository.list_rerunnable_items = AsyncMock(return_value=[])
+
+    with pytest.raises(
+        ImportTaskNotRerunnableError,
+        match="没有可重试的失败岗位数据",
+    ):
+        asyncio.run(
+            ImportService(
+                repository, session, JobPostingCleaner()
+            ).retry_failed_task("task_import_001")
+        )
+
+    repository.list_rerunnable_items.assert_awaited_once_with(
+        "task_import_001",
+        status=ImportItemStatus.FAILED.value,
+    )
     repository.add_task.assert_not_called()
 
 
@@ -518,6 +732,82 @@ def test_list_import_tasks_endpoint_returns_pagination() -> None:
     assert result["data"]["items"][0]["source_id"] == "src_test_001"
 
 
+def test_list_import_task_items_endpoint_returns_failure_details() -> None:
+    now = datetime.now(UTC)
+    service = MagicMock(spec=ImportService)
+    service.list_task_items = AsyncMock(
+        return_value=ImportTaskItemPageResult(
+            items=[
+                ImportTaskItemResult(
+                    item_id=31,
+                    raw_posting_id="raw_job_031",
+                    external_id="job_031",
+                    title="PDK 经理",
+                    status="failed",
+                    error_code="LLM_EXTRACTION_FAILED",
+                    error_message="模型输出超过最大重试次数",
+                    created_at=now,
+                    updated_at=now,
+                )
+            ],
+            page=1,
+            page_size=20,
+            total=1,
+            has_next=False,
+        )
+    )
+
+    result = asyncio.run(
+        list_import_task_items(
+            "task_import_001",
+            service,
+            page=1,
+            page_size=20,
+            item_status=ImportItemStatus.FAILED,
+        )
+    )
+
+    assert result["success"] is True
+    assert result["data"]["items"][0] == {
+        "item_id": 31,
+        "raw_posting_id": "raw_job_031",
+        "external_id": "job_031",
+        "title": "PDK 经理",
+        "status": "failed",
+        "error_code": "LLM_EXTRACTION_FAILED",
+        "error_message": "模型输出超过最大重试次数",
+        "created_at": now.isoformat().replace("+00:00", "Z"),
+        "updated_at": now.isoformat().replace("+00:00", "Z"),
+    }
+    service.list_task_items.assert_awaited_once_with(
+        "task_import_001",
+        page=1,
+        page_size=20,
+        status=ImportItemStatus.FAILED,
+    )
+
+
+def test_list_import_task_items_endpoint_returns_404_when_task_is_missing() -> None:
+    service = MagicMock(spec=ImportService)
+    service.list_task_items = AsyncMock(
+        side_effect=ImportTaskNotFoundError("task_missing")
+    )
+
+    result = asyncio.run(
+        list_import_task_items(
+            "task_missing",
+            service,
+            page=1,
+            page_size=20,
+            item_status=ImportItemStatus.FAILED,
+        )
+    )
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 404
+    assert json.loads(result.body)["error"]["code"] == "IMPORT_TASK_NOT_FOUND"
+
+
 def test_import_endpoint_returns_404_for_unknown_source() -> None:
     service = MagicMock(spec=ImportService)
     service.create_job_postings_import = AsyncMock(
@@ -552,6 +842,47 @@ def test_rerun_import_endpoint_returns_new_accepted_task() -> None:
         "rejected_count": 0,
     }
     service.rerun_task.assert_awaited_once_with("task_import_old")
+
+
+def test_retry_failed_import_endpoint_returns_new_accepted_task() -> None:
+    service = MagicMock(spec=ImportService)
+    service.retry_failed_task = AsyncMock(
+        return_value=ImportAcceptedResult(
+            task_id="task_import_retry",
+            status=TaskStatus.PENDING.value,
+            accepted_count=1,
+            rejected_count=0,
+        )
+    )
+
+    result = asyncio.run(retry_failed_import_task("task_import_old", service))
+
+    assert result["success"] is True
+    assert result["data"] == {
+        "task_id": "task_import_retry",
+        "status": "pending",
+        "accepted_count": 1,
+        "rejected_count": 0,
+    }
+    service.retry_failed_task.assert_awaited_once_with("task_import_old")
+
+
+def test_retry_failed_import_endpoint_returns_409_without_failed_items() -> None:
+    service = MagicMock(spec=ImportService)
+    service.retry_failed_task = AsyncMock(
+        side_effect=ImportTaskNotRerunnableError(
+            "导入任务没有可重试的失败岗位数据"
+        )
+    )
+
+    result = asyncio.run(retry_failed_import_task("task_import_old", service))
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 409
+    assert json.loads(result.body)["error"] == {
+        "code": "IMPORT_TASK_NOT_RERUNNABLE",
+        "message": "导入任务没有可重试的失败岗位数据",
+    }
 
 
 def test_rerun_import_endpoint_returns_404_when_task_is_missing() -> None:
@@ -653,12 +984,28 @@ def test_import_list_validation_uses_400_error_envelope() -> None:
     assert fields == {"page", "page_size"}
 
 
+def test_import_item_list_validation_uses_400_error_envelope() -> None:
+    client = TestClient(create_app())
+
+    response = client.get(
+        "/api/v1/imports/task_import_001/items?page=0&status=unknown"
+    )
+
+    assert response.status_code == 400
+    fields = {detail["field"] for detail in response.json()["error"]["details"]}
+    assert fields == {"page", "status"}
+
+
 def test_import_openapi_matches_contract_response_models() -> None:
     schema = create_app().openapi()
     list_operation = schema["paths"]["/api/v1/imports"]["get"]
     create_operation = schema["paths"]["/api/v1/imports/job-postings"]["post"]
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
+    items_operation = schema["paths"]["/api/v1/imports/{task_id}/items"]["get"]
     rerun_operation = schema["paths"]["/api/v1/imports/{task_id}/rerun"]["post"]
+    retry_failed_operation = schema["paths"][
+        "/api/v1/imports/{task_id}/retry-failed"
+    ]["post"]
 
     assert create_operation["responses"]["202"]["content"]["application/json"][
         "schema"
@@ -672,10 +1019,22 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert rerun_operation["responses"]["202"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
+    assert items_operation["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskItemListResponse"}
+    assert retry_failed_operation["responses"]["202"]["content"][
+        "application/json"
+    ]["schema"] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
     assert "422" not in list_operation["responses"]
     assert "422" not in create_operation["responses"]
     assert "422" not in get_operation["responses"]
     assert "422" not in rerun_operation["responses"]
+    assert "422" not in items_operation["responses"]
+    assert "422" not in retry_failed_operation["responses"]
+    expected_item_statuses = [item_status.value for item_status in ImportItemStatus]
+    assert schema["components"]["schemas"]["ImportItemStatus"]["enum"] == (
+        expected_item_statuses
+    )
 
     static_schema = yaml.safe_load(
         (ROOT / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
@@ -686,3 +1045,14 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert static_rerun["responses"]["202"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
+    static_items = static_schema["paths"]["/imports/{task_id}/items"]["get"]
+    assert static_items["operationId"] == "listImportTaskItems"
+    assert set(static_items["responses"]) == {"200", "400", "404"}
+    static_retry_failed = static_schema["paths"][
+        "/imports/{task_id}/retry-failed"
+    ]["post"]
+    assert static_retry_failed["operationId"] == "retryFailedImportTask"
+    assert set(static_retry_failed["responses"]) == {"202", "404", "409"}
+    assert static_schema["components"]["schemas"]["ImportItemStatus"][
+        "enum"
+    ] == expected_item_statuses

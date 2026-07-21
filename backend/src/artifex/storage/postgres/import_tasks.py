@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.models.data_source import DataSource
 from artifex.models.import_task import (
     CleanedJobPosting,
+    ImportItemStatus,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -22,12 +23,26 @@ class ImportWorkItem:
     raw_posting_id: str
     cleaned_posting_id: str
     cleaning_result: dict[str, Any]
+    content_hash: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class ImportRerunItem:
     raw_posting_id: str
     external_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskItemRecord:
+    item_id: int
+    raw_posting_id: str | None
+    external_id: str
+    title: str | None
+    status: str
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
 
 
 class ImportTaskRepository:
@@ -50,6 +65,28 @@ class ImportTaskRepository:
         )
         return set(result.all())
 
+    async def canonical_raw_posting_ids_by_content_hashes(
+        self,
+        content_hashes: list[str],
+    ) -> dict[str, str]:
+        if not content_hashes:
+            return {}
+        rows = await self._session.execute(
+            select(
+                CleanedJobPosting.content_hash,
+                CleanedJobPosting.raw_posting_id,
+            )
+            .where(
+                CleanedJobPosting.content_hash.in_(content_hashes),
+                CleanedJobPosting.canonical_raw_posting_id.is_(None),
+            )
+            .order_by(CleanedJobPosting.created_at.asc())
+        )
+        canonical_by_hash: dict[str, str] = {}
+        for row in rows:
+            canonical_by_hash.setdefault(row.content_hash, row.raw_posting_id)
+        return canonical_by_hash
+
     def add_task(self, task: ImportTask) -> None:
         self._session.add(task)
 
@@ -68,7 +105,15 @@ class ImportTaskRepository:
     async def get(self, task_id: str) -> ImportTask | None:
         return await self._session.get(ImportTask, task_id)
 
-    async def list_rerunnable_items(self, task_id: str) -> list[ImportRerunItem]:
+    async def list_rerunnable_items(
+        self,
+        task_id: str,
+        *,
+        status: str | None = None,
+    ) -> list[ImportRerunItem]:
+        filters = [ImportTaskItem.task_id == task_id]
+        if status is not None:
+            filters.append(ImportTaskItem.status == status)
         rows = await self._session.execute(
             select(
                 ImportTaskItem.raw_posting_id,
@@ -82,7 +127,7 @@ class ImportTaskRepository:
                 CleanedJobPosting,
                 CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
             )
-            .where(ImportTaskItem.task_id == task_id)
+            .where(*filters)
             .order_by(ImportTaskItem.item_id.asc())
         )
         return [
@@ -92,6 +137,60 @@ class ImportTaskRepository:
             )
             for row in rows.all()
         ]
+
+    async def list_items(
+        self,
+        task_id: str,
+        *,
+        page: int,
+        page_size: int,
+        status: str | None,
+    ) -> tuple[list[ImportTaskItemRecord], int]:
+        filters = [ImportTaskItem.task_id == task_id]
+        if status is not None:
+            filters.append(ImportTaskItem.status == status)
+
+        total = await self._session.scalar(
+            select(func.count()).select_from(ImportTaskItem).where(*filters)
+        )
+        rows = await self._session.execute(
+            select(
+                ImportTaskItem.item_id,
+                ImportTaskItem.raw_posting_id,
+                ImportTaskItem.external_id,
+                RawJobPosting.title,
+                ImportTaskItem.status,
+                ImportTaskItem.error_code,
+                ImportTaskItem.error_message,
+                ImportTaskItem.created_at,
+                ImportTaskItem.updated_at,
+            )
+            .outerjoin(
+                RawJobPosting,
+                RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
+            )
+            .where(*filters)
+            .order_by(ImportTaskItem.item_id.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return (
+            [
+                ImportTaskItemRecord(
+                    item_id=row.item_id,
+                    raw_posting_id=row.raw_posting_id,
+                    external_id=row.external_id,
+                    title=row.title,
+                    status=row.status,
+                    error_code=row.error_code,
+                    error_message=row.error_message,
+                    created_at=row.created_at,
+                    updated_at=row.updated_at,
+                )
+                for row in rows.all()
+            ],
+            int(total or 0),
+        )
 
     async def claim_next_task(
         self,
@@ -103,7 +202,7 @@ class ImportTaskRepository:
             select(ImportTaskItem.item_id)
             .where(
                 ImportTaskItem.task_id == ImportTask.task_id,
-                ImportTaskItem.status == "processing",
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
                 ImportTaskItem.updated_at < stale_before,
             )
             .exists()
@@ -141,12 +240,39 @@ class ImportTaskRepository:
         task.updated_at = now
         return task.task_id
 
+    async def release_task_claim(
+        self,
+        task_id: str,
+        *,
+        claimed_at: datetime,
+        now: datetime,
+    ) -> bool:
+        """Release only the exact running claim acquired by this worker."""
+        task = await self._session.scalar(
+            select(ImportTask)
+            .where(
+                ImportTask.task_id == task_id,
+                ImportTask.status == TaskStatus.RUNNING.value,
+                ImportTask.updated_at == claimed_at,
+            )
+            .with_for_update()
+        )
+        if task is None:
+            return False
+
+        task.status = TaskStatus.PENDING.value
+        task.message = "Worker 前置检查失败，已释放任务等待重试"
+        task.finished_at = None
+        task.updated_at = now
+        return True
+
     async def list_processable_items(self, task_id: str) -> list[ImportWorkItem]:
         rows = await self._session.execute(
             select(
                 ImportTaskItem.item_id,
                 RawJobPosting.raw_posting_id,
                 CleanedJobPosting.cleaned_posting_id,
+                CleanedJobPosting.content_hash,
                 CleanedJobPosting.cleaning_result,
             )
             .join(
@@ -159,7 +285,7 @@ class ImportTaskRepository:
             )
             .where(
                 ImportTaskItem.task_id == task_id,
-                ImportTaskItem.status == "accepted",
+                ImportTaskItem.status == ImportItemStatus.ACCEPTED.value,
             )
             .order_by(ImportTaskItem.item_id.asc())
         )
@@ -168,6 +294,7 @@ class ImportTaskRepository:
                 item_id=row.item_id,
                 raw_posting_id=row.raw_posting_id,
                 cleaned_posting_id=row.cleaned_posting_id,
+                content_hash=row.content_hash,
                 cleaning_result=row.cleaning_result,
             )
             for row in rows.all()
@@ -185,7 +312,7 @@ class ImportTaskRepository:
             select(ImportTaskItem)
             .where(
                 ImportTaskItem.task_id == task_id,
-                ImportTaskItem.status == "processing",
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
                 ImportTaskItem.updated_at < stale_before,
             )
             .order_by(ImportTaskItem.item_id.asc())
@@ -193,7 +320,7 @@ class ImportTaskRepository:
         )
         items = list(result.all())
         for item in items:
-            item.status = "accepted"
+            item.status = ImportItemStatus.ACCEPTED.value
             item.error_code = None
             item.error_message = None
             item.updated_at = now
@@ -210,7 +337,7 @@ class ImportTaskRepository:
         if item is None or raw_posting is None:
             raise LookupError("导入任务明细或原始岗位不存在")
 
-        item.status = "processing"
+        item.status = ImportItemStatus.PROCESSING.value
         item.error_code = None
         item.error_message = None
         raw_posting.processing_status = TaskStatus.RUNNING.value
@@ -229,7 +356,11 @@ class ImportTaskRepository:
         if item is None or raw_posting is None:
             raise LookupError("导入任务明细或原始岗位不存在")
 
-        item.status = "succeeded" if succeeded else "failed"
+        item.status = (
+            ImportItemStatus.SUCCEEDED.value
+            if succeeded
+            else ImportItemStatus.FAILED.value
+        )
         item.error_code = error_code
         item.error_message = error_message
         raw_posting.processing_status = (
@@ -249,10 +380,10 @@ class ImportTaskRepository:
         raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
         if item is None or raw_posting is None:
             raise LookupError("导入任务明细或原始岗位不存在")
-        if item.status != "processing":
+        if item.status != ImportItemStatus.PROCESSING.value:
             return False
 
-        item.status = "failed"
+        item.status = ImportItemStatus.FAILED.value
         item.error_code = error_code
         item.error_message = error_message
         raw_posting.processing_status = TaskStatus.FAILED.value
@@ -279,7 +410,12 @@ class ImportTaskRepository:
                 .select_from(ImportTaskItem)
                 .where(
                     ImportTaskItem.task_id == task_id,
-                    ImportTaskItem.status.in_(("succeeded", "failed")),
+                    ImportTaskItem.status.in_(
+                        (
+                            ImportItemStatus.SUCCEEDED.value,
+                            ImportItemStatus.FAILED.value,
+                        )
+                    ),
                 )
             )
             or 0
@@ -290,7 +426,7 @@ class ImportTaskRepository:
                 .select_from(ImportTaskItem)
                 .where(
                     ImportTaskItem.task_id == task_id,
-                    ImportTaskItem.status == "failed",
+                    ImportTaskItem.status == ImportItemStatus.FAILED.value,
                 )
             )
             or 0
@@ -348,4 +484,9 @@ class ImportTaskRepository:
         return list(result.all()), int(total or 0)
 
 
-__all__ = ["ImportRerunItem", "ImportTaskRepository", "ImportWorkItem"]
+__all__ = [
+    "ImportRerunItem",
+    "ImportTaskItemRecord",
+    "ImportTaskRepository",
+    "ImportWorkItem",
+]

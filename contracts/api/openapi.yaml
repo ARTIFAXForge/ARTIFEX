@@ -333,6 +333,35 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /imports/{task_id}/items:
+    get:
+      tags: [data-sources]
+      summary: 查询导入任务明细
+      description: 分页返回导入条目的处理结果；使用 status=failed 可查询失败错误码和错误信息。
+      operationId: listImportTaskItems
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ImportItemStatus"
+      responses:
+        "200":
+          description: 导入任务明细分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskItemListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-items.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /imports/{task_id}/rerun:
     post:
       tags: [data-sources]
@@ -355,6 +384,33 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: 原任务尚未结束、没有可重新运行的条目或创建新任务时发生冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /imports/{task_id}/retry-failed:
+    post:
+      tags: [data-sources]
+      summary: 重试导入任务中的失败条目
+      description: 仅复制终态导入任务中具有原始数据和清洗结果的 failed 条目，创建新的待处理任务；原任务及历史结果保持不变。
+      operationId: retryFailedImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "202":
+          description: 失败条目重试任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskAcceptedResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-accepted.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 原任务尚未结束、没有可重试的失败条目或创建新任务时发生冲突
           content:
             application/json:
               schema:
@@ -1310,6 +1366,10 @@ components:
       type: string
       enum: [pending, running, succeeded, failed, cancelled]
 
+    ImportItemStatus:
+      type: string
+      enum: [accepted, rejected, processing, succeeded, failed]
+
     SkillCategory:
       type: string
       enum:
@@ -1419,6 +1479,33 @@ components:
           minimum: 0
         message:
           type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ImportTaskItemDetail:
+      type: object
+      additionalProperties: false
+      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at]
+      properties:
+        item_id:
+          type: integer
+          minimum: 1
+        raw_posting_id:
+          type: [string, "null"]
+        external_id:
+          type: string
+        title:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/ImportItemStatus"
+        error_code:
+          type: [string, "null"]
+        error_message:
+          type: [string, "null"]
         created_at:
           type: string
           format: date-time
@@ -2277,6 +2364,21 @@ components:
                       type: array
                       items:
                         $ref: "#/components/schemas/ImportTaskSummary"
+
+    ImportTaskItemListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/ImportTaskItemDetail"
 
     TaskResponse:
       allOf:

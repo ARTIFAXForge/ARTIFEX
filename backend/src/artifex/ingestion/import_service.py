@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.cleaning import EmptyJobPostingError, JobPostingCleaner
 from artifex.models.import_task import (
     CleanedJobPosting,
+    ImportItemStatus,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -97,6 +98,28 @@ class ImportTaskPageResult:
     has_next: bool
 
 
+@dataclass(frozen=True, slots=True)
+class ImportTaskItemResult:
+    item_id: int
+    raw_posting_id: str | None
+    external_id: str
+    title: str | None
+    status: str
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskItemPageResult:
+    items: list[ImportTaskItemResult]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
+
+
 class ImportService:
     def __init__(
         self,
@@ -125,6 +148,7 @@ class ImportService:
         cleaned_postings: list[CleanedJobPosting] = []
         task_items: list[ImportTaskItem] = []
         rejected_count = 0
+        canonical_by_hash: dict[str, str] = {}
 
         for item in command.items:
             if item.external_id in duplicates or item.external_id in seen:
@@ -135,7 +159,7 @@ class ImportService:
                         ImportTaskItem(
                             task_id=task_id,
                             external_id=item.external_id,
-                            status="rejected",
+                            status=ImportItemStatus.REJECTED.value,
                             error_code="DUPLICATE_EXTERNAL_ID",
                             error_message="同一来源中的 external_id 已存在或在本次请求中重复",
                         )
@@ -155,7 +179,7 @@ class ImportService:
                     ImportTaskItem(
                         task_id=task_id,
                         external_id=item.external_id,
-                        status="rejected",
+                        status=ImportItemStatus.REJECTED.value,
                         error_code="CLEANING_EMPTY_CONTENT",
                         error_message=str(error),
                     )
@@ -163,6 +187,19 @@ class ImportService:
                 continue
 
             raw_posting_id = f"raw_job_{uuid4().hex}"
+            canonical_raw_posting_id = canonical_by_hash.get(cleaning_result.content_hash)
+            if canonical_raw_posting_id is None:
+                persisted_canonicals = (
+                    await self._repository.canonical_raw_posting_ids_by_content_hashes(
+                        [cleaning_result.content_hash]
+                    )
+                )
+                if isinstance(persisted_canonicals, dict):
+                    canonical_raw_posting_id = persisted_canonicals.get(
+                        cleaning_result.content_hash
+                    )
+                if canonical_raw_posting_id is None:
+                    canonical_by_hash[cleaning_result.content_hash] = raw_posting_id
             raw_postings.append(
                 RawJobPosting(
                     raw_posting_id=raw_posting_id,
@@ -183,6 +220,12 @@ class ImportService:
                     cleaned_posting_id=f"cleaned_job_{uuid4().hex}",
                     raw_posting_id=raw_posting_id,
                     content_hash=cleaning_result.content_hash,
+                    canonical_raw_posting_id=canonical_raw_posting_id,
+                    dedup_status=(
+                        "duplicate_content"
+                        if canonical_raw_posting_id is not None
+                        else "canonical"
+                    ),
                     cleaning_result=cleaning_result.to_dict(),
                 )
             )
@@ -191,7 +234,17 @@ class ImportService:
                     task_id=task_id,
                     raw_posting_id=raw_posting_id,
                     external_id=item.external_id,
-                    status="accepted",
+                    status=ImportItemStatus.ACCEPTED.value,
+                    error_code=(
+                        "DUPLICATE_CONTENT_REUSED"
+                        if canonical_raw_posting_id is not None
+                        else None
+                    ),
+                    error_message=(
+                        "清洗后的岗位内容已存在，将复用既有抽取结果并追加来源溯源"
+                        if canonical_raw_posting_id is not None
+                        else None
+                    ),
                 )
             )
 
@@ -199,7 +252,9 @@ class ImportService:
             task_id=task_id,
             source_id=command.source_id,
             status=TaskStatus.PENDING.value,
-            accepted_count=len(raw_postings),
+            accepted_count=sum(
+                item.status == ImportItemStatus.ACCEPTED.value for item in task_items
+            ),
             rejected_count=rejected_count,
             processed_count=0,
             failed_count=0,
@@ -246,6 +301,17 @@ class ImportService:
         )
 
     async def rerun_task(self, task_id: str) -> ImportAcceptedResult:
+        return await self._create_replay_task(task_id, failed_only=False)
+
+    async def retry_failed_task(self, task_id: str) -> ImportAcceptedResult:
+        return await self._create_replay_task(task_id, failed_only=True)
+
+    async def _create_replay_task(
+        self,
+        task_id: str,
+        *,
+        failed_only: bool,
+    ) -> ImportAcceptedResult:
         source_task = await self._repository.get(task_id)
         if source_task is None:
             raise ImportTaskNotFoundError(task_id)
@@ -254,11 +320,24 @@ class ImportService:
             TaskStatus.FAILED.value,
             TaskStatus.CANCELLED.value,
         }:
-            raise ImportTaskNotRerunnableError("导入任务尚未结束，不能重新运行")
+            message = (
+                "导入任务尚未结束，不能重试失败条目"
+                if failed_only
+                else "导入任务尚未结束，不能重新运行"
+            )
+            raise ImportTaskNotRerunnableError(message)
 
-        source_items = await self._repository.list_rerunnable_items(task_id)
+        source_items = await self._repository.list_rerunnable_items(
+            task_id,
+            status=ImportItemStatus.FAILED.value if failed_only else None,
+        )
         if not source_items:
-            raise ImportTaskNotRerunnableError("导入任务没有可重新运行的岗位数据")
+            message = (
+                "导入任务没有可重试的失败岗位数据"
+                if failed_only
+                else "导入任务没有可重新运行的岗位数据"
+            )
+            raise ImportTaskNotRerunnableError(message)
 
         new_task_id = f"task_import_{uuid4().hex}"
         new_task = ImportTask(
@@ -270,14 +349,18 @@ class ImportService:
             processed_count=0,
             failed_count=0,
             progress=0,
-            message=f"由任务 {task_id} 重新运行，等待 LLM 岗位结构化抽取",
+            message=(
+                f"由任务 {task_id} 仅重试失败条目，等待 LLM 岗位结构化抽取"
+                if failed_only
+                else f"由任务 {task_id} 重新运行，等待 LLM 岗位结构化抽取"
+            ),
         )
         new_items = [
             ImportTaskItem(
                 task_id=new_task_id,
                 raw_posting_id=item.raw_posting_id,
                 external_id=item.external_id,
-                status="accepted",
+                status=ImportItemStatus.ACCEPTED.value,
             )
             for item in source_items
         ]
@@ -295,6 +378,44 @@ class ImportService:
             status=new_task.status,
             accepted_count=new_task.accepted_count,
             rejected_count=new_task.rejected_count,
+        )
+
+    async def list_task_items(
+        self,
+        task_id: str,
+        *,
+        page: int,
+        page_size: int,
+        status: ImportItemStatus | None,
+    ) -> ImportTaskItemPageResult:
+        if await self._repository.get(task_id) is None:
+            raise ImportTaskNotFoundError(task_id)
+
+        items, total = await self._repository.list_items(
+            task_id,
+            page=page,
+            page_size=page_size,
+            status=status.value if status is not None else None,
+        )
+        return ImportTaskItemPageResult(
+            items=[
+                ImportTaskItemResult(
+                    item_id=item.item_id,
+                    raw_posting_id=item.raw_posting_id,
+                    external_id=item.external_id,
+                    title=item.title,
+                    status=item.status,
+                    error_code=item.error_code,
+                    error_message=item.error_message,
+                    created_at=item.created_at,
+                    updated_at=item.updated_at,
+                )
+                for item in items
+            ],
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
         )
 
     async def list_tasks(

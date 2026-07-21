@@ -15,7 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from artifex.models.data_source import Base
 
@@ -36,20 +36,27 @@ class Job(Base):
             "current_version > 0",
             name="ck_jobs_current_version",
         ),
-        Index("ix_jobs_normalized_name", "normalized_name"),
         Index("ix_jobs_status_updated_at", "status", "updated_at"),
+        Index("idx_jobs_field_level_status", "field", "level", "status"),
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
-    normalized_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(
+        String(300), nullable=False, unique=True
+    )
     field: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("occupation_fields.code", ondelete="RESTRICT", onupdate="RESTRICT"),
+        ForeignKey(
+            "occupation_fields.code",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
         nullable=False,
     )
     level: Mapped[str] = mapped_column(String(30), nullable=False)
-    status: Mapped[str] = mapped_column(String(30), nullable=False)
-    current_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -58,6 +65,12 @@ class Job(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+    versions: Mapped[list[JobVersion]] = relationship(
+        back_populates="job",
+        cascade="all, delete-orphan",
+        order_by="JobVersion.version.desc()",
     )
 
 
@@ -76,7 +89,7 @@ class JobVersion(Base):
             name="ck_job_versions_review_status",
         ),
         Index(
-            "ix_job_versions_job_review_status",
+            "idx_job_versions_job_review_status",
             "job_id",
             "review_status",
         ),
@@ -89,8 +102,8 @@ class JobVersion(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     job_name: Mapped[str] = mapped_column(String(300), nullable=False)
     definition: Mapped[str] = mapped_column(Text, nullable=False)
-    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
-    review_status: Mapped[str] = mapped_column(String(30), nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
+    review_status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     change_reason: Mapped[str | None] = mapped_column(Text)
     reviewer: Mapped[str | None] = mapped_column(String(200))
     review_note: Mapped[str | None] = mapped_column(Text)
@@ -98,6 +111,98 @@ class JobVersion(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+    job: Mapped[Job] = relationship(back_populates="versions")
+    skills: Mapped[list[JobVersionSkill]] = relationship(
+        back_populates="job_version",
+        cascade="all, delete-orphan",
+    )
+    responsibilities: Mapped[list[JobResponsibility]] = relationship(
+        back_populates="job_version",
+        cascade="all, delete-orphan",
+        order_by="JobResponsibility.sort_order.asc()",
+    )
+    scenarios: Mapped[list[JobScenario]] = relationship(
+        back_populates="job_version",
+        cascade="all, delete-orphan",
+        order_by="JobScenario.sort_order.asc()",
+    )
+    sources: Mapped[list[JobVersionSource]] = relationship(
+        back_populates="job_version",
+        cascade="all, delete-orphan",
+    )
+
+
+class JobVersionSource(Base):
+    __tablename__ = "job_version_sources"
+
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    raw_posting_id: Mapped[str] = mapped_column(
+        ForeignKey("raw_job_postings.raw_posting_id", ondelete="RESTRICT"),
+        primary_key=True,
+    )
+    contribution_weight: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 4), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    job_version: Mapped[JobVersion] = relationship(back_populates="sources")
+
+
+class JobResponsibility(Base):
+    __tablename__ = "job_responsibilities"
+    __table_args__ = (
+        Index(
+            "ix_job_responsibilities_job_version",
+            "job_version_id",
+            "sort_order",
+        ),
+    )
+
+    responsibility_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    confidence: Mapped[Decimal] = mapped_column(
+        Numeric(5, 4), nullable=False, default=0
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    job_version: Mapped[JobVersion] = relationship(back_populates="responsibilities")
+
+
+class JobScenario(Base):
+    __tablename__ = "job_scenarios"
+    __table_args__ = (
+        Index(
+            "ix_job_scenarios_job_version",
+            "job_version_id",
+            "sort_order",
+        ),
+    )
+
+    scenario_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    job_version: Mapped[JobVersion] = relationship(back_populates="scenarios")
 
 
 class JobVersionSkill(Base):
@@ -137,10 +242,17 @@ class JobVersionSkill(Base):
         ForeignKey("skills.skill_id", ondelete="RESTRICT"), nullable=False
     )
     requirement_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    weight: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
-    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    weight: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    job_version: Mapped[JobVersion] = relationship(back_populates="skills")
+    skill: Mapped["Skill"] = relationship()  # noqa: F821
+    evidences: Mapped[list[JobSkillEvidence]] = relationship(
+        back_populates="job_version_skill",
+        cascade="all, delete-orphan",
     )
 
 
@@ -163,5 +275,15 @@ class JobSkillEvidence(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    job_version_skill: Mapped[JobVersionSkill] = relationship(back_populates="evidences")
 
-__all__ = ["Job", "JobSkillEvidence", "JobVersion", "JobVersionSkill"]
+
+__all__ = [
+    "Job",
+    "JobVersion",
+    "JobVersionSource",
+    "JobResponsibility",
+    "JobScenario",
+    "JobVersionSkill",
+    "JobSkillEvidence",
+]

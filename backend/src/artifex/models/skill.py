@@ -13,7 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from artifex.models.data_source import Base
 
@@ -66,6 +66,10 @@ class Skill(Base):
         onupdate=func.now(),
     )
 
+    aliases: Mapped[list[SkillAlias]] = relationship(
+        back_populates="skill",
+        cascade="all, delete-orphan",
+    )
 
 class SkillAlias(Base):
     __tablename__ = "skill_aliases"
@@ -87,5 +91,6 @@ class SkillAlias(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    skill: Mapped[Skill] = relationship(back_populates="aliases")
 
 __all__ = ["Skill", "SkillAlias"]
