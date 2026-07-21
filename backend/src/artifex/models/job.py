@@ -25,12 +25,6 @@ class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
-            "field IN ('artificial_intelligence', 'big_data', "
-            "'intelligent_system', 'iot', 'cloud_computing', "
-            "'software_engineering')",
-            name="ck_jobs_field",
-        ),
-        CheckConstraint(
             "level IN ('intern', 'junior', 'intermediate', 'senior', 'expert')",
             name="ck_jobs_level",
         ),
@@ -49,8 +43,17 @@ class Job(Base):
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
+<<<<<<< HEAD
     normalized_name: Mapped[str] = mapped_column(String(300), nullable=False, unique=True)
     field: Mapped[str] = mapped_column(String(50), nullable=False)
+=======
+    normalized_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    field: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("occupation_fields.code", ondelete="RESTRICT", onupdate="RESTRICT"),
+        nullable=False,
+    )
+>>>>>>> origin/main
     level: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

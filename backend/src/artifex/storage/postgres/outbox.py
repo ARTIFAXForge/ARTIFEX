@@ -37,6 +37,7 @@ class OutboxRepository:
         *,
         target_skill_id: str,
         merged_skill_ids: list[str],
+        reason: str,
     ) -> OutboxEvent:
         return self.enqueue(
             event_type=OutboxEventType.SKILL_MERGED,
@@ -45,6 +46,7 @@ class OutboxRepository:
             payload={
                 "target_skill_id": target_skill_id,
                 "merged_skill_ids": sorted(merged_skill_ids),
+                "reason": reason,
             },
         )
 

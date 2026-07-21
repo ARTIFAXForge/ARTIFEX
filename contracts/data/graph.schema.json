@@ -26,14 +26,9 @@
     },
     "field": {
       "type": "string",
-      "enum": [
-        "artificial_intelligence",
-        "big_data",
-        "intelligent_system",
-        "iot",
-        "cloud_computing",
-        "software_engineering"
-      ]
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "minLength": 1,
+      "maxLength": 64
     },
     "view": {
       "type": "string"

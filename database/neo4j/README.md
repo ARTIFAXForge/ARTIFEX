@@ -101,11 +101,13 @@ uv run python tools/neo4j_migrate.py downgrade -1
 uv run python tools/neo4j_migrate.py downgrade base
 ```
 
-当前 `20260719_0001` 创建以下唯一约束：
+`20260719_0001` 创建初始唯一约束；`20260720_0002` 将历史 `Field.name`
+回填到不可变的 `Field.code`，`20260720_0003` 随后把领域唯一约束切换到 `code`。
+当前约束覆盖：
 
 - `Job.job_id`
 - `Skill.skill_id`
-- `Field.name`
+- `Field.code`
 - `Source.source_id`
 - `Evidence.evidence_id`
 
@@ -116,6 +118,8 @@ uv run python tools/neo4j_migrate.py downgrade base
   `SIMILAR_TO`、`EVOLVES_TO`、`EVIDENCED_BY`。
 - 节点 ID 和枚举必须与 `contracts/data/graph.schema.json` 以及 PostgreSQL 中的
   稳定业务 ID 保持一致。
+- `Field` 节点只投影不可变领域 `code`；展示名称、说明和审核状态以 PostgreSQL
+  `occupation_fields` 及 `/api/v1/fields` 为准，避免重复维护领域元数据。
 - 抽取生成的关系必须保留 `confidence` 和可追溯的 `evidence_ids`。
 - 复杂 Cypher 放在 `database/neo4j/queries/`，Python 只负责调用和传参。
 

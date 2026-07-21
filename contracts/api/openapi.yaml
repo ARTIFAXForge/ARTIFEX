@@ -12,6 +12,8 @@ tags:
     description: 服务健康检查
   - name: data-sources
     description: 数据源和导入任务
+  - name: fields
+    description: 动态岗位领域字典
   - name: jobs
     description: 岗位定义、人工优化和发布
   - name: emerging-jobs
@@ -144,6 +146,151 @@ paths:
                 default:
                   externalValue: ./examples/import-task-list.json
 
+  /fields:
+    get:
+      tags: [fields]
+      summary: 查询领域列表
+      operationId: listOccupationFields
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
+      responses:
+        "200":
+          description: 领域分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccupationFieldListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+    post:
+      tags: [fields]
+      summary: 创建领域草稿
+      operationId: createOccupationField
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOccupationFieldRequest"
+      responses:
+        "201":
+          description: 领域草稿创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccupationFieldResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          description: 领域代码已存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /fields/{code}:
+    get:
+      tags: [fields]
+      summary: 查询领域详情
+      operationId: getOccupationField
+      parameters:
+        - $ref: "#/components/parameters/FieldCode"
+      responses:
+        "200":
+          description: 领域详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccupationFieldResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [fields]
+      summary: 修改领域名称或说明
+      operationId: updateOccupationField
+      parameters:
+        - $ref: "#/components/parameters/FieldCode"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOccupationFieldRequest"
+      responses:
+        "200":
+          description: 领域修改成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccupationFieldResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 领域当前状态不允许修改
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /fields/{code}/publish:
+    post:
+      tags: [fields]
+      summary: 发布领域
+      operationId: publishOccupationField
+      parameters:
+        - $ref: "#/components/parameters/FieldCode"
+      responses:
+        "200":
+          description: 领域发布成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccupationFieldResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 领域当前状态不允许发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /fields/{code}/archive:
+    post:
+      tags: [fields]
+      summary: 归档领域
+      operationId: archiveOccupationField
+      parameters:
+        - $ref: "#/components/parameters/FieldCode"
+      responses:
+        "200":
+          description: 领域归档成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccupationFieldResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 领域当前状态不允许归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /imports/job-postings:
     post:
       tags: [data-sources]
@@ -186,6 +333,35 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /imports/{task_id}/items:
+    get:
+      tags: [data-sources]
+      summary: 查询导入任务明细
+      description: 分页返回导入条目的处理结果；使用 status=failed 可查询失败错误码和错误信息。
+      operationId: listImportTaskItems
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ImportItemStatus"
+      responses:
+        "200":
+          description: 导入任务明细分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskItemListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-items.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /imports/{task_id}/rerun:
     post:
       tags: [data-sources]
@@ -208,6 +384,33 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: 原任务尚未结束、没有可重新运行的条目或创建新任务时发生冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /imports/{task_id}/retry-failed:
+    post:
+      tags: [data-sources]
+      summary: 重试导入任务中的失败条目
+      description: 仅复制终态导入任务中具有原始数据和清洗结果的 failed 条目，创建新的待处理任务；原任务及历史结果保持不变。
+      operationId: retryFailedImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "202":
+          description: 失败条目重试任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskAcceptedResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-accepted.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 原任务尚未结束、没有可重试的失败条目或创建新任务时发生冲突
           content:
             application/json:
               schema:
@@ -978,6 +1181,12 @@ components:
       required: true
       schema:
         type: string
+    FieldCode:
+      name: code
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Field"
     TaskId:
       name: task_id
       in: path
@@ -1140,7 +1349,10 @@ components:
 
     Field:
       type: string
-      enum: [artificial_intelligence, big_data, intelligent_system, iot, cloud_computing, software_engineering]
+      pattern: ^[a-z][a-z0-9_]*$
+      minLength: 1
+      maxLength: 64
+      description: 已发布领域的稳定代码；允许值通过 GET /fields 获取
 
     JobLevel:
       type: string
@@ -1153,6 +1365,10 @@ components:
     TaskStatus:
       type: string
       enum: [pending, running, succeeded, failed, cancelled]
+
+    ImportItemStatus:
+      type: string
+      enum: [accepted, rejected, processing, succeeded, failed]
 
     SkillCategory:
       type: string
@@ -1270,6 +1486,33 @@ components:
           type: string
           format: date-time
 
+    ImportTaskItemDetail:
+      type: object
+      additionalProperties: false
+      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at]
+      properties:
+        item_id:
+          type: integer
+          minimum: 1
+        raw_posting_id:
+          type: [string, "null"]
+        external_id:
+          type: string
+        title:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/ImportItemStatus"
+        error_code:
+          type: [string, "null"]
+        error_message:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
     DataSource:
       type: object
       required: [source_id, name, source_type, trust_level, status]
@@ -1310,6 +1553,50 @@ components:
           $ref: "#/components/schemas/TrustLevel"
         description:
           type: string
+
+    OccupationField:
+      type: object
+      additionalProperties: false
+      required: [code, display_name, description, status]
+      properties:
+        code:
+          $ref: "#/components/schemas/Field"
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+
+    CreateOccupationFieldRequest:
+      type: object
+      additionalProperties: false
+      required: [code, display_name]
+      properties:
+        code:
+          $ref: "#/components/schemas/Field"
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: [string, "null"]
+          minLength: 1
+
+    UpdateOccupationFieldRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: [string, "null"]
+          minLength: 1
 
     RawJobPostingInput:
       type: object
@@ -2008,6 +2295,29 @@ components:
                       items:
                         $ref: "#/components/schemas/DataSource"
 
+    OccupationFieldResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/OccupationField"
+
+    OccupationFieldListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/OccupationField"
+
     TaskAcceptedResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -2054,6 +2364,21 @@ components:
                       type: array
                       items:
                         $ref: "#/components/schemas/ImportTaskSummary"
+
+    ImportTaskItemListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/ImportTaskItemDetail"
 
     TaskResponse:
       allOf:

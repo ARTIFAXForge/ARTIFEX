@@ -102,6 +102,7 @@ def test_graph_repository_uses_checked_in_idempotent_query_and_parameters() -> N
 
     query, parameters = transaction.calls[0]
     assert "MERGE (job:Job" in query
+    assert "MERGE (field:Field {code: $job.field})" in query
     assert "MERGE (skill:Skill" in query
     assert "MERGE (evidence:Evidence" in query
     assert parameters["job"]["job_id"] == "job_001"

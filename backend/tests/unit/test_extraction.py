@@ -22,6 +22,8 @@ from artifex.extraction import (
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.models.extraction import ExtractionStatus
 from artifex.models.job import JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.occupation_field import OccupationField
+from artifex.ontology import FieldCatalogEntry
 from artifex.models.import_task import (
     ImportTask,
     ImportTaskItem,
@@ -30,6 +32,7 @@ from artifex.models.import_task import (
 )
 from artifex.models.skill import Skill
 from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
@@ -76,7 +79,7 @@ def make_extraction_data(
     first_body = body_segment_ids[0]
     skill_body = body_segment_ids[-1]
     return {
-        "schema_version": "1.1.0",
+        "schema_version": "1.2.0",
         "normalized_title": "高级机器学习工程师",
         "normalized_title_confidence": 0.98,
         "normalized_title_evidence_segment_ids": [title_segment_id],
@@ -125,7 +128,10 @@ def extraction_result_for(
             title_segment_id=segment_ids[0],
             body_segment_ids=segment_ids[1:],
         ),
-        context={"evidence_segment_ids": set(segment_ids)},
+        context={
+            "evidence_segment_ids": set(segment_ids),
+            "published_field_codes": {"artificial_intelligence"},
+        },
     )
 
 
@@ -137,7 +143,10 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
         make_settings(),
     )
 
-    outcome = asyncio.run(extractor.extract(cleaning_result))
+    fields = (
+        FieldCatalogEntry("artificial_intelligence", "人工智能", None),
+    )
+    outcome = asyncio.run(extractor.extract(cleaning_result, fields=fields))
 
     schema = Draft202012Validator(
         json.loads(
@@ -168,9 +177,76 @@ def test_extractor_rejects_unknown_evidence_segment() -> None:
     )
 
     with pytest.raises(JobExtractionError) as error:
-        asyncio.run(extractor.extract(cleaning_result))
+        asyncio.run(
+            extractor.extract(
+                cleaning_result,
+                fields=(
+                    FieldCatalogEntry(
+                        "artificial_intelligence", "人工智能", None
+                    ),
+                ),
+            )
+        )
 
     assert "LLM 岗位抽取失败" in str(error.value)
+
+
+def test_extractor_accepts_runtime_published_field() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    data["field"] = "cyber_security"
+    extractor = JobPostingExtractor(
+        TestModel(custom_output_args=data),
+        make_settings(),
+    )
+
+    outcome = asyncio.run(
+        extractor.extract(
+            cleaning_result,
+            fields=(FieldCatalogEntry("cyber_security", "网络安全", None),),
+        )
+    )
+
+    assert outcome.result.field == "cyber_security"
+
+
+def test_extractor_rejects_field_outside_runtime_catalog() -> None:
+    cleaning_result = make_cleaning_result()
+    expected = extraction_result_for(cleaning_result)
+    extractor = JobPostingExtractor(
+        TestModel(custom_output_args=expected.model_dump(mode="json")),
+        make_settings(),
+    )
+
+    with pytest.raises(JobExtractionError, match="LLM 岗位抽取失败"):
+        asyncio.run(
+            extractor.extract(
+                cleaning_result,
+                fields=(FieldCatalogEntry("cyber_security", "网络安全", None),),
+            )
+        )
+
+    with pytest.raises(ValueError, match="不在已发布领域目录"):
+        JobExtractionResult.model_validate(
+            expected.model_dump(mode="json"),
+            context={
+                "evidence_segment_ids": expected.evidence_segment_ids(),
+                "published_field_codes": {"cyber_security"},
+            },
+        )
+
+
+def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
+    extractor = JobPostingExtractor(TestModel(), make_settings())
+
+    with pytest.raises(JobExtractionError, match="没有可用于岗位抽取"):
+        asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
 
 
 def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
@@ -192,7 +268,10 @@ def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
     with pytest.raises(ValueError, match="重复的规范化技能名称"):
         JobExtractionResult.model_validate(
             data,
-            context={"evidence_segment_ids": set(segment_ids)},
+            context={
+                "evidence_segment_ids": set(segment_ids),
+                "published_field_codes": {"artificial_intelligence"},
+            },
         )
 
 
@@ -235,6 +314,7 @@ def make_worker_components(
     )
     import_repository = MagicMock(spec=ImportTaskRepository)
     import_repository.claim_next_task = AsyncMock(return_value="task_import_001")
+    import_repository.release_task_claim = AsyncMock(return_value=True)
     import_repository.list_processable_items = AsyncMock(return_value=[item])
     import_repository.mark_item_processing = AsyncMock()
     import_repository.record_item_outcome = AsyncMock()
@@ -264,11 +344,22 @@ def make_worker_components(
         )
     )
     job_skill_repository.attach_mock(AsyncMock(), "flush")
+    field_repository = MagicMock(spec=OccupationFieldRepository)
+    field_repository.list_published = AsyncMock(
+        return_value=(
+            OccupationField(
+                code="artificial_intelligence",
+                display_name="人工智能",
+                description=None,
+                status="published",
+            ),
+        )
+    )
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
-    extractor.prompt_version = "1.1.0"
-    extractor.schema_version = "1.1.0"
-    extractor.extractor_version = "llm-job-extractor/1.1.0"
+    extractor.prompt_version = "1.2.0"
+    extractor.schema_version = "1.2.0"
+    extractor.extractor_version = "llm-job-extractor/1.2.0"
     if isinstance(outcome, Exception):
         extractor.extract = AsyncMock(side_effect=outcome)
     else:
@@ -282,6 +373,7 @@ def make_worker_components(
         import_repository_factory=lambda _session: import_repository,
         extraction_repository_factory=lambda _session: extraction_repository,
         job_skill_repository_factory=lambda _session: job_skill_repository,
+        occupation_field_repository_factory=lambda _session: field_repository,
     )
     return (
         worker,
@@ -317,7 +409,14 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    extractor.extract.assert_awaited_once_with(item.cleaning_result)
+    field_repository = worker._occupation_field_repository_factory(session)
+    field_repository.list_published.assert_awaited_once_with()
+    extractor.extract.assert_awaited_once()
+    assert extractor.extract.await_args.args == (item.cleaning_result,)
+    fields = extractor.extract.await_args.kwargs["fields"]
+    assert fields == (
+        FieldCatalogEntry("artificial_intelligence", "人工智能", None),
+    )
     run = extraction_repository.add_run.call_args.args[0]
     assert run.status == ExtractionStatus.SUCCEEDED.value
     assert run.parsed_result == result.model_dump(mode="json")
@@ -362,6 +461,70 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert session.commit.await_count == 3
 
 
+@pytest.mark.parametrize("failure_site", ["items", "fields"])
+def test_import_worker_releases_exact_claim_when_preflight_fails(
+    failure_site: str,
+) -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        session,
+    ) = make_worker_components(JobExtractionError("unused"))
+    field_repository = worker._occupation_field_repository_factory(session)
+    if failure_site == "items":
+        import_repository.list_processable_items.side_effect = RuntimeError(
+            "cleaned data unavailable"
+        )
+    else:
+        field_repository.list_published.side_effect = RuntimeError(
+            "field catalog unavailable"
+        )
+
+    with pytest.raises(RuntimeError, match="unavailable"):
+        asyncio.run(worker.run_once())
+
+    claimed_at = import_repository.claim_next_task.await_args.kwargs["now"]
+    import_repository.release_task_claim.assert_awaited_once()
+    release_call = import_repository.release_task_claim.await_args
+    assert release_call.args == ("task_import_001",)
+    assert release_call.kwargs["claimed_at"] == claimed_at
+    assert release_call.kwargs["now"] >= claimed_at
+    assert session.commit.await_count == 2
+    extractor.extract.assert_not_awaited()
+
+
+def test_import_worker_completes_empty_task_without_loading_field_catalog() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        session,
+    ) = make_worker_components(JobExtractionError("unused"))
+    import_repository.list_processable_items.return_value = []
+    field_repository = worker._occupation_field_repository_factory(session)
+    field_repository.list_published.side_effect = RuntimeError(
+        "field catalog unavailable"
+    )
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    field_repository.list_published.assert_not_awaited()
+    import_repository.refresh_task_progress.assert_awaited_once_with(
+        "task_import_001"
+    )
+    import_repository.release_task_claim.assert_not_awaited()
+    extractor.extract.assert_not_awaited()
+    assert session.commit.await_count == 2
+
+
 def test_import_worker_processes_items_with_bounded_parallelism(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -394,9 +557,15 @@ def test_import_worker_processes_items_with_bounded_parallelism(
         first_wave_started = asyncio.Event()
         release = asyncio.Event()
 
-        async def process_item(*, task_id: str, item: ImportWorkItem) -> None:
+        async def process_item(
+            *,
+            task_id: str,
+            item: ImportWorkItem,
+            fields: tuple[FieldCatalogEntry, ...],
+        ) -> None:
             nonlocal active_count, max_active_count
             assert task_id == "task_import_001"
+            assert fields[0].code == "artificial_intelligence"
             active_count += 1
             max_active_count = max(max_active_count, active_count)
             started_item_ids.append(item.item_id)
@@ -446,7 +615,10 @@ def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> N
     skills.append(alias)
     result = JobExtractionResult.model_validate(
         data,
-        context={"evidence_segment_ids": set(segment_ids)},
+        context={
+            "evidence_segment_ids": set(segment_ids),
+            "published_field_codes": {"artificial_intelligence"},
+        },
     )
     outcome = JobExtractionOutcome(
         result=result,
@@ -796,6 +968,50 @@ def test_repository_claims_pending_task_with_skip_locked() -> None:
     requeue_query = session.scalars.await_args.args[0]
     assert requeue_query._for_update_arg is not None
     assert task.task_id in requeue_query.compile().params.values()
+
+
+def test_repository_releases_only_matching_running_claim() -> None:
+    claimed_at = datetime(2026, 7, 20, 10, tzinfo=UTC)
+    released_at = datetime(2026, 7, 20, 10, 0, 1, tzinfo=UTC)
+    session = MagicMock()
+    task = make_import_task(updated_at=claimed_at)
+    session.scalar = AsyncMock(return_value=task)
+
+    released = asyncio.run(
+        ImportTaskRepository(session).release_task_claim(
+            task.task_id,
+            claimed_at=claimed_at,
+            now=released_at,
+        )
+    )
+
+    assert released is True
+    assert task.status == TaskStatus.PENDING.value
+    assert task.message == "Worker 前置检查失败，已释放任务等待重试"
+    assert task.finished_at is None
+    assert task.updated_at == released_at
+    query = session.scalar.await_args.args[0]
+    assert query._for_update_arg is not None
+    params = query.compile().params.values()
+    assert task.task_id in params
+    assert TaskStatus.RUNNING.value in params
+    assert claimed_at in params
+
+
+def test_repository_does_not_release_claim_after_ownership_changes() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=None)
+    claimed_at = datetime(2026, 7, 20, 10, tzinfo=UTC)
+
+    released = asyncio.run(
+        ImportTaskRepository(session).release_task_claim(
+            "task_import_001",
+            claimed_at=claimed_at,
+            now=claimed_at,
+        )
+    )
+
+    assert released is False
 
 
 def test_repository_requeues_stale_processing_items() -> None:

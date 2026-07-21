@@ -25,8 +25,10 @@ from artifex.models.extraction import (
 )
 from artifex.models.job import JobSkillEvidence, JobVersionSkill
 from artifex.ontology import normalize_ontology_name
+from artifex.ontology.field import FieldCatalogEntry
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
@@ -37,6 +39,9 @@ from artifex.storage.postgres.job_skills import JobSkillRepository
 ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
 ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
+OccupationFieldRepositoryFactory = Callable[
+    [AsyncSession], OccupationFieldRepository
+]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
@@ -55,6 +60,9 @@ class ImportWorker:
         import_repository_factory: ImportRepositoryFactory = ImportTaskRepository,
         extraction_repository_factory: ExtractionRepositoryFactory = ExtractionRepository,
         job_skill_repository_factory: JobSkillRepositoryFactory = JobSkillRepository,
+        occupation_field_repository_factory: OccupationFieldRepositoryFactory = (
+            OccupationFieldRepository
+        ),
     ) -> None:
         self._session_factory = session_factory
         self._extractor = extractor
@@ -64,6 +72,7 @@ class ImportWorker:
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
+        self._occupation_field_repository_factory = occupation_field_repository_factory
         self._stop_event = asyncio.Event()
 
     async def run(self) -> None:
@@ -101,9 +110,35 @@ class ImportWorker:
                 return False
             await session.commit()
 
-        async with self._session_factory() as session:
-            repository = self._import_repository_factory(session)
-            work_items = await repository.list_processable_items(task_id)
+        try:
+            async with self._session_factory() as session:
+                repository = self._import_repository_factory(session)
+                work_items = await repository.list_processable_items(task_id)
+                if work_items:
+                    field_repository = self._occupation_field_repository_factory(
+                        session
+                    )
+                    published_fields = await field_repository.list_published()
+                    field_catalog = tuple(
+                        FieldCatalogEntry(
+                            code=field.code,
+                            display_name=field.display_name,
+                            description=field.description,
+                        )
+                        for field in published_fields
+                    )
+                else:
+                    field_catalog = ()
+        except Exception:
+            try:
+                await self._release_task_claim(task_id, claimed_at=now)
+            except Exception:
+                logger.exception(
+                    "Import worker failed to release task after preflight failure: "
+                    "task_id={}",
+                    task_id,
+                )
+            raise
 
         if not work_items:
             await self._refresh_task(task_id)
@@ -113,7 +148,11 @@ class ImportWorker:
 
         async def process_with_limit(item: ImportWorkItem) -> None:
             async with semaphore:
-                await self._process_item(task_id=task_id, item=item)
+                await self._process_item(
+                    task_id=task_id,
+                    item=item,
+                    fields=field_catalog,
+                )
 
         results = await asyncio.gather(
             *(process_with_limit(item) for item in work_items),
@@ -130,12 +169,16 @@ class ImportWorker:
         *,
         task_id: str,
         item: ImportWorkItem,
+        fields: tuple[FieldCatalogEntry, ...],
     ) -> None:
         await self._mark_item_processing(item)
         started_at = perf_counter()
         try:
             try:
-                outcome = await self._extractor.extract(item.cleaning_result)
+                outcome = await self._extractor.extract(
+                    item.cleaning_result,
+                    fields=fields,
+                )
             except JobExtractionError as error:
                 latency_ms = round((perf_counter() - started_at) * 1000)
                 logger.warning(
@@ -373,6 +416,27 @@ class ImportWorker:
             repository = self._import_repository_factory(session)
             await repository.refresh_task_progress(task_id)
             await session.commit()
+
+    async def _release_task_claim(
+        self,
+        task_id: str,
+        *,
+        claimed_at: datetime,
+    ) -> None:
+        async with self._session_factory() as session:
+            repository = self._import_repository_factory(session)
+            released = await repository.release_task_claim(
+                task_id,
+                claimed_at=claimed_at,
+                now=datetime.now(UTC),
+            )
+            await session.commit()
+        if not released:
+            logger.warning(
+                "Import worker claim was not released because ownership changed: "
+                "task_id={}",
+                task_id,
+            )
 
     async def _wait_for_next_poll(self) -> None:
         try:
