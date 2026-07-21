@@ -8,12 +8,13 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from artifex.models.data_source import Base
 
@@ -66,26 +67,31 @@ class Skill(Base):
         onupdate=func.now(),
     )
 
+    aliases: Mapped[list[SkillAlias]] = relationship(
+        back_populates="skill",
+        cascade="all, delete-orphan",
+    )
 
 class SkillAlias(Base):
     __tablename__ = "skill_aliases"
     __table_args__ = (
-        UniqueConstraint("normalized_alias", name="uq_skill_aliases_normalized_alias"),
+        UniqueConstraint("normalized_alias", name="uq_skill_aliases_normalized"),
         Index("ix_skill_aliases_skill_id", "skill_id"),
     )
 
     alias_id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, autoincrement=True
+        Integer, primary_key=True, autoincrement=True
     )
     skill_id: Mapped[str] = mapped_column(
         ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False
     )
     alias: Mapped[str] = mapped_column(String(200), nullable=False)
     normalized_alias: Mapped[str] = mapped_column(String(200), nullable=False)
-    source: Mapped[str] = mapped_column(String(50), nullable=False)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    skill: Mapped[Skill] = relationship(back_populates="aliases")
 
 __all__ = ["Skill", "SkillAlias"]
