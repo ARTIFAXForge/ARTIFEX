@@ -111,21 +111,18 @@ def upgrade() -> None:
         "jobs",
         ["field", "level", "status"],
     )
+    op.drop_index("ix_jobs_normalized_name", table_name="jobs")
     op.create_index(
-        "idx_job_versions_job_review_status",
-        "job_versions",
-        ["job_id", "review_status"],
-    )
-    op.create_index(
-        "idx_skills_category_status",
-        "skills",
-        ["category", "status"],
+        "ix_jobs_normalized_name",
+        "jobs",
+        ["normalized_name"],
+        unique=True,
     )
 
 
 def downgrade() -> None:
-    op.drop_index("idx_skills_category_status", table_name="skills")
-    op.drop_index("idx_job_versions_job_review_status", table_name="job_versions")
+    op.drop_index("ix_jobs_normalized_name", table_name="jobs")
+    op.create_index("ix_jobs_normalized_name", "jobs", ["normalized_name"])
     op.drop_index("idx_jobs_field_level_status", table_name="jobs")
     op.drop_column("jobs", "published_version")
 

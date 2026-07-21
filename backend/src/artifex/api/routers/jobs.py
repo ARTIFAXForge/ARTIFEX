@@ -32,6 +32,7 @@ from artifex.ontology.job_publication import (
     PublishJobCommand,
 )
 from artifex.ontology.job_service import (
+    EvidenceNotFoundError,
     JobConflictError,
     JobNotFoundError,
     JobService,
@@ -138,6 +139,11 @@ async def create_job(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("SKILL_NOT_FOUND", str(error)),
+        )
+    except EvidenceNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVIDENCE_NOT_FOUND", str(error)),
         )
     except SkillConflictError as error:
         return JSONResponse(
@@ -273,6 +279,11 @@ async def update_job(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("SKILL_NOT_FOUND", str(error)),
+        )
+    except EvidenceNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVIDENCE_NOT_FOUND", str(error)),
         )
     except SkillConflictError as error:
         return JSONResponse(

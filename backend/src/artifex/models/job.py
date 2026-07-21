@@ -33,10 +33,9 @@ class Job(Base):
             name="ck_jobs_status",
         ),
         CheckConstraint(
-            "current_version >= 0",
+            "current_version > 0",
             name="ck_jobs_current_version",
         ),
-        Index("ix_jobs_normalized_name", "normalized_name", unique=True),
         Index("ix_jobs_status_updated_at", "status", "updated_at"),
         Index("idx_jobs_field_level_status", "field", "level", "status"),
     )
