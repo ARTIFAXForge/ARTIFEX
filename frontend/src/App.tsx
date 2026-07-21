@@ -1,48 +1,77 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { GlobalNavigationPanel } from './components/navigation/GlobalNavigationPanel'
+import { NavigationIcon } from './components/navigation/NavigationIcon'
+import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
+import {
+  workspaceSectionGroups,
+  workspaceSectionLabels,
+  type WorkspaceSection,
+} from './components/navigation/navigationConfig'
+import {
+  addRecentNavigationEntry,
+  clearRecentNavigationEntries,
+  readRecentNavigationEntries,
+  readRecentNavigationHidden,
+  writeRecentNavigationEntries,
+  writeRecentNavigationHidden,
+} from './components/navigation/recentNavigation'
+import { DashboardPage } from './features/dashboard/DashboardPage'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import { ImportsPage } from './features/imports/ImportsPage'
 import './App.css'
 
-type WorkspaceSection = 'data-sources' | 'imports'
-
-const workspaceSectionLabels: Record<WorkspaceSection, string> = {
-  'data-sources': '数据源',
-  imports: '导入任务',
-}
-
-type WorkspaceIconProps = {
-  type: WorkspaceSection
-}
-
-function WorkspaceIcon({ type }: WorkspaceIconProps) {
-  if (type === 'data-sources') {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <ellipse cx="12" cy="5" rx="7" ry="3" />
-        <path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5" />
-        <path d="M5 11v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
-      </svg>
-    )
-  }
-
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="5" y="3" width="14" height="18" rx="2" />
-      <path d="M9 8h6M9 12h6M9 16h4" />
-    </svg>
-  )
-}
-
 function App() {
   const [activeSection, setActiveSection] =
-    useState<WorkspaceSection>('data-sources')
+    useState<WorkspaceSection>('dashboard')
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] =
     useState(false)
+  const [isGlobalNavigationOpen, setIsGlobalNavigationOpen] =
+    useState(false)
+  const [isRecentNavigationOpen, setIsRecentNavigationOpen] =
+    useState(false)
+  const [recentEntries, setRecentEntries] = useState(() =>
+    addRecentNavigationEntry(
+      readRecentNavigationEntries(),
+      'dashboard',
+    ),
+  )
+  const [isRecentNavigationHidden, setIsRecentNavigationHidden] =
+    useState(readRecentNavigationHidden)
+
+  const closeGlobalNavigation = useCallback(() => {
+    setIsGlobalNavigationOpen(false)
+  }, [])
+
+  const closeRecentNavigation = useCallback(() => {
+    setIsRecentNavigationOpen(false)
+  }, [])
 
   function selectSection(section: WorkspaceSection) {
+    const nextRecentEntries = addRecentNavigationEntry(
+      recentEntries,
+      section,
+    )
+
     setActiveSection(section)
+    setRecentEntries(nextRecentEntries)
+    writeRecentNavigationEntries(nextRecentEntries)
     setIsMobileNavigationOpen(false)
+    setIsGlobalNavigationOpen(false)
+    setIsRecentNavigationOpen(false)
   }
+
+  const toggleRecentNavigationHidden = useCallback(() => {
+    setIsRecentNavigationHidden((isHidden) => {
+      const nextHiddenState = !isHidden
+      writeRecentNavigationHidden(nextHiddenState)
+      return nextHiddenState
+    })
+  }, [])
+
+  const clearRecentNavigation = useCallback(() => {
+    setRecentEntries([])
+    clearRecentNavigationEntries()
+  }, [])
 
   return (
     <div className="app-shell">
@@ -97,10 +126,59 @@ function App() {
         >
           <div className="app-sidebar__heading">
             <span>控制台</span>
-            <strong>数据管理</strong>
+            <strong>岗位能力工作台</strong>
           </div>
 
           <nav className="workspace-nav" aria-label="工作台模块">
+            <button
+              className="global-navigation-trigger"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={isGlobalNavigationOpen}
+              onClick={() => {
+                setIsMobileNavigationOpen(false)
+                setIsRecentNavigationOpen(false)
+                setIsGlobalNavigationOpen(true)
+              }}
+            >
+              <NavigationIcon name="all" />
+              <span>全部功能</span>
+              <i aria-hidden="true">›</i>
+            </button>
+            <button
+              className="recent-navigation-trigger"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={isRecentNavigationOpen}
+              onClick={() => {
+                setIsMobileNavigationOpen(false)
+                setIsGlobalNavigationOpen(false)
+                setIsRecentNavigationOpen(true)
+              }}
+            >
+              <NavigationIcon name="history" />
+              <span>最近访问</span>
+              <small>
+                {isRecentNavigationHidden
+                  ? '已隐藏'
+                  : recentEntries.length}
+              </small>
+              <i aria-hidden="true">›</i>
+            </button>
+            <p>工作台</p>
+            <button
+              type="button"
+              aria-pressed={activeSection === 'dashboard'}
+              aria-current={
+                activeSection === 'dashboard' ? 'page' : undefined
+              }
+              onClick={() => {
+                selectSection('dashboard')
+              }}
+            >
+              <NavigationIcon name="dashboard" />
+              <span>Dashboard</span>
+            </button>
             <p>数据管理</p>
             <button
               type="button"
@@ -112,7 +190,7 @@ function App() {
                 selectSection('data-sources')
               }}
             >
-              <WorkspaceIcon type="data-sources" />
+              <NavigationIcon name="database" />
               <span>数据源</span>
             </button>
             <button
@@ -125,7 +203,7 @@ function App() {
                 selectSection('imports')
               }}
             >
-              <WorkspaceIcon type="imports" />
+              <NavigationIcon name="imports" />
               <span>导入任务</span>
             </button>
           </nav>
@@ -147,16 +225,42 @@ function App() {
           />
         )}
 
+        {isGlobalNavigationOpen && (
+          <GlobalNavigationPanel
+            activeSection={activeSection}
+            onClose={closeGlobalNavigation}
+            onSelectSection={selectSection}
+          />
+        )}
+
+        {isRecentNavigationOpen && (
+          <RecentNavigationPanel
+            activeSection={activeSection}
+            entries={recentEntries}
+            isHidden={isRecentNavigationHidden}
+            onClear={clearRecentNavigation}
+            onClose={closeRecentNavigation}
+            onSelectSection={selectSection}
+            onToggleHidden={toggleRecentNavigationHidden}
+          />
+        )}
+
         <main id="workspace-content" className="workspace-content">
           <nav className="workspace-breadcrumb" aria-label="面包屑">
             <span>工作台</span>
             <span aria-hidden="true">/</span>
-            <span>数据管理</span>
+            <span>{workspaceSectionGroups[activeSection]}</span>
             <span aria-hidden="true">/</span>
             <strong>{workspaceSectionLabels[activeSection]}</strong>
           </nav>
 
-          {activeSection === 'data-sources' ? (
+          {activeSection === 'dashboard' ? (
+            <DashboardPage
+              onOpenImports={() => {
+                selectSection('imports')
+              }}
+            />
+          ) : activeSection === 'data-sources' ? (
             <DataSourcesPage />
           ) : (
             <ImportsPage />

@@ -1,0 +1,142 @@
+import type { NavigationIconName } from './NavigationIcon'
+
+export type WorkspaceSection =
+  | 'dashboard'
+  | 'data-sources'
+  | 'imports'
+
+export type NavigationItem = {
+  id: string
+  label: string
+  description: string
+  icon: NavigationIconName
+  status: 'available' | 'planned'
+  section?: WorkspaceSection
+}
+
+export type NavigationGroup = {
+  id: string
+  label: string
+  items: NavigationItem[]
+}
+
+export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
+  dashboard: 'Dashboard',
+  'data-sources': '数据源',
+  imports: '导入任务',
+}
+
+export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
+  dashboard: '运营概览',
+  'data-sources': '数据管理',
+  imports: '数据管理',
+}
+
+export const navigationGroups: NavigationGroup[] = [
+  {
+    id: 'workspace',
+    label: '工作台',
+    items: [
+      {
+        id: 'dashboard',
+        label: 'Dashboard',
+        description: '查看岗位、技能与导入质量概览',
+        icon: 'dashboard',
+        status: 'available',
+        section: 'dashboard',
+      },
+    ],
+  },
+  {
+    id: 'data-management',
+    label: '数据管理',
+    items: [
+      {
+        id: 'data-sources',
+        label: '数据源',
+        description: '维护岗位数据来源与信任等级',
+        icon: 'database',
+        status: 'available',
+        section: 'data-sources',
+      },
+      {
+        id: 'imports',
+        label: '导入任务',
+        description: '创建并查看岗位 JD 导入任务',
+        icon: 'imports',
+        status: 'available',
+        section: 'imports',
+      },
+      {
+        id: 'data-quality',
+        label: '数据清洗与质量',
+        description: '查看清洗、重复与质量证据',
+        icon: 'quality',
+        status: 'planned',
+      },
+    ],
+  },
+  {
+    id: 'job-insights',
+    label: '岗位洞察',
+    items: [
+      {
+        id: 'job-evolution',
+        label: '岗位发现与演化',
+        description: '追踪岗位版本、变化和新岗位',
+        icon: 'insights',
+        status: 'planned',
+      },
+    ],
+  },
+  {
+    id: 'capability-graph',
+    label: '能力图谱',
+    items: [
+      {
+        id: 'capability-graph',
+        label: '能力图谱',
+        description: '查看技能节点、关系与来源证据',
+        icon: 'graph',
+        status: 'planned',
+      },
+    ],
+  },
+  {
+    id: 'talent-services',
+    label: '人岗服务',
+    items: [
+      {
+        id: 'resume-matching',
+        label: '简历与匹配',
+        description: '分析匹配结果、差距与学习路径',
+        icon: 'matching',
+        status: 'planned',
+      },
+    ],
+  },
+  {
+    id: 'quality-evaluation',
+    label: '质量评估',
+    items: [
+      {
+        id: 'evaluation',
+        label: '评测',
+        description: '管理指标、测试集与失败样本',
+        icon: 'evaluation',
+        status: 'planned',
+      },
+    ],
+  },
+]
+
+export const availableNavigationItems = navigationGroups
+  .flatMap((group) => group.items)
+  .filter(
+    (item): item is NavigationItem & { section: WorkspaceSection } =>
+      item.status === 'available' && item.section !== undefined,
+  )
+
+export const navigationItemBySection = Object.fromEntries(
+  availableNavigationItems.map((item) => [item.section, item]),
+) as Record<WorkspaceSection, NavigationItem & { section: WorkspaceSection }>
