@@ -14,6 +14,7 @@ from artifex.api.schemas.job import (
     JobMutationResponse,
     JobMutationResult,
     JobPage,
+    JobSkill,
     JobSummary,
     PublishedJob,
     PublishJobRequest,
@@ -22,7 +23,9 @@ from artifex.api.schemas.job import (
 )
 from artifex.models.enums import JobField, JobLevel, ReviewStatus
 from artifex.ontology.job_publication import (
-    JobNotFoundError,
+    JobNotFoundError as PublicationJobNotFoundError,
+)
+from artifex.ontology.job_publication import (
     JobPublicationConflictError,
     JobPublicationService,
     JobVersionNotFoundError,
@@ -30,7 +33,10 @@ from artifex.ontology.job_publication import (
 )
 from artifex.ontology.job_service import (
     JobConflictError,
+    JobNotFoundError,
     JobService,
+    SkillConflictError,
+    SkillNotFoundError,
 )
 
 
@@ -102,9 +108,13 @@ async def list_jobs(
     response_model=JobMutationResponse,
     responses={
         **validation_error_response,
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "请求引用的技能不存在",
+        },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
-            "description": "岗位名称冲突",
+            "description": "岗位名称冲突或技能冲突",
         },
     },
 )
@@ -123,6 +133,16 @@ async def create_job(
             preferred_skills=[s.model_dump() for s in payload.preferred_skills],
             core_responsibilities=payload.core_responsibilities,
             application_scenarios=payload.application_scenarios,
+        )
+    except SkillNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("SKILL_NOT_FOUND", str(error)),
+        )
+    except SkillConflictError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("SKILL_CONFLICT", str(error)),
         )
     except JobConflictError as error:
         return JSONResponse(
@@ -178,8 +198,26 @@ async def get_job(
         change_reason=result.change_reason,
         core_responsibilities=result.core_responsibilities,
         application_scenarios=result.application_scenarios,
-        required_skills=[],
-        preferred_skills=[],
+        required_skills=[
+            JobSkill(
+                skill_id=s.skill_id,
+                skill_name=s.skill_name,
+                weight=s.weight,
+                confidence=s.confidence,
+                evidence_ids=s.evidence_ids,
+            )
+            for s in result.required_skills
+        ],
+        preferred_skills=[
+            JobSkill(
+                skill_id=s.skill_id,
+                skill_name=s.skill_name,
+                weight=s.weight,
+                confidence=s.confidence,
+                evidence_ids=s.evidence_ids,
+            )
+            for s in result.preferred_skills
+        ],
         created_at=result.created_at,
         updated_at=result.updated_at,
     )
@@ -194,11 +232,11 @@ async def get_job(
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
-            "description": "岗位不存在",
+            "description": "岗位或技能不存在",
         },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
-            "description": "岗位当前状态不能编辑",
+            "description": "岗位当前状态不能编辑或技能冲突",
         },
     },
 )
@@ -230,6 +268,16 @@ async def update_job(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except SkillNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("SKILL_NOT_FOUND", str(error)),
+        )
+    except SkillConflictError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("SKILL_CONFLICT", str(error)),
         )
     except JobConflictError as error:
         return JSONResponse(
@@ -279,7 +327,7 @@ async def publish_job(
                 review_note=payload.review_note,
             )
         )
-    except (JobNotFoundError, JobVersionNotFoundError):
+    except (PublicationJobNotFoundError, JobVersionNotFoundError):
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error(
@@ -302,4 +350,3 @@ async def publish_job(
 
 
 __all__ = ["create_job", "get_job", "list_jobs", "publish_job", "router", "update_job"]
-

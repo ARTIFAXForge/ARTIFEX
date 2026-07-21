@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from artifex.models.enums import JobField, JobLevel, ReviewStatus
-from artifex.models.job import Job, JobVersion
+from artifex.models.job import (
+    Job,
+    JobResponsibility,
+    JobScenario,
+    JobVersion,
+    JobVersionSkill,
+)
+from artifex.models.skill import Skill
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +28,22 @@ class JobSummaryRow:
     status: str
     confidence: float
     updated_at: object | None
+
+
+@dataclass(frozen=True, slots=True)
+class JobDetailRow:
+    job: Job
+    version: JobVersion
+
+
+@dataclass(frozen=True, slots=True)
+class JobSkillRow:
+    skill_id: str
+    skill_name: str
+    requirement_type: str
+    weight: Decimal
+    confidence: Decimal
+    evidence_ids: list[str]
 
 
 class JobRepository:
@@ -89,6 +114,13 @@ class JobRepository:
             select(Job).where(Job.job_id == job_id)
         )
 
+    async def get_by_id_for_update(self, job_id: str) -> Job | None:
+        return await self._session.scalar(
+            select(Job)
+            .where(Job.job_id == job_id)
+            .with_for_update()
+        )
+
     async def get_current_version(self, job_id: str) -> JobVersion | None:
         return await self._session.scalar(
             select(JobVersion)
@@ -99,14 +131,100 @@ class JobRepository:
             )
         )
 
+    async def get_by_id_with_version(self, job_id: str) -> JobDetailRow | None:
+        stmt = (
+            select(Job, JobVersion)
+            .join(JobVersion, JobVersion.job_id == Job.job_id)
+            .where(
+                Job.job_id == job_id,
+                JobVersion.version == Job.current_version,
+            )
+            .options(
+                selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
+                selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
+                selectinload(JobVersion.responsibilities),
+                selectinload(JobVersion.scenarios),
+            )
+        )
+        result = await self._session.execute(stmt)
+        row = result.first()
+        if row is None:
+            return None
+        job, version = row
+        return JobDetailRow(job=job, version=version)
+
+    async def get_skill_by_id(self, skill_id: str) -> Skill | None:
+        return await self._session.scalar(
+            select(Skill).where(Skill.skill_id == skill_id)
+        )
+
+    async def check_skills_exist(self, skill_ids: list[str]) -> list[str]:
+        if not skill_ids:
+            return []
+        result = await self._session.scalars(
+            select(Skill.skill_id).where(Skill.skill_id.in_(skill_ids))
+        )
+        return list(result.all())
+
+    async def get_version_skills(self, job_version_id: str) -> list[JobSkillRow]:
+        stmt = (
+            select(JobVersionSkill)
+            .where(JobVersionSkill.job_version_id == job_version_id)
+            .options(
+                selectinload(JobVersionSkill.skill),
+                selectinload(JobVersionSkill.evidences),
+            )
+            .order_by(JobVersionSkill.created_at.asc())
+        )
+        result = await self._session.scalars(stmt)
+        rows: list[JobSkillRow] = []
+        for jvs in result.all():
+            evidence_ids = [e.evidence_id for e in jvs.evidences]
+            rows.append(
+                JobSkillRow(
+                    skill_id=jvs.skill_id,
+                    skill_name=jvs.skill.name if jvs.skill else "",
+                    requirement_type=jvs.requirement_type,
+                    weight=jvs.weight,
+                    confidence=jvs.confidence,
+                    evidence_ids=evidence_ids,
+                )
+            )
+        return rows
+
+    async def get_responsibilities(self, job_version_id: str) -> list[str]:
+        result = await self._session.scalars(
+            select(JobResponsibility.content)
+            .where(JobResponsibility.job_version_id == job_version_id)
+            .order_by(JobResponsibility.sort_order.asc())
+        )
+        return list(result.all())
+
+    async def get_scenarios(self, job_version_id: str) -> list[str]:
+        result = await self._session.scalars(
+            select(JobScenario.content)
+            .where(JobScenario.job_version_id == job_version_id)
+            .order_by(JobScenario.sort_order.asc())
+        )
+        return list(result.all())
+
     def add_job(self, job: Job) -> None:
         self._session.add(job)
 
     def add_version(self, version: JobVersion) -> None:
         self._session.add(version)
 
+    def add_skill(self, skill: JobVersionSkill) -> None:
+        self._session.add(skill)
+
+    def add_responsibility(self, responsibility: JobResponsibility) -> None:
+        self._session.add(responsibility)
+
+    def add_scenario(self, scenario: JobScenario) -> None:
+        self._session.add(scenario)
+
     async def flush(self) -> None:
         await self._session.flush()
 
 
-__all__ = ["JobRepository", "JobSummaryRow"]
+__all__ = ["JobDetailRow", "JobRepository", "JobSkillRow", "JobSummaryRow"]
