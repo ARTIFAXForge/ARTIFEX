@@ -1,9 +1,8 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { GlobalNavigationPanel } from './components/navigation/GlobalNavigationPanel'
 import { NavigationIcon } from './components/navigation/NavigationIcon'
 import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
 import {
-  workspaceSectionGroups,
   workspaceSectionLabels,
   type WorkspaceSection,
 } from './components/navigation/navigationConfig'
@@ -17,8 +16,15 @@ import {
 } from './components/navigation/recentNavigation'
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
+import type { DataSource } from './features/data-sources/api'
 import { ImportsPage } from './features/imports/ImportsPage'
 import './App.css'
+
+type NavigationPanel = 'global' | 'recent'
+type NavigationOpenMode = 'hover' | 'manual' | null
+
+const navigationHoverOpenDelay = 220
+const navigationHoverCloseDelay = 180
 
 function App() {
   const [activeSection, setActiveSection] =
@@ -29,6 +35,10 @@ function App() {
     useState(false)
   const [isRecentNavigationOpen, setIsRecentNavigationOpen] =
     useState(false)
+  const [navigationOpenMode, setNavigationOpenMode] =
+    useState<NavigationOpenMode>(null)
+  const [managedImportSource, setManagedImportSource] =
+    useState<DataSource | null>(null)
   const [recentEntries, setRecentEntries] = useState(() =>
     addRecentNavigationEntry(
       readRecentNavigationEntries(),
@@ -37,14 +47,107 @@ function App() {
   )
   const [isRecentNavigationHidden, setIsRecentNavigationHidden] =
     useState(readRecentNavigationHidden)
+  const navigationHoverOpenTimerRef = useRef<number | null>(null)
+  const navigationHoverCloseTimerRef = useRef<number | null>(null)
+
+  const cancelNavigationHoverOpen = useCallback(() => {
+    if (navigationHoverOpenTimerRef.current !== null) {
+      window.clearTimeout(navigationHoverOpenTimerRef.current)
+      navigationHoverOpenTimerRef.current = null
+    }
+  }, [])
+
+  const cancelNavigationHoverClose = useCallback(() => {
+    if (navigationHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(navigationHoverCloseTimerRef.current)
+      navigationHoverCloseTimerRef.current = null
+    }
+  }, [])
 
   const closeGlobalNavigation = useCallback(() => {
+    cancelNavigationHoverOpen()
+    cancelNavigationHoverClose()
     setIsGlobalNavigationOpen(false)
-  }, [])
+    setNavigationOpenMode(null)
+  }, [cancelNavigationHoverClose, cancelNavigationHoverOpen])
 
   const closeRecentNavigation = useCallback(() => {
+    cancelNavigationHoverOpen()
+    cancelNavigationHoverClose()
     setIsRecentNavigationOpen(false)
-  }, [])
+    setNavigationOpenMode(null)
+  }, [cancelNavigationHoverClose, cancelNavigationHoverOpen])
+
+  const openNavigationPanel = useCallback(
+    (panel: NavigationPanel, mode: Exclude<NavigationOpenMode, null>) => {
+      cancelNavigationHoverOpen()
+      cancelNavigationHoverClose()
+      setIsMobileNavigationOpen(false)
+      setIsGlobalNavigationOpen(panel === 'global')
+      setIsRecentNavigationOpen(panel === 'recent')
+      setNavigationOpenMode(mode)
+    },
+    [cancelNavigationHoverClose, cancelNavigationHoverOpen],
+  )
+
+  const openNavigationPanelOnHover = useCallback(
+    (panel: NavigationPanel) => {
+      if (
+        !window.matchMedia(
+          '(min-width: 761px) and (hover: hover) and (pointer: fine)',
+        ).matches
+      ) {
+        return
+      }
+
+      cancelNavigationHoverClose()
+      cancelNavigationHoverOpen()
+      navigationHoverOpenTimerRef.current = window.setTimeout(() => {
+        navigationHoverOpenTimerRef.current = null
+        openNavigationPanel(panel, 'hover')
+      }, navigationHoverOpenDelay)
+    },
+    [
+      cancelNavigationHoverClose,
+      cancelNavigationHoverOpen,
+      openNavigationPanel,
+    ],
+  )
+
+  const scheduleNavigationHoverClose = useCallback(
+    (panel: NavigationPanel) => {
+      cancelNavigationHoverOpen()
+
+      if (navigationOpenMode !== 'hover') {
+        return
+      }
+
+      cancelNavigationHoverClose()
+      navigationHoverCloseTimerRef.current = window.setTimeout(() => {
+        if (panel === 'global') {
+          setIsGlobalNavigationOpen(false)
+        } else {
+          setIsRecentNavigationOpen(false)
+        }
+
+        setNavigationOpenMode(null)
+        navigationHoverCloseTimerRef.current = null
+      }, navigationHoverCloseDelay)
+    },
+    [
+      cancelNavigationHoverClose,
+      cancelNavigationHoverOpen,
+      navigationOpenMode,
+    ],
+  )
+
+  useEffect(
+    () => () => {
+      cancelNavigationHoverOpen()
+      cancelNavigationHoverClose()
+    },
+    [cancelNavigationHoverClose, cancelNavigationHoverOpen],
+  )
 
   function selectSection(section: WorkspaceSection) {
     const nextRecentEntries = addRecentNavigationEntry(
@@ -53,11 +156,33 @@ function App() {
     )
 
     setActiveSection(section)
+    setManagedImportSource(null)
     setRecentEntries(nextRecentEntries)
     writeRecentNavigationEntries(nextRecentEntries)
+    cancelNavigationHoverOpen()
+    cancelNavigationHoverClose()
     setIsMobileNavigationOpen(false)
     setIsGlobalNavigationOpen(false)
     setIsRecentNavigationOpen(false)
+    setNavigationOpenMode(null)
+  }
+
+  function openSourceImports(source: DataSource) {
+    const nextRecentEntries = addRecentNavigationEntry(
+      recentEntries,
+      'data-sources',
+    )
+
+    setActiveSection('data-sources')
+    setManagedImportSource(source)
+    setRecentEntries(nextRecentEntries)
+    writeRecentNavigationEntries(nextRecentEntries)
+    cancelNavigationHoverOpen()
+    cancelNavigationHoverClose()
+    setIsMobileNavigationOpen(false)
+    setIsGlobalNavigationOpen(false)
+    setIsRecentNavigationOpen(false)
+    setNavigationOpenMode(null)
   }
 
   const toggleRecentNavigationHidden = useCallback(() => {
@@ -135,10 +260,14 @@ function App() {
               type="button"
               aria-haspopup="dialog"
               aria-expanded={isGlobalNavigationOpen}
+              onMouseEnter={() => {
+                openNavigationPanelOnHover('global')
+              }}
+              onMouseLeave={() => {
+                scheduleNavigationHoverClose('global')
+              }}
               onClick={() => {
-                setIsMobileNavigationOpen(false)
-                setIsRecentNavigationOpen(false)
-                setIsGlobalNavigationOpen(true)
+                openNavigationPanel('global', 'manual')
               }}
             >
               <NavigationIcon name="all" />
@@ -150,10 +279,14 @@ function App() {
               type="button"
               aria-haspopup="dialog"
               aria-expanded={isRecentNavigationOpen}
+              onMouseEnter={() => {
+                openNavigationPanelOnHover('recent')
+              }}
+              onMouseLeave={() => {
+                scheduleNavigationHoverClose('recent')
+              }}
               onClick={() => {
-                setIsMobileNavigationOpen(false)
-                setIsGlobalNavigationOpen(false)
-                setIsRecentNavigationOpen(true)
+                openNavigationPanel('recent', 'manual')
               }}
             >
               <NavigationIcon name="history" />
@@ -165,8 +298,8 @@ function App() {
               </small>
               <i aria-hidden="true">›</i>
             </button>
-            <p>工作台</p>
             <button
+              className="workspace-nav__overview"
               type="button"
               aria-pressed={activeSection === 'dashboard'}
               aria-current={
@@ -193,6 +326,7 @@ function App() {
               <NavigationIcon name="database" />
               <span>数据源</span>
             </button>
+            <p>任务监控</p>
             <button
               type="button"
               aria-pressed={activeSection === 'imports'}
@@ -204,7 +338,7 @@ function App() {
               }}
             >
               <NavigationIcon name="imports" />
-              <span>导入任务</span>
+              <span>任务中心</span>
             </button>
           </nav>
 
@@ -228,6 +362,11 @@ function App() {
         {isGlobalNavigationOpen && (
           <GlobalNavigationPanel
             activeSection={activeSection}
+            focusOnOpen={navigationOpenMode !== 'hover'}
+            onHoverEnter={cancelNavigationHoverClose}
+            onHoverLeave={() => {
+              scheduleNavigationHoverClose('global')
+            }}
             onClose={closeGlobalNavigation}
             onSelectSection={selectSection}
           />
@@ -237,9 +376,14 @@ function App() {
           <RecentNavigationPanel
             activeSection={activeSection}
             entries={recentEntries}
+            focusOnOpen={navigationOpenMode !== 'hover'}
             isHidden={isRecentNavigationHidden}
             onClear={clearRecentNavigation}
             onClose={closeRecentNavigation}
+            onHoverEnter={cancelNavigationHoverClose}
+            onHoverLeave={() => {
+              scheduleNavigationHoverClose('recent')
+            }}
             onSelectSection={selectSection}
             onToggleHidden={toggleRecentNavigationHidden}
           />
@@ -247,11 +391,38 @@ function App() {
 
         <main id="workspace-content" className="workspace-content">
           <nav className="workspace-breadcrumb" aria-label="面包屑">
-            <span>工作台</span>
+            {activeSection === 'dashboard' ? (
+              <span>工作台</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  selectSection('dashboard')
+                }}
+              >
+                工作台
+              </button>
+            )}
             <span aria-hidden="true">/</span>
-            <span>{workspaceSectionGroups[activeSection]}</span>
-            <span aria-hidden="true">/</span>
-            <strong>{workspaceSectionLabels[activeSection]}</strong>
+            {activeSection === 'data-sources' &&
+            managedImportSource ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectSection('data-sources')
+                  }}
+                >
+                  {workspaceSectionLabels[activeSection]}
+                </button>
+                <span aria-hidden="true">/</span>
+                <strong title={managedImportSource.name}>
+                  {managedImportSource.name}
+                </strong>
+              </>
+            ) : (
+              <strong>{workspaceSectionLabels[activeSection]}</strong>
+            )}
           </nav>
 
           {activeSection === 'dashboard' ? (
@@ -260,10 +431,24 @@ function App() {
                 selectSection('imports')
               }}
             />
+          ) : activeSection === 'data-sources' &&
+            managedImportSource ? (
+            <ImportsPage
+              key={managedImportSource.source_id}
+              source={managedImportSource}
+              onBackToDataSources={() => {
+                setManagedImportSource(null)
+              }}
+            />
           ) : activeSection === 'data-sources' ? (
-            <DataSourcesPage />
+            <DataSourcesPage onManageImports={openSourceImports} />
           ) : (
-            <ImportsPage />
+            <ImportsPage
+              key="global-import-center"
+              onOpenDataSources={() => {
+                selectSection('data-sources')
+              }}
+            />
           )}
         </main>
       </div>

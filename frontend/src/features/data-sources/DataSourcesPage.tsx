@@ -3,6 +3,7 @@ import { ApiRequestError } from '../../api/client'
 import { CreateDataSourceForm } from './CreateDataSourceForm'
 import {
   getDataSources,
+  type DataSource,
   type DataSourcePage,
   type SourceType,
   type TrustLevel,
@@ -44,6 +45,10 @@ type DataSourcesState =
   | { status: 'success'; data: DataSourcePage }
   | { status: 'error'; message: string }
 
+type DataSourcesPageProps = {
+  onManageImports: (source: DataSource) => void
+}
+
 function getErrorMessage(error: unknown): string {
   if (
     error instanceof ApiRequestError &&
@@ -67,7 +72,9 @@ function getErrorMessage(error: unknown): string {
   return '发生未知错误'
 }
 
-export function DataSourcesPage() {
+export function DataSourcesPage({
+  onManageImports,
+}: DataSourcesPageProps) {
   const [sourceTypeFilter, setSourceTypeFilter] =
     useState<SourceType | ''>('')
 
@@ -123,32 +130,41 @@ export function DataSourcesPage() {
       <header className="workspace-page__header">
         <p>数据接入</p>
         <h2 id="data-sources-heading">数据源</h2>
-        <p>管理用于岗位发现与能力演化分析的多源数据。</p>
+        <p>
+          先建立数据源，再从列表进入对应数据源的岗位导入管理。
+        </p>
       </header>
 
       <div className="workspace-panel workspace-toolbar data-source-filter">
-        <label htmlFor="data-source-type-filter">
-          按数据源类型筛选
-        </label>
+        <div className="workspace-toolbar__lead data-source-filter__intro">
+          <div>
+            <strong>筛选条件</strong>
+            <small>按来源类型快速定位</small>
+          </div>
+        </div>
+        <div className="workspace-toolbar__control">
+          <label htmlFor="data-source-type-filter">
+            数据源类型
+          </label>
+          <select
+            id="data-source-type-filter"
+            value={sourceTypeFilter}
+            onChange={(event) => {
+              setPage(1)
+              setSourceTypeFilter(
+                event.target.value as SourceType | '',
+              )
+            }}
+          >
+            <option value="">全部类型</option>
 
-        <select
-          id="data-source-type-filter"
-          value={sourceTypeFilter}
-          onChange={(event) => {
-            setPage(1)
-            setSourceTypeFilter(
-              event.target.value as SourceType | '',
-            )
-          }}
-        >
-          <option value="">全部类型</option>
-
-          {sourceTypeOrder.map((sourceType) => (
-            <option key={sourceType} value={sourceType}>
-              {sourceTypeLabels[sourceType]}
-            </option>
-          ))}
-        </select>
+            {sourceTypeOrder.map((sourceType) => (
+              <option key={sourceType} value={sourceType}>
+                {sourceTypeLabels[sourceType]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {state.status === 'loading' && (
@@ -192,8 +208,11 @@ export function DataSourcesPage() {
                 <div className="resource-table-panel__header">
                   <div>
                     <h3>数据源列表</h3>
-                    <p>共 {state.data.total} 个数据源</p>
+                    <p>统一查看来源身份、状态和导入入口</p>
                   </div>
+                  <span className="resource-table-panel__count">
+                    共 {state.data.total} 个数据源
+                  </span>
                 </div>
 
                 <div className="resource-table-shell">
@@ -206,6 +225,7 @@ export function DataSourcesPage() {
                         <th scope="col">状态</th>
                         <th scope="col">来源地址</th>
                         <th scope="col">授权信息</th>
+                        <th scope="col">操作</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -252,6 +272,7 @@ export function DataSourcesPage() {
                                 rel="noreferrer"
                               >
                                 {source.base_url}
+                                <span aria-hidden="true">↗</span>
                               </a>
                             ) : (
                               '—'
@@ -259,6 +280,18 @@ export function DataSourcesPage() {
                           </td>
                           <td data-label="授权信息">
                             {source.license ?? '—'}
+                          </td>
+                          <td data-label="操作">
+                            <button
+                              className="resource-table__action"
+                              type="button"
+                              onClick={() => {
+                                onManageImports(source)
+                              }}
+                            >
+                              管理导入
+                              <span aria-hidden="true">›</span>
+                            </button>
                           </td>
                         </tr>
                       ))}

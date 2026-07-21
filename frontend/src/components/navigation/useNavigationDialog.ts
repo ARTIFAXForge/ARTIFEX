@@ -9,6 +9,7 @@ const focusableSelector = [
 
 export function useNavigationDialog<T extends HTMLElement>(
   onClose: () => void,
+  focusOnOpen = true,
 ) {
   const panelRef = useRef<HTMLElement>(null)
   const initialFocusRef = useRef<T>(null)
@@ -21,7 +22,10 @@ export function useNavigationDialog<T extends HTMLElement>(
     const originalOverflow = document.body.style.overflow
 
     document.body.style.overflow = 'hidden'
-    initialFocusRef.current?.focus()
+
+    if (focusOnOpen) {
+      initialFocusRef.current?.focus()
+    }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -45,6 +49,12 @@ export function useNavigationDialog<T extends HTMLElement>(
       const firstElement = focusableElements[0]
       const lastElement = focusableElements[focusableElements.length - 1]
 
+      if (!panelRef.current.contains(document.activeElement)) {
+        event.preventDefault()
+        ;(event.shiftKey ? lastElement : firstElement).focus()
+        return
+      }
+
       if (event.shiftKey && document.activeElement === firstElement) {
         event.preventDefault()
         lastElement.focus()
@@ -64,7 +74,7 @@ export function useNavigationDialog<T extends HTMLElement>(
       document.body.style.overflow = originalOverflow
       previouslyFocused?.focus()
     }
-  }, [onClose])
+  }, [focusOnOpen, onClose])
 
   return { initialFocusRef, panelRef }
 }

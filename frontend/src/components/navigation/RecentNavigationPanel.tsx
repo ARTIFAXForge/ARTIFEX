@@ -11,9 +11,12 @@ import { useNavigationDialog } from './useNavigationDialog'
 type RecentNavigationPanelProps = {
   activeSection: WorkspaceSection
   entries: RecentNavigationEntry[]
+  focusOnOpen: boolean
   isHidden: boolean
   onClear: () => void
   onClose: () => void
+  onHoverEnter: () => void
+  onHoverLeave: () => void
   onSelectSection: (section: WorkspaceSection) => void
   onToggleHidden: () => void
 }
@@ -89,16 +92,19 @@ function formatVisitTime(timestamp: number): string {
 export function RecentNavigationPanel({
   activeSection,
   entries,
+  focusOnOpen,
   isHidden,
   onClear,
   onClose,
+  onHoverEnter,
+  onHoverLeave,
   onSelectSection,
   onToggleHidden,
 }: RecentNavigationPanelProps) {
   const [isActionsOpen, setIsActionsOpen] = useState(false)
   const actionsRef = useRef<HTMLDivElement>(null)
   const { initialFocusRef: closeRef, panelRef } =
-    useNavigationDialog<HTMLButtonElement>(onClose)
+    useNavigationDialog<HTMLButtonElement>(onClose, focusOnOpen)
   const groups = useMemo(() => createRecentGroups(entries), [entries])
 
   useEffect(() => {
@@ -136,6 +142,8 @@ export function RecentNavigationPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="recent-navigation-title"
+        onMouseEnter={onHoverEnter}
+        onMouseLeave={onHoverLeave}
       >
         <header className="recent-navigation-panel__header">
           <div>

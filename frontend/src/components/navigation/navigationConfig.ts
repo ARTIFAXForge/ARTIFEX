@@ -23,19 +23,19 @@ export type NavigationGroup = {
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   dashboard: 'Dashboard',
   'data-sources': '数据源',
-  imports: '导入任务',
+  imports: '任务中心',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   dashboard: '运营概览',
   'data-sources': '数据管理',
-  imports: '数据管理',
+  imports: '任务监控',
 }
 
 export const navigationGroups: NavigationGroup[] = [
   {
-    id: 'workspace',
-    label: '工作台',
+    id: 'overview',
+    label: '运营概览',
     items: [
       {
         id: 'dashboard',
@@ -60,19 +60,25 @@ export const navigationGroups: NavigationGroup[] = [
         section: 'data-sources',
       },
       {
-        id: 'imports',
-        label: '导入任务',
-        description: '创建并查看岗位 JD 导入任务',
-        icon: 'imports',
-        status: 'available',
-        section: 'imports',
-      },
-      {
         id: 'data-quality',
         label: '数据清洗与质量',
         description: '查看清洗、重复与质量证据',
         icon: 'quality',
         status: 'planned',
+      },
+    ],
+  },
+  {
+    id: 'task-monitoring',
+    label: '任务监控',
+    items: [
+      {
+        id: 'imports',
+        label: '任务中心',
+        description: '跨数据源查看岗位 JD 导入任务',
+        icon: 'imports',
+        status: 'available',
+        section: 'imports',
       },
     ],
   },

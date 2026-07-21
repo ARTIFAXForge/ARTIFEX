@@ -12,18 +12,24 @@ import { useNavigationDialog } from './useNavigationDialog'
 
 type GlobalNavigationPanelProps = {
   activeSection: WorkspaceSection
+  focusOnOpen: boolean
   onClose: () => void
+  onHoverEnter: () => void
+  onHoverLeave: () => void
   onSelectSection: (section: WorkspaceSection) => void
 }
 
 export function GlobalNavigationPanel({
   activeSection,
+  focusOnOpen,
   onClose,
+  onHoverEnter,
+  onHoverLeave,
   onSelectSection,
 }: GlobalNavigationPanelProps) {
   const [query, setQuery] = useState('')
   const { initialFocusRef: searchRef, panelRef } =
-    useNavigationDialog<HTMLInputElement>(onClose)
+    useNavigationDialog<HTMLInputElement>(onClose, focusOnOpen)
 
   const filteredGroups = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
@@ -66,6 +72,8 @@ export function GlobalNavigationPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="global-navigation-title"
+        onMouseEnter={onHoverEnter}
+        onMouseLeave={onHoverLeave}
       >
         <aside className="global-navigation-panel__rail">
           <div className="global-navigation-panel__rail-heading">
