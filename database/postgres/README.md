@@ -146,12 +146,18 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 | `cleaned_posting_id` | `text` PK | 例如 `cleaned_job_*` |
 | `raw_posting_id` | `text` FK, UNIQUE | 关联 `raw_job_postings.raw_posting_id` |
 | `content_hash` | `varchar(64)` | `normalized_title + normalized_text` 的 SHA-256 |
+| `canonical_raw_posting_id` | `text` FK，可空 | 相同清洗内容的 canonical 原始 JD；canonical 行为空 |
+| `dedup_status` | `varchar(30)` | `canonical` 或 `duplicate_content`，并与 canonical 引用保持一致 |
 | `cleaning_result` | `json` | 完整 `JobCleaningResult`，含 `segments[].segment_id` |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
 `cleaning_result` 必须先通过 `contracts/data/job-cleaning.schema.json` 校验。抽取器
 只能引用其中实际存在的 `segment_id`，不得生成新的 segment ID。
+
+`content_hash` 相同的 canonical 行全局只能有一条：数据库通过部分唯一索引限制
+`canonical_raw_posting_id IS NULL` 的记录。重复内容保留自己的原始来源与清洗结果，
+将 `canonical_raw_posting_id` 指向 canonical 行，并在后续处理时复用其已成功的抽取结果。
 
 ## 导入任务
 
@@ -232,6 +238,8 @@ Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约
 | `model_name` | `varchar(200)` | 模型名称 |
 | `prompt_version` | `varchar(50)` | 提示词版本 |
 | `schema_version` | `varchar(50)` | 结构化输出版本 |
+| `extraction_fingerprint` | `char(64)` | 清洗内容、模型、Prompt、Schema、抽取器版本的稳定 SHA-256 |
+| `job_version_id` | `text` FK，可空 | 成功抽取产出的岗位版本，用于重复内容复用 |
 | `status` | `varchar(20)` | 执行状态 |
 | `parsed_result` | `jsonb` | Schema 校验后的中间结果 |
 | `raw_response` | `jsonb` | 模型原始响应，可空 |
@@ -241,6 +249,11 @@ Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约
 | `error_message` | `text` | 失败原因，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `finished_at` | `timestamptz` | 完成时间，可空 |
+
+相同 `extraction_fingerprint` 的成功运行全局只能有一条。Worker 在调用 LLM 前以
+该 fingerprint 获取事务级 advisory lock：命中成功运行时复用已有岗位版本并仅追加
+来源关联；未命中时持锁完成抽取和持久化。部分唯一索引同时保证异常恢复或其他写入路径
+不会创建第二条成功运行；迁移前遗留的 `legacy` 行不参与这一去重约束。
 
 ### `evidences`
 
@@ -380,16 +393,17 @@ approved ─────→ draft（withdraw）
 | `contribution_weight` | `numeric(5,4)` | 对该版本的贡献权重 |
 | `created_at` | `timestamptz` | 创建时间 |
 
-联合主键：
+联合主键与约束：
 
 ```sql
 PRIMARY KEY (job_version_id, raw_posting_id)
+CHECK (contribution_weight IS NULL OR contribution_weight BETWEEN 0 AND 1)
 ```
 
 创建岗位版本时，Service 应根据所有 `JobSkillInput.evidence_ids` 查询
 `evidences.raw_posting_id`，去重后写入 `job_version_sources`，保证岗位版本可以
-回溯到原始 JD。`contribution_weight` 的计算口径目前没有 API 或评测依据，保持
-“待确认”；实现前不得自行填入随机权重。
+回溯到原始 JD。`contribution_weight` 的计算口径目前没有 API 或评测依据，因此可为空；
+填入时必须是 `0` 到 `1` 的确定性值，不能自行填入随机权重。
 
 ### `job_responsibilities`
 
@@ -403,6 +417,8 @@ PRIMARY KEY (job_version_id, raw_posting_id)
 | `sort_order` | `integer` |
 | `confidence` | `numeric(5,4)` |
 | `created_at` | `timestamptz` |
+
+`confidence` 使用 `numeric(5,4)`，并受 `CHECK (confidence BETWEEN 0 AND 1)` 保护。
 
 ### `job_scenarios`
 

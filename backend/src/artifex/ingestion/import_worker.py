@@ -176,18 +176,19 @@ class ImportWorker:
         item: ImportWorkItem,
         fields: tuple[FieldCatalogEntry, ...],
     ) -> None:
-        await self._mark_item_processing(item)
+        extraction_fingerprint = _extraction_fingerprint(
+            content_hash=item.content_hash,
+            model_name=self._extractor.model_name,
+            prompt_version=self._extractor.prompt_version,
+            schema_version=self._extractor.schema_version,
+            extractor_version=self._extractor.extractor_version,
+        )
         started_at = perf_counter()
         try:
-            extraction_fingerprint = _extraction_fingerprint(
-                content_hash=item.content_hash,
-                model_name=self._extractor.model_name,
-                prompt_version=self._extractor.prompt_version,
-                schema_version=self._extractor.schema_version,
-                extractor_version=self._extractor.extractor_version,
-            )
             async with self._session_factory() as session:
                 extraction_repository = self._extraction_repository_factory(session)
+                await extraction_repository.lock_fingerprint(extraction_fingerprint)
+                await self._mark_item_processing(item, session)
                 existing_run = await extraction_repository.find_succeeded_by_fingerprint(
                     extraction_fingerprint
                 )
@@ -209,32 +210,34 @@ class ImportWorker:
                     await import_repository.refresh_task_progress(task_id)
                     await session.commit()
                     return
-            try:
-                outcome = await self._extractor.extract(
-                    item.cleaning_result,
-                    fields=fields,
-                )
-            except JobExtractionError as error:
-                latency_ms = round((perf_counter() - started_at) * 1000)
-                logger.warning(
-                    "Import item extraction failed: task_id={}, "
-                    "raw_posting_id={}, error={}",
-                    task_id,
-                    item.raw_posting_id,
-                    error,
-                )
-                await self._store_failure(
-                    task_id=task_id,
-                    item=item,
-                    error=error,
-                    latency_ms=latency_ms,
-                )
-            else:
-                await self._store_success(
-                    task_id=task_id,
-                    item=item,
-                    outcome=outcome,
-                )
+                try:
+                    outcome = await self._extractor.extract(
+                        item.cleaning_result,
+                        fields=fields,
+                    )
+                except JobExtractionError as error:
+                    latency_ms = round((perf_counter() - started_at) * 1000)
+                    logger.warning(
+                        "Import item extraction failed: task_id={}, "
+                        "raw_posting_id={}, error={}",
+                        task_id,
+                        item.raw_posting_id,
+                        error,
+                    )
+                    await self._store_failure(
+                        session,
+                        task_id=task_id,
+                        item=item,
+                        error=error,
+                        latency_ms=latency_ms,
+                    )
+                else:
+                    await self._store_success(
+                        session,
+                        task_id=task_id,
+                        item=item,
+                        outcome=outcome,
+                    )
         except Exception as error:
             logger.exception(
                 "Import item processing failed unexpectedly; attempting "
@@ -249,17 +252,28 @@ class ImportWorker:
                 error=error,
             )
 
-    async def _mark_item_processing(self, item: ImportWorkItem) -> None:
-        async with self._session_factory() as session:
-            repository = self._import_repository_factory(session)
+    async def _mark_item_processing(
+        self,
+        item: ImportWorkItem,
+        session: AsyncSession | None = None,
+    ) -> None:
+        async def _do_mark(s: AsyncSession) -> None:
+            repository = self._import_repository_factory(s)
             await repository.mark_item_processing(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
             )
-            await session.commit()
+
+        if session is not None:
+            await _do_mark(session)
+        else:
+            async with self._session_factory() as new_session:
+                await _do_mark(new_session)
+                await new_session.commit()
 
     async def _store_success(
         self,
+        session: AsyncSession,
         *,
         task_id: str,
         item: ImportWorkItem,
@@ -271,7 +285,7 @@ class ImportWorker:
             content_hash=item.content_hash,
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
-            schema_version=outcome.result.schema_version,
+            schema_version=self._extractor.schema_version,
             extractor_version=self._extractor.extractor_version,
         )
         run = ExtractionRun(
@@ -280,7 +294,7 @@ class ImportWorker:
             cleaned_posting_id=item.cleaned_posting_id,
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
-            schema_version=outcome.result.schema_version,
+            schema_version=self._extractor.schema_version,
             extraction_fingerprint=extraction_fingerprint,
             status=ExtractionStatus.SUCCEEDED.value,
             parsed_result=outcome.result.model_dump(mode="json"),
@@ -300,7 +314,7 @@ class ImportWorker:
             evidence.segment_id: evidence for evidence in evidences
         }
 
-        async with self._session_factory() as session:
+        if True:
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
             job_skill_repository = self._job_skill_repository_factory(session)
@@ -438,6 +452,7 @@ class ImportWorker:
 
     async def _store_failure(
         self,
+        session: AsyncSession,
         *,
         task_id: str,
         item: ImportWorkItem,
@@ -466,7 +481,7 @@ class ImportWorker:
             finished_at=finished_at,
         )
 
-        async with self._session_factory() as session:
+        if True:
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
             extraction_repository.add_run(run)

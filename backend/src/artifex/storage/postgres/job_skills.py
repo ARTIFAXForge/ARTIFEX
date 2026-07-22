@@ -132,7 +132,7 @@ class JobSkillRepository:
         *,
         job_version_id: str,
         raw_posting_id: str,
-        contribution_weight: float,
+        contribution_weight: float | None = None,
     ) -> None:
         await self._session.execute(
             insert(JobVersionSource)
