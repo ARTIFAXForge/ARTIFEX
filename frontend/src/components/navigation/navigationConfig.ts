@@ -3,7 +3,9 @@ import type { NavigationIconName } from './NavigationIcon'
 export type WorkspaceSection =
   | 'dashboard'
   | 'data-sources'
+  | 'fields'
   | 'imports'
+  | 'reviews'
 
 export type NavigationItem = {
   id: string
@@ -23,13 +25,17 @@ export type NavigationGroup = {
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   dashboard: 'Dashboard',
   'data-sources': '数据源',
+  fields: '领域字典',
   imports: '任务中心',
+  reviews: '审核中心',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   dashboard: '运营概览',
   'data-sources': '数据管理',
+  fields: '数据管理',
   imports: '任务监控',
+  reviews: '任务监控',
 }
 
 export const navigationGroups: NavigationGroup[] = [
@@ -60,6 +66,14 @@ export const navigationGroups: NavigationGroup[] = [
         section: 'data-sources',
       },
       {
+        id: 'fields',
+        label: '领域字典',
+        description: '查看岗位领域代码与发布状态',
+        icon: 'dictionary',
+        status: 'available',
+        section: 'fields',
+      },
+      {
         id: 'data-quality',
         label: '数据清洗与质量',
         description: '查看清洗、重复与质量证据',
@@ -79,6 +93,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'imports',
         status: 'available',
         section: 'imports',
+      },
+      {
+        id: 'reviews',
+        label: '审核中心',
+        description: '统一查看岗位、技能与领域审核队列',
+        icon: 'review',
+        status: 'available',
+        section: 'reviews',
       },
     ],
   },

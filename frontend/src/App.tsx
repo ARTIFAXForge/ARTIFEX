@@ -19,7 +19,9 @@ import {
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import type { DataSource } from './features/data-sources/api'
+import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
+import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import './App.css'
 
 type NavigationPanel = 'global' | 'recent'
@@ -209,6 +211,46 @@ function App() {
     clearRecentNavigationEntries()
   }, [])
 
+  function renderWorkspaceContent() {
+    switch (activeSection) {
+      case 'dashboard':
+        return (
+          <DashboardPage
+            onOpenImports={() => {
+              selectSection('imports')
+            }}
+          />
+        )
+      case 'data-sources':
+        if (managedImportSource) {
+          return (
+            <ImportsPage
+              key={managedImportSource.source_id}
+              source={managedImportSource}
+              onBackToDataSources={() => {
+                setManagedImportSource(null)
+              }}
+            />
+          )
+        }
+
+        return <DataSourcesPage onManageImports={openSourceImports} />
+      case 'fields':
+        return <OccupationFieldsPage />
+      case 'reviews':
+        return <ReviewCenterPage />
+      case 'imports':
+        return (
+          <ImportsPage
+            key="global-import-center"
+            onOpenDataSources={() => {
+              selectSection('data-sources')
+            }}
+          />
+        )
+    }
+  }
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#workspace-content">
@@ -337,6 +379,19 @@ function App() {
               <NavigationIcon name="database" />
               <span>数据源</span>
             </button>
+            <button
+              type="button"
+              aria-pressed={activeSection === 'fields'}
+              aria-current={
+                activeSection === 'fields' ? 'page' : undefined
+              }
+              onClick={() => {
+                selectSection('fields')
+              }}
+            >
+              <NavigationIcon name="dictionary" />
+              <span>领域字典</span>
+            </button>
             <p>任务监控</p>
             <button
               type="button"
@@ -350,6 +405,19 @@ function App() {
             >
               <NavigationIcon name="imports" />
               <span>任务中心</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeSection === 'reviews'}
+              aria-current={
+                activeSection === 'reviews' ? 'page' : undefined
+              }
+              onClick={() => {
+                selectSection('reviews')
+              }}
+            >
+              <NavigationIcon name="review" />
+              <span>审核中心</span>
             </button>
           </nav>
 
@@ -457,31 +525,7 @@ function App() {
             )}
           </nav>
 
-          {activeSection === 'dashboard' ? (
-            <DashboardPage
-              onOpenImports={() => {
-                selectSection('imports')
-              }}
-            />
-          ) : activeSection === 'data-sources' &&
-            managedImportSource ? (
-            <ImportsPage
-              key={managedImportSource.source_id}
-              source={managedImportSource}
-              onBackToDataSources={() => {
-                setManagedImportSource(null)
-              }}
-            />
-          ) : activeSection === 'data-sources' ? (
-            <DataSourcesPage onManageImports={openSourceImports} />
-          ) : (
-            <ImportsPage
-              key="global-import-center"
-              onOpenDataSources={() => {
-                selectSection('data-sources')
-              }}
-            />
-          )}
+          {renderWorkspaceContent()}
         </main>
       </div>
     </div>
