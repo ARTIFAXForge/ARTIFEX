@@ -67,8 +67,9 @@ class ImportTaskRepository:
 
     async def lock_content_hashes(self, content_hashes: list[str]) -> None:
         for content_hash in sorted(set(content_hashes)):
+            lock_name = f"artifex:cleaned-content:{content_hash}"
             await self._session.execute(
-                select(func.pg_advisory_xact_lock(func.hashtextextended(content_hash, 0)))
+                select(func.pg_advisory_xact_lock(func.hashtextextended(lock_name, 0)))
             )
 
     async def canonical_raw_posting_ids_by_content_hashes(

@@ -17,34 +17,144 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+_CLEAN_CANONICALS_SQL = """
+WITH ranked AS (
+    SELECT
+        raw_posting_id,
+        first_value(raw_posting_id) OVER (
+            PARTITION BY content_hash ORDER BY created_at, raw_posting_id
+        ) AS canonical_raw_posting_id,
+        row_number() OVER (
+            PARTITION BY content_hash ORDER BY created_at, raw_posting_id
+        ) AS row_number
+    FROM cleaned_job_postings
+)
+UPDATE cleaned_job_postings AS cleaned
+SET
+    canonical_raw_posting_id = CASE
+        WHEN ranked.row_number = 1 THEN NULL
+        ELSE ranked.canonical_raw_posting_id
+    END,
+    dedup_status = CASE
+        WHEN ranked.row_number = 1 THEN 'canonical'
+        ELSE 'duplicate_content'
+    END
+FROM ranked
+WHERE cleaned.raw_posting_id = ranked.raw_posting_id
+"""
+
+
 def upgrade() -> None:
-    op.execute(
-        """
-        WITH ranked AS (
-            SELECT
-                raw_posting_id,
-                first_value(raw_posting_id) OVER (
-                    PARTITION BY content_hash ORDER BY created_at, raw_posting_id
-                ) AS canonical_raw_posting_id,
-                row_number() OVER (
-                    PARTITION BY content_hash ORDER BY created_at, raw_posting_id
-                ) AS row_number
+    # Guard: skip cleanup when canonical dedup is already consistent.
+    duplicate_canonicals = op.get_bind().execute(
+        sa.text(
+            """
+            SELECT 1
             FROM cleaned_job_postings
+            WHERE canonical_raw_posting_id IS NULL
+              AND dedup_status = 'canonical'
+            GROUP BY content_hash
+            HAVING count(*) > 1
+            LIMIT 1
+            """
         )
-        UPDATE cleaned_job_postings AS cleaned
-        SET
-            canonical_raw_posting_id = CASE
-                WHEN ranked.row_number = 1 THEN NULL
-                ELSE ranked.canonical_raw_posting_id
-            END,
-            dedup_status = CASE
-                WHEN ranked.row_number = 1 THEN 'canonical'
-                ELSE 'duplicate_content'
-            END
-        FROM ranked
-        WHERE cleaned.raw_posting_id = ranked.raw_posting_id
-        """
-    )
+    ).scalar()
+    if duplicate_canonicals is not None:
+        op.execute(_CLEAN_CANONICALS_SQL)
+
+    # Guard: delete duplicate succeeded extraction runs only when they exist.
+    duplicate_extractions = op.get_bind().execute(
+        sa.text(
+            """
+            SELECT 1
+            FROM extraction_runs
+            WHERE status = 'succeeded'
+              AND extraction_fingerprint <> 'legacy'
+            GROUP BY extraction_fingerprint
+            HAVING count(*) > 1
+            LIMIT 1
+            """
+        )
+    ).scalar()
+    if duplicate_extractions is not None:
+        op.execute(
+            """
+            WITH ranked AS (
+                SELECT
+                    extraction_id,
+                    row_number() OVER (
+                        PARTITION BY extraction_fingerprint
+                        ORDER BY finished_at NULLS LAST, created_at, extraction_id
+                    ) AS row_number
+                FROM extraction_runs
+                WHERE status = 'succeeded'
+                  AND extraction_fingerprint <> 'legacy'
+            )
+            DELETE FROM extraction_runs AS extraction
+            USING ranked
+            WHERE extraction.extraction_id = ranked.extraction_id
+              AND ranked.row_number > 1
+            """
+        )
+
+    # Guard: fix out-of-range contribution_weight only when needed.
+    bad_contribution = op.get_bind().execute(
+        sa.text(
+            """
+            SELECT 1
+            FROM job_version_sources
+            WHERE contribution_weight < 0 OR contribution_weight > 1
+            LIMIT 1
+            """
+        )
+    ).scalar()
+    if bad_contribution is not None:
+        op.execute(
+            """
+            UPDATE job_version_sources
+            SET contribution_weight = NULL
+            WHERE contribution_weight < 0 OR contribution_weight > 1
+            """
+        )
+
+    # Guard: clamp out-of-range confidence only when needed.
+    bad_confidence = op.get_bind().execute(
+        sa.text(
+            """
+            SELECT 1
+            FROM job_responsibilities
+            WHERE confidence < 0 OR confidence > 1
+            LIMIT 1
+            """
+        )
+    ).scalar()
+    if bad_confidence is not None:
+        op.execute(
+            """
+            UPDATE job_responsibilities
+            SET confidence = LEAST(1, GREATEST(0, confidence))
+            WHERE confidence < 0 OR confidence > 1
+            """
+        )
+
+    # Reconcile once more right before uniqueness enforcement. Guard this
+    # repeat so that it only executes when canonical duplicates still exist.
+    duplicate_canonicals_after = op.get_bind().execute(
+        sa.text(
+            """
+            SELECT 1
+            FROM cleaned_job_postings
+            WHERE canonical_raw_posting_id IS NULL
+              AND dedup_status = 'canonical'
+            GROUP BY content_hash
+            HAVING count(*) > 1
+            LIMIT 1
+            """
+        )
+    ).scalar()
+    if duplicate_canonicals_after is not None:
+        op.execute(_CLEAN_CANONICALS_SQL)
+
     op.create_index(
         "uq_cleaned_job_postings_canonical_content_hash",
         "cleaned_job_postings",
@@ -81,10 +191,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "uq_extraction_runs_succeeded_fingerprint",
-        table_name="extraction_runs",
-    )
     op.drop_constraint(
         "ck_job_responsibilities_confidence",
         "job_responsibilities",
@@ -99,6 +205,10 @@ def downgrade() -> None:
         "ck_cleaned_job_postings_dedup_status",
         "cleaned_job_postings",
         type_="check",
+    )
+    op.drop_index(
+        "uq_extraction_runs_succeeded_fingerprint",
+        table_name="extraction_runs",
     )
     op.drop_index(
         "uq_cleaned_job_postings_canonical_content_hash",

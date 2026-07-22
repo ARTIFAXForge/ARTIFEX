@@ -137,7 +137,8 @@ class JobVersionSource(Base):
     __tablename__ = "job_version_sources"
     __table_args__ = (
         CheckConstraint(
-            "contribution_weight >= 0 AND contribution_weight <= 1",
+            "contribution_weight IS NULL OR "
+            "(contribution_weight >= 0 AND contribution_weight <= 1)",
             name="ck_job_version_sources_contribution_weight",
         ),
     )

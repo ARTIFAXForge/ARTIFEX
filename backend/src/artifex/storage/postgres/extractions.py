@@ -8,14 +8,10 @@ class ExtractionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def acquire_fingerprint_lock(self, extraction_fingerprint: str) -> None:
+    async def lock_fingerprint(self, extraction_fingerprint: str) -> None:
+        lock_name = f"artifex:extraction-fingerprint:{extraction_fingerprint}"
         await self._session.execute(
-            select(func.pg_advisory_lock(func.hashtextextended(extraction_fingerprint, 0)))
-        )
-
-    async def release_fingerprint_lock(self, extraction_fingerprint: str) -> None:
-        await self._session.execute(
-            select(func.pg_advisory_unlock(func.hashtextextended(extraction_fingerprint, 0)))
+            select(func.pg_advisory_xact_lock(func.hashtextextended(lock_name, 0)))
         )
 
     async def find_succeeded_by_fingerprint(

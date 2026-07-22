@@ -322,6 +322,8 @@ def make_worker_components(
     import_repository.record_processing_failure = AsyncMock(return_value=True)
     import_repository.refresh_task_progress = AsyncMock()
     extraction_repository = MagicMock(spec=ExtractionRepository)
+    extraction_repository.lock_fingerprint = AsyncMock()
+    extraction_repository.find_succeeded_by_fingerprint = AsyncMock(return_value=None)
     extraction_repository.attach_mock(AsyncMock(), "flush")
     job_skill_repository = MagicMock(spec=JobSkillRepository)
     job_skill_repository.create_extracted_job_version = AsyncMock(
@@ -423,6 +425,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert run.parsed_result == result.model_dump(mode="json")
     assert extraction_repository.flush.await_count == 2
     assert [call[0] for call in extraction_repository.method_calls] == [
+        "lock_fingerprint",
         "find_succeeded_by_fingerprint",
         "add_run",
         "flush",
@@ -460,7 +463,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         succeeded=True,
     )
     assert import_repository.refresh_task_progress.await_count == 1
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 @pytest.mark.parametrize("failure_site", ["items", "fields"])
@@ -672,7 +675,8 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
     assert run.error_message == str(error)
     extraction_repository.flush.assert_not_awaited()
     extraction_repository.add_evidences.assert_not_called()
-    assert [call[0] for call in extraction_repository.method_calls] == [
+    assert [call[0] for call in extraction_repository.method_calls] == [        
+        "lock_fingerprint",
         "find_succeeded_by_fingerprint",
         "add_run",
     ]
@@ -683,7 +687,7 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
         error_code="LLM_EXTRACTION_FAILED",
         error_message=str(error),
     )
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_success_persistence_fails() -> None:
@@ -717,7 +721,7 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
@@ -750,7 +754,7 @@ def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
     recovery = import_repository.record_processing_failure.await_args.kwargs
     assert recovery["item_id"] == item.item_id
     assert "job skill evidence write failed" in recovery["error_message"]
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_evidence_build_fails(
@@ -788,7 +792,7 @@ def test_import_worker_recovers_when_evidence_build_fails(
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "ValueError: unknown evidence segment" in recovery["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_failure_persistence_fails() -> None:
@@ -815,7 +819,7 @@ def test_import_worker_recovers_when_failure_persistence_fails() -> None:
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
