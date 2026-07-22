@@ -17,7 +17,6 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    text,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -97,18 +96,6 @@ class CleanedJobPosting(Base):
     __tablename__ = "cleaned_job_postings"
     __table_args__ = (
         UniqueConstraint("raw_posting_id", name="uq_cleaned_job_postings_raw_posting"),
-        CheckConstraint(
-            "(canonical_raw_posting_id IS NULL AND dedup_status = 'canonical') OR "
-            "(canonical_raw_posting_id IS NOT NULL AND "
-            "dedup_status = 'duplicate_content')",
-            name="ck_cleaned_job_postings_dedup_status",
-        ),
-        Index(
-            "uq_cleaned_job_postings_canonical_content_hash",
-            "content_hash",
-            unique=True,
-            postgresql_where=text("canonical_raw_posting_id IS NULL"),
-        ),
     )
 
     cleaned_posting_id: Mapped[str] = mapped_column(String, primary_key=True)

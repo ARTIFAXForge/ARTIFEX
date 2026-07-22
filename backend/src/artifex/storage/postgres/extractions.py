@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.extraction import Evidence, ExtractionRun, ExtractionStatus
@@ -7,12 +7,6 @@ from artifex.models.extraction import Evidence, ExtractionRun, ExtractionStatus
 class ExtractionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def lock_fingerprint(self, extraction_fingerprint: str) -> None:
-        lock_name = f"artifex:extraction-fingerprint:{extraction_fingerprint}"
-        await self._session.execute(
-            select(func.pg_advisory_xact_lock(func.hashtextextended(lock_name, 0)))
-        )
 
     async def find_succeeded_by_fingerprint(
         self,

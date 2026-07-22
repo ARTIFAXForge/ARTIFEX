@@ -15,7 +15,6 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    text,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -58,14 +57,6 @@ class ExtractionRun(Base):
             "ix_extraction_runs_fingerprint_status",
             "extraction_fingerprint",
             "status",
-        ),
-        Index(
-            "uq_extraction_runs_succeeded_fingerprint",
-            "extraction_fingerprint",
-            unique=True,
-            postgresql_where=text(
-                "status = 'succeeded' AND extraction_fingerprint <> 'legacy'"
-            ),
         ),
     )
 

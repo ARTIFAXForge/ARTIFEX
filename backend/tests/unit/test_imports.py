@@ -161,7 +161,6 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert [call[0] for call in repository.method_calls] == [
         "source_exists",
         "existing_external_ids",
-        "lock_content_hashes",
         "canonical_raw_posting_ids_by_content_hashes",
         "add_task",
         "add_raw_postings",

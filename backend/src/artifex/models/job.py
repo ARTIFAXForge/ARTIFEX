@@ -135,13 +135,6 @@ class JobVersion(Base):
 
 class JobVersionSource(Base):
     __tablename__ = "job_version_sources"
-    __table_args__ = (
-        CheckConstraint(
-            "contribution_weight IS NULL OR "
-            "(contribution_weight >= 0 AND contribution_weight <= 1)",
-            name="ck_job_version_sources_contribution_weight",
-        ),
-    )
 
     job_version_id: Mapped[str] = mapped_column(
         ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
@@ -164,10 +157,6 @@ class JobVersionSource(Base):
 class JobResponsibility(Base):
     __tablename__ = "job_responsibilities"
     __table_args__ = (
-        CheckConstraint(
-            "confidence >= 0 AND confidence <= 1",
-            name="ck_job_responsibilities_confidence",
-        ),
         Index(
             "ix_job_responsibilities_job_version",
             "job_version_id",
