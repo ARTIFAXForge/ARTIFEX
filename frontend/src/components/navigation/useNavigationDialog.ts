@@ -20,8 +20,20 @@ export function useNavigationDialog<T extends HTMLElement>(
         ? document.activeElement
         : null
     const originalOverflow = document.body.style.overflow
+    const originalPaddingRight = document.body.style.paddingRight
+    const scrollbarWidth =
+      window.innerWidth - document.documentElement.clientWidth
 
     document.body.style.overflow = 'hidden'
+
+    if (scrollbarWidth > 0) {
+      const currentPaddingRight =
+        Number.parseFloat(
+          window.getComputedStyle(document.body).paddingRight,
+        ) || 0
+
+      document.body.style.paddingRight = `${currentPaddingRight + scrollbarWidth}px`
+    }
 
     if (focusOnOpen) {
       initialFocusRef.current?.focus()
@@ -72,6 +84,7 @@ export function useNavigationDialog<T extends HTMLElement>(
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
       document.body.style.overflow = originalOverflow
+      document.body.style.paddingRight = originalPaddingRight
       previouslyFocused?.focus()
     }
   }, [focusOnOpen, onClose])

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { formatVersionTimestamp } from './buildInfo'
 import { GlobalNavigationPanel } from './components/navigation/GlobalNavigationPanel'
 import { NavigationIcon } from './components/navigation/NavigationIcon'
 import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
+import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import {
   workspaceSectionLabels,
   type WorkspaceSection,
@@ -25,6 +27,11 @@ type NavigationOpenMode = 'hover' | 'manual' | null
 
 const navigationHoverOpenDelay = 220
 const navigationHoverCloseDelay = 180
+const versionTimestamp = import.meta.env.VITE_ARTIFEX_VERSION_TIME as string
+const versionTimestampLabel =
+  import.meta.env.VITE_ARTIFEX_VERSION_TIME_SOURCE === 'commit'
+    ? '提交时间'
+    : '构建时间'
 
 function App() {
   const [activeSection, setActiveSection] =
@@ -346,9 +353,30 @@ function App() {
             </button>
           </nav>
 
+          <div
+            className="app-sidebar__user"
+            aria-label="用户区域：身份服务待接入"
+          >
+            <span className="app-sidebar__user-avatar">
+              <UserAvatarIcon />
+            </span>
+            <span className="app-sidebar__user-identity">
+              <strong>当前用户</strong>
+              <small>身份服务待接入</small>
+            </span>
+          </div>
+
           <div className="app-sidebar__footer">
             <span aria-hidden="true">◆</span>
-            <span>ARTIFEX Console</span>
+            <span className="app-sidebar__version">
+              <small>{versionTimestampLabel}</small>
+              <time
+                dateTime={versionTimestamp}
+                title={versionTimestamp}
+              >
+                {formatVersionTimestamp(versionTimestamp)}
+              </time>
+            </span>
           </div>
         </aside>
 
