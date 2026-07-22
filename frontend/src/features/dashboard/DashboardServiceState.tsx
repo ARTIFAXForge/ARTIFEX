@@ -15,7 +15,7 @@ type BusinessService = {
   icon: DashboardIconName
   label: string
   path: string
-  status: ResourceStatus
+  status: ServiceDisplayState
 }
 
 type DashboardServiceStateProps = {
