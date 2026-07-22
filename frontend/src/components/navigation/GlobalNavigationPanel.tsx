@@ -1,0 +1,201 @@
+import {
+  useMemo,
+  useState,
+} from 'react'
+import { NavigationIcon } from './NavigationIcon'
+import {
+  navigationGroups,
+  type NavigationItem,
+  type WorkspaceSection,
+} from './navigationConfig'
+import { useNavigationDialog } from './useNavigationDialog'
+
+type GlobalNavigationPanelProps = {
+  activeSection: WorkspaceSection
+  focusOnOpen: boolean
+  onClose: () => void
+  onHoverEnter: () => void
+  onHoverLeave: () => void
+  onSelectSection: (section: WorkspaceSection) => void
+}
+
+export function GlobalNavigationPanel({
+  activeSection,
+  focusOnOpen,
+  onClose,
+  onHoverEnter,
+  onHoverLeave,
+  onSelectSection,
+}: GlobalNavigationPanelProps) {
+  const [query, setQuery] = useState('')
+  const { initialFocusRef: searchRef, panelRef } =
+    useNavigationDialog<HTMLInputElement>(onClose, focusOnOpen)
+
+  const filteredGroups = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
+
+    if (!normalizedQuery) {
+      return navigationGroups
+    }
+
+    return navigationGroups.flatMap((group) => {
+      const items = group.items.filter((item) =>
+        [group.label, item.label, item.description]
+          .join(' ')
+          .toLocaleLowerCase('zh-CN')
+          .includes(normalizedQuery),
+      )
+
+      return items.length > 0 ? [{ ...group, items }] : []
+    })
+  }, [query])
+
+  function selectItem(item: NavigationItem) {
+    if (item.status !== 'available' || !item.section) {
+      return
+    }
+
+    onSelectSection(item.section)
+  }
+
+  return (
+    <div className="global-navigation-layer">
+      <button
+        className="global-navigation-backdrop"
+        type="button"
+        aria-label="关闭全部功能导航"
+        onClick={onClose}
+      />
+      <section
+        className="global-navigation-panel"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="global-navigation-title"
+        onMouseEnter={onHoverEnter}
+        onMouseLeave={onHoverLeave}
+      >
+        <aside className="global-navigation-panel__rail">
+          <div className="global-navigation-panel__rail-heading">
+            <span className="global-navigation-panel__rail-icon">
+              <NavigationIcon name="all" />
+            </span>
+            <div>
+              <strong>全部功能</strong>
+              <span>ARTIFEX Console</span>
+            </div>
+          </div>
+
+          <div className="global-navigation-panel__rail-menu">
+            <div className="is-active">
+              <NavigationIcon name="all" />
+              <span>全部功能</span>
+              <i aria-hidden="true">›</i>
+            </div>
+          </div>
+
+          <p>
+            后续模块通过统一导航配置接入，不需要修改窗格结构。
+          </p>
+        </aside>
+
+        <div className="global-navigation-panel__content">
+          <header className="global-navigation-panel__header">
+            <div>
+              <p>功能导航</p>
+              <h2 id="global-navigation-title">全部功能</h2>
+            </div>
+            <label className="global-navigation-search">
+              <span className="global-navigation-search__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="10.5" cy="10.5" r="6.5" />
+                  <path d="m15.5 15.5 5 5" />
+                </svg>
+              </span>
+              <span className="sr-only">搜索功能</span>
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                placeholder="输入功能名称或业务关键词"
+                onChange={(event) => {
+                  setQuery(event.target.value)
+                }}
+              />
+            </label>
+            <button
+              className="global-navigation-close"
+              type="button"
+              aria-label="关闭全部功能导航"
+              onClick={onClose}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </header>
+
+          {filteredGroups.length === 0 ? (
+            <div className="global-navigation-empty">
+              <strong>未找到相关功能</strong>
+              <span>请尝试搜索“数据”“导入”或“图谱”。</span>
+            </div>
+          ) : (
+            <div className="global-navigation-groups">
+              {filteredGroups.map((group) => (
+                <section key={group.id}>
+                  <h3>{group.label}</h3>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li key={item.id}>
+                        {item.status === 'available' ? (
+                          <button
+                            className="global-navigation-item"
+                            type="button"
+                            aria-current={
+                              item.section === activeSection
+                                ? 'page'
+                                : undefined
+                            }
+                            onClick={() => {
+                              selectItem(item)
+                            }}
+                          >
+                            <span className="global-navigation-item__icon">
+                              <NavigationIcon name={item.icon} />
+                            </span>
+                            <span className="global-navigation-item__body">
+                              <strong>{item.label}</strong>
+                              <small>{item.description}</small>
+                            </span>
+                            <i className="global-navigation-item__arrow" aria-hidden="true">
+                              →
+                            </i>
+                          </button>
+                        ) : (
+                          <div
+                            className="global-navigation-item global-navigation-item--planned"
+                            aria-disabled="true"
+                          >
+                            <span className="global-navigation-item__icon">
+                              <NavigationIcon name={item.icon} />
+                            </span>
+                            <span className="global-navigation-item__body">
+                              <strong>{item.label}</strong>
+                              <small>{item.description}</small>
+                            </span>
+                            <span className="global-navigation-item__badge">
+                              规划中
+                            </span>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}

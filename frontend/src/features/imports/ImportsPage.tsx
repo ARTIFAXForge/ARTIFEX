@@ -1,5 +1,7 @@
 import {
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react'
@@ -11,6 +13,11 @@ import {
   type ImportTaskPage,
   type TaskStatus,
 } from './api'
+import {
+  canContinueTaskPolling,
+  getTaskPollingDelay,
+  hasActiveImportTasks,
+} from './polling'
 
 const taskStatusLabels: Record<TaskStatus, string> = {
   pending: '等待处理',
@@ -32,6 +39,18 @@ type ImportTasksState =
   | { status: 'loading' }
   | { status: 'success'; data: ImportTaskPage }
   | { status: 'error'; message: string }
+
+type ImportSource = {
+  source_id: string
+  name: string
+  status: 'active' | 'inactive'
+}
+
+type ImportsPageProps = {
+  source?: ImportSource
+  onBackToDataSources?: () => void
+  onOpenDataSources?: () => void
+}
 
 function getErrorMessage(error: unknown): string {
   if (
@@ -73,22 +92,35 @@ function getProgressPercent(progress: number): number {
   return Math.round(Math.min(1, Math.max(0, progress)) * 100)
 }
 
-export function ImportsPage() {
+export function ImportsPage({
+  source,
+  onBackToDataSources,
+  onOpenDataSources,
+}: ImportsPageProps) {
+  const scopedSourceId = source?.source_id ?? ''
   const [statusFilter, setStatusFilter] =
     useState<TaskStatus | ''>('')
-  const [sourceIdInput, setSourceIdInput] = useState('')
-  const [sourceIdFilter, setSourceIdFilter] = useState('')
+  const [sourceIdInput, setSourceIdInput] =
+    useState(scopedSourceId)
+  const [sourceIdFilter, setSourceIdFilter] =
+    useState(scopedSourceId)
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
   const [selectedTaskId, setSelectedTaskId] = useState<
     string | null
   >(null)
+  const backgroundRequestRef = useRef(false)
+  const [isBackgroundRefreshing, setIsBackgroundRefreshing] =
+    useState(false)
+  const [pollingFailureCount, setPollingFailureCount] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
 
   useEffect(() => {
     const controller = new AbortController()
+    const isBackgroundRequest = backgroundRequestRef.current
 
     void getImportTasks({
       page,
@@ -97,20 +129,34 @@ export function ImportsPage() {
       signal: controller.signal,
     })
       .then((data) => {
+        if (controller.signal.aborted) {
+          return
+        }
+
         setState({
           status: 'success',
           data,
         })
+        setLastRefreshedAt(new Date())
+        setPollingFailureCount(0)
+        setIsBackgroundRefreshing(false)
+        backgroundRequestRef.current = false
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) {
           return
         }
 
-        setState({
-          status: 'error',
-          message: getErrorMessage(error),
-        })
+        if (isBackgroundRequest) {
+          setPollingFailureCount((count) => count + 1)
+          setIsBackgroundRefreshing(false)
+          backgroundRequestRef.current = false
+        } else {
+          setState({
+            status: 'error',
+            message: getErrorMessage(error),
+          })
+        }
       })
 
     return () => {
@@ -118,7 +164,73 @@ export function ImportsPage() {
     }
   }, [page, requestVersion, sourceIdFilter, statusFilter])
 
+  const hasActiveTasks = useMemo(
+    () =>
+      state.status === 'success' &&
+      hasActiveImportTasks(state.data.items),
+    [state],
+  )
+
+  useEffect(() => {
+    if (
+      !hasActiveTasks ||
+      isBackgroundRefreshing ||
+      !canContinueTaskPolling(pollingFailureCount)
+    ) {
+      return
+    }
+
+    let timerId: number | null = null
+
+    const triggerRefresh = () => {
+      if (document.visibilityState !== 'visible') {
+        return
+      }
+
+      backgroundRequestRef.current = true
+      setIsBackgroundRefreshing(true)
+      setRequestVersion((version) => version + 1)
+    }
+
+    const scheduleRefresh = () => {
+      timerId = window.setTimeout(
+        triggerRefresh,
+        getTaskPollingDelay(pollingFailureCount),
+      )
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        if (timerId !== null) {
+          window.clearTimeout(timerId)
+          timerId = null
+        }
+        return
+      }
+
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+      }
+      triggerRefresh()
+    }
+
+    if (document.visibilityState === 'visible') {
+      scheduleRefresh()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    return () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [hasActiveTasks, isBackgroundRefreshing, pollingFailureCount])
+
   function reloadFirstPage() {
+    backgroundRequestRef.current = false
+    setIsBackgroundRefreshing(false)
+    setPollingFailureCount(0)
     setState({ status: 'loading' })
     setPage(1)
     setRequestVersion(
@@ -145,11 +257,11 @@ export function ImportsPage() {
     setSourceIdFilter(normalizedSourceId)
   }
 
-  function handleImportAccepted(sourceId: string) {
+  function handleImportAccepted() {
     setState({ status: 'loading' })
     setStatusFilter('')
-    setSourceIdInput(sourceId)
-    setSourceIdFilter(sourceId)
+    setSourceIdInput(scopedSourceId)
+    setSourceIdFilter(scopedSourceId)
     setPage(1)
     setRequestVersion(
       (currentVersion) => currentVersion + 1,
@@ -161,22 +273,83 @@ export function ImportsPage() {
       className="workspace-page imports-page"
       aria-labelledby="imports-heading"
     >
-      <header className="workspace-page__header">
-        <p>数据导入</p>
-        <h2 id="imports-heading">导入任务</h2>
-        <p>
-          跟踪岗位 JD 数据的接收、处理进度和异常情况。
-        </p>
-      </header>
+      {source ? (
+        <header className="workspace-page__header source-imports-header">
+          <div>
+            <p>数据接入</p>
+            <h2 id="imports-heading">{source.name}</h2>
+            <p>
+              在当前数据源下录入岗位，并查看其全部导入任务。
+            </p>
+          </div>
+          <div className="source-imports-header__tools">
+            <span className="source-imports-header__id">
+              <small>数据源 ID</small>
+              <code>{source.source_id}</code>
+            </span>
+            <span
+              className={
+                'data-source-status ' +
+                `data-source-status--${source.status}`
+              }
+            >
+              {source.status === 'active' ? '启用' : '停用'}
+            </span>
+            <button
+              type="button"
+              onClick={onBackToDataSources}
+            >
+              返回数据源
+            </button>
+          </div>
+        </header>
+      ) : (
+        <header className="workspace-page__header">
+          <p>任务监控</p>
+          <h2 id="imports-heading">任务中心</h2>
+          <p>
+            跨数据源跟踪岗位 JD 的接收、处理进度和异常情况。
+          </p>
+        </header>
+      )}
 
-      <ImportJobPostingsForm
-        onAccepted={handleImportAccepted}
-      />
+      {source ? (
+        <ImportJobPostingsForm
+          key={source.source_id}
+          source={source}
+          onAccepted={handleImportAccepted}
+        />
+      ) : (
+        <section className="workspace-panel import-task-center-notice">
+          <div>
+            <strong>导入任务从数据源发起</strong>
+            <p>
+              选择目标数据源后再录入岗位，系统会自动锁定来源并关联任务。
+            </p>
+          </div>
+          <button type="button" onClick={onOpenDataSources}>
+            前往数据源
+          </button>
+        </section>
+      )}
 
       <form
-        className="workspace-panel import-task-filters"
+        className={
+          'workspace-panel import-task-filters' +
+          (source ? ' import-task-filters--scoped' : '')
+        }
         onSubmit={handleFilterSubmit}
       >
+        <div className="workspace-toolbar__lead import-task-filters__heading">
+          <div>
+            <strong>任务筛选</strong>
+            <small>
+              {source
+                ? `当前范围：${source.name}`
+                : '按状态与数据源定位'}
+            </small>
+          </div>
+        </div>
         <div>
           <label htmlFor="import-task-status-filter">
             任务状态
@@ -201,24 +374,26 @@ export function ImportsPage() {
           </select>
         </div>
 
-        <div>
-          <label htmlFor="import-task-source-filter">
-            数据源 ID
-          </label>
-          <input
-            id="import-task-source-filter"
-            value={sourceIdInput}
-            onChange={(event) => {
-              setSourceIdInput(event.target.value)
-            }}
-            placeholder="例如 src_job_board_001"
-          />
-        </div>
+        {!source && (
+          <div>
+            <label htmlFor="import-task-source-filter">
+              数据源 ID
+            </label>
+            <input
+              id="import-task-source-filter"
+              value={sourceIdInput}
+              onChange={(event) => {
+                setSourceIdInput(event.target.value)
+              }}
+              placeholder="例如 src_job_board_001"
+            />
+          </div>
+        )}
 
         <button type="submit">应用筛选</button>
       </form>
 
-      {sourceIdFilter && (
+      {!source && sourceIdFilter ? (
         <p className="import-task-filter-summary">
           当前数据源：<code>{sourceIdFilter}</code>
           <button
@@ -232,7 +407,7 @@ export function ImportsPage() {
             清除
           </button>
         </p>
-      )}
+      ) : null}
 
       {state.status === 'loading' && (
         <p role="status">正在加载导入任务……</p>
@@ -254,11 +429,31 @@ export function ImportsPage() {
 
       {state.status === 'success' && (
         <>
+          {hasActiveTasks && (
+            <div className="import-task-polling-status" role="status">
+              <span>
+                {isBackgroundRefreshing
+                  ? '正在自动刷新活动任务……'
+                  : !canContinueTaskPolling(pollingFailureCount)
+                    ? '自动刷新已暂停，请手动重试'
+                    : pollingFailureCount > 0
+                      ? `自动刷新失败 ${pollingFailureCount} 次，正在退避重试`
+                      : `活动任务自动刷新中${
+                          lastRefreshedAt
+                            ? ` · 最近更新 ${lastRefreshedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                            : ''
+                        }`}
+              </span>
+              <button type="button" onClick={reloadFirstPage}>立即刷新</button>
+            </div>
+          )}
           {state.data.items.length === 0 ? (
             <div className="import-task-empty">
               <h3>暂无符合条件的导入任务</h3>
               <p>
-                请使用上方 JD 导入表单创建任务，或调整当前筛选条件。
+                {source
+                  ? '使用上方单条录入或批量导入创建任务，或调整状态筛选。'
+                  : '请从数据源列表进入“管理导入”创建任务，或调整当前筛选条件。'}
               </p>
             </div>
           ) : (
@@ -267,8 +462,11 @@ export function ImportsPage() {
                 <div className="resource-table-panel__header">
                   <div>
                     <h3>任务列表</h3>
-                    <p>共 {state.data.total} 个导入任务</p>
+                    <p>跟踪接收、处理进度与结果统计</p>
                   </div>
+                  <span className="resource-table-panel__count">
+                    {state.data.total} 项
+                  </span>
                 </div>
 
                 <div className="resource-table-shell">
@@ -409,9 +607,14 @@ export function ImportsPage() {
 
       {selectedTaskId && (
         <ImportTaskDetail
+          key={selectedTaskId}
           taskId={selectedTaskId}
           onClose={() => {
             setSelectedTaskId(null)
+          }}
+          onTaskCreated={(task) => {
+            reloadFirstPage()
+            setSelectedTaskId(task.task_id)
           }}
         />
       )}

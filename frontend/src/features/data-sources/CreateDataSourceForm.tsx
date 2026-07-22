@@ -124,9 +124,12 @@ export function CreateDataSourceForm({
       className="workspace-panel create-data-source-section"
       aria-labelledby="create-data-source-heading"
     >
-      <h3 id="create-data-source-heading">
-        新增数据源
-      </h3>
+      <header className="console-section-heading console-section-heading--plain">
+        <div>
+          <h3 id="create-data-source-heading">新增数据源</h3>
+          <p>登记来源身份、可信度与授权信息，作为岗位导入的父级资源。</p>
+        </div>
+      </header>
 
       <form
         className="data-source-form"

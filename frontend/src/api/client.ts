@@ -23,6 +23,7 @@ export type ApiResponse<T> = {
 
 export type ApiRequestOptions = RequestInit & {
   responseType?: 'json' | 'empty'
+  acceptSuccessEnvelopeOnErrorStatus?: boolean
 }
 
 export class ApiRequestError extends Error {
@@ -64,6 +65,7 @@ export async function apiRequest<T>(
 ): Promise<T | void> {
   const {
     responseType = 'json',
+    acceptSuccessEnvelopeOnErrorStatus = false,
     ...requestInit
   } = init
 
@@ -113,7 +115,11 @@ export async function apiRequest<T>(
     )
   }
 
-  if (!response.ok || !payload.success || payload.error) {
+  if (
+    (!response.ok && !acceptSuccessEnvelopeOnErrorStatus) ||
+    !payload.success ||
+    payload.error
+  ) {
     throw new ApiRequestError(
       response.status,
       payload.error?.code ?? 'REQUEST_FAILED',
