@@ -148,7 +148,7 @@ class ImportService:
         cleaned_postings: list[CleanedJobPosting] = []
         task_items: list[ImportTaskItem] = []
         rejected_count = 0
-        canonical_by_hash: dict[str, str] = {}
+        canonical_by_cleaned_hash: dict[str, str] = {}
 
         for item in command.items:
             if item.external_id in duplicates or item.external_id in seen:
@@ -187,19 +187,24 @@ class ImportService:
                 continue
 
             raw_posting_id = f"raw_job_{uuid4().hex}"
-            canonical_raw_posting_id = canonical_by_hash.get(cleaning_result.content_hash)
+            cleaned_content_hash = cleaning_result.content_hash
+            canonical_raw_posting_id = canonical_by_cleaned_hash.get(
+                cleaned_content_hash
+            )
             if canonical_raw_posting_id is None:
+                await self._repository.lock_content_hashes([cleaned_content_hash])
                 persisted_canonicals = (
                     await self._repository.canonical_raw_posting_ids_by_content_hashes(
-                        [cleaning_result.content_hash]
+                        [cleaned_content_hash]
                     )
                 )
                 if isinstance(persisted_canonicals, dict):
                     canonical_raw_posting_id = persisted_canonicals.get(
-                        cleaning_result.content_hash
+                        cleaned_content_hash
                     )
-                if canonical_raw_posting_id is None:
-                    canonical_by_hash[cleaning_result.content_hash] = raw_posting_id
+                canonical_by_cleaned_hash[cleaned_content_hash] = (
+                    canonical_raw_posting_id or raw_posting_id
+                )
             raw_postings.append(
                 RawJobPosting(
                     raw_posting_id=raw_posting_id,

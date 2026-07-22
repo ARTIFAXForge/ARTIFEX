@@ -1,4 +1,16 @@
-"""Manage ARTIFEX Neo4j schema migrations."""
+"""Manage ARTIFEX Neo4j schema migrations.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/neo4j_migrate.py [--migrations-path PATH] heads
+    uv run python tools/neo4j_migrate.py [--migrations-path PATH] history
+    uv run python tools/neo4j_migrate.py [--migrations-path PATH] current
+    uv run python tools/neo4j_migrate.py [--migrations-path PATH] check
+    uv run python tools/neo4j_migrate.py [--migrations-path PATH] upgrade [TARGET]
+    uv run python tools/neo4j_migrate.py [--migrations-path PATH] downgrade [TARGET]
+
+``upgrade`` 的默认目标是 ``head``，``downgrade`` 的默认目标是 ``-1``。
+"""
 
 from __future__ import annotations
 

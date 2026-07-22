@@ -146,12 +146,18 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 | `cleaned_posting_id` | `text` PK | 例如 `cleaned_job_*` |
 | `raw_posting_id` | `text` FK, UNIQUE | 关联 `raw_job_postings.raw_posting_id` |
 | `content_hash` | `varchar(64)` | `normalized_title + normalized_text` 的 SHA-256 |
+| `canonical_raw_posting_id` | `text` FK，可空 | 相同清洗内容的 canonical 原始 JD；canonical 行为空 |
+| `dedup_status` | `varchar(30)` | `canonical` 或 `duplicate_content`，并与 canonical 引用保持一致 |
 | `cleaning_result` | `json` | 完整 `JobCleaningResult`，含 `segments[].segment_id` |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
 `cleaning_result` 必须先通过 `contracts/data/job-cleaning.schema.json` 校验。抽取器
 只能引用其中实际存在的 `segment_id`，不得生成新的 segment ID。
+
+`content_hash` 相同的 canonical 行全局只能有一条：数据库通过部分唯一索引限制
+`canonical_raw_posting_id IS NULL` 的记录。重复内容保留自己的原始来源与清洗结果，
+将 `canonical_raw_posting_id` 指向 canonical 行，并在后续处理时复用其已成功的抽取结果。
 
 ## 导入任务
 
@@ -232,6 +238,8 @@ Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约
 | `model_name` | `varchar(200)` | 模型名称 |
 | `prompt_version` | `varchar(50)` | 提示词版本 |
 | `schema_version` | `varchar(50)` | 结构化输出版本 |
+| `extraction_fingerprint` | `char(64)` | 清洗内容、模型、Prompt、Schema、抽取器版本的稳定 SHA-256 |
+| `job_version_id` | `text` FK，可空 | 成功抽取产出的岗位版本，用于重复内容复用 |
 | `status` | `varchar(20)` | 执行状态 |
 | `parsed_result` | `jsonb` | Schema 校验后的中间结果 |
 | `raw_response` | `jsonb` | 模型原始响应，可空 |
@@ -241,6 +249,11 @@ Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约
 | `error_message` | `text` | 失败原因，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `finished_at` | `timestamptz` | 完成时间，可空 |
+
+相同 `extraction_fingerprint` 的成功运行全局只能有一条。Worker 在调用 LLM 前以
+该 fingerprint 获取事务级 advisory lock：命中成功运行时复用已有岗位版本并仅追加
+来源关联；未命中时持锁完成抽取和持久化。部分唯一索引同时保证异常恢复或其他写入路径
+不会创建第二条成功运行；迁移前遗留的 `legacy` 行不参与这一去重约束。
 
 ### `evidences`
 
@@ -307,7 +320,7 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 | `code` | `varchar(64)` PK | 小写字母、数字和下划线组成的稳定领域代码 |
 | `display_name` | `varchar(100)` | 领域展示名称 |
 | `description` | `text` | 提供给管理端和 LLM 的领域说明，可为空 |
-| `status` | `varchar(30)` | 复用 ReviewStatus；业务流转为 draft → published → archived |
+| `status` | `varchar(30)` | 复用 ReviewStatus；按统一六状态审核工作流迁移 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -329,6 +342,7 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 | `level` | `varchar(30)` | 岗位级别 |
 | `status` | `varchar(30)` | 岗位当前状态 |
 | `current_version` | `integer` | 当前版本号 |
+| `published_version` | `integer` | 当前对外生效的发布版本号，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -362,8 +376,10 @@ CHECK (confidence BETWEEN 0 AND 1)
 审核状态遵循：
 
 ```text
-draft → needs_review → published → archived
-                     ↘ rejected
+draft → needs_review → approved → published → archived
+            ├→ rejected → needs_review（再次 submit）
+            └→ draft（withdraw）
+approved ─────→ draft（withdraw）
 ```
 
 ### `job_version_sources`
@@ -377,16 +393,17 @@ draft → needs_review → published → archived
 | `contribution_weight` | `numeric(5,4)` | 对该版本的贡献权重 |
 | `created_at` | `timestamptz` | 创建时间 |
 
-联合主键：
+联合主键与约束：
 
 ```sql
 PRIMARY KEY (job_version_id, raw_posting_id)
+CHECK (contribution_weight IS NULL OR contribution_weight BETWEEN 0 AND 1)
 ```
 
 创建岗位版本时，Service 应根据所有 `JobSkillInput.evidence_ids` 查询
 `evidences.raw_posting_id`，去重后写入 `job_version_sources`，保证岗位版本可以
-回溯到原始 JD。`contribution_weight` 的计算口径目前没有 API 或评测依据，保持
-“待确认”；实现前不得自行填入随机权重。
+回溯到原始 JD。`contribution_weight` 的计算口径目前没有 API 或评测依据，因此可为空；
+填入时必须是 `0` 到 `1` 的确定性值，不能自行填入随机权重。
 
 ### `job_responsibilities`
 
@@ -400,6 +417,8 @@ PRIMARY KEY (job_version_id, raw_posting_id)
 | `sort_order` | `integer` |
 | `confidence` | `numeric(5,4)` |
 | `created_at` | `timestamptz` |
+
+`confidence` 使用 `numeric(5,4)`，并受 `CHECK (confidence BETWEEN 0 AND 1)` 保护。
 
 ### `job_scenarios`
 
@@ -463,6 +482,12 @@ CHECK (merged_into_skill_id IS NULL OR merged_into_skill_id <> skill_id)
 岗位 JD 中“某岗位要求某技能”的证据应在建立 `job_version_skills` 关系时写入，
 再通过 `job_skill_evidences` 关联，不能把关系证据直接挂到 `skills`。
 新建技能的初始状态固定为 `draft`。
+
+技能与岗位版本、领域共用 `/api/v1/review-items/{resource_type}/{resource_id}/transitions`
+状态迁移接口。事务内使用 `SELECT ... FOR UPDATE` 锁定资源并校验
+`expected_status`，只有 `approved` 可执行 `publish`。发布成功时在同一事务写入
+审计日志与 `skill.published` Outbox；归档时写入 `skill.archived`。当前没有用户
+系统，因此暂由请求传入 `actor_id`，接入认证后应由服务端身份替代。
 
 ### `skill_aliases`
 
@@ -593,7 +618,8 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 
 ### `outbox_events`
 
-通过事务型 Outbox 可靠地把已发布岗位和技能合并结果同步到 Neo4j，避免同一个请求同时写两个数据库造成不一致。
+通过事务型 Outbox 可靠地把岗位和技能的发布/归档以及技能合并结果同步到 Neo4j，
+避免同一个请求同时写两个数据库造成不一致。
 
 | 字段 | 类型 |
 |---|---|
@@ -618,7 +644,7 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 推荐同步流程：
 
 ```text
-发布岗位版本或合并技能
+发布/归档岗位版本、发布/归档技能或合并技能
     ↓ 同一个 PostgreSQL 事务
 更新 PostgreSQL 业务表 + 写入 outbox_events
     ↓ 后台任务

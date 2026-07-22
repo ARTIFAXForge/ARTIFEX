@@ -1,3 +1,14 @@
+"""Clear PostgreSQL business data while preserving the schema history.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/clear_database.py [--schema SCHEMA] [--cascade] [-y]
+
+默认清空 ``public`` Schema 的业务表；``--cascade`` 同时清空依赖数据，
+``-y`` 跳过确认。
+表结构和 ``alembic_version`` 会保留。
+"""
+
 from __future__ import annotations
 
 import argparse

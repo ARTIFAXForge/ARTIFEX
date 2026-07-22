@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": [
     "job_id",
+    "job_version_id",
     "job_name",
     "normalized_name",
     "field",
@@ -21,6 +22,9 @@
   ],
   "properties": {
     "job_id": {
+      "type": "string"
+    },
+    "job_version_id": {
       "type": "string"
     },
     "job_name": {

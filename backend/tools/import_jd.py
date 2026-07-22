@@ -1,4 +1,6 @@
-"""Import job description JSON through the ARTIFEX HTTP API."""
+"""Import job description JSON through the ARTIFEX HTTP API.
+tmp版本
+"""
 
 from __future__ import annotations
 
@@ -553,6 +555,15 @@ def run(args: argparse.Namespace) -> int:
     if final_status == "cancelled":
         return 1
     return 0
+"""final
+Import job description data into ARTIFEX.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/import_jd.py
+
+当前该工具尚未实现，执行时会抛出 ``NotImplementedError``。
+"""
 
 
 def main() -> None:

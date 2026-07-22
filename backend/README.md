@@ -311,13 +311,14 @@ http://127.0.0.1:8000/openapi.json
 ### 动态领域字典
 
 领域是独立的全局字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
-初始为 `draft`，再调用 `POST /api/v1/fields/{code}/publish` 发布。下一个岗位导入
-任务会自动读取全部 `published` 领域并将其作为本次 LLM 抽取的允许集合，无需重启
-服务。归档接口为 `POST /api/v1/fields/{code}/archive`；归档领域不再进入新任务，
-但历史岗位引用仍然保留。
+初始为 `draft`，再通过统一审核接口依次执行 `submit`、`approve` 和 `publish`。
+下一个岗位导入任务会自动读取全部 `published` 领域并将其作为本次 LLM 抽取的
+允许集合，无需重启服务。发布后可通过同一接口执行 `archive`；归档领域不再进入
+新任务，但历史岗位引用仍然保留。
 
-领域 `code` 发布后视为不可变稳定标识，只允许通过 `PATCH /api/v1/fields/{code}`
-修改展示名称或说明。岗位和图谱对外仍使用简单的领域 code 字符串。
+领域 `code` 是不可变稳定标识。`PATCH /api/v1/fields/{code}` 只允许修改 `draft`
+或 `rejected` 领域的展示名称和说明；修改被拒绝的领域会将其退回 `draft`。岗位和
+图谱对外仍使用简单的领域 code 字符串。
 
 ## PostgreSQL 数据库迁移
 
@@ -363,12 +364,26 @@ migration 记录：
 uv run python tools/clear_graph.py
 ```
 
-## 岗位发布和图谱构建
+## 统一审核、岗位发布和图谱构建
 
-`POST /api/v1/jobs/{job_id}/publish` 只允许发布岗位当前最新版本。发布状态、审核人、
-审核备注和 `job.published` Outbox 事件在同一个 PostgreSQL 请求事务中提交。后台
-Worker 会把岗位、技能、证据、来源以及 `REQUIRES`、`PREFERS`、`SUPPORTED_BY`
-等关系写入 Neo4j，并在成功后把事件标记为 `processed`。
+岗位版本、技能和领域共用两个审核接口：
+
+- `GET /api/v1/review-items`：按资源类型和状态查询审核队列；
+- `POST /api/v1/review-items/{resource_type}/{resource_id}/transitions`：执行
+  `submit`、`approve`、`reject`、`withdraw`、`publish` 或 `archive`。
+
+迁移请求必须携带 `expected_status`，服务在 `SELECT ... FOR UPDATE` 锁内检查该值，
+过期请求返回 `409`。完整主线为
+`draft -> needs_review -> approved -> published -> archived`；审核也可进入
+`rejected`，被拒绝资源允许重新提交。`reject` 和
+`archive` 必须提供 `note`，每次成功迁移都会写入 `audit_logs`。当前项目尚未接入
+用户鉴权，因此暂由请求传入 `actor_id`；接入认证后应改为服务端身份注入。
+
+岗位审核使用详情接口返回的 `job_version_id`，且除归档当前生效发布版本外，只允许
+迁移岗位最新版本。发布状态、审计记录和 `job.published` Outbox 事件在同一个
+PostgreSQL 请求事务中提交。后台 Worker 会把岗位、技能、证据、来源以及
+`REQUIRES`、`PREFERS`、`SUPPORTED_BY` 等关系写入 Neo4j，并在成功后把事件标记为
+`processed`。归档生效岗位版本会写入 `job.archived` 并删除该岗位图投影。
 
 可以随时从 PostgreSQL 的每个岗位最新已发布版本执行幂等更新：
 
@@ -384,6 +399,42 @@ uv run python tools/build_graph.py --replace
 
 `--replace` 默认要求输入 Neo4j 数据库名称确认，并在 `production` / `prod` 环境中
 拒绝执行。完整一致性、重试与故障恢复说明见 `../database/neo4j/README.md`。
+
+### 离线统一修改审核状态
+
+开发或演示环境可以用同一个离线工具，把全部审核资源统一切换到任一
+`ReviewStatus`：`draft`、`needs_review`、`published`、`archived`、`approved` 或
+`rejected`。先执行只读效果等价的事务预演：
+
+```bash
+uv run python tools/set_review_status.py published --dry-run
+```
+
+确认预演统计后执行修改。工具会先在一个 PostgreSQL 事务中更新数据并写入审计
+日志，提交成功后默认清空并重建 Neo4j 业务图：
+
+```bash
+uv run python tools/set_review_status.py published
+```
+
+默认处理 `Job + 当前 JobVersion`、未合并的 `Skill` 和 `OccupationField`。可以重复
+传入 `--entity jobs|skills|fields` 限定范围，例如：
+
+```bash
+uv run python tools/set_review_status.py needs_review \
+  --entity jobs \
+  --entity skills
+```
+
+脚本遵循岗位发布接口的聚合语义：只把当前 JobVersion 设为目标状态；切换到
+`published` 时设置 `published_at` 和 `published_version`，并把其他已发布历史版本
+归档。带 `merged_into_skill_id` 的合并源 Skill 必须保持 `archived`，不会被改成其他
+状态。当前没有用户系统时 `reviewer` 保持 `NULL`；如需记录维护者，可传
+`--actor-id` 和 `--review-note`。
+
+`--skip-graph-rebuild` 可用于只修改 PostgreSQL，但 Neo4j 可能因此暂时不一致；
+`--yes` 可用于受控自动化。工具在 `production` / `prod` 环境中拒绝执行。批量修改
+前仍应先做并验证 PostgreSQL 备份。
 
 ## 运行测试
 
@@ -495,6 +546,7 @@ backend/
 └── tools/
     ├── import_jd.py            # 导入岗位描述数据
     ├── build_graph.py          # 构建或更新知识图谱
+    ├── set_review_status.py    # 离线统一修改审核状态并重建图谱
     └── evaluate.py             # 运行系统评估
 ```
 
