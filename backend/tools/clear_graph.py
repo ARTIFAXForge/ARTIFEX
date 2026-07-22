@@ -1,4 +1,11 @@
-"""Clear Neo4j business graph data while preserving schema history."""
+"""Clear Neo4j business graph data while preserving schema history.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/clear_graph.py [-y]
+
+``-y`` 跳过数据库名称确认；约束、索引和 migration 记录会保留。
+"""
 
 from __future__ import annotations
 

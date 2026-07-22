@@ -150,11 +150,10 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
 
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
+        "/api/v1/audit-logs",
         "/api/v1/data-sources",
         "/api/v1/fields",
         "/api/v1/fields/{code}",
-        "/api/v1/fields/{code}/archive",
-        "/api/v1/fields/{code}/publish",
         "/api/v1/health",
         "/api/v1/health/dependencies",
         "/api/v1/imports",
@@ -165,7 +164,8 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}/retry-failed",
         "/api/v1/jobs",
         "/api/v1/jobs/{job_id}",
-        "/api/v1/jobs/{job_id}/publish",
+        "/api/v1/review-items",
+        "/api/v1/review-items/{resource_type}/{resource_id}/transitions",
         "/api/v1/skills",
         "/api/v1/skills/merge",
     ]

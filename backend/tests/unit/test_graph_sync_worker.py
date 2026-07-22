@@ -213,3 +213,98 @@ def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:
         projection_repository.list_published_job_version_ids_for_skill
     )
     list_versions.assert_awaited_once_with("skill_target")
+
+
+def test_worker_rebuilds_affected_jobs_when_a_skill_is_published() -> None:
+    outbox_event = OutboxEvent(
+        event_id="evt_skill_publish_001",
+        event_type="skill.published",
+        aggregate_type="skill",
+        aggregate_id="skill_python",
+        payload={"skill_id": "skill_python"},
+        status="pending",
+        retry_count=0,
+        available_at=datetime(2026, 7, 22, tzinfo=UTC),
+    )
+    postgres_session = FakePostgresSession(outbox_event)
+    projection_repository = MagicMock()
+    projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
+        return_value=("jobv_001",)
+    )
+    projection_repository.get_published_job_projection = AsyncMock(
+        return_value=projection()
+    )
+    transaction = FakeTransaction()
+    neo4j_session = FakeNeo4jSession(transaction)
+    worker = GraphSyncWorker(
+        lambda: postgres_session,  # type: ignore[arg-type,return-value]
+        lambda: neo4j_session,  # type: ignore[arg-type,return-value]
+        settings(),
+        projection_repository_factory=lambda _session: projection_repository,
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert outbox_event.status == "processed"
+    assert len(transaction.calls) == 1
+    list_versions = (
+        projection_repository.list_published_job_version_ids_for_skill
+    )
+    list_versions.assert_awaited_once_with("skill_python")
+
+
+def test_worker_deletes_a_job_projection_when_its_publication_is_archived() -> None:
+    outbox_event = OutboxEvent(
+        event_id="evt_job_archive_001",
+        event_type="job.archived",
+        aggregate_type="job",
+        aggregate_id="job_001",
+        payload={"job_id": "job_001", "job_version_id": "jobv_001"},
+        status="pending",
+        retry_count=0,
+        available_at=datetime(2026, 7, 22, tzinfo=UTC),
+    )
+    worker, _, transaction = make_worker(outbox_event)
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert outbox_event.status == "processed"
+    assert len(transaction.calls) == 1
+    assert transaction.calls[0][1] == {"job_id": "job_001"}
+
+
+def test_worker_rebuilds_affected_jobs_when_a_skill_is_archived() -> None:
+    outbox_event = OutboxEvent(
+        event_id="evt_skill_archive_001",
+        event_type="skill.archived",
+        aggregate_type="skill",
+        aggregate_id="skill_python",
+        payload={"skill_id": "skill_python"},
+        status="pending",
+        retry_count=0,
+        available_at=datetime(2026, 7, 22, tzinfo=UTC),
+    )
+    postgres_session = FakePostgresSession(outbox_event)
+    projection_repository = MagicMock()
+    projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
+        return_value=("jobv_001",)
+    )
+    projection_repository.get_published_job_projection = AsyncMock(
+        return_value=projection()
+    )
+    transaction = FakeTransaction()
+    neo4j_session = FakeNeo4jSession(transaction)
+    worker = GraphSyncWorker(
+        lambda: postgres_session,  # type: ignore[arg-type,return-value]
+        lambda: neo4j_session,  # type: ignore[arg-type,return-value]
+        settings(),
+        projection_repository_factory=lambda _session: projection_repository,
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert outbox_event.status == "processed"
+    assert len(transaction.calls) == 1
+    projection_repository.list_published_job_version_ids_for_skill.assert_awaited_once_with(
+        "skill_python"
+    )

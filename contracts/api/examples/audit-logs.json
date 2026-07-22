@@ -3,12 +3,15 @@
   "data": {
     "items": [
       {
-        "log_id": "audit_001",
-        "resource_type": "job",
-        "resource_id": "job_ai_application_engineer",
-        "action": "update",
-        "actor": "user_002",
-        "reason": "人工审核后补充工程化技能要求",
+        "audit_id": "audit_001",
+        "actor_type": "user",
+        "actor_id": "reviewer@example.com",
+        "action": "review.approve",
+        "resource_type": "job_version",
+        "resource_id": "jv_ai_application_engineer_v3",
+        "before_data": {"status": "needs_review"},
+        "after_data": {"status": "approved", "note": "证据完整，审核通过"},
+        "request_id": null,
         "created_at": "2026-07-09T10:30:00+08:00"
       }
     ],

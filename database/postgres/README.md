@@ -307,7 +307,7 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 | `code` | `varchar(64)` PK | 小写字母、数字和下划线组成的稳定领域代码 |
 | `display_name` | `varchar(100)` | 领域展示名称 |
 | `description` | `text` | 提供给管理端和 LLM 的领域说明，可为空 |
-| `status` | `varchar(30)` | 复用 ReviewStatus；业务流转为 draft → published → archived |
+| `status` | `varchar(30)` | 复用 ReviewStatus；按统一六状态审核工作流迁移 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -329,6 +329,7 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 | `level` | `varchar(30)` | 岗位级别 |
 | `status` | `varchar(30)` | 岗位当前状态 |
 | `current_version` | `integer` | 当前版本号 |
+| `published_version` | `integer` | 当前对外生效的发布版本号，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -362,8 +363,10 @@ CHECK (confidence BETWEEN 0 AND 1)
 审核状态遵循：
 
 ```text
-draft → needs_review → published → archived
-                     ↘ rejected
+draft → needs_review → approved → published → archived
+            ├→ rejected → needs_review（再次 submit）
+            └→ draft（withdraw）
+approved ─────→ draft（withdraw）
 ```
 
 ### `job_version_sources`
@@ -463,6 +466,12 @@ CHECK (merged_into_skill_id IS NULL OR merged_into_skill_id <> skill_id)
 岗位 JD 中“某岗位要求某技能”的证据应在建立 `job_version_skills` 关系时写入，
 再通过 `job_skill_evidences` 关联，不能把关系证据直接挂到 `skills`。
 新建技能的初始状态固定为 `draft`。
+
+技能与岗位版本、领域共用 `/api/v1/review-items/{resource_type}/{resource_id}/transitions`
+状态迁移接口。事务内使用 `SELECT ... FOR UPDATE` 锁定资源并校验
+`expected_status`，只有 `approved` 可执行 `publish`。发布成功时在同一事务写入
+审计日志与 `skill.published` Outbox；归档时写入 `skill.archived`。当前没有用户
+系统，因此暂由请求传入 `actor_id`，接入认证后应由服务端身份替代。
 
 ### `skill_aliases`
 
@@ -593,7 +602,8 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 
 ### `outbox_events`
 
-通过事务型 Outbox 可靠地把已发布岗位和技能合并结果同步到 Neo4j，避免同一个请求同时写两个数据库造成不一致。
+通过事务型 Outbox 可靠地把岗位和技能的发布/归档以及技能合并结果同步到 Neo4j，
+避免同一个请求同时写两个数据库造成不一致。
 
 | 字段 | 类型 |
 |---|---|
@@ -618,7 +628,7 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 推荐同步流程：
 
 ```text
-发布岗位版本或合并技能
+发布/归档岗位版本、发布/归档技能或合并技能
     ↓ 同一个 PostgreSQL 事务
 更新 PostgreSQL 业务表 + 写入 outbox_events
     ↓ 后台任务

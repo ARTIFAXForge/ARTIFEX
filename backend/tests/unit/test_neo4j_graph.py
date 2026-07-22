@@ -110,18 +110,20 @@ def test_graph_repository_uses_checked_in_idempotent_query_and_parameters() -> N
     assert transaction.results[0].consumed is True
 
 
-def test_graph_repository_can_clear_business_graph_and_delete_merged_skills() -> None:
+def test_graph_repository_can_delete_job_and_skills_and_clear_graph() -> None:
     transaction = FakeTransaction()
     repository = Neo4jGraphRepository(transaction)  # type: ignore[arg-type]
 
     async def exercise() -> None:
+        await repository.delete_job_projection("job_001")
         await repository.delete_merged_skills(["skill_old", "skill_old"])
         await repository.clear_business_graph()
 
     asyncio.run(exercise())
 
-    assert transaction.calls[0][1] == {"skill_ids": ["skill_old"]}
-    assert transaction.calls[1][1] == {"migration_label": "ArtifexMigration"}
+    assert transaction.calls[0][1] == {"job_id": "job_001"}
+    assert transaction.calls[1][1] == {"skill_ids": ["skill_old"]}
+    assert transaction.calls[2][1] == {"migration_label": "ArtifexMigration"}
 
 
 def test_query_loader_rejects_path_traversal_and_empty_queries(tmp_path: Path) -> None:

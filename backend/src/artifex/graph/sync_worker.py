@@ -162,6 +162,48 @@ class GraphSyncWorker:
             await self._replace_job_projections((projection,))
             return
 
+        if event.event_type == OutboxEventType.JOB_ARCHIVED.value:
+            job_id = _required_string(event.payload, "job_id")
+            _required_string(event.payload, "job_version_id")
+            if event.aggregate_type != "job" or event.aggregate_id != job_id:
+                raise NonRetryableGraphSyncError(
+                    "job.archived event aggregate does not match its payload"
+                )
+            await self._delete_job_projection(job_id)
+            return
+
+        if event.event_type == OutboxEventType.SKILL_PUBLISHED.value:
+            skill_id = _required_string(event.payload, "skill_id")
+            if (
+                event.aggregate_type != "skill"
+                or event.aggregate_id != skill_id
+            ):
+                raise NonRetryableGraphSyncError(
+                    "skill.published event aggregate does not match its payload"
+                )
+            projections = await self._published_skill_projections(
+                projection_repository,
+                skill_id,
+            )
+            await self._replace_job_projections(projections)
+            return
+
+        if event.event_type == OutboxEventType.SKILL_ARCHIVED.value:
+            skill_id = _required_string(event.payload, "skill_id")
+            if (
+                event.aggregate_type != "skill"
+                or event.aggregate_id != skill_id
+            ):
+                raise NonRetryableGraphSyncError(
+                    "skill.archived event aggregate does not match its payload"
+                )
+            projections = await self._published_skill_projections(
+                projection_repository,
+                skill_id,
+            )
+            await self._replace_job_projections(projections)
+            return
+
         if event.event_type == OutboxEventType.SKILL_MERGED.value:
             target_skill_id = _required_string(
                 event.payload,
@@ -179,19 +221,10 @@ class GraphSyncWorker:
                 raise NonRetryableGraphSyncError(
                     "skill.merged event aggregate does not match its payload"
                 )
-            version_ids = (
-                await projection_repository.list_published_job_version_ids_for_skill(
-                    target_skill_id
-                )
+            projections = await self._published_skill_projections(
+                projection_repository,
+                target_skill_id,
             )
-            projection_items: list[JobGraphProjection] = []
-            for version_id in version_ids:
-                projection_items.append(
-                    await projection_repository.get_published_job_projection(
-                        version_id
-                    )
-                )
-            projections = tuple(projection_items)
             await self._replace_job_projections(
                 projections,
                 merged_skill_ids=merged_skill_ids,
@@ -201,6 +234,21 @@ class GraphSyncWorker:
         raise NonRetryableGraphSyncError(
             f"Unsupported graph sync event type: {event.event_type}"
         )
+
+    @staticmethod
+    async def _published_skill_projections(
+        repository: GraphProjectionRepository,
+        skill_id: str,
+    ) -> tuple[JobGraphProjection, ...]:
+        version_ids = await repository.list_published_job_version_ids_for_skill(
+            skill_id
+        )
+        projections: list[JobGraphProjection] = []
+        for version_id in version_ids:
+            projections.append(
+                await repository.get_published_job_projection(version_id)
+            )
+        return tuple(projections)
 
     async def _replace_job_projections(
         self,
@@ -214,6 +262,14 @@ class GraphSyncWorker:
                 await graph_repository.replace_job_projection(projection)
             if merged_skill_ids:
                 await graph_repository.delete_merged_skills(merged_skill_ids)
+
+        async with self._neo4j_session_factory() as session:
+            await session.execute_write(write)
+
+    async def _delete_job_projection(self, job_id: str) -> None:
+        async def write(transaction: AsyncTransaction) -> None:
+            graph_repository = self._graph_repository_factory(transaction)
+            await graph_repository.delete_job_projection(job_id)
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)

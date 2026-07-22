@@ -58,6 +58,7 @@ class JobSkillResult:
 @dataclass(frozen=True, slots=True)
 class JobDetailResult:
     job_id: str
+    job_version_id: str
     job_name: str
     normalized_name: str
     field: str
@@ -224,6 +225,7 @@ class JobService:
 
         return JobDetailResult(
             job_id=job.job_id,
+            job_version_id=version.job_version_id,
             job_name=version.job_name,
             normalized_name=job.normalized_name,
             field=job.field,
@@ -326,8 +328,8 @@ class JobService:
 
         if job.status not in {
             ReviewStatus.DRAFT.value,
-            ReviewStatus.NEEDS_REVIEW.value,
             ReviewStatus.REJECTED.value,
+            ReviewStatus.PUBLISHED.value,
         }:
             raise JobConflictError(
                 f"状态为 {job.status!r} 的岗位不能编辑"
