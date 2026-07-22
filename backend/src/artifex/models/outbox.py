@@ -29,6 +29,9 @@ class OutboxStatus(StrEnum):
 
 class OutboxEventType(StrEnum):
     JOB_PUBLISHED = "job.published"
+    JOB_ARCHIVED = "job.archived"
+    SKILL_PUBLISHED = "skill.published"
+    SKILL_ARCHIVED = "skill.archived"
     SKILL_MERGED = "skill.merged"
 
 

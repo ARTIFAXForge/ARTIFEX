@@ -22,6 +22,8 @@ tags:
     description: 既有岗位能力动态演化
   - name: skills
     description: 技能词典和同义归一
+  - name: review
+    description: 岗位版本、技能和领域共用的审核工作流
   - name: graphs
     description: 岗位能力图谱、全景图谱和快照
   - name: resumes
@@ -241,51 +243,81 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /fields/{code}/publish:
-    post:
-      tags: [fields]
-      summary: 发布领域
-      operationId: publishOccupationField
+  /review-items:
+    get:
+      tags: [review]
+      summary: 查询统一审核队列
+      operationId: listReviewItems
       parameters:
-        - $ref: "#/components/parameters/FieldCode"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: resource_type
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewResourceType"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
       responses:
         "200":
-          description: 领域发布成功
+          description: 审核资源分页列表
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OccupationFieldResponse"
+                $ref: "#/components/schemas/ReviewItemListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/review-item-list.json
         "400":
           $ref: "#/components/responses/ValidationError"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          description: 领域当前状态不允许发布
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
 
-  /fields/{code}/archive:
+  /review-items/{resource_type}/{resource_id}/transitions:
     post:
-      tags: [fields]
-      summary: 归档领域
-      operationId: archiveOccupationField
+      tags: [review]
+      summary: 执行一次审核状态迁移
+      operationId: transitionReviewItem
       parameters:
-        - $ref: "#/components/parameters/FieldCode"
+        - name: resource_type
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReviewResourceType"
+        - name: resource_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewTransitionRequest"
+            examples:
+              approve:
+                value:
+                  action: approve
+                  expected_status: needs_review
+                  actor_id: reviewer@example.com
+                  note: 证据完整，审核通过
       responses:
         "200":
-          description: 领域归档成功
+          description: 状态迁移成功
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OccupationFieldResponse"
+                $ref: "#/components/schemas/ReviewTransitionResponse"
+              examples:
+                default:
+                  externalValue: ./examples/review-transition-response.json
         "400":
           $ref: "#/components/responses/ValidationError"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: 领域当前状态不允许归档
+          description: expected_status 已过期、资源版本不是当前版本或迁移不合法
           content:
             application/json:
               schema:
@@ -532,37 +564,6 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: 请求引用已归档技能或产生岗位技能关系冲突
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /jobs/{job_id}/publish:
-    post:
-      tags: [jobs]
-      summary: 发布岗位版本
-      operationId: publishJob
-      parameters:
-        - $ref: "#/components/parameters/JobId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PublishJobRequest"
-      responses:
-        "200":
-          description: 岗位发布成功
-          content:
-            application/json:
-                schema:
-                  $ref: "#/components/schemas/PublishJobResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          description: 指定版本不是最新版本，或版本状态不允许发布
           content:
             application/json:
               schema:
@@ -1157,6 +1158,8 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/audit-logs.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
 
 components:
   parameters:
@@ -1177,6 +1180,12 @@ components:
         default: 20
     JobId:
       name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+    SkillId:
+      name: skill_id
       in: path
       required: true
       schema:
@@ -1361,6 +1370,82 @@ components:
     ReviewStatus:
       type: string
       enum: [draft, needs_review, published, archived, approved, rejected]
+
+    ReviewResourceType:
+      type: string
+      enum: [job_version, skill, occupation_field]
+
+    ReviewAction:
+      type: string
+      enum: [submit, approve, reject, withdraw, publish, archive]
+
+    ReviewItem:
+      type: object
+      additionalProperties: false
+      required: [resource_type, resource_id, title, status, created_at, allowed_actions]
+      properties:
+        resource_type:
+          $ref: "#/components/schemas/ReviewResourceType"
+        resource_id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+        created_at:
+          type: string
+          format: date-time
+        allowed_actions:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ReviewAction"
+
+    ReviewTransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [action, expected_status, actor_id]
+      properties:
+        action:
+          $ref: "#/components/schemas/ReviewAction"
+        expected_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 当前无鉴权层，由调用方传入；接入认证后应改由服务端身份注入
+        note:
+          type: [string, "null"]
+          minLength: 1
+          description: reject 和 archive 动作必填
+
+    ReviewTransitionResult:
+      type: object
+      additionalProperties: false
+      required: [resource_type, resource_id, action, from_status, status, allowed_actions, audit_id]
+      properties:
+        resource_type:
+          $ref: "#/components/schemas/ReviewResourceType"
+        resource_id:
+          type: string
+          minLength: 1
+        action:
+          $ref: "#/components/schemas/ReviewAction"
+        from_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+        allowed_actions:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ReviewAction"
+        audit_id:
+          type: string
+          minLength: 1
 
     TaskStatus:
       type: string
@@ -1686,8 +1771,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [definition, core_responsibilities, required_skills, preferred_skills, application_scenarios, version]
+          required: [job_version_id, definition, core_responsibilities, required_skills, preferred_skills, application_scenarios, version]
           properties:
+            job_version_id:
+              type: string
+              minLength: 1
             definition:
               type: string
             core_responsibilities:
@@ -1796,17 +1884,6 @@ components:
         change_reason:
           type: string
           minLength: 1
-
-    PublishJobRequest:
-      type: object
-      required: [version, reviewer]
-      properties:
-        version:
-          type: integer
-        reviewer:
-          type: string
-        review_note:
-          type: string
 
     EmergingJobCandidate:
       type: object
@@ -2411,6 +2488,29 @@ components:
             data:
               $ref: "#/components/schemas/JobDetail"
 
+    ReviewItemListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/ReviewItem"
+
+    ReviewTransitionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ReviewTransitionResult"
+
     JobMutationResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -2428,22 +2528,6 @@ components:
                   type: integer
                 change_log_id:
                   type: string
-
-    PublishJobResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              type: object
-              required: [job_id, status, published_version]
-              properties:
-                job_id:
-                  type: string
-                status:
-                  $ref: "#/components/schemas/ReviewStatus"
-                published_version:
-                  type: integer
 
     EmergingJobCandidateListResponse:
       allOf:
@@ -2745,6 +2829,35 @@ components:
                         type: object
                         additionalProperties: true
 
+    AuditLog:
+      type: object
+      additionalProperties: false
+      required: [audit_id, actor_type, actor_id, action, resource_type, resource_id, before_data, after_data, request_id, created_at]
+      properties:
+        audit_id:
+          type: string
+        actor_type:
+          type: [string, "null"]
+        actor_id:
+          type: [string, "null"]
+        action:
+          type: string
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        before_data:
+          type: [object, "null"]
+          additionalProperties: true
+        after_data:
+          type: [object, "null"]
+          additionalProperties: true
+        request_id:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
     AuditLogListResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -2758,5 +2871,4 @@ components:
                     items:
                       type: array
                       items:
-                        type: object
-                        additionalProperties: true
+                        $ref: "#/components/schemas/AuditLog"

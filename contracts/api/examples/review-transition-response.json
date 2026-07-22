@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "resource_type": "job_version",
+    "resource_id": "jv_ai_application_engineer_v3",
+    "action": "approve",
+    "from_status": "needs_review",
+    "status": "approved",
+    "allowed_actions": ["publish", "withdraw"],
+    "audit_id": "audit_review_001"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_review_transition_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

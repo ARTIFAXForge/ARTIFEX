@@ -32,6 +32,38 @@ class OutboxRepository:
             payload={"job_version_id": job_version_id},
         )
 
+    def enqueue_job_archived(
+        self,
+        *,
+        job_id: str,
+        job_version_id: str,
+    ) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.JOB_ARCHIVED,
+            aggregate_type="job",
+            aggregate_id=job_id,
+            payload={
+                "job_id": job_id,
+                "job_version_id": job_version_id,
+            },
+        )
+
+    def enqueue_skill_published(self, skill_id: str) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.SKILL_PUBLISHED,
+            aggregate_type="skill",
+            aggregate_id=skill_id,
+            payload={"skill_id": skill_id},
+        )
+
+    def enqueue_skill_archived(self, skill_id: str) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.SKILL_ARCHIVED,
+            aggregate_type="skill",
+            aggregate_id=skill_id,
+            payload={"skill_id": skill_id},
+        )
+
     def enqueue_skill_merged(
         self,
         *,

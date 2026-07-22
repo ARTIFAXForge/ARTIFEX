@@ -59,6 +59,45 @@ def test_repository_enqueues_job_event_without_committing() -> None:
     session.commit.assert_not_called()
 
 
+def test_repository_enqueues_skill_publication_without_committing() -> None:
+    session = MagicMock()
+    repository = OutboxRepository(session)
+
+    event = repository.enqueue_skill_published("skill_python")
+
+    assert event.event_type == "skill.published"
+    assert event.aggregate_type == "skill"
+    assert event.aggregate_id == "skill_python"
+    assert event.payload == {"skill_id": "skill_python"}
+    session.add.assert_called_once_with(event)
+    session.commit.assert_not_called()
+
+
+def test_repository_enqueues_archive_events_without_committing() -> None:
+    session = MagicMock()
+    repository = OutboxRepository(session)
+
+    job_event = repository.enqueue_job_archived(
+        job_id="job_001",
+        job_version_id="jobv_001",
+    )
+    skill_event = repository.enqueue_skill_archived("skill_python")
+
+    assert job_event.event_type == "job.archived"
+    assert job_event.aggregate_type == "job"
+    assert job_event.aggregate_id == "job_001"
+    assert job_event.payload == {
+        "job_id": "job_001",
+        "job_version_id": "jobv_001",
+    }
+    assert skill_event.event_type == "skill.archived"
+    assert skill_event.aggregate_type == "skill"
+    assert skill_event.aggregate_id == "skill_python"
+    assert skill_event.payload == {"skill_id": "skill_python"}
+    assert session.add.call_count == 2
+    session.commit.assert_not_called()
+
+
 def test_repository_enqueues_skill_merge_reason_without_committing() -> None:
     session = MagicMock()
     repository = OutboxRepository(session)

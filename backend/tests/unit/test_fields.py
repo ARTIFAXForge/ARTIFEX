@@ -11,11 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.fields import (
-    archive_occupation_field,
     create_occupation_field,
     get_occupation_field,
     list_occupation_fields,
-    publish_occupation_field,
     update_occupation_field,
 )
 from artifex.api.schemas.field import (
@@ -111,32 +109,47 @@ def test_service_rolls_back_duplicate_field() -> None:
     session.rollback.assert_awaited_once_with()
 
 
-def test_service_publishes_and_archives_field_under_lock() -> None:
+def test_service_moves_rejected_field_back_to_draft_when_edited() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=OccupationFieldRepository)
-    field = make_field()
+    field = make_field(status=ReviewStatus.REJECTED.value)
     repository.get_for_update = AsyncMock(return_value=field)
     repository.flush = AsyncMock()
     service = OccupationFieldService(repository, session)
 
-    published = asyncio.run(service.publish(field.code))
-    archived = asyncio.run(service.archive(field.code))
+    result = asyncio.run(
+        service.update(
+            field.code,
+            UpdateOccupationFieldCommand(
+                display_name="网络与信息安全",
+                description=None,
+                description_provided=False,
+            ),
+        )
+    )
 
-    assert published.status == ReviewStatus.PUBLISHED.value
-    assert archived.status == ReviewStatus.ARCHIVED.value
-    assert repository.flush.await_count == 2
+    assert result.status == ReviewStatus.DRAFT.value
+    assert result.display_name == "网络与信息安全"
+    repository.flush.assert_awaited_once_with()
 
 
-def test_service_rejects_invalid_field_transition() -> None:
+def test_service_rejects_editing_field_under_review() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=OccupationFieldRepository)
     repository.get_for_update = AsyncMock(
-        return_value=make_field(status=ReviewStatus.ARCHIVED.value)
+        return_value=make_field(status=ReviewStatus.NEEDS_REVIEW.value)
     )
 
-    with pytest.raises(OccupationFieldTransitionError, match="不能发布"):
+    with pytest.raises(OccupationFieldTransitionError, match="不能修改"):
         asyncio.run(
-            OccupationFieldService(repository, session).publish("cyber_security")
+            OccupationFieldService(repository, session).update(
+                "cyber_security",
+                UpdateOccupationFieldCommand(
+                    display_name="网络安全",
+                    description=None,
+                    description_provided=False,
+                ),
+            )
         )
 
 
@@ -222,26 +235,6 @@ def test_update_endpoint_can_clear_description() -> None:
     command = service.update.await_args.args[1]
     assert isinstance(command, UpdateOccupationFieldCommand)
     assert command.description_provided is True
-
-
-def test_publish_and_archive_endpoints_map_transition_conflicts() -> None:
-    service = MagicMock(spec=OccupationFieldService)
-    service.publish = AsyncMock(
-        side_effect=OccupationFieldTransitionError("不能发布")
-    )
-    service.archive = AsyncMock(
-        side_effect=OccupationFieldTransitionError("不能归档")
-    )
-
-    publish_result = asyncio.run(
-        publish_occupation_field("cyber_security", service)
-    )
-    archive_result = asyncio.run(
-        archive_occupation_field("cyber_security", service)
-    )
-
-    assert publish_result.status_code == 409
-    assert archive_result.status_code == 409
 
 
 def test_invalid_field_code_uses_validation_error_envelope() -> None:
