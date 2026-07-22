@@ -129,7 +129,7 @@ uv run python tools/neo4j_migrate.py downgrade base
 两次提交：
 
 ```text
-POST /api/v1/jobs/{job_id}/publish
+POST /api/v1/review-items/job_version/{job_version_id}/transitions
     ↓ 一个 PostgreSQL 事务
 发布 job_versions + 更新 jobs + 插入 job.published Outbox
     ↓ GraphSyncWorker
@@ -143,8 +143,12 @@ PostgreSQL Outbox 标记 processed
 当前支持的事件：
 
 - `job.published`：按 `job_version_id` 重建岗位当前投影。
+- `job.archived`：按 `job_id` 删除已经归档的岗位投影。
+- `skill.published`：重建所有引用该技能的已发布岗位，使技能审核状态与
+  PostgreSQL 保持一致。
+- `skill.archived`：重建所有引用该技能的已发布岗位，使归档状态同步到图中。
 - `skill.merged`：重建所有引用目标技能的已发布岗位，并删除无引用的旧技能节点；
-  事件生产接口已预留给技能合并事务。
+  事件由技能合并事务产生。
 
 领取事件使用 `FOR UPDATE SKIP LOCKED`。Neo4j 写入由参数化的
 `replace_job_projection.cypher` 完成：先替换指定岗位的派生关系，再使用稳定业务 ID
@@ -200,6 +204,5 @@ uv run python tools/clear_graph.py
 ## 当前实现边界
 
 连接生命周期、请求事务、健康检查、schema migration、安全清图、已发布岗位的
-Outbox 自动同步和全量重建均已实现。Neo4j 只投影已发布岗位；导入 Worker 生成的
-`draft` 岗位和技能不会提前进入正式图谱。技能合并事件的消费逻辑已实现，待技能合并
-业务接口落地时在其 PostgreSQL 事务中调用 `enqueue_skill_merged()` 即可接入。
+Outbox 自动同步和全量重建均已实现。Neo4j 只投影已发布岗位，Skill 的当前审核状态
+随岗位投影写入；技能发布和合并会通过各自的 Outbox 事件刷新受影响的已发布岗位。

@@ -34,6 +34,13 @@ class Neo4jGraphRepository:
         )
         await result.consume()
 
+    async def delete_job_projection(self, job_id: str) -> None:
+        result = await self._transaction.run(
+            load_cypher_query("delete_job_projection"),
+            parameters={"job_id": job_id},
+        )
+        await result.consume()
+
     async def clear_business_graph(self) -> None:
         result = await self._transaction.run(
             load_cypher_query("clear_business_graph"),

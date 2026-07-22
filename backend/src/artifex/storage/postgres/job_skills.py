@@ -54,6 +54,7 @@ class JobSkillRepository:
             raise LookupError("岗位不存在且无法创建")
         if inserted_job_id is None:
             job.current_version += 1
+            job.status = ReviewStatus.DRAFT.value
 
         version = JobVersion(
             job_version_id=job_version_id,

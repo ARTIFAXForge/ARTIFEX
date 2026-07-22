@@ -16,21 +16,9 @@ from artifex.api.schemas.job import (
     JobPage,
     JobSkill,
     JobSummary,
-    PublishedJob,
-    PublishJobRequest,
-    PublishJobResponse,
     UpdateJobRequest,
 )
 from artifex.models.enums import JobField, JobLevel, ReviewStatus
-from artifex.ontology.job_publication import (
-    JobNotFoundError as PublicationJobNotFoundError,
-)
-from artifex.ontology.job_publication import (
-    JobPublicationConflictError,
-    JobPublicationService,
-    JobVersionNotFoundError,
-    PublishJobCommand,
-)
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
@@ -192,6 +180,7 @@ async def get_job(
 
     data = JobDetail(
         job_id=result.job_id,
+        job_version_id=result.job_version_id,
         job_name=result.job_name,
         normalized_name=result.normalized_name,
         field=result.field,
@@ -305,59 +294,4 @@ async def update_job(
     return api_success(data.model_dump(mode="json"))
 
 
-@router.post(
-    "/{job_id}/publish",
-    operation_id="publishJob",
-    response_model=PublishJobResponse,
-    responses={
-        status.HTTP_400_BAD_REQUEST: {
-            "model": ErrorResponse,
-            "description": "请求参数不合法",
-        },
-        status.HTTP_404_NOT_FOUND: {
-            "model": ErrorResponse,
-            "description": "岗位或岗位版本不存在",
-        },
-        status.HTTP_409_CONFLICT: {
-            "model": ErrorResponse,
-            "description": "岗位版本当前不能发布",
-        },
-    },
-)
-async def publish_job(
-    job_id: str,
-    payload: PublishJobRequest,
-    service: FromDishka[JobPublicationService],
-) -> Any:
-    try:
-        result = await service.publish(
-            PublishJobCommand(
-                job_id=job_id,
-                version=payload.version,
-                reviewer=payload.reviewer,
-                review_note=payload.review_note,
-            )
-        )
-    except (PublicationJobNotFoundError, JobVersionNotFoundError):
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=api_error(
-                "JOB_VERSION_NOT_FOUND",
-                "岗位或指定岗位版本不存在",
-            ),
-        )
-    except JobPublicationConflictError as error:
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content=api_error("JOB_PUBLICATION_CONFLICT", str(error)),
-        )
-
-    data = PublishedJob(
-        job_id=result.job_id,
-        status=result.status,
-        published_version=result.published_version,
-    )
-    return api_success(data.model_dump(mode="json"))
-
-
-__all__ = ["create_job", "get_job", "list_jobs", "publish_job", "router", "update_job"]
+__all__ = ["create_job", "get_job", "list_jobs", "router", "update_job"]

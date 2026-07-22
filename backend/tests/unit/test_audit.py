@@ -1,6 +1,11 @@
-from unittest.mock import MagicMock
+import asyncio
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
 
+from artifex.api.routers.audit import list_audit_logs
+from artifex.models.audit import AuditLog
 from artifex.models import Base
+from artifex.ontology.audit_service import AuditLogPageResult, AuditLogService
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.skills import MergeStats
 
@@ -60,3 +65,103 @@ def test_repository_records_skill_merge_reason_and_stats_without_committing() ->
     }
     session.add.assert_called_once_with(audit_log)
     session.commit.assert_not_called()
+
+
+def test_repository_records_offline_bulk_review_status_change() -> None:
+    session = MagicMock()
+
+    audit_log = AuditLogRepository(session).record_bulk_review_status_change(
+        target_status="published",
+        resources=["jobs", "skills", "fields"],
+        actor_id=None,
+        before_status_counts={"jobs": {"draft": 2}},
+        result_counts={"jobs_total": 2, "jobs_changed": 2},
+    )
+
+    assert audit_log.actor_type == "offline_tool"
+    assert audit_log.actor_id is None
+    assert audit_log.action == "review_status.bulk_set"
+    assert audit_log.resource_type == "review_status"
+    assert audit_log.resource_id == "all"
+    assert audit_log.before_data == {
+        "resources": ["jobs", "skills", "fields"],
+        "status_counts": {"jobs": {"draft": 2}},
+    }
+    assert audit_log.after_data == {
+        "target_status": "published",
+        "jobs_total": 2,
+        "jobs_changed": 2,
+    }
+    session.add.assert_called_once_with(audit_log)
+    session.commit.assert_not_called()
+
+
+def test_repository_records_review_transition_with_actor_and_statuses() -> None:
+    session = MagicMock()
+
+    audit_log = AuditLogRepository(session).record_review_transition(
+        resource_type="skill",
+        resource_id="skill_python",
+        action="reject",
+        actor_id="reviewer@example.com",
+        from_status="needs_review",
+        to_status="rejected",
+        note="描述缺少边界",
+        request_id="req_001",
+    )
+
+    assert audit_log.actor_type == "user"
+    assert audit_log.actor_id == "reviewer@example.com"
+    assert audit_log.action == "review.reject"
+    assert audit_log.before_data == {"status": "needs_review"}
+    assert audit_log.after_data == {
+        "status": "rejected",
+        "note": "描述缺少边界",
+    }
+    assert audit_log.request_id == "req_001"
+    session.add.assert_called_once_with(audit_log)
+    session.commit.assert_not_called()
+
+
+def test_audit_endpoint_returns_filterable_history_page() -> None:
+    service = MagicMock(spec=AuditLogService)
+    service.list = AsyncMock(
+        return_value=AuditLogPageResult(
+            items=(
+                AuditLog(
+                    audit_id="audit_001",
+                    actor_type="user",
+                    actor_id="reviewer@example.com",
+                    action="review.approve",
+                    resource_type="job_version",
+                    resource_id="jv_001",
+                    before_data={"status": "needs_review"},
+                    after_data={"status": "approved"},
+                    request_id=None,
+                    created_at=datetime(2026, 7, 22, tzinfo=UTC),
+                ),
+            ),
+            page=1,
+            page_size=20,
+            total=1,
+            has_next=False,
+        )
+    )
+
+    result = asyncio.run(
+        list_audit_logs(
+            service=service,
+            page=1,
+            page_size=20,
+            resource_type="job_version",
+            resource_id="jv_001",
+        )
+    )
+
+    assert result["data"]["items"][0]["action"] == "review.approve"
+    service.list.assert_awaited_once_with(
+        page=1,
+        page_size=20,
+        resource_type="job_version",
+        resource_id="jv_001",
+    )

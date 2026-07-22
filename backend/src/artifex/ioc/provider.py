@@ -23,9 +23,10 @@ from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
-from artifex.ontology.job_publication import JobPublicationService
 from artifex.ontology.job_service import JobService
+from artifex.ontology.review_workflow import ReviewWorkflowService
 from artifex.ontology.skill_service import SkillService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
@@ -41,9 +42,9 @@ from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
-from artifex.storage.postgres.job_publication import JobPublicationRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skills import SkillRepository
 
 
@@ -129,13 +130,6 @@ class AppProvider(Provider):
         return OccupationFieldRepository(session)
 
     @provide(scope=Scope.REQUEST)
-    def provide_job_publication_repository(
-        self,
-        session: AsyncSession,
-    ) -> JobPublicationRepository:
-        return JobPublicationRepository(session)
-
-    @provide(scope=Scope.REQUEST)
     def provide_job_repository(
         self,
         session: AsyncSession,
@@ -164,6 +158,13 @@ class AppProvider(Provider):
         return SkillRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_review_workflow_repository(
+        self,
+        session: AsyncSession,
+    ) -> ReviewWorkflowRepository:
+        return ReviewWorkflowRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -189,14 +190,6 @@ class AppProvider(Provider):
         return OccupationFieldService(repository, session)
 
     @provide(scope=Scope.REQUEST)
-    def provide_job_publication_service(
-        self,
-        repository: JobPublicationRepository,
-        outbox_repository: OutboxRepository,
-    ) -> JobPublicationService:
-        return JobPublicationService(repository, outbox_repository)
-
-    @provide(scope=Scope.REQUEST)
     def provide_job_service(
         self,
         repository: JobRepository,
@@ -212,6 +205,26 @@ class AppProvider(Provider):
         outbox_repository: OutboxRepository,
     ) -> SkillService:
         return SkillService(repository, audit_repository, outbox_repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_review_workflow_service(
+        self,
+        repository: ReviewWorkflowRepository,
+        audit_repository: AuditLogRepository,
+        outbox_repository: OutboxRepository,
+    ) -> ReviewWorkflowService:
+        return ReviewWorkflowService(
+            repository,
+            audit_repository,
+            outbox_repository,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_audit_log_service(
+        self,
+        repository: AuditLogRepository,
+    ) -> AuditLogService:
+        return AuditLogService(repository)
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(

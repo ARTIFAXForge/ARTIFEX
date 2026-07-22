@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from typing import Any
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.audit import AuditLog
@@ -41,6 +44,87 @@ class AuditLogRepository:
         )
         self._session.add(audit_log)
         return audit_log
+
+    def record_bulk_review_status_change(
+        self,
+        *,
+        target_status: str,
+        resources: list[str],
+        actor_id: str | None,
+        before_status_counts: dict[str, dict[str, int]],
+        result_counts: dict[str, Any],
+    ) -> AuditLog:
+        audit_log = AuditLog(
+            actor_type="offline_tool",
+            actor_id=actor_id,
+            action="review_status.bulk_set",
+            resource_type="review_status",
+            resource_id="all",
+            before_data={
+                "resources": resources,
+                "status_counts": before_status_counts,
+            },
+            after_data={
+                "target_status": target_status,
+                **result_counts,
+            },
+            request_id=None,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
+    def record_review_transition(
+        self,
+        *,
+        resource_type: str,
+        resource_id: str,
+        action: str,
+        actor_id: str,
+        from_status: str,
+        to_status: str,
+        note: str | None,
+        request_id: str | None = None,
+    ) -> AuditLog:
+        after_data: dict[str, Any] = {"status": to_status}
+        if note is not None:
+            after_data["note"] = note
+        audit_log = AuditLog(
+            actor_type="user",
+            actor_id=actor_id,
+            action=f"review.{action}",
+            resource_type=resource_type,
+            resource_id=resource_id,
+            before_data={"status": from_status},
+            after_data=after_data,
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
+    async def list(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        resource_type: str | None,
+        resource_id: str | None,
+    ) -> tuple[list[AuditLog], int]:
+        filters = []
+        if resource_type is not None:
+            filters.append(AuditLog.resource_type == resource_type)
+        if resource_id is not None:
+            filters.append(AuditLog.resource_id == resource_id)
+        total = await self._session.scalar(
+            select(func.count()).select_from(AuditLog).where(*filters)
+        )
+        rows = await self._session.scalars(
+            select(AuditLog)
+            .where(*filters)
+            .order_by(AuditLog.created_at.desc(), AuditLog.audit_id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return list(rows.all()), int(total or 0)
 
 
 __all__ = ["AuditLogRepository"]

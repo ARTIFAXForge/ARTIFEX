@@ -32,6 +32,21 @@ class ReviewStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class ReviewResourceType(StrEnum):
+    JOB_VERSION = "job_version"
+    SKILL = "skill"
+    OCCUPATION_FIELD = "occupation_field"
+
+
+class ReviewAction(StrEnum):
+    SUBMIT = "submit"
+    APPROVE = "approve"
+    REJECT = "reject"
+    WITHDRAW = "withdraw"
+    PUBLISH = "publish"
+    ARCHIVE = "archive"
+
+
 class SkillCategory(StrEnum):
     PROGRAMMING_LANGUAGE = "programming_language"
     FRAMEWORK = "framework"
@@ -49,6 +64,8 @@ __all__ = [
     "JobField",
     "JobLevel",
     "RequirementType",
+    "ReviewAction",
+    "ReviewResourceType",
     "ReviewStatus",
     "SkillCategory",
 ]

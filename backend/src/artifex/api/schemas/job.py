@@ -52,6 +52,7 @@ class JobDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_version_id: str
     job_name: str
     normalized_name: str
     field: JobField
@@ -183,28 +184,6 @@ class UpdateJobRequest(BaseModel):
         return result
 
 
-class PublishJobRequest(BaseModel):
-    version: int = Field(ge=1)
-    reviewer: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-    ]
-    review_note: NonEmptyString | None = None
-
-
-class PublishedJob(BaseModel):
-    job_id: str
-    status: Literal[ReviewStatus.PUBLISHED]
-    published_version: int = Field(ge=1)
-
-
-class PublishJobResponse(BaseModel):
-    success: Literal[True]
-    data: PublishedJob
-    error: None
-    meta: ApiMeta
-
-
 class SkillSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -264,9 +243,6 @@ __all__ = [
     "JobSkill",
     "JobSkillInput",
     "JobSummary",
-    "PublishJobRequest",
-    "PublishJobResponse",
-    "PublishedJob",
     "SkillDetail",
     "SkillListResponse",
     "SkillPage",

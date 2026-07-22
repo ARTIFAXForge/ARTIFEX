@@ -122,43 +122,21 @@ class OccupationFieldService:
         field = await self._repository.get_for_update(code)
         if field is None:
             raise OccupationFieldNotFoundError(code)
-        if field.status == ReviewStatus.ARCHIVED.value:
-            raise OccupationFieldTransitionError("已归档领域不能修改")
+        if field.status not in {
+            ReviewStatus.DRAFT.value,
+            ReviewStatus.REJECTED.value,
+        }:
+            raise OccupationFieldTransitionError(
+                f"状态为 {field.status!r} 的领域不能修改"
+            )
         if command.display_name is not None:
             field.display_name = command.display_name
         if command.description_provided:
             field.description = command.description
+        if field.status == ReviewStatus.REJECTED.value:
+            field.status = ReviewStatus.DRAFT.value
         await self._repository.flush()
         return self._result(field)
-
-    async def publish(self, code: str) -> OccupationFieldResult:
-        field = await self._repository.get_for_update(code)
-        if field is None:
-            raise OccupationFieldNotFoundError(code)
-        if field.status == ReviewStatus.PUBLISHED.value:
-            return self._result(field)
-        if field.status != ReviewStatus.DRAFT.value:
-            raise OccupationFieldTransitionError(
-                f"状态为 {field.status!r} 的领域不能发布"
-            )
-        field.status = ReviewStatus.PUBLISHED.value
-        await self._repository.flush()
-        return self._result(field)
-
-    async def archive(self, code: str) -> OccupationFieldResult:
-        field = await self._repository.get_for_update(code)
-        if field is None:
-            raise OccupationFieldNotFoundError(code)
-        if field.status == ReviewStatus.ARCHIVED.value:
-            return self._result(field)
-        if field.status != ReviewStatus.PUBLISHED.value:
-            raise OccupationFieldTransitionError(
-                f"状态为 {field.status!r} 的领域不能归档"
-            )
-        field.status = ReviewStatus.ARCHIVED.value
-        await self._repository.flush()
-        return self._result(field)
-
 
 __all__ = [
     "CreateOccupationFieldCommand",

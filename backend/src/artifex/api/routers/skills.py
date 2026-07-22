@@ -196,4 +196,9 @@ async def merge_skills(
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["create_skill", "list_skills", "merge_skills", "router"]
+__all__ = [
+    "create_skill",
+    "list_skills",
+    "merge_skills",
+    "router",
+]
