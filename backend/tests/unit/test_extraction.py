@@ -278,6 +278,7 @@ def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
 class FakeSession:
     def __init__(self) -> None:
         self.commit = AsyncMock()
+        self.execute = AsyncMock()
 
     async def __aenter__(self) -> FakeSession:
         return self

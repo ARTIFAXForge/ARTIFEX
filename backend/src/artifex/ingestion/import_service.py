@@ -189,6 +189,7 @@ class ImportService:
             raw_posting_id = f"raw_job_{uuid4().hex}"
             canonical_raw_posting_id = canonical_by_hash.get(cleaning_result.content_hash)
             if canonical_raw_posting_id is None:
+                await self._repository.lock_content_hashes([cleaning_result.content_hash])
                 persisted_canonicals = (
                     await self._repository.canonical_raw_posting_ids_by_content_hashes(
                         [cleaning_result.content_hash]

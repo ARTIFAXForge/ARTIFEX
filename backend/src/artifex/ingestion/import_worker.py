@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from loguru import logger
 from pydantic import TypeAdapter
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import JobCleaningResult
@@ -187,6 +188,13 @@ class ImportWorker:
                 extractor_version=self._extractor.extractor_version,
             )
             async with self._session_factory() as session:
+                await session.execute(
+                    select(
+                        func.pg_advisory_xact_lock(
+                            func.hashtextextended(extraction_fingerprint, 0)
+                        )
+                    )
+                )
                 extraction_repository = self._extraction_repository_factory(session)
                 existing_run = await extraction_repository.find_succeeded_by_fingerprint(
                     extraction_fingerprint
@@ -209,32 +217,32 @@ class ImportWorker:
                     await import_repository.refresh_task_progress(task_id)
                     await session.commit()
                     return
-            try:
-                outcome = await self._extractor.extract(
-                    item.cleaning_result,
-                    fields=fields,
-                )
-            except JobExtractionError as error:
-                latency_ms = round((perf_counter() - started_at) * 1000)
-                logger.warning(
-                    "Import item extraction failed: task_id={}, "
-                    "raw_posting_id={}, error={}",
-                    task_id,
-                    item.raw_posting_id,
-                    error,
-                )
-                await self._store_failure(
-                    task_id=task_id,
-                    item=item,
-                    error=error,
-                    latency_ms=latency_ms,
-                )
-            else:
-                await self._store_success(
-                    task_id=task_id,
-                    item=item,
-                    outcome=outcome,
-                )
+                try:
+                    outcome = await self._extractor.extract(
+                        item.cleaning_result,
+                        fields=fields,
+                    )
+                except JobExtractionError as error:
+                    latency_ms = round((perf_counter() - started_at) * 1000)
+                    logger.warning(
+                        "Import item extraction failed: task_id={}, "
+                        "raw_posting_id={}, error={}",
+                        task_id,
+                        item.raw_posting_id,
+                        error,
+                    )
+                    await self._store_failure(
+                        task_id=task_id,
+                        item=item,
+                        error=error,
+                        latency_ms=latency_ms,
+                    )
+                else:
+                    await self._store_success(
+                        task_id=task_id,
+                        item=item,
+                        outcome=outcome,
+                    )
         except Exception as error:
             logger.exception(
                 "Import item processing failed unexpectedly; attempting "

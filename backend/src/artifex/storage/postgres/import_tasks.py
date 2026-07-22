@@ -65,6 +65,12 @@ class ImportTaskRepository:
         )
         return set(result.all())
 
+    async def lock_content_hashes(self, content_hashes: list[str]) -> None:
+        for content_hash in sorted(set(content_hashes)):
+            await self._session.execute(
+                select(func.pg_advisory_xact_lock(func.hashtextextended(content_hash, 0)))
+            )
+
     async def canonical_raw_posting_ids_by_content_hashes(
         self,
         content_hashes: list[str],
