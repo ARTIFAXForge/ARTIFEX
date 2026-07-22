@@ -422,7 +422,6 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert run.parsed_result == result.model_dump(mode="json")
     assert extraction_repository.flush.await_count == 2
     assert [call[0] for call in extraction_repository.method_calls] == [
-        "find_succeeded_by_fingerprint",
         "add_run",
         "flush",
         "add_evidences",
@@ -452,7 +451,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         evidence.segment_id: evidence.evidence_id for evidence in evidences
     }
     assert links[0].evidence_id == evidence_by_segment[skill_segment_id]
-    assert job_skill_repository.flush.await_count == 3
+    assert job_skill_repository.flush.await_count == 2
     import_repository.record_item_outcome.assert_awaited_once_with(
         item_id=item.item_id,
         raw_posting_id=item.raw_posting_id,
@@ -671,10 +670,7 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
     assert run.error_message == str(error)
     extraction_repository.flush.assert_not_awaited()
     extraction_repository.add_evidences.assert_not_called()
-    assert [call[0] for call in extraction_repository.method_calls] == [
-        "find_succeeded_by_fingerprint",
-        "add_run",
-    ]
+    assert [call[0] for call in extraction_repository.method_calls] == ["add_run"]
     import_repository.record_item_outcome.assert_awaited_once_with(
         item_id=item.item_id,
         raw_posting_id=item.raw_posting_id,

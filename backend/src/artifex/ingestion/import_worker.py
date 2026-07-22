@@ -23,12 +23,7 @@ from artifex.models.extraction import (
     ExtractionRun,
     ExtractionStatus,
 )
-from artifex.models.job import (
-    JobResponsibility,
-    JobScenario,
-    JobSkillEvidence,
-    JobVersionSkill,
-)
+from artifex.models.job import JobSkillEvidence, JobVersionSkill
 from artifex.ontology import normalize_ontology_name
 from artifex.ontology.field import FieldCatalogEntry
 from artifex.storage.postgres import AsyncSessionFactory
@@ -179,36 +174,6 @@ class ImportWorker:
         await self._mark_item_processing(item)
         started_at = perf_counter()
         try:
-            extraction_fingerprint = _extraction_fingerprint(
-                content_hash=item.content_hash,
-                model_name=self._extractor.model_name,
-                prompt_version=self._extractor.prompt_version,
-                schema_version=self._extractor.schema_version,
-                extractor_version=self._extractor.extractor_version,
-            )
-            async with self._session_factory() as session:
-                extraction_repository = self._extraction_repository_factory(session)
-                existing_run = await extraction_repository.find_succeeded_by_fingerprint(
-                    extraction_fingerprint
-                )
-                if not isinstance(existing_run, ExtractionRun):
-                    existing_run = None
-                if existing_run is not None and existing_run.job_version_id is not None:
-                    import_repository = self._import_repository_factory(session)
-                    job_skill_repository = self._job_skill_repository_factory(session)
-                    await job_skill_repository.add_job_version_source(
-                        job_version_id=existing_run.job_version_id,
-                        raw_posting_id=item.raw_posting_id,
-                        contribution_weight=1,
-                    )
-                    await import_repository.record_item_outcome(
-                        item_id=item.item_id,
-                        raw_posting_id=item.raw_posting_id,
-                        succeeded=True,
-                    )
-                    await import_repository.refresh_task_progress(task_id)
-                    await session.commit()
-                    return
             try:
                 outcome = await self._extractor.extract(
                     item.cleaning_result,
@@ -267,13 +232,6 @@ class ImportWorker:
     ) -> None:
         finished_at = datetime.now(UTC)
         extraction_id = f"ext_{uuid4().hex}"
-        extraction_fingerprint = _extraction_fingerprint(
-            content_hash=item.content_hash,
-            model_name=self._extractor.model_name,
-            prompt_version=self._extractor.prompt_version,
-            schema_version=outcome.result.schema_version,
-            extractor_version=self._extractor.extractor_version,
-        )
         run = ExtractionRun(
             extraction_id=extraction_id,
             raw_posting_id=item.raw_posting_id,
@@ -281,7 +239,6 @@ class ImportWorker:
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
             schema_version=outcome.result.schema_version,
-            extraction_fingerprint=extraction_fingerprint,
             status=ExtractionStatus.SUCCEEDED.value,
             parsed_result=outcome.result.model_dump(mode="json"),
             raw_response=outcome.raw_response,
@@ -329,48 +286,6 @@ class ImportWorker:
                 definition=outcome.result.definition.text,
                 confidence=outcome.result.overall_confidence,
             )
-            run.job_version_id = job_version.job_version_id
-            await job_skill_repository.add_job_version_source(
-                job_version_id=job_version.job_version_id,
-                raw_posting_id=item.raw_posting_id,
-                contribution_weight=1,
-            )
-            job_skill_repository.add_responsibilities(
-                [
-                    JobResponsibility(
-                        responsibility_id=_stable_id(
-                            "jobresp",
-                            job_version.job_version_id,
-                            str(index),
-                        ),
-                        job_version_id=job_version.job_version_id,
-                        content=responsibility.text,
-                        sort_order=index,
-                        confidence=responsibility.confidence,
-                    )
-                    for index, responsibility in enumerate(
-                        outcome.result.responsibilities
-                    )
-                ]
-            )
-            job_skill_repository.add_scenarios(
-                [
-                    JobScenario(
-                        scenario_id=_stable_id(
-                            "jobscenario",
-                            job_version.job_version_id,
-                            str(index),
-                        ),
-                        job_version_id=job_version.job_version_id,
-                        content=scenario.text,
-                        sort_order=index,
-                    )
-                    for index, scenario in enumerate(
-                        outcome.result.application_scenarios
-                    )
-                ]
-            )
-            await job_skill_repository.flush()
             relation_by_skill_id: dict[str, JobVersionSkill] = {}
             evidence_segments_by_relation: dict[str, set[str]] = {}
             for extracted_skill in outcome.result.skills:
@@ -453,13 +368,6 @@ class ImportWorker:
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
-            extraction_fingerprint=_extraction_fingerprint(
-                content_hash=item.content_hash,
-                model_name=self._extractor.model_name,
-                prompt_version=self._extractor.prompt_version,
-                schema_version=self._extractor.schema_version,
-                extractor_version=self._extractor.extractor_version,
-            ),
             status=ExtractionStatus.FAILED.value,
             error_message=error_message,
             latency_ms=latency_ms,
@@ -576,26 +484,6 @@ def _build_evidences(
             key=lambda pair: (segments[pair[0]].source_order, pair[0]),
         )
     ]
-
-
-def _extraction_fingerprint(
-    *,
-    content_hash: str,
-    model_name: str,
-    prompt_version: str,
-    schema_version: str,
-    extractor_version: str,
-) -> str:
-    value = "\x1f".join(
-        (
-            content_hash,
-            model_name,
-            prompt_version,
-            schema_version,
-            extractor_version,
-        )
-    ).encode("utf-8")
-    return sha256(value).hexdigest()
 
 
 def _stable_id(prefix: str, *parts: str) -> str:

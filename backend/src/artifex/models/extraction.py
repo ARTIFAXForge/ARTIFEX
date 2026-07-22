@@ -53,11 +53,6 @@ class ExtractionRun(Base):
             "raw_posting_id",
             "created_at",
         ),
-        Index(
-            "ix_extraction_runs_fingerprint_status",
-            "extraction_fingerprint",
-            "status",
-        ),
     )
 
     extraction_id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -69,15 +64,9 @@ class ExtractionRun(Base):
         ForeignKey("cleaned_job_postings.cleaned_posting_id", ondelete="CASCADE"),
         nullable=False,
     )
-    job_version_id: Mapped[str | None] = mapped_column(
-        ForeignKey("job_versions.job_version_id", ondelete="SET NULL")
-    )
     model_name: Mapped[str] = mapped_column(String(200), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(50), nullable=False)
     schema_version: Mapped[str] = mapped_column(String(50), nullable=False)
-    extraction_fingerprint: Mapped[str] = mapped_column(
-        String(64), nullable=False
-    )
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     parsed_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

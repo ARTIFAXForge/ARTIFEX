@@ -1,26 +1,11 @@
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.models.extraction import Evidence, ExtractionRun, ExtractionStatus
+from artifex.models.extraction import Evidence, ExtractionRun
 
 
 class ExtractionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def find_succeeded_by_fingerprint(
-        self,
-        extraction_fingerprint: str,
-    ) -> ExtractionRun | None:
-        return await self._session.scalar(
-            select(ExtractionRun)
-            .where(
-                ExtractionRun.extraction_fingerprint == extraction_fingerprint,
-                ExtractionRun.status == ExtractionStatus.SUCCEEDED.value,
-            )
-            .order_by(ExtractionRun.created_at.asc())
-            .limit(1)
-        )
 
     def add_run(self, run: ExtractionRun) -> None:
         self._session.add(run)
