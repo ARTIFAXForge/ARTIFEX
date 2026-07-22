@@ -1,4 +1,13 @@
-"""Build or replace the published ARTIFEX capability graph."""
+"""Build or replace the published ARTIFEX capability graph.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/build_graph.py
+    uv run python tools/build_graph.py --replace [-y]
+
+默认幂等更新图谱；``--replace`` 会清空并完整重建业务图，
+``-y`` 跳过确认。
+"""
 
 from __future__ import annotations
 
