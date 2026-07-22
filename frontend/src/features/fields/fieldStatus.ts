@@ -2,6 +2,9 @@ import type { OccupationFieldStatus } from './api'
 
 export type OccupationFieldStatusTone =
   | 'draft'
+  | 'needs-review'
+  | 'approved'
+  | 'rejected'
   | 'published'
   | 'archived'
   | 'unknown'
@@ -19,7 +22,22 @@ const occupationFieldStatusMeta: Record<
   draft: {
     label: '草稿',
     tone: 'draft',
-    scope: '尚未用于新的岗位导入任务',
+    scope: '尚未提交审核，可修改基本信息',
+  },
+  needs_review: {
+    label: '待审核',
+    tone: 'needs-review',
+    scope: '已进入统一审核队列，等待审核结论',
+  },
+  approved: {
+    label: '已通过',
+    tone: 'approved',
+    scope: '审核已通过，等待发布',
+  },
+  rejected: {
+    label: '已驳回',
+    tone: 'rejected',
+    scope: '审核未通过，修改后将回到草稿',
   },
   published: {
     label: '已发布',
@@ -35,6 +53,9 @@ const occupationFieldStatusMeta: Record<
 
 export const occupationFieldStatusOrder: OccupationFieldStatus[] = [
   'draft',
+  'needs_review',
+  'approved',
+  'rejected',
   'published',
   'archived',
 ]

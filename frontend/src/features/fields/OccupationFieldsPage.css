@@ -11,8 +11,7 @@
 }
 
 .occupation-fields-page__create,
-.occupation-field-form__footer button:last-child,
-.occupation-field-action-dialog footer button:last-child {
+.occupation-field-form__footer button:last-child {
   min-height: 34px;
   padding: 6px 16px;
   color: #fff;
@@ -23,8 +22,7 @@
 }
 
 .occupation-fields-page__create:hover,
-.occupation-field-form__footer button:last-child:hover,
-.occupation-field-action-dialog footer button:last-child:hover {
+.occupation-field-form__footer button:last-child:hover {
   background: #0047bd;
   border-color: #0047bd;
 }
@@ -178,6 +176,24 @@
   color: #0047bd;
   background: var(--artifex-brand-light);
   border-color: #b5c7ff;
+}
+
+.occupation-field-status--needs-review {
+  color: #8f4b00;
+  background: #fff3e2;
+  border-color: #ffd8a8;
+}
+
+.occupation-field-status--approved {
+  color: #006c63;
+  background: #e5f7f5;
+  border-color: #a8e3dc;
+}
+
+.occupation-field-status--rejected {
+  color: #b52a20;
+  background: #fff4f2;
+  border-color: #e7a9a1;
 }
 
 .occupation-field-status--published {
@@ -378,15 +394,6 @@
   background: var(--artifex-brand-light);
 }
 
-.occupation-field-detail__action-buttons .occupation-field-detail__archive {
-  color: var(--artifex-error);
-  border-color: #e7a9a1;
-}
-
-.occupation-field-detail__action-buttons .occupation-field-detail__archive:hover {
-  background: #fff4f2;
-}
-
 .occupation-field-form {
   width: min(560px, 100vw);
   height: 100dvh;
@@ -400,8 +407,7 @@
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
 }
 
-.occupation-field-form::backdrop,
-.occupation-field-action-dialog::backdrop {
+.occupation-field-form::backdrop {
   background: rgba(0, 0, 0, 0.48);
 }
 
@@ -539,8 +545,7 @@
   font-style: normal;
 }
 
-.occupation-field-form__error,
-.occupation-field-action-dialog__error {
+.occupation-field-form__error {
   padding: 10px 12px;
   color: var(--artifex-error);
   background: #fff4f2;
@@ -557,115 +562,11 @@
   border-top: 1px solid var(--artifex-divider);
 }
 
-.occupation-field-form button:disabled,
-.occupation-field-action-dialog button:disabled {
+.occupation-field-form button:disabled {
   color: var(--artifex-text-disabled);
   background: var(--artifex-bg-subtle);
   border-color: var(--artifex-border);
   cursor: not-allowed;
-}
-
-.occupation-field-action-dialog {
-  width: min(460px, calc(100vw - 32px));
-  max-width: none;
-  padding: 0;
-  color: var(--artifex-text-primary);
-  background: var(--artifex-bg-container);
-  border: 0;
-  border-radius: 4px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
-}
-
-.occupation-field-action-dialog article {
-  display: grid;
-}
-
-.occupation-field-action-dialog header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--artifex-divider);
-}
-
-.occupation-field-action-dialog header > span {
-  width: 30px;
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--artifex-brand);
-  background: var(--artifex-brand-light);
-  border: 1px solid #b5c7ff;
-  border-radius: 50%;
-  font-weight: 700;
-}
-
-.occupation-field-action-dialog header p,
-.occupation-field-action-dialog header h2 {
-  margin: 0;
-}
-
-.occupation-field-action-dialog header p {
-  color: var(--artifex-text-secondary);
-  font-size: 12px;
-}
-
-.occupation-field-action-dialog header h2 {
-  font-size: 17px;
-}
-
-.occupation-field-action-dialog__body {
-  display: grid;
-  gap: 12px;
-  padding: 18px 20px;
-}
-
-.occupation-field-action-dialog__body p {
-  margin: 0;
-  line-height: 22px;
-}
-
-.occupation-field-action-dialog__body p:first-child {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--artifex-bg-subtle);
-  border: 1px solid var(--artifex-divider);
-}
-
-.occupation-field-action-dialog__body code {
-  color: var(--artifex-text-secondary);
-  font-size: 12px;
-}
-
-.occupation-field-action-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--artifex-divider);
-}
-
-.occupation-field-action-dialog footer button:first-child {
-  min-height: 34px;
-  padding: 6px 16px;
-  color: var(--artifex-text-primary);
-  background: var(--artifex-bg-container);
-  border: 1px solid #c9cdd4;
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.occupation-field-action-dialog footer .occupation-field-action-dialog__danger {
-  background: var(--artifex-error);
-  border-color: var(--artifex-error);
-}
-
-.occupation-field-action-dialog footer .occupation-field-action-dialog__danger:hover {
-  background: #c9362b;
-  border-color: #c9362b;
 }
 
 @media (max-width: 767px) {
@@ -738,8 +639,7 @@
 
   .occupation-field-form__header button,
   .occupation-field-form__footer button,
-  .occupation-field-detail__action-buttons button,
-  .occupation-field-action-dialog footer button {
+  .occupation-field-detail__action-buttons button {
     min-height: 44px;
   }
 

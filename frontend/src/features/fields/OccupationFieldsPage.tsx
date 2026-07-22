@@ -7,13 +7,9 @@ import {
   type OccupationFieldStatus,
 } from './api'
 import {
-  type OccupationFieldAction,
-} from './fieldActions'
-import {
   getOccupationFieldStatusMeta,
   occupationFieldStatusOrder,
 } from './fieldStatus'
-import { OccupationFieldActionDialog } from './OccupationFieldActionDialog'
 import { OccupationFieldDetail } from './OccupationFieldDetail'
 import { OccupationFieldFormDrawer } from './OccupationFieldFormDrawer'
 import './OccupationFieldsPage.css'
@@ -26,11 +22,6 @@ type FieldsState =
 type FieldEditorState =
   | { mode: 'create' }
   | { mode: 'edit'; field: OccupationField }
-
-type FieldActionState = {
-  action: OccupationFieldAction
-  field: OccupationField
-}
 
 function getListErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -58,8 +49,6 @@ export function OccupationFieldsPage() {
     string | null
   >(null)
   const [editor, setEditor] = useState<FieldEditorState | null>(null)
-  const [pendingAction, setPendingAction] =
-    useState<FieldActionState | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [state, setState] = useState<FieldsState>({
     status: 'loading',
@@ -123,7 +112,7 @@ export function OccupationFieldsPage() {
           <p>数据治理</p>
           <h2 id="occupation-fields-heading">领域字典</h2>
           <p>
-            维护岗位抽取与图谱使用的全局领域代码及发布状态。
+            维护岗位抽取与图谱使用的全局领域代码及审核状态。
           </p>
         </div>
         <button
@@ -325,11 +314,6 @@ export function OccupationFieldsPage() {
             setFeedback(null)
             setEditor({ mode: 'edit', field })
           }}
-          onRequestAction={(action, field) => {
-            setSelectedFieldCode(null)
-            setFeedback(null)
-            setPendingAction({ action, field })
-          }}
         />
       )}
 
@@ -349,22 +333,6 @@ export function OccupationFieldsPage() {
         />
       )}
 
-      {pendingAction && (
-        <OccupationFieldActionDialog
-          action={pendingAction.action}
-          field={pendingAction.field}
-          onClose={() => setPendingAction(null)}
-          onCompleted={(field) => {
-            const completedLabel =
-              pendingAction.action === 'publish' ? '已发布' : '已归档'
-            setPendingAction(null)
-            refreshAfterMutation(
-              field,
-              `领域“${field.display_name}”${completedLabel}`,
-            )
-          }}
-        />
-      )}
     </section>
   )
 }

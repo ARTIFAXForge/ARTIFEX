@@ -2,6 +2,9 @@ import { apiRequest } from '../../api/client'
 
 export type OccupationFieldStatus =
   | 'draft'
+  | 'needs_review'
+  | 'approved'
+  | 'rejected'
   | 'published'
   | 'archived'
 
@@ -89,25 +92,5 @@ export function updateOccupationField(
       body: JSON.stringify(input),
       signal,
     },
-  )
-}
-
-export function publishOccupationField(
-  code: string,
-  signal?: AbortSignal,
-): Promise<OccupationField> {
-  return apiRequest<OccupationField>(
-    `/fields/${encodeURIComponent(code)}/publish`,
-    { method: 'POST', signal },
-  )
-}
-
-export function archiveOccupationField(
-  code: string,
-  signal?: AbortSignal,
-): Promise<OccupationField> {
-  return apiRequest<OccupationField>(
-    `/fields/${encodeURIComponent(code)}/archive`,
-    { method: 'POST', signal },
   )
 }

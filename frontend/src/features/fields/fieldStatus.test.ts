@@ -9,6 +9,9 @@ describe('occupation field status presentation', () => {
   it('keeps the backend lifecycle order', () => {
     assert.deepEqual(occupationFieldStatusOrder, [
       'draft',
+      'needs_review',
+      'approved',
+      'rejected',
       'published',
       'archived',
     ])
@@ -22,9 +25,22 @@ describe('occupation field status presentation', () => {
     })
   })
 
-  it('does not silently translate unknown values into a known status', () => {
+  it('describes review and rejection states from the shared workflow', () => {
     assert.deepEqual(getOccupationFieldStatusMeta('needs_review'), {
-      label: 'needs_review',
+      label: '待审核',
+      tone: 'needs-review',
+      scope: '已进入统一审核队列，等待审核结论',
+    })
+    assert.deepEqual(getOccupationFieldStatusMeta('rejected'), {
+      label: '已驳回',
+      tone: 'rejected',
+      scope: '审核未通过，修改后将回到草稿',
+    })
+  })
+
+  it('does not silently translate unknown values into a known status', () => {
+    assert.deepEqual(getOccupationFieldStatusMeta('superseded'), {
+      label: 'superseded',
       tone: 'unknown',
       scope: '未识别的契约状态，请联系后端确认',
     })

@@ -4,22 +4,13 @@ import {
   getOccupationField,
   type OccupationField,
 } from './api'
-import {
-  canArchiveOccupationField,
-  canEditOccupationField,
-  canPublishOccupationField,
-  type OccupationFieldAction,
-} from './fieldActions'
+import { canEditOccupationField } from './fieldActions'
 import { getOccupationFieldStatusMeta } from './fieldStatus'
 
 type OccupationFieldDetailProps = {
   code: string
   onClose: () => void
   onEdit: (field: OccupationField) => void
-  onRequestAction: (
-    action: OccupationFieldAction,
-    field: OccupationField,
-  ) => void
 }
 
 type DetailState =
@@ -51,7 +42,6 @@ export function OccupationFieldDetail({
   code,
   onClose,
   onEdit,
-  onRequestAction,
 }: OccupationFieldDetailProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [requestVersion, setRequestVersion] = useState(0)
@@ -192,46 +182,31 @@ export function OccupationFieldDetail({
               <div>
                 <h3 id="occupation-field-actions-heading">领域操作</h3>
                 <p>
-                  编辑仅更新显示信息；发布和归档会改变领域的业务可用范围。
+                  基本信息仅可在草稿或已驳回状态编辑；生命周期操作统一在独立审核页面处理。
                 </p>
               </div>
 
-              <div className="occupation-field-detail__action-buttons">
-                {canEditOccupationField(state.data.status) && (
+              {canEditOccupationField(state.data.status) && (
+                <div className="occupation-field-detail__action-buttons">
                   <button
                     type="button"
                     onClick={() => onEdit(state.data)}
                   >
                     编辑信息
                   </button>
-                )}
-                {canPublishOccupationField(state.data.status) && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onRequestAction('publish', state.data)
-                    }
-                  >
-                    发布领域
-                  </button>
-                )}
-                {canArchiveOccupationField(state.data.status) && (
-                  <button
-                    className="occupation-field-detail__archive"
-                    type="button"
-                    onClick={() =>
-                      onRequestAction('archive', state.data)
-                    }
-                  >
-                    归档领域
-                  </button>
-                )}
-              </div>
+                </div>
+              )}
 
-              {state.data.status === 'archived' && (
+              {state.data.status === 'rejected' ? (
                 <small>
-                  该领域已经归档，只保留历史查看；当前接口不支持恢复或继续编辑。
+                  保存修改后，服务端会将该领域状态自动恢复为草稿。
                 </small>
+              ) : (
+                !canEditOccupationField(state.data.status) && (
+                  <small>
+                    当前状态不可在领域详情中修改，请前往独立审核页面处理允许的后续动作。
+                  </small>
+                )
               )}
             </section>
           </div>
