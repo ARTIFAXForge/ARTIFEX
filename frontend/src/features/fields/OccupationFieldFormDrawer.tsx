@@ -207,12 +207,12 @@ export function OccupationFieldFormDrawer({
           {mode === 'create' ? (
             <>
               <strong>新领域将以草稿状态创建</strong>
-              <span>确认名称与说明后，再从详情中单独发布。</span>
+              <span>后续提交、审核和发布统一由审核流程处理。</span>
             </>
           ) : (
             <>
               <strong>领域代码不可修改</strong>
-              <span>编辑仅更新显示名称和说明，不改变生命周期状态。</span>
+              <span>编辑仅更新名称和说明；已驳回领域保存后将恢复为草稿。</span>
             </>
           )}
         </div>
