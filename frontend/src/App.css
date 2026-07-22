@@ -1976,7 +1976,8 @@
 .workspace-page > p[role='status'],
 .data-source-error,
 .import-task-error,
-.import-job-form__source-error {
+.import-job-form__source-error,
+.import-task-catalog-warning {
   padding: 14px 16px;
   background: var(--artifex-bg-container);
   border: 1px solid var(--artifex-divider);
@@ -1985,7 +1986,8 @@
 
 .data-source-error,
 .import-task-error,
-.import-job-form__source-error {
+.import-job-form__source-error,
+.import-task-catalog-warning {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1995,13 +1997,30 @@
 
 .data-source-error p,
 .import-task-error p,
-.import-job-form__source-error p {
+.import-job-form__source-error p,
+.import-task-catalog-warning p {
   margin: 0;
+}
+
+.import-task-catalog-warning {
+  color: var(--artifex-text-primary);
+  border-left-color: var(--artifex-warning);
+}
+
+.import-task-catalog-warning strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.import-task-catalog-warning p {
+  color: var(--artifex-text-secondary);
+  font-size: 12px;
 }
 
 .data-source-error button,
 .import-task-error button,
 .import-job-form__source-error button,
+.import-task-catalog-warning button,
 .import-task-filter-summary button,
 .import-task-pagination button,
 .data-source-pagination button {
@@ -2017,6 +2036,7 @@
 .data-source-error button:hover,
 .import-task-error button:hover,
 .import-job-form__source-error button:hover,
+.import-task-catalog-warning button:hover,
 .import-task-filter-summary button:hover,
 .import-task-pagination button:hover:not(:disabled),
 .data-source-pagination button:hover:not(:disabled) {
@@ -2946,14 +2966,16 @@
 
   .data-source-error,
   .import-task-error,
-  .import-job-form__source-error {
+  .import-job-form__source-error,
+  .import-task-catalog-warning {
     align-items: stretch;
     flex-direction: column;
   }
 
   .data-source-error button,
   .import-task-error button,
-  .import-job-form__source-error button {
+  .import-job-form__source-error button,
+  .import-task-catalog-warning button {
     min-height: 44px;
   }
 

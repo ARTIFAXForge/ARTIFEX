@@ -49,7 +49,7 @@ type ImportTasksState =
 type DataSourceCatalogState =
   | { status: 'loading' }
   | { status: 'success'; data: NamedDataSource[] }
-  | { status: 'error' }
+  | { status: 'error'; message: string }
 
 type ImportSource = {
   source_id: string
@@ -86,6 +86,29 @@ function getErrorMessage(error: unknown): string {
   return '加载导入任务时发生未知错误'
 }
 
+function getDataSourceCatalogErrorMessage(error: unknown): string {
+  if (
+    error instanceof ApiRequestError &&
+    error.code === 'INVALID_RESPONSE'
+  ) {
+    return '数据源服务返回了无法识别的数据，请联系后端确认接口格式'
+  }
+
+  if (error instanceof ApiRequestError) {
+    return `${error.message}（${error.code}）`
+  }
+
+  if (error instanceof TypeError) {
+    return '无法连接数据源服务，请确认 Mock 或后端服务已启动'
+  }
+
+  if (error instanceof Error) {
+    return error.message
+  }
+
+  return '加载数据源名称时发生未知错误'
+}
+
 function formatDateTime(value: string): string {
   const date = new Date(value)
 
@@ -117,6 +140,10 @@ export function ImportsPage({
     useState(scopedSourceId)
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
+  const [
+    dataSourceCatalogRequestVersion,
+    setDataSourceCatalogRequestVersion,
+  ] = useState(0)
   const [selectedTaskId, setSelectedTaskId] = useState<
     string | null
   >(null)
@@ -148,14 +175,17 @@ export function ImportsPage({
           setDataSourceCatalog({ status: 'success', data })
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setDataSourceCatalog({ status: 'error' })
+          setDataSourceCatalog({
+            status: 'error',
+            message: getDataSourceCatalogErrorMessage(error),
+          })
         }
       })
 
     return () => controller.abort()
-  }, [source])
+  }, [dataSourceCatalogRequestVersion, source])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -281,6 +311,13 @@ export function ImportsPage({
     setState({ status: 'loading' })
     setPage(1)
     setRequestVersion(
+      (currentVersion) => currentVersion + 1,
+    )
+  }
+
+  function reloadDataSourceCatalog() {
+    setDataSourceCatalog({ status: 'loading' })
+    setDataSourceCatalogRequestVersion(
       (currentVersion) => currentVersion + 1,
     )
   }
@@ -456,6 +493,20 @@ export function ImportsPage({
         </p>
       ) : null}
 
+      {!source && dataSourceCatalog.status === 'error' && (
+        <div className="import-task-catalog-warning" role="alert">
+          <div>
+            <strong>数据源名称加载失败</strong>
+            <p>
+              {dataSourceCatalog.message}。任务列表仍可正常查看，重试成功后会自动替换占位提示。
+            </p>
+          </div>
+          <button type="button" onClick={reloadDataSourceCatalog}>
+            重试名称加载
+          </button>
+        </div>
+      )}
+
       {state.status === 'loading' && (
         <p role="status">正在加载导入任务……</p>
       )}
@@ -554,7 +605,9 @@ export function ImportsPage({
                                 {sourceName ??
                                   (dataSourceCatalog.status === 'loading'
                                     ? '名称加载中…'
-                                    : '名称暂不可用')}
+                                    : dataSourceCatalog.status === 'error'
+                                      ? '目录加载失败'
+                                      : '名称暂不可用')}
                               </span>
                             </td>
                             <td data-label="状态">

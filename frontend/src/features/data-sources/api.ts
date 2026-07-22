@@ -1,4 +1,5 @@
 import { apiRequest } from '../../api/client'
+import { shouldLoadNextDataSourcePage } from './dataSourcePagination'
 
 export type SourceType =
   | 'job_board'
@@ -81,7 +82,14 @@ export async function getAllDataSources(
 
     sources.push(...result.items)
 
-    if (!result.has_next) {
+    if (
+      !shouldLoadNextDataSourcePage({
+        hasNext: result.has_next,
+        pageItemCount: result.items.length,
+        loadedCount: sources.length,
+        total: result.total,
+      })
+    ) {
       return sources
     }
 

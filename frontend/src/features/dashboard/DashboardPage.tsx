@@ -172,20 +172,44 @@ export function DashboardPage({
         signal: controller.signal,
       }),
       getDependencyHealth(controller.signal),
-      getAllDataSources(controller.signal),
-    ]).then(([jobs, skills, imports, dependencies, dataSources]) => {
+    ]).then(([jobs, skills, imports, dependencies]) => {
       if (controller.signal.aborted) {
         return
       }
 
-      setState({
+      setState((currentState) => ({
+        ...currentState,
         jobs: toResourceState(jobs),
         skills: toResourceState(skills),
         imports: toResourceState(imports),
         dependencies: toResourceState(dependencies),
-        dataSources: toResourceState(dataSources),
-      })
+      }))
     })
+
+    void getAllDataSources(controller.signal)
+      .then((dataSources) => {
+        if (controller.signal.aborted) {
+          return
+        }
+
+        setState((currentState) => ({
+          ...currentState,
+          dataSources: { status: 'success', data: dataSources },
+        }))
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) {
+          return
+        }
+
+        setState((currentState) => ({
+          ...currentState,
+          dataSources: {
+            status: 'error',
+            message: getErrorMessage(error),
+          },
+        }))
+      })
 
     return () => {
       controller.abort()
