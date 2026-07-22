@@ -17,6 +17,7 @@ import {
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import type { DataSource } from './features/data-sources/api'
+import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
 import './App.css'
 
@@ -330,6 +331,19 @@ function App() {
               <NavigationIcon name="database" />
               <span>数据源</span>
             </button>
+            <button
+              type="button"
+              aria-pressed={activeSection === 'fields'}
+              aria-current={
+                activeSection === 'fields' ? 'page' : undefined
+              }
+              onClick={() => {
+                selectSection('fields')
+              }}
+            >
+              <NavigationIcon name="dictionary" />
+              <span>领域字典</span>
+            </button>
             <p>任务监控</p>
             <button
               type="button"
@@ -446,6 +460,8 @@ function App() {
             />
           ) : activeSection === 'data-sources' ? (
             <DataSourcesPage onManageImports={openSourceImports} />
+          ) : activeSection === 'fields' ? (
+            <OccupationFieldsPage />
           ) : (
             <ImportsPage
               key="global-import-center"

@@ -51,7 +51,7 @@
 ### 7. 共享 Mock 同步
 
 - 仓库 OpenAPI 当前 47 个操作；共享 Mock 当前未通过 Vite 代理暴露可读取的 OpenAPI 路径，请提供最新操作清单或同步方式。
-- `/fields`、任务条目明细、rerun、retry-failed 需要与正式契约同步。
+- 领域列表、详情、状态筛选、新建、编辑、发布、归档以及任务条目明细、rerun、retry-failed 已与正式契约同步；领域写操作仍需要可重复且不会污染共享数据的草稿、404 和 409 样本。
 - 请避免共享 Mock 独有字段被误认为真实后端能力。
 
 ### 8. 稳定任务样本
@@ -68,3 +68,4 @@
 - `GET /jobs` 已进入真实后端、正式 OpenAPI 和共享 Mock。
 - 导入 Worker 已在应用生命周期中启动。
 - `/imports/{task_id}/items`、`rerun`、`retry-failed` 已进入真实后端和正式 OpenAPI。
+- 领域的 6 个操作已进入真实后端和正式 OpenAPI；共享 Mock 的两个 GET 已完成实测。前端已按 `draft → published → archived` 接入全部 6 个操作，写操作尚未对共享环境产生测试数据。

@@ -3,6 +3,7 @@ import type { NavigationIconName } from './NavigationIcon'
 export type WorkspaceSection =
   | 'dashboard'
   | 'data-sources'
+  | 'fields'
   | 'imports'
 
 export type NavigationItem = {
@@ -23,12 +24,14 @@ export type NavigationGroup = {
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   dashboard: 'Dashboard',
   'data-sources': '数据源',
+  fields: '领域字典',
   imports: '任务中心',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   dashboard: '运营概览',
   'data-sources': '数据管理',
+  fields: '数据管理',
   imports: '任务监控',
 }
 
@@ -58,6 +61,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'database',
         status: 'available',
         section: 'data-sources',
+      },
+      {
+        id: 'fields',
+        label: '领域字典',
+        description: '查看岗位领域代码与发布状态',
+        icon: 'dictionary',
+        status: 'available',
+        section: 'fields',
       },
       {
         id: 'data-quality',
