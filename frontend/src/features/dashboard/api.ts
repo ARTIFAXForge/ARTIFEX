@@ -16,7 +16,7 @@ export type JobSummary = {
   level: 'intern' | 'junior' | 'intermediate' | 'senior' | 'expert'
   status: ReviewStatus
   confidence: number
-  updated_at?: string
+  updated_at?: string | null
 }
 
 export type SkillSummary = {

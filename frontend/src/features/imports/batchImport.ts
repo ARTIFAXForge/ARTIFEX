@@ -1,5 +1,5 @@
 import type { RawJobPostingInput } from './api'
-import { createExternalId } from './externalId'
+import { createExternalId } from './externalId.ts'
 
 export type BatchImportParseResult = {
   items: RawJobPostingInput[]

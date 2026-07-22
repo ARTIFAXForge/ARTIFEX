@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ApiRequestError } from '../../api/client'
 import {
+  getDependencyHealth,
+  type DependencyHealthData,
+} from '../health/api'
+import {
   getImportTasks,
   type ImportTaskPage,
 } from '../imports/api'
@@ -16,6 +20,11 @@ import {
   type DashboardIconName,
 } from './DashboardIcon'
 import {
+  DashboardMetricCard,
+  type DashboardMetricTone,
+} from './DashboardMetricCard'
+import { DashboardServiceState } from './DashboardServiceState'
+import {
   buildImportDashboardSummary,
   dashboardTaskStatuses,
   dashboardTaskStatusLabels,
@@ -23,34 +32,23 @@ import {
 } from './importSummary'
 import { getSuccessRateBand } from './successRate'
 import { SuccessRateGauge } from './SuccessRateGauge'
-
-type ResourceState<T> =
-  | { status: 'loading' }
-  | { status: 'success'; data: T }
-  | { status: 'error'; message: string }
+import type { ResourceState } from './types'
+import './DashboardPage.css'
 
 type DashboardState = {
   jobs: ResourceState<DashboardPageData<JobSummary>>
   skills: ResourceState<DashboardPageData<SkillSummary>>
   imports: ResourceState<ImportTaskPage>
+  dependencies: ResourceState<DependencyHealthData>
 }
 
 type DashboardPageProps = {
   onOpenImports: () => void
 }
 
-type MetricCardProps = {
-  icon: DashboardIconName
-  label: string
-  value: string
-  detail: string
-  tone?: 'default' | 'success' | 'warning' | 'danger' | 'info'
-  status: ResourceState<unknown>['status']
-}
-
 function getSuccessRateMetricTone(
   value: number | null | undefined,
-): MetricCardProps['tone'] {
+): DashboardMetricTone {
   const band = getSuccessRateBand(value)
 
   if (band === 'low') {
@@ -76,6 +74,7 @@ const initialState: DashboardState = {
   jobs: { status: 'loading' },
   skills: { status: 'loading' },
   imports: { status: 'loading' },
+  dependencies: { status: 'loading' },
 }
 
 const dashboardStatusIcons = {
@@ -140,31 +139,6 @@ function getMetricValue<T>(
   return state.status === 'success' ? value(state.data) : '—'
 }
 
-function MetricCard({
-  icon,
-  label,
-  value,
-  detail,
-  tone = 'default',
-  status,
-}: MetricCardProps) {
-  return (
-    <article
-      className={`dashboard-metric dashboard-metric--${tone}`}
-      aria-busy={status === 'loading'}
-    >
-      <div className="dashboard-metric__heading">
-        <span className="dashboard-metric__icon">
-          <DashboardIcon name={icon} />
-        </span>
-        <span>{label}</span>
-      </div>
-      <strong>{status === 'loading' ? '…' : value}</strong>
-      <p>{status === 'error' ? '数据暂不可用' : detail}</p>
-    </article>
-  )
-}
-
 export function DashboardPage({
   onOpenImports,
 }: DashboardPageProps) {
@@ -187,7 +161,8 @@ export function DashboardPage({
         pageSize: 100,
         signal: controller.signal,
       }),
-    ]).then(([jobs, skills, imports]) => {
+      getDependencyHealth(controller.signal),
+    ]).then(([jobs, skills, imports, dependencies]) => {
       if (controller.signal.aborted) {
         return
       }
@@ -196,6 +171,7 @@ export function DashboardPage({
         jobs: toResourceState(jobs),
         skills: toResourceState(skills),
         imports: toResourceState(imports),
+        dependencies: toResourceState(dependencies),
       })
     })
 
@@ -216,6 +192,7 @@ export function DashboardPage({
     ['岗位列表', state.jobs],
     ['技能列表', state.skills],
     ['导入任务', state.imports],
+    ['依赖健康', state.dependencies],
   ].flatMap(([label, resource]) =>
     typeof resource === 'object' &&
     resource.status === 'error'
@@ -247,21 +224,21 @@ export function DashboardPage({
       </header>
 
       <div className="dashboard-metric-grid" aria-label="核心指标">
-        <MetricCard
+        <DashboardMetricCard
           icon="jobs"
           label="岗位条目"
           value={getMetricValue(state.jobs, (data) => String(data.total))}
           detail="岗位库当前总量"
           status={state.jobs.status}
         />
-        <MetricCard
+        <DashboardMetricCard
           icon="skills"
           label="技能条目"
           value={getMetricValue(state.skills, (data) => String(data.total))}
           detail="技能库当前总量"
           status={state.skills.status}
         />
-        <MetricCard
+        <DashboardMetricCard
           icon="quality"
           label="JD 条目成功率"
           value={
@@ -279,7 +256,7 @@ export function DashboardPage({
           }
           status={state.imports.status}
         />
-        <MetricCard
+        <DashboardMetricCard
           icon="alert"
           label="异常任务"
           value={getMetricValue(state.imports, () => String(abnormalCount))}
@@ -560,44 +537,14 @@ export function DashboardPage({
         )}
       </section>
 
-      <section className="workspace-panel dashboard-service-state">
-        <div className="dashboard-panel-heading">
-          <div>
-            <h3>数据服务状态</h3>
-            <p>单个服务失败不会影响其余指标。</p>
-          </div>
-        </div>
-        <div className="dashboard-service-list">
-          {[
-            ['岗位列表', '/jobs', 'jobs', state.jobs.status] as const,
-            ['技能列表', '/skills', 'skills', state.skills.status] as const,
-            ['导入任务', '/imports', 'imports', state.imports.status] as const,
-          ].map(([label, path, icon, status]) => (
-            <div className="dashboard-service-item" key={path}>
-              <span className="dashboard-service-item__icon">
-                <DashboardIcon name={icon} />
-              </span>
-              <span className="dashboard-service-item__identity">
-                <strong>{label}</strong>
-                <code>{path}</code>
-              </span>
-              <span
-                className={
-                  'dashboard-service-item__state ' +
-                  `dashboard-service-item__state--${status}`
-                }
-              >
-                <i aria-hidden="true" />
-                {status === 'loading'
-                  ? '检查中'
-                  : status === 'success'
-                    ? '正常'
-                    : '异常'}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
+      <DashboardServiceState
+        businessServices={[
+          { label: '岗位列表', path: '/jobs', icon: 'jobs', status: state.jobs.status },
+          { label: '技能列表', path: '/skills', icon: 'skills', status: state.skills.status },
+          { label: '导入任务', path: '/imports', icon: 'imports', status: state.imports.status },
+        ]}
+        dependencies={state.dependencies}
+      />
     </section>
   )
 }

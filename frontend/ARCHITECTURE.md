@@ -34,7 +34,7 @@
 4. 本地 Mock；
 5. 现有前端类型和页面。
 
-共享 Mock 独有的接口或字段不能被当成正式能力。`cancel`、轮询等功能只有进入正式契约并确认真实后端行为后才能实现。批量 JD 已由正式契约的 `items` 数组和仓库后端支持，前端只负责解析、校验和提交用户明确提供的岗位数据，不从非结构化文件推断字段。`rerun` 已进入正式契约和仓库后端，但前端操作入口仍应作为独立步骤，在确认提示、冲突反馈和任务跳转方案明确后接入。
+共享 Mock 独有的接口或字段不能被当成正式能力。`cancel` 等功能只有进入正式契约并确认真实后端行为后才能实现。批量 JD 已由正式契约的 `items` 数组和仓库后端支持，前端只负责解析、校验和提交用户明确提供的岗位数据，不从非结构化文件推断字段。`rerun`、`retry-failed` 和条目明细已经进入正式契约、仓库后端与前端；前端必须保留终态守卫、确认提示、冲突反馈和新任务跳转。
 
 ### 2.3 视觉层与业务层分离
 
@@ -84,11 +84,15 @@ frontend/src/
 ├─ features/
 │  ├─ dashboard/
 │  │  ├─ api.ts
+│  │  ├─ DashboardMetricCard.tsx
+│  │  ├─ DashboardPage.css
+│  │  ├─ DashboardPage.tsx
+│  │  ├─ DashboardServiceState.tsx
 │  │  ├─ DashboardIcon.tsx
 │  │  ├─ importSummary.ts
 │  │  ├─ successRate.ts
 │  │  ├─ SuccessRateGauge.tsx
-│  │  └─ DashboardPage.tsx
+│  │  └─ types.ts
 │  ├─ data-sources/
 │  │  ├─ api.ts
 │  │  ├─ CreateDataSourceForm.tsx
@@ -97,9 +101,15 @@ frontend/src/
 │  │  └─ api.ts
 │  └─ imports/
 │     ├─ api.ts
+│     ├─ batchImport.ts
+│     ├─ externalId.ts
 │     ├─ ImportJobPostingsForm.tsx
+│     ├─ ImportTaskDetail.css
 │     ├─ ImportTaskDetail.tsx
-│     └─ ImportsPage.tsx
+│     ├─ ImportTaskItemsPanel.tsx
+│     ├─ ImportsPage.tsx
+│     ├─ polling.ts
+│     └─ taskActions.ts
 ├─ App.tsx
 ├─ App.css
 ├─ index.css
@@ -116,24 +126,31 @@ frontend/src/
 | `components/navigation/RecentNavigationPanel.tsx` | 按日期展示最近访问、访问跳转、隐私隐藏/显示和清空操作 | 生成业务记录、同步用户账号、充当审计日志 |
 | `components/navigation/useNavigationDialog.ts` | 统一导航弹窗的滚动锁定、`Escape`、焦点圈定和焦点回收 | 具体导航内容和业务状态 |
 | `features/*/api.ts` | 单一业务域的请求函数和接口类型 | 布局、表单渲染、跨域流程编排 |
-| `DashboardPage.tsx` | 岗位、技能与导入任务概览；JD 条目成功率、处理构成、状态分布、最近任务和局部失败降级 | 伪造聚合接口、轮询任务状态、替代各业务详情页 |
+| `DashboardPage.tsx` | 编排岗位、技能、导入任务和依赖健康请求，组合指标卡、质量区与服务状态，并隔离局部请求失败 | 伪造聚合接口、轮询任务状态、替代各业务详情页 |
+| `dashboard/DashboardMetricCard.tsx` | 统一单项指标的图标、数值、说明和服务状态呈现 | 发起请求、计算跨指标汇总 |
+| `dashboard/DashboardServiceState.tsx` | 展示业务接口与依赖服务的正常、降级、异常和延迟 | 推断后端依赖状态、修改健康数据 |
 | `dashboard/DashboardIcon.tsx` | Dashboard 指标、任务状态与数据服务使用的原创线性图标 | 复制第三方品牌资产、承载业务状态或交互逻辑 |
 | `dashboard/importSummary.ts` | 基于任务条目计数派生 Dashboard 汇总、状态分布和最近任务排序 | 网络请求、页面状态、展示文案 |
 | `dashboard/successRate.ts` | 统一成功率阈值与质量分档，供顶部指标和仪表盘复用 | 网络请求、成功率计数、页面布局 |
 | `dashboard/SuccessRateGauge.tsx` | 按统一阈值展示 JD 条目成功率的分段仪表盘、指针和无数据状态 | 修改成功率计算、推断后端质量标准、承载网络请求 |
 | `DataSourcesPage.tsx` | 数据源列表、筛选、分页、加载与错误编排，并通过回调提供“管理导入”入口 | 导入表单、任务请求、全局导航 |
 | `CreateDataSourceForm.tsx` | 数据源创建字段、提交状态和结果反馈 | 列表分页、其他功能 API |
-| `ImportsPage.tsx` | 编排全局跨数据源任务中心与数据源专属导入视图；负责任务筛选、分页、详情和创建后刷新 | 自由切换专属视图的数据源、伪造 Worker 状态、提前实现 rerun |
+| `ImportsPage.tsx` | 编排全局跨数据源任务中心与数据源专属导入视图；负责任务筛选、分页、详情、创建后刷新和活动任务条件轮询 | 自由切换专属视图的数据源、伪造 Worker 状态、实现契约外 cancel |
 | `ImportJobPostingsForm.tsx` | 在父页面锁定的数据源下完成单条 JD 录入、批量 JSON 读取/预览、提交和接受结果 | 加载或切换数据源、CSV/Excel 字段推断、任务状态推进 |
 | `batchImport.ts` | 批量 JSON 的字段校验、标准化、缺省外部编号生成和批内编号去重 | 文件读取、页面状态、网络请求 |
 | `externalId.ts` | 生成带 `jd_` 前缀、由时间戳与随机尾码组成的前端外部编号，并避免同一页面会话内重复 | 查询后端已有编号、替代后端唯一约束 |
-| `ImportTaskDetail.tsx` | 任务详情加载、404、错误、重试、关闭和展示 | 修改列表数据、前端合成结果 |
-| `health/api.ts` | 健康接口封装 | 在无页面需求时伪造服务状态灯 |
+| `ImportTaskDetail.tsx` | 任务详情加载与条件轮询、终态操作确认、冲突反馈、新任务跳转和条目面板编排 | 修改列表数据、前端合成结果、绕过终态守卫 |
+| `ImportTaskItemsPanel.tsx` | 独立加载任务条目，负责状态筛选、分页和失败原因展示 | 让条目接口失败覆盖基础任务详情 |
+| `polling.ts` | 定义活动状态、4 秒起步退避和连续失败暂停规则 | 发起网络请求、持有 React 状态 |
+| `taskActions.ts` | 定义 rerun 与 retry-failed 的终态和失败条目守卫 | 发起网络请求、显示确认界面 |
+| `health/api.ts` | 封装基础健康与依赖健康接口 | 推断未返回的服务状态 |
 | `App.tsx` | 应用框架、当前模块选择、数据源专属导入子视图，以及移动/全局导航的开关和跳转编排 | 导航目录配置、访问历史存储规则、业务 API、导入表单状态 |
 | `index.css` | 令牌、reset、全局排版 | 某个 feature 的特殊布局 |
-| `App.css` | 当前应用框架和页面组件样式 | 新增后长期容纳所有业务样式 |
+| `App.css` | 应用框架、导航、数据源/任务列表和跨页面响应式样式 | 再次集中 Dashboard 或详情抽屉的 feature 专属样式 |
+| `dashboard/DashboardPage.css` | Dashboard 指标、质量、服务状态与局部响应式样式 | 导入详情或应用框架样式 |
+| `imports/ImportTaskDetail.css` | 任务详情抽屉、条目明细和操作确认样式 | 全局导航或 Dashboard 样式 |
 
-当前规模下允许 `App.css` 集中承载迁移样式。新功能增多时，按 `styles/`、`layouts/`、`components/` 和 feature 局部样式逐步拆分；拆分应是独立步骤，不能与业务接口改动混在一起。
+Dashboard 与任务详情样式已经拆入 feature 局部样式文件；后续新增业务样式优先继续就近放置，应用框架和跨页面响应式规则保留在 `App.css`。拆分应是独立步骤，不能与业务接口改动混在一起。
 
 ## 4. 功能在界面中的位置
 
@@ -286,17 +303,17 @@ git diff --check
 
 ## 8. 当前前后端协同基线
 
-截至 Dashboard 首次建立时：
+截至 2026-07-22 与最新 `main` 对齐时：
 
-- 仓库后端真实注册健康、数据源、领域、导入任务、岗位发布和技能共 18 个操作；其中岗位域只注册发布接口，尚未注册 OpenAPI 中的岗位列表；
-- 前端封装 8 个正式契约操作，为其中 7 个提供可见交互或概览；
-- Dashboard 通过 `GET /jobs`、`GET /skills` 和 `GET /imports` 分别加载指标；岗位列表当前由正式 OpenAPI 和共享 Mock 支持，但仓库后端实现仍缺失；
-- 数据源创建/列表、导入任务创建/列表/详情和技能列表已具备真实请求链路；
+- 仓库后端真实注册健康、数据源、领域、导入任务、岗位和技能共 18 条唯一路径、24 个 HTTP 操作；
+- 前端封装 12 个正式契约操作，为其中 11 个提供可见交互或概览；
+- Dashboard 通过真实后端已有的 `GET /jobs`、`GET /skills` 和 `GET /imports` 分别加载指标；
+- 数据源创建/列表、导入任务创建/列表/详情/条目/重跑/失败重试、岗位和技能概览及依赖健康已具备真实请求链路；
 - 仓库后端已经在应用生命周期中启动 Import Worker，并实现清洗、抽取、任务进度与失败记录；部署环境中的实际状态推进仍需联调确认；
 - 确定性清洗、岗位抽取和技能关系写入已经接入 Import Worker；
 - `result` 字段在仓库后端与共享 Mock 之间结构不同；
 - `result_id` 由共享 Mock 返回，仓库后端尚未生成；
-- `rerun` 已进入正式契约和仓库后端，前端尚未提供操作入口；
+- 导入任务条目明细、`rerun` 和 `retry-failed` 已进入正式契约、仓库后端和前端；共享 Mock 与真实部署仍需稳定样本联调；
 - 共享 Mock 已提供岗位、技能和导入任务概览数据，但截至 2026-07-20 尚未提供 `/fields`；
 - 图谱、匹配、推荐和评测仍以契约/模型/Mock 为主，不能视为完整后端能力。
 
@@ -307,11 +324,11 @@ git diff --check
 1. 联调确认部署环境中的 Worker、状态流转、进度、轮询间隔和终止条件；
 2. 统一 `result`、`result_id`、时间、message、required/nullable 和错误响应；
 3. 让共享 Mock 补齐领域列表，并提供五种导入状态和 400/404/409 稳定样本；
-4. 建立前端测试框架与覆盖率门禁；
+4. 将现有核心纯逻辑测试扩展到 React 组件、请求竞态和端到端链路，并接入覆盖率门禁；
 5. 模块增加后引入正式路由、深层链接和浏览器历史；
 6. 再按真实后端能力扩展清洗质量、岗位洞察、图谱、匹配和评测页面。
 
-在第 1、2 项未稳定前，前端不得自行轮询、改写终态进度或实现 cancel；`rerun` 必须作为带确认、冲突反馈和任务跳转的独立步骤实现。
+前端只允许对 `pending`/`running` 条件轮询，不得改写后端状态或终态进度；`rerun` 与 `retry-failed` 必须提供确认、冲突反馈和新任务跳转，`cancel` 在正式契约出现前不得实现。
 
 ## 10. 文档治理
 

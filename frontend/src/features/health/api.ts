@@ -6,10 +6,31 @@ export type HealthData = {
   version: string
 }
 
+export type DependencyHealthItem = {
+  status: string
+  latency_ms: number | null
+  error?: string
+  model?: string
+}
+
+export type DependencyHealthData = Record<
+  string,
+  DependencyHealthItem
+>
+
 export function getHealth(
   signal?: AbortSignal,
 ): Promise<HealthData> {
   return apiRequest<HealthData>('/health', {
     signal,
+  })
+}
+
+export function getDependencyHealth(
+  signal?: AbortSignal,
+): Promise<DependencyHealthData> {
+  return apiRequest<DependencyHealthData>('/health/dependencies', {
+    signal,
+    acceptSuccessEnvelopeOnErrorStatus: true,
   })
 }

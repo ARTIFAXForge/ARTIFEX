@@ -168,6 +168,10 @@ function App() {
   }
 
   function openSourceImports(source: DataSource) {
+    if (source.status !== 'active') {
+      return
+    }
+
     const nextRecentEntries = addRecentNavigationEntry(
       recentEntries,
       'data-sources',

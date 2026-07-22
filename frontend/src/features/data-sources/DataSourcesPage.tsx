@@ -285,11 +285,19 @@ export function DataSourcesPage({
                             <button
                               className="resource-table__action"
                               type="button"
+                              disabled={source.status !== 'active'}
+                              title={
+                                source.status === 'active'
+                                  ? '进入该数据源的导入管理'
+                                  : '数据源已停用，无法创建导入任务'
+                              }
                               onClick={() => {
                                 onManageImports(source)
                               }}
                             >
-                              管理导入
+                              {source.status === 'active'
+                                ? '管理导入'
+                                : '已停用'}
                               <span aria-hidden="true">›</span>
                             </button>
                           </td>

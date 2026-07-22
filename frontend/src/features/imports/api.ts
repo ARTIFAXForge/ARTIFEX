@@ -64,6 +64,33 @@ export type ImportTaskDetail = {
   updated_at: string
 }
 
+export type ImportItemStatus =
+  | 'accepted'
+  | 'rejected'
+  | 'processing'
+  | 'succeeded'
+  | 'failed'
+
+export type ImportTaskItem = {
+  item_id: number
+  raw_posting_id: string | null
+  external_id: string
+  title: string | null
+  status: ImportItemStatus
+  error_code: string | null
+  error_message: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type ImportTaskItemPage = {
+  items: ImportTaskItem[]
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+}
+
 export type GetImportTasksOptions = {
   page?: number
   pageSize?: number
@@ -119,5 +146,51 @@ export function getImportTask(
     {
       signal,
     },
+  )
+}
+
+export type GetImportTaskItemsOptions = {
+  page?: number
+  pageSize?: number
+  status?: ImportItemStatus
+  signal?: AbortSignal
+}
+
+export function getImportTaskItems(
+  taskId: string,
+  options: GetImportTaskItemsOptions = {},
+): Promise<ImportTaskItemPage> {
+  const query = new URLSearchParams({
+    page: String(options.page ?? 1),
+    page_size: String(options.pageSize ?? 20),
+  })
+
+  if (options.status) {
+    query.set('status', options.status)
+  }
+
+  return apiRequest<ImportTaskItemPage>(
+    `/imports/${encodeURIComponent(taskId)}/items?${query.toString()}`,
+    { signal: options.signal },
+  )
+}
+
+export function rerunImportTask(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<ImportTaskAccepted> {
+  return apiRequest<ImportTaskAccepted>(
+    `/imports/${encodeURIComponent(taskId)}/rerun`,
+    { method: 'POST', signal },
+  )
+}
+
+export function retryFailedImportTask(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<ImportTaskAccepted> {
+  return apiRequest<ImportTaskAccepted>(
+    `/imports/${encodeURIComponent(taskId)}/retry-failed`,
+    { method: 'POST', signal },
   )
 }

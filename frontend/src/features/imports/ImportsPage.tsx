@@ -1,5 +1,7 @@
 import {
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react'
@@ -11,6 +13,11 @@ import {
   type ImportTaskPage,
   type TaskStatus,
 } from './api'
+import {
+  canContinueTaskPolling,
+  getTaskPollingDelay,
+  hasActiveImportTasks,
+} from './polling'
 
 const taskStatusLabels: Record<TaskStatus, string> = {
   pending: '等待处理',
@@ -102,12 +109,18 @@ export function ImportsPage({
   const [selectedTaskId, setSelectedTaskId] = useState<
     string | null
   >(null)
+  const backgroundRequestRef = useRef(false)
+  const [isBackgroundRefreshing, setIsBackgroundRefreshing] =
+    useState(false)
+  const [pollingFailureCount, setPollingFailureCount] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
 
   useEffect(() => {
     const controller = new AbortController()
+    const isBackgroundRequest = backgroundRequestRef.current
 
     void getImportTasks({
       page,
@@ -116,20 +129,34 @@ export function ImportsPage({
       signal: controller.signal,
     })
       .then((data) => {
+        if (controller.signal.aborted) {
+          return
+        }
+
         setState({
           status: 'success',
           data,
         })
+        setLastRefreshedAt(new Date())
+        setPollingFailureCount(0)
+        setIsBackgroundRefreshing(false)
+        backgroundRequestRef.current = false
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) {
           return
         }
 
-        setState({
-          status: 'error',
-          message: getErrorMessage(error),
-        })
+        if (isBackgroundRequest) {
+          setPollingFailureCount((count) => count + 1)
+          setIsBackgroundRefreshing(false)
+          backgroundRequestRef.current = false
+        } else {
+          setState({
+            status: 'error',
+            message: getErrorMessage(error),
+          })
+        }
       })
 
     return () => {
@@ -137,7 +164,73 @@ export function ImportsPage({
     }
   }, [page, requestVersion, sourceIdFilter, statusFilter])
 
+  const hasActiveTasks = useMemo(
+    () =>
+      state.status === 'success' &&
+      hasActiveImportTasks(state.data.items),
+    [state],
+  )
+
+  useEffect(() => {
+    if (
+      !hasActiveTasks ||
+      isBackgroundRefreshing ||
+      !canContinueTaskPolling(pollingFailureCount)
+    ) {
+      return
+    }
+
+    let timerId: number | null = null
+
+    const triggerRefresh = () => {
+      if (document.visibilityState !== 'visible') {
+        return
+      }
+
+      backgroundRequestRef.current = true
+      setIsBackgroundRefreshing(true)
+      setRequestVersion((version) => version + 1)
+    }
+
+    const scheduleRefresh = () => {
+      timerId = window.setTimeout(
+        triggerRefresh,
+        getTaskPollingDelay(pollingFailureCount),
+      )
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        if (timerId !== null) {
+          window.clearTimeout(timerId)
+          timerId = null
+        }
+        return
+      }
+
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+      }
+      triggerRefresh()
+    }
+
+    if (document.visibilityState === 'visible') {
+      scheduleRefresh()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    return () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [hasActiveTasks, isBackgroundRefreshing, pollingFailureCount])
+
   function reloadFirstPage() {
+    backgroundRequestRef.current = false
+    setIsBackgroundRefreshing(false)
+    setPollingFailureCount(0)
     setState({ status: 'loading' })
     setPage(1)
     setRequestVersion(
@@ -336,6 +429,24 @@ export function ImportsPage({
 
       {state.status === 'success' && (
         <>
+          {hasActiveTasks && (
+            <div className="import-task-polling-status" role="status">
+              <span>
+                {isBackgroundRefreshing
+                  ? '正在自动刷新活动任务……'
+                  : !canContinueTaskPolling(pollingFailureCount)
+                    ? '自动刷新已暂停，请手动重试'
+                    : pollingFailureCount > 0
+                      ? `自动刷新失败 ${pollingFailureCount} 次，正在退避重试`
+                      : `活动任务自动刷新中${
+                          lastRefreshedAt
+                            ? ` · 最近更新 ${lastRefreshedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                            : ''
+                        }`}
+              </span>
+              <button type="button" onClick={reloadFirstPage}>立即刷新</button>
+            </div>
+          )}
           {state.data.items.length === 0 ? (
             <div className="import-task-empty">
               <h3>暂无符合条件的导入任务</h3>
@@ -496,9 +607,14 @@ export function ImportsPage({
 
       {selectedTaskId && (
         <ImportTaskDetail
+          key={selectedTaskId}
           taskId={selectedTaskId}
           onClose={() => {
             setSelectedTaskId(null)
+          }}
+          onTaskCreated={(task) => {
+            reloadFirstPage()
+            setSelectedTaskId(task.task_id)
           }}
         />
       )}
