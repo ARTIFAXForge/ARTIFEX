@@ -102,24 +102,28 @@ frontend/src/
 │  │  ├─ fieldActions.ts
 │  │  ├─ fieldForm.ts
 │  │  ├─ fieldStatus.ts
-│  │  ├─ OccupationFieldActionDialog.tsx
 │  │  ├─ OccupationFieldDetail.tsx
 │  │  ├─ OccupationFieldFormDrawer.tsx
 │  │  ├─ OccupationFieldsPage.css
 │  │  └─ OccupationFieldsPage.tsx
 │  ├─ health/
 │  │  └─ api.ts
-│  └─ imports/
+│  ├─ imports/
+│  │  ├─ api.ts
+│  │  ├─ batchImport.ts
+│  │  ├─ externalId.ts
+│  │  ├─ ImportJobPostingsForm.tsx
+│  │  ├─ ImportTaskDetail.css
+│  │  ├─ ImportTaskDetail.tsx
+│  │  ├─ ImportTaskItemsPanel.tsx
+│  │  ├─ ImportsPage.tsx
+│  │  ├─ polling.ts
+│  │  └─ taskActions.ts
+│  └─ reviews/
 │     ├─ api.ts
-│     ├─ batchImport.ts
-│     ├─ externalId.ts
-│     ├─ ImportJobPostingsForm.tsx
-│     ├─ ImportTaskDetail.css
-│     ├─ ImportTaskDetail.tsx
-│     ├─ ImportTaskItemsPanel.tsx
-│     ├─ ImportsPage.tsx
-│     ├─ polling.ts
-│     └─ taskActions.ts
+│     ├─ reviewPresentation.ts
+│     ├─ ReviewCenterPage.css
+│     └─ ReviewCenterPage.tsx
 ├─ App.tsx
 ├─ App.css
 ├─ index.css
@@ -145,14 +149,13 @@ frontend/src/
 | `dashboard/SuccessRateGauge.tsx` | 按统一阈值展示 JD 条目成功率的分段仪表盘、指针和无数据状态 | 修改成功率计算、推断后端质量标准、承载网络请求 |
 | `DataSourcesPage.tsx` | 数据源列表、筛选、分页、加载与错误编排，并通过回调提供“管理导入”入口 | 导入表单、任务请求、全局导航 |
 | `CreateDataSourceForm.tsx` | 数据源创建字段、提交状态和结果反馈 | 列表分页、其他功能 API |
-| `fields/api.ts` | 封装领域列表、新建、详情、编辑、发布和归档请求及领域专属三态类型 | 复用岗位/技能完整评审状态、承载表单或页面状态 |
-| `OccupationFieldsPage.tsx` | 编排领域列表、生命周期筛选、分页、详情、写操作入口和变更后刷新 | Dashboard 聚合、绕过状态守卫或直接拼装请求体 |
-| `OccupationFieldDetail.tsx` | 独立加载领域详情、展示稳定代码和生效范围，并按真实状态提供操作入口 | 直接发起写请求、推断契约外状态转换 |
+| `fields/api.ts` | 封装领域列表、新建、详情和编辑四个 CRUD 请求及六态类型 | 审核 transition、表单渲染或页面状态 |
+| `OccupationFieldsPage.tsx` | 编排领域列表、六态筛选、分页、详情、CRUD 入口和变更后刷新 | Dashboard 聚合、审核动作或直接拼装请求体 |
+| `OccupationFieldDetail.tsx` | 独立加载领域详情、展示稳定代码和生效范围，并按真实状态提供编辑入口 | 直接发起写请求、实现提交/发布/归档 |
 | `OccupationFieldFormDrawer.tsx` | 新建草稿与编辑显示信息，保留输入并映射字段级错误 | 修改领域状态、允许编辑稳定代码 |
-| `OccupationFieldActionDialog.tsx` | 确认发布/归档，展示不可逆影响并反馈 404/409 | 提供恢复、跨状态跳转或静默提交 |
-| `fields/fieldActions.ts` | 集中维护编辑、发布和归档的前端状态守卫 | 发起网络请求、替代后端最终校验 |
+| `fields/fieldActions.ts` | 集中维护 `draft`/`rejected` 编辑守卫 | 发起网络请求、审核状态迁移或替代后端最终校验 |
 | `fields/fieldForm.ts` | 对齐 OpenAPI 约束，规范化创建与编辑请求体 | 保存 React 状态或发起网络请求 |
-| `fields/fieldStatus.ts` | 集中维护领域三态标签、生效范围和未知值降级 | 网络请求、页面状态或后端状态修改 |
+| `fields/fieldStatus.ts` | 集中维护领域六态标签、生效范围和未知值降级 | 网络请求、页面状态或后端状态修改 |
 | `ImportsPage.tsx` | 编排全局跨数据源任务中心与数据源专属导入视图；负责任务筛选、分页、详情、创建后刷新和活动任务条件轮询 | 自由切换专属视图的数据源、伪造 Worker 状态、实现契约外 cancel |
 | `ImportJobPostingsForm.tsx` | 在父页面锁定的数据源下完成单条 JD 录入、批量 JSON 读取/预览、提交和接受结果 | 加载或切换数据源、CSV/Excel 字段推断、任务状态推进 |
 | `batchImport.ts` | 批量 JSON 的字段校验、标准化、缺省外部编号生成和批内编号去重 | 文件读取、页面状态、网络请求 |
@@ -162,6 +165,9 @@ frontend/src/
 | `polling.ts` | 定义活动状态、4 秒起步退避和连续失败暂停规则 | 发起网络请求、持有 React 状态 |
 | `taskActions.ts` | 定义 rerun 与 retry-failed 的终态和失败条目守卫 | 发起网络请求、显示确认界面 |
 | `health/api.ts` | 封装基础健康与依赖健康接口 | 推断未返回的服务状态 |
+| `reviews/api.ts` | 封装统一审核队列 GET 请求及六态、资源类型、动作类型 | transition 请求、身份推断或页面状态 |
+| `reviews/reviewPresentation.ts` | 集中维护审核状态、资源类型和动作中文映射及未知值降级 | 网络请求、权限判断或状态迁移 |
+| `ReviewCenterPage.tsx` | 编排审核队列的资源类型/六态筛选、分页、加载、空态、错误和只读动作展示 | 在身份来源未确认时发送 transition、伪造动作或充当资源详情页 |
 | `App.tsx` | 应用框架、当前模块选择、数据源专属导入子视图，以及移动/全局导航的开关和跳转编排 | 导航目录配置、访问历史存储规则、业务 API、导入表单状态 |
 | `index.css` | 令牌、reset、全局排版 | 某个 feature 的特殊布局 |
 | `App.css` | 应用框架、导航、数据源/任务列表和跨页面响应式样式 | 再次集中 Dashboard 或详情抽屉的 feature 专属样式 |
@@ -176,8 +182,9 @@ Dashboard 与任务详情样式已经拆入 feature 局部样式文件；后续�
 | --- | --- | --- | --- | --- |
 | Dashboard | 工作台根入口 | 岗位/技能总量、JD 条目成功率、处理构成、异常任务、状态分布、最近任务和接口状态 | 通过明确回调跳转任务中心；不承担资源编辑 | 已实现 |
 | 数据源 | 数据管理 → 数据源 | 类型筛选、创建、列表、分页，以及进入单个数据源的导入管理 | 数据源 → 管理导入为页面内子视图；详情/编辑待正式接口 | 已实现 |
-| 领域字典 | 数据管理 → 领域字典 | 领域生命周期筛选、列表、分页、详情、新建草稿、编辑、发布和归档 | 详情/表单使用原生 `dialog` + 右侧抽屉；发布/归档使用独立确认框 | 已实现纵向闭环；写操作待无污染样本联调 |
+| 领域字典 | 数据管理 → 领域字典 | 六态筛选、列表、分页、详情、新建草稿和 `draft`/`rejected` 编辑 | 详情/表单使用原生 `dialog` + 右侧抽屉；生命周期动作转到审核中心 | 四个 CRUD 已对齐 |
 | 任务中心 | 任务监控 → 任务中心 | 全局入口只负责跨数据源状态/数据源筛选、列表、分页和详情；单条/批量创建位于数据源专属导入页 | 任务详情使用原生 `dialog` + 右侧抽屉视觉 | 已实现 |
+| 审核中心 | 任务监控 → 审核中心 | 岗位版本、技能、领域的资源类型/六态筛选、分页和 `allowed_actions` 展示 | 当前为独立只读页面；身份来源确认后再接入 transition | GET 纵向切片已实现 |
 | 健康检查 | 暂无可见入口 | 仅保留请求封装 | 待产品确认 | 部分实现 |
 | 数据清洗与质量 | 规划：数据管理 | 清洗结果、重复与质量证据 | 待真实接口 | 未实现 |
 | 岗位发现与演化 | 规划：岗位洞察 | 岗位库、新岗位、版本变化 | 待真实接口 | 未实现 |
@@ -322,18 +329,18 @@ git diff --check
 
 ## 8. 当前前后端协同基线
 
-截至 2026-07-22 与最新 `main` 对齐时：
+截至 2026-07-23 当前工作区：
 
-- 仓库后端真实注册健康、数据源、领域、导入任务、岗位和技能共 18 条唯一路径、24 个 HTTP 操作；
-- 前端封装 18 个正式契约操作，为其中 17 个提供可见交互或概览；
+- 仓库后端真实注册健康、数据源、领域、导入任务、岗位、技能、统一审核和审计共 18 条唯一路径、24 个 HTTP 操作；
+- 前端封装 17 个有效操作，为其中 16 个提供可见交互或概览；
 - Dashboard 通过真实后端已有的 `GET /jobs`、`GET /skills` 和 `GET /imports` 分别加载指标；
-- 数据源创建/列表、领域列表/创建/详情/编辑/发布/归档、导入任务创建/列表/详情/条目/重跑/失败重试、岗位和技能概览及依赖健康已具备正式请求链路；
+- 数据源创建/列表、领域四个 CRUD、审核队列 GET、导入任务创建/列表/详情/条目/重跑/失败重试、岗位和技能概览及依赖健康已具备正式请求链路；
 - 仓库后端已经在应用生命周期中启动 Import Worker，并实现清洗、抽取、任务进度与失败记录；部署环境中的实际状态推进仍需联调确认；
 - 确定性清洗、岗位抽取和技能关系写入已经接入 Import Worker；
 - `result` 字段在仓库后端与共享 Mock 之间结构不同；
 - `result_id` 由共享 Mock 返回，仓库后端尚未生成；
 - 导入任务条目明细、`rerun` 和 `retry-failed` 已进入正式契约、仓库后端和前端；共享 Mock 与真实部署仍需稳定样本联调；
-- 共享 Mock 已提供岗位、技能、导入任务和领域数据；2026-07-22 通过 Vite 代理实测领域列表、状态筛选和详情均可读取，前端写操作未向共享环境提交测试数据；
+- 共享服务已提供岗位、技能、导入任务、领域和审核数据；2026-07-23 通过 Vite 代理只读实测审核队列含 21 条记录、三种资源类型和六态样本，未发送 transition 请求；
 - 图谱、匹配、推荐和评测仍以契约/模型/Mock 为主，不能视为完整后端能力。
 
 当上述状态变化时，先更新 OpenAPI和本节，再实现依赖该变化的页面。
@@ -342,7 +349,7 @@ git diff --check
 
 1. 联调确认部署环境中的 Worker、状态流转、进度、轮询间隔和终止条件；
 2. 统一 `result`、`result_id`、时间、message、required/nullable 和错误响应；
-3. 为领域写操作准备不污染共享数据的草稿/冲突样本，并继续补齐五种导入状态和 400/404/409 稳定样本；
+3. 明确统一审核 `actor_id` 的正式来源，并准备 note-required、404、409 的稳定无污染 transition 样本；
 4. 将现有核心纯逻辑测试扩展到 React 组件、请求竞态和端到端链路，并接入覆盖率门禁；
 5. 模块增加后引入正式路由、深层链接和浏览器历史；
 6. 再按真实后端能力扩展清洗质量、岗位洞察、图谱、匹配和评测页面。
