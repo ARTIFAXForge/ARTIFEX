@@ -44,5 +44,7 @@ describe('occupation field status presentation', () => {
       tone: 'unknown',
       scope: '未识别的契约状态，请联系后端确认',
     })
+
+    assert.equal(getOccupationFieldStatusMeta('   ').label, '未知状态')
   })
 })

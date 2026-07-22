@@ -15,67 +15,80 @@ export type OccupationFieldStatusMeta = {
   scope: string
 }
 
-const occupationFieldStatusMeta: Record<
+type OccupationFieldStatusDefinition = OccupationFieldStatusMeta & {
+  order: number
+}
+
+const occupationFieldStatusDefinitions: Record<
   OccupationFieldStatus,
-  OccupationFieldStatusMeta
+  OccupationFieldStatusDefinition
 > = {
   draft: {
+    order: 0,
     label: '草稿',
     tone: 'draft',
     scope: '尚未提交审核，可修改基本信息',
   },
   needs_review: {
+    order: 1,
     label: '待审核',
     tone: 'needs-review',
     scope: '已进入统一审核队列，等待审核结论',
   },
   approved: {
+    order: 2,
     label: '已通过',
     tone: 'approved',
     scope: '审核已通过，等待发布',
   },
   rejected: {
+    order: 3,
     label: '已驳回',
     tone: 'rejected',
     scope: '审核未通过，修改后将回到草稿',
   },
   published: {
+    order: 4,
     label: '已发布',
     tone: 'published',
     scope: '用于后续岗位抽取与领域归类',
   },
   archived: {
+    order: 5,
     label: '已归档',
     tone: 'archived',
     scope: '不再用于新任务，仅保留历史引用',
   },
 }
 
-export const occupationFieldStatusOrder: OccupationFieldStatus[] = [
-  'draft',
-  'needs_review',
-  'approved',
-  'rejected',
-  'published',
-  'archived',
-]
+export const occupationFieldStatusOrder = (
+  Object.keys(occupationFieldStatusDefinitions) as OccupationFieldStatus[]
+).sort(
+  (left, right) =>
+    occupationFieldStatusDefinitions[left].order -
+    occupationFieldStatusDefinitions[right].order,
+)
 
 export function getOccupationFieldStatusMeta(
   status: string,
 ): OccupationFieldStatusMeta {
   if (
     Object.prototype.hasOwnProperty.call(
-      occupationFieldStatusMeta,
+      occupationFieldStatusDefinitions,
       status,
     )
   ) {
-    return occupationFieldStatusMeta[
+    const { label, tone, scope } = occupationFieldStatusDefinitions[
       status as OccupationFieldStatus
     ]
+
+    return { label, tone, scope }
   }
 
+  const normalizedStatus = status.trim()
+
   return {
-    label: status,
+    label: normalizedStatus || '未知状态',
     tone: 'unknown',
     scope: '未识别的契约状态，请联系后端确认',
   }

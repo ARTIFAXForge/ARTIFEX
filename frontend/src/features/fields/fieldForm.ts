@@ -15,19 +15,37 @@ export type OccupationFieldFormErrors = Partial<
   Record<keyof OccupationFieldFormValues, string>
 >
 
-type OccupationFieldFormResult =
+type InvalidOccupationFieldFormResult =
   | {
       valid: false
       errors: OccupationFieldFormErrors
     }
-  | {
-      valid: true
-      errors: OccupationFieldFormErrors
-      input: CreateOccupationFieldInput | UpdateOccupationFieldInput
-    }
+
+type ValidOccupationFieldFormResult<TInput> = {
+  valid: true
+  errors: OccupationFieldFormErrors
+  input: TInput
+}
+
+type OccupationFieldFormResult =
+  | InvalidOccupationFieldFormResult
+  | ValidOccupationFieldFormResult<CreateOccupationFieldInput>
+  | ValidOccupationFieldFormResult<UpdateOccupationFieldInput>
 
 const fieldCodePattern = /^[a-z][a-z0-9_]*$/
 
+export function validateOccupationFieldForm(
+  mode: 'create',
+  values: OccupationFieldFormValues,
+):
+  | InvalidOccupationFieldFormResult
+  | ValidOccupationFieldFormResult<CreateOccupationFieldInput>
+export function validateOccupationFieldForm(
+  mode: 'edit',
+  values: OccupationFieldFormValues,
+):
+  | InvalidOccupationFieldFormResult
+  | ValidOccupationFieldFormResult<UpdateOccupationFieldInput>
 export function validateOccupationFieldForm(
   mode: OccupationFieldFormMode,
   values: OccupationFieldFormValues,

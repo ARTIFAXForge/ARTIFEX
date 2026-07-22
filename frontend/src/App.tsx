@@ -204,6 +204,46 @@ function App() {
     clearRecentNavigationEntries()
   }, [])
 
+  function renderWorkspaceContent() {
+    switch (activeSection) {
+      case 'dashboard':
+        return (
+          <DashboardPage
+            onOpenImports={() => {
+              selectSection('imports')
+            }}
+          />
+        )
+      case 'data-sources':
+        if (managedImportSource) {
+          return (
+            <ImportsPage
+              key={managedImportSource.source_id}
+              source={managedImportSource}
+              onBackToDataSources={() => {
+                setManagedImportSource(null)
+              }}
+            />
+          )
+        }
+
+        return <DataSourcesPage onManageImports={openSourceImports} />
+      case 'fields':
+        return <OccupationFieldsPage />
+      case 'reviews':
+        return <ReviewCenterPage />
+      case 'imports':
+        return (
+          <ImportsPage
+            key="global-import-center"
+            onOpenDataSources={() => {
+              selectSection('data-sources')
+            }}
+          />
+        )
+    }
+  }
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#workspace-content">
@@ -457,35 +497,7 @@ function App() {
             )}
           </nav>
 
-          {activeSection === 'dashboard' ? (
-            <DashboardPage
-              onOpenImports={() => {
-                selectSection('imports')
-              }}
-            />
-          ) : activeSection === 'data-sources' &&
-            managedImportSource ? (
-            <ImportsPage
-              key={managedImportSource.source_id}
-              source={managedImportSource}
-              onBackToDataSources={() => {
-                setManagedImportSource(null)
-              }}
-            />
-          ) : activeSection === 'data-sources' ? (
-            <DataSourcesPage onManageImports={openSourceImports} />
-          ) : activeSection === 'fields' ? (
-            <OccupationFieldsPage />
-          ) : activeSection === 'reviews' ? (
-            <ReviewCenterPage />
-          ) : (
-            <ImportsPage
-              key="global-import-center"
-              onOpenDataSources={() => {
-                selectSection('data-sources')
-              }}
-            />
-          )}
+          {renderWorkspaceContent()}
         </main>
       </div>
     </div>

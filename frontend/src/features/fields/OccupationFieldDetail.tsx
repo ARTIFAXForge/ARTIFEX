@@ -14,9 +14,9 @@ type OccupationFieldDetailProps = {
 }
 
 type DetailState =
-  | { status: 'loading' }
-  | { status: 'success'; data: OccupationField }
-  | { status: 'error'; message: string }
+  | { status: 'loading'; code: string }
+  | { status: 'success'; code: string; data: OccupationField }
+  | { status: 'error'; code: string; message: string }
 
 function getDetailErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 404) {
@@ -47,6 +47,7 @@ export function OccupationFieldDetail({
   const [requestVersion, setRequestVersion] = useState(0)
   const [state, setState] = useState<DetailState>({
     status: 'loading',
+    code,
   })
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export function OccupationFieldDetail({
           return
         }
 
-        setState({ status: 'success', data })
+        setState({ status: 'success', code, data })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) {
@@ -75,6 +76,7 @@ export function OccupationFieldDetail({
 
         setState({
           status: 'error',
+          code,
           message: getDetailErrorMessage(error),
         })
       })
@@ -82,9 +84,11 @@ export function OccupationFieldDetail({
     return () => controller.abort()
   }, [code, requestVersion])
 
+  const visibleState: DetailState =
+    state.code === code ? state : { status: 'loading', code }
   const statusMeta =
-    state.status === 'success'
-      ? getOccupationFieldStatusMeta(state.data.status)
+    visibleState.status === 'success'
+      ? getOccupationFieldStatusMeta(visibleState.data.status)
       : null
 
   return (
@@ -99,8 +103,8 @@ export function OccupationFieldDetail({
           <div>
             <p>领域详情</p>
             <h2 id="occupation-field-detail-heading">
-              {state.status === 'success'
-                ? state.data.display_name
+              {visibleState.status === 'success'
+                ? visibleState.data.display_name
                 : '岗位领域'}
             </h2>
           </div>
@@ -117,19 +121,19 @@ export function OccupationFieldDetail({
           <code>{code}</code>
         </div>
 
-        {state.status === 'loading' && (
+        {visibleState.status === 'loading' && (
           <p className="occupation-field-detail__loading" role="status">
             正在加载领域详情……
           </p>
         )}
 
-        {state.status === 'error' && (
+        {visibleState.status === 'error' && (
           <div className="occupation-field-detail__error">
-            <p role="alert">无法加载领域详情：{state.message}</p>
+            <p role="alert">无法加载领域详情：{visibleState.message}</p>
             <button
               type="button"
               onClick={() => {
-                setState({ status: 'loading' })
+                setState({ status: 'loading', code })
                 setRequestVersion((version) => version + 1)
               }}
             >
@@ -138,14 +142,14 @@ export function OccupationFieldDetail({
           </div>
         )}
 
-        {state.status === 'success' && statusMeta && (
+        {visibleState.status === 'success' && statusMeta && (
           <div className="occupation-field-detail__content">
             <section aria-labelledby="occupation-field-overview-heading">
               <h3 id="occupation-field-overview-heading">基本信息</h3>
               <dl>
                 <div>
                   <dt>显示名称</dt>
-                  <dd>{state.data.display_name}</dd>
+                  <dd>{visibleState.data.display_name}</dd>
                 </div>
                 <div>
                   <dt>当前状态</dt>
@@ -162,7 +166,7 @@ export function OccupationFieldDetail({
                 </div>
                 <div className="occupation-field-detail__description">
                   <dt>领域说明</dt>
-                  <dd>{state.data.description ?? '—'}</dd>
+                  <dd>{visibleState.data.description ?? '—'}</dd>
                 </div>
               </dl>
             </section>
@@ -186,23 +190,23 @@ export function OccupationFieldDetail({
                 </p>
               </div>
 
-              {canEditOccupationField(state.data.status) && (
+              {canEditOccupationField(visibleState.data.status) && (
                 <div className="occupation-field-detail__action-buttons">
                   <button
                     type="button"
-                    onClick={() => onEdit(state.data)}
+                    onClick={() => onEdit(visibleState.data)}
                   >
                     编辑信息
                   </button>
                 </div>
               )}
 
-              {state.data.status === 'rejected' ? (
+              {visibleState.data.status === 'rejected' ? (
                 <small>
                   保存修改后，服务端会将该领域状态自动恢复为草稿。
                 </small>
               ) : (
-                !canEditOccupationField(state.data.status) && (
+                !canEditOccupationField(visibleState.data.status) && (
                   <small>
                     当前状态不可在领域详情中修改，请前往独立审核页面处理允许的后续动作。
                   </small>

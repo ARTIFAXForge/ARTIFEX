@@ -3,33 +3,30 @@ import { ApiRequestError } from '../../api/client'
 import {
   createOccupationField,
   updateOccupationField,
-  type CreateOccupationFieldInput,
   type OccupationField,
-  type UpdateOccupationFieldInput,
 } from './api'
 import {
   validateOccupationFieldForm,
   type OccupationFieldFormErrors,
-  type OccupationFieldFormMode,
   type OccupationFieldFormValues,
 } from './fieldForm'
 
 type OccupationFieldFormDrawerProps = {
-  mode: OccupationFieldFormMode
-  field?: OccupationField
   onClose: () => void
   onSaved: (field: OccupationField) => void
-}
+} & (
+  | { mode: 'create'; field?: never }
+  | { mode: 'edit'; field: OccupationField }
+)
 
 function getInitialValues(
-  mode: OccupationFieldFormMode,
-  field?: OccupationField,
+  props: OccupationFieldFormDrawerProps,
 ): OccupationFieldFormValues {
-  if (mode === 'edit' && field) {
+  if (props.mode === 'edit') {
     return {
-      code: field.code,
-      displayName: field.display_name,
-      description: field.description ?? '',
+      code: props.field.code,
+      displayName: props.field.display_name,
+      description: props.field.description ?? '',
     }
   }
 
@@ -93,16 +90,15 @@ function getFieldErrors(
   return errors
 }
 
-export function OccupationFieldFormDrawer({
-  mode,
-  field,
-  onClose,
-  onSaved,
-}: OccupationFieldFormDrawerProps) {
+export function OccupationFieldFormDrawer(
+  props: OccupationFieldFormDrawerProps,
+) {
+  const { mode, onClose, onSaved } = props
   const dialogRef = useRef<HTMLDialogElement>(null)
   const submitControllerRef = useRef<AbortController | null>(null)
+  const isSubmittingRef = useRef(false)
   const [values, setValues] = useState<OccupationFieldFormValues>(() =>
-    getInitialValues(mode, field),
+    getInitialValues(props),
   )
   const [errors, setErrors] = useState<OccupationFieldFormErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -128,12 +124,35 @@ export function OccupationFieldFormDrawer({
   }
 
   async function submitForm() {
-    const result = validateOccupationFieldForm(mode, values)
-
-    if (!result.valid) {
-      setErrors(result.errors)
+    if (isSubmittingRef.current) {
       return
     }
+
+    let submitRequest: (signal: AbortSignal) => Promise<OccupationField>
+
+    if (props.mode === 'create') {
+      const result = validateOccupationFieldForm('create', values)
+
+      if (!result.valid) {
+        setErrors(result.errors)
+        return
+      }
+
+      submitRequest = (signal) =>
+        createOccupationField(result.input, signal)
+    } else {
+      const result = validateOccupationFieldForm('edit', values)
+
+      if (!result.valid) {
+        setErrors(result.errors)
+        return
+      }
+
+      submitRequest = (signal) =>
+        updateOccupationField(props.field.code, result.input, signal)
+    }
+
+    isSubmittingRef.current = true
 
     const controller = new AbortController()
     submitControllerRef.current = controller
@@ -142,17 +161,7 @@ export function OccupationFieldFormDrawer({
     setIsSubmitting(true)
 
     try {
-      const savedField =
-        mode === 'create'
-          ? await createOccupationField(
-              result.input as CreateOccupationFieldInput,
-              controller.signal,
-            )
-          : await updateOccupationField(
-              field?.code ?? values.code,
-              result.input as UpdateOccupationFieldInput,
-              controller.signal,
-            )
+      const savedField = await submitRequest(controller.signal)
 
       onSaved(savedField)
     } catch (error) {
@@ -164,11 +173,24 @@ export function OccupationFieldFormDrawer({
         setErrors(getFieldErrors(error))
       }
       setFormError(getFormErrorMessage(error))
-      setIsSubmitting(false)
+    } finally {
+      if (submitControllerRef.current === controller) {
+        submitControllerRef.current = null
+        isSubmittingRef.current = false
+
+        if (!controller.signal.aborted) {
+          setIsSubmitting(false)
+        }
+      }
     }
   }
 
   const title = mode === 'create' ? '新建领域草稿' : '编辑领域信息'
+  let submitLabel = mode === 'create' ? '创建领域草稿' : '保存领域信息'
+
+  if (isSubmitting) {
+    submitLabel = '正在保存……'
+  }
 
   return (
     <dialog
@@ -287,11 +309,7 @@ export function OccupationFieldFormDrawer({
             取消
           </button>
           <button type="submit" disabled={isSubmitting}>
-            {isSubmitting
-              ? '正在保存……'
-              : mode === 'create'
-                ? '创建领域草稿'
-                : '保存领域信息'}
+            {submitLabel}
           </button>
         </footer>
       </form>

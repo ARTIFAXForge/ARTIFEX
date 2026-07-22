@@ -1,3 +1,7 @@
-export function canEditOccupationField(status: string): boolean {
+import type { OccupationFieldStatus } from './api'
+
+export function canEditOccupationField(
+  status: OccupationFieldStatus,
+): boolean {
   return status === 'draft' || status === 'rejected'
 }

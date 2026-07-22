@@ -102,6 +102,17 @@ export function OccupationFieldsPage() {
     reloadFields()
   }
 
+  function handleFieldSaved(field: OccupationField) {
+    let message = `领域“${field.display_name}”的信息已更新`
+
+    if (editor?.mode === 'create') {
+      message = `领域“${field.display_name}”已创建为草稿`
+    }
+
+    setEditor(null)
+    refreshAfterMutation(field, message)
+  }
+
   return (
     <section
       className="workspace-page occupation-fields-page"
@@ -317,19 +328,20 @@ export function OccupationFieldsPage() {
         />
       )}
 
-      {editor && (
+      {editor?.mode === 'create' && (
         <OccupationFieldFormDrawer
-          mode={editor.mode}
-          field={editor.mode === 'edit' ? editor.field : undefined}
+          mode="create"
           onClose={() => setEditor(null)}
-          onSaved={(field) => {
-            const message =
-              editor.mode === 'create'
-                ? `领域“${field.display_name}”已创建为草稿`
-                : `领域“${field.display_name}”的信息已更新`
-            setEditor(null)
-            refreshAfterMutation(field, message)
-          }}
+          onSaved={handleFieldSaved}
+        />
+      )}
+
+      {editor?.mode === 'edit' && (
+        <OccupationFieldFormDrawer
+          mode="edit"
+          field={editor.field}
+          onClose={() => setEditor(null)}
+          onSaved={handleFieldSaved}
         />
       )}
 

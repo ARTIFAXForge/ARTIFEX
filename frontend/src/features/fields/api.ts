@@ -1,5 +1,11 @@
 import { apiRequest } from '../../api/client'
 
+const occupationFieldsPath = '/fields'
+
+function getOccupationFieldPath(code: string): string {
+  return `${occupationFieldsPath}/${encodeURIComponent(code)}`
+}
+
 export type OccupationFieldStatus =
   | 'draft'
   | 'needs_review'
@@ -54,7 +60,7 @@ export function getOccupationFields(
   }
 
   return apiRequest<OccupationFieldPage>(
-    `/fields?${query.toString()}`,
+    `${occupationFieldsPath}?${query.toString()}`,
     { signal: options.signal },
   )
 }
@@ -64,7 +70,7 @@ export function getOccupationField(
   signal?: AbortSignal,
 ): Promise<OccupationField> {
   return apiRequest<OccupationField>(
-    `/fields/${encodeURIComponent(code)}`,
+    getOccupationFieldPath(code),
     { signal },
   )
 }
@@ -73,7 +79,7 @@ export function createOccupationField(
   input: CreateOccupationFieldInput,
   signal?: AbortSignal,
 ): Promise<OccupationField> {
-  return apiRequest<OccupationField>('/fields', {
+  return apiRequest<OccupationField>(occupationFieldsPath, {
     method: 'POST',
     body: JSON.stringify(input),
     signal,
@@ -86,7 +92,7 @@ export function updateOccupationField(
   signal?: AbortSignal,
 ): Promise<OccupationField> {
   return apiRequest<OccupationField>(
-    `/fields/${encodeURIComponent(code)}`,
+    getOccupationFieldPath(code),
     {
       method: 'PATCH',
       body: JSON.stringify(input),

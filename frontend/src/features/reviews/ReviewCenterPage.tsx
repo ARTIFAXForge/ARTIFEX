@@ -70,32 +70,45 @@ export function ReviewCenterPage() {
   useEffect(() => {
     const controller = new AbortController()
 
-    void getReviewItems({
-      page,
-      resourceType: resourceTypeFilter || undefined,
-      status: statusFilter || undefined,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({ status: 'success', data })
+    async function loadReviewItems() {
+      try {
+        const data = await getReviewItems({
+          page,
+          resourceType: resourceTypeFilter || undefined,
+          status: statusFilter || undefined,
+          signal: controller.signal,
+        })
+
+        if (controller.signal.aborted) {
+          return
         }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            status: 'error',
-            message: getReviewListErrorMessage(error),
-          })
+
+        setState({ status: 'success', data })
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return
         }
-      })
+
+        setState({
+          status: 'error',
+          message: getReviewListErrorMessage(error),
+        })
+      }
+    }
+
+    void loadReviewItems()
 
     return () => controller.abort()
   }, [page, requestVersion, resourceTypeFilter, statusFilter])
 
   function reloadReviewItems() {
     setState({ status: 'loading' })
-    setRequestVersion((version) => version + 1)
+
+    if (page === 1) {
+      setRequestVersion((version) => version + 1)
+    } else {
+      setPage(1)
+    }
   }
 
   function updateResourceTypeFilter(value: ReviewResourceType | '') {

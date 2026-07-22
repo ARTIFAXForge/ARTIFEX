@@ -616,10 +616,6 @@
     flex-direction: column;
   }
 
-  .occupation-field-table {
-    min-width: 0;
-  }
-
   .occupation-field-table__description,
   .occupation-field-table__scope {
     display: block;
