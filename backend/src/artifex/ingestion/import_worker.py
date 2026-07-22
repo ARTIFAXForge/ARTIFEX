@@ -171,7 +171,6 @@ class ImportWorker:
         item: ImportWorkItem,
         fields: tuple[FieldCatalogEntry, ...],
     ) -> None:
-        await self._mark_item_processing(item)
         started_at = perf_counter()
         try:
             try:
@@ -214,15 +213,6 @@ class ImportWorker:
                 error=error,
             )
 
-    async def _mark_item_processing(self, item: ImportWorkItem) -> None:
-        async with self._session_factory() as session:
-            repository = self._import_repository_factory(session)
-            await repository.mark_item_processing(
-                item_id=item.item_id,
-                raw_posting_id=item.raw_posting_id,
-            )
-            await session.commit()
-
     async def _store_success(
         self,
         *,
@@ -261,6 +251,10 @@ class ImportWorker:
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
             job_skill_repository = self._job_skill_repository_factory(session)
+            await import_repository.mark_item_processing(
+                item_id=item.item_id,
+                raw_posting_id=item.raw_posting_id,
+            )
             extraction_repository.add_run(run)
             await extraction_repository.flush()
             extraction_repository.add_evidences(evidences)
@@ -402,9 +396,10 @@ class ImportWorker:
 
         async with self._session_factory() as session:
             repository = self._import_repository_factory(session)
-            await repository.record_processing_failure(
+            await repository.record_item_outcome(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
+                succeeded=False,
                 error_code=_UNEXPECTED_PROCESSING_ERROR_CODE,
                 error_message=error_message,
             )

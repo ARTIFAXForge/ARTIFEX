@@ -458,7 +458,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         succeeded=True,
     )
     assert import_repository.refresh_task_progress.await_count == 1
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 @pytest.mark.parametrize("failure_site", ["items", "fields"])
@@ -678,7 +678,7 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
         error_code="LLM_EXTRACTION_FAILED",
         error_message=str(error),
     )
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_success_persistence_fails() -> None:
@@ -704,15 +704,15 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    import_repository.record_item_outcome.assert_not_awaited()
-    import_repository.record_processing_failure.assert_awaited_once()
-    recovery = import_repository.record_processing_failure.await_args.kwargs
-    assert recovery["item_id"] == item.item_id
-    assert recovery["raw_posting_id"] == item.raw_posting_id
-    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
-    assert "RuntimeError: database write failed" in recovery["error_message"]
+    import_repository.record_item_outcome.assert_awaited_once()
+    journey = import_repository.record_item_outcome.await_args.kwargs
+    assert journey["item_id"] == item.item_id
+    assert journey["raw_posting_id"] == item.raw_posting_id
+    assert journey["succeeded"] is False
+    assert journey["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "RuntimeError: database write failed" in journey["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
@@ -740,12 +740,11 @@ def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    import_repository.record_item_outcome.assert_not_awaited()
-    import_repository.record_processing_failure.assert_awaited_once()
-    recovery = import_repository.record_processing_failure.await_args.kwargs
-    assert recovery["item_id"] == item.item_id
-    assert "job skill evidence write failed" in recovery["error_message"]
-    assert session.commit.await_count == 3
+    import_repository.record_item_outcome.assert_awaited_once()
+    journey = import_repository.record_item_outcome.await_args.kwargs
+    assert journey["item_id"] == item.item_id
+    assert "job skill evidence write failed" in journey["error_message"]
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_evidence_build_fails(
@@ -777,13 +776,13 @@ def test_import_worker_recovers_when_evidence_build_fails(
 
     assert processed is True
     extraction_repository.add_run.assert_not_called()
-    import_repository.record_processing_failure.assert_awaited_once()
-    recovery = import_repository.record_processing_failure.await_args.kwargs
-    assert recovery["item_id"] == item.item_id
-    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
-    assert "ValueError: unknown evidence segment" in recovery["error_message"]
+    import_repository.record_item_outcome.assert_awaited_once()
+    journey = import_repository.record_item_outcome.await_args.kwargs
+    assert journey["item_id"] == item.item_id
+    assert journey["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "ValueError: unknown evidence segment" in journey["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_recovers_when_failure_persistence_fails() -> None:
@@ -802,15 +801,14 @@ def test_import_worker_recovers_when_failure_persistence_fails() -> None:
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    import_repository.record_item_outcome.assert_not_awaited()
-    import_repository.record_processing_failure.assert_awaited_once()
-    recovery = import_repository.record_processing_failure.await_args.kwargs
-    assert recovery["item_id"] == item.item_id
-    assert recovery["raw_posting_id"] == item.raw_posting_id
-    assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
-    assert "RuntimeError: database write failed" in recovery["error_message"]
+    import_repository.record_item_outcome.assert_awaited_once()
+    journey = import_repository.record_item_outcome.await_args.kwargs
+    assert journey["item_id"] == item.item_id
+    assert journey["raw_posting_id"] == item.raw_posting_id
+    assert journey["error_code"] == "EXTRACTION_PROCESSING_FAILED"
+    assert "RuntimeError: database write failed" in journey["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 2
 
 
 def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
@@ -832,14 +830,14 @@ def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
         _session,
     ) = make_worker_components(outcome)
     extraction_repository.flush.side_effect = RuntimeError("primary write failed")
-    import_repository.record_processing_failure.side_effect = RuntimeError(
+    import_repository.record_item_outcome.side_effect = RuntimeError(
         "recovery write failed"
     )
 
     with pytest.raises(RuntimeError, match="recovery write failed"):
         asyncio.run(worker.run_once())
 
-    import_repository.record_processing_failure.assert_awaited_once()
+    import_repository.record_item_outcome.assert_awaited_once()
     import_repository.refresh_task_progress.assert_not_awaited()
 
 
