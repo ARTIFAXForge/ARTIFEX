@@ -65,6 +65,30 @@ export function getDataSources(
     },
   )
 }
+
+export async function getAllDataSources(
+  signal?: AbortSignal,
+): Promise<DataSource[]> {
+  const sources: DataSource[] = []
+  let page = 1
+
+  while (true) {
+    const result = await getDataSources({
+      page,
+      pageSize: 100,
+      signal,
+    })
+
+    sources.push(...result.items)
+
+    if (!result.has_next) {
+      return sources
+    }
+
+    page += 1
+  }
+}
+
 export function createDataSource(
   input: CreateDataSourceInput,
   signal?: AbortSignal,

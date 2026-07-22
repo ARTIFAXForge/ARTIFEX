@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ApiRequestError } from '../../api/client'
 import {
+  getAllDataSources,
+  type DataSource,
+} from '../data-sources/api'
+import {
+  buildDataSourceNameMap,
+  resolveDataSourceName,
+} from '../data-sources/dataSourceNames'
+import {
   getDependencyHealth,
   type DependencyHealthData,
 } from '../health/api'
@@ -40,6 +48,7 @@ type DashboardState = {
   skills: ResourceState<DashboardPageData<SkillSummary>>
   imports: ResourceState<ImportTaskPage>
   dependencies: ResourceState<DependencyHealthData>
+  dataSources: ResourceState<DataSource[]>
 }
 
 type DashboardPageProps = {
@@ -75,6 +84,7 @@ const initialState: DashboardState = {
   skills: { status: 'loading' },
   imports: { status: 'loading' },
   dependencies: { status: 'loading' },
+  dataSources: { status: 'loading' },
 }
 
 const dashboardStatusIcons = {
@@ -162,7 +172,8 @@ export function DashboardPage({
         signal: controller.signal,
       }),
       getDependencyHealth(controller.signal),
-    ]).then(([jobs, skills, imports, dependencies]) => {
+      getAllDataSources(controller.signal),
+    ]).then(([jobs, skills, imports, dependencies, dataSources]) => {
       if (controller.signal.aborted) {
         return
       }
@@ -172,6 +183,7 @@ export function DashboardPage({
         skills: toResourceState(skills),
         imports: toResourceState(imports),
         dependencies: toResourceState(dependencies),
+        dataSources: toResourceState(dataSources),
       })
     })
 
@@ -188,11 +200,20 @@ export function DashboardPage({
     return buildImportDashboardSummary(state.imports.data.items)
   }, [state.imports])
 
+  const dataSourceNames = useMemo(
+    () =>
+      state.dataSources.status === 'success'
+        ? buildDataSourceNameMap(state.dataSources.data)
+        : new Map<string, string>(),
+    [state.dataSources],
+  )
+
   const serviceErrors = [
     ['岗位列表', state.jobs],
     ['技能列表', state.skills],
     ['导入任务', state.imports],
     ['依赖健康', state.dependencies],
+    ['数据源列表', state.dataSources],
   ].flatMap(([label, resource]) =>
     typeof resource === 'object' &&
     resource.status === 'error'
@@ -225,6 +246,7 @@ export function DashboardPage({
 
       <div className="dashboard-metric-grid" aria-label="核心指标">
         <DashboardMetricCard
+          animationDelay={0}
           icon="jobs"
           label="岗位条目"
           value={getMetricValue(state.jobs, (data) => String(data.total))}
@@ -232,6 +254,7 @@ export function DashboardPage({
           status={state.jobs.status}
         />
         <DashboardMetricCard
+          animationDelay={90}
           icon="skills"
           label="技能条目"
           value={getMetricValue(state.skills, (data) => String(data.total))}
@@ -239,6 +262,7 @@ export function DashboardPage({
           status={state.skills.status}
         />
         <DashboardMetricCard
+          animationDelay={180}
           icon="quality"
           label="JD 条目成功率"
           value={
@@ -257,6 +281,7 @@ export function DashboardPage({
           status={state.imports.status}
         />
         <DashboardMetricCard
+          animationDelay={270}
           icon="alert"
           label="异常任务"
           value={getMetricValue(state.imports, () => String(abnormalCount))}
@@ -459,32 +484,38 @@ export function DashboardPage({
               </div>
             ) : (
               <ul className="dashboard-task-list">
-                {importSummary.recentTasks.map((task) => (
-                  <li key={task.task_id}>
-                    <div className="dashboard-task-list__identity">
-                      <strong>岗位 JD 导入</strong>
-                      <code>{task.task_id}</code>
-                      <small>
-                        数据源：<code>{task.source_id}</code>
-                      </small>
-                    </div>
-                    <div className="dashboard-task-list__state">
-                      <span
-                        className={
-                          'import-task-status ' +
-                          `import-task-status--${task.status}`
-                        }
-                      >
-                        {dashboardTaskStatusLabels[task.status]}
-                      </span>
-                      <small>{formatDateTime(task.updated_at)}</small>
-                      <small>
-                        接收 {task.accepted_count} · 处理{' '}
-                        {task.processed_count} · 失败 {task.failed_count}
-                      </small>
-                    </div>
-                  </li>
-                ))}
+                {importSummary.recentTasks.map((task) => {
+                  const sourceName = resolveDataSourceName(
+                    dataSourceNames,
+                    task.source_id,
+                  )
+
+                  return (
+                    <li key={task.task_id}>
+                      <div className="dashboard-task-list__identity">
+                        <strong>岗位 JD 导入</strong>
+                        <small>
+                          数据源：{sourceName ?? '名称暂不可用'}
+                        </small>
+                      </div>
+                      <div className="dashboard-task-list__state">
+                        <span
+                          className={
+                            'import-task-status ' +
+                            `import-task-status--${task.status}`
+                          }
+                        >
+                          {dashboardTaskStatusLabels[task.status]}
+                        </span>
+                        <small>{formatDateTime(task.updated_at)}</small>
+                        <small>
+                          接收 {task.accepted_count} · 处理{' '}
+                          {task.processed_count} · 失败 {task.failed_count}
+                        </small>
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             ))}
         </section>

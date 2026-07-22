@@ -6,6 +6,12 @@ import {
   type FormEvent,
 } from 'react'
 import { ApiRequestError } from '../../api/client'
+import { getAllDataSources } from '../data-sources/api'
+import {
+  buildDataSourceNameMap,
+  resolveDataSourceName,
+  type NamedDataSource,
+} from '../data-sources/dataSourceNames'
 import { ImportJobPostingsForm } from './ImportJobPostingsForm'
 import { ImportTaskDetail } from './ImportTaskDetail'
 import {
@@ -39,6 +45,11 @@ type ImportTasksState =
   | { status: 'loading' }
   | { status: 'success'; data: ImportTaskPage }
   | { status: 'error'; message: string }
+
+type DataSourceCatalogState =
+  | { status: 'loading' }
+  | { status: 'success'; data: NamedDataSource[] }
+  | { status: 'error' }
 
 type ImportSource = {
   source_id: string
@@ -117,6 +128,34 @@ export function ImportsPage({
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
+  const [dataSourceCatalog, setDataSourceCatalog] =
+    useState<DataSourceCatalogState>(
+      source
+        ? { status: 'success', data: [source] }
+        : { status: 'loading' },
+    )
+
+  useEffect(() => {
+    if (source) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    void getAllDataSources(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setDataSourceCatalog({ status: 'success', data })
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setDataSourceCatalog({ status: 'error' })
+        }
+      })
+
+    return () => controller.abort()
+  }, [source])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -169,6 +208,14 @@ export function ImportsPage({
       state.status === 'success' &&
       hasActiveImportTasks(state.data.items),
     [state],
+  )
+
+  const dataSourceNames = useMemo(
+    () =>
+      dataSourceCatalog.status === 'success'
+        ? buildDataSourceNameMap(dataSourceCatalog.data)
+        : new Map<string, string>(),
+    [dataSourceCatalog],
   )
 
   useEffect(() => {
@@ -350,7 +397,7 @@ export function ImportsPage({
             </small>
           </div>
         </div>
-        <div>
+        <div className="import-task-filters__field">
           <label htmlFor="import-task-status-filter">
             任务状态
           </label>
@@ -375,7 +422,7 @@ export function ImportsPage({
         </div>
 
         {!source && (
-          <div>
+          <div className="import-task-filters__field">
             <label htmlFor="import-task-source-filter">
               数据源 ID
             </label>
@@ -486,13 +533,16 @@ export function ImportsPage({
                       {state.data.items.map((task) => {
                         const progressPercent =
                           getProgressPercent(task.progress)
+                        const sourceName = resolveDataSourceName(
+                          dataSourceNames,
+                          task.source_id,
+                        )
 
                         return (
                           <tr key={task.task_id}>
                             <td data-label="任务">
                               <div className="resource-table__primary">
                                 <strong>岗位 JD 导入</strong>
-                                <code>{task.task_id}</code>
                                 <span>
                                   {task.message ??
                                     '任务暂时没有补充说明'}
@@ -500,7 +550,12 @@ export function ImportsPage({
                               </div>
                             </td>
                             <td data-label="数据源">
-                              <code>{task.source_id}</code>
+                              <span>
+                                {sourceName ??
+                                  (dataSourceCatalog.status === 'loading'
+                                    ? '名称加载中…'
+                                    : '名称暂不可用')}
+                              </span>
                             </td>
                             <td data-label="状态">
                               <span
