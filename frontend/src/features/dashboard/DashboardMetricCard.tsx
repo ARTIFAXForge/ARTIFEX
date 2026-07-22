@@ -2,6 +2,7 @@ import {
   DashboardIcon,
   type DashboardIconName,
 } from './DashboardIcon'
+import { AnimatedMetricValue } from './AnimatedMetricValue'
 import type { ResourceStatus } from './types'
 
 export type DashboardMetricTone =
@@ -16,6 +17,7 @@ type DashboardMetricCardProps = {
   label: string
   value: string
   detail: string
+  animationDelay?: number
   tone?: DashboardMetricTone
   status: ResourceStatus
 }
@@ -25,9 +27,12 @@ export function DashboardMetricCard({
   label,
   value,
   detail,
+  animationDelay = 0,
   tone = 'default',
   status,
 }: DashboardMetricCardProps) {
+  const displayedValue = status === 'loading' ? '…' : value
+
   return (
     <article
       className={`dashboard-metric dashboard-metric--${tone}`}
@@ -39,7 +44,12 @@ export function DashboardMetricCard({
         </span>
         <span>{label}</span>
       </div>
-      <strong>{status === 'loading' ? '…' : value}</strong>
+      <AnimatedMetricValue
+        key={`${status}:${displayedValue}`}
+        animate={status === 'success'}
+        delay={animationDelay}
+        value={displayedValue}
+      />
       <p>{status === 'error' ? '数据暂不可用' : detail}</p>
     </article>
   )

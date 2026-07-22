@@ -1,4 +1,5 @@
 import { apiRequest } from '../../api/client'
+import { shouldLoadNextDataSourcePage } from './dataSourcePagination'
 
 export type SourceType =
   | 'job_board'
@@ -65,6 +66,37 @@ export function getDataSources(
     },
   )
 }
+
+export async function getAllDataSources(
+  signal?: AbortSignal,
+): Promise<DataSource[]> {
+  const sources: DataSource[] = []
+  let page = 1
+
+  while (true) {
+    const result = await getDataSources({
+      page,
+      pageSize: 100,
+      signal,
+    })
+
+    sources.push(...result.items)
+
+    if (
+      !shouldLoadNextDataSourcePage({
+        hasNext: result.has_next,
+        pageItemCount: result.items.length,
+        loadedCount: sources.length,
+        total: result.total,
+      })
+    ) {
+      return sources
+    }
+
+    page += 1
+  }
+}
+
 export function createDataSource(
   input: CreateDataSourceInput,
   signal?: AbortSignal,
