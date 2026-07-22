@@ -4,6 +4,7 @@ export type NavigationIconName =
   | 'database'
   | 'dictionary'
   | 'imports'
+  | 'review'
   | 'quality'
   | 'insights'
   | 'graph'
@@ -102,6 +103,13 @@ export function NavigationIcon({ name }: NavigationIconProps) {
         <>
           <circle cx="12" cy="12" r="8.5" />
           <path d="M12 7.5V12l3 2M4.5 5v4h4" />
+        </>
+      )}
+      {name === 'review' && (
+        <>
+          <rect x="5" y="3" width="14" height="18" rx="2" />
+          <path d="M9 3.5V2h6v1.5M8.5 9h7M8.5 14h4" />
+          <path d="m14 16.5 1.7 1.7 3.3-3.5" />
         </>
       )}
       {name === 'more' && (

@@ -5,6 +5,7 @@ export type WorkspaceSection =
   | 'data-sources'
   | 'fields'
   | 'imports'
+  | 'reviews'
 
 export type NavigationItem = {
   id: string
@@ -26,6 +27,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'data-sources': '数据源',
   fields: '领域字典',
   imports: '任务中心',
+  reviews: '审核中心',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
@@ -33,6 +35,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   'data-sources': '数据管理',
   fields: '数据管理',
   imports: '任务监控',
+  reviews: '任务监控',
 }
 
 export const navigationGroups: NavigationGroup[] = [
@@ -90,6 +93,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'imports',
         status: 'available',
         section: 'imports',
+      },
+      {
+        id: 'reviews',
+        label: '审核中心',
+        description: '统一查看岗位、技能与领域审核队列',
+        icon: 'review',
+        status: 'available',
+        section: 'reviews',
       },
     ],
   },

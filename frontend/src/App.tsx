@@ -19,6 +19,7 @@ import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import type { DataSource } from './features/data-sources/api'
 import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
+import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import './App.css'
 
 type NavigationPanel = 'global' | 'recent'
@@ -358,6 +359,19 @@ function App() {
               <NavigationIcon name="imports" />
               <span>任务中心</span>
             </button>
+            <button
+              type="button"
+              aria-pressed={activeSection === 'reviews'}
+              aria-current={
+                activeSection === 'reviews' ? 'page' : undefined
+              }
+              onClick={() => {
+                selectSection('reviews')
+              }}
+            >
+              <NavigationIcon name="review" />
+              <span>审核中心</span>
+            </button>
           </nav>
 
           <div className="app-sidebar__footer">
@@ -462,6 +476,8 @@ function App() {
             <DataSourcesPage onManageImports={openSourceImports} />
           ) : activeSection === 'fields' ? (
             <OccupationFieldsPage />
+          ) : activeSection === 'reviews' ? (
+            <ReviewCenterPage />
           ) : (
             <ImportsPage
               key="global-import-center"

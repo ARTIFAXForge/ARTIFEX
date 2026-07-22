@@ -13,7 +13,9 @@ const maximumRecentEntries = 12
 const workspaceSections = new Set<WorkspaceSection>([
   'dashboard',
   'data-sources',
+  'fields',
   'imports',
+  'reviews',
 ])
 
 function isWorkspaceSection(value: unknown): value is WorkspaceSection {
