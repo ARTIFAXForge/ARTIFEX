@@ -11,6 +11,7 @@ __pycache__/
 .venv/
 dist/
 build/
+/backend/backups/
 node_modules/
 .idea/
 .vscode/
