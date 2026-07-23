@@ -17,6 +17,7 @@ from artifex.extraction import (
     JobExtractionError,
     JobExtractionOutcome,
     JobPostingExtractor,
+    build_extraction_fingerprint,
 )
 from artifex.models.extraction import (
     Evidence,
@@ -176,7 +177,7 @@ class ImportWorker:
         item: ImportWorkItem,
         fields: tuple[FieldCatalogEntry, ...],
     ) -> None:
-        extraction_fingerprint = _extraction_fingerprint(
+        extraction_fingerprint = build_extraction_fingerprint(
             content_hash=item.content_hash,
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
@@ -281,7 +282,7 @@ class ImportWorker:
     ) -> None:
         finished_at = datetime.now(UTC)
         extraction_id = f"ext_{uuid4().hex}"
-        extraction_fingerprint = _extraction_fingerprint(
+        extraction_fingerprint = build_extraction_fingerprint(
             content_hash=item.content_hash,
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
@@ -468,7 +469,7 @@ class ImportWorker:
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
-            extraction_fingerprint=_extraction_fingerprint(
+            extraction_fingerprint=build_extraction_fingerprint(
                 content_hash=item.content_hash,
                 model_name=self._extractor.model_name,
                 prompt_version=self._extractor.prompt_version,
@@ -591,26 +592,6 @@ def _build_evidences(
             key=lambda pair: (segments[pair[0]].source_order, pair[0]),
         )
     ]
-
-
-def _extraction_fingerprint(
-    *,
-    content_hash: str,
-    model_name: str,
-    prompt_version: str,
-    schema_version: str,
-    extractor_version: str,
-) -> str:
-    value = "\x1f".join(
-        (
-            content_hash,
-            model_name,
-            prompt_version,
-            schema_version,
-            extractor_version,
-        )
-    ).encode("utf-8")
-    return sha256(value).hexdigest()
 
 
 def _stable_id(prefix: str, *parts: str) -> str:

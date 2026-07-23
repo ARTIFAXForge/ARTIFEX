@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
@@ -183,6 +184,11 @@ class JobExtractionOutcome:
     input_tokens: int
     output_tokens: int
     latency_ms: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    prompt_cache_hit_tokens: int = 0
+    prompt_cache_miss_tokens: int = 0
+    usage_details: dict[str, int] | None = None
 
 
 class JobExtractionError(RuntimeError):
@@ -265,13 +271,53 @@ class JobPostingExtractor:
             [run_result.response], mode="json"
         )[0]
         usage = run_result.usage
+        usage_details = {
+            key: int(value)
+            for key, value in usage.details.items()
+            if isinstance(value, (int, float))
+        }
+        prompt_cache_hit_tokens = int(
+            usage_details.get("prompt_cache_hit_tokens", usage.cache_read_tokens)
+        )
+        prompt_cache_miss_tokens = int(
+            usage_details.get(
+                "prompt_cache_miss_tokens",
+                max(usage.input_tokens - prompt_cache_hit_tokens, 0),
+            )
+        )
         return JobExtractionOutcome(
             result=run_result.output,
             raw_response=raw_response,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             latency_ms=latency_ms,
+            cache_read_tokens=usage.cache_read_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
+            prompt_cache_hit_tokens=prompt_cache_hit_tokens,
+            prompt_cache_miss_tokens=prompt_cache_miss_tokens,
+            usage_details=usage_details,
         )
+
+
+def build_extraction_fingerprint(
+    *,
+    content_hash: str,
+    model_name: str,
+    prompt_version: str,
+    schema_version: str,
+    extractor_version: str,
+) -> str:
+    """Build the stable cache key shared by production and dataset extraction."""
+    value = "\x1f".join(
+        (
+            content_hash,
+            model_name,
+            prompt_version,
+            schema_version,
+            extractor_version,
+        )
+    ).encode("utf-8")
+    return sha256(value).hexdigest()
 
 
 __all__ = [
@@ -288,4 +334,5 @@ __all__ = [
     "RequirementType",
     "SkillCategory",
     "SupportedText",
+    "build_extraction_fingerprint",
 ]
