@@ -25,6 +25,7 @@ import argparse
 from datetime import UTC, datetime
 import os
 from pathlib import Path
+import secrets
 import subprocess
 import sys
 from typing import Sequence
@@ -124,6 +125,44 @@ def _build_command(
     return command
 
 
+def _create_partial_path(output_path: Path) -> Path:
+    """Atomically reserve a unique temporary file beside the final backup."""
+    for _attempt in range(100):
+        token = secrets.token_hex(8)
+        partial_path = output_path.with_name(
+            f".{output_path.name}.{token}.part",
+        )
+        try:
+            descriptor = os.open(
+                partial_path,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+            )
+        except FileExistsError:
+            continue
+        os.close(descriptor)
+        return partial_path
+    raise FileExistsError("无法分配唯一的备份临时文件")
+
+
+def _publish_backup(partial_path: Path, output_path: Path) -> None:
+    """Atomically publish a completed backup without replacing a target."""
+    try:
+        os.link(partial_path, output_path)
+    except FileExistsError:
+        raise FileExistsError(f"备份文件已存在：{output_path}") from None
+
+
+def _cleanup_partial(partial_path: Path) -> None:
+    try:
+        partial_path.unlink(missing_ok=True)
+    except OSError as error:
+        print(
+            f"警告：无法清理临时文件 {partial_path}：{error}",
+            file=sys.stderr,
+        )
+
+
 def _load_settings() -> PostgresBackupSettings | None:
     try:
         return PostgresBackupSettings()
@@ -164,9 +203,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"无法创建备份：{error}", file=sys.stderr)
         return 1
 
-    partial_path = output_path.with_name(f".{output_path.name}.part")
-    if partial_path.exists():
-        print(f"无法创建备份：临时文件已存在：{partial_path}", file=sys.stderr)
+    try:
+        partial_path = _create_partial_path(output_path)
+    except OSError as error:
+        print(f"无法创建备份临时文件：{error}", file=sys.stderr)
         return 1
 
     environment = os.environ.copy()
@@ -175,7 +215,10 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         subprocess.run(command, check=True, env=environment, shell=False)
-        partial_path.replace(output_path)
+        _publish_backup(partial_path, output_path)
+    except FileExistsError as error:
+        print(f"备份失败：{error}", file=sys.stderr)
+        return 1
     except FileNotFoundError:
         print("备份失败：找不到 pg_dump，请先安装 PostgreSQL 客户端工具", file=sys.stderr)
         return 1
@@ -186,8 +229,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"备份失败：{error}", file=sys.stderr)
         return 1
     finally:
-        if partial_path.exists():
-            partial_path.unlink()
+        _cleanup_partial(partial_path)
 
     print(f"PostgreSQL 备份完成：{output_path}")
     return 0
