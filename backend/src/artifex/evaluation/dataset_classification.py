@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 
 from .dataset_clustering import assign_near_duplicate_clusters
-from .dataset_models import DatasetRecord, DatasetType
+from .dataset_models import DatasetExtractionStatus, DatasetRecord, DatasetType
 from .dataset_quality import validate_annotation
 
 
@@ -50,32 +50,36 @@ def classify_records(
         validated,
         threshold=near_duplicate_threshold,
     )
-    eligible = [
-        record
-        for record in clustered
-        if record.extraction_status == "succeeded"
-        and record.validation.schema_valid
-        and record.validation.evidence_valid
+    all_groups = _cluster_groups(clustered)
+    eligible_groups = [
+        group
+        for group in all_groups
+        if all(_is_eligible(record) for record in group)
     ]
+    eligible = [record for group in eligible_groups for record in group]
     eligible_ids = {record.record_id for record in eligible}
-    groups = _cluster_groups(eligible)
     assigned: set[str] = set()
 
     _assign_candidates(
-        groups,
+        eligible_groups,
         assigned,
         target=test_candidates,
         dataset_type=DatasetType.TEST_CANDIDATE,
         seed=seed,
     )
     _assign_candidates(
-        groups,
+        eligible_groups,
         assigned,
         target=dev_candidates,
         dataset_type=DatasetType.DEV_CANDIDATE,
         seed=seed + 1,
     )
-    _assign_gold_candidates(groups, assigned, target=gold_candidates, seed=seed + 2)
+    _assign_gold_candidates(
+        eligible_groups,
+        assigned,
+        target=gold_candidates,
+        seed=seed + 2,
+    )
 
     for record in clustered:
         if record.dataset_type != DatasetType.UNCLASSIFIED:
@@ -137,7 +141,10 @@ def _assign_candidates(
 ) -> None:
     selected = 0
     for group in sorted(groups, key=lambda value: _group_key(value, seed)):
-        cluster = group[0].near_duplicate_cluster or group[0].record_id
+        representative = _group_representative(group)
+        cluster = (
+            representative.near_duplicate_cluster or representative.record_id
+        )
         if cluster in assigned or selected + len(group) > target:
             continue
         for record in group:
@@ -165,11 +172,14 @@ def _assign_gold_candidates(
         matching = [
             group
             for group in groups
-            if group[0].quality.difficulty == difficulty
+            if _group_representative(group).quality.difficulty == difficulty
         ]
         before = selected
         for group in sorted(matching, key=lambda value: _group_key(value, seed)):
-            cluster = group[0].near_duplicate_cluster or group[0].record_id
+            representative = _group_representative(group)
+            cluster = (
+                representative.near_duplicate_cluster or representative.record_id
+            )
             if cluster in assigned or selected - before + len(group) > quotas[difficulty]:
                 continue
             for record in group:
@@ -177,13 +187,22 @@ def _assign_gold_candidates(
             assigned.add(cluster)
             selected += len(group)
     if selected < target:
-        remaining = [group for group in groups if (
-            group[0].near_duplicate_cluster or group[0].record_id
-        ) not in assigned]
+        remaining = [
+            group
+            for group in groups
+            if (
+                _group_representative(group).near_duplicate_cluster
+                or _group_representative(group).record_id
+            )
+            not in assigned
+        ]
         for group in sorted(remaining, key=lambda value: _group_key(value, seed + 7)):
             if selected + len(group) > target:
                 continue
-            cluster = group[0].near_duplicate_cluster or group[0].record_id
+            representative = _group_representative(group)
+            cluster = (
+                representative.near_duplicate_cluster or representative.record_id
+            )
             for record in group:
                 record.dataset_type = DatasetType.GOLD_CANDIDATE
             assigned.add(cluster)
@@ -193,7 +212,7 @@ def _assign_gold_candidates(
 
 
 def _group_key(group: list[DatasetRecord], seed: int) -> tuple[str, str]:
-    record = group[0]
+    record = _group_representative(group)
     stratum = "\x1f".join(
         (
             record.industry or "unknown",
@@ -205,6 +224,18 @@ def _group_key(group: list[DatasetRecord], seed: int) -> tuple[str, str]:
     )
     digest = sha256(f"{seed}\x1f{stratum}\x1f{record.record_id}".encode()).hexdigest()
     return stratum, digest
+
+
+def _group_representative(group: list[DatasetRecord]) -> DatasetRecord:
+    return min(group, key=lambda item: item.record_id)
+
+
+def _is_eligible(record: DatasetRecord) -> bool:
+    return (
+        record.extraction_status == DatasetExtractionStatus.SUCCEEDED
+        and record.validation.schema_valid
+        and record.validation.evidence_valid
+    )
 
 
 def _split(dataset_type: DatasetType) -> str | None:

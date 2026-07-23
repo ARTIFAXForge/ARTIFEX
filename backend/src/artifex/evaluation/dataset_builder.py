@@ -18,7 +18,7 @@ from artifex.ontology import FieldCatalogEntry
 from artifex.ontology import normalize_ontology_name
 
 from .dataset_io import append_jsonl, read_latest_jsonl, write_jsonl
-from .dataset_models import DatasetRecord
+from .dataset_models import DatasetExtractionStatus, DatasetRecord
 from .dataset_quality import validate_annotation
 
 
@@ -135,7 +135,7 @@ class DatasetBuilder:
                 record.validation = validation
                 record.quality = quality
                 record.reused_history = True
-                record.extraction_status = "succeeded"
+                record.extraction_status = DatasetExtractionStatus.SUCCEEDED
                 record.error_type = None
                 record.error_message = None
                 await self._run_consistency_checks(record)
@@ -155,7 +155,7 @@ class DatasetBuilder:
                 if attempt_in_run < self._max_attempts:
                     await asyncio.sleep(min(2 ** (attempt_in_run - 1), 8))
                     continue
-                record.extraction_status = "failed"
+                record.extraction_status = DatasetExtractionStatus.FAILED
                 return record
 
             annotation = outcome.result.model_dump(mode="json")
@@ -178,9 +178,9 @@ class DatasetBuilder:
             record.validation = validation
             record.quality = quality
             record.extraction_status = (
-                "succeeded"
+                DatasetExtractionStatus.SUCCEEDED
                 if validation.schema_valid and validation.evidence_valid
-                else "validation_failed"
+                else DatasetExtractionStatus.VALIDATION_FAILED
             )
             record.error_type = None
             record.error_message = None
@@ -238,7 +238,7 @@ class DatasetBuilder:
 
     def _can_resume_success(self, record: DatasetRecord) -> bool:
         return (
-            record.extraction_status == "succeeded"
+            record.extraction_status == DatasetExtractionStatus.SUCCEEDED
             and record.model_name == self._extractor.model_name
             and record.prompt_version == self._extractor.prompt_version
             and record.schema_version == self._extractor.schema_version

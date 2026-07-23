@@ -5,8 +5,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from artifex.extraction import JobExtractionResult
-from artifex.ontology import normalize_ontology_name
-
 from .dataset_models import QualityReport, ValidationReport
 
 
@@ -80,13 +78,8 @@ def _business_warnings(
     cleaning_result: dict[str, Any],
 ) -> list[str]:
     warnings: list[str] = []
-    normalized_skills = [
-        normalize_ontology_name(skill.name) for skill in result.skills
-    ]
     if len(result.skills) > 40:
         warnings.append("skill_count_abnormally_high")
-    if len(normalized_skills) != len(set(normalized_skills)):
-        warnings.append("duplicate_normalized_skills")
     if result.overall_confidence < 0.6:
         warnings.append("low_overall_confidence")
     if result.warnings:

@@ -32,6 +32,13 @@ class DatasetReviewStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class DatasetExtractionStatus(StrEnum):
+    PENDING = "pending"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    VALIDATION_FAILED = "validation_failed"
+
+
 class ValidationReport(_StrictModel):
     schema_valid: bool = False
     schema_errors: list[str] = Field(default_factory=list)
@@ -88,7 +95,7 @@ class DatasetRecord(_StrictModel):
     usage_details: dict[str, int] = Field(default_factory=dict)
     reused_history: bool = False
 
-    extraction_status: str = "pending"
+    extraction_status: DatasetExtractionStatus = DatasetExtractionStatus.PENDING
     attempts: int = 0
     error_type: str | None = None
     error_message: str | None = None
@@ -116,6 +123,7 @@ class ReviewSubmission(_StrictModel):
 
 __all__ = [
     "DatasetRecord",
+    "DatasetExtractionStatus",
     "DatasetReviewStatus",
     "DatasetType",
     "QualityReport",

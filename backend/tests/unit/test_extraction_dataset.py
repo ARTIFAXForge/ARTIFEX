@@ -8,9 +8,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from artifex.cleaning import JobPostingCleaner
 from artifex.evaluation import (
+    DatasetExtractionStatus,
     DatasetReviewStatus,
     DatasetType,
     ReviewSubmission,
@@ -21,8 +23,8 @@ from artifex.evaluation import (
     validate_annotation,
 )
 from artifex.evaluation.dataset_builder import DatasetBuilder
-from artifex.evaluation.dataset_io import read_jsonl
-from artifex.evaluation.dataset_models import DatasetRecord
+from artifex.evaluation.dataset_io import load_json_records, read_jsonl
+from artifex.evaluation.dataset_models import DatasetRecord, ValidationReport
 from artifex.extraction import JobExtractionOutcome, JobExtractionResult
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
@@ -50,7 +52,8 @@ def make_record(
         title=f"机器学习工程师 {record_id}",
         raw_text=text,
     ).to_dict()
-    annotation = annotation or make_annotation(cleaning)
+    if annotation is None:
+        annotation = make_annotation(cleaning)
     return DatasetRecord(
         record_id=record_id,
         raw_job_id=f"raw_{record_id}",
@@ -145,6 +148,25 @@ def test_quality_rejects_unknown_evidence_with_path() -> None:
     assert not validation.evidence_valid
     assert validation.unmatched_count == 1
     assert validation.invalid_paths
+
+
+def test_duplicate_normalized_skills_are_schema_invalid_not_business_warning() -> None:
+    record = make_record("duplicate-skills")
+    assert record.annotation is not None
+    duplicate = dict(record.annotation["skills"][0])
+    duplicate["name"] = "Ｐｙｔｈｏｎ"
+    record.annotation["skills"].append(duplicate)
+
+    result, validation, quality = validate_annotation(
+        record.annotation,
+        cleaning_result=record.cleaning_result,
+        published_field_codes={FIELD.code},
+    )
+
+    assert result is None
+    assert not validation.schema_valid
+    assert "duplicate_normalized_skills" not in validation.business_warnings
+    assert quality.risk_reasons == ["schema_invalid"]
 
 
 class FakeExtractor:
@@ -376,6 +398,69 @@ def test_near_duplicate_cluster_never_crosses_splits() -> None:
     assert_split_isolation(classified)
 
 
+def test_mixed_eligibility_cluster_stays_out_of_dev_and_test() -> None:
+    duplicate_text = "负责同一模型模板研发。\n要求熟练使用 Python。" * 5
+    valid = make_record("mixed-valid", raw_text=duplicate_text)
+    invalid = make_record("mixed-invalid", raw_text=duplicate_text)
+    assert invalid.annotation is not None
+    invalid.annotation["skills"][0]["evidence_segment_ids"] = ["seg_missing"]
+
+    classified = classify_records(
+        [valid, invalid],
+        gold_candidates=0,
+        dev_candidates=0,
+        test_candidates=2,
+        seed=42,
+        near_duplicate_threshold=0.8,
+    )
+
+    assert {record.dataset_type for record in classified} == {
+        DatasetType.SILVER_C
+    }
+    assert len(
+        {record.near_duplicate_cluster for record in classified}
+    ) == 1
+    assert_split_isolation(classified)
+
+
+def test_cluster_classification_is_independent_of_input_order() -> None:
+    first_text = "负责视觉识别模型研发。\n要求掌握计算机视觉。" * 5
+    second_text = "负责语音识别模型研发。\n要求掌握语音算法。" * 5
+    records = [
+        make_record("z-member", raw_text=first_text),
+        make_record("a-member", raw_text=first_text),
+        make_record("y-member", raw_text=second_text),
+        make_record("b-member", raw_text=second_text),
+    ]
+    records[0].industry = "最后行业"
+    records[1].industry = "第一行业"
+    records[2].industry = "中间行业"
+    records[3].industry = "中间行业"
+
+    forward = classify_records(
+        records,
+        gold_candidates=0,
+        dev_candidates=0,
+        test_candidates=2,
+        seed=9,
+        near_duplicate_threshold=0.8,
+    )
+    reverse = classify_records(
+        list(reversed(records)),
+        gold_candidates=0,
+        dev_candidates=0,
+        test_candidates=2,
+        seed=9,
+        near_duplicate_threshold=0.8,
+    )
+
+    assert {
+        record.record_id: record.dataset_type for record in forward
+    } == {
+        record.record_id: record.dataset_type for record in reverse
+    }
+
+
 def test_review_keeps_original_and_promotes_only_reviewed_candidate() -> None:
     record = make_record("review")
     record.dataset_type = DatasetType.DEV_CANDIDATE
@@ -394,6 +479,23 @@ def test_review_keeps_original_and_promotes_only_reviewed_candidate() -> None:
     assert merged.annotation == original_annotation
     assert merged.raw_model_output == {"kind": "response", "original": True}
     assert merged.review.reviewed_annotation == original_annotation
+
+
+def test_approved_empty_annotation_is_rejected() -> None:
+    record = make_record("empty-review")
+    record.dataset_type = DatasetType.DEV_CANDIDATE
+
+    with pytest.raises(ValueError, match="审核后标注未通过"):
+        merge_reviews(
+            [record],
+            [
+                ReviewSubmission(
+                    record_id=record.record_id,
+                    review_status=DatasetReviewStatus.APPROVED,
+                    reviewed_annotation={},
+                )
+            ],
+        )
 
 
 def test_unreviewed_dev_and_test_and_silver_c_are_not_exported(
@@ -468,3 +570,91 @@ def test_export_uses_production_prompts_and_parseable_assistant(
     )
     assert parsed.schema_version == "1.2.0"
     assert manifest["counts"]["train_silver_a"] == 1
+
+
+def test_export_rejects_record_from_old_prompt_version(tmp_path: Path) -> None:
+    record = make_record("old-prompt")
+    record.dataset_type = DatasetType.SILVER_A
+    record.prompt_version = "1.1.0"
+
+    with pytest.raises(ValueError, match="Prompt 版本"):
+        export_finetuning_dataset(
+            [record],
+            tmp_path,
+            dataset_version="test-v1",
+            random_seed=42,
+        )
+
+
+def test_report_rates_only_use_succeeded_records(tmp_path: Path) -> None:
+    succeeded = make_record("report-succeeded")
+    succeeded.dataset_type = DatasetType.SILVER_A
+    succeeded.validation = ValidationReport(
+        schema_valid=True,
+        evidence_valid=True,
+    )
+    invalid = make_record("report-invalid", status="validation_failed")
+    invalid.dataset_type = DatasetType.SILVER_C
+    invalid.validation = ValidationReport(
+        schema_valid=True,
+        evidence_valid=True,
+    )
+
+    export_finetuning_dataset(
+        [succeeded, invalid],
+        tmp_path,
+        dataset_version="test-v1",
+        random_seed=42,
+    )
+
+    report = (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+    assert "Schema 通过率：100.00%" in report
+    assert "Evidence 通过率：100.00%" in report
+
+
+def test_fallback_record_id_is_stable_across_input_reordering(
+    tmp_path: Path,
+) -> None:
+    items = [
+        {
+            "title": "视觉算法工程师",
+            "raw_text": "负责视觉模型研发。\n要求掌握 Python。",
+            "source": "source-a",
+        },
+        {
+            "title": "语音算法工程师",
+            "raw_text": "负责语音模型研发。\n要求掌握 PyTorch。",
+            "source": "source-a",
+        },
+    ]
+    first_path = tmp_path / "first.json"
+    second_path = tmp_path / "second.json"
+    first_path.write_text(
+        json.dumps({"items": items}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    second_path.write_text(
+        json.dumps({"items": list(reversed(items))}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    first = {record.raw_text: record.record_id for record in load_json_records(first_path)}
+    second = {
+        record.raw_text: record.record_id for record in load_json_records(second_path)
+    }
+
+    assert first == second
+
+
+def test_dataset_record_rejects_unknown_extraction_status() -> None:
+    record = make_record("bad-status")
+    data = record.model_dump(mode="json")
+    data["extraction_status"] = "suceeded"
+
+    with pytest.raises(ValidationError):
+        DatasetRecord.model_validate(data)
+
+    assert (
+        record.extraction_status
+        == DatasetExtractionStatus.SUCCEEDED
+    )

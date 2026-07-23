@@ -9,12 +9,18 @@ from typing import Any
 
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
+    JOB_POSTING_EXTRACTION_PROMPT_VERSION,
     render_job_posting_extraction_prompt,
 )
 
 from .dataset_classification import assert_split_isolation
 from .dataset_io import write_json
-from .dataset_models import DatasetRecord, DatasetReviewStatus, DatasetType
+from .dataset_models import (
+    DatasetExtractionStatus,
+    DatasetRecord,
+    DatasetReviewStatus,
+    DatasetType,
+)
 from .dataset_quality import validate_annotation
 
 
@@ -54,6 +60,12 @@ def export_finetuning_dataset(
         file_name = _OUTPUT_NAMES.get(record.dataset_type)
         if file_name is None:
             continue
+        if record.prompt_version != JOB_POSTING_EXTRACTION_PROMPT_VERSION:
+            raise ValueError(
+                "记录 Prompt 版本与当前导出模板不一致: "
+                f"{record.record_id} ({record.prompt_version!r} != "
+                f"{JOB_POSTING_EXTRACTION_PROMPT_VERSION!r})"
+            )
         annotation = _export_annotation(record)
         field_codes = {
             str(field["code"])
@@ -75,7 +87,10 @@ def export_finetuning_dataset(
         if record.near_duplicate_cluster:
             exported_clusters[split].add(record.near_duplicate_cluster)
 
-        prompt_payload = _prompt_payload(record)
+        prompt_payload = _prompt_payload(
+            record,
+            schema_version=result.schema_version,
+        )
         value = {
             "messages": [
                 {
@@ -95,7 +110,7 @@ def export_finetuning_dataset(
                 "record_id": record.record_id,
                 "dataset_type": str(record.dataset_type),
                 "schema_version": result.schema_version,
-                "prompt_version": record.prompt_version,
+                "prompt_version": JOB_POSTING_EXTRACTION_PROMPT_VERSION,
                 "source_model": record.model_name,
                 "raw_job_id": record.raw_job_id,
                 "near_duplicate_cluster": record.near_duplicate_cluster,
@@ -107,8 +122,7 @@ def export_finetuning_dataset(
         if record.model_name:
             source_models.add(record.model_name)
         schema_versions.add(result.schema_version)
-        if record.prompt_version:
-            prompt_versions.add(record.prompt_version)
+        prompt_versions.add(JOB_POSTING_EXTRACTION_PROMPT_VERSION)
 
     _assert_disjoint(exported_ids, "record_id")
     _assert_disjoint(exported_clusters, "near_duplicate_cluster")
@@ -167,15 +181,21 @@ def _export_annotation(record: DatasetRecord) -> dict[str, Any] | None:
             DatasetReviewStatus.MODIFIED,
         }:
             raise ValueError(f"正式 Gold/Dev/Test 未完成人工审核: {record.record_id}")
-        return record.review.reviewed_annotation or record.annotation
+        if record.review.reviewed_annotation is not None:
+            return record.review.reviewed_annotation
+        return record.annotation
     return record.annotation
 
 
-def _prompt_payload(record: DatasetRecord) -> dict[str, Any]:
+def _prompt_payload(
+    record: DatasetRecord,
+    *,
+    schema_version: str,
+) -> dict[str, Any]:
     document = record.cleaning_result
     segments = document.get("segments", [])
     return {
-        "schema_version": record.schema_version,
+        "schema_version": schema_version,
         "available_fields": record.field_catalog,
         "job_posting": {
             "cleaning_schema_version": document.get("schema_version"),
@@ -248,9 +268,18 @@ def _report(
     review_queue_count: int,
 ) -> str:
     types = Counter(str(record.dataset_type) for record in records)
-    schema_valid = sum(record.validation.schema_valid for record in records)
-    evidence_valid = sum(record.validation.evidence_valid for record in records)
-    succeeded = sum(record.extraction_status == "succeeded" for record in records)
+    succeeded_records = [
+        record
+        for record in records
+        if record.extraction_status == DatasetExtractionStatus.SUCCEEDED
+    ]
+    schema_valid = sum(
+        record.validation.schema_valid for record in succeeded_records
+    )
+    evidence_valid = sum(
+        record.validation.evidence_valid for record in succeeded_records
+    )
+    succeeded = len(succeeded_records)
     denominator = succeeded or 1
     rows = [
         "# JD 信息抽取微调数据集报告",

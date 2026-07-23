@@ -34,8 +34,9 @@ def load_json_records(path: Path, *, limit: int | None = None) -> list[DatasetRe
             item.get("id")
         )
         record_id = _optional_string(item.get("id")) or _stable_record_id(
-            external_id or str(index),
             cleaning_result.content_hash,
+            external_id=external_id,
+            source=_optional_string(item.get("source")),
         )
         records.append(
             DatasetRecord(
@@ -126,8 +127,15 @@ def _optional_string(value: Any) -> str | None:
     return stripped or None
 
 
-def _stable_record_id(external_id: str, content_hash: str) -> str:
-    digest = sha256(f"{external_id}\x1f{content_hash}".encode()).hexdigest()[:24]
+def _stable_record_id(
+    content_hash: str,
+    *,
+    external_id: str | None,
+    source: str | None,
+) -> str:
+    digest = sha256(
+        f"{source or ''}\x1f{external_id or ''}\x1f{content_hash}".encode()
+    ).hexdigest()[:24]
     return f"ds_{digest}"
 
 

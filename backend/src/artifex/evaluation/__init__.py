@@ -7,6 +7,7 @@ from .dataset_classification import (
 )
 from .dataset_export import export_finetuning_dataset
 from .dataset_models import (
+    DatasetExtractionStatus,
     DatasetRecord,
     DatasetReviewStatus,
     DatasetType,
@@ -17,6 +18,7 @@ from .dataset_review import merge_reviews
 
 __all__ = [
     "DatasetRecord",
+    "DatasetExtractionStatus",
     "DatasetReviewStatus",
     "DatasetType",
     "ReviewSubmission",

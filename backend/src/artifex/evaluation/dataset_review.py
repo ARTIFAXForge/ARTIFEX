@@ -50,7 +50,8 @@ def merge_reviews(
                     f"modified 审核必须提供 reviewed_annotation: {record.record_id}"
                 )
         elif submission.review_status == DatasetReviewStatus.APPROVED:
-            reviewed_annotation = reviewed_annotation or record.annotation
+            if reviewed_annotation is None:
+                reviewed_annotation = record.annotation
 
         if submission.review_status in {
             DatasetReviewStatus.APPROVED,
