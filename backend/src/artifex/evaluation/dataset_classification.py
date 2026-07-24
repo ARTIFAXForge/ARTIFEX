@@ -139,20 +139,13 @@ def _assign_candidates(
     dataset_type: DatasetType,
     seed: int,
 ) -> None:
-    selected = 0
-    for group in sorted(groups, key=lambda value: _group_key(value, seed)):
-        representative = _group_representative(group)
-        cluster = (
-            representative.near_duplicate_cluster or representative.record_id
-        )
-        if cluster in assigned or selected + len(group) > target:
-            continue
-        for record in group:
-            record.dataset_type = dataset_type
-        assigned.add(cluster)
-        selected += len(group)
-        if selected >= target:
-            break
+    _assign_balanced_by_field(
+        groups,
+        assigned,
+        target=target,
+        dataset_type=dataset_type,
+        seed=seed,
+    )
 
 
 def _assign_gold_candidates(
@@ -174,18 +167,13 @@ def _assign_gold_candidates(
             for group in groups
             if _group_representative(group).quality.difficulty == difficulty
         ]
-        before = selected
-        for group in sorted(matching, key=lambda value: _group_key(value, seed)):
-            representative = _group_representative(group)
-            cluster = (
-                representative.near_duplicate_cluster or representative.record_id
-            )
-            if cluster in assigned or selected - before + len(group) > quotas[difficulty]:
-                continue
-            for record in group:
-                record.dataset_type = DatasetType.GOLD_CANDIDATE
-            assigned.add(cluster)
-            selected += len(group)
+        selected += _assign_balanced_by_field(
+            matching,
+            assigned,
+            target=quotas[difficulty],
+            dataset_type=DatasetType.GOLD_CANDIDATE,
+            seed=seed,
+        )
     if selected < target:
         remaining = [
             group
@@ -196,19 +184,66 @@ def _assign_gold_candidates(
             )
             not in assigned
         ]
-        for group in sorted(remaining, key=lambda value: _group_key(value, seed + 7)):
-            if selected + len(group) > target:
-                continue
-            representative = _group_representative(group)
-            cluster = (
-                representative.near_duplicate_cluster or representative.record_id
-            )
-            for record in group:
-                record.dataset_type = DatasetType.GOLD_CANDIDATE
-            assigned.add(cluster)
-            selected += len(group)
+        selected += _assign_balanced_by_field(
+            remaining,
+            assigned,
+            target=target - selected,
+            dataset_type=DatasetType.GOLD_CANDIDATE,
+            seed=seed + 7,
+        )
+
+
+def _assign_balanced_by_field(
+    groups: list[list[DatasetRecord]],
+    assigned: set[str],
+    *,
+    target: int,
+    dataset_type: DatasetType,
+    seed: int,
+) -> int:
+    buckets: dict[str, list[list[DatasetRecord]]] = defaultdict(list)
+    for group in groups:
+        representative = _group_representative(group)
+        field = (
+            str(representative.annotation.get("field", "unknown"))
+            if representative.annotation
+            else "unknown"
+        )
+        buckets[field].append(group)
+    for field_groups in buckets.values():
+        field_groups.sort(key=lambda value: _group_key(value, seed))
+    field_order = sorted(
+        buckets,
+        key=lambda field: sha256(f"{seed}\x1f{field}".encode()).hexdigest(),
+    )
+
+    selected = 0
+    while selected < target:
+        progressed = False
+        for field in field_order:
+            candidates = buckets[field]
+            while candidates:
+                group = candidates.pop(0)
+                representative = _group_representative(group)
+                cluster = (
+                    representative.near_duplicate_cluster
+                    or representative.record_id
+                )
+                if cluster in assigned:
+                    continue
+                if selected + len(group) > target:
+                    continue
+                for record in group:
+                    record.dataset_type = dataset_type
+                assigned.add(cluster)
+                selected += len(group)
+                progressed = True
+                break
             if selected >= target:
                 break
+        if not progressed:
+            break
+    return selected
 
 
 def _group_key(group: list[DatasetRecord], seed: int) -> tuple[str, str]:

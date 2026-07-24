@@ -18,6 +18,7 @@ class DatasetSourceRow:
     external_id: str
     title: str
     company: str | None
+    location: str | None
     raw_text: str
     content_hash: str
     cleaning_result: dict[str, Any]
@@ -41,6 +42,7 @@ class DatasetSourceRepository:
                 RawJobPosting.external_id,
                 RawJobPosting.title,
                 RawJobPosting.company,
+                RawJobPosting.location,
                 RawJobPosting.raw_text,
                 CleanedJobPosting.content_hash,
                 CleanedJobPosting.cleaning_result,
@@ -63,6 +65,7 @@ class DatasetSourceRepository:
                 external_id=row.external_id,
                 title=row.title,
                 company=row.company,
+                location=row.location,
                 raw_text=row.raw_text,
                 content_hash=row.content_hash,
                 cleaning_result=row.cleaning_result,

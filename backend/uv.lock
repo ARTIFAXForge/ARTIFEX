@@ -103,22 +103,22 @@ dependencies = [
     { name = "alembic" },
     { name = "dishka" },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "loguru" },
     { name = "markitdown", extra = ["docx", "pdf", "pptx", "xls", "xlsx"] },
     { name = "neo4j" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-ai" },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx2" },
     { name = "jsonschema" },
     { name = "pytest" },
-    { name = "pyyaml" },
 ]
 
 [package.metadata]
@@ -126,22 +126,22 @@ requires-dist = [
     { name = "alembic", specifier = "==1.18.5" },
     { name = "dishka", specifier = "==1.10.1" },
     { name = "fastapi", specifier = ">=0.116.0" },
+    { name = "httpx2", specifier = ">=2.5.0" },
     { name = "loguru", specifier = "==0.7.3" },
     { name = "markitdown", extras = ["docx", "pdf", "pptx", "xls", "xlsx"], specifier = "==0.1.6" },
     { name = "neo4j", specifier = "==6.2.0" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.4" },
     { name = "pydantic-ai", specifier = "==2.9.0" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.1.0b3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.35.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2", specifier = ">=2.5.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pytest", specifier = ">=8.4.0" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
 ]
 
 [[package]]

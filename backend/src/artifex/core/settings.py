@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_temperature: float = 0.0
+    llm_thinking_enabled: bool | None = None
+    label_studio_base_url: str = "http://127.0.0.1:8080"
+    label_studio_api_token: SecretStr = SecretStr("")
+    label_studio_timeout_seconds: float = Field(default=30.0, gt=0)
+    label_studio_max_retries: int = Field(default=3, ge=0)
     import_worker_concurrency: int = Field(default=4, ge=1)
     import_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     import_worker_stale_after_seconds: float = Field(default=900.0, gt=0)
