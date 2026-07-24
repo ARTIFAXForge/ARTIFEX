@@ -201,6 +201,24 @@ class JobPostingExtractor:
         self.prompt_version = PROMPT_VERSION
         self.schema_version = SCHEMA_VERSION
         self.extractor_version = EXTRACTOR_VERSION
+        model_settings: dict[str, Any] = {
+            "temperature": settings.llm_temperature,
+        }
+        if settings.llm_thinking_enabled is not None:
+            if "dashscope.aliyuncs.com" in settings.llm_base_url:
+                model_settings["extra_body"] = {
+                    "enable_thinking": settings.llm_thinking_enabled,
+                }
+            else:
+                model_settings["extra_body"] = {
+                    "thinking": {
+                        "type": (
+                            "enabled"
+                            if settings.llm_thinking_enabled
+                            else "disabled"
+                        ),
+                    }
+                }
         self._agent = Agent[ExtractionDependencies, JobExtractionResult](
             model,
             output_type=JobExtractionResult,
@@ -208,7 +226,7 @@ class JobPostingExtractor:
             deps_type=ExtractionDependencies,
             validation_context=self._validation_context,
             retries=settings.llm_max_retries,
-            model_settings={"temperature": settings.llm_temperature},
+            model_settings=model_settings,
         )
 
     @staticmethod

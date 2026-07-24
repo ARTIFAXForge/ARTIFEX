@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from artifex.evaluation import export_finetuning_dataset
@@ -15,6 +16,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dataset-version", required=True)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--label-studio-project-ids",
+        type=Path,
+        help="setup_label_studio_projects.py 生成的 project_ids.json。",
+    )
     return parser.parse_args()
 
 
@@ -24,9 +30,7 @@ def main() -> None:
     if input_path.is_dir():
         reviewed = input_path / "reviewed_records.jsonl"
         input_path = (
-            reviewed
-            if reviewed.exists()
-            else input_path / "classified_records.jsonl"
+            reviewed if reviewed.exists() else input_path / "classified_records.jsonl"
         )
     manifest = export_finetuning_dataset(
         read_jsonl(input_path),
@@ -34,6 +38,11 @@ def main() -> None:
         dataset_version=args.dataset_version,
         random_seed=args.seed,
         input_fingerprints={str(input_path): fingerprint_file(input_path)},
+        label_studio_project_ids=(
+            json.loads(args.label_studio_project_ids.read_text(encoding="utf-8"))
+            if args.label_studio_project_ids
+            else None
+        ),
     )
     print("finetuning export finished:", manifest["counts"])
 

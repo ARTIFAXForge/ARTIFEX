@@ -46,6 +46,7 @@ def load_json_records(path: Path, *, limit: int | None = None) -> list[DatasetRe
                 external_id=external_id,
                 title=title,
                 company=_optional_string(item.get("company")),
+                location=_optional_string(item.get("location")),
                 industry=_optional_string(item.get("industry")),
                 raw_text=raw_text,
                 cleaning_result=cleaning_result.to_dict(),
@@ -75,11 +76,15 @@ def read_latest_jsonl(path: Path) -> dict[str, DatasetRecord]:
 
 
 def write_jsonl(path: Path, records: Iterable[DatasetRecord]) -> None:
-    lines = [
-        record.model_dump_json(exclude_none=False)
-        for record in sorted(records, key=lambda item: item.record_id)
-    ]
-    _atomic_write(path, "\n".join(lines) + ("\n" if lines else ""))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    with temporary.open("w", encoding="utf-8") as stream:
+        for record in sorted(records, key=lambda item: item.record_id):
+            stream.write(record.model_dump_json(exclude_none=False))
+            stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path)
 
 
 def append_jsonl(path: Path, record: DatasetRecord) -> None:

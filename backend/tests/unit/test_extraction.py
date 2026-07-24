@@ -162,6 +162,33 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
     assert outcome.raw_response["kind"] == "response"
 
 
+def test_extractor_can_disable_provider_thinking() -> None:
+    extractor = JobPostingExtractor(
+        TestModel(),
+        make_settings(llm_thinking_enabled=False),
+    )
+
+    assert extractor._agent.model_settings == {
+        "temperature": 0.0,
+        "extra_body": {"thinking": {"type": "disabled"}},
+    }
+
+
+def test_extractor_uses_dashscope_thinking_parameter() -> None:
+    extractor = JobPostingExtractor(
+        TestModel(),
+        make_settings(
+            llm_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+            llm_thinking_enabled=False,
+        ),
+    )
+
+    assert extractor._agent.model_settings == {
+        "temperature": 0.0,
+        "extra_body": {"enable_thinking": False},
+    }
+
+
 def test_extractor_rejects_unknown_evidence_segment() -> None:
     cleaning_result = make_cleaning_result()
     segments = cleaning_result["segments"]

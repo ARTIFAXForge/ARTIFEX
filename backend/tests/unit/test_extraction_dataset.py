@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import UTC, datetime
 import json
 from pathlib import Path
@@ -375,6 +376,45 @@ def test_classification_is_reproducible_and_candidates_are_not_gold() -> None:
     assert_split_isolation(first)
 
 
+def test_candidate_selection_is_balanced_across_fields() -> None:
+    fields = ("artificial_intelligence", "finance_accounting", "human_resources")
+    catalog = [
+        {"code": field, "display_name": field, "description": None}
+        for field in fields
+    ]
+    records = []
+    variants = ("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
+    for field in fields:
+        for index, variant in enumerate(variants):
+            record = make_record(
+                f"{field}-{index}",
+                raw_text=(
+                    f"负责{field}{variant}类专项工作与交付。"
+                    f"\n要求掌握{field}{variant}类专业能力。"
+                ),
+            )
+            assert record.annotation is not None
+            record.annotation["field"] = field
+            record.field_catalog = catalog
+            records.append(record)
+
+    classified = classify_records(
+        records,
+        gold_candidates=9,
+        dev_candidates=0,
+        test_candidates=0,
+        seed=42,
+        near_duplicate_threshold=1,
+    )
+
+    counts = Counter(
+        record.annotation["field"]
+        for record in classified
+        if record.dataset_type == DatasetType.GOLD_CANDIDATE
+    )
+    assert counts == {field: 3 for field in fields}
+
+
 def test_near_duplicate_cluster_never_crosses_splits() -> None:
     duplicate_text = "负责模型研发。\n要求熟练使用 Python。" * 10
     records = [
@@ -524,6 +564,11 @@ def test_unreviewed_dev_and_test_and_silver_c_are_not_exported(
     )
     assert manifest["counts"]["train_gold"] == 1
     assert manifest["counts"]["dev"] == 0
+    assert manifest["label_studio_version"] == "1.23.0"
+    assert manifest["label_studio_project_ids"] == {}
+    assert manifest["validation_summary"]["schema_valid"] == 1
+    assert manifest["dataset_counts"]["invalid"] == 0
+    assert (tmp_path / "invalid_records.jsonl").read_text() == ""
     assert not (tmp_path / "train_silver_c.jsonl").exists()
 
 

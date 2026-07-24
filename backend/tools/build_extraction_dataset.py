@@ -101,6 +101,7 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
                         external_id=row.external_id,
                         title=row.title,
                         company=row.company,
+                        location=row.location,
                         raw_text=row.raw_text,
                         cleaning_result=row.cleaning_result,
                         content_hash=row.content_hash,

@@ -29,6 +29,7 @@ class DatasetReviewStatus(StrEnum):
     UNREVIEWED = "unreviewed"
     APPROVED = "approved"
     MODIFIED = "modified"
+    UNCERTAIN = "uncertain"
     REJECTED = "rejected"
 
 
@@ -72,6 +73,7 @@ class DatasetRecord(_StrictModel):
     external_id: str | None = None
     title: str
     company: str | None = None
+    location: str | None = None
     industry: str | None = None
     raw_text: str
     cleaning_result: dict[str, Any]
@@ -101,6 +103,16 @@ class DatasetRecord(_StrictModel):
     error_message: str | None = None
     raw_model_output: dict[str, Any] | None = None
     annotation: dict[str, Any] | None = None
+    field_relabel_version: str | None = None
+    field_relabel_model_name: str | None = None
+    field_relabel_model_provider: str | None = None
+    field_relabel_at: datetime | None = None
+    field_relabel_latency_ms: int | None = None
+    field_relabel_input_tokens: int | None = None
+    field_relabel_output_tokens: int | None = None
+    field_relabel_cache_read_tokens: int | None = None
+    field_relabel_cache_write_tokens: int | None = None
+    field_relabel_usage_details: dict[str, int] = Field(default_factory=dict)
     consistency_runs: list[dict[str, Any]] = Field(default_factory=list)
     consistency_score: float | None = Field(default=None, ge=0, le=1)
     consistency_warnings: list[str] = Field(default_factory=list)
@@ -109,6 +121,9 @@ class DatasetRecord(_StrictModel):
     quality: QualityReport = Field(default_factory=QualityReport)
     near_duplicate_cluster: str | None = None
     dataset_type: DatasetType = DatasetType.UNCLASSIFIED
+    assigned_reviewer: str | None = None
+    secondary_reviewer: str | None = None
+    review_batch: str | None = None
     review: ReviewRecord = Field(default_factory=ReviewRecord)
 
 

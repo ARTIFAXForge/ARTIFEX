@@ -252,6 +252,25 @@ uv run python tools/neo4j_migrate.py check
 uv run uvicorn artifex.main:app --reload
 ```
 
+## Label Studio 审核闭环
+
+Label Studio 使用仓库根目录下独立的 `.venv-label-studio`，不会安装到后端
+`.venv`，默认使用 `runtime/label-studio/data` 中的持久化 SQLite。完整操作说明见
+[`docs/data/label-studio-integration.md`](../docs/data/label-studio-integration.md)。
+
+从仓库根目录安装并启动：
+
+```bash
+bash scripts/install_label_studio.sh
+cp .env.label-studio.example .env.label-studio
+bash scripts/start_label_studio.sh
+bash scripts/check_label_studio.sh
+```
+
+访问 `http://127.0.0.1:8080` 创建本地账号，在 Account & Settings 中生成 API
+Token，并写入 `.env.label-studio` 的 `ARTIFEX_LABEL_STUDIO_API_TOKEN`。真实 Token、
+SQLite 数据库、Annotation 和运行日志均已被 Git 忽略。
+
 默认启动地址：
 
 ```text

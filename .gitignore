@@ -2,6 +2,10 @@
 .env
 .env.*
 !.env.example
+!.env.label-studio.example
+.venv-label-studio/
+runtime/label-studio/
+data/annotations/
 *.log
 __pycache__/
 *.py[cod]

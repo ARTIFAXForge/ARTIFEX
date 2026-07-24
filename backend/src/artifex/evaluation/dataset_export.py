@@ -22,6 +22,7 @@ from .dataset_models import (
     DatasetType,
 )
 from .dataset_quality import validate_annotation
+from .label_studio.config import LABEL_STUDIO_VERSION
 
 
 _OUTPUT_NAMES = {
@@ -40,6 +41,7 @@ def export_finetuning_dataset(
     dataset_version: str,
     random_seed: int,
     input_fingerprints: dict[str, str] | None = None,
+    label_studio_project_ids: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     assert_split_isolation(records)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -127,9 +129,9 @@ def export_finetuning_dataset(
     _assert_disjoint(exported_ids, "record_id")
     _assert_disjoint(exported_clusters, "near_duplicate_cluster")
     for file_name, lines in lines_by_name.items():
-        (output_dir / file_name).write_text(
+        _atomic_text(
+            output_dir / file_name,
             "\n".join(lines) + ("\n" if lines else ""),
-            encoding="utf-8",
         )
 
     review_records = [
@@ -145,16 +147,32 @@ def export_finetuning_dataset(
         and record.review.review_status == DatasetReviewStatus.UNREVIEWED
     ]
     review_records.sort(key=_review_priority)
-    (output_dir / "review_queue.jsonl").write_text(
+    _atomic_text(
+        output_dir / "review_queue.jsonl",
         "\n".join(record.model_dump_json() for record in review_records)
         + ("\n" if review_records else ""),
-        encoding="utf-8",
+    )
+    invalid_records = [
+        record
+        for record in records
+        if record.dataset_type == DatasetType.REJECTED
+        or record.extraction_status
+        in {
+            DatasetExtractionStatus.FAILED,
+            DatasetExtractionStatus.VALIDATION_FAILED,
+        }
+    ]
+    _atomic_text(
+        output_dir / "invalid_records.jsonl",
+        "\n".join(record.model_dump_json() for record in invalid_records)
+        + ("\n" if invalid_records else ""),
     )
 
     counts = {
         file_name.removesuffix(".jsonl"): len(lines)
         for file_name, lines in lines_by_name.items()
     }
+    code_commit = _git_commit()
     manifest = {
         "dataset_version": dataset_version,
         "created_at": datetime.now(UTC).isoformat(),
@@ -163,13 +181,45 @@ def export_finetuning_dataset(
         "source_models": sorted(source_models),
         "random_seed": random_seed,
         "counts": counts,
+        "dataset_counts": {
+            "gold": counts["train_gold"],
+            "silver_a": counts["train_silver_a"],
+            "silver_b": counts["train_silver_b"],
+            "dev": counts["dev"],
+            "test": counts["test"],
+            "invalid": len(invalid_records),
+        },
+        "label_studio_version": LABEL_STUDIO_VERSION,
+        "label_studio_project_ids": label_studio_project_ids or {},
+        "reviewers": dict(
+            sorted(
+                Counter(
+                    record.review.reviewer
+                    for record in records
+                    if record.review.reviewer
+                ).items()
+            )
+        ),
+        "validation_summary": {
+            "schema_valid": sum(record.validation.schema_valid for record in records),
+            "evidence_valid": sum(
+                record.validation.evidence_valid for record in records
+            ),
+        },
+        "historical_results_reused": sum(record.reused_history for record in records),
+        "remote_llm_calls": sum(
+            record.attempts + len(record.consistency_runs)
+            for record in records
+            if not record.reused_history
+        ),
         "input_fingerprints": input_fingerprints or {},
-        "code_commit": _git_commit(),
+        "git_commit": code_commit,
+        "code_commit": code_commit,
     }
     write_json(output_dir / "dataset_manifest.json", manifest)
-    (output_dir / "dataset_report.md").write_text(
+    _atomic_text(
+        output_dir / "dataset_report.md",
         _report(manifest, records, len(review_records)),
-        encoding="utf-8",
     )
     return manifest
 
@@ -260,6 +310,12 @@ def _git_commit() -> str | None:
     except (OSError, subprocess.CalledProcessError):
         return None
     return result.stdout.strip() or None
+
+
+def _atomic_text(path: Path, content: str) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(content, encoding="utf-8")
+    temporary.replace(path)
 
 
 def _report(

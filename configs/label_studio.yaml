@@ -1,0 +1,69 @@
+label_studio:
+  version: "1.23.0"
+  projects:
+    gold:
+      id: null
+      name: JD-Gold-Review
+    dev:
+      id: null
+      name: JD-Dev-Review
+    test:
+      id: null
+      name: JD-Test-Review
+    hard_cases:
+      id: null
+      name: JD-Hard-Cases-Review
+    silver_a:
+      id: null
+      name: JD-Silver-A-Review
+    silver_b:
+      id: null
+      name: JD-Silver-B-Review
+    silver_c:
+      id: null
+      name: JD-Hard-Cases-Review
+
+field_codes:
+  - software_development
+  - software_testing
+  - data_analytics
+  - artificial_intelligence
+  - it_operations_support
+  - hardware_electronics
+  - product_management
+  - project_management
+  - ecommerce_operations
+  - content_operations
+  - marketing
+  - sales_business_development
+  - customer_service
+  - finance_accounting
+  - financial_services
+  - human_resources
+  - administration
+  - procurement_supply_chain
+  - logistics_warehousing
+  - manufacturing_production
+  - quality_management
+  - mechanical_electrical_engineering
+  - healthcare_pharma
+  - education_training
+  - design_creative
+  - construction_real_estate
+  - retail_hospitality
+  - legal_compliance
+  - research_consulting
+  - general_management
+  - other_uncertain
+
+reviewers:
+  - reviewer_01
+  - reviewer_02
+  - reviewer_03
+  - reviewer_04
+
+assignment:
+  random_seed: 42
+  gold_secondary_review_ratio: 0.10
+  dev_secondary_review_ratio: 0.15
+  test_secondary_review_ratio: 0.20
