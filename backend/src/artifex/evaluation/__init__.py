@@ -4,6 +4,7 @@ from .dataset_classification import (
     assert_split_isolation,
     classification_counts,
     classify_records,
+    hard_case_summary,
 )
 from .dataset_export import export_finetuning_dataset
 from .dataset_models import (
@@ -11,6 +12,9 @@ from .dataset_models import (
     DatasetRecord,
     DatasetReviewStatus,
     DatasetType,
+    HardCaseAction,
+    HardCaseLevel,
+    HardCaseReason,
     ReviewSubmission,
 )
 from .dataset_quality import validate_annotation
@@ -21,10 +25,14 @@ __all__ = [
     "DatasetExtractionStatus",
     "DatasetReviewStatus",
     "DatasetType",
+    "HardCaseAction",
+    "HardCaseLevel",
+    "HardCaseReason",
     "ReviewSubmission",
     "assert_split_isolation",
     "classification_counts",
     "classify_records",
+    "hard_case_summary",
     "export_finetuning_dataset",
     "merge_reviews",
     "validate_annotation",

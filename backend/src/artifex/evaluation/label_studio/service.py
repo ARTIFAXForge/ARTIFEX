@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from hashlib import sha256
 import json
@@ -37,10 +38,14 @@ class LabelStudioProjectService:
         for project in existing:
             by_title.setdefault(str(project.get("title")), []).append(project)
         result: dict[str, int | None] = {}
-        label_config = build_labeling_config(field_codes)
         for alias, title in project_names.items():
             if selected is not None and alias not in selected:
                 continue
+            hard_cases = alias in {"hard_cases", "silver_c"}
+            label_config = build_labeling_config(
+                field_codes,
+                hard_cases=hard_cases,
+            )
             matches = by_title.get(title, [])
             if len(matches) > 1:
                 raise ValueError(f"Label Studio 项目名称不唯一: {title}")
@@ -59,7 +64,12 @@ class LabelStudioProjectService:
             created = await self._client.create_project(
                 title=title,
                 label_config=label_config,
-                description="ARTIFEX JD 结构化抽取人工审核；生产 Schema 1.2.0。",
+                description=(
+                    "ARTIFEX JD Hard Case 分诊与结构化抽取人工审核；"
+                    "生产 Schema 1.2.0。"
+                    if hard_cases
+                    else "ARTIFEX JD 结构化抽取人工审核；生产 Schema 1.2.0。"
+                ),
             )
             result[alias] = int(created["id"])
         return result
@@ -75,9 +85,12 @@ class LabelStudioTaskService:
         project_id: int,
         records: list[DatasetRecord],
         batch_size: int = 100,
+        update_concurrency: int = 8,
         update_unannotated_predictions: bool = False,
         dry_run: bool = False,
     ) -> dict[str, int]:
+        if update_concurrency < 1:
+            raise ValueError("update_concurrency 必须大于 0")
         existing = await self._client.list_tasks(project_id)
         by_record_id = {
             str(task["data"]["record_id"]): task
@@ -86,6 +99,7 @@ class LabelStudioTaskService:
         }
         stats: Counter[str] = Counter()
         pending: list[dict[str, Any]] = []
+        updates: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for record in records:
             task = record_to_label_studio_task(record)
             current = by_record_id.get(record.record_id)
@@ -97,9 +111,9 @@ class LabelStudioTaskService:
                 stats["skipped_annotated"] += 1
                 continue
             current_data = current.get("data")
-            expected_fingerprint = task["data"]["prediction_fingerprint"]
+            expected_fingerprint = task["data"]["task_fingerprint"]
             current_fingerprint = (
-                current_data.get("prediction_fingerprint")
+                current_data.get("task_fingerprint")
                 if isinstance(current_data, dict)
                 else None
             )
@@ -112,19 +126,44 @@ class LabelStudioTaskService:
             stats["updated"] += 1
             if dry_run:
                 continue
-            task_id = int(current["id"])
-            await self._client.update_task_data(task_id, task["data"])
-            predictions = current.get("predictions")
-            prediction = task["predictions"][0]
-            if isinstance(predictions, list) and predictions:
-                await self._client.update_prediction(
-                    int(predictions[0]["id"]), prediction
+            updates.append((current, task))
+
+        semaphore = asyncio.Semaphore(update_concurrency)
+
+        async def update_existing(
+            current: dict[str, Any],
+            task: dict[str, Any],
+        ) -> None:
+            async with semaphore:
+                task_id = int(current["id"])
+                await self._client.update_task_data(task_id, task["data"])
+                current_data = current.get("data")
+                current_prediction_fingerprint = (
+                    current_data.get("prediction_fingerprint")
+                    if isinstance(current_data, dict)
+                    else None
                 )
-            else:
-                await self._client.import_predictions(
-                    project_id,
-                    [{**prediction, "task": task_id}],
-                )
+                if (
+                    current_prediction_fingerprint
+                    == task["data"]["prediction_fingerprint"]
+                ):
+                    return
+                predictions = current.get("predictions")
+                prediction = task["predictions"][0]
+                if isinstance(predictions, list) and predictions:
+                    await self._client.update_prediction(
+                        int(predictions[0]["id"]), prediction
+                    )
+                else:
+                    await self._client.import_predictions(
+                        project_id,
+                        [{**prediction, "task": task_id}],
+                    )
+
+        if updates:
+            await asyncio.gather(
+                *(update_existing(current, task) for current, task in updates)
+            )
 
         if not dry_run:
             for index in range(0, len(pending), batch_size):
@@ -186,10 +225,20 @@ class LabelStudioReviewService:
                 try:
                     if not isinstance(annotation, dict):
                         raise ValueError("Annotation 不是对象")
-                    submission, diff = annotation_to_review(task, annotation)
-                    record = record_by_id.get(submission.record_id)
+                    data = task.get("data")
+                    task_record_id = (
+                        str(data.get("record_id"))
+                        if isinstance(data, dict) and data.get("record_id")
+                        else ""
+                    )
+                    record = record_by_id.get(task_record_id)
                     if record is None:
-                        raise ValueError(f"未知 record_id: {submission.record_id}")
+                        raise ValueError(f"未知 record_id: {task_record_id}")
+                    submission, diff = annotation_to_review(
+                        task,
+                        annotation,
+                        source_record=record,
+                    )
                     if submission.reviewed_annotation is not None:
                         field_codes = {
                             str(field["code"])

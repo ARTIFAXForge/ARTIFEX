@@ -1,4 +1,15 @@
-"""Revalidate a saved Label Studio export against production contracts."""
+"""Revalidate a saved Label Studio export against production contracts.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/validate_reviewed_annotations.py \
+      --input ../data/annotations/label_studio_raw/gold \
+      --dataset ../data/annotations/label_studio_tasks/gold/assigned_records.jsonl \
+      --output ../data/annotations/validated/gold
+
+输入 Annotation 会重新通过生产 Schema 与 Evidence 校验，结果分为有效审核和
+返工记录。
+"""
 
 from __future__ import annotations
 
@@ -31,8 +42,18 @@ def main() -> None:
     for task in tasks:
         for annotation in task.get("annotations", []):
             try:
-                submission, _ = annotation_to_review(task, annotation)
-                record = records[submission.record_id]
+                data = task.get("data")
+                record_id = (
+                    str(data.get("record_id"))
+                    if isinstance(data, dict) and data.get("record_id")
+                    else ""
+                )
+                record = records[record_id]
+                submission, _ = annotation_to_review(
+                    task,
+                    annotation,
+                    source_record=record,
+                )
                 if submission.reviewed_annotation is not None:
                     field_codes = {
                         str(field["code"])

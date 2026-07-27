@@ -1,4 +1,15 @@
-"""Pull, preserve and validate Label Studio annotations."""
+"""Pull, preserve and validate Label Studio annotations.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/import_label_studio_annotations.py \
+      --config ../configs/label_studio.yaml \
+      --project gold \
+      --dataset ../data/annotations/label_studio_tasks/gold/assigned_records.jsonl \
+      --output ../data/annotations/label_studio_raw/gold
+
+该工具按 ``record_id`` 关联原始 DatasetRecord，并保留 Label Studio 原始导出。
+"""
 
 from __future__ import annotations
 

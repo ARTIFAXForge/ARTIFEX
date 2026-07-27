@@ -74,6 +74,15 @@ uv run python tools/setup_label_studio_projects.py \
 重复运行会按唯一项目名称复用项目。使用 `--update-config` 才会更新已有项目的
 Labeling Config；默认不会删除项目、任务或 Annotation。
 
+将已有项目切换到快速审核与 Hard Cases 专用界面：
+
+```bash
+uv run python tools/setup_label_studio_projects.py \
+  --config ../configs/label_studio.yaml \
+  --all \
+  --update-config
+```
+
 ## 3. 构建和分类预标注
 
 复用数据库中合法历史 Extraction Run；不存在有效历史结果时才调用生产
@@ -95,6 +104,21 @@ uv run python tools/classify_extraction_dataset.py \
 候选分类仍由现有 `artifex.evaluation` 实现。未审核的
 `gold_candidate`、`dev_candidate`、`test_candidate` 不会成为正式数据集；
 近重复 cluster 只能进入 Train、Dev、Test 中的一个。
+
+`silver_c` 会额外写入 Hard Case 分诊字段：
+
+```json
+{
+  "hard_case_reasons": ["evidence_not_found", "context_invalid"],
+  "hard_case_level": "medium",
+  "recommended_action": "auto_fix"
+}
+```
+
+原因枚举覆盖原始 JD 无效、抽取失败、Schema/上下文/Evidence 错误、低置信度、
+多次抽取不一致、异常复杂度和近重复簇混合质量。建议动作包括 `auto_fix`、
+`retry_llm`、`human_review`、`reject` 和 `defer`。分类同时生成
+`hard_case_summary.json`，按原因、级别和建议动作汇总数量。
 
 ## 4. 导出和幂等推送任务
 
@@ -124,27 +148,50 @@ uv run python tools/export_label_studio_tasks.py \
 可先省略 `--push` 生成本地 Task JSON。`--dry-run` 会连接 API 并计算动作，但
 不会写 Label Studio。
 
+升级到轻量 Task 后，可对尚未标注的历史任务使用
+`--update-unannotated-predictions` 重写 Task data 和 Prediction。已有 Annotation
+的任务仍会跳过，避免改变已完成审核所依赖的输入快照。
+
 ## 5. 标注界面和 Evidence 映射
 
-界面同时展示：
+Label Studio Task 只保存审核交互必需的轻量字段：
 
+- `record_id` 和候选集、审核人、批次等队列字段；
 - 可做 Span 的清洗后追溯文本；
-- 只读原始 JD；
-- 只读远程模型原始响应；
-- 只读解析后 Prediction；
-- 生产枚举约束的岗位领域、等级、技能类别和 required/preferred；
-- 每个 Region 的技能名称、权重和置信度；
-- 审核状态、问题类型和备注。
+- 面向人工阅读的紧凑 Prediction 摘要；
+- Hard Case 原因、级别和建议动作；
+- Prediction/Task fingerprint。
+
+Task 不再复制远程模型原始响应、完整解析 JSON、原始 JD 副本、
+`cleaning_segments` 或完整质量报告。上述权威数据保存在
+`assigned_records.jsonl` 的 `DatasetRecord` 中，拉取审核结果时根据
+`record_id` 恢复，避免 Label Studio 成为完整训练数据的唯一存储。
+
+普通项目采用“快速通过 + 条件编辑”：
+
+- 审核结论固定在页面顶部，`1` 至 `4` 对应直接通过、修改后通过、无法判断和拒绝；
+- 默认只展示清洗文本与紧凑结构化结果；
+- 只有选择“修改后通过”才显示 Evidence 和完整编辑器；
+- 核心编辑区直接展示岗位名称、领域、等级，以及名称/领域/等级/整体四个
+  `0..1` 全局置信度；
+- 点击彩色 Evidence 区域后显示逐项置信度；技能区域还可修改技能名称、类别、
+  required/preferred、`0..1` 权重和技能置信度；
+- 问题类型与备注只在非直接通过时展开；
+- 技能 Span 标签仍必须与 required/preferred 一致，转换器会拒绝相互冲突的
+  审核结果。
+
+`hard_cases`/`silver_c` 使用独立 Labeling Config，在相同快速审核流程上额外
+展示 Hard Case 分诊面板、原因、级别和建议动作。
 
 生产 Evidence 是清洗后的 `segment_id`，不是任意字符区间。转换器只接受与完整
 清洗片段完全一致的 Label Studio Span。局部 Span、越界、文本不匹配或找不到
 segment 的结果会进入返工队列，不会伪造 start/end 或自动降级为 Silver A。
 
-Label Studio 原生 UI 不适合可靠编辑任意长度的深层 JSON，因此：
+Label Studio 原生 UI 不直接编辑任意长度的深层 JSON，因此：
 
 - Evidence 和核心字段由人工界面编辑；
 - 嵌套对象通过 Region ID 和 per-region 控件重建；
-- `schema_version`、warnings 等非审核字段沿用只读 Prediction；
+- `schema_version`、warnings 等非审核字段从原始 `DatasetRecord` 沿用；
 - 最终结果必须再次通过生产 Pydantic Schema 与 Evidence Validator。
 
 ## 6. 拉取、校验、合并和微调导出
@@ -174,17 +221,6 @@ uv run python tools/export_finetuning_dataset.py \
 
 拉取目录保留 Label Studio 原始项目导出、原始 Annotation fingerprint、转换后的
 ReviewSubmission、结构化 diff 和返工队列。人工结果不会覆盖远程模型原始响应。
-
-## 7. 四人协作限制
-
-Community Edition 没有完整的付费 Reviewer 工作流。本实现使用任务字段
-`assigned_reviewer`、`secondary_reviewer` 和 `review_batch` 做可复现分配：
-
-- Gold 默认 10% 双人复核；
-- Dev 默认 15%；
-- Test 默认 20%；
-- 同一输入、审核人列表和 seed 得到同一分配。
-
-发生双人冲突时应进入独立争议批次，由 adjudicator 处理；当前实现不会自动选择
-其中一个结果。SQLite 适合开发和小团队低并发审核；出现锁竞争、备份窗口过长或
-多人同时操作不稳定时，再迁移到独立 PostgreSQL 数据库，不与 ARTIFEX 业务表混用。
+`approved` 直接使用原始生产 Annotation；`modified` 在原始 Annotation 上应用
+人工差异。Label Studio 自带的 Export 文件不是最终微调数据，必须继续执行合并和
+`export_finetuning_dataset.py`。

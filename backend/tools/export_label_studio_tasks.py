@@ -1,4 +1,17 @@
-"""Export dataset candidates and optionally sync them to Label Studio."""
+"""Export dataset candidates and optionally sync them to Label Studio.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/export_label_studio_tasks.py \
+      --input ../data/dataset_build/classified_records.jsonl \
+      --config ../configs/label_studio.yaml \
+      --dataset-category gold_candidate \
+      --project gold \
+      --output ../data/annotations/label_studio_tasks/gold
+
+默认只生成本地任务文件；增加 ``--push`` 才会同步到 Label Studio。
+``--dry-run`` 可预演远程变更。
+"""
 
 from __future__ import annotations
 
@@ -6,7 +19,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from artifex.evaluation.dataset_io import read_jsonl, write_json, write_jsonl
+from artifex.evaluation.dataset_io import iter_jsonl, write_json, write_jsonl
 from artifex.evaluation.dataset_models import DatasetType
 from artifex.evaluation.label_studio import (
     LabelStudioClient,
@@ -46,6 +59,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reviewer")
     parser.add_argument("--review-batch", default="batch_001")
     parser.add_argument("--batch-size", type=int, default=100)
+    parser.add_argument("--update-concurrency", type=int, default=8)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--push", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
@@ -61,7 +75,7 @@ async def run(args: argparse.Namespace) -> dict[str, int]:
     )
     records = [
         record
-        for record in read_jsonl(input_path)
+        for record in iter_jsonl(input_path)
         if record.dataset_type == DatasetType(args.dataset_category)
     ]
     records = records[args.offset :]
@@ -106,6 +120,7 @@ async def run(args: argparse.Namespace) -> dict[str, int]:
             project_id=project_id,
             records=records,
             batch_size=args.batch_size,
+            update_concurrency=args.update_concurrency,
             update_unannotated_predictions=args.update_unannotated_predictions,
             dry_run=args.dry_run,
         )

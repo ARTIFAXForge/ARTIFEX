@@ -1,4 +1,15 @@
-"""Relabel only the field-related values in completed dataset records."""
+"""Relabel only the field-related values in completed dataset records.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/relabel_dataset_fields.py \
+      --input-records data/dataset_build/records.jsonl \
+      --field-catalog data/field_catalog.json \
+      --output data/dataset_build/relabeled_records.jsonl \
+      --only-unrelabeled
+
+该工具只重新标注领域相关字段，并支持 ``--resume``、分批和置信度筛选。
+"""
 
 from __future__ import annotations
 

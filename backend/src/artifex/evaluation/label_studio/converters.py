@@ -29,41 +29,6 @@ def record_to_label_studio_task(record: DatasetRecord) -> dict[str, Any]:
     result = JobExtractionResult.model_validate(record.annotation)
     annotation_text, spans = _annotation_document(record.cleaning_result)
     prediction_result = _prediction_results(result, spans)
-    raw_output = json.dumps(
-        record.raw_model_output,
-        ensure_ascii=False,
-        indent=2,
-        sort_keys=True,
-    )
-    parsed = result.model_dump(mode="json")
-    parsed_display = json.dumps(parsed, ensure_ascii=False, indent=2, sort_keys=True)
-    data = {
-        "record_id": record.record_id,
-        "raw_job_id": record.raw_job_id,
-        "external_id": record.external_id,
-        "title": record.title,
-        "company": record.company,
-        "location": record.location,
-        "source": record.source,
-        "raw_text": record.raw_text,
-        "annotation_text": annotation_text,
-        "cleaning_segments": record.cleaning_result.get("segments", []),
-        "dataset_candidate_type": _candidate_type(record.dataset_type),
-        "schema_version": record.schema_version,
-        "prompt_version": record.prompt_version,
-        "source_model": record.model_name,
-        "extraction_run_id": record.extraction_run_id,
-        "assigned_reviewer": record.assigned_reviewer,
-        "secondary_reviewer": record.secondary_reviewer,
-        "review_batch": record.review_batch,
-        "cluster_id": record.near_duplicate_cluster,
-        "quality_summary": record.quality.model_dump(mode="json"),
-        "task_summary": _task_summary(record),
-        "raw_model_output": record.raw_model_output,
-        "raw_model_output_display": raw_output,
-        "parsed_prediction": parsed,
-        "parsed_prediction_display": parsed_display,
-    }
     prediction = {
         "model_version": (
             f"{record.model_name or 'unknown'}:"
@@ -73,25 +38,73 @@ def record_to_label_studio_task(record: DatasetRecord) -> dict[str, Any]:
         "score": record.quality.score,
         "result": prediction_result,
     }
-    fingerprint = sha256(
+    prediction_fingerprint = sha256(
         json.dumps(prediction, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    data["prediction_fingerprint"] = fingerprint
+    hard_case_reasons = [reason.value for reason in record.hard_case_reasons]
+    hard_case_level = (
+        record.hard_case_level.value
+        if record.hard_case_level is not None
+        else None
+    )
+    recommended_action = (
+        record.recommended_action.value
+        if record.recommended_action is not None
+        else None
+    )
+    task_fingerprint = sha256(
+        json.dumps(
+            {
+                "prediction_fingerprint": prediction_fingerprint,
+                "dataset_candidate_type": _candidate_type(record.dataset_type),
+                "assigned_reviewer": record.assigned_reviewer,
+                "secondary_reviewer": record.secondary_reviewer,
+                "review_batch": record.review_batch,
+                "hard_case_reasons": hard_case_reasons,
+                "hard_case_level": hard_case_level,
+                "recommended_action": recommended_action,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    data = {
+        "record_id": record.record_id,
+        "dataset_candidate_type": _candidate_type(record.dataset_type),
+        "assigned_reviewer": record.assigned_reviewer,
+        "secondary_reviewer": record.secondary_reviewer,
+        "review_batch": record.review_batch,
+        "annotation_text": annotation_text,
+        "prediction_summary": _prediction_summary(result),
+        "task_summary": _task_summary(record),
+        "hard_case_reasons": hard_case_reasons,
+        "hard_case_level": hard_case_level,
+        "recommended_action": recommended_action,
+        "hard_case_summary": _hard_case_summary(record),
+        "prediction_fingerprint": prediction_fingerprint,
+        "task_fingerprint": task_fingerprint,
+    }
     return {"data": data, "predictions": [prediction]}
 
 
 def annotation_to_review(
     task: dict[str, Any],
     annotation: dict[str, Any],
+    *,
+    source_record: DatasetRecord,
 ) -> tuple[ReviewSubmission, dict[str, Any]]:
     data = task.get("data")
     if not isinstance(data, dict):
         raise AnnotationConversionError("Label Studio Task 缺少 data")
     record_id = _required_text(data, "record_id")
-    raw_job_id = _required_text(data, "raw_job_id")
-    parsed = data.get("parsed_prediction")
-    if not isinstance(parsed, dict):
-        raise AnnotationConversionError("Task 未保留解析后的远程模型 Prediction")
+    if source_record.record_id != record_id:
+        raise AnnotationConversionError("Task 与原始 DatasetRecord 的 record_id 不一致")
+    raw_job_id = source_record.raw_job_id
+    if source_record.annotation is None:
+        raise AnnotationConversionError("原始 DatasetRecord 缺少 Prediction")
+    parsed = JobExtractionResult.model_validate(source_record.annotation).model_dump(
+        mode="json"
+    )
     results = annotation.get("result")
     if not isinstance(results, list):
         raise AnnotationConversionError("Annotation.result 必须是数组")
@@ -104,16 +117,16 @@ def annotation_to_review(
 
     if status == DatasetReviewStatus.MODIFIED:
         annotation_text = _required_text(data, "annotation_text")
-        spans = _segment_spans_from_task(data, annotation_text)
+        rendered, spans = _annotation_document(source_record.cleaning_result)
+        if rendered != annotation_text:
+            raise AnnotationConversionError(
+                "Task annotation_text 与原始清洗结果不一致"
+            )
         reviewed = _apply_modified_results(reviewed, results, annotation_text, spans)
     elif status == DatasetReviewStatus.REJECTED:
         reviewed = None
     elif status == DatasetReviewStatus.UNCERTAIN:
         reviewed = None
-
-    task_record_id = _required_text(data, "record_id")
-    if task_record_id != record_id or _required_text(data, "raw_job_id") != raw_job_id:
-        raise AnnotationConversionError("Task 的 record_id/raw_job_id 不一致")
 
     reviewer = _annotation_reviewer(annotation)
     reviewed_at = _annotation_datetime(annotation)
@@ -184,7 +197,7 @@ def _prediction_results(
             "NORMALIZED_TITLE",
             result.normalized_title_evidence_segment_ids,
             spans,
-            item=result.model_dump(mode="json"),
+            item={"confidence": result.normalized_title_confidence},
         )
     )
     values.extend(
@@ -192,7 +205,7 @@ def _prediction_results(
             "FIELD",
             result.field_evidence_segment_ids,
             spans,
-            item=result.model_dump(mode="json"),
+            item={"confidence": result.field_confidence},
         )
     )
     values.extend(
@@ -200,7 +213,7 @@ def _prediction_results(
             "LEVEL",
             result.level_evidence_segment_ids,
             spans,
-            item=result.model_dump(mode="json"),
+            item={"confidence": result.level_confidence},
         )
     )
     values.extend(
@@ -274,7 +287,11 @@ def _evidence_results(
                     "text": text,
                     "labels": [label],
                 },
-                "meta": {"segment_id": segment_id, "item": item},
+                "meta": {
+                    "segment_id": segment_id,
+                    "group_key": item_key,
+                    "item": item,
+                },
             }
         )
         confidence = item.get("confidence")
@@ -288,11 +305,6 @@ def _evidence_results(
                     _region_textarea(region_id, "skill_name", str(item["name"])),
                     _region_choice(
                         region_id, "skill_category", [str(item["category"])]
-                    ),
-                    _region_choice(
-                        region_id,
-                        "skill_requirement",
-                        [str(item["requirement_type"])],
                     ),
                     _region_textarea(region_id, "skill_weight", str(item["weight"])),
                 ]
@@ -401,6 +413,11 @@ def _review_regions(
                         if isinstance(item.get("meta"), dict)
                         else None
                     ),
+                    "group_key": (
+                        item.get("meta", {}).get("group_key")
+                        if isinstance(item.get("meta"), dict)
+                        else None
+                    ),
                 }
             )
     return regions
@@ -482,6 +499,10 @@ def _group_regions(
 ) -> list[list[dict[str, Any]]]:
     groups: dict[str, list[dict[str, Any]]] = {}
     for region in regions:
+        group_key = region.get("group_key")
+        if isinstance(group_key, str) and group_key:
+            groups.setdefault(f"group:{group_key}", []).append(region)
+            continue
         item = region.get("item")
         if isinstance(item, dict):
             key = (
@@ -494,22 +515,6 @@ def _group_regions(
             key = f"region:{region['id']}"
         groups.setdefault(key, []).append(region)
     return list(groups.values())
-
-
-def _segment_spans_from_task(
-    data: dict[str, Any],
-    annotation_text: str,
-) -> dict[str, tuple[int, int, str]]:
-    raw_results = data.get("cleaning_segments")
-    if isinstance(raw_results, list):
-        cleaning = {"segments": raw_results}
-        rendered, spans = _annotation_document(cleaning)
-        if rendered != annotation_text:
-            raise AnnotationConversionError("Task 清洗片段与 annotation_text 不一致")
-        return spans
-    raise AnnotationConversionError(
-        "Task 缺少 cleaning_segments，无法恢复生产 Evidence"
-    )
 
 
 def _textarea(name: str, texts: list[str]) -> dict[str, Any]:
@@ -683,6 +688,54 @@ def _annotation_datetime(annotation: dict[str, Any]) -> datetime | None:
     return parsed.astimezone(UTC)
 
 
+def _prediction_summary(result: JobExtractionResult) -> str:
+    responsibilities = "\n".join(
+        f"- {item.text}" for item in result.responsibilities
+    )
+    skills = "\n".join(
+        (
+            f"- {item.name}（{item.requirement_type.value} / "
+            f"{item.category.value}）"
+        )
+        for item in result.skills
+    )
+    scenarios = "\n".join(
+        f"- {item.text}" for item in result.application_scenarios
+    )
+    return "\n".join(
+        [
+            f"岗位名称：{result.normalized_title}",
+            f"岗位领域：{result.field}",
+            f"岗位等级：{result.level.value}",
+            f"整体置信度：{result.overall_confidence:.2f}",
+            "",
+            f"岗位定义：{result.definition.text}",
+            "",
+            "岗位职责：",
+            responsibilities or "- 无",
+            "",
+            "技能：",
+            skills or "- 无",
+            "",
+            "应用场景：",
+            scenarios or "- 无",
+        ]
+    )
+
+
+def _hard_case_summary(record: DatasetRecord) -> str:
+    if not record.hard_case_reasons:
+        return "非 Hard Case"
+    return "\n".join(
+        [
+            f"级别：{record.hard_case_level or '-'}",
+            f"建议动作：{record.recommended_action or '-'}",
+            "原因：",
+            *[f"- {reason.value}" for reason in record.hard_case_reasons],
+        ]
+    )
+
+
 def _task_summary(record: DatasetRecord) -> str:
     parts = [
         f"record_id: {record.record_id}",
@@ -691,6 +744,14 @@ def _task_summary(record: DatasetRecord) -> str:
         f"模型: {record.model_name or '-'}",
         f"Prompt: {record.prompt_version or '-'}",
         f"Schema: {record.schema_version or '-'}",
+        (
+            "Hard Case: "
+            + (
+                f"{record.hard_case_level or '-'} / "
+                f"{record.recommended_action or '-'}"
+            )
+        ),
+        "原因: " + ", ".join(record.hard_case_reasons),
         f"审核人: {record.assigned_reviewer or '-'}",
         f"批次: {record.review_batch or '-'}",
     ]

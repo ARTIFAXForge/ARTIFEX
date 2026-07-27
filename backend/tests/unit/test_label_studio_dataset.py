@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+import json
 from typing import Any
+from xml.etree import ElementTree
 
 import httpx2
 import pytest
@@ -11,11 +13,15 @@ from artifex.cleaning import JobPostingCleaner
 from artifex.evaluation.dataset_models import (
     DatasetRecord,
     DatasetType,
+    HardCaseAction,
+    HardCaseLevel,
+    HardCaseReason,
     QualityReport,
 )
 from artifex.evaluation.label_studio import (
     AnnotationConversionError,
     LabelStudioClient,
+    LabelStudioProjectService,
     LabelStudioTaskService,
     annotation_to_review,
     assign_reviewers,
@@ -129,14 +135,30 @@ def _review_annotation(
     }
 
 
-def test_task_preserves_raw_outputs_and_unicode_span_offsets() -> None:
+def test_task_keeps_only_review_fields_and_unicode_span_offsets() -> None:
     record = _record()
     task = record_to_label_studio_task(record)
     data = task["data"]
-    assert data["raw_text"] == record.raw_text
     assert data["dataset_candidate_type"] == "gold_candidate"
-    assert data["raw_model_output"] == {"original": True}
-    assert data["parsed_prediction"] == record.annotation
+    assert set(data) == {
+        "record_id",
+        "dataset_candidate_type",
+        "assigned_reviewer",
+        "secondary_reviewer",
+        "review_batch",
+        "annotation_text",
+        "prediction_summary",
+        "task_summary",
+        "hard_case_reasons",
+        "hard_case_level",
+        "recommended_action",
+        "hard_case_summary",
+        "prediction_fingerprint",
+        "task_fingerprint",
+    }
+    assert "raw_model_output" not in json.dumps(task, ensure_ascii=False)
+    assert "cleaning_segments" not in data
+    assert "parsed_prediction" not in data
     for result in task["predictions"][0]["result"]:
         if result["type"] != "labels":
             continue
@@ -161,11 +183,35 @@ def test_silver_a_and_b_can_be_exported_for_optional_review() -> None:
         assert task["data"]["dataset_candidate_type"] == dataset_type.value
 
 
+def test_hard_case_triage_is_exported_to_label_studio() -> None:
+    record = _record()
+    record.dataset_type = DatasetType.SILVER_C
+    record.hard_case_reasons = [
+        HardCaseReason.EVIDENCE_NOT_FOUND,
+        HardCaseReason.LOW_REPEAT_CONSISTENCY,
+    ]
+    record.hard_case_level = HardCaseLevel.MEDIUM
+    record.recommended_action = HardCaseAction.HUMAN_REVIEW
+
+    task = record_to_label_studio_task(record)
+
+    assert task["data"]["dataset_candidate_type"] == "hard_case"
+    assert task["data"]["hard_case_reasons"] == [
+        "evidence_not_found",
+        "low_repeat_consistency",
+    ]
+    assert task["data"]["hard_case_level"] == "medium"
+    assert task["data"]["recommended_action"] == "human_review"
+    assert "medium / human_review" in task["data"]["task_summary"]
+
+
 def test_approved_annotation_keeps_production_prediction() -> None:
     record = _record()
     task = record_to_label_studio_task(record)
     submission, diff = annotation_to_review(
-        task, _review_annotation(task, status="approved")
+        task,
+        _review_annotation(task, status="approved"),
+        source_record=record,
     )
     assert submission.record_id == record.record_id
     assert submission.reviewed_annotation == record.annotation
@@ -177,7 +223,9 @@ def test_modified_annotation_round_trips_to_production_schema() -> None:
     record = _record()
     task = record_to_label_studio_task(record)
     submission, _ = annotation_to_review(
-        task, _review_annotation(task, status="modified")
+        task,
+        _review_annotation(task, status="modified"),
+        source_record=record,
     )
     assert submission.reviewed_annotation is not None
     result, report, _ = validate_annotation(
@@ -191,6 +239,50 @@ def test_modified_annotation_round_trips_to_production_schema() -> None:
     assert result.skills[0].name == "Python"
 
 
+def test_modified_annotation_applies_global_confidence_and_skill_scores() -> None:
+    record = _record()
+    task = record_to_label_studio_task(record)
+    annotation = _review_annotation(task, status="modified")
+    results = annotation["result"]
+    overall = next(
+        item for item in results if item.get("from_name") == "overall_confidence"
+    )
+    overall["value"] = {"number": 0.88}
+    skill_region = next(
+        item
+        for item in results
+        if item.get("type") == "labels"
+        and item.get("value", {}).get("labels") == ["SKILL_REQUIRED"]
+    )
+    region_id = skill_region["id"]
+    skill_weight = next(
+        item
+        for item in results
+        if item.get("id") == region_id
+        and item.get("from_name") == "skill_weight"
+    )
+    skill_weight["value"] = {"text": ["0.75"]}
+    skill_confidence = next(
+        item
+        for item in results
+        if item.get("id") == region_id
+        and item.get("from_name") == "item_confidence"
+    )
+    skill_confidence["value"] = {"text": ["0.85"]}
+
+    submission, _ = annotation_to_review(
+        task,
+        annotation,
+        source_record=record,
+    )
+
+    assert submission.reviewed_annotation is not None
+    assert submission.reviewed_annotation["overall_confidence"] == 0.88
+    skill = submission.reviewed_annotation["skills"][0]
+    assert skill["weight"] == 0.75
+    assert skill["confidence"] == 0.85
+
+
 def test_partial_or_forged_span_is_rework_not_fabricated_evidence() -> None:
     record = _record()
     task = record_to_label_studio_task(record)
@@ -200,7 +292,7 @@ def test_partial_or_forged_span_is_rework_not_fabricated_evidence() -> None:
     span["value"]["end"] -= 1
     span["value"]["text"] = span["value"]["text"][:-1]
     with pytest.raises(AnnotationConversionError, match="完整清洗片段"):
-        annotation_to_review(task, annotation)
+        annotation_to_review(task, annotation, source_record=record)
 
 
 def test_missing_evidence_segment_is_not_assigned_fake_offsets() -> None:
@@ -211,13 +303,75 @@ def test_missing_evidence_segment_is_not_assigned_fake_offsets() -> None:
         record_to_label_studio_task(record)
 
 
-def test_label_config_uses_production_enums_and_no_json_editor() -> None:
+def test_label_config_uses_fast_review_and_conditional_editing() -> None:
     config = build_labeling_config(["artificial_intelligence"])
     assert 'Choice value="senior"' in config
     assert 'Choice value="programming_language"' in config
-    assert 'Choice value="required"' in config
-    assert "parsed_prediction" in config
-    assert "JSON" not in config
+    assert 'Choice value="approved" html="直接通过" hotkey="1"' in config
+    assert 'whenChoiceValue="modified"' in config
+    assert 'whenChoiceValue="modified,uncertain,rejected"' in config
+    assert 'html="必需技能"' in config
+    assert 'Choices name="skill_requirement"' in config
+    assert "全局置信度（均为 0 到 1，可直接修改）" in config
+    assert "所选条目的置信度（0 到 1）" in config
+    assert "所选技能的权重（0 到 1）" in config
+    assert "点击上方 JD 中的彩色 Evidence 片段后编辑" in config
+    assert 'placeholder="请输入 0 到 1，例如 0.80"' in config
+    assert "raw_model_output" not in config
+    assert "parsed_prediction" not in config
+    assert "Hard Case 分诊" not in config
+
+
+def test_hard_case_label_config_has_dedicated_triage_panel() -> None:
+    config = build_labeling_config(
+        ["artificial_intelligence"],
+        hard_cases=True,
+    )
+
+    assert "Hard Case 分诊" in config
+    assert "$hard_case_summary" in config
+    assert 'Choice value="approved" html="确认可用" hotkey="1"' in config
+
+
+def test_label_configs_are_well_formed_xml() -> None:
+    ElementTree.fromstring(build_labeling_config(["artificial_intelligence"]))
+    ElementTree.fromstring(
+        build_labeling_config(
+            ["artificial_intelligence"],
+            hard_cases=True,
+        )
+    )
+
+
+class _FakeProjectClient:
+    def __init__(self) -> None:
+        self.created: list[dict[str, Any]] = []
+
+    async def list_projects(self) -> list[dict[str, Any]]:
+        return []
+
+    async def create_project(self, **payload: Any) -> dict[str, Any]:
+        self.created.append(payload)
+        return {"id": len(self.created)}
+
+
+def test_project_service_uses_dedicated_hard_case_config() -> None:
+    client = _FakeProjectClient()
+    service = LabelStudioProjectService(client)  # type: ignore[arg-type]
+
+    result = asyncio.run(
+        service.ensure_projects(
+            project_names={
+                "gold": "JD-Gold-Review",
+                "hard_cases": "JD-Hard-Cases-Review",
+            },
+            field_codes=["artificial_intelligence"],
+        )
+    )
+
+    assert result == {"gold": 1, "hard_cases": 2}
+    assert "Hard Case 分诊" not in client.created[0]["label_config"]
+    assert "Hard Case 分诊" in client.created[1]["label_config"]
 
 
 def test_reviewer_assignment_is_balanced_and_reproducible() -> None:
@@ -276,6 +430,36 @@ def test_client_retries_transient_error_without_exposing_token() -> None:
     assert attempts == 2
 
 
+def test_client_retries_remote_protocol_disconnect() -> None:
+    attempts = 0
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx2.RemoteProtocolError(
+                "server disconnected",
+                request=request,
+            )
+        return httpx2.Response(
+            200,
+            json={"count": 0, "results": [], "next": None},
+            request=request,
+        )
+
+    async def run() -> bool:
+        async with LabelStudioClient(
+            base_url="http://label-studio.test",
+            api_token="secret-token",
+            max_retries=1,
+            transport=httpx2.MockTransport(handler),
+        ) as client:
+            return await client.health()
+
+    assert asyncio.run(run())
+    assert attempts == 2
+
+
 def test_client_accepts_community_task_pagination_shape() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(
@@ -303,6 +487,8 @@ def test_client_accepts_community_task_pagination_shape() -> None:
 class _FakeTaskClient:
     def __init__(self) -> None:
         self.import_calls = 0
+        self.task_update_calls = 0
+        self.prediction_update_calls = 0
         self.tasks: list[dict[str, Any]] = []
 
     async def list_tasks(self, _project_id: int) -> list[dict[str, Any]]:
@@ -320,6 +506,24 @@ class _FakeTaskClient:
         )
         return {"task_count": len(tasks)}
 
+    async def update_task_data(
+        self,
+        task_id: int,
+        data: dict[str, Any],
+    ) -> dict[str, Any]:
+        self.task_update_calls += 1
+        task = next(item for item in self.tasks if item["id"] == task_id)
+        task["data"] = data
+        return task
+
+    async def update_prediction(
+        self,
+        _prediction_id: int,
+        _prediction: dict[str, Any],
+    ) -> dict[str, Any]:
+        self.prediction_update_calls += 1
+        return {}
+
 
 def test_task_sync_is_idempotent() -> None:
     client = _FakeTaskClient()
@@ -334,3 +538,39 @@ def test_task_sync_is_idempotent() -> None:
     assert first == {"created": 1}
     assert second == {"skipped_unchanged": 1}
     assert client.import_calls == 1
+
+
+def test_task_sync_updates_hard_case_metadata_without_rewriting_prediction() -> None:
+    client = _FakeTaskClient()
+    record = _record()
+    record.dataset_type = DatasetType.SILVER_C
+    original = record_to_label_studio_task(record)
+    client.tasks = [
+        {
+            "id": 1,
+            **original,
+            "data": {
+                key: value
+                for key, value in original["data"].items()
+                if key != "task_fingerprint"
+            },
+            "predictions": [{"id": 7, **original["predictions"][0]}],
+            "total_annotations": 0,
+        }
+    ]
+    record.hard_case_reasons = [HardCaseReason.LOW_QUALITY_SCORE]
+    record.hard_case_level = HardCaseLevel.LOW
+    record.recommended_action = HardCaseAction.DEFER
+    service = LabelStudioTaskService(client)  # type: ignore[arg-type]
+
+    stats = asyncio.run(
+        service.sync_tasks(
+            project_id=1,
+            records=[record],
+            update_unannotated_predictions=True,
+        )
+    )
+
+    assert stats == {"updated": 1}
+    assert client.task_update_calls == 1
+    assert client.prediction_update_calls == 0

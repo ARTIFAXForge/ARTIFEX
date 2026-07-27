@@ -1,11 +1,25 @@
-"""Classify validated extraction records into review and Silver candidates."""
+"""Classify validated extraction records into review and Silver candidates.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/classify_extraction_dataset.py \
+      --input data/dataset_build \
+      --output data/dataset_build \
+      --seed 42
+
+输入可以是 ``records.jsonl`` 文件或包含该文件的数据集目录。
+"""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from artifex.evaluation import classification_counts, classify_records
+from artifex.evaluation import (
+    classification_counts,
+    classify_records,
+    hard_case_summary,
+)
 from artifex.evaluation.dataset_io import read_jsonl, write_json, write_jsonl
 
 
@@ -38,6 +52,7 @@ def main() -> None:
     write_jsonl(output_dir / "classified_records.jsonl", records)
     counts = classification_counts(records)
     write_json(output_dir / "classification_counts.json", counts)
+    write_json(output_dir / "hard_case_summary.json", hard_case_summary(records))
     print("classification finished:", counts)
 
 
