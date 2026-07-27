@@ -11,7 +11,7 @@ if sys.platform == "win32":
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
-from fastapi import FastAPI, status
+from fastapi import FastAPI, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
@@ -23,6 +23,10 @@ from artifex.core.health import (
     format_health_report,
 )
 from artifex.core.logging import configure_logging
+from artifex.core.middleware import (
+    RequestIdMiddleware,
+    RequestLoggingMiddleware,
+)
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
@@ -53,7 +57,6 @@ async def lifespan(
             await health_service.check_dependencies()
         )
 
-        # 保存启动时的检查结果。
         app.state.startup_health = report
 
         formatted_report = format_health_report(
@@ -78,6 +81,26 @@ async def lifespan(
         if postgres_status["status"] != "ok":
             raise RuntimeError(
                 "PostgreSQL is unavailable"
+            )
+
+        neo4j_status = report[
+            "dependencies"
+        ]["neo4j"]
+
+        if neo4j_status["status"] != "ok":
+            logger.warning(
+                "Neo4j is unavailable; "
+                "graph features will be disabled"
+            )
+
+        qdrant_status = report[
+            "dependencies"
+        ]["vector_store"]
+
+        if qdrant_status["status"] != "ok":
+            logger.warning(
+                "Qdrant vector store is unavailable; "
+                "vector search features will be disabled"
             )
 
         llm_status = report[
@@ -138,6 +161,25 @@ def create_app() -> FastAPI:
         app=app,
     )
 
+    app.add_middleware(RequestLoggingMiddleware)
+    app.add_middleware(RequestIdMiddleware)
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(
+        _request: object,
+        exception: HTTPException,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exception.status_code,
+            content=api_error(
+                f"HTTP_{exception.status_code}",
+                exception.detail
+                if isinstance(exception.detail, str)
+                else str(exception.detail),
+            ),
+            headers=exception.headers,
+        )
+
     @app.exception_handler(RequestValidationError)
     async def request_validation_error_handler(
         _request: object,
@@ -148,7 +190,8 @@ def create_app() -> FastAPI:
                 "field": ".".join(
                     str(part)
                     for part in error["loc"]
-                    if part not in {"body", "query", "path", "header", "cookie"}
+                    if part
+                    not in {"body", "query", "path", "header", "cookie"}
                 ),
                 "reason": error["msg"],
             }
@@ -160,6 +203,22 @@ def create_app() -> FastAPI:
                 "VALIDATION_ERROR",
                 "请求参数不合法",
                 details,
+            ),
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(
+        _request: object,
+        _exception: Exception,
+    ) -> JSONResponse:
+        logger.opt(exception=True).error(
+            "Unhandled server error"
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content=api_error(
+                "INTERNAL_ERROR",
+                "服务器内部错误，请稍后重试",
             ),
         )
 
@@ -178,8 +237,6 @@ def create_app() -> FastAPI:
         schemas.pop("ValidationError", None)
         return schema
 
-    # RequestValidationError is handled as HTTP 400, so the generated contract
-    # must not advertise FastAPI's default HTTP 422 response.
     app.openapi = openapi_with_contract_validation_errors
 
     return app
