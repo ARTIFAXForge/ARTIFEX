@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from artifex.core.settings import Settings
 from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.qdrant import QdrantClientManager
 
 
 class DependencyStatus(TypedDict, total=False):
@@ -36,11 +37,13 @@ class HealthCheckService:
         self,
         session_factory: AsyncSessionFactory,
         neo4j_driver: AsyncDriver,
+        qdrant_manager: QdrantClientManager,
         llm_model: Model,
         settings: Settings,
     ) -> None:
         self._session_factory = session_factory
         self._neo4j_driver = neo4j_driver
+        self._qdrant_manager = qdrant_manager
         self._llm_model = llm_model
         self._neo4j_database = settings.neo4j_db
 
@@ -209,6 +212,55 @@ class HealthCheckService:
                 "error": type(exc).__name__,
             }
 
+    async def check_qdrant(
+        self,
+    ) -> DependencyStatus:
+        """
+        检查 Qdrant 向量库是否能够正常响应。
+
+        调用 ``get_collections`` 既验证了网络连通性与认证，
+        也验证了服务进程已完成初始化并可处理元数据请求。
+        """
+        started_at = perf_counter()
+
+        try:
+            async with asyncio.timeout(5):
+                details = await self._qdrant_manager.health_check()
+
+            return {
+                "status": "ok" if details["ok"] else "error",
+                "latency_ms": self._calculate_latency_ms(started_at),
+                "collections": details["collection_count"],
+                "transport": details["transport"],
+            }
+
+        except TimeoutError:
+            logger.exception(
+                "Qdrant health check timed out"
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": "TimeoutError",
+            }
+
+        except Exception as exc:
+            logger.exception(
+                "Qdrant health check failed: {}",
+                type(exc).__name__,
+            )
+
+            return {
+                "status": "error",
+                "latency_ms": self._calculate_latency_ms(
+                    started_at
+                ),
+                "error": type(exc).__name__,
+            }
+
     async def check_llm(
         self,
     ) -> DependencyStatus:
@@ -278,10 +330,12 @@ class HealthCheckService:
         (
             postgres_status,
             neo4j_status,
+            qdrant_status,
             llm_status,
         ) = await asyncio.gather(
             self.check_postgres(),
             self.check_neo4j(),
+            self.check_qdrant(),
             self.check_llm(),
         )
 
@@ -291,15 +345,14 @@ class HealthCheckService:
         ] = {
             "postgres": postgres_status,
             "neo4j": neo4j_status,
-            "vector_store": (
-                self._not_configured_status()
-            ),
+            "vector_store": qdrant_status,
             "llm": llm_status,
         }
 
         required_dependencies = (
             postgres_status,
             neo4j_status,
+            qdrant_status,
             llm_status,
         )
 

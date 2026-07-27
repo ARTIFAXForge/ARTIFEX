@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     neo4j_password: SecretStr
     neo4j_db: str
 
+    qdrant_host: str = "localhost"
+    qdrant_port: int = 6333
+    qdrant_grpc_port: int | None = None
+    qdrant_prefer_grpc: bool = False
+    qdrant_https: bool = False
+    qdrant_api_key: SecretStr | None = None
+    qdrant_timeout_seconds: float = Field(default=10.0, gt=0)
+
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_user: str
