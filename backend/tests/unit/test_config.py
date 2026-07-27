@@ -28,6 +28,15 @@ NEO4J_ENV_KEYS = (
     "ARTIFEX_NEO4J_PASSWORD",
     "ARTIFEX_NEO4J_DB",
 )
+QDRANT_ENV_KEYS = (
+    "ARTIFEX_QDRANT_HOST",
+    "ARTIFEX_QDRANT_PORT",
+    "ARTIFEX_QDRANT_GRPC_PORT",
+    "ARTIFEX_QDRANT_PREFER_GRPC",
+    "ARTIFEX_QDRANT_HTTPS",
+    "ARTIFEX_QDRANT_API_KEY",
+    "ARTIFEX_QDRANT_TIMEOUT_SECONDS",
+)
 
 
 def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,6 +51,11 @@ def clear_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def clear_neo4j_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in NEO4J_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def clear_qdrant_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in QDRANT_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
 
@@ -86,6 +100,7 @@ def test_settings_read_namespaced_llm_environment(
 
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
+    clear_qdrant_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
@@ -106,6 +121,13 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
     assert settings.graph_sync_retry_max_seconds == 300.0
+    assert settings.qdrant_host == "localhost"
+    assert settings.qdrant_port == 6333
+    assert settings.qdrant_grpc_port is None
+    assert settings.qdrant_prefer_grpc is False
+    assert settings.qdrant_https is False
+    assert settings.qdrant_api_key is None
+    assert settings.qdrant_timeout_seconds == 10.0
 
 
 def test_settings_require_connection_fields(
@@ -114,6 +136,7 @@ def test_settings_require_connection_fields(
     clear_llm_environment(monkeypatch)
     clear_postgres_environment(monkeypatch)
     clear_neo4j_environment(monkeypatch)
+    clear_qdrant_environment(monkeypatch)
 
     with pytest.raises(ValidationError) as error:
         Settings(_env_file=None)
@@ -223,3 +246,46 @@ def test_postgres_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_POSTGRES_USER=" in example
     assert "ARTIFEX_POSTGRES_PASSWORD=" in example
     assert "ARTIFEX_POSTGRES_DB=" in example
+
+
+def test_settings_read_namespaced_qdrant_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_qdrant_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_QDRANT_HOST", "qdrant.internal")
+    monkeypatch.setenv("ARTIFEX_QDRANT_PORT", "6334")
+    monkeypatch.setenv("ARTIFEX_QDRANT_GRPC_PORT", "6335")
+    monkeypatch.setenv("ARTIFEX_QDRANT_PREFER_GRPC", "true")
+    monkeypatch.setenv("ARTIFEX_QDRANT_HTTPS", "true")
+    monkeypatch.setenv("ARTIFEX_QDRANT_API_KEY", "qdrant-secret")
+    monkeypatch.setenv("ARTIFEX_QDRANT_TIMEOUT_SECONDS", "5.5")
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.qdrant_host == "qdrant.internal"
+    assert settings.qdrant_port == 6334
+    assert settings.qdrant_grpc_port == 6335
+    assert settings.qdrant_prefer_grpc is True
+    assert settings.qdrant_https is True
+    assert settings.qdrant_api_key == SecretStr("qdrant-secret")
+    assert settings.qdrant_timeout_seconds == 5.5
+
+
+def test_qdrant_environment_example_documents_all_settings() -> None:
+    backend_root = Path(__file__).resolve().parents[2]
+    example = (backend_root / ".env.example").read_text(encoding="utf-8")
+
+    assert "ARTIFEX_QDRANT_HOST=" in example
+    assert "ARTIFEX_QDRANT_PORT=" in example
+    assert "ARTIFEX_QDRANT_GRPC_PORT=" in example
+    assert "ARTIFEX_QDRANT_PREFER_GRPC=" in example
+    assert "ARTIFEX_QDRANT_HTTPS=" in example
+    assert "ARTIFEX_QDRANT_API_KEY=" in example
+    assert "ARTIFEX_QDRANT_TIMEOUT_SECONDS=" in example

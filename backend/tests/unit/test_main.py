@@ -47,8 +47,10 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
                 "postgres": {"status": "ok", "latency_ms": 8},
                 "neo4j": {"status": "ok", "latency_ms": 12},
                 "vector_store": {
-                    "status": "not_configured",
-                    "latency_ms": None,
+                    "status": "ok",
+                    "latency_ms": 3,
+                    "collections": 0,
+                    "transport": "http",
                 },
                 "llm": {
                     "status": "ok",
@@ -69,8 +71,10 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
             "postgres": {"status": "ok", "latency_ms": 8},
             "neo4j": {"status": "ok", "latency_ms": 12},
             "vector_store": {
-                "status": "not_configured",
-                "latency_ms": None,
+                "status": "ok",
+                "latency_ms": 3,
+                "collections": 0,
+                "transport": "http",
             },
             "llm": {
                 "status": "ok",

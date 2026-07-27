@@ -38,6 +38,7 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
+from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
@@ -315,16 +316,29 @@ class AppProvider(Provider):
             await transaction.close()
 
     @provide(scope=Scope.APP)
+    async def provide_qdrant_client(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[QdrantClientManager]:
+        manager = create_qdrant_client(settings)
+        try:
+            yield manager
+        finally:
+            await manager.client.close()
+
+    @provide(scope=Scope.APP)
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
         llm_model: Model,
         neo4j_driver: AsyncDriver,
+        qdrant_manager: QdrantClientManager,
         settings: Settings,
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,
             llm_model=llm_model,
             neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
             settings=settings,
         )
