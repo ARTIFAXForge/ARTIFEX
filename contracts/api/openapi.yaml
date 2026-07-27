@@ -832,6 +832,10 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/job-graph.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /graphs/fields/{field}:
     get:
@@ -856,6 +860,10 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/field-graph.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /graphs/snapshots:
     post:
@@ -875,6 +883,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /graphs/snapshots/{snapshot_id}/export:
     get:
@@ -896,6 +908,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GraphExportResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /resumes/parse:
     post:

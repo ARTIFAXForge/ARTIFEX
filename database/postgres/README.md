@@ -659,6 +659,26 @@ Worker 使用 `FOR UPDATE SKIP LOCKED` 领取事件，并在持有该行锁的 P
 事件仍为 `pending`，下一次执行会安全重放。可重试错误使用指数退避；达到上限后
 进入 `failed` 并保留 `last_error`，可通过修复依赖后全量重建恢复图谱。
 
+### `graph_snapshots`
+
+保存 `/api/v1/graphs/snapshots` 从 Neo4j 当前投影生成的不可变领域图快照。Neo4j
+仍是可重建的查询投影，PostgreSQL 负责保存快照的筛选条件和导出依据，避免后续导出
+受实时图变化影响。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `snapshot_id` | `text` PK | `snapshot_*` |
+| `field` | `varchar(64)` | 快照领域代码 |
+| `source_ids` | `jsonb` | 创建快照时使用的来源筛选 |
+| `include_statuses` | `jsonb` | 创建快照时使用的审核状态筛选 |
+| `snapshot_note` | `text` | 可选快照说明 |
+| `graph_data` | `jsonb` | 符合 graph contract 的不可变图数据 |
+| `created_at` | `timestamptz` | 创建时间 |
+
+该表由 `20260727_0014` 创建。`snapshot_id` 必须使用 `snapshot_` 前缀，`field`
+外键引用 `occupation_fields.code` 并遵循统一的小写下划线格式；
+`(field, created_at)` 索引用于按领域定位最近快照。
+
 ## 索引建议
 
 除主键、唯一约束和外键索引外，MVP 阶段建议增加：
@@ -685,6 +705,9 @@ CREATE INDEX idx_skills_category_status
 CREATE INDEX idx_outbox_events_pending
     ON outbox_events (status, available_at)
     WHERE status = 'pending';
+
+CREATE INDEX ix_graph_snapshots_field_created_at
+    ON graph_snapshots (field, created_at);
 ```
 
 不要提前为所有字段创建索引。新索引应由实际查询和 `EXPLAIN ANALYZE` 结果驱动。
@@ -710,6 +733,7 @@ CREATE INDEX idx_outbox_events_pending
 14. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 15. `audit_logs`（已由 `20260720_0009` 创建）
 16. `outbox_events`（已由 `20260719_0007` 创建）
+17. `graph_snapshots`（已由 `20260727_0014` 创建）
 
 MVP 先实现以上表。简历、匹配、推荐、岗位演化和评测对应的表，在相关功能进入开发时再单独设计和迁移。
 

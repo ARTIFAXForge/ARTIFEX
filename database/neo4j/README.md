@@ -206,3 +206,5 @@ uv run python tools/clear_graph.py
 连接生命周期、请求事务、健康检查、schema migration、安全清图、已发布岗位的
 Outbox 自动同步和全量重建均已实现。Neo4j 只投影已发布岗位，Skill 的当前审核状态
 随岗位投影写入；技能发布和合并会通过各自的 Outbox 事件刷新受影响的已发布岗位。
+`/api/v1/graphs/jobs/{job_id}` 和 `/api/v1/graphs/fields/{field}` 通过受控查询文件
+读取当前投影；领域快照会把查询结果持久化到 PostgreSQL，后续导出不再读取实时图。
