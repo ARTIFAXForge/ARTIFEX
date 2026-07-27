@@ -1,4 +1,16 @@
-"""Import job description JSON through the ARTIFEX HTTP API.非最终版"""
+"""Import job description JSON through the ARTIFEX HTTP API.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/import_jd.py /path/to/jobs.json \
+      --source-id SOURCE_ID
+    uv run python tools/import_jd.py /path/to/jobs.json \
+      --source-id SOURCE_ID \
+      --no-wait
+
+默认提交到本地 ``/api/v1/imports/job-postings`` 并轮询到终态；JSON 根对象已经
+包含 ``source_id`` 时可以省略 ``--source-id``。
+"""
 
 from __future__ import annotations
 
@@ -553,17 +565,6 @@ def run(args: argparse.Namespace) -> int:
     if final_status == "cancelled":
         return 1
     return 0
-  
-  
-"""最终版
-Import job description data into ARTIFEX.
-
-使用方法（在 ``backend/`` 目录执行）::
-
-    uv run python tools/import_jd.py
-
-当前该工具尚未实现，执行时会抛出 ``NotImplementedError``。
-"""
 
 
 def main() -> None:

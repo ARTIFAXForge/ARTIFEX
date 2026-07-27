@@ -4,7 +4,14 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 
 from .dataset_clustering import assign_near_duplicate_clusters
-from .dataset_models import DatasetExtractionStatus, DatasetRecord, DatasetType
+from .dataset_models import (
+    DatasetExtractionStatus,
+    DatasetRecord,
+    DatasetType,
+    HardCaseAction,
+    HardCaseLevel,
+    HardCaseReason,
+)
 from .dataset_quality import validate_annotation
 
 
@@ -44,6 +51,9 @@ def classify_records(
                 {*record.quality.risk_reasons, "low_repeat_consistency"}
             )
         record.dataset_type = DatasetType.UNCLASSIFIED
+        record.hard_case_reasons = []
+        record.hard_case_level = None
+        record.recommended_action = None
         validated.append(record)
 
     clustered = assign_near_duplicate_clusters(
@@ -54,7 +64,7 @@ def classify_records(
     eligible_groups = [
         group
         for group in all_groups
-        if all(_is_eligible(record) for record in group)
+        if all(is_candidate_eligible(record) for record in group)
     ]
     eligible = [record for group in eligible_groups for record in group]
     eligible_ids = {record.record_id for record in eligible}
@@ -92,6 +102,20 @@ def classify_records(
             record.dataset_type = DatasetType.SILVER_B
         else:
             record.dataset_type = DatasetType.SILVER_C
+    eligibility_by_cluster = {
+        _group_id(group): {is_candidate_eligible(record) for record in group}
+        for group in all_groups
+    }
+    for record in clustered:
+        if record.dataset_type != DatasetType.SILVER_C:
+            continue
+        eligibility = eligibility_by_cluster[
+            record.near_duplicate_cluster or record.record_id
+        ]
+        assess_hard_case(
+            record,
+            mixed_quality_cluster=len(eligibility) > 1,
+        )
     assert_split_isolation(clustered)
     return clustered
 
@@ -120,6 +144,42 @@ def assert_split_isolation(records: list[DatasetRecord]) -> None:
 
 def classification_counts(records: list[DatasetRecord]) -> dict[str, int]:
     return dict(sorted(Counter(str(record.dataset_type) for record in records).items()))
+
+
+def hard_case_summary(records: list[DatasetRecord]) -> dict[str, object]:
+    hard_cases = [
+        record for record in records if record.dataset_type == DatasetType.SILVER_C
+    ]
+    return {
+        "total": len(hard_cases),
+        "by_reason": dict(
+            sorted(
+                Counter(
+                    reason.value
+                    for record in hard_cases
+                    for reason in record.hard_case_reasons
+                ).items()
+            )
+        ),
+        "by_level": dict(
+            sorted(
+                Counter(
+                    record.hard_case_level.value
+                    for record in hard_cases
+                    if record.hard_case_level is not None
+                ).items()
+            )
+        ),
+        "by_recommended_action": dict(
+            sorted(
+                Counter(
+                    record.recommended_action.value
+                    for record in hard_cases
+                    if record.recommended_action is not None
+                ).items()
+            )
+        ),
+    }
 
 
 def _cluster_groups(
@@ -265,12 +325,147 @@ def _group_representative(group: list[DatasetRecord]) -> DatasetRecord:
     return min(group, key=lambda item: item.record_id)
 
 
-def _is_eligible(record: DatasetRecord) -> bool:
+def is_candidate_eligible(record: DatasetRecord) -> bool:
     return (
-        record.extraction_status == DatasetExtractionStatus.SUCCEEDED
+        bool(record.raw_text.strip())
+        and record.extraction_status == DatasetExtractionStatus.SUCCEEDED
         and record.validation.schema_valid
         and record.validation.evidence_valid
     )
+
+
+def _group_id(group: list[DatasetRecord]) -> str:
+    representative = _group_representative(group)
+    return representative.near_duplicate_cluster or representative.record_id
+
+
+def assess_hard_case(
+    record: DatasetRecord,
+    *,
+    mixed_quality_cluster: bool,
+) -> None:
+    reasons: set[HardCaseReason] = set()
+    if not record.raw_text.strip():
+        reasons.add(HardCaseReason.RAW_JD_EMPTY)
+    if record.extraction_status == DatasetExtractionStatus.FAILED:
+        reasons.add(HardCaseReason.EXTRACTION_FAILED)
+    elif record.extraction_status == DatasetExtractionStatus.VALIDATION_FAILED:
+        reasons.add(HardCaseReason.VALIDATION_FAILED)
+    if record.annotation is None:
+        reasons.add(HardCaseReason.MISSING_ANNOTATION)
+    if not record.validation.schema_valid and record.annotation is not None:
+        reasons.add(HardCaseReason.SCHEMA_INVALID)
+    if record.validation.unmatched_count > 0:
+        reasons.add(HardCaseReason.EVIDENCE_NOT_FOUND)
+    if (
+        record.validation.schema_valid
+        and not record.validation.evidence_valid
+        and record.validation.unmatched_count == 0
+    ):
+        reasons.add(HardCaseReason.CONTEXT_INVALID)
+    if (
+        record.validation.schema_valid
+        and record.validation.evidence_valid
+        and record.quality.score < 0.65
+    ):
+        reasons.add(HardCaseReason.LOW_QUALITY_SCORE)
+    for risk_reason in record.quality.risk_reasons:
+        try:
+            reasons.add(HardCaseReason(risk_reason))
+        except ValueError:
+            reasons.add(HardCaseReason.UNKNOWN_QUALITY_ISSUE)
+    if mixed_quality_cluster:
+        reasons.add(HardCaseReason.MIXED_QUALITY_DUPLICATE_CLUSTER)
+    if not reasons:
+        reasons.add(HardCaseReason.UNKNOWN_QUALITY_ISSUE)
+
+    record.hard_case_reasons = sorted(reasons, key=lambda item: item.value)
+    record.hard_case_level = _hard_case_level(record, reasons)
+    record.recommended_action = _recommended_action(record, reasons)
+
+
+def _hard_case_level(
+    record: DatasetRecord,
+    reasons: set[HardCaseReason],
+) -> HardCaseLevel:
+    high = {
+        HardCaseReason.RAW_JD_EMPTY,
+        HardCaseReason.EXTRACTION_FAILED,
+        HardCaseReason.MISSING_ANNOTATION,
+        HardCaseReason.SCHEMA_INVALID,
+    }
+    if reasons & high:
+        return HardCaseLevel.HIGH
+    if (
+        record.validation.schema_valid
+        and record.validation.evidence_valid
+        and record.quality.score < 0.30
+    ):
+        return HardCaseLevel.HIGH
+
+    medium = {
+        HardCaseReason.VALIDATION_FAILED,
+        HardCaseReason.EVIDENCE_NOT_FOUND,
+        HardCaseReason.CONTEXT_INVALID,
+        HardCaseReason.LOW_OVERALL_CONFIDENCE,
+        HardCaseReason.LOW_REPEAT_CONSISTENCY,
+        HardCaseReason.SKILL_COUNT_ABNORMALLY_HIGH,
+        HardCaseReason.MIXED_QUALITY_DUPLICATE_CLUSTER,
+        HardCaseReason.UNKNOWN_QUALITY_ISSUE,
+    }
+    if reasons & medium:
+        return HardCaseLevel.MEDIUM
+    if (
+        record.validation.schema_valid
+        and record.validation.evidence_valid
+        and record.quality.score < 0.55
+    ):
+        return HardCaseLevel.MEDIUM
+    return HardCaseLevel.LOW
+
+
+def _recommended_action(
+    record: DatasetRecord,
+    reasons: set[HardCaseReason],
+) -> HardCaseAction:
+    if HardCaseReason.RAW_JD_EMPTY in reasons:
+        return HardCaseAction.REJECT
+    if reasons & {
+        HardCaseReason.EXTRACTION_FAILED,
+        HardCaseReason.MISSING_ANNOTATION,
+        HardCaseReason.SCHEMA_INVALID,
+    }:
+        return HardCaseAction.RETRY_LLM
+    evidence_only_context = {
+        HardCaseReason.EVIDENCE_NOT_FOUND,
+        HardCaseReason.CONTEXT_INVALID,
+        HardCaseReason.VALIDATION_FAILED,
+    }
+    if HardCaseReason.EVIDENCE_NOT_FOUND in reasons and reasons <= evidence_only_context:
+        return HardCaseAction.AUTO_FIX
+    if (
+        record.validation.schema_valid
+        and record.validation.evidence_valid
+        and record.quality.score < 0.30
+    ):
+        return HardCaseAction.RETRY_LLM
+    if reasons & {
+        HardCaseReason.VALIDATION_FAILED,
+        HardCaseReason.CONTEXT_INVALID,
+        HardCaseReason.LOW_OVERALL_CONFIDENCE,
+        HardCaseReason.LOW_REPEAT_CONSISTENCY,
+        HardCaseReason.SKILL_COUNT_ABNORMALLY_HIGH,
+        HardCaseReason.MIXED_QUALITY_DUPLICATE_CLUSTER,
+        HardCaseReason.UNKNOWN_QUALITY_ISSUE,
+    }:
+        return HardCaseAction.HUMAN_REVIEW
+    if (
+        record.validation.schema_valid
+        and record.validation.evidence_valid
+        and record.quality.score < 0.55
+    ):
+        return HardCaseAction.HUMAN_REVIEW
+    return HardCaseAction.DEFER
 
 
 def _split(dataset_type: DatasetType) -> str | None:
@@ -291,6 +486,9 @@ def _split(dataset_type: DatasetType) -> str | None:
 
 __all__ = [
     "assert_split_isolation",
+    "assess_hard_case",
     "classification_counts",
     "classify_records",
+    "hard_case_summary",
+    "is_candidate_eligible",
 ]

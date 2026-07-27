@@ -40,6 +40,41 @@ class DatasetExtractionStatus(StrEnum):
     VALIDATION_FAILED = "validation_failed"
 
 
+class HardCaseReason(StrEnum):
+    RAW_JD_EMPTY = "raw_jd_empty"
+    EXTRACTION_FAILED = "extraction_failed"
+    VALIDATION_FAILED = "validation_failed"
+    MISSING_ANNOTATION = "missing_annotation"
+    SCHEMA_INVALID = "schema_invalid"
+    EVIDENCE_NOT_FOUND = "evidence_not_found"
+    CONTEXT_INVALID = "context_invalid"
+    LOW_QUALITY_SCORE = "low_quality_score"
+    LOW_OVERALL_CONFIDENCE = "low_overall_confidence"
+    LOW_REPEAT_CONSISTENCY = "low_repeat_consistency"
+    EXTRACTOR_WARNINGS_PRESENT = "extractor_warnings_present"
+    SKILL_COUNT_ABNORMALLY_HIGH = "skill_count_abnormally_high"
+    VERY_LONG_JOB_POSTING = "very_long_job_posting"
+    LONG_JOB_POSTING = "long_job_posting"
+    MANY_SKILLS = "many_skills"
+    MANY_RESPONSIBILITIES = "many_responsibilities"
+    MIXED_QUALITY_DUPLICATE_CLUSTER = "mixed_quality_duplicate_cluster"
+    UNKNOWN_QUALITY_ISSUE = "unknown_quality_issue"
+
+
+class HardCaseLevel(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class HardCaseAction(StrEnum):
+    AUTO_FIX = "auto_fix"
+    RETRY_LLM = "retry_llm"
+    HUMAN_REVIEW = "human_review"
+    REJECT = "reject"
+    DEFER = "defer"
+
+
 class ValidationReport(_StrictModel):
     schema_valid: bool = False
     schema_errors: list[str] = Field(default_factory=list)
@@ -121,6 +156,9 @@ class DatasetRecord(_StrictModel):
     quality: QualityReport = Field(default_factory=QualityReport)
     near_duplicate_cluster: str | None = None
     dataset_type: DatasetType = DatasetType.UNCLASSIFIED
+    hard_case_reasons: list[HardCaseReason] = Field(default_factory=list)
+    hard_case_level: HardCaseLevel | None = None
+    recommended_action: HardCaseAction | None = None
     assigned_reviewer: str | None = None
     secondary_reviewer: str | None = None
     review_batch: str | None = None
@@ -141,6 +179,9 @@ __all__ = [
     "DatasetExtractionStatus",
     "DatasetReviewStatus",
     "DatasetType",
+    "HardCaseAction",
+    "HardCaseLevel",
+    "HardCaseReason",
     "QualityReport",
     "ReviewRecord",
     "ReviewSubmission",

@@ -1,4 +1,14 @@
-"""Export reviewed ARTIFEX extraction annotations as messages JSONL."""
+"""Export reviewed ARTIFEX extraction annotations as messages JSONL.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/export_finetuning_dataset.py \
+      --input data/dataset_final/reviewed_records.jsonl \
+      --output data/finetuning \
+      --dataset-version jd-extraction-v1
+
+只会把符合正式数据集状态要求的人工审核记录导出为微调 messages JSONL。
+"""
 
 from __future__ import annotations
 

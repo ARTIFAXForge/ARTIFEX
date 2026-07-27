@@ -1,4 +1,19 @@
-"""Build resumable JD extraction annotations with the production extractor."""
+"""Build resumable JD extraction annotations with the production extractor.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/build_extraction_dataset.py \
+      --input-json /path/to/jobs.json \
+      --output data/dataset_build \
+      --prepare-only
+    uv run python tools/build_extraction_dataset.py \
+      --source database \
+      --output data/dataset_build \
+      --resume
+
+``--prepare-only`` 只清洗输入，不连接数据库或调用远程模型；正常构建默认从
+已有 ``build_state.jsonl`` 恢复。
+"""
 
 from __future__ import annotations
 

@@ -16,10 +16,14 @@ from artifex.evaluation import (
     DatasetExtractionStatus,
     DatasetReviewStatus,
     DatasetType,
+    HardCaseAction,
+    HardCaseLevel,
+    HardCaseReason,
     ReviewSubmission,
     assert_split_isolation,
     classify_records,
     export_finetuning_dataset,
+    hard_case_summary,
     merge_reviews,
     validate_annotation,
 )
@@ -460,7 +464,115 @@ def test_mixed_eligibility_cluster_stays_out_of_dev_and_test() -> None:
     assert len(
         {record.near_duplicate_cluster for record in classified}
     ) == 1
+    by_id = {record.record_id: record for record in classified}
+    assert (
+        HardCaseReason.MIXED_QUALITY_DUPLICATE_CLUSTER
+        in by_id["mixed-valid"].hard_case_reasons
+    )
+    assert by_id["mixed-valid"].hard_case_level == HardCaseLevel.MEDIUM
+    assert (
+        by_id["mixed-valid"].recommended_action
+        == HardCaseAction.HUMAN_REVIEW
+    )
+    assert HardCaseReason.EVIDENCE_NOT_FOUND in (
+        by_id["mixed-invalid"].hard_case_reasons
+    )
     assert_split_isolation(classified)
+
+
+def test_hard_case_assessment_routes_schema_and_evidence_failures() -> None:
+    schema_invalid = make_record("hard-schema")
+    assert schema_invalid.annotation is not None
+    schema_invalid.annotation["skills"][0]["confidence"] = 2
+    evidence_missing = make_record("hard-evidence")
+    assert evidence_missing.annotation is not None
+    evidence_missing.annotation["skills"][0]["evidence_segment_ids"] = [
+        "seg_missing"
+    ]
+
+    classified = classify_records(
+        [schema_invalid, evidence_missing],
+        gold_candidates=0,
+        dev_candidates=0,
+        test_candidates=0,
+        near_duplicate_threshold=1,
+    )
+    by_id = {record.record_id: record for record in classified}
+
+    assert by_id["hard-schema"].hard_case_reasons == [
+        HardCaseReason.SCHEMA_INVALID
+    ]
+    assert by_id["hard-schema"].hard_case_level == HardCaseLevel.HIGH
+    assert (
+        by_id["hard-schema"].recommended_action
+        == HardCaseAction.RETRY_LLM
+    )
+    assert by_id["hard-evidence"].hard_case_reasons == [
+        HardCaseReason.CONTEXT_INVALID,
+        HardCaseReason.EVIDENCE_NOT_FOUND,
+    ]
+    assert by_id["hard-evidence"].hard_case_level == HardCaseLevel.MEDIUM
+    assert (
+        by_id["hard-evidence"].recommended_action
+        == HardCaseAction.AUTO_FIX
+    )
+
+    summary = hard_case_summary(classified)
+    assert summary["total"] == 2
+    assert summary["by_level"] == {"high": 1, "medium": 1}
+    assert summary["by_recommended_action"] == {
+        "auto_fix": 1,
+        "retry_llm": 1,
+    }
+
+
+def test_empty_raw_jd_hard_case_is_rejected() -> None:
+    record = make_record("empty-raw")
+    record.raw_text = ""
+
+    [classified] = classify_records(
+        [record],
+        gold_candidates=0,
+        dev_candidates=0,
+        test_candidates=0,
+        near_duplicate_threshold=1,
+    )
+
+    assert classified.dataset_type == DatasetType.SILVER_C
+    assert classified.hard_case_reasons == [HardCaseReason.RAW_JD_EMPTY]
+    assert classified.hard_case_level == HardCaseLevel.HIGH
+    assert classified.recommended_action == HardCaseAction.REJECT
+
+
+@pytest.mark.parametrize(
+    ("overall_confidence", "expected_level", "expected_action"),
+    [
+        (0.25, HardCaseLevel.HIGH, HardCaseAction.RETRY_LLM),
+        (0.5, HardCaseLevel.MEDIUM, HardCaseAction.HUMAN_REVIEW),
+        (0.7, HardCaseLevel.LOW, HardCaseAction.DEFER),
+    ],
+)
+def test_hard_case_quality_score_controls_priority(
+    overall_confidence: float,
+    expected_level: HardCaseLevel,
+    expected_action: HardCaseAction,
+) -> None:
+    record = make_record(f"quality-{overall_confidence}")
+    assert record.annotation is not None
+    record.annotation["overall_confidence"] = overall_confidence
+    record.annotation["warnings"] = ["模型提示需要复核"]
+
+    [classified] = classify_records(
+        [record],
+        gold_candidates=0,
+        dev_candidates=0,
+        test_candidates=0,
+        near_duplicate_threshold=1,
+    )
+
+    assert classified.dataset_type == DatasetType.SILVER_C
+    assert classified.hard_case_level == expected_level
+    assert classified.recommended_action == expected_action
 
 
 def test_cluster_classification_is_independent_of_input_order() -> None:

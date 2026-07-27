@@ -262,7 +262,11 @@ class LabelStudioClient:
         for attempt in range(self._max_retries + 1):
             try:
                 response = await self._client.request(method, path, **kwargs)
-            except (httpx2.TimeoutException, httpx2.NetworkError) as error:
+            except (
+                httpx2.TimeoutException,
+                httpx2.NetworkError,
+                httpx2.RemoteProtocolError,
+            ) as error:
                 if attempt >= self._max_retries:
                     raise LabelStudioError(
                         f"Label Studio 网络请求失败: {type(error).__name__}",

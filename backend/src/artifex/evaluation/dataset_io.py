@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from hashlib import sha256
 import json
 import os
@@ -56,19 +56,21 @@ def load_json_records(path: Path, *, limit: int | None = None) -> list[DatasetRe
     return records
 
 
-def read_jsonl(path: Path) -> list[DatasetRecord]:
-    records: list[DatasetRecord] = []
+def iter_jsonl(path: Path) -> Iterator[DatasetRecord]:
     if not path.exists():
-        return records
+        return
     with path.open(encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, start=1):
             if not line.strip():
                 continue
             try:
-                records.append(DatasetRecord.model_validate_json(line))
+                yield DatasetRecord.model_validate_json(line)
             except Exception as error:
                 raise ValueError(f"{path}:{line_number} 不是合法数据集记录") from error
-    return records
+
+
+def read_jsonl(path: Path) -> list[DatasetRecord]:
+    return list(iter_jsonl(path))
 
 
 def read_latest_jsonl(path: Path) -> dict[str, DatasetRecord]:
@@ -147,6 +149,7 @@ def _stable_record_id(
 __all__ = [
     "append_jsonl",
     "fingerprint_file",
+    "iter_jsonl",
     "load_json_records",
     "read_jsonl",
     "read_latest_jsonl",

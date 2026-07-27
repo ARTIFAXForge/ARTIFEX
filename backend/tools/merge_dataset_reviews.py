@@ -1,4 +1,14 @@
-"""Merge human review submissions without overwriting model annotations."""
+"""Merge human review submissions without overwriting model annotations.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/merge_dataset_reviews.py \
+      --dataset data/dataset_build \
+      --reviews data/reviews/review_results.jsonl \
+      --output data/dataset_final/reviewed_records.jsonl
+
+省略 ``--output`` 时在数据集文件旁写入 ``reviewed_records.jsonl``。
+"""
 
 from __future__ import annotations
 

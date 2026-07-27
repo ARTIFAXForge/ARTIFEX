@@ -1,4 +1,17 @@
-"""Create or reuse the four ARTIFEX Label Studio review projects."""
+"""Create or reuse the ARTIFEX Label Studio review projects.
+
+使用方法（在 ``backend/`` 目录执行）::
+
+    uv run python tools/setup_label_studio_projects.py \
+      --config ../configs/label_studio.yaml \
+      --all
+    uv run python tools/setup_label_studio_projects.py \
+      --config ../configs/label_studio.yaml \
+      --all \
+      --update-config
+
+默认复用同名项目；只有 ``--update-config`` 会更新已有 Labeling Config。
+"""
 
 from __future__ import annotations
 
