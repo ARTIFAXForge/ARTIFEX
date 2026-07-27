@@ -832,6 +832,10 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/job-graph.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /graphs/fields/{field}:
     get:
@@ -856,6 +860,10 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/field-graph.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /graphs/snapshots:
     post:
@@ -869,12 +877,16 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateGraphSnapshotRequest"
       responses:
-        "202":
-          description: 图谱快照任务已创建
+        "201":
+          description: 图谱快照已创建
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TaskAcceptedResponse"
+                $ref: "#/components/schemas/GraphSnapshotCreatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /graphs/snapshots/{snapshot_id}/export:
     get:
@@ -896,6 +908,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GraphExportResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /resumes/parse:
     post:
@@ -2680,6 +2696,21 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/Graph"
+
+    GraphSnapshotCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [snapshot_id, status]
+              properties:
+                snapshot_id:
+                  type: string
+                status:
+                  type: string
+                  const: succeeded
 
     GraphExportResponse:
       allOf:
