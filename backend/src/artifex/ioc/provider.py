@@ -19,7 +19,6 @@ from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
-from artifex.graph.service import GraphService
 from artifex.llm import create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
@@ -35,7 +34,6 @@ from artifex.storage.neo4j import (
     create_neo4j_driver,
     create_neo4j_session_factory,
 )
-from artifex.storage.neo4j.graph_queries import Neo4jGraphQueryRepository
 from artifex.storage.postgres import (
     AsyncSessionFactory,
     create_postgres_engine,
@@ -45,7 +43,6 @@ from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
-from artifex.storage.postgres.graph_snapshots import GraphSnapshotRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.outbox import OutboxRepository
@@ -147,20 +144,6 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> OutboxRepository:
         return OutboxRepository(session)
-
-    @provide(scope=Scope.REQUEST)
-    def provide_graph_snapshot_repository(
-        self,
-        session: AsyncSession,
-    ) -> GraphSnapshotRepository:
-        return GraphSnapshotRepository(session)
-
-    @provide(scope=Scope.REQUEST)
-    def provide_graph_query_repository(
-        self,
-        transaction: Neo4jAsyncTransaction,
-    ) -> Neo4jGraphQueryRepository:
-        return Neo4jGraphQueryRepository(transaction)
 
     @provide(scope=Scope.REQUEST)
     def provide_audit_log_repository(
