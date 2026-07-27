@@ -13,6 +13,7 @@ from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
 from fastapi import FastAPI, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
 
@@ -23,6 +24,11 @@ from artifex.core.health import (
     format_health_report,
 )
 from artifex.core.logging import configure_logging
+from artifex.core.middleware import (
+    RequestIdMiddleware,
+    RequestLoggingMiddleware,
+)
+from artifex.core.settings import Settings
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
@@ -126,10 +132,23 @@ async def lifespan(
 def create_app() -> FastAPI:
     configure_logging()
 
+    settings = Settings()
+
     app = FastAPI(
         title="ARTIFEX API",
         lifespan=lifespan,
     )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=settings.cors_allow_credentials,
+        allow_methods=settings.cors_methods_list,
+        allow_headers=settings.cors_headers_list,
+    )
+
+    app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(RequestLoggingMiddleware)
 
     container = create_container()
 
@@ -160,6 +179,25 @@ def create_app() -> FastAPI:
                 "VALIDATION_ERROR",
                 "请求参数不合法",
                 details,
+            ),
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(
+        request: object,
+        exception: Exception,
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", "unknown") if hasattr(request, "state") else "unknown"
+        logger.opt(exception=exception).error(
+            "Unhandled exception (request_id={request_id}): {error}",
+            request_id=request_id,
+            error=str(exception),
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content=api_error(
+                "INTERNAL_ERROR",
+                "服务器内部错误，请稍后重试",
             ),
         )
 

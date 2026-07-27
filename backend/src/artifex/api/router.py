@@ -9,6 +9,11 @@ from artifex.api.routers.graphs import router as graphs_router
 from artifex.api.routers.health import router as health_router
 from artifex.api.routers.imports import router as imports_router
 from artifex.api.routers.jobs import router as jobs_router
+from artifex.api.routers.matching import (
+    learning_paths_router,
+    recommendations_router,
+    router as matches_router,
+)
 from artifex.api.routers.reviews import router as reviews_router
 from artifex.api.routers.skills import router as skills_router
 
@@ -23,3 +28,6 @@ api_router.include_router(jobs_router)
 api_router.include_router(skills_router)
 api_router.include_router(reviews_router)
 api_router.include_router(audit_router)
+api_router.include_router(matches_router)
+api_router.include_router(recommendations_router)
+api_router.include_router(learning_paths_router)

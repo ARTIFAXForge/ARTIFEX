@@ -39,12 +39,19 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
+from artifex.matching import MatchService
+from artifex.recommendation import RecommendationService
 from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.matching import (
+    LearningPathRepository,
+    MatchingRepository,
+    RecommendationRepository,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skills import SkillRepository
@@ -167,6 +174,27 @@ class AppProvider(Provider):
         return ReviewWorkflowRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_matching_repository(
+        self,
+        session: AsyncSession,
+    ) -> MatchingRepository:
+        return MatchingRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_recommendation_repository(
+        self,
+        session: AsyncSession,
+    ) -> RecommendationRepository:
+        return RecommendationRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_learning_path_repository(
+        self,
+        session: AsyncSession,
+    ) -> LearningPathRepository:
+        return LearningPathRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -227,6 +255,26 @@ class AppProvider(Provider):
         repository: AuditLogRepository,
     ) -> AuditLogService:
         return AuditLogService(repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_match_service(
+        self,
+        repository: MatchingRepository,
+    ) -> MatchService:
+        return MatchService(repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_recommendation_service(
+        self,
+        match_service: MatchService,
+        recommendation_repository: RecommendationRepository,
+        learning_path_repository: LearningPathRepository,
+    ) -> RecommendationService:
+        return RecommendationService(
+            match_service=match_service,
+            recommendation_repository=recommendation_repository,
+            learning_path_repository=learning_path_repository,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_graph_service(

@@ -2,6 +2,13 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from artifex.core.middleware import request_id_var
+
+
+def _current_request_id() -> str:
+    request_id = request_id_var.get()
+    return request_id or f"req_{uuid4().hex}"
+
 
 def api_success(data: Any) -> dict[str, Any]:
     return {
@@ -9,7 +16,7 @@ def api_success(data: Any) -> dict[str, Any]:
         "data": data,
         "error": None,
         "meta": {
-            "request_id": f"req_{uuid4().hex}",
+            "request_id": _current_request_id(),
             "timestamp": datetime.now(UTC).isoformat(),
         },
     }
@@ -29,7 +36,7 @@ def api_error(
         "data": None,
         "error": error,
         "meta": {
-            "request_id": f"req_{uuid4().hex}",
+            "request_id": _current_request_id(),
             "timestamp": datetime.now(UTC).isoformat(),
         },
     }

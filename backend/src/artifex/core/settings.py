@@ -52,3 +52,26 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+
+    cors_allow_origins: str = Field(
+        default="http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173",
+    )
+    cors_allow_credentials: bool = True
+    cors_allow_methods: str = "*"
+    cors_allow_headers: str = "*"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_allow_origins.split(",") if origin.strip()]
+
+    @property
+    def cors_methods_list(self) -> list[str]:
+        if self.cors_allow_methods == "*":
+            return ["*"]
+        return [m.strip() for m in self.cors_allow_methods.split(",") if m.strip()]
+
+    @property
+    def cors_headers_list(self) -> list[str]:
+        if self.cors_allow_headers == "*":
+            return ["*"]
+        return [h.strip() for h in self.cors_allow_headers.split(",") if h.strip()]

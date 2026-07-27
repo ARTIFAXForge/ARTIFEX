@@ -25,8 +25,17 @@ from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
-    #RawJobPosting,
     TaskStatus,
+)
+from artifex.models.matching import (
+    AdvantageSkill,
+    LearningPath,
+    LearningPathStep,
+    Match,
+    MatchedSkill,
+    MissingSkill,
+    Recommendation,
+    RecommendationItem,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
@@ -62,4 +71,12 @@ __all__ = [
     "OutboxEventType",
     "OutboxStatus",
     "OccupationField",
+    "Match",
+    "MatchedSkill",
+    "MissingSkill",
+    "AdvantageSkill",
+    "Recommendation",
+    "RecommendationItem",
+    "LearningPath",
+    "LearningPathStep",
 ]
