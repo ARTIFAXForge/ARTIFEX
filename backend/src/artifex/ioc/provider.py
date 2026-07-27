@@ -25,6 +25,7 @@ from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
+from artifex.ontology.graph_service import GraphService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.review_workflow import ReviewWorkflowService
 from artifex.ontology.skill_service import SkillService
@@ -225,6 +226,17 @@ class AppProvider(Provider):
         repository: AuditLogRepository,
     ) -> AuditLogService:
         return AuditLogService(repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_graph_service(
+        self,
+        session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+    ) -> GraphService:
+        return GraphService(
+            postgres_session_factory=session_factory,
+            neo4j_session_factory=neo4j_session_factory,
+        )
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
