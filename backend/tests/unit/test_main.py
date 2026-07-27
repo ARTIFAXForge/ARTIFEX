@@ -68,18 +68,21 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
     assert body == {
         "success": True,
         "data": {
-            "postgres": {"status": "ok", "latency_ms": 8},
-            "neo4j": {"status": "ok", "latency_ms": 12},
-            "vector_store": {
-                "status": "ok",
-                "latency_ms": 3,
-                "collections": 0,
-                "transport": "http",
-            },
-            "llm": {
-                "status": "ok",
-                "latency_ms": 800,
-                "model": "example-model",
+            "status": "ok",
+            "dependencies": {
+                "postgres": {"status": "ok", "latency_ms": 8},
+                "neo4j": {"status": "ok", "latency_ms": 12},
+                "vector_store": {
+                    "status": "ok",
+                    "latency_ms": 3,
+                    "collections": 0,
+                    "transport": "http",
+                },
+                "llm": {
+                    "status": "ok",
+                    "latency_ms": 800,
+                    "model": "example-model",
+                },
             },
         },
         "error": None,
@@ -108,7 +111,8 @@ def test_dependency_health_endpoint_returns_503_when_unhealthy() -> None:
     body = asyncio.run(dependency_health_check(response, service))
 
     assert response.status_code == 503
-    assert body["data"]["postgres"]["status"] == "error"
+    assert body["data"]["status"] == "unhealthy"
+    assert body["data"]["dependencies"]["postgres"]["status"] == "error"
 
 
 def test_lifespan_starts_and_stops_background_workers() -> None:
@@ -118,6 +122,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             "status": "ok",
             "dependencies": {
                 "postgres": {"status": "ok", "latency_ms": 1},
+                "neo4j": {"status": "ok", "latency_ms": 1},
+                "vector_store": {"status": "ok", "latency_ms": 1, "collections": 0, "transport": "http"},
                 "llm": {"status": "ok", "latency_ms": 1},
             },
         }
