@@ -19,6 +19,7 @@ from artifex.models.extraction import (
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.import_task import (
     CleanedJobPosting,
@@ -45,6 +46,7 @@ __all__ = [
     "Evidence",
     "ExtractionRun",
     "ExtractionStatus",
+    "GraphSnapshot",
     "Job",
     "JobSkillEvidence",
     "JobVersion",

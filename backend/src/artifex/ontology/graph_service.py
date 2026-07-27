@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+from artifex.models.graph_snapshot import GraphSnapshot
+from artifex.storage.neo4j import Neo4jSessionFactory
+from artifex.storage.neo4j.graph import (
+    FieldGraphNotFoundError,
+    JobGraphNotFoundError,
+    Neo4jGraphRepository,
+)
+from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.graph_snapshots import (
+    GraphSnapshotNotFoundError,
+    GraphSnapshotRepository,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotBuildResult:
+    snapshot_id: str
+    job_count: int
+    skill_count: int
+    field_count: int
+    evidence_count: int
+    source_count: int
+    edge_count: int
+    created_at: datetime
+    rebuild_performed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotExport:
+    snapshot_id: str
+    label: str | None
+    created_at: datetime
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, Any]]
+    stats: dict[str, int]
+
+
+class GraphService:
+    """Read graph views and manage durable snapshots."""
+
+    def __init__(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+    ) -> None:
+        self._postgres_session_factory = postgres_session_factory
+        self._neo4j_session_factory = neo4j_session_factory
+
+    async def get_job_graph(self, job_id: str) -> dict[str, Any]:
+        async with self._neo4j_session_factory() as session:
+            repository = Neo4jGraphRepository(await session.begin_transaction())
+            try:
+                graph = await repository.read_job_graph(job_id)
+            except JobGraphNotFoundError:
+                raise
+            return graph
+
+    async def get_field_graph(self, field_code: str) -> dict[str, Any]:
+        async with self._neo4j_session_factory() as session:
+            repository = Neo4jGraphRepository(await session.begin_transaction())
+            try:
+                graph = await repository.read_field_graph(field_code)
+            except FieldGraphNotFoundError:
+                raise
+            return graph
+
+    async def build_snapshot(
+        self,
+        *,
+        rebuild: bool = False,
+        label: str | None = None,
+    ) -> SnapshotBuildResult:
+        snapshot_id = f"snapshot_{uuid4().hex[:16]}"
+        started_at = datetime.now(UTC)
+
+        if rebuild:
+            from artifex.graph.rebuild import GraphRebuilder
+            rebuilder = GraphRebuilder(
+                self._postgres_session_factory,
+                self._neo4j_session_factory,
+            )
+            await rebuilder.rebuild(replace=True)
+
+        async with self._neo4j_session_factory() as neo4j_session:
+            repository = Neo4jGraphRepository(
+                await neo4j_session.begin_transaction()
+            )
+            graph_data = await repository.read_full_graph()
+
+        stats = graph_data["stats"]
+        edge_count = len(graph_data["edges"])
+        completed_at = datetime.now(UTC)
+
+        snapshot = GraphSnapshot(
+            snapshot_id=snapshot_id,
+            label=label,
+            job_count=stats["job_count"],
+            skill_count=stats["skill_count"],
+            field_count=stats["field_count"],
+            evidence_count=stats["evidence_count"],
+            source_count=stats["source_count"],
+            edge_count=edge_count,
+            payload=graph_data,
+            rebuild_started_at=started_at if rebuild else None,
+            rebuild_completed_at=completed_at if rebuild else None,
+            status="ready",
+        )
+
+        async with self._postgres_session_factory() as pg_session:
+            pg_repository = GraphSnapshotRepository(pg_session)
+            await pg_repository.create(snapshot)
+            await pg_session.commit()
+
+        return SnapshotBuildResult(
+            snapshot_id=snapshot_id,
+            job_count=stats["job_count"],
+            skill_count=stats["skill_count"],
+            field_count=stats["field_count"],
+            evidence_count=stats["evidence_count"],
+            source_count=stats["source_count"],
+            edge_count=edge_count,
+            created_at=completed_at,
+            rebuild_performed=rebuild,
+        )
+
+    async def export_snapshot(self, snapshot_id: str) -> SnapshotExport:
+        async with self._postgres_session_factory() as pg_session:
+            repository = GraphSnapshotRepository(pg_session)
+            snapshot = await repository.get(snapshot_id)
+            payload = snapshot.payload or {}
+            created_at = snapshot.created_at
+            if created_at is not None and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
+            return SnapshotExport(
+                snapshot_id=snapshot.snapshot_id,
+                label=snapshot.label,
+                created_at=created_at,
+                nodes=list(payload.get("nodes", [])),
+                edges=list(payload.get("edges", [])),
+                stats={
+                    "job_count": snapshot.job_count,
+                    "skill_count": snapshot.skill_count,
+                    "field_count": snapshot.field_count,
+                    "evidence_count": snapshot.evidence_count,
+                    "source_count": snapshot.source_count,
+                    "edge_count": snapshot.edge_count,
+                },
+            )
+
+
+__all__ = [
+    "FieldGraphNotFoundError",
+    "GraphService",
+    "GraphSnapshotNotFoundError",
+    "JobGraphNotFoundError",
+    "SnapshotBuildResult",
+    "SnapshotExport",
+]
