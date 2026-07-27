@@ -1,139 +1,159 @@
-from __future__ import annotations
-
 from datetime import datetime
-from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from artifex.api.schemas.data_source import ApiMeta
-from artifex.api.schemas.field import FieldCode
-from artifex.models.enums import ReviewStatus
-
-
-class GraphView(StrEnum):
-    SKILL = "skill"
-    TECHNOLOGY_STACK = "technology-stack"
-    INDUSTRY = "industry"
-    SCENARIO = "scenario"
-
-
-class GraphLevel(StrEnum):
-    JOB = "job"
-    STACK = "stack"
-    SKILL = "skill"
-    SKILL_POINT = "skill_point"
-
-
-class GraphExportFormat(StrEnum):
-    JSON = "json"
-    GRAPHML = "graphml"
-    CSV = "csv"
-
 
 class GraphNode(BaseModel):
-    node_id: str
-    node_type: Literal[
-        "job",
-        "skill",
-        "responsibility",
-        "industry",
-        "technology_stack",
-        "application_scenario",
-        "evidence",
-    ]
-    label: str
-    properties: dict[str, Any] = Field(default_factory=dict)
+    model_config = ConfigDict(extra="allow")
+
+    labels: list[str]
+    properties: dict[str, Any]
 
 
 class GraphEdge(BaseModel):
-    source: str
-    target: str
-    edge_id: str
-    edge_type: Literal[
-        "requires_skill",
-        "prefers_skill",
-        "has_responsibility",
-        "belongs_to_industry",
-        "belongs_to_stack",
-        "used_in_scenario",
-        "prerequisite_of",
-        "similar_to",
-        "emerged_from",
-        "changed_to",
-        "supported_by",
-        "recommends_resource",
-    ]
-    properties: dict[str, Any] = Field(default_factory=dict)
+    model_config = ConfigDict(extra="allow")
+
+    source_element_id: str
+    target_element_id: str
+    relationship_id: str
+    rel_type: str
+    properties: dict[str, Any]
 
 
-class Graph(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class GraphStats(BaseModel):
+    job_count: int = Field(ge=0)
+    skill_count: int = Field(ge=0)
+    field_count: int = Field(ge=0)
+    evidence_count: int = Field(ge=0)
+    source_count: int = Field(ge=0)
+    edge_count: int | None = Field(default=None, ge=0)
 
-    graph_id: str | None = None
-    snapshot_id: str | None = None
-    graph_version: str | None = None
-    schema_version: str | None = None
-    job_id: str | None = None
-    field: FieldCode | None = None
-    view: GraphView | None = None
-    level: GraphLevel | None = None
+
+class JobSkillEdge(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    relationship: dict[str, Any]
+    skill: dict[str, Any]
+
+
+class JobEvidenceEdge(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    evidence: dict[str, Any]
+    source: dict[str, Any] | None
+
+
+class JobGraphData(BaseModel):
+    job: dict[str, Any]
+    field: dict[str, Any] | None
+    skills: list[JobSkillEdge]
+    evidences: list[JobEvidenceEdge]
+
+
+class FieldJobNode(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    job_id: str
+    name: str | None = None
+    normalized_name: str | None = None
+    field: str | None = None
+    level: str | None = None
+    status: str | None = None
+    confidence: float | None = None
+    version: int | None = None
+
+
+class FieldSkillEdge(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    relationship: dict[str, Any]
+    skill: dict[str, Any]
+
+
+class FieldGraphData(BaseModel):
+    field: dict[str, Any]
+    jobs: list[dict[str, Any]]
+    skill_edges: list[FieldSkillEdge]
+    evidences_by_job: dict[str, list[JobEvidenceEdge]]
+
+
+class SnapshotCreateRequest(BaseModel):
+    rebuild: bool = Field(
+        default=False,
+        description="是否在快照前先从 PostgreSQL 重建 Neo4j 业务图谱",
+    )
+    label: str | None = Field(
+        default=None,
+        max_length=200,
+        description="可选的标签，便于人工识别快照用途",
+    )
+
+
+class SnapshotBuildResultData(BaseModel):
+    snapshot_id: str
+    job_count: int
+    skill_count: int
+    field_count: int
+    evidence_count: int
+    source_count: int
+    edge_count: int
+    created_at: datetime
+    rebuild_performed: bool
+
+
+class SnapshotExportData(BaseModel):
+    snapshot_id: str
+    label: str | None
+    created_at: datetime
     nodes: list[GraphNode]
     edges: list[GraphEdge]
-    legend: dict[str, str] = Field(default_factory=dict)
+    stats: GraphStats
 
 
-class CreateGraphSnapshotRequest(BaseModel):
-    field: FieldCode
-    source_ids: list[str]
-    include_statuses: list[ReviewStatus] = Field(default_factory=list)
-    snapshot_note: str | None = None
-
-
-class GraphSnapshotCreated(BaseModel):
-    snapshot_id: str
-    status: Literal["succeeded"]
-
-
-class GraphExport(BaseModel):
-    snapshot_id: str
-    format: GraphExportFormat
-    download_url: str
-    expires_at: datetime
-
-
-class GraphResponse(BaseModel):
+class JobGraphResponse(BaseModel):
     success: Literal[True]
-    data: Graph
+    data: JobGraphData
     error: None
-    meta: ApiMeta
+    meta: dict[str, Any]
 
 
-class GraphSnapshotCreatedResponse(BaseModel):
+class FieldGraphResponse(BaseModel):
     success: Literal[True]
-    data: GraphSnapshotCreated
+    data: FieldGraphData
     error: None
-    meta: ApiMeta
+    meta: dict[str, Any]
 
 
-class GraphExportResponse(BaseModel):
+class SnapshotBuildResponse(BaseModel):
     success: Literal[True]
-    data: GraphExport
+    data: SnapshotBuildResultData
     error: None
-    meta: ApiMeta
+    meta: dict[str, Any]
+
+
+class SnapshotExportResponse(BaseModel):
+    success: Literal[True]
+    data: SnapshotExportData
+    error: None
+    meta: dict[str, Any]
 
 
 __all__ = [
-    "CreateGraphSnapshotRequest",
-    "Graph",
+    "FieldGraphData",
+    "FieldGraphResponse",
+    "FieldJobNode",
+    "FieldSkillEdge",
     "GraphEdge",
-    "GraphExport",
-    "GraphExportFormat",
-    "GraphExportResponse",
-    "GraphLevel",
     "GraphNode",
-    "GraphResponse",
-    "GraphSnapshotCreated",
-    "GraphSnapshotCreatedResponse",
-    "GraphView",
+    "GraphStats",
+    "JobEvidenceEdge",
+    "JobGraphData",
+    "JobGraphResponse",
+    "JobSkillEdge",
+    "SnapshotBuildResponse",
+    "SnapshotBuildResultData",
+    "SnapshotCreateRequest",
+    "SnapshotExportData",
+    "SnapshotExportResponse",
 ]

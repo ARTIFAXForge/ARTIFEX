@@ -26,6 +26,7 @@ from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
+from artifex.ontology.graph_service import GraphService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.review_workflow import ReviewWorkflowService
 from artifex.ontology.skill_service import SkillService
@@ -40,6 +41,7 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
+from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
@@ -246,10 +248,13 @@ class AppProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def provide_graph_service(
         self,
-        query_repository: Neo4jGraphQueryRepository,
-        snapshot_repository: GraphSnapshotRepository,
+        session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
     ) -> GraphService:
-        return GraphService(query_repository, snapshot_repository)
+        return GraphService(
+            postgres_session_factory=session_factory,
+            neo4j_session_factory=neo4j_session_factory,
+        )
 
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
@@ -340,16 +345,29 @@ class AppProvider(Provider):
             await transaction.close()
 
     @provide(scope=Scope.APP)
+    async def provide_qdrant_client(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[QdrantClientManager]:
+        manager = create_qdrant_client(settings)
+        try:
+            yield manager
+        finally:
+            await manager.client.close()
+
+    @provide(scope=Scope.APP)
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
         llm_model: Model,
         neo4j_driver: AsyncDriver,
+        qdrant_manager: QdrantClientManager,
         settings: Settings,
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,
             llm_model=llm_model,
             neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
             settings=settings,
         )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from neo4j import AsyncTransaction
 
@@ -9,8 +10,28 @@ from artifex.storage.neo4j.migrations import MIGRATION_LABEL
 from artifex.storage.neo4j.queries import load_cypher_query
 
 
+class JobGraphNotFoundError(LookupError):
+    pass
+
+
+class FieldGraphNotFoundError(LookupError):
+    pass
+
+
+def _to_serializable(value: Any) -> Any:
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return value
+
+
+def _clean_properties(props: dict[str, Any] | None) -> dict[str, Any] | None:
+    if props is None:
+        return None
+    return {key: _to_serializable(value) for key, value in props.items()}
+
+
 class Neo4jGraphRepository:
-    """Write idempotent PostgreSQL projections inside a caller-owned transaction."""
+    """Write projections and read graph views inside a caller-owned transaction."""
 
     def __init__(self, transaction: AsyncTransaction) -> None:
         self._transaction = transaction
@@ -48,5 +69,144 @@ class Neo4jGraphRepository:
         )
         await result.consume()
 
+    async def read_job_graph(
+        self,
+        job_id: str,
+    ) -> dict[str, Any]:
+        job_result = await self._transaction.run(
+            load_cypher_query("read_job_graph"),
+            parameters={"job_id": job_id},
+        )
+        job_record = await job_result.single()
+        if job_record is None or job_record["job"] is None:
+            raise JobGraphNotFoundError(f"岗位图谱不存在: {job_id}")
+        job_data = _clean_properties(dict(job_record["job"]))
+        field_data = _clean_properties(dict(job_record["field"])) if job_record["field"] else None
 
-__all__ = ["Neo4jGraphRepository"]
+        skills_result = await self._transaction.run(
+            load_cypher_query("read_job_skills"),
+            parameters={"job_id": job_id},
+        )
+        skills = []
+        async for record in skills_result:
+            rel = _clean_properties(dict(record["relationship"])) or {}
+            rel["type"] = str(record["rel_type"])
+            skill = _clean_properties(dict(record["skill"]))
+            skills.append({"relationship": rel, "skill": skill})
+
+        evidences_result = await self._transaction.run(
+            load_cypher_query("read_job_evidences"),
+            parameters={"job_id": job_id},
+        )
+        evidences = []
+        async for record in evidences_result:
+            evidence = _clean_properties(dict(record["evidence"]))
+            source = _clean_properties(dict(record["source"])) if record["source"] else None
+            evidences.append({"evidence": evidence, "source": source})
+
+        return {
+            "job": job_data,
+            "field": field_data,
+            "skills": skills,
+            "evidences": evidences,
+        }
+
+    async def read_field_graph(
+        self,
+        field_code: str,
+    ) -> dict[str, Any]:
+        field_result = await self._transaction.run(
+            load_cypher_query("read_field"),
+            parameters={"field_code": field_code},
+        )
+        field_record = await field_result.single()
+        if field_record is None or field_record["field"] is None:
+            raise FieldGraphNotFoundError(f"领域图谱不存在: {field_code}")
+        field_data = _clean_properties(dict(field_record["field"]))
+
+        jobs_result = await self._transaction.run(
+            load_cypher_query("read_field_jobs"),
+            parameters={"field_code": field_code},
+        )
+        jobs = []
+        async for record in jobs_result:
+            jobs.append(_clean_properties(dict(record["job"])))
+
+        skills_result = await self._transaction.run(
+            load_cypher_query("read_field_skills"),
+            parameters={"field_code": field_code},
+        )
+        skill_edges = []
+        async for record in skills_result:
+            rel = _clean_properties(dict(record["relationship"])) or {}
+            rel["type"] = str(record["rel_type"])
+            rel["job_id"] = str(record["job_id"])
+            skill = _clean_properties(dict(record["skill"]))
+            skill_edges.append({"relationship": rel, "skill": skill})
+
+        job_ids = {job["job_id"] for job in jobs}
+        evidences_by_job: dict[str, list[dict[str, Any]]] = {
+            job_id: [] for job_id in job_ids
+        }
+        for job_id in job_ids:
+            ev_result = await self._transaction.run(
+                load_cypher_query("read_job_evidences"),
+                parameters={"job_id": job_id},
+            )
+            async for record in ev_result:
+                evidence = _clean_properties(dict(record["evidence"]))
+                source = _clean_properties(dict(record["source"])) if record["source"] else None
+                evidences_by_job[job_id].append({"evidence": evidence, "source": source})
+
+        return {
+            "field": field_data,
+            "jobs": jobs,
+            "skill_edges": skill_edges,
+            "evidences_by_job": evidences_by_job,
+        }
+
+    async def read_full_graph(self) -> dict[str, Any]:
+        nodes_result = await self._transaction.run(
+            load_cypher_query("read_all_nodes"),
+        )
+        nodes: list[dict[str, Any]] = []
+        async for record in nodes_result:
+            labels = list(record["labels"])
+            props = _clean_properties(dict(record["properties"]))
+            nodes.append({"labels": labels, "properties": props})
+
+        edges_result = await self._transaction.run(
+            load_cypher_query("read_all_relationships"),
+        )
+        edges: list[dict[str, Any]] = []
+        async for record in edges_result:
+            props = _clean_properties(dict(record["properties"])) or {}
+            props["type"] = str(record["rel_type"])
+            edges.append({
+                "source_element_id": str(record["source_element_id"]),
+                "target_element_id": str(record["target_element_id"]),
+                "relationship_id": str(record["relationship_id"]),
+                "rel_type": str(record["rel_type"]),
+                "properties": props,
+            })
+
+        count_result = await self._transaction.run(
+            load_cypher_query("count_graph_nodes"),
+        )
+        count_record = await count_result.single()
+        stats = {
+            "job_count": int(count_record["job_count"]),
+            "skill_count": int(count_record["skill_count"]),
+            "field_count": int(count_record["field_count"]),
+            "evidence_count": int(count_record["evidence_count"]),
+            "source_count": int(count_record["source_count"]),
+        }
+
+        return {"nodes": nodes, "edges": edges, "stats": stats}
+
+
+__all__ = [
+    "FieldGraphNotFoundError",
+    "JobGraphNotFoundError",
+    "Neo4jGraphRepository",
+]
