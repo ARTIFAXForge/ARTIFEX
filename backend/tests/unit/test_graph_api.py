@@ -274,7 +274,7 @@ def test_snapshot_router_returns_usable_snapshot_id() -> None:
         )
     )
     assert body["data"] == {
-        "task_id": "snapshot_001",
+        "snapshot_id": "snapshot_001",
         "status": "succeeded",
     }
 
@@ -302,6 +302,12 @@ def test_generated_openapi_exposes_four_graph_operations() -> None:
     assert schema["paths"]["/api/v1/graphs/snapshots"]["post"][
         "operationId"
     ] == "createGraphSnapshot"
+    assert (
+        schema["paths"]["/api/v1/graphs/snapshots"]["post"]["responses"]["201"][
+            "content"
+        ]["application/json"]["schema"]["$ref"]
+        == "#/components/schemas/GraphSnapshotCreatedResponse"
+    )
     assert schema["paths"][
         "/api/v1/graphs/snapshots/{snapshot_id}/export"
     ]["get"]["operationId"] == "exportGraphSnapshot"

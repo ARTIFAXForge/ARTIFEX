@@ -90,8 +90,8 @@ class CreateGraphSnapshotRequest(BaseModel):
     snapshot_note: str | None = None
 
 
-class GraphTaskAccepted(BaseModel):
-    task_id: str
+class GraphSnapshotCreated(BaseModel):
+    snapshot_id: str
     status: Literal["succeeded"]
 
 
@@ -109,9 +109,9 @@ class GraphResponse(BaseModel):
     meta: ApiMeta
 
 
-class GraphTaskAcceptedResponse(BaseModel):
+class GraphSnapshotCreatedResponse(BaseModel):
     success: Literal[True]
-    data: GraphTaskAccepted
+    data: GraphSnapshotCreated
     error: None
     meta: ApiMeta
 
@@ -133,7 +133,7 @@ __all__ = [
     "GraphLevel",
     "GraphNode",
     "GraphResponse",
-    "GraphTaskAccepted",
-    "GraphTaskAcceptedResponse",
+    "GraphSnapshotCreated",
+    "GraphSnapshotCreatedResponse",
     "GraphView",
 ]

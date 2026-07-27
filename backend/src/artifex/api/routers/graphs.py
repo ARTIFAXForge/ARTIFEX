@@ -15,8 +15,8 @@ from artifex.api.schemas.graph import (
     GraphExportResponse,
     GraphLevel,
     GraphResponse,
-    GraphTaskAccepted,
-    GraphTaskAcceptedResponse,
+    GraphSnapshotCreated,
+    GraphSnapshotCreatedResponse,
     GraphView,
 )
 from artifex.graph.service import (
@@ -104,8 +104,8 @@ async def get_field_graph(
 @router.post(
     "/snapshots",
     operation_id="createGraphSnapshot",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=GraphTaskAcceptedResponse,
+    status_code=status.HTTP_201_CREATED,
+    response_model=GraphSnapshotCreatedResponse,
     responses={**validation_error_response, **not_found_response},
 )
 async def create_graph_snapshot(
@@ -121,7 +121,10 @@ async def create_graph_snapshot(
         )
     except GraphNotFoundError:
         return _graph_not_found("指定条件下没有可构建快照的领域图谱")
-    data = GraphTaskAccepted(task_id=snapshot_id, status="succeeded")
+    data = GraphSnapshotCreated(
+        snapshot_id=snapshot_id,
+        status="succeeded",
+    )
     return api_success(data.model_dump(mode="json"))
 
 

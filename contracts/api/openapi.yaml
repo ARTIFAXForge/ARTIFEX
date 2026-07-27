@@ -877,12 +877,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateGraphSnapshotRequest"
       responses:
-        "202":
-          description: 图谱快照任务已创建
+        "201":
+          description: 图谱快照已创建
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TaskAcceptedResponse"
+                $ref: "#/components/schemas/GraphSnapshotCreatedResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "404":
@@ -2696,6 +2696,21 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/Graph"
+
+    GraphSnapshotCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [snapshot_id, status]
+              properties:
+                snapshot_id:
+                  type: string
+                status:
+                  type: string
+                  const: succeeded
 
     GraphExportResponse:
       allOf:
