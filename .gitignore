@@ -5,6 +5,7 @@
 !.env.label-studio.example
 .venv-label-studio/
 runtime/label-studio/
+/backend/runtime/logs/
 data/annotations/
 *.log
 __pycache__/
