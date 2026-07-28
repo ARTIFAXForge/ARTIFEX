@@ -17,6 +17,7 @@ from artifex.core.settings import Settings
 from artifex.evaluation.dataset_io import append_jsonl, write_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.evaluation.dataset_quality import validate_annotation
+from artifex.llm import build_llm_model_settings
 from artifex.ontology import FieldCatalogEntry
 
 
@@ -109,14 +110,7 @@ class LLMFieldClassifier:
     def __init__(self, model: Model, settings: Settings) -> None:
         self.model_name = settings.llm_model
         self.model_provider = urlparse(settings.llm_base_url).hostname or "openai-compatible"
-        model_settings: dict[str, Any] = {"temperature": 0.0}
-        if (
-            settings.llm_thinking_enabled is not None
-            and "dashscope.aliyuncs.com" in settings.llm_base_url
-        ):
-            model_settings["extra_body"] = {
-                "enable_thinking": settings.llm_thinking_enabled
-            }
+        model_settings = build_llm_model_settings(settings, temperature=0.0)
         self._agent = Agent[_Dependencies, FieldRelabelBatchResult](
             model,
             output_type=FieldRelabelBatchResult,

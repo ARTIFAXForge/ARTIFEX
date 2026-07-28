@@ -82,6 +82,7 @@ ARTIFEX_LLM_MODEL=deepseek-v4-flash
 ARTIFEX_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_LLM_MAX_RETRIES=2
 ARTIFEX_LLM_TEMPERATURE=0.0
+ARTIFEX_LLM_THINKING_ENABLED=
 ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
 
@@ -120,12 +121,64 @@ ARTIFEX_POSTGRES_DB=artifex
 | `ARTIFEX_LLM_TIMEOUT_SECONDS` | 单次请求超时时间，单位为秒         | `60`                       |
 | `ARTIFEX_LLM_MAX_RETRIES`     | 请求失败后的最大重试次数          | `2`                        |
 | `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
+| `ARTIFEX_LLM_THINKING_ENABLED` | 可选的模型思考模式开关；留空时使用服务默认值 | 留空 |
 | `ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS` | LLM 健康检查成功结果缓存秒数 | `300` |
 | `ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS` | LLM 健康检查失败结果缓存秒数 | `30` |
 
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
 `GET /api/v1/health/dependencies` 会真实检查 LLM，但会按上述窗口缓存结果，并对
 缓存过期后的并发探针做单次合并，避免常规健康检查反复消耗 Token。
+
+#### 自动选择 LLM 后端
+
+运行时会根据 `ARTIFEX_LLM_BASE_URL` 的 hostname 自动选择 Provider 和模型
+profile，无需新增 `ARTIFEX_LLM_BACKEND`。目前识别：
+
+| 后端 | 自动识别的基础地址 | 模型名示例 |
+| --- | --- | --- |
+| DeepSeek | `https://api.deepseek.com` | `deepseek-v4-flash` |
+| 阿里云百炼 | `dashscope*.aliyuncs.com`、`*.maas.aliyuncs.com` | `qwen3.5-plus` |
+| Kimi / Moonshot | `https://api.moonshot.ai/v1` | `kimi-k2.6` |
+| 智谱 / Z.AI | `https://open.bigmodel.cn/api/paas/v4`、`https://api.z.ai/api/paas/v4` | `glm-5.2` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `qwen/qwen3.5-32b` |
+| SiliconFlow | `https://api.siliconflow.cn/v1`、`https://api.siliconflow.com/v1` | `Qwen/Qwen3.5-32B` |
+| Together AI | `https://api.together.ai/v1`（兼容旧域名 `api.together.xyz`） | `Qwen/Qwen3.5-32B` |
+| Fireworks AI | `https://api.fireworks.ai/inference/v1` | `accounts/fireworks/models/qwen3-235b-a22b` |
+| Nebius AI Studio | `https://api.studio.nebius.com/v1` | `Qwen/Qwen3-235B-A22B` |
+| SambaNova | `https://api.sambanova.ai/v1` | `Qwen3-235B` |
+| Ollama | `http://localhost:11434/v1`、Docker 主机 `ollama`、`*.ollama.com` | `qwen3.5:9b` |
+
+这些后端会保留各自的模型族 profile，并让岗位抽取优先走提示式 JSON，再由
+`JobExtractionResult` 做严格校验和重试，从而避免把所有服务都假设成支持
+OpenAI 的强制工具调用。Kimi K2.5/K2.6/K2.7/K3 的固定温度不会被
+`ARTIFEX_LLM_TEMPERATURE=0` 覆盖；GLM 在温度为 `0` 时也会省略该参数，让
+服务使用合法默认值。`ARTIFEX_LLM_THINKING_ENABLED` 会分别映射为百炼的
+`enable_thinking`、SiliconFlow 支持模型的 `enable_thinking`、Together 的
+`reasoning.enabled`、OpenRouter/Ollama/Z.AI 的统一 thinking 设置，以及其他
+兼容服务的 `thinking.type`。Kimi K2.7、Kimi K3 和 SiliconFlow 上的
+DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁用参数。
+
+未命中的地址仍使用通用 OpenAI 兼容 Provider。因此 One API、LiteLLM 和企业
+自建网关无需登记域名即可继续使用；此时项目无法从任意自定义域名可靠推断其
+上游厂商。自动选择只针对当前配置的单个后端，不提供多后端负载均衡或故障转移。
+
+#### 使用 Qwen 抽取
+
+阿里云百炼的 Qwen 使用 OpenAI 兼容 Chat Completions 接口，例如：
+
+```dotenv
+ARTIFEX_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+ARTIFEX_LLM_API_KEY=your_dashscope_api_key
+ARTIFEX_LLM_MODEL=qwen3.5-plus
+ARTIFEX_LLM_THINKING_ENABLED=false
+```
+
+运行时会识别百炼中国站、国际站、美国站及工作空间地域域名，并使用
+Alibaba/Qwen 兼容 profile。Qwen 的结构化抽取走提示式 JSON 输出，再由生产
+`JobExtractionResult` 契约校验；这可避开 DashScope 不支持
+`tool_choice="required"` 的差异，同时保留字段、Evidence 引用和重试校验。
+通过其他 OpenAI 兼容网关调用 Qwen 时，模型名需保留 `qwen` 或 `qwq` 前缀，
+例如 `Qwen/Qwen3-32B`，以便自动启用同一兼容 profile。
 
 ### 导入 Worker 配置
 

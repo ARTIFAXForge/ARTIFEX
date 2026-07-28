@@ -7,7 +7,9 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 from jsonschema import Draft202012Validator
+from openai import AsyncOpenAI
 import pytest
 from pydantic_ai.models.test import TestModel
 
@@ -20,6 +22,7 @@ from artifex.extraction import (
     JobPostingExtractor,
 )
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.llm import create_llm_model
 from artifex.models.extraction import ExtractionStatus
 from artifex.models.job import JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.occupation_field import OccupationField
@@ -143,9 +146,7 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
         make_settings(),
     )
 
-    fields = (
-        FieldCatalogEntry("artificial_intelligence", "人工智能", None),
-    )
+    fields = (FieldCatalogEntry("artificial_intelligence", "人工智能", None),)
     outcome = asyncio.run(extractor.extract(cleaning_result, fields=fields))
 
     schema = Draft202012Validator(
@@ -189,6 +190,277 @@ def test_extractor_uses_dashscope_thinking_parameter() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("model_name", "uses_json_object_mode"),
+    [
+        ("qwen3.5-plus", True),
+        ("qwen-plus", False),
+    ],
+)
+def test_qwen_extractor_uses_prompted_json_output(
+    monkeypatch: pytest.MonkeyPatch,
+    model_name: str,
+    uses_json_object_mode: bool,
+) -> None:
+    cleaning_result = make_cleaning_result()
+    expected = extraction_result_for(cleaning_result)
+    request_payload: dict[str, object] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-qwen-test",
+                "object": "chat.completion",
+                "created": 1,
+                "model": model_name,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": expected.model_dump_json(),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 120,
+                    "completion_tokens": 80,
+                    "total_tokens": 200,
+                },
+            },
+        )
+
+    async def run_scenario() -> JobExtractionOutcome:
+        http_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_request))
+        qwen_client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url=("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            http_client=http_client,
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=qwen_client),
+        )
+        settings = make_settings(
+            llm_base_url=("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            llm_model=model_name,
+            llm_thinking_enabled=False,
+        )
+        model, client = create_llm_model(settings)
+        try:
+            extractor = JobPostingExtractor(model, settings)
+            return await extractor.extract(
+                cleaning_result,
+                fields=(
+                    FieldCatalogEntry(
+                        "artificial_intelligence",
+                        "人工智能",
+                        None,
+                    ),
+                ),
+            )
+        finally:
+            await client.close()
+
+    outcome = asyncio.run(run_scenario())
+
+    assert outcome.result == expected
+    assert outcome.input_tokens == 120
+    assert outcome.output_tokens == 80
+    if uses_json_object_mode:
+        assert request_payload["response_format"] == {"type": "json_object"}
+    else:
+        assert "response_format" not in request_payload
+    assert request_payload["enable_thinking"] is False
+    assert "tools" not in request_payload
+    assert "tool_choice" not in request_payload
+    messages = request_payload["messages"]
+    assert isinstance(messages, list)
+    assert any(
+        "Always respond with a JSON object" in str(message.get("content", ""))
+        for message in messages
+        if isinstance(message, dict)
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "base_url",
+        "model_name",
+        "expected_request_values",
+        "absent_request_keys",
+    ),
+    [
+        (
+            "https://api.moonshot.ai/v1",
+            "kimi-k2.6",
+            {
+                "response_format": {"type": "json_object"},
+                "thinking": {"type": "disabled"},
+            },
+            ("temperature",),
+        ),
+        (
+            "https://open.bigmodel.cn/api/paas/v4",
+            "glm-5.2",
+            {
+                "response_format": {"type": "json_object"},
+                "thinking": {
+                    "type": "disabled",
+                    "clear_thinking": False,
+                },
+            },
+            ("temperature",),
+        ),
+        (
+            "https://openrouter.ai/api/v1",
+            "qwen/qwen3.5-32b",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "reasoning": {"effort": "none"},
+            },
+            (),
+        ),
+        (
+            "http://localhost:11434/v1",
+            "qwen3.5:9b",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "reasoning_effort": "none",
+            },
+            (),
+        ),
+        (
+            "https://api.siliconflow.cn/v1",
+            "Qwen/Qwen3-32B",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "enable_thinking": False,
+            },
+            (),
+        ),
+        (
+            "https://api.together.ai/v1",
+            "moonshotai/Kimi-K2.6",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "reasoning": {"enabled": False},
+            },
+            (),
+        ),
+        (
+            "https://api.fireworks.ai/inference/v1",
+            "accounts/fireworks/models/qwen3-235b-a22b",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "thinking": {"type": "disabled"},
+            },
+            (),
+        ),
+    ],
+)
+def test_additional_backends_complete_prompted_extraction(
+    monkeypatch: pytest.MonkeyPatch,
+    base_url: str,
+    model_name: str,
+    expected_request_values: dict[str, object],
+    absent_request_keys: tuple[str, ...],
+) -> None:
+    cleaning_result = make_cleaning_result()
+    expected = extraction_result_for(cleaning_result)
+    request_payload: dict[str, object] = {}
+    request_urls: list[str] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_urls.append(str(request.url))
+        request_payload.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-backend-test",
+                "object": "chat.completion",
+                "created": 1,
+                "model": model_name,
+                "provider": "test-provider",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": expected.model_dump_json(),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 120,
+                    "completion_tokens": 80,
+                    "total_tokens": 200,
+                },
+            },
+        )
+
+    async def run_scenario() -> JobExtractionOutcome:
+        http_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_request))
+        backend_client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url=base_url,
+            http_client=http_client,
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=backend_client),
+        )
+        settings = make_settings(
+            llm_base_url=base_url,
+            llm_model=model_name,
+            llm_thinking_enabled=False,
+        )
+        model, client = create_llm_model(settings)
+        try:
+            extractor = JobPostingExtractor(model, settings)
+            return await extractor.extract(
+                cleaning_result,
+                fields=(
+                    FieldCatalogEntry(
+                        "artificial_intelligence",
+                        "人工智能",
+                        None,
+                    ),
+                ),
+            )
+        finally:
+            await client.close()
+
+    outcome = asyncio.run(run_scenario())
+
+    assert outcome.result == expected
+    assert outcome.input_tokens == 120
+    assert outcome.output_tokens == 80
+    assert request_urls == [f"{base_url.rstrip('/')}/chat/completions"]
+    for key, value in expected_request_values.items():
+        assert request_payload[key] == value
+    for key in absent_request_keys:
+        assert key not in request_payload
+    assert "tools" not in request_payload
+    assert "tool_choice" not in request_payload
+    messages = request_payload["messages"]
+    assert isinstance(messages, list)
+    assert any(
+        "Always respond with a JSON object" in str(message.get("content", ""))
+        for message in messages
+        if isinstance(message, dict)
+    )
+
+
 def test_extractor_rejects_unknown_evidence_segment() -> None:
     cleaning_result = make_cleaning_result()
     segments = cleaning_result["segments"]
@@ -208,9 +480,7 @@ def test_extractor_rejects_unknown_evidence_segment() -> None:
             extractor.extract(
                 cleaning_result,
                 fields=(
-                    FieldCatalogEntry(
-                        "artificial_intelligence", "人工智能", None
-                    ),
+                    FieldCatalogEntry("artificial_intelligence", "人工智能", None),
                 ),
             )
         )
@@ -444,9 +714,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     extractor.extract.assert_awaited_once()
     assert extractor.extract.await_args.args == (item.cleaning_result,)
     fields = extractor.extract.await_args.kwargs["fields"]
-    assert fields == (
-        FieldCatalogEntry("artificial_intelligence", "人工智能", None),
-    )
+    assert fields == (FieldCatalogEntry("artificial_intelligence", "人工智能", None),)
     run = extraction_repository.add_run.call_args.args[0]
     assert run.status == ExtractionStatus.SUCCEEDED.value
     assert run.parsed_result == result.model_dump(mode="json")
@@ -549,9 +817,7 @@ def test_import_worker_completes_empty_task_without_loading_field_catalog() -> N
 
     assert processed is True
     field_repository.list_published.assert_not_awaited()
-    import_repository.refresh_task_progress.assert_awaited_once_with(
-        "task_import_001"
-    )
+    import_repository.refresh_task_progress.assert_awaited_once_with("task_import_001")
     import_repository.release_task_claim.assert_not_awaited()
     extractor.extract.assert_not_awaited()
     assert session.commit.await_count == 2
@@ -702,7 +968,7 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
     assert run.error_message == str(error)
     extraction_repository.flush.assert_not_awaited()
     extraction_repository.add_evidences.assert_not_called()
-    assert [call[0] for call in extraction_repository.method_calls] == [        
+    assert [call[0] for call in extraction_repository.method_calls] == [
         "lock_fingerprint",
         "find_succeeded_by_fingerprint",
         "add_run",

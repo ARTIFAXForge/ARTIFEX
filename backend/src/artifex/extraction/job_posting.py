@@ -21,6 +21,7 @@ from pydantic_ai.models import Model
 
 from artifex.cleaning import JobCleaningResult
 from artifex.core.settings import Settings
+from artifex.llm.model import build_llm_model_settings
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
@@ -201,24 +202,7 @@ class JobPostingExtractor:
         self.prompt_version = PROMPT_VERSION
         self.schema_version = SCHEMA_VERSION
         self.extractor_version = EXTRACTOR_VERSION
-        model_settings: dict[str, Any] = {
-            "temperature": settings.llm_temperature,
-        }
-        if settings.llm_thinking_enabled is not None:
-            if "dashscope.aliyuncs.com" in settings.llm_base_url:
-                model_settings["extra_body"] = {
-                    "enable_thinking": settings.llm_thinking_enabled,
-                }
-            else:
-                model_settings["extra_body"] = {
-                    "thinking": {
-                        "type": (
-                            "enabled"
-                            if settings.llm_thinking_enabled
-                            else "disabled"
-                        ),
-                    }
-                }
+        model_settings = build_llm_model_settings(settings)
         self._agent = Agent[ExtractionDependencies, JobExtractionResult](
             model,
             output_type=JobExtractionResult,
