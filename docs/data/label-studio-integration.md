@@ -148,6 +148,14 @@ uv run python tools/export_label_studio_tasks.py \
 可先省略 `--push` 生成本地 Task JSON。`--dry-run` 会连接 API 并计算动作，但
 不会写 Label Studio。
 
+导出会逐条校验 Prediction 与 Evidence。可转换的记录写入
+`assigned_records.jsonl` 和 `label_studio_tasks.json`；缺失 Prediction、
+生产 Schema 无效或 Evidence 无法映射的记录不会拖垮整批任务，而会明确写入
+`non_exportable_records.jsonl` 与 `non_exportable_report.json`。报告保留
+`record_id`、Hard Case 分诊信息和转换错误，供 `retry_llm`、`auto_fix`、
+`reject` 等非人工标注流程继续处理。只有 `assigned_records.jsonl` 中的记录会
+推送到 Label Studio。
+
 升级到轻量 Task 后，可对尚未标注的历史任务使用
 `--update-unannotated-predictions` 重写 Task data 和 Prediction。已有 Annotation
 的任务仍会跳过，避免改变已完成审核所依赖的输入快照。
