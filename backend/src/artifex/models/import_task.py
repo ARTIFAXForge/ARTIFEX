@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from artifex.models.data_source import Base
-from artifex.models.raw_job_posting import RawJobPosting
+from artifex.models.raw_job_posting import RawJobPosting as RawJobPosting
 
 
 class TaskStatus(StrEnum):

@@ -14,6 +14,7 @@ from artifex.api.schemas.review import (
     ReviewTransitionRequest,
     ReviewTransitionResponse,
 )
+from artifex.core.middleware import request_id_var
 from artifex.models.enums import ReviewResourceType, ReviewStatus
 from artifex.ontology.review_workflow import (
     ReviewItemNotFoundError,
@@ -109,6 +110,7 @@ async def transition_review_item(
                 expected_status=payload.expected_status,
                 actor_id=payload.actor_id,
                 note=payload.note,
+                request_id=request_id_var.get() or None,
             )
         )
     except ReviewItemNotFoundError:

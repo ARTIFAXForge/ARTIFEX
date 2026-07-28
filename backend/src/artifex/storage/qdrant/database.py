@@ -55,8 +55,7 @@ def create_qdrant_client(settings: Settings) -> QdrantClientManager:
         secret = settings.qdrant_api_key.get_secret_value()
         if secret:
             kwargs["api_key"] = secret
-    if settings.qdrant_https:
-        kwargs["https"] = True
+    kwargs["https"] = settings.qdrant_https
     if settings.qdrant_timeout_seconds > 0:
         kwargs["timeout"] = settings.qdrant_timeout_seconds
 

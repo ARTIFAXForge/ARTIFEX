@@ -26,6 +26,7 @@ from artifex.evaluation.label_studio import (
     annotation_to_review,
     assign_reviewers,
     build_labeling_config,
+    prepare_label_studio_tasks,
     record_to_label_studio_task,
 )
 from artifex.evaluation.dataset_quality import validate_annotation
@@ -203,6 +204,25 @@ def test_hard_case_triage_is_exported_to_label_studio() -> None:
     assert task["data"]["hard_case_level"] == "medium"
     assert task["data"]["recommended_action"] == "human_review"
     assert "medium / human_review" in task["data"]["task_summary"]
+
+
+def test_task_preparation_routes_invalid_records_without_aborting_batch() -> None:
+    valid = _record("record_valid")
+    invalid = _record("record_invalid")
+    invalid.annotation = None
+
+    preparation = prepare_label_studio_tasks([invalid, valid])
+
+    assert [record.record_id for record in preparation.records] == [
+        "record_valid"
+    ]
+    assert [task["data"]["record_id"] for task in preparation.tasks] == [
+        "record_valid"
+    ]
+    assert len(preparation.failures) == 1
+    assert preparation.failures[0].record.record_id == "record_invalid"
+    assert preparation.failures[0].error_type == "ValueError"
+    assert "没有可导入的 Prediction" in preparation.failures[0].error_message
 
 
 def test_approved_annotation_keeps_production_prediction() -> None:
@@ -538,6 +558,26 @@ def test_task_sync_is_idempotent() -> None:
     assert first == {"created": 1}
     assert second == {"skipped_unchanged": 1}
     assert client.import_calls == 1
+
+
+def test_task_sync_routes_invalid_record_and_imports_valid_record() -> None:
+    client = _FakeTaskClient()
+    invalid = _record("record_invalid")
+    invalid.annotation = None
+    service = LabelStudioTaskService(client)  # type: ignore[arg-type]
+
+    stats = asyncio.run(
+        service.sync_tasks(
+            project_id=1,
+            records=[invalid, _record("record_valid")],
+        )
+    )
+
+    assert stats == {"routed_out": 1, "created": 1}
+    assert client.import_calls == 1
+    assert [task["data"]["record_id"] for task in client.tasks] == [
+        "record_valid"
+    ]
 
 
 def test_task_sync_updates_hard_case_metadata_without_rewriting_prediction() -> None:

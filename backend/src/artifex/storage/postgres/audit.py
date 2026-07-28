@@ -20,6 +20,7 @@ class AuditLogRepository:
         merged_skill_ids: list[str],
         reason: str,
         stats: MergeStats,
+        request_id: str | None = None,
     ) -> AuditLog:
         sorted_merged_skill_ids = sorted(merged_skill_ids)
         audit_log = AuditLog(
@@ -40,7 +41,7 @@ class AuditLogRepository:
                 "migrated_evidence_count": stats.migrated_evidence_count,
                 "collapsed_relation_count": stats.collapsed_relation_count,
             },
-            request_id=None,
+            request_id=request_id,
         )
         self._session.add(audit_log)
         return audit_log

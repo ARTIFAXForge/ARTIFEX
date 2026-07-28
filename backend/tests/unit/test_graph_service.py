@@ -344,7 +344,7 @@ def test_graph_service_export_snapshot_returns_payload() -> None:
         assert snapshot_id == "snap_001"
         return snapshot
 
-    pg_session = _mock_pg_session(pg_factory)
+    _mock_pg_session(pg_factory)
     repo = MagicMock(spec=GraphSnapshotRepository)
     repo.get = AsyncMock(side_effect=fake_get)
 
@@ -367,7 +367,7 @@ def test_graph_service_export_snapshot_not_found() -> None:
     from artifex.storage.postgres.graph_snapshots import GraphSnapshotRepository
 
     service, pg_factory, _ = _make_service()
-    pg_session = _mock_pg_session(pg_factory)
+    _mock_pg_session(pg_factory)
     repo = MagicMock(spec=GraphSnapshotRepository)
     repo.get = AsyncMock(side_effect=GraphSnapshotNotFoundError("not found"))
 

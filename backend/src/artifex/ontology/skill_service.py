@@ -54,6 +54,7 @@ class MergeSkillsCommand:
     target_skill_id: str
     merged_skill_ids: list[str]
     reason: str
+    request_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +157,7 @@ class SkillService:
             merged_skill_ids=command.merged_skill_ids,
             reason=command.reason,
             stats=stats,
+            request_id=command.request_id,
         )
         self._outbox_repository.enqueue_skill_merged(
             target_skill_id=command.target_skill_id,

@@ -4,6 +4,10 @@ from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, Response, status
 
 from artifex.api.responses import api_success
+from artifex.api.schemas.health import (
+    DependencyHealthResponse,
+    HealthResponse,
+)
 from artifex.core.health import HealthCheckService
 
 
@@ -14,7 +18,11 @@ router = APIRouter(
 )
 
 
-@router.get("")
+@router.get(
+    "",
+    operation_id="getHealth",
+    response_model=HealthResponse,
+)
 async def health_check() -> dict[str, object]:
     """检查 API 进程是否正常运行。"""
     return api_success(
@@ -26,7 +34,18 @@ async def health_check() -> dict[str, object]:
     )
 
 
-@router.get("/dependencies")
+@router.get(
+    "/dependencies",
+    operation_id="getDependencyHealth",
+    response_model=DependencyHealthResponse,
+    response_model_exclude_none=True,
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": DependencyHealthResponse,
+            "description": "至少一个依赖不可用",
+        }
+    },
+)
 async def dependency_health_check(
     response: Response,
     health_service: FromDishka[HealthCheckService],
@@ -37,7 +56,9 @@ async def dependency_health_check(
     if report["status"] != "ok":
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
-    return api_success({
-        "status": report["status"],
-        "dependencies": report["dependencies"],
-    })
+    return api_success(
+        {
+            "status": report["status"],
+            "dependencies": report["dependencies"],
+        }
+    )

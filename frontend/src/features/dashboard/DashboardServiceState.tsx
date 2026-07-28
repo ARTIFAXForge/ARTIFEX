@@ -1,4 +1,5 @@
 import type { DependencyHealthData } from '../health/api'
+import { getDependencyHealthEntries } from '../health/dependencyHealth'
 import { DashboardIcon, type DashboardIconName } from './DashboardIcon'
 import type { ResourceState, ResourceStatus } from './types'
 
@@ -88,7 +89,7 @@ export function DashboardServiceState({
             status={dependencies.status}
           />
         ) : (
-          Object.entries(dependencies.data).map(([name, dependency]) => {
+          getDependencyHealthEntries(dependencies.data).map(([name, dependency]) => {
             const status = getDependencyDisplayState(dependency.status)
             const latency =
               dependency.latency_ms === null

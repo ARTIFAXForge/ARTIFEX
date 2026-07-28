@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
@@ -21,6 +22,48 @@ from .diff import build_review_diff
 
 class AnnotationConversionError(ValueError):
     """Raised when a Label Studio annotation cannot become production output."""
+
+
+@dataclass(frozen=True, slots=True)
+class LabelStudioTaskFailure:
+    record: DatasetRecord
+    error_type: str
+    error_message: str
+
+
+@dataclass(frozen=True, slots=True)
+class LabelStudioTaskPreparation:
+    records: tuple[DatasetRecord, ...]
+    tasks: tuple[dict[str, Any], ...]
+    failures: tuple[LabelStudioTaskFailure, ...]
+
+
+def prepare_label_studio_tasks(
+    records: Sequence[DatasetRecord],
+) -> LabelStudioTaskPreparation:
+    """Convert every usable record and route invalid inputs without aborting a batch."""
+    exportable_records: list[DatasetRecord] = []
+    tasks: list[dict[str, Any]] = []
+    failures: list[LabelStudioTaskFailure] = []
+    for record in records:
+        try:
+            task = record_to_label_studio_task(record)
+        except ValueError as error:
+            failures.append(
+                LabelStudioTaskFailure(
+                    record=record,
+                    error_type=type(error).__name__,
+                    error_message=str(error),
+                )
+            )
+            continue
+        exportable_records.append(record)
+        tasks.append(task)
+    return LabelStudioTaskPreparation(
+        records=tuple(exportable_records),
+        tasks=tuple(tasks),
+        failures=tuple(failures),
+    )
 
 
 def record_to_label_studio_task(record: DatasetRecord) -> dict[str, Any]:
@@ -777,6 +820,9 @@ def _candidate_type(dataset_type: DatasetType) -> str:
 
 __all__ = [
     "AnnotationConversionError",
+    "LabelStudioTaskFailure",
+    "LabelStudioTaskPreparation",
     "annotation_to_review",
+    "prepare_label_studio_tasks",
     "record_to_label_studio_task",
 ]

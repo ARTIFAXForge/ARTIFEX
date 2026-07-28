@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   backend-check:
-    name: Backend tests
+    name: Backend quality
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -37,8 +37,56 @@ jobs:
       - name: Install dependencies
         run: uv sync --dev
 
+      - name: Run Ruff
+        run: uv run ruff check src tests tools
+
       - name: Run tests
         run: uv run pytest
+
+  frontend-check:
+    name: Frontend quality
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+  repository-check:
+    name: Repository automation tests
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Test GitHub automation
+        run: python3 -m unittest discover -s .github/tests -p 'test_*.py'
 
   ai-review:
     name: OpenCodeReview gate
@@ -133,6 +181,8 @@ jobs:
     name: Merge PR
     needs:
       - backend-check
+      - frontend-check
+      - repository-check
       - ai-review
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest

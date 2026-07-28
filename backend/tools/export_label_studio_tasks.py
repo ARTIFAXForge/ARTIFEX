@@ -26,7 +26,7 @@ from artifex.evaluation.label_studio import (
     LabelStudioTaskService,
     assign_reviewers,
     load_label_studio_config,
-    record_to_label_studio_task,
+    prepare_label_studio_tasks,
     resolve_project_id,
 )
 from artifex.evaluation.label_studio.config import LabelStudioSettings
@@ -93,14 +93,53 @@ async def run(args: argparse.Namespace) -> dict[str, int]:
         seed=args.seed,
         batch_name=args.review_batch,
     )
+    preparation = prepare_label_studio_tasks(records)
+    exportable_records = list(preparation.records)
     args.output.mkdir(parents=True, exist_ok=True)
-    write_jsonl(args.output / "assigned_records.jsonl", records)
+    write_jsonl(args.output / "assigned_records.jsonl", exportable_records)
     write_json(
         args.output / "label_studio_tasks.json",
-        [record_to_label_studio_task(record) for record in records],
+        list(preparation.tasks),
     )
-    if not args.push:
-        return {"prepared": len(records)}
+    write_jsonl(
+        args.output / "non_exportable_records.jsonl",
+        [failure.record for failure in preparation.failures],
+    )
+    write_json(
+        args.output / "non_exportable_report.json",
+        {
+            "total": len(preparation.failures),
+            "records": [
+                {
+                    "record_id": failure.record.record_id,
+                    "dataset_type": failure.record.dataset_type.value,
+                    "hard_case_reasons": [
+                        reason.value
+                        for reason in failure.record.hard_case_reasons
+                    ],
+                    "hard_case_level": (
+                        failure.record.hard_case_level.value
+                        if failure.record.hard_case_level is not None
+                        else None
+                    ),
+                    "recommended_action": (
+                        failure.record.recommended_action.value
+                        if failure.record.recommended_action is not None
+                        else None
+                    ),
+                    "error_type": failure.error_type,
+                    "error_message": failure.error_message,
+                }
+                for failure in preparation.failures
+            ],
+        },
+    )
+    local_stats = {
+        "prepared": len(exportable_records),
+        "routed_out": len(preparation.failures),
+    }
+    if not args.push or not exportable_records:
+        return local_stats
     section = config.get("label_studio")
     if not isinstance(section, dict):
         raise ValueError("配置缺少 label_studio")
@@ -116,14 +155,15 @@ async def run(args: argparse.Namespace) -> dict[str, int]:
             project_alias=args.project,
             project_config=section,
         )
-        return await LabelStudioTaskService(client).sync_tasks(
+        sync_stats = await LabelStudioTaskService(client).sync_tasks(
             project_id=project_id,
-            records=records,
+            records=exportable_records,
             batch_size=args.batch_size,
             update_concurrency=args.update_concurrency,
             update_unannotated_predictions=args.update_unannotated_predictions,
             dry_run=args.dry_run,
         )
+        return {**local_stats, **sync_stats}
 
 
 def main() -> None:

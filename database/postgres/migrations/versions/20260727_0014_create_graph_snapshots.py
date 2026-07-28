@@ -1,7 +1,7 @@
 """create graph_snapshots table
 
 Revision ID: 20260727_0014
-Revises: 20260724_0013
+Revises: 20260722_0012
 Create Date: 2026-07-27
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "20260727_0014"
-down_revision: str | Sequence[str] | None = "20260724_0013"
+down_revision: str | Sequence[str] | None = "20260722_0012"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -14,7 +14,10 @@ from artifex.evaluation.dataset_quality import validate_annotation
 
 from .client import LabelStudioClient
 from .config import DEFAULT_PROJECTS, build_labeling_config
-from .converters import annotation_to_review, record_to_label_studio_task
+from .converters import (
+    annotation_to_review,
+    prepare_label_studio_tasks,
+)
 
 
 class LabelStudioProjectService:
@@ -100,8 +103,14 @@ class LabelStudioTaskService:
         stats: Counter[str] = Counter()
         pending: list[dict[str, Any]] = []
         updates: list[tuple[dict[str, Any], dict[str, Any]]] = []
-        for record in records:
-            task = record_to_label_studio_task(record)
+        preparation = prepare_label_studio_tasks(records)
+        if preparation.failures:
+            stats["routed_out"] = len(preparation.failures)
+        for record, task in zip(
+            preparation.records,
+            preparation.tasks,
+            strict=True,
+        ):
             current = by_record_id.get(record.record_id)
             if current is None:
                 pending.append(task)

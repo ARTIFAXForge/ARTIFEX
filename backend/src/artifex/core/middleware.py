@@ -70,13 +70,12 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             return response
         except Exception as exc:
             duration_ms = (time.perf_counter() - start_time) * 1000
-            logger.error(
+            logger.opt(exception=exc).error(
                 "Request failed: {method} {path} -> {error} ({duration_ms:.1f}ms) (request_id={request_id})",
                 method=request.method,
                 path=request.url.path,
                 error=str(exc),
                 duration_ms=duration_ms,
                 request_id=request_id,
-                exc_info=True,
             )
             raise

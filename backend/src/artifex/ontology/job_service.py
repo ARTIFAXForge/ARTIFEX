@@ -18,7 +18,6 @@ from artifex.models.job import (
     JobVersionSkill,
 )
 from artifex.storage.postgres.jobs import (
-    JobDetailRow,
     JobRepository,
     JobSkillRow,
     JobSummaryRow,

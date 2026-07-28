@@ -10,11 +10,11 @@ from typing import Annotated, Any, Protocol
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, model_validator
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from artifex.core.settings import Settings
-from artifex.evaluation.dataset_io import append_jsonl, read_jsonl, write_jsonl
+from artifex.evaluation.dataset_io import append_jsonl, write_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.evaluation.dataset_quality import validate_annotation
 from artifex.ontology import FieldCatalogEntry

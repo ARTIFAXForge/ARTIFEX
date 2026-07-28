@@ -82,6 +82,8 @@ ARTIFEX_LLM_MODEL=deepseek-v4-flash
 ARTIFEX_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_LLM_MAX_RETRIES=2
 ARTIFEX_LLM_TEMPERATURE=0.0
+ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
+ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
 
 # Import worker
 ARTIFEX_IMPORT_WORKER_CONCURRENCY=4
@@ -118,8 +120,12 @@ ARTIFEX_POSTGRES_DB=artifex
 | `ARTIFEX_LLM_TIMEOUT_SECONDS` | 单次请求超时时间，单位为秒         | `60`                       |
 | `ARTIFEX_LLM_MAX_RETRIES`     | 请求失败后的最大重试次数          | `2`                        |
 | `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
+| `ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS` | LLM 健康检查成功结果缓存秒数 | `300` |
+| `ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS` | LLM 健康检查失败结果缓存秒数 | `30` |
 
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
+`GET /api/v1/health/dependencies` 会真实检查 LLM，但会按上述窗口缓存结果，并对
+缓存过期后的并发探针做单次合并，避免常规健康检查反复消耗 Token。
 
 ### 导入 Worker 配置
 
@@ -288,13 +294,13 @@ http://127.0.0.1:8000
 启动完成后，可以访问健康检查接口：
 
 ```text
-http://127.0.0.1:8000/health
+http://127.0.0.1:8000/api/v1/health
 ```
 
 如项目启用了依赖服务检查，也可以访问：
 
 ```text
-http://127.0.0.1:8000/health/dependencies
+http://127.0.0.1:8000/api/v1/health/dependencies
 ```
 
 该接口用于检查 PostgreSQL、Neo4j、LLM 和其他外部依赖是否可以正常连接。
@@ -302,7 +308,7 @@ http://127.0.0.1:8000/health/dependencies
 也可以通过命令行测试：
 
 ```bash
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/api/v1/health
 ```
 
 ## API 文档

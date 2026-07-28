@@ -29,6 +29,27 @@ def load_openapi_schemas() -> dict[str, Any]:
     return load_openapi_document()["components"]["schemas"]
 
 
+def test_dependency_health_example_matches_nested_contract() -> None:
+    example = load_json(API_EXAMPLES / "dependency-health.json")
+    data = example["data"]
+    schema = load_openapi_schemas()["DependencyHealthResponse"]["allOf"][1][
+        "properties"
+    ]["data"]
+
+    assert data["status"] in schema["properties"]["status"]["enum"]
+    assert set(data) == {"status", "dependencies"}
+    assert set(data["dependencies"]) == {
+        "postgres",
+        "neo4j",
+        "vector_store",
+        "llm",
+    }
+    assert all(
+        {"status", "latency_ms"} <= set(dependency)
+        for dependency in data["dependencies"].values()
+    )
+
+
 def nested_value(value: Any, path: Sequence[str]) -> Any:
     for key in path:
         value = value[key]
