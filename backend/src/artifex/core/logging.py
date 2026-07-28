@@ -3,8 +3,11 @@ from __future__ import annotations
 import inspect
 import logging
 import sys
+from pathlib import Path
 
 from loguru import logger
+
+from artifex.core.settings import LoggingSettings
 
 
 LOG_FORMAT = (
@@ -16,7 +19,7 @@ LOG_FORMAT = (
 
 
 class InterceptHandler(logging.Handler):
-    """将标准 logging 记录转发到 loguru，用于统一第三方库（如 uvicorn）的日志格式。"""
+    """Forward standard-library records to Loguru."""
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -36,33 +39,63 @@ class InterceptHandler(logging.Handler):
         )
 
 
-def configure_logging() -> None:
+def configure_logging(settings: LoggingSettings | None = None) -> None:
     """
-    统一命令行日志输出。
+    Configure console output and optional rolling file persistence.
 
-    移除 loguru 默认 sink 并显式指定格式，再接管标准 logging
-    （包括 uvicorn 自身及其 access log）转发到 loguru，使所有
-    命令行输出共享同一套格式与目标。
+    Standard-library records, including Uvicorn access logs, are intercepted
+    and sent through Loguru so every sink shares the same level and format.
     """
+    settings = settings or LoggingSettings()
+
     logger.remove()
     logger.add(
         sys.stderr,
+        level=settings.log_level,
         format=LOG_FORMAT,
+        backtrace=True,
         diagnose=False,
     )
 
     logging.basicConfig(
         handlers=[InterceptHandler()],
-        level=logging.INFO,
+        level=getattr(logging, settings.log_level),
         force=True,
     )
 
-    # uvicorn 等库会在应用被导入前就为自己的 logger
-    # 挂载 handler 并关闭 propagate，需要清理后重新接管。
+    # Uvicorn and other libraries may install handlers before the application
+    # is imported. Remove them so records propagate to the root interceptor.
     for name in logging.root.manager.loggerDict:
         stdlib_logger = logging.getLogger(name)
         stdlib_logger.handlers = []
         stdlib_logger.propagate = True
+
+    if not settings.log_file_enabled:
+        return
+
+    log_path = Path(settings.log_file_path).expanduser()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    logger.add(
+        log_path,
+        level=settings.log_level,
+        format=LOG_FORMAT,
+        rotation=settings.log_rotation,
+        retention=settings.log_retention,
+        compression=settings.log_compression,
+        enqueue=settings.log_enqueue,
+        encoding="utf-8",
+        colorize=False,
+        backtrace=True,
+        diagnose=False,
+    )
+    logger.info(
+        "File logging enabled: path={}, rotation={}, retention={}, "
+        "compression={}",
+        log_path.resolve(),
+        settings.log_rotation,
+        settings.log_retention,
+        settings.log_compression,
+    )
 
 
 __all__ = ["configure_logging"]

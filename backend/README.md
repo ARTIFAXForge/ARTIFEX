@@ -18,7 +18,7 @@ ARTIFEX 后端服务基于 FastAPI 构建，负责多源岗位数据导入、岗
 * 数据校验与配置：Pydantic
 * 数据库迁移：Alembic
 * 测试框架：Pytest
-* 日志：Loguru
+* 日志：Loguru（配置与持久化方案见[日志持久化设计](../docs/deployment/logging.md)）
 
 推荐使用 Python 3.12 作为开发和部署基线，以保证当前依赖生态、CI、Docker 和生产环境的一致性。
 

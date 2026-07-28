@@ -145,6 +145,7 @@ async def lifespan(
                     await worker_task
         await container.close()
         logger.info("Dishka container closed")
+        await logger.complete()
 
 
 def create_app() -> FastAPI:

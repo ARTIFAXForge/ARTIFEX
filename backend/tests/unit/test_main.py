@@ -1,7 +1,7 @@
 import asyncio
 import re
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import Response
 from fastapi.testclient import TestClient
@@ -191,13 +191,18 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
         async with lifespan(app):
             await asyncio.sleep(0)
 
-    asyncio.run(run_lifespan())
+    with patch(
+        "artifex.main.logger.complete",
+        new_callable=AsyncMock,
+    ) as complete:
+        asyncio.run(run_lifespan())
 
     import_worker.run.assert_awaited_once_with()
     import_worker.stop.assert_called_once_with()
     graph_sync_worker.run.assert_awaited_once_with()
     graph_sync_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
+    complete.assert_awaited_once_with()
 
 
 def test_generated_openapi_uses_versioned_api_paths() -> None:

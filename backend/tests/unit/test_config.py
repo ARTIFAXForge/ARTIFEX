@@ -225,6 +225,13 @@ def test_llm_environment_example_documents_all_settings() -> None:
     example = (backend_root / ".env.example").read_text(encoding="utf-8")
 
     assert "ARTIFEX_ENV=development" in example
+    assert "ARTIFEX_LOG_LEVEL=INFO" in example
+    assert "ARTIFEX_LOG_FILE_ENABLED=true" in example
+    assert "ARTIFEX_LOG_FILE_PATH=runtime/logs/artifex.log" in example
+    assert 'ARTIFEX_LOG_ROTATION="100 MB"' in example
+    assert 'ARTIFEX_LOG_RETENTION="30 days"' in example
+    assert "ARTIFEX_LOG_COMPRESSION=zip" in example
+    assert "ARTIFEX_LOG_ENQUEUE=true" in example
     assert "ARTIFEX_LLM_BASE_URL=" in example
     assert "ARTIFEX_LLM_API_KEY=" in example
     assert "ARTIFEX_LLM_MODEL=" in example

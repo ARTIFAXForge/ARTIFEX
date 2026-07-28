@@ -1,14 +1,47 @@
+from pathlib import Path
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+_SETTINGS_CONFIG = SettingsConfigDict(
+    env_prefix="ARTIFEX_",
+    env_file=".env",
+    env_file_encoding="utf-8",
+    extra="ignore",
+)
+
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+LogCompression = Literal[
+    "gz",
+    "bz2",
+    "xz",
+    "lzma",
+    "tar",
+    "tar.gz",
+    "tar.bz2",
+    "tar.xz",
+    "zip",
+]
+
+
+class LoggingSettings(BaseSettings):
+    """Logging configuration loaded before the dependency container starts."""
+
+    model_config = _SETTINGS_CONFIG
+
+    log_level: LogLevel = "INFO"
+    log_file_enabled: bool = True
+    log_file_path: Path = Path("runtime/logs/artifex.log")
+    log_rotation: str = Field(default="100 MB", min_length=1)
+    log_retention: str = Field(default="30 days", min_length=1)
+    log_compression: LogCompression = "zip"
+    log_enqueue: bool = True
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_prefix="ARTIFEX_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
+    model_config = _SETTINGS_CONFIG
 
     environment: str = Field(
         default="development",
@@ -50,3 +83,6 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+
+
+__all__ = ["LoggingSettings", "Settings"]
