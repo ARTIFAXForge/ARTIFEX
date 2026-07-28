@@ -3,8 +3,6 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
-
 from artifex.models import Base
 from artifex.models.import_task import TaskStatus
 from artifex.models.raw_job_posting import RawJobPosting
@@ -94,3 +92,17 @@ def test_repository_skips_empty_external_id_lookup() -> None:
 
 def test_repository_gets_raw_posting_by_source_external_id() -> None:
     session = MagicMock()
+    raw_posting = make_raw_posting()
+    session.scalar = AsyncMock(return_value=raw_posting)
+
+    result = asyncio.run(
+        RawJobPostingRepository(session).get_by_source_external_id(
+            source_id="src_test_001",
+            external_id="job_001",
+        )
+    )
+
+    assert result is raw_posting
+    query = str(session.scalar.await_args.args[0])
+    assert "raw_job_postings.source_id" in query
+    assert "raw_job_postings.external_id" in query
