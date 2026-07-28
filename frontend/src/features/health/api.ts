@@ -11,12 +11,14 @@ export type DependencyHealthItem = {
   latency_ms: number | null
   error?: string
   model?: string
+  collections?: number
+  transport?: string
 }
 
-export type DependencyHealthData = Record<
-  string,
-  DependencyHealthItem
->
+export type DependencyHealthData = {
+  status: 'ok' | 'unhealthy'
+  dependencies: Record<string, DependencyHealthItem>
+}
 
 export function getHealth(
   signal?: AbortSignal,

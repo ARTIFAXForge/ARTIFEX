@@ -69,6 +69,12 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/dependency-health.json
+        "503":
+          description: 至少一个依赖不可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependencyHealthResponse"
 
   /data-sources:
     get:
@@ -2357,13 +2363,34 @@ components:
           properties:
             data:
               type: object
-              additionalProperties:
-                type: object
-                properties:
-                  status:
-                    type: string
-                  latency_ms:
-                    type: integer
+              required: [status, dependencies]
+              properties:
+                status:
+                  type: string
+                  enum: [ok, unhealthy]
+                dependencies:
+                  type: object
+                  additionalProperties:
+                    $ref: "#/components/schemas/DependencyHealthItem"
+
+    DependencyHealthItem:
+      type: object
+      required: [status, latency_ms]
+      additionalProperties: true
+      properties:
+        status:
+          type: string
+        latency_ms:
+          type: [number, "null"]
+        error:
+          type: string
+        model:
+          type: string
+        collections:
+          type: integer
+          minimum: 0
+        transport:
+          type: string
 
     DataSourceResponse:
       allOf:

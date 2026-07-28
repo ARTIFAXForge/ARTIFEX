@@ -27,6 +27,13 @@ def qdrant_settings(**overrides: object) -> Settings:
         "postgres_user": "artifex_user",
         "postgres_password": SecretStr("postgres-secret"),
         "postgres_db": "artifex_db",
+        "qdrant_host": "localhost",
+        "qdrant_port": 6333,
+        "qdrant_grpc_port": None,
+        "qdrant_prefer_grpc": False,
+        "qdrant_https": False,
+        "qdrant_api_key": None,
+        "qdrant_timeout_seconds": 10,
     }
     values.update(overrides)
     return Settings(**values)
@@ -103,6 +110,26 @@ def test_create_qdrant_client_passes_api_key_and_https() -> None:
     assert kwargs["https"] is True
     assert kwargs["api_key"] == "qdrant-cloud-key"
     assert kwargs["timeout"] == 10.0
+
+
+def test_create_qdrant_client_passes_false_https_with_api_key() -> None:
+    client = _make_mock_client()
+    with patch(
+        "artifex.storage.qdrant.database.AsyncQdrantClient",
+        return_value=client,
+    ) as constructor:
+        result = create_qdrant_client(qdrant_settings(
+            qdrant_host="vector.internal",
+            qdrant_port=6333,
+            qdrant_https=False,
+            qdrant_api_key=SecretStr("qdrant-internal-key"),
+        ))
+
+    assert result.prefer_grpc is False
+    kwargs = constructor.call_args.kwargs
+    assert kwargs["host"] == "vector.internal"
+    assert kwargs["https"] is False
+    assert kwargs["api_key"] == "qdrant-internal-key"
 
 
 def test_create_qdrant_client_enables_grpc_when_configured() -> None:
@@ -254,6 +281,38 @@ def test_check_dependencies_includes_vector_store() -> None:
         assert vector["collections"] == 0
         assert vector["transport"] == "http"
         qdrant_manager.health_check.assert_awaited_once_with()
+
+    asyncio.run(run())
+
+
+def test_llm_health_check_is_cached_between_dependency_probes() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            llm_model,
+            settings,
+        ) = _mock_health_service_dependencies()
+        model_request = AsyncMock(
+            return_value=SimpleNamespace(model_name="mock-model")
+        )
+        with patch(
+            "artifex.core.health.model_request",
+            new=model_request,
+        ):
+            service = HealthCheckService(
+                session_factory=session_factory,
+                neo4j_driver=neo4j_driver,
+                qdrant_manager=qdrant_manager,
+                llm_model=llm_model,
+                settings=settings,
+            )
+            first = await service.check_llm()
+            second = await service.check_llm()
+
+        assert first == second
+        model_request.assert_awaited_once()
 
     asyncio.run(run())
 

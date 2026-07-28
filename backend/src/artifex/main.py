@@ -11,10 +11,11 @@ if sys.platform == "win32":
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
+from starlette.exceptions import HTTPException
 
 from artifex.api.router import api_router
 from artifex.api.responses import api_error
@@ -166,9 +167,13 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(
-        _request: object,
+        request: Request,
         exception: HTTPException,
     ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        headers = dict(exception.headers or {})
+        if request_id:
+            headers.setdefault("X-Request-ID", request_id)
         return JSONResponse(
             status_code=exception.status_code,
             content=api_error(
@@ -176,8 +181,9 @@ def create_app() -> FastAPI:
                 exception.detail
                 if isinstance(exception.detail, str)
                 else str(exception.detail),
+                request_id=request_id,
             ),
-            headers=exception.headers,
+            headers=headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -208,18 +214,26 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(
-        _request: object,
-        _exception: Exception,
+        request: Request,
+        exception: Exception,
     ) -> JSONResponse:
-        logger.opt(exception=True).error(
+        request_id = getattr(request.state, "request_id", None)
+        logger.opt(exception=exception).error(
             "Unhandled server error"
+        )
+        headers = (
+            {"X-Request-ID": request_id}
+            if request_id
+            else None
         )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=api_error(
                 "INTERNAL_ERROR",
                 "服务器内部错误，请稍后重试",
+                request_id=request_id,
             ),
+            headers=headers,
         )
 
     app.include_router(api_router)

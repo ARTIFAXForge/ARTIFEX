@@ -141,7 +141,7 @@ npm.cmd run test:coverage
 npm.cmd run build
 ```
 
-提交前至少运行 ESLint、TypeScript 类型检查和核心纯逻辑测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。当前测试尚未覆盖 React 组件、API 请求和端到端链路，也尚未接入前端 CI，因此这些检查仍需由开发者在本地完成。
+提交前至少运行 ESLint、TypeScript 类型检查和核心纯逻辑测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试尚未覆盖 React 组件、API 请求和端到端链路，这些部分仍需本地联调或 E2E 验证。
 
 ## 开发与 Pull Request 规范
 
@@ -150,7 +150,7 @@ npm.cmd run build
 - 暂存前先用 `git status --short` 和 `git diff -- <path>` 核对范围，使用明确文件路径暂存，避免用 `git add .` 带入本地资源、构建产物或无关改动。
 - 不提交 `.env`、API Key、数据库密码、`node_modules/`、`dist/`、日志、临时输出或未经确认的本地素材。
 - 提交前至少执行 `npm.cmd run lint`、`npx.cmd tsc --noEmit` 和 `git diff --check`；需要验证生产构建时再执行 `npm.cmd run build`。
-- 当前仓库的 `AI PR Review` 工作流只在 PR 非 Draft 时执行后端测试和 AI Review，全部通过后会自动 squash merge 并删除远端分支。PR 应保持 Draft，直到负责人明确接受该自动合并流程。
+- 当前仓库的 `AI PR Review` 工作流只在 PR 非 Draft 时执行后端 Ruff/测试、前端测试/ESLint/构建、GitHub 自动化脚本测试和 AI Review，全部通过后会自动 squash merge 并删除远端分支。PR 应保持 Draft，直到负责人明确接受该自动合并流程。
 
 ## 目录结构
 
@@ -186,7 +186,7 @@ frontend/
 | 健康检查 | 已封装服务健康和依赖健康两个接口；Dashboard 展示依赖服务状态，基础健康接口保留为请求能力 | 仓库后端已有服务健康和依赖健康两个 API |
 | JD 导入任务 | 已实现数据源专属的单条/批量导入、创建前校验预览、按源任务列表、条目明细、终态重跑/失败条目重试、确认与冲突反馈；列表和详情只对活动任务条件轮询 | 仓库后端已有任务创建、列表、详情、条目明细、重跑和失败条目重试 6 个操作，并在生命周期中启动 Import Worker；部署环境中的真实状态推进仍需联调确认 |
 | 数据清洗与抽取 | 尚未实现独立交互界面 | 确定性清洗、岗位抽取、进度与失败记录已经接入 Import Worker |
-| 岗位发现、演化与图谱 | 尚未实现 | 当前主要是 OpenAPI、JSON Schema 和 Mock 示例 |
+| 岗位发现、演化与图谱 | 尚未实现 | 岗位/领域图谱查询和图谱快照构建/导出已有 4 个真实路由；岗位发现与演化仍仅有 OpenAPI 和 Mock 示例 |
 | 简历、匹配与推荐 | 尚未实现 | 当前主要是 OpenAPI、JSON Schema 和 Mock 示例 |
 | 评测 | 尚未实现 | 当前主要是 OpenAPI 和 Mock 示例 |
 
@@ -194,12 +194,12 @@ frontend/
 
 ### 前后端接口对齐快照
 
-以当前仓库代码为准，FastAPI 实际注册 18 条唯一路径、24 个 HTTP 操作；前端封装 17 个有效操作，并为其中 16 个提供可见页面交互或 Dashboard 概览。
+以当前仓库代码为准，FastAPI 实际注册 22 条唯一路径、28 个 HTTP 操作；前端封装 17 个有效操作，并为其中 16 个提供可见页面交互或 Dashboard 概览。
 
 | 接口 | 前端 | 仓库后端 | 当前结论 |
 | --- | --- | --- | --- |
 | `GET /health` | 已封装，未展示 | 已实现 | 请求字段匹配，缺少可见健康页 |
-| `GET /health/dependencies` | 已用于 Dashboard | 已实现 | 展示依赖状态和延迟；允许读取后端 503 中的成功响应信封 |
+| `GET /health/dependencies` | 已用于 Dashboard | 已实现 | 读取 `status + dependencies` 嵌套结构，展示依赖状态和延迟；允许读取后端 503 中的成功响应信封 |
 | `GET /data-sources` | 已实现页面 | 已实现 | 分页和 `source_type` 筛选匹配 |
 | `POST /data-sources` | 已实现表单 | 已实现 | 字段、枚举和主要长度限制匹配 |
 | `GET /fields` | 已实现页面 | 已实现 | 支持分页和 `draft`、`needs_review`、`approved`、`rejected`、`published`、`archived` 六种状态筛选 |
@@ -209,7 +209,17 @@ frontend/
 | `GET /review-items` | 已实现页面 | 已实现 | 独立审核中心支持资源类型、六态筛选、分页和后端 `allowed_actions` 只读展示 |
 | `POST /review-items/{resource_type}/{resource_id}/transitions` | 未封装 | 已实现 | 统一生命周期迁移；请求必须携带 `action`、`expected_status`、`actor_id`，`note` 按动作可选或必填 |
 | `GET /jobs` | 已用于 Dashboard | 已实现 | 分页结构和 Dashboard 读取总量的方式匹配 |
+| `POST /jobs` | 未封装 | 已实现 | 创建人工岗位草稿版本 |
+| `GET /jobs/{job_id}` | 未封装 | 已实现 | 返回当前岗位版本、技能和 Evidence |
+| `PATCH /jobs/{job_id}` | 未封装 | 已实现 | 基于已有岗位创建新草稿版本 |
 | `GET /skills` | 已用于 Dashboard | 已实现 | Dashboard 只读取分页总量，不承担技能管理 |
+| `POST /skills` | 未封装 | 已实现 | 创建技能草稿及别名 |
+| `POST /skills/merge` | 未封装 | 已实现 | 原子合并技能、别名、岗位关系和 Evidence |
+| `GET /graphs/jobs/{job_id}` | 未封装 | 已实现 | 查询已投影岗位图谱 |
+| `GET /graphs/fields/{field}` | 未封装 | 已实现 | 查询领域全景图谱 |
+| `POST /graphs/snapshots` | 未封装 | 已实现 | 构建并持久化图谱快照 |
+| `GET /graphs/snapshots/{snapshot_id}/export` | 未封装 | 已实现 | 导出快照节点、边与统计 |
+| `GET /audit-logs` | 未封装 | 已实现 | 查询统一审核和技能合并审计 |
 | `GET /imports` | 已实现页面 | 已实现 | 全局任务中心支持分页、状态和数据源筛选；专属导入页自动锁定 `source_id` |
 | `POST /imports/job-postings` | 已实现单条与批量 JD 表单 | 已实现 | 表单从数据源列表进入并锁定 `source_id`；批量模式复用正式 `items` 数组，支持 JSON 文本或文件、提交前字段校验和预览 |
 | `GET /imports/{task_id}` | 已实现页面内详情 | 已实现 | 基础字段和结构化 `result` 匹配；`result_id` 尚未由仓库后端填充 |
@@ -217,7 +227,7 @@ frontend/
 | `POST /imports/{task_id}/rerun` | 已实现终态任务操作 | 已实现 | 提供二次确认、409 冲突反馈和新任务跳转 |
 | `POST /imports/{task_id}/retry-failed` | 已实现失败条目重试 | 已实现 | 只对具有失败条目的终态任务启用，并提供二次确认和新任务跳转 |
 
-仓库 OpenAPI 当前定义 46 个操作。按“已有有效请求封装”计算，前端覆盖 17/46，约 37.0%；按“已有可见页面交互或概览”计算，覆盖 16/46，约 34.8%。相对仓库真实后端操作，封装覆盖 17/24，约 70.8%，可见交互覆盖 16/24，约 66.7%。这些比例只描述接口覆盖，不代表视觉质量、算法效果或比赛验收完成度。
+仓库 OpenAPI 当前定义 46 个操作。按“已有有效请求封装”计算，前端覆盖 17/46，约 37.0%；按“已有可见页面交互或概览”计算，覆盖 16/46，约 34.8%。相对仓库真实后端操作，封装覆盖 17/28，约 60.7%，可见交互覆盖 16/28，约 57.1%。这些比例只描述接口覆盖，不代表视觉质量、算法效果或比赛验收完成度。
 
 ### 已知契约与实现差异
 
@@ -283,13 +293,13 @@ frontend/
 
 ## 后续开发顺序
 
-1. 补齐 React 组件、请求竞态和端到端测试，并把现有测试接入前端 CI 门禁。
+1. 补齐 React 组件、请求竞态和端到端测试；纯逻辑测试、ESLint 和生产构建已经接入 PR 门禁。
 2. 由后端修正规范 OpenAPI 的 nullable、必填字段和错误响应，并确认 `result`、`result_id`、部署状态流转及列表/详情一致性。
 3. 确认 `actor_id` 的正式来源，并使用六态、note-required、404 与 409 的稳定无污染样本，为现有独立审核中心补齐 transitions 写操作。
 4. 在真实后端和稳定五状态样本上联调条件轮询、条目明细、重跑和失败条目重试。
 5. 引入正式 URL 路由和可恢复的深层链接。
-6. 实现岗位管理、新岗位发现、既有岗位演化和人工审核流程。
-7. 实现技能点级岗位图谱、简历解析、人岗匹配和学习路径。
+6. 为现有岗位、技能、审核和图谱后端路由补齐前端管理界面，再实现新岗位发现与既有岗位演化。
+7. 在现有图谱查询基础上实现技能点级可视化，再开发简历解析、人岗匹配和学习路径。
 8. 实现评测数据集、指标结果和失败样本页面。
 
 ## API 契约

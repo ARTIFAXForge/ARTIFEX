@@ -14,6 +14,8 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_MAX_RETRIES",
     "ARTIFEX_LLM_TEMPERATURE",
     "ARTIFEX_LLM_THINKING_ENABLED",
+    "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
+    "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
 )
 POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_HOST",
@@ -113,6 +115,8 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_max_retries == 2
     assert settings.llm_temperature == 0.0
     assert settings.llm_thinking_enabled is None
+    assert settings.llm_health_cache_ttl_seconds == 300.0
+    assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
     assert settings.import_worker_concurrency == 4
     assert settings.import_worker_poll_interval_seconds == 1.0

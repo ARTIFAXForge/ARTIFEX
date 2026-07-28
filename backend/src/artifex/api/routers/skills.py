@@ -17,6 +17,7 @@ from artifex.api.schemas.skill import (
     SkillMutationData,
     SkillMutationResponse,
 )
+from artifex.core.middleware import request_id_var
 from artifex.models.enums import ReviewStatus, SkillCategory
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
@@ -166,6 +167,7 @@ async def merge_skills(
                 target_skill_id=payload.target_skill_id,
                 merged_skill_ids=payload.merged_skill_ids,
                 reason=payload.reason,
+                request_id=request_id_var.get() or None,
             )
         )
     except SkillValidationError as error:

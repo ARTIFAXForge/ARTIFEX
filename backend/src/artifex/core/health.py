@@ -46,6 +46,14 @@ class HealthCheckService:
         self._qdrant_manager = qdrant_manager
         self._llm_model = llm_model
         self._neo4j_database = settings.neo4j_db
+        self._llm_health_cache_ttl_seconds = (
+            settings.llm_health_cache_ttl_seconds
+        )
+        self._llm_health_error_cache_ttl_seconds = (
+            settings.llm_health_error_cache_ttl_seconds
+        )
+        self._llm_health_cache: tuple[float, DependencyStatus] | None = None
+        self._llm_health_lock = asyncio.Lock()
 
     @staticmethod
     def _calculate_latency_ms(
@@ -267,8 +275,38 @@ class HealthCheckService:
         """
         检查 LLM 是否能够正常处理请求。
 
-        该检查会真实调用模型，因此会产生少量 Token 消耗。
+        该检查会真实调用模型，因此按成功/失败分别缓存，避免健康探针重复消耗
+        Token；缓存过期后的并发请求只会触发一次实际检查。
         """
+        cached = self._cached_llm_status()
+        if cached is not None:
+            return cached
+        async with self._llm_health_lock:
+            cached = self._cached_llm_status()
+            if cached is not None:
+                return cached
+            status = await self._check_llm_uncached()
+            self._llm_health_cache = (perf_counter(), status)
+            return dict(status)
+
+    def _cached_llm_status(self) -> DependencyStatus | None:
+        cached = self._llm_health_cache
+        if cached is None:
+            return None
+        checked_at, status = cached
+        ttl_seconds = (
+            self._llm_health_cache_ttl_seconds
+            if status["status"] == "ok"
+            else self._llm_health_error_cache_ttl_seconds
+        )
+        if perf_counter() - checked_at >= ttl_seconds:
+            return None
+        return dict(status)
+
+    async def _check_llm_uncached(
+        self,
+    ) -> DependencyStatus:
+        """执行一次真实 LLM 健康检查。"""
         started_at = perf_counter()
 
         try:

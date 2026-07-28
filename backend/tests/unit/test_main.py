@@ -115,6 +115,53 @@ def test_dependency_health_endpoint_returns_503_when_unhealthy() -> None:
     assert body["data"]["dependencies"]["postgres"]["status"] == "error"
 
 
+def test_unknown_route_uses_common_error_envelope_and_request_id() -> None:
+    client = TestClient(create_app())
+
+    response = client.get(
+        "/api/v1/missing",
+        headers={"X-Request-ID": "review_request_123"},
+    )
+
+    assert response.status_code == 404
+    assert response.headers["X-Request-ID"] == "review_request_123"
+    assert response.json() == {
+        "success": False,
+        "data": None,
+        "error": {
+            "code": "HTTP_404",
+            "message": "Not Found",
+        },
+        "meta": {
+            "request_id": "review_request_123",
+            "timestamp": response.json()["meta"]["timestamp"],
+        },
+    }
+
+
+def test_unhandled_error_preserves_request_id_in_header_and_body() -> None:
+    app = create_app()
+
+    @app.get("/__test/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.get(
+        "/__test/boom",
+        headers={"X-Request-ID": "review_request_500"},
+    )
+
+    assert response.status_code == 500
+    assert response.headers["X-Request-ID"] == "review_request_500"
+    assert response.json()["error"] == {
+        "code": "INTERNAL_ERROR",
+        "message": "服务器内部错误，请稍后重试",
+    }
+    assert response.json()["meta"]["request_id"] == "review_request_500"
+
+
 def test_lifespan_starts_and_stops_background_workers() -> None:
     health_service = MagicMock(spec=HealthCheckService)
     health_service.check_dependencies = AsyncMock(
@@ -183,3 +230,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/skills",
         "/api/v1/skills/merge",
     ]
+    dependency_responses = response.json()["paths"][
+        "/api/v1/health/dependencies"
+    ]["get"]["responses"]
+    assert set(dependency_responses) == {"200", "503"}

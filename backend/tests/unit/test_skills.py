@@ -59,7 +59,9 @@ class FakeSkillRepository:
 
 class FakeAuditLogRepository:
     def __init__(self) -> None:
-        self.skill_merge: tuple[str, list[str], str, MergeStats] | None = None
+        self.skill_merge: (
+            tuple[str, list[str], str, MergeStats, str | None] | None
+        ) = None
 
     def record_skill_merge(
         self,
@@ -68,8 +70,15 @@ class FakeAuditLogRepository:
         merged_skill_ids: list[str],
         reason: str,
         stats: MergeStats,
+        request_id: str | None = None,
     ) -> None:
-        self.skill_merge = (target_skill_id, merged_skill_ids, reason, stats)
+        self.skill_merge = (
+            target_skill_id,
+            merged_skill_ids,
+            reason,
+            stats,
+            request_id,
+        )
 
 
 class FakeOutboxRepository:
@@ -230,6 +239,7 @@ def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
                 target_skill_id="skill_python",
                 merged_skill_ids=["skill_py_dev"],
                 reason="synonym",
+                request_id="req_skill_merge_001",
             )
         )
     )
@@ -243,6 +253,7 @@ def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
         ["skill_py_dev"],
         "synonym",
     )
+    assert audit.skill_merge[4] == "req_skill_merge_001"
     assert outbox.skill_merged == (
         "skill_python",
         ["skill_py_dev"],

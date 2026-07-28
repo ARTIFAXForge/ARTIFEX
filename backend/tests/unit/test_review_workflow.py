@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.routers.reviews import transition_review_item
 from artifex.api.schemas.review import ReviewTransitionRequest
+from artifex.core.middleware import request_id_var
 from artifex.main import create_app
 from artifex.models.audit import AuditLog
 from artifex.models.enums import (
@@ -484,14 +485,18 @@ def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
         note="审核通过",
     )
 
-    response = asyncio.run(
-        transition_review_item(
-            ReviewResourceType.SKILL,
-            "skill_python",
-            payload,
-            service,
+    token = request_id_var.set("req_review_transition_001")
+    try:
+        response = asyncio.run(
+            transition_review_item(
+                ReviewResourceType.SKILL,
+                "skill_python",
+                payload,
+                service,
+            )
         )
-    )
+    finally:
+        request_id_var.reset(token)
 
     assert response["data"] == {
         "resource_type": "skill",
@@ -502,6 +507,8 @@ def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
         "allowed_actions": ["publish", "withdraw"],
         "audit_id": "audit_review_001",
     }
+    command = service.transition.await_args.args[0]
+    assert command.request_id == "req_review_transition_001"
 
     service.transition = AsyncMock(
         side_effect=ReviewItemNotFoundError("missing")
