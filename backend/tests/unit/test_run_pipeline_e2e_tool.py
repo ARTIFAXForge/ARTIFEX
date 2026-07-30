@@ -1,0 +1,869 @@
+from __future__ import annotations
+
+import asyncio
+import ast
+from datetime import UTC, datetime
+from decimal import Decimal
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[3]
+TOOL_PATH = ROOT / "backend" / "tools" / "run_pipeline_e2e.py"
+
+
+def load_tool() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "run_pipeline_e2e_tool",
+        TOOL_PATH,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_module_header_documents_usage_and_automatic_cleanup() -> None:
+    tool = load_tool()
+
+    assert tool.__doc__ is not None
+    assert "使用方法" in tool.__doc__
+    assert "clear_graph.py" in tool.__doc__
+    assert "clear_database.py" in tool.__doc__
+    assert "会删除既有业务数据" in tool.__doc__
+    assert "最终失败率" in tool.__doc__
+    assert "平均每条处理时间" in tool.__doc__
+
+
+@pytest.mark.parametrize(
+    "filename,command",
+    [
+        ("clear_database.py", "uv run python tools/clear_database.py"),
+        ("clear_graph.py", "uv run python tools/clear_graph.py"),
+    ],
+)
+def test_cleanup_script_headers_document_usage(
+    filename: str,
+    command: str,
+) -> None:
+    source = (TOOL_PATH.parent / filename).read_text(encoding="utf-8")
+    module_doc = ast.get_docstring(ast.parse(source))
+
+    assert module_doc is not None
+    assert "使用方法" in module_doc
+    assert command in module_doc
+    assert "run_pipeline_e2e.py" in module_doc
+
+
+def test_actions_to_publish_cover_supported_review_states() -> None:
+    tool = load_tool()
+
+    assert tool.actions_to_publish("draft") == (
+        ("submit", "draft"),
+        ("approve", "needs_review"),
+        ("publish", "approved"),
+    )
+    assert tool.actions_to_publish("needs_review")[-1] == (
+        "publish",
+        "approved",
+    )
+    assert tool.actions_to_publish("approved") == (("publish", "approved"),)
+    assert tool.actions_to_publish("published") == ()
+
+    with pytest.raises(tool.PipelineE2EError, match="无法自动发布"):
+        tool.actions_to_publish("archived")
+
+
+@pytest.mark.parametrize("environment", ["production", " PROD ", "Production"])
+def test_production_guard_rejects_write_test(environment: str) -> None:
+    tool = load_tool()
+
+    with pytest.raises(tool.PipelineE2EError, match="不能在生产环境"):
+        tool.assert_non_production(environment)
+
+
+def test_clear_test_datastores_clears_graph_before_postgres(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    events: list[str] = []
+    graph_counts = iter(((608, 1012), (0, 0)))
+    postgres_counts = iter(
+        (
+            {"jobs": 50, "skills": 292},
+            {"jobs": 0, "skills": 0},
+        )
+    )
+
+    class FakeGraphDriver:
+        async def verify_connectivity(self) -> None:
+            events.append("graph.verify")
+
+        async def close(self) -> None:
+            events.append("graph.close")
+
+    class FakePostgresEngine:
+        async def dispose(self) -> None:
+            events.append("postgres.dispose")
+
+    async def get_graph_counts(
+        _driver: object,
+        database: str,
+    ) -> tuple[int, int]:
+        assert database == "neo4j-test"
+        events.append("graph.count")
+        return next(graph_counts)
+
+    async def clear_graph(_driver: object, database: str) -> None:
+        assert database == "neo4j-test"
+        events.append("graph.clear")
+
+    async def get_database_information(
+        _engine: object,
+        schema: str,
+    ) -> tuple[str, list[str]]:
+        assert schema == "public"
+        events.append("postgres.info")
+        return "artifex_test", ["jobs", "skills"]
+
+    async def count_table_rows(
+        _engine: object,
+        schema: str,
+        table_names: list[str],
+    ) -> dict[str, int]:
+        assert schema == "public"
+        assert table_names == ["jobs", "skills"]
+        events.append("postgres.count")
+        return next(postgres_counts)
+
+    async def truncate_tables(
+        _engine: object,
+        schema: str,
+        table_names: list[str],
+        *,
+        cascade: bool,
+    ) -> None:
+        assert schema == "public"
+        assert table_names == ["jobs", "skills"]
+        assert cascade is False
+        events.append("postgres.truncate")
+
+    clear_database_tool = SimpleNamespace(
+        DEFAULT_SCHEMA="public",
+        count_table_rows=count_table_rows,
+        get_database_information=get_database_information,
+        truncate_tables=truncate_tables,
+    )
+    clear_graph_tool = SimpleNamespace(
+        clear_graph=clear_graph,
+        get_graph_counts=get_graph_counts,
+    )
+    monkeypatch.setattr(
+        tool,
+        "_load_cleanup_tools",
+        lambda: (clear_database_tool, clear_graph_tool),
+    )
+    monkeypatch.setattr(
+        tool,
+        "create_neo4j_driver",
+        lambda _settings: FakeGraphDriver(),
+    )
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_engine",
+        lambda _settings: FakePostgresEngine(),
+    )
+
+    result = asyncio.run(
+        tool.clear_test_datastores(
+            SimpleNamespace(
+                environment="test",
+                neo4j_db="neo4j-test",
+            )
+        )
+    )
+
+    assert events == [
+        "graph.verify",
+        "graph.count",
+        "graph.clear",
+        "graph.count",
+        "graph.close",
+        "postgres.info",
+        "postgres.count",
+        "postgres.truncate",
+        "postgres.count",
+        "postgres.dispose",
+    ]
+    assert result["order"] == ["neo4j", "postgres"]
+    assert result["neo4j"]["nodes_before"] == 608
+    assert result["neo4j"]["nodes_after"] == 0
+    assert result["postgres"]["rows_before"] == 342
+    assert result["postgres"]["rows_after"] == 0
+
+
+def test_clear_test_datastores_stops_when_graph_cleanup_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    graph_counts = iter(((3, 4), (1, 0)))
+
+    class FakeGraphDriver:
+        async def verify_connectivity(self) -> None:
+            return None
+
+        async def close(self) -> None:
+            return None
+
+    async def get_graph_counts(
+        _driver: object,
+        _database: str,
+    ) -> tuple[int, int]:
+        return next(graph_counts)
+
+    async def clear_graph(_driver: object, _database: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        tool,
+        "_load_cleanup_tools",
+        lambda: (
+            SimpleNamespace(),
+            SimpleNamespace(
+                clear_graph=clear_graph,
+                get_graph_counts=get_graph_counts,
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        tool,
+        "create_neo4j_driver",
+        lambda _settings: FakeGraphDriver(),
+    )
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_engine",
+        lambda _settings: pytest.fail("Neo4j 清库未通过时不应开始清理 PostgreSQL"),
+    )
+
+    with pytest.raises(tool.PipelineE2EError, match="Neo4j 清库校验失败"):
+        asyncio.run(
+            tool.clear_test_datastores(
+                SimpleNamespace(
+                    environment="test",
+                    neo4j_db="neo4j-test",
+                )
+            )
+        )
+
+
+def test_normalize_label_studio_task_uses_annotation_text_unchanged() -> None:
+    tool = load_tool()
+
+    item = tool.normalize_job_input(
+        {
+            "id": 27003,
+            "data": {
+                "annotation_text": "GIS开发工程师\n负责 GIS 系统开发。",
+                "company": "Example",
+            },
+        },
+        run_id="run-001",
+        index=0,
+        label_studio_project_id=7,
+    )
+
+    assert item == {
+        "external_id": "ls-p7-task-27003",
+        "title": "GIS开发工程师",
+        "raw_text": "GIS开发工程师\n负责 GIS 系统开发。",
+        "company": "Example",
+    }
+
+
+def test_build_job_from_json_keeps_supported_fields_and_original_text(
+    tmp_path: Path,
+) -> None:
+    tool = load_tool()
+    input_path = tmp_path / "job.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "external_id": "caller-value",
+                "title": "数据工程师",
+                "raw_text": "使用 Python 构建数据管道。",
+                "company": "Example",
+                "location": "Shanghai",
+                "ignored": "not forwarded",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    items, metadata = tool.build_job_inputs("run-002", input_path)
+
+    assert items == [
+        {
+            "external_id": "artifex-pipeline-e2e-run-002-0001",
+            "title": "数据工程师",
+            "raw_text": "使用 Python 构建数据管道。",
+            "company": "Example",
+            "location": "Shanghai",
+        }
+    ]
+    assert metadata["kind"] == "json"
+    assert metadata["selected_count"] == 1
+
+
+def test_build_label_studio_export_preserves_task_provenance(
+    tmp_path: Path,
+) -> None:
+    tool = load_tool()
+    input_path = tmp_path / "label-studio.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "label_studio": {
+                    "project_id": 7,
+                    "project_title": "JD-Gold-Review",
+                },
+                "tasks": [
+                    {
+                        "id": 27004,
+                        "data": {"annotation_text": "内容策略实习生-TikTok\n岗位职责"},
+                    },
+                    {
+                        "id": 27005,
+                        "data": {"raw_text": "总经理助理\n协助总经理工作"},
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    items, metadata = tool.build_job_inputs("run-003", input_path)
+
+    assert [item["external_id"] for item in items] == [
+        "ls-p7-task-27004",
+        "ls-p7-task-27005",
+    ]
+    assert [item["title"] for item in items] == [
+        "内容策略实习生-TikTok",
+        "总经理助理",
+    ]
+    assert metadata["kind"] == "label_studio_export"
+    assert metadata["project_id"] == 7
+
+
+def test_label_studio_selection_is_stable_unique_and_skips_unusable() -> None:
+    tool = load_tool()
+    tasks = [
+        {"id": 4, "data": {"annotation_text": "重复岗位\n同一份 JD"}},
+        {"id": 2, "data": {"annotation_text": ""}},
+        {"id": 3, "data": {"annotation_text": "重复岗位\n同一份 JD"}},
+        {"id": 1, "data": {"annotation_text": "第一条\n职责 A"}},
+        {"id": 5, "data": {"annotation_text": "第三条\n职责 C"}},
+    ]
+
+    items, metadata = tool.select_label_studio_job_inputs(
+        tasks,
+        project_id=7,
+        count=3,
+        run_id="run-004",
+    )
+
+    assert metadata["selected_task_ids"] == [1, 3, 5]
+    assert [item["external_id"] for item in items] == [
+        "ls-p7-task-1",
+        "ls-p7-task-3",
+        "ls-p7-task-5",
+    ]
+    assert {item["raw_text"] for item in items} == {
+        "第一条\n职责 A",
+        "重复岗位\n同一份 JD",
+        "第三条\n职责 C",
+    }
+    assert {item["task_id"] for item in metadata["skipped"]} == {2, 4}
+
+
+def test_output_directory_is_unique_and_never_overwritten(
+    tmp_path: Path,
+) -> None:
+    tool = load_tool()
+
+    output = tool.create_output_directory(tmp_path, "run-001")
+    (output / "existing.txt").write_text("preserve", encoding="utf-8")
+
+    with pytest.raises(tool.PipelineE2EError, match="拒绝覆盖"):
+        tool.create_output_directory(tmp_path, "run-001")
+    assert (output / "existing.txt").read_text(encoding="utf-8") == "preserve"
+
+
+def test_json_conversion_preserves_precision_and_binary_data() -> None:
+    tool = load_tool()
+
+    value = tool.to_json_value(
+        {
+            "decimal": Decimal("0.123400"),
+            "timestamp": datetime(2026, 7, 29, 12, 0, tzinfo=UTC),
+            "binary": b"\x00\xff",
+        }
+    )
+
+    assert value == {
+        "decimal": "0.123400",
+        "timestamp": "2026-07-29T12:00:00+00:00",
+        "binary": {"$encoding": "base64", "$value": "AP8="},
+    }
+
+
+def test_processing_metrics_report_failure_rate_and_average_time() -> None:
+    tool = load_tool()
+
+    metrics = tool.build_processing_metrics(
+        total_items=4,
+        succeeded_items=3,
+        import_duration_seconds=10.0,
+        attempts=[
+            {"submitted_count": 4},
+            {"submitted_count": 1},
+        ],
+    )
+
+    assert metrics == {
+        "total_items": 4,
+        "succeeded_items": 3,
+        "failed_items": 1,
+        "failure_rate": 0.25,
+        "failure_rate_percent": 25.0,
+        "import_duration_seconds": 10.0,
+        "average_processing_seconds_per_item": 2.5,
+        "attempt_count": 2,
+        "attempted_items_including_retries": 5,
+        "retried_items": 1,
+        "failure_rate_basis": "final_unique_input_items",
+        "average_time_basis": (
+            "import_wall_clock_seconds_per_original_item_including_retries"
+        ),
+    }
+    assert tool.format_processing_metrics(metrics) == (
+        "成功 3 条，失败 1 条，最终失败率 25.00%；导入耗时 10.000 秒，平均 2.500 秒/条"
+    )
+
+    with pytest.raises(tool.PipelineE2EError, match="成功条数不合法"):
+        tool.build_processing_metrics(
+            total_items=4,
+            succeeded_items=5,
+            import_duration_seconds=10.0,
+            attempts=[],
+        )
+
+
+def test_graph_visualization_payload_requires_resolvable_relationships() -> None:
+    tool = load_tool()
+    exported_at = datetime(2026, 7, 30, 1, 0, tzinfo=UTC)
+    payload = tool.build_graph_visualization_payload(
+        nodes=[
+            {
+                "element_id": "node-job",
+                "labels": ["Job"],
+                "properties": {"job_id": "job_1", "name": "数据工程师"},
+            },
+            {
+                "element_id": "node-skill",
+                "labels": ["Skill"],
+                "properties": {"skill_id": "skill_1", "name": "Python"},
+            },
+        ],
+        edges=[
+            {
+                "source_element_id": "node-job",
+                "target_element_id": "node-skill",
+                "relationship_id": "rel-1",
+                "rel_type": "REQUIRES",
+                "properties": {"confidence": 0.9},
+            }
+        ],
+        stats={"job_count": 1, "skill_count": 1},
+        database="neo4j",
+        exported_at=exported_at,
+        processing_metrics={
+            "failure_rate_percent": 25.0,
+            "average_processing_seconds_per_item": 2.5,
+        },
+    )
+
+    assert payload["format"] == "artifex-neo4j-visualization-v1"
+    assert payload["nodes"][0]["element_id"] == "node-job"
+    assert payload["edges"][0]["rel_type"] == "REQUIRES"
+    assert payload["processing_metrics"]["failure_rate_percent"] == 25.0
+
+    with pytest.raises(tool.PipelineE2EError, match="缺失端点"):
+        tool.build_graph_visualization_payload(
+            nodes=payload["nodes"],
+            edges=[
+                {
+                    "source_element_id": "node-job",
+                    "target_element_id": "missing-node",
+                    "relationship_id": "rel-missing",
+                }
+            ],
+            stats={},
+            database="neo4j",
+            exported_at=exported_at,
+        )
+
+
+def test_render_graph_html_is_self_contained_and_script_safe() -> None:
+    tool = load_tool()
+    payload = {
+        "format": "artifex-neo4j-visualization-v1",
+        "database": "neo4j",
+        "exported_at": "2026-07-30T01:00:00+08:00",
+        "stats": {"job_count": 1, "skill_count": 1},
+        "processing_metrics": {
+            "failure_rate_percent": 25.0,
+            "average_processing_seconds_per_item": 2.5,
+        },
+        "nodes": [
+            {
+                "element_id": "node-job",
+                "labels": ["Job"],
+                "properties": {
+                    "job_id": "job_1",
+                    "name": "</script><script>alert(1)</script>",
+                },
+            }
+        ],
+        "edges": [],
+    }
+
+    html = tool.render_graph_html(payload)
+
+    assert "<!doctype html>" in html.lower()
+    assert "ARTIFEX Neo4j 图谱" in html
+    assert tool.GRAPH_HTML_DATA_MARKER not in html
+    assert "</script><script>alert(1)</script>" not in html
+    assert "\\u003c/script\\u003e" in html
+    assert 'src="http' not in html
+    assert 'href="http' not in html
+    assert "切换表格视图" in html
+    assert 'id="header-failure-rate"' in html
+    assert 'id="header-average-processing-time"' in html
+    assert '"failure_rate_percent":25.0' in html
+
+
+def test_verify_job_graph_compares_postgres_skill_set() -> None:
+    tool = load_tool()
+    entities = tool.RunEntities(
+        external_id="ls-p7-task-1",
+        raw_posting_id="raw_1",
+        extraction_ids=("ext_1",),
+        job_id="job_1",
+        job_version_id="jobv_1",
+        job_version_number=1,
+        job_current_version=1,
+        job_status="draft",
+        skills=(
+            tool.ResourceState("skill_1", "draft", "Python"),
+            tool.ResourceState("skill_2", "published", "PostgreSQL"),
+        ),
+    )
+    graph = {
+        "job": {"job_id": "job_1", "status": "published"},
+        "field": {"code": "software_development"},
+        "skills": [
+            {"skill": {"skill_id": "skill_1"}},
+            {"skill": {"skill_id": "skill_2"}},
+        ],
+        "evidences": [{"evidence": {"evidence_id": "ev_1"}}],
+    }
+
+    assert tool.verify_job_graph(graph, entities) == {
+        "skills": 2,
+        "evidences": 1,
+        "fields": 1,
+    }
+
+    graph["skills"] = [{"skill": {"skill_id": "skill_1"}}]
+    with pytest.raises(tool.PipelineE2EError, match="技能集合"):
+        tool.verify_job_graph(graph, entities)
+
+
+def test_publish_selection_keeps_one_current_version_per_job() -> None:
+    tool = load_tool()
+    skill = tool.ResourceState("skill_1", "draft", "Python")
+    old = tool.RunEntities(
+        external_id="ls-p7-task-1",
+        raw_posting_id="raw_1",
+        extraction_ids=("ext_1",),
+        job_id="job_1",
+        job_version_id="jobv_1",
+        job_version_number=1,
+        job_current_version=2,
+        job_status="draft",
+        skills=(skill,),
+    )
+    current = tool.RunEntities(
+        external_id="ls-p7-task-2",
+        raw_posting_id="raw_2",
+        extraction_ids=("ext_2",),
+        job_id="job_1",
+        job_version_id="jobv_2",
+        job_version_number=2,
+        job_current_version=2,
+        job_status="draft",
+        skills=(skill,),
+    )
+    duplicate_source = tool.RunEntities(
+        external_id="ls-p7-task-3",
+        raw_posting_id="raw_3",
+        extraction_ids=("ext_2",),
+        job_id="job_1",
+        job_version_id="jobv_2",
+        job_version_number=2,
+        job_current_version=2,
+        job_status="draft",
+        skills=(skill,),
+    )
+
+    selected, superseded = tool.select_publish_entities(
+        [old, current, duplicate_source]
+    )
+
+    assert selected == (current,)
+    assert superseded == (old,)
+    assert tool.collect_unique_skills(selected) == (skill,)
+
+
+def test_import_identity_rejects_cross_posting_version_collision() -> None:
+    tool = load_tool()
+    skill = tool.ResourceState("skill_1", "draft", "Python")
+    first = tool.RunEntities(
+        external_id="ls-p7-task-1",
+        raw_posting_id="raw_1",
+        extraction_ids=("ext_1",),
+        job_id="job_shared",
+        job_version_id="jobv_1",
+        job_version_number=1,
+        job_current_version=2,
+        job_status="draft",
+        skills=(skill,),
+    )
+    second = tool.RunEntities(
+        external_id="ls-p7-task-2",
+        raw_posting_id="raw_2",
+        extraction_ids=("ext_2",),
+        job_id="job_shared",
+        job_version_id="jobv_2",
+        job_version_number=2,
+        job_current_version=2,
+        job_status="draft",
+        skills=(skill,),
+    )
+    exact_content_duplicate = tool.RunEntities(
+        external_id="ls-p7-task-3",
+        raw_posting_id="raw_3",
+        extraction_ids=("ext_2",),
+        job_id="job_shared",
+        job_version_id="jobv_2",
+        job_version_number=2,
+        job_current_version=2,
+        job_status="draft",
+        skills=(skill,),
+    )
+
+    with pytest.raises(tool.PipelineE2EError, match="错误合并"):
+        tool.verify_import_job_identities([first, second])
+
+    assert tool.verify_import_job_identities(
+        [second, exact_content_duplicate]
+    ) == {
+        "input_entities": 2,
+        "distinct_job_ids": 1,
+        "content_deduplicated_sources": 1,
+        "cross_posting_job_collisions": 0,
+    }
+
+
+def test_import_attempts_retry_only_failed_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+
+    class FakeApi:
+        def __init__(self) -> None:
+            self.submissions: list[list[dict[str, object]]] = []
+
+        def request(
+            self,
+            method: str,
+            path: str,
+            *,
+            json_body: dict[str, object],
+            accepted_statuses: set[int],
+        ) -> dict[str, object]:
+            assert method == "POST"
+            assert path == "/api/v1/imports/job-postings"
+            assert accepted_statuses == {202}
+            items = json_body["items"]
+            assert isinstance(items, list)
+            self.submissions.append(items)
+            return {
+                "task_id": f"task_{len(self.submissions)}",
+                "accepted_count": len(items),
+                "rejected_count": 0,
+            }
+
+    def fake_wait(
+        _api: object,
+        task_id: str,
+        *,
+        timeout_seconds: float,
+        poll_interval: float,
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        assert timeout_seconds == 10
+        assert poll_interval == 0.1
+        if task_id == "task_1":
+            return (
+                {"task_id": task_id, "status": "failed"},
+                {
+                    "items": [
+                        {"external_id": "job-1", "status": "succeeded"},
+                        {"external_id": "job-2", "status": "failed"},
+                    ]
+                },
+            )
+        return (
+            {"task_id": task_id, "status": "succeeded"},
+            {
+                "items": [
+                    {
+                        "external_id": "job-2-retry-2",
+                        "status": "succeeded",
+                    }
+                ]
+            },
+        )
+
+    load_calls = 0
+
+    async def fake_load(
+        _settings: object,
+        task_id: str,
+        *,
+        expected_count: int,
+    ) -> tuple[object, ...]:
+        nonlocal load_calls
+        load_calls += 1
+        assert expected_count == 1
+        return (f"{task_id}-entity",)
+
+    monkeypatch.setattr(tool, "wait_for_import", fake_wait)
+    monkeypatch.setattr(tool, "load_run_entities", fake_load)
+    monkeypatch.setattr(tool.time, "sleep", lambda _seconds: None)
+    api = FakeApi()
+
+    result = tool.run_import_attempts(
+        api,
+        object(),
+        source_id="source-1",
+        job_inputs=[
+            {"external_id": "job-1", "title": "A", "raw_text": "A"},
+            {"external_id": "job-2", "title": "B", "raw_text": "B"},
+        ],
+        max_attempts=3,
+        timeout_seconds=10,
+        poll_interval=0.1,
+    )
+
+    assert result.entities == ("task_1-entity", "task_2-entity")
+    assert result.failed_external_ids == ()
+    assert [len(items) for items in api.submissions] == [2, 1]
+    assert api.submissions[1][0]["external_id"] == "job-2-retry-2"
+    assert [item["failed_count"] for item in result.attempts] == [1, 0]
+    assert all(item["duration_seconds"] >= 0 for item in result.attempts)
+    assert load_calls == 2
+
+
+def test_import_attempts_preserve_failures_when_retries_are_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+
+    class FakeApi:
+        def request(
+            self,
+            method: str,
+            path: str,
+            *,
+            json_body: dict[str, object],
+            accepted_statuses: set[int],
+        ) -> dict[str, object]:
+            assert method == "POST"
+            assert path == "/api/v1/imports/job-postings"
+            assert accepted_statuses == {202}
+            return {
+                "task_id": "task_failed",
+                "accepted_count": len(json_body["items"]),
+                "rejected_count": 0,
+            }
+
+    monkeypatch.setattr(
+        tool,
+        "wait_for_import",
+        lambda *_args, **_kwargs: (
+            {"task_id": "task_failed", "status": "failed"},
+            {"items": [{"external_id": "job-1", "status": "failed"}]},
+        ),
+    )
+
+    result = tool.run_import_attempts(
+        FakeApi(),
+        object(),
+        source_id="source-1",
+        job_inputs=[
+            {"external_id": "job-1", "title": "A", "raw_text": "A"},
+        ],
+        max_attempts=1,
+        timeout_seconds=10,
+        poll_interval=0.1,
+    )
+    metrics = tool.build_processing_metrics(
+        total_items=1,
+        succeeded_items=len(result.entities),
+        import_duration_seconds=6.0,
+        attempts=result.attempts,
+    )
+
+    assert result.entities == ()
+    assert result.failed_external_ids == ("job-1",)
+    assert metrics["failed_items"] == 1
+    assert metrics["failure_rate_percent"] == 100.0
+    assert metrics["average_processing_seconds_per_item"] == 6.0
+
+
+def test_parse_args_validates_timeouts() -> None:
+    tool = load_tool()
+
+    args = tool.parse_args(["-y", "--timeout-seconds", "10", "--poll-interval", "0.25"])
+    assert args.yes is True
+    assert args.timeout_seconds == 10
+    assert args.poll_interval == 0.25
+    assert args.label_studio_project_id == 7
+    assert args.label_studio_count == 50
+    assert args.max_import_attempts == 3
+
+    with pytest.raises(SystemExit):
+        tool.parse_args(["--timeout-seconds", "0"])
+    with pytest.raises(SystemExit):
+        tool.parse_args(["--max-import-attempts", "0"])

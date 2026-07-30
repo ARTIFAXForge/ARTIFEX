@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from hashlib import sha256
 from time import perf_counter
@@ -203,6 +204,10 @@ class JobPostingExtractor:
         self.schema_version = SCHEMA_VERSION
         self.extractor_version = EXTRACTOR_VERSION
         model_settings = build_llm_model_settings(settings)
+        self._run_timeout_seconds = settings.llm_timeout_seconds * max(
+            settings.llm_max_retries + 1,
+            1,
+        )
         self._agent = Agent[ExtractionDependencies, JobExtractionResult](
             model,
             output_type=JobExtractionResult,
@@ -259,10 +264,15 @@ class JobPostingExtractor:
         )
         started_at = perf_counter()
         try:
-            run_result = await self._agent.run(
-                render_job_posting_extraction_prompt(prompt_payload),
-                deps=dependencies,
-            )
+            async with asyncio.timeout(self._run_timeout_seconds):
+                run_result = await self._agent.run(
+                    render_job_posting_extraction_prompt(prompt_payload),
+                    deps=dependencies,
+                )
+        except TimeoutError as error:
+            raise JobExtractionError(
+                f"LLM 岗位抽取超时：完整调用超过 {self._run_timeout_seconds:g} 秒"
+            ) from error
         except Exception as error:
             raise JobExtractionError(
                 f"LLM 岗位抽取失败：{type(error).__name__}: {error}"

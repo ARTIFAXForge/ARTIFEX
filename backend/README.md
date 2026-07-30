@@ -514,6 +514,68 @@ uv run python tools/set_review_status.py needs_review \
 `--yes` 可用于受控自动化。工具在 `production` / `prod` 环境中拒绝执行。批量修改
 前仍应先做并验证 PostgreSQL 备份。
 
+### 全链路自动化测试与数据库导出
+
+在 `backend/` 目录执行下面一条命令，会走真实的
+`DataSource -> JD 导入 -> LLM 抽取 -> 技能与岗位审核发布 -> Outbox ->
+Neo4j` 链路。每次运行都会在目标确认后先复用 `clear_graph.py` 和
+`clear_database.py`，依次清空 Neo4j 业务图与 PostgreSQL 业务表；Schema、约束、
+索引及 migration 记录会保留。清理完成后，脚本重新写入代码中硬编码的 31 个领域，
+不读取 YAML；成功后把 PostgreSQL 全部 ORM 表导出为逐表 JSONL，并把 Neo4j 全图
+和本次岗位子图导出为 JSON，同时生成一个无需安装依赖、可离线打开的交互式图谱
+HTML：
+
+```bash
+uv run python tools/run_pipeline_e2e.py -y
+```
+
+默认直接从 Label Studio 项目 `7` 按 task ID 升序选取前 50 条文本唯一、非空的
+真实 JD。源文本优先读取 `raw_text`，并兼容项目 7 使用的 `annotation_text`；脚本
+保留 `ls-p7-task-<task_id>` 作为 `external_id`，不会向 JD 正文追加测试标记。此入口
+只读取环境变量 `ARTIFEX_LABEL_STUDIO_BASE_URL` 和
+`ARTIFEX_LABEL_STUDIO_API_TOKEN`，不会从 YAML 读取项目或领域：
+
+```bash
+ARTIFEX_LABEL_STUDIO_BASE_URL=http://label-studio.example \
+ARTIFEX_LABEL_STUDIO_API_TOKEN=... \
+uv run python tools/run_pipeline_e2e.py -y \
+  --label-studio-project-id 7 \
+  --label-studio-count 50
+```
+
+也可以传入已导出的 JD 对象、JD 数组或 Label Studio `tasks` JSON，以固定并复现
+同一批样本：
+
+```bash
+uv run python tools/run_pipeline_e2e.py -y --input label_studio_project_7_50.json
+```
+
+50 条 JD 会在同一个 import task 中并发抽取。不同 `(source_id, external_id)` 即使
+岗位名称相同，也会创建独立 Job；只有清洗后内容完全相同的输入才复用同一次抽取。
+脚本会校验不同来源不得错误落入同一个 Job 的多个版本，并只发布每个 Job 的 current
+JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一次。单条 LLM 抽取
+失败时，脚本默认最多执行 3 次 import attempt，后续只重试失败项，已成功项不会重复
+调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
+可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
+`ARTIFEX_LLM_TIMEOUT_SECONDS * (ARTIFEX_LLM_MAX_RETRIES + 1)`，避免流式响应持续
+回传时无限阻塞整批任务。
+
+每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：
+
+- `input_jobs.json`：本次实际导入的 JD 与 LS 溯源 ID；
+- `report.json`：阶段、资源 ID、依赖状态、审核迁移、Outbox 和最终校验结果；
+- `api_transcript.json`：本次调用的 API 请求与响应；
+- `postgres/*.jsonl` 与 `postgres/manifest.json`：PostgreSQL 全量内容和行数/hash；
+- `neo4j/full_graph.json`、`neo4j/job_graphs.json` 与
+  `neo4j/manifest.json`：Neo4j 全图、本次全部 current 岗位子图和统计。
+- `neo4j/graph.html`：自包含的 Neo4j 图谱网页，支持节点与关系类型筛选、搜索、
+  缩放、拖拽、详情查看和表格替代视图，不依赖 CDN 或本地服务。
+
+不加 `-y` 时必须输入目标 PostgreSQL/Neo4j 数据库名称确认清库与写入；`-y` 仅用于
+独占的开发/测试数据库。脚本在 `ARTIFEX_ENV=production` 或 `prod` 时拒绝运行。
+`report.json` 的 `cleanup` 字段会记录两库清理前后的节点、关系和行数。导出内容
+可能包含原始 JD、LLM 响应和证据文本，应按敏感数据保管，不要提交到 Git。
+
 ## 运行测试
 
 运行全部测试：

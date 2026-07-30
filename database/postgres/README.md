@@ -315,6 +315,13 @@ segment 写入 `evidences`，再把每个技能引用的 segment 映射为本次
 LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位引用。`jobs.field` 通过外键
 引用该表，新增领域不再需要修改数据库 `CHECK` 约束或重新发布枚举代码。
 
+Label Studio 使用的 31 个岗位职能领域由
+`backend/tools/seed_occupation_fields.py` 幂等同步。该脚本把 31 组
+`code`、展示名称和说明直接硬编码在 Python 中，运行时不读取 YAML；同步会创建缺失
+记录、修正已有记录并统一发布为 `published`，但不会删除目录之外通过 API 创建的领域。
+执行前可在 `backend/` 目录运行
+`uv run python tools/seed_occupation_fields.py --dry-run` 预演。
+
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `code` | `varchar(64)` PK | 小写字母、数字和下划线组成的稳定领域代码 |
@@ -327,16 +334,20 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 `jobs`、`job_versions`、`skills`、`job_version_skills` 和
 `job_skill_evidences` 已由 migration `20260719_0006` 创建，并由岗位导入 Worker
 在抽取成功后写入。LLM 生成的岗位版本和新技能均以 `draft` 状态进入审核流程。
-岗位概念 ID 由规范岗位名、领域和级别稳定生成；同一概念的后续抽取会在行锁保护下
-递增版本号。技能 ID 由规范化技能名稳定生成，同名技能复用已有词典项。
+导入岗位 ID 由 `(source_id, external_id)` 稳定生成；因此不同来源记录即使规范岗位名
+完全相同，也会保留为独立岗位。同一来源记录重新抽取时在行锁保护下递增版本号；
+清洗后内容完全相同的记录仍复用同一抽取结果和岗位版本。技能 ID 由规范化技能名
+稳定生成，同名技能复用已有词典项。
 
 ### `jobs`
 
-表示稳定、归一化后的岗位概念。多条相似的原始 JD 可以共同支持同一个岗位。
+表示岗位概念或由来源记录标识的招聘岗位。手工创建的 `concept` 仍按规范名称唯一；
+导入的 `source_posting` 按来源身份唯一，不再因为展示名称相同而互相覆盖。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_id` | `text` PK | 例如 `job_*` |
+| `identity_type` | `varchar(30)` | `concept` 或 `source_posting` |
 | `normalized_name` | `varchar(300)` | 归一化岗位名称 |
 | `field` | `varchar(64)` FK | 所属领域，引用 `occupation_fields.code` |
 | `level` | `varchar(30)` | 岗位级别 |
@@ -345,6 +356,15 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 | `published_version` | `integer` | 当前对外生效的发布版本号，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
+
+关键约束：
+
+```sql
+CHECK (identity_type IN ('concept', 'source_posting'))
+CREATE UNIQUE INDEX uq_jobs_concept_normalized_name
+    ON jobs (normalized_name)
+    WHERE identity_type = 'concept';
+```
 
 ### `job_versions`
 

@@ -272,6 +272,7 @@ class JobService:
 
         job = Job(
             job_id=job_id,
+            identity_type="concept",
             normalized_name=normalized_name,
             field=field.value,
             level=level_value,

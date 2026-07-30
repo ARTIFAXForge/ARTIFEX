@@ -14,6 +14,7 @@ from artifex.storage.postgres.job_skills import JobSkillRepository
 def make_job(*, current_version: int = 1) -> Job:
     return Job(
         job_id="job_001",
+        identity_type="source_posting",
         normalized_name="机器学习工程师",
         field="artificial_intelligence",
         level="senior",
@@ -41,6 +42,7 @@ def make_skill(
 def test_repository_creates_first_extracted_job_version() -> None:
     session = MagicMock()
     job = make_job()
+    session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[job.job_id, job])
     session.flush = AsyncMock()
 
@@ -62,13 +64,20 @@ def test_repository_creates_first_extracted_job_version() -> None:
     assert version.review_status == "draft"
     session.add.assert_called_once_with(version)
     session.flush.assert_awaited_once_with()
+    assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
+    assert "job-id:" in str(session.execute.await_args.args[0])
+    assert session.execute.await_args.args[1] == {"job_id": job.job_id}
+    insert_query = session.scalar.await_args_list[0].args[0]
+    assert "source_posting" in insert_query.compile().params.values()
     lock_query = session.scalar.await_args_list[1].args[0]
     assert lock_query._for_update_arg is not None
+    assert job.job_id in lock_query.compile().params.values()
 
 
 def test_repository_increments_existing_job_version_under_lock() -> None:
     session = MagicMock()
     job = make_job(current_version=2)
+    session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[None, job])
     session.flush = AsyncMock()
 
@@ -76,9 +85,9 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
         JobSkillRepository(session).create_extracted_job_version(
             job_id=job.job_id,
             job_version_id="jobv_003",
-            normalized_name=job.normalized_name,
-            field=job.field,
-            level=job.level,
+            normalized_name="高级机器学习工程师",
+            field="data_engineering",
+            level="expert",
             job_name="高级机器学习工程师",
             definition="负责机器学习模型研发。",
             confidence=0.93,
@@ -87,6 +96,44 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
 
     assert job.current_version == 3
     assert version.version == 3
+    assert version.job_id == job.job_id
+    assert job.normalized_name == "高级机器学习工程师"
+    assert job.field == "data_engineering"
+    assert job.level == "expert"
+
+
+def test_repository_does_not_reuse_job_by_normalized_name() -> None:
+    session = MagicMock()
+    separate_job = Job(
+        job_id="job_source_posting_002",
+        identity_type="source_posting",
+        normalized_name="机器学习工程师",
+        field="artificial_intelligence",
+        level="senior",
+        status="draft",
+        current_version=1,
+    )
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(side_effect=[separate_job.job_id, separate_job])
+    session.flush = AsyncMock()
+
+    version = asyncio.run(
+        JobSkillRepository(session).create_extracted_job_version(
+            job_id=separate_job.job_id,
+            job_version_id="jobv_source_posting_002",
+            normalized_name=separate_job.normalized_name,
+            field=separate_job.field,
+            level=separate_job.level,
+            job_name="机器学习工程师",
+            definition="负责另一条招聘信息。",
+            confidence=0.91,
+        )
+    )
+
+    assert version.job_id == separate_job.job_id
+    assert version.version == 1
+    lookup_query = session.scalar.await_args_list[1].args[0]
+    assert separate_job.job_id in lookup_query.compile().params.values()
 
 
 def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
@@ -213,3 +260,13 @@ def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:
         if foreign_key.parent.name == "evidence_id"
     )
     assert evidence_fk.ondelete == "RESTRICT"
+
+    jobs_table = Base.metadata.tables["jobs"]
+    assert jobs_table.c.identity_type.server_default is not None
+    indexes = {index.name: index for index in jobs_table.indexes}
+    assert indexes["ix_jobs_normalized_name"].unique is False
+    concept_name_index = indexes["uq_jobs_concept_normalized_name"]
+    assert concept_name_index.unique is True
+    assert "identity_type = 'concept'" in str(
+        concept_name_index.dialect_options["postgresql"]["where"]
+    )
