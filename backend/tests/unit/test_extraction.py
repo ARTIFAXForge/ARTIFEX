@@ -4,6 +4,7 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -546,6 +547,41 @@ def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
         asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
 
 
+def test_extractor_enforces_total_run_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extractor = JobPostingExtractor(
+        TestModel(),
+        make_settings(
+            llm_timeout_seconds=0.01,
+            llm_max_retries=1,
+        ),
+    )
+
+    async def run_forever(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(extractor._agent, "run", run_forever)
+
+    with pytest.raises(
+        JobExtractionError,
+        match=r"LLM 岗位抽取超时：完整调用超过 0\.02 秒",
+    ):
+        asyncio.run(
+            extractor.extract(
+                make_cleaning_result(),
+                fields=(
+                    FieldCatalogEntry(
+                        "artificial_intelligence",
+                        "人工智能",
+                        None,
+                    ),
+                ),
+            )
+        )
+
+
 def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
     cleaning_result = make_cleaning_result()
     segments = cleaning_result["segments"]
@@ -607,6 +643,8 @@ def make_worker_components(
     item = ImportWorkItem(
         item_id=1,
         raw_posting_id="raw_job_001",
+        source_id="src_label_studio",
+        external_id="ls-p7-task-27032",
         cleaned_posting_id="cleaned_job_001",
         cleaning_result=cleaning_result,
     )
@@ -733,6 +771,13 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert len(evidences) == len(expected_segment_ids)
     assert max(float(evidence.confidence) for evidence in evidences) == 0.99
     job_skill_repository.create_extracted_job_version.assert_awaited_once()
+    job_args = job_skill_repository.create_extracted_job_version.await_args.kwargs
+    identity_value = (
+        f"{item.source_id}\x1f{item.external_id}".encode("utf-8")
+    )
+    assert job_args["job_id"] == (
+        f"job_{sha256(identity_value).hexdigest()[:32]}"
+    )
     job_skill_repository.ensure_skill.assert_awaited_once()
     skill_args = job_skill_repository.ensure_skill.await_args.kwargs
     assert skill_args["name"] == "Python"
@@ -758,7 +803,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         succeeded=True,
     )
     assert import_repository.refresh_task_progress.await_count == 1
-    assert session.commit.await_count == 2
+    assert session.commit.await_count == 3
 
 
 @pytest.mark.parametrize("failure_site", ["items", "fields"])
@@ -841,6 +886,8 @@ def test_import_worker_processes_items_with_bounded_parallelism(
         ImportWorkItem(
             item_id=index,
             raw_posting_id=f"raw_job_{index:03d}",
+            source_id="src_label_studio",
+            external_id=f"ls-p7-task-{index}",
             cleaned_posting_id=f"cleaned_job_{index:03d}",
             cleaning_result=item.cleaning_result,
         )
@@ -980,7 +1027,7 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
         error_code="LLM_EXTRACTION_FAILED",
         error_message=str(error),
     )
-    assert session.commit.await_count == 2
+    assert session.commit.await_count == 3
 
 
 def test_import_worker_recovers_when_success_persistence_fails() -> None:
@@ -1014,7 +1061,7 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 2
+    assert session.commit.await_count == 3
 
 
 def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
@@ -1047,7 +1094,7 @@ def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
     recovery = import_repository.record_processing_failure.await_args.kwargs
     assert recovery["item_id"] == item.item_id
     assert "job skill evidence write failed" in recovery["error_message"]
-    assert session.commit.await_count == 2
+    assert session.commit.await_count == 3
 
 
 def test_import_worker_recovers_when_evidence_build_fails(
@@ -1085,7 +1132,7 @@ def test_import_worker_recovers_when_evidence_build_fails(
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "ValueError: unknown evidence segment" in recovery["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 2
+    assert session.commit.await_count == 3
 
 
 def test_import_worker_recovers_when_failure_persistence_fails() -> None:
@@ -1112,7 +1159,7 @@ def test_import_worker_recovers_when_failure_persistence_fails() -> None:
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
     import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 2
+    assert session.commit.await_count == 3
 
 
 def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
@@ -1145,14 +1192,15 @@ def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
     import_repository.refresh_task_progress.assert_not_awaited()
 
 
-def test_repository_records_failure_only_for_processing_item() -> None:
+@pytest.mark.parametrize("active_status", ["accepted", "processing"])
+def test_repository_records_failure_for_active_item(active_status: str) -> None:
     session = MagicMock()
     item = ImportTaskItem(
         item_id=1,
         task_id="task_import_001",
         raw_posting_id="raw_job_001",
         external_id="job_001",
-        status="processing",
+        status=active_status,
     )
     raw_posting = RawJobPosting(
         raw_posting_id="raw_job_001",
@@ -1358,14 +1406,33 @@ def test_repository_requeues_stale_processing_items() -> None:
 def test_repository_lists_only_accepted_items_for_processing() -> None:
     session = MagicMock()
     rows = MagicMock()
-    rows.all.return_value = []
+    row = MagicMock(
+        item_id=1,
+        raw_posting_id="raw_job_001",
+        source_id="src_label_studio",
+        external_id="ls-p7-task-27032",
+        cleaned_posting_id="cleaned_job_001",
+        content_hash="a" * 64,
+        cleaning_result={"schema_version": "1.0.0"},
+    )
+    rows.all.return_value = [row]
     session.execute = AsyncMock(return_value=rows)
 
     work_items = asyncio.run(
         ImportTaskRepository(session).list_processable_items("task_import_001")
     )
 
-    assert work_items == []
+    assert work_items == [
+        ImportWorkItem(
+            item_id=1,
+            raw_posting_id="raw_job_001",
+            source_id="src_label_studio",
+            external_id="ls-p7-task-27032",
+            cleaned_posting_id="cleaned_job_001",
+            content_hash="a" * 64,
+            cleaning_result={"schema_version": "1.0.0"},
+        )
+    ]
     query = session.execute.await_args.args[0]
     params = query.compile().params.values()
     assert "accepted" in params

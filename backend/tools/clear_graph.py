@@ -2,9 +2,16 @@
 
 使用方法（在 ``backend/`` 目录执行）::
 
-    uv run python tools/clear_graph.py [-y]
+    # 交互确认目标数据库后清空业务图
+    uv run python tools/clear_graph.py
+
+    # 受控自动化；跳过确认
+    uv run python tools/clear_graph.py -y
 
 ``-y`` 跳过数据库名称确认；约束、索引和 migration 记录会保留。
+
+``tools/run_pipeline_e2e.py`` 每次运行时会在目标确认后自动复用本脚本的
+清理函数；不要对共享数据库或生产数据库执行。
 """
 
 from __future__ import annotations
@@ -27,7 +34,9 @@ RETURN count(node) AS count
 """
 
 _COUNT_RELATIONSHIPS_QUERY = """
-MATCH ()-[relationship]->()
+MATCH (source)-[relationship]->(target)
+WHERE NOT $migration_label IN labels(source)
+   OR NOT $migration_label IN labels(target)
 RETURN count(relationship) AS count
 """
 
@@ -63,6 +72,7 @@ async def get_graph_counts(
     )
     relationship_result = await driver.execute_query(
         _COUNT_RELATIONSHIPS_QUERY,
+        parameters_={"migration_label": MIGRATION_LABEL},
         database_=database,
         routing_=RoutingControl.READ,
     )
@@ -129,6 +139,16 @@ async def async_main() -> int:
             return 1
 
         await clear_graph(driver, settings.neo4j_db)
+        remaining_nodes, remaining_relationships = await get_graph_counts(
+            driver,
+            settings.neo4j_db,
+        )
+        if remaining_nodes or remaining_relationships:
+            raise RuntimeError(
+                "清库校验失败："
+                f"仍有 {remaining_nodes} 个业务节点和 "
+                f"{remaining_relationships} 条业务关系"
+            )
         print(
             f"已清空 Neo4j 数据库 {settings.neo4j_db!r} 中的 "
             f"{node_count} 个业务节点和 {relationship_count} 条关系。"

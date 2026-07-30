@@ -45,9 +45,7 @@ from artifex.storage.postgres.job_skills import JobSkillRepository
 ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
 ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
-OccupationFieldRepositoryFactory = Callable[
-    [AsyncSession], OccupationFieldRepository
-]
+OccupationFieldRepositoryFactory = Callable[[AsyncSession], OccupationFieldRepository]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
@@ -190,8 +188,10 @@ class ImportWorker:
                 extraction_repository = self._extraction_repository_factory(session)
                 await extraction_repository.lock_fingerprint(extraction_fingerprint)
                 await self._mark_item_processing(item, session)
-                existing_run = await extraction_repository.find_succeeded_by_fingerprint(
-                    extraction_fingerprint
+                existing_run = (
+                    await extraction_repository.find_succeeded_by_fingerprint(
+                        extraction_fingerprint
+                    )
                 )
                 if not isinstance(existing_run, ExtractionRun):
                     existing_run = None
@@ -208,8 +208,8 @@ class ImportWorker:
                         raw_posting_id=item.raw_posting_id,
                         succeeded=True,
                     )
-                    await import_repository.refresh_task_progress(task_id)
                     await session.commit()
+                    await self._refresh_task(task_id)
                     return
                 try:
                     outcome = await self._extractor.extract(
@@ -311,9 +311,7 @@ class ImportWorker:
             outcome=outcome,
             extractor_version=self._extractor.extractor_version,
         )
-        evidence_by_segment = {
-            evidence.segment_id: evidence for evidence in evidences
-        }
+        evidence_by_segment = {evidence.segment_id: evidence for evidence in evidences}
 
         if True:
             import_repository = self._import_repository_factory(session)
@@ -332,9 +330,8 @@ class ImportWorker:
             job_version = await job_skill_repository.create_extracted_job_version(
                 job_id=_stable_id(
                     "job",
-                    normalized_job_name,
-                    job_field,
-                    job_level,
+                    item.source_id,
+                    item.external_id,
                 ),
                 job_version_id=f"jobv_{extraction_id.removeprefix('ext_')}",
                 normalized_name=normalized_job_name,
@@ -448,8 +445,8 @@ class ImportWorker:
                 raw_posting_id=item.raw_posting_id,
                 succeeded=True,
             )
-            await import_repository.refresh_task_progress(task_id, now=finished_at)
             await session.commit()
+            await self._refresh_task(task_id)
 
     async def _store_failure(
         self,
@@ -493,8 +490,8 @@ class ImportWorker:
                 error_code="LLM_EXTRACTION_FAILED",
                 error_message=error_message,
             )
-            await import_repository.refresh_task_progress(task_id, now=finished_at)
             await session.commit()
+            await self._refresh_task(task_id)
 
     async def _recover_processing_failure(
         self,
@@ -503,10 +500,9 @@ class ImportWorker:
         item: ImportWorkItem,
         error: Exception,
     ) -> None:
-        finished_at = datetime.now(UTC)
-        error_message = (
-            f"岗位抽取处理异常：{type(error).__name__}: {error}"
-        )[:_MAX_ERROR_MESSAGE_LENGTH]
+        error_message = (f"岗位抽取处理异常：{type(error).__name__}: {error}")[
+            :_MAX_ERROR_MESSAGE_LENGTH
+        ]
 
         async with self._session_factory() as session:
             repository = self._import_repository_factory(session)
@@ -516,8 +512,8 @@ class ImportWorker:
                 error_code=_UNEXPECTED_PROCESSING_ERROR_CODE,
                 error_message=error_message,
             )
-            await repository.refresh_task_progress(task_id, now=finished_at)
             await session.commit()
+        await self._refresh_task(task_id)
 
     async def _refresh_task(self, task_id: str) -> None:
         async with self._session_factory() as session:

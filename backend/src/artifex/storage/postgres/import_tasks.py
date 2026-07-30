@@ -21,6 +21,8 @@ from artifex.models.import_task import (
 class ImportWorkItem:
     item_id: int
     raw_posting_id: str
+    source_id: str
+    external_id: str
     cleaned_posting_id: str
     cleaning_result: dict[str, Any]
     content_hash: str = ""
@@ -278,6 +280,8 @@ class ImportTaskRepository:
             select(
                 ImportTaskItem.item_id,
                 RawJobPosting.raw_posting_id,
+                RawJobPosting.source_id,
+                RawJobPosting.external_id,
                 CleanedJobPosting.cleaned_posting_id,
                 CleanedJobPosting.content_hash,
                 CleanedJobPosting.cleaning_result,
@@ -300,6 +304,8 @@ class ImportTaskRepository:
             ImportWorkItem(
                 item_id=row.item_id,
                 raw_posting_id=row.raw_posting_id,
+                source_id=row.source_id,
+                external_id=row.external_id,
                 cleaned_posting_id=row.cleaned_posting_id,
                 content_hash=row.content_hash,
                 cleaning_result=row.cleaning_result,
@@ -382,12 +388,15 @@ class ImportTaskRepository:
         error_code: str,
         error_message: str,
     ) -> bool:
-        """Fail a processing item without overwriting an existing terminal outcome."""
+        """Fail an active item without overwriting an existing terminal outcome."""
         item = await self._session.get(ImportTaskItem, item_id)
         raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
         if item is None or raw_posting is None:
             raise LookupError("导入任务明细或原始岗位不存在")
-        if item.status != ImportItemStatus.PROCESSING.value:
+        if item.status not in {
+            ImportItemStatus.ACCEPTED.value,
+            ImportItemStatus.PROCESSING.value,
+        }:
             return False
 
         item.status = ImportItemStatus.FAILED.value
@@ -404,9 +413,7 @@ class ImportTaskRepository:
     ) -> ImportTask:
         current_time = now or datetime.now(UTC)
         task = await self._session.scalar(
-            select(ImportTask)
-            .where(ImportTask.task_id == task_id)
-            .with_for_update()
+            select(ImportTask).where(ImportTask.task_id == task_id).with_for_update()
         )
         if task is None:
             raise LookupError("导入任务不存在")
