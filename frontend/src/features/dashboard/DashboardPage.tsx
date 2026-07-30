@@ -27,10 +27,7 @@ import {
   DashboardIcon,
   type DashboardIconName,
 } from './DashboardIcon'
-import {
-  DashboardMetricCard,
-  type DashboardMetricTone,
-} from './DashboardMetricCard'
+import { DashboardOrbitalBackdrop } from './DashboardOrbitalBackdrop'
 import { DashboardServiceState } from './DashboardServiceState'
 import {
   buildImportDashboardSummary,
@@ -38,7 +35,6 @@ import {
   dashboardTaskStatusLabels,
   getShare,
 } from './importSummary'
-import { getSuccessRateBand } from './successRate'
 import { SuccessRateGauge } from './SuccessRateGauge'
 import type { ResourceState } from './types'
 import './DashboardPage.css'
@@ -52,32 +48,67 @@ type DashboardState = {
 }
 
 type DashboardPageProps = {
-  onOpenImports: () => void
+  onNavigate: (destination: DashboardDestination) => void
 }
 
-function getSuccessRateMetricTone(
-  value: number | null | undefined,
-): DashboardMetricTone {
-  const band = getSuccessRateBand(value)
+type DashboardDestination =
+  | 'data-sources'
+  | 'fields'
+  | 'imports'
+  | 'reviews'
 
-  if (band === 'low') {
-    return 'danger'
-  }
-
-  if (band === 'medium') {
-    return 'warning'
-  }
-
-  if (band === 'good') {
-    return 'info'
-  }
-
-  if (band === 'excellent') {
-    return 'success'
-  }
-
-  return 'default'
+type DashboardGuideStep = {
+  label: string
+  eyebrow: string
+  title: string
+  description: string
+  actionLabel: string
+  destination: DashboardDestination
+  icon: DashboardIconName
 }
+
+const dashboardGuideSteps: DashboardGuideStep[] = [
+  {
+    label: '接入数据源',
+    eyebrow: 'DATA FOUNDATION',
+    title: '连接可信的岗位数据源',
+    description:
+      '配置来源、信任等级与使用范围，为岗位数据治理建立可追溯的起点。',
+    actionLabel: '管理数据源',
+    destination: 'data-sources',
+    icon: 'jobs',
+  },
+  {
+    label: '导入岗位 JD',
+    eyebrow: 'IMPORT PIPELINE',
+    title: '创建岗位 JD 导入任务',
+    description:
+      '统一接收多源岗位描述，持续跟踪任务状态、处理进度与异常条目。',
+    actionLabel: '创建导入任务',
+    destination: 'imports',
+    icon: 'imports',
+  },
+  {
+    label: '沉淀技能证据',
+    eyebrow: 'SKILL EVIDENCE',
+    title: '把岗位语言转化为技能证据',
+    description:
+      '通过领域归一和证据追踪，让每一项技能都能回到真实岗位语境。',
+    actionLabel: '查看领域字典',
+    destination: 'fields',
+    icon: 'skills',
+  },
+  {
+    label: '审核与发布',
+    eyebrow: 'QUALITY REVIEW',
+    title: '完成人工复核与质量闭环',
+    description:
+      '集中处理待确认内容与异常结果，让发布后的岗位和技能数据更可信。',
+    actionLabel: '进入审核中心',
+    destination: 'reviews',
+    icon: 'quality',
+  },
+]
 
 const initialState: DashboardState = {
   jobs: { status: 'loading' },
@@ -150,10 +181,11 @@ function getMetricValue<T>(
 }
 
 export function DashboardPage({
-  onOpenImports,
+  onNavigate,
 }: DashboardPageProps) {
   const [requestVersion, setRequestVersion] = useState(0)
   const [state, setState] = useState<DashboardState>(initialState)
+  const [activeGuideStep, setActiveGuideStep] = useState(0)
 
   function reloadDashboard() {
     setState(initialState)
@@ -247,76 +279,304 @@ export function DashboardPage({
 
   const itemSuccessRate = importSummary?.itemSuccessRate
   const abnormalCount = importSummary?.abnormalTasks.length ?? 0
+  const activeGuide = dashboardGuideSteps[activeGuideStep]
+  const isDashboardLoading = Object.values(state).some(
+    (resource) => resource.status === 'loading',
+  )
+  const dataSourceTotal = getMetricValue(
+    state.dataSources,
+    (data) => String(data.length),
+  )
+  const jobTotal = getMetricValue(
+    state.jobs,
+    (data) => String(data.total),
+  )
+  const skillTotal = getMetricValue(
+    state.skills,
+    (data) => String(data.total),
+  )
+  const successRateLabel =
+    itemSuccessRate === null || itemSuccessRate === undefined
+      ? '—'
+      : `${itemSuccessRate}%`
+  const importStatusLabel =
+    state.imports.status === 'loading'
+      ? '正在加载'
+      : state.imports.status === 'error'
+        ? '数据暂不可用'
+        : '实时统计'
 
   return (
     <section
       className="workspace-page dashboard-page"
       aria-labelledby="dashboard-heading"
     >
-      <header className="workspace-page__header dashboard-page__header">
+      <DashboardOrbitalBackdrop />
+
+      <header className="dashboard-welcome-heading">
         <div>
-          <p>运营概览</p>
-          <h2 id="dashboard-heading">Dashboard</h2>
-          <p>汇总岗位资产、技能资产与导入链路的实时状态。</p>
+          <p lang="en">ARTIFEX WORKSPACE</p>
+          <h1 id="dashboard-heading">欢迎使用 ARTIFEX 工作台</h1>
+          <span>
+            统一接入岗位 JD，沉淀可追溯的技能证据，并持续完成质量审核。
+          </span>
         </div>
         <button
-          className="dashboard-refresh"
+          className="dashboard-welcome-heading__refresh"
           type="button"
           onClick={reloadDashboard}
+          disabled={isDashboardLoading}
+          aria-busy={isDashboardLoading}
         >
-          刷新数据
+          <DashboardIcon name="running" />
+          {isDashboardLoading ? '刷新中…' : '刷新实时数据'}
         </button>
       </header>
 
-      <div className="dashboard-metric-grid" aria-label="核心指标">
-        <DashboardMetricCard
-          animationDelay={0}
-          icon="jobs"
-          label="岗位条目"
-          value={getMetricValue(state.jobs, (data) => String(data.total))}
-          detail="岗位库当前总量"
-          status={state.jobs.status}
-        />
-        <DashboardMetricCard
-          animationDelay={90}
-          icon="skills"
-          label="技能条目"
-          value={getMetricValue(state.skills, (data) => String(data.total))}
-          detail="技能库当前总量"
-          status={state.skills.status}
-        />
-        <DashboardMetricCard
-          animationDelay={180}
-          icon="quality"
-          label="JD 条目成功率"
-          value={
-            itemSuccessRate === null || itemSuccessRate === undefined
-              ? '—'
-              : `${itemSuccessRate}%`
-          }
-          detail={
-            importSummary
-              ? `已完成任务成功 ${importSummary.completedSuccessfulCount}/${importSummary.completedAcceptedCount} 条`
-              : '等待导入任务数据'
-          }
-          tone={
-            getSuccessRateMetricTone(itemSuccessRate)
-          }
-          status={state.imports.status}
-        />
-        <DashboardMetricCard
-          animationDelay={270}
-          icon="alert"
-          label="异常任务"
-          value={getMetricValue(state.imports, () => String(abnormalCount))}
-          detail="失败状态或含失败、拒绝条目"
-          tone={abnormalCount > 0 ? 'danger' : 'success'}
-          status={state.imports.status}
-        />
-      </div>
+      <section
+        className="dashboard-guide-card"
+        aria-labelledby="dashboard-guide-heading"
+      >
+        <header className="dashboard-guide-card__heading">
+          <div>
+            <p>快速开始</p>
+            <h2 id="dashboard-guide-heading">四步构建能力图谱</h2>
+          </div>
+          <small>
+            {String(activeGuideStep + 1).padStart(2, '0')} / 04
+          </small>
+        </header>
+
+        <ol className="dashboard-guide-stepper">
+          {dashboardGuideSteps.map((step, index) => (
+            <li
+              key={step.label}
+              data-state={
+                activeGuideStep === index ? 'active' : 'idle'
+              }
+            >
+              <button
+                type="button"
+                aria-current={
+                  activeGuideStep === index ? 'step' : undefined
+                }
+                aria-controls="dashboard-guide-active-detail"
+                onClick={() => {
+                  setActiveGuideStep(index)
+                }}
+              >
+                <span className="dashboard-guide-stepper__icon">
+                  <DashboardIcon name={step.icon} />
+                </span>
+                <span className="dashboard-guide-stepper__copy">
+                  <small>
+                    STEP {String(index + 1).padStart(2, '0')}
+                  </small>
+                  <strong>{step.label}</strong>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        <div
+          className="dashboard-guide-detail"
+          id="dashboard-guide-active-detail"
+        >
+          <span className="dashboard-guide-detail__icon">
+            <DashboardIcon name={activeGuide.icon} />
+          </span>
+          <div
+            className="dashboard-guide-detail__copy"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <p>{activeGuide.eyebrow}</p>
+            <h3 id="dashboard-guide-active-title">
+              {activeGuide.title}
+            </h3>
+            <span>{activeGuide.description}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate(activeGuide.destination)
+            }}
+          >
+            {activeGuide.actionLabel}
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <section
+        className="dashboard-core-section"
+        aria-labelledby="dashboard-core-heading"
+        aria-busy={isDashboardLoading}
+      >
+        <header className="dashboard-section-heading">
+          <div>
+            <p>实时概览</p>
+            <h2 id="dashboard-core-heading">核心业务</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('imports')
+            }}
+          >
+            查看所有任务
+            <span aria-hidden="true">→</span>
+          </button>
+        </header>
+
+        <div className="dashboard-business-grid">
+          <article className="dashboard-business-card dashboard-business-card--data">
+            <div className="dashboard-business-card__visual">
+              <span>
+                <DashboardIcon name="jobs" />
+              </span>
+              <small>DATA FOUNDATION</small>
+            </div>
+            <div className="dashboard-business-card__body">
+              <div className="dashboard-business-card__title">
+                <div>
+                  <p>岗位数据接入</p>
+                  <h3>岗位数据资产</h3>
+                </div>
+                <span data-state={state.jobs.status}>
+                  {state.jobs.status === 'loading'
+                    ? '正在加载'
+                    : state.jobs.status === 'error'
+                      ? '暂不可用'
+                      : '已同步'}
+                </span>
+              </div>
+              <p>
+                统一接入招聘网站、企业站点与人工数据，保留来源和信任等级。
+              </p>
+              <dl>
+                <div>
+                  <dt>岗位条目</dt>
+                  <dd>{jobTotal}</dd>
+                </div>
+                <div>
+                  <dt>数据源</dt>
+                  <dd>{dataSourceTotal}</dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('data-sources')
+                }}
+              >
+                管理数据源
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+
+          <article className="dashboard-business-card dashboard-business-card--skills">
+            <div className="dashboard-business-card__visual">
+              <span>
+                <DashboardIcon name="skills" />
+              </span>
+              <small>SKILL EVIDENCE</small>
+            </div>
+            <div className="dashboard-business-card__body">
+              <div className="dashboard-business-card__title">
+                <div>
+                  <p>技能证据沉淀</p>
+                  <h3>技能证据库</h3>
+                </div>
+                <span data-state={state.skills.status}>
+                  {state.skills.status === 'loading'
+                    ? '正在加载'
+                    : state.skills.status === 'error'
+                      ? '暂不可用'
+                      : '已同步'}
+                </span>
+              </div>
+              <p>
+                从岗位 JD 中提取技能信号，完成领域归一并保留可解释证据。
+              </p>
+              <dl>
+                <div>
+                  <dt>技能条目</dt>
+                  <dd>{skillTotal}</dd>
+                </div>
+                <div>
+                  <dt>JD 成功率</dt>
+                  <dd>{successRateLabel}</dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('fields')
+                }}
+              >
+                查看领域字典
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+
+          <article className="dashboard-business-card dashboard-business-card--quality">
+            <div className="dashboard-business-card__visual">
+              <span>
+                <DashboardIcon name="quality" />
+              </span>
+              <small>QUALITY REVIEW</small>
+            </div>
+            <div className="dashboard-business-card__body">
+              <div className="dashboard-business-card__title">
+                <div>
+                  <p>质量与审核</p>
+                  <h3>数据质量运行</h3>
+                </div>
+                <span data-state={state.imports.status}>
+                  {importStatusLabel}
+                </span>
+              </div>
+              <p>
+                跟踪任务异常、失败条目与人工复核，让发布结果持续可信。
+              </p>
+              <dl>
+                <div>
+                  <dt>JD 成功率</dt>
+                  <dd>{successRateLabel}</dd>
+                </div>
+                <div>
+                  <dt>异常任务</dt>
+                  <dd>
+                    {state.imports.status === 'success'
+                      ? abnormalCount
+                      : '—'}
+                  </dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('reviews')
+                }}
+              >
+                进入审核中心
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
 
       {serviceErrors.length > 0 && (
-        <div className="dashboard-service-alert" role="alert">
+        <div
+          className="dashboard-service-alert"
+          role="status"
+          aria-live="polite"
+        >
           <div>
             <strong>部分指标加载失败</strong>
             <ul>
@@ -330,8 +590,9 @@ export function DashboardPage({
           <button
             type="button"
             onClick={reloadDashboard}
+            disabled={isDashboardLoading}
           >
-            重新加载
+            重新加载 Dashboard 数据
           </button>
         </div>
       )}
@@ -343,7 +604,12 @@ export function DashboardPage({
               <h3>导入质量</h3>
               <p>根据最近最多 100 条任务的真实条目计数计算。</p>
             </div>
-            <button type="button" onClick={onOpenImports}>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('imports')
+              }}
+            >
               查看任务
             </button>
           </div>
