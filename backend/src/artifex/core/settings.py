@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +10,7 @@ _SETTINGS_CONFIG = SettingsConfigDict(
     env_file=".env",
     env_file_encoding="utf-8",
     extra="ignore",
+    populate_by_name=True,
 )
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -57,9 +58,26 @@ class Settings(BaseSettings):
     llm_thinking_enabled: bool | None = None
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
-    import_worker_concurrency: int = Field(default=4, ge=1)
+    extraction_task_concurrency: int = Field(
+        default=200,
+        ge=1,
+        validation_alias=AliasChoices(
+            "ARTIFEX_EXTRACTION_TASK_CONCURRENCY",
+            "ARTIFEX_IMPORT_WORKER_CONCURRENCY",
+        ),
+    )
+    llm_concurrency: int = Field(default=50, ge=1)
+    db_operation_concurrency: int = Field(default=10, ge=1)
     import_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
-    import_worker_stale_after_seconds: float = Field(default=900.0, gt=0)
+    extraction_lease_seconds: float = Field(
+        default=900.0,
+        gt=0,
+        validation_alias=AliasChoices(
+            "ARTIFEX_EXTRACTION_LEASE_SECONDS",
+            "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS",
+        ),
+    )
+    extraction_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
     graph_sync_max_retries: int = Field(default=10, ge=1)
     graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)
@@ -83,6 +101,37 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+    postgres_pool_size: int = Field(default=10, ge=1)
+    postgres_max_overflow: int = Field(default=5, ge=0)
+    postgres_pool_timeout_seconds: float = Field(default=30.0, gt=0)
+    postgres_pool_recycle_seconds: int = Field(default=1800, ge=1)
+
+    @model_validator(mode="after")
+    def validate_extraction_limits(self) -> "Settings":
+        if (
+            self.extraction_lease_renew_interval_seconds
+            >= self.extraction_lease_seconds
+        ):
+            raise ValueError(
+                "extraction_lease_renew_interval_seconds 必须小于 "
+                "extraction_lease_seconds"
+            )
+        pool_capacity = self.postgres_pool_size + self.postgres_max_overflow
+        if self.db_operation_concurrency > pool_capacity:
+            raise ValueError(
+                "db_operation_concurrency 不能大于 PostgreSQL 连接池总容量"
+            )
+        return self
+
+    @property
+    def import_worker_concurrency(self) -> int:
+        """Backward-compatible name for the scheduler concurrency."""
+        return self.extraction_task_concurrency
+
+    @property
+    def import_worker_stale_after_seconds(self) -> float:
+        """Backward-compatible name for the extraction lease duration."""
+        return self.extraction_lease_seconds
 
 
 __all__ = ["LoggingSettings", "Settings"]

@@ -93,7 +93,12 @@ def test_create_postgres_engine_returns_configured_async_engine() -> None:
         assert engine.url.drivername == "postgresql+psycopg"
         create_async_engine_spy.assert_called_once_with(
             create_postgres_url(settings),
+            pool_size=10,
+            max_overflow=5,
+            pool_timeout=30.0,
             pool_pre_ping=True,
+            pool_recycle=1800,
+            hide_parameters=True,
         )
     finally:
         asyncio.run(engine.dispose())
