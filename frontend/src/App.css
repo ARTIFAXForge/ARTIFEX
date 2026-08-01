@@ -52,6 +52,25 @@
   gap: 10px;
 }
 
+.app-brand__home {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-brand__home:hover {
+  color: inherit;
+}
+
+.app-brand__home:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
 .app-brand__mark {
   width: 26px;
   height: 26px;

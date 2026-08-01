@@ -9,6 +9,10 @@ import {
   type WorkspaceSection,
 } from './components/navigation/navigationConfig'
 import {
+  getWorkspaceHref,
+  getWorkspaceSectionFromSearch,
+} from './components/navigation/workspaceLocation'
+import {
   addRecentNavigationEntry,
   clearRecentNavigationEntries,
   readRecentNavigationEntries,
@@ -22,6 +26,7 @@ import type { DataSource } from './features/data-sources/api'
 import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
+import { LandingPage } from './features/landing/LandingPage'
 import './App.css'
 
 type NavigationPanel = 'global' | 'recent'
@@ -35,9 +40,12 @@ const versionTimestampLabel =
     ? '提交时间'
     : '构建时间'
 
-function App() {
+function WorkbenchApp() {
+  const initialSection = getWorkspaceSectionFromSearch(
+    window.location.search,
+  )
   const [activeSection, setActiveSection] =
-    useState<WorkspaceSection>('dashboard')
+    useState<WorkspaceSection>(initialSection)
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] =
     useState(false)
   const [isGlobalNavigationOpen, setIsGlobalNavigationOpen] =
@@ -51,7 +59,7 @@ function App() {
   const [recentEntries, setRecentEntries] = useState(() =>
     addRecentNavigationEntry(
       readRecentNavigationEntries(),
-      'dashboard',
+      initialSection,
     ),
   )
   const [isRecentNavigationHidden, setIsRecentNavigationHidden] =
@@ -158,11 +166,48 @@ function App() {
     [cancelNavigationHoverClose, cancelNavigationHoverOpen],
   )
 
+  useEffect(() => {
+    function handleHistoryNavigation() {
+      const section = getWorkspaceSectionFromSearch(
+        window.location.search,
+      )
+
+      cancelNavigationHoverOpen()
+      cancelNavigationHoverClose()
+      setActiveSection(section)
+      setManagedImportSource(null)
+      setIsMobileNavigationOpen(false)
+      setIsGlobalNavigationOpen(false)
+      setIsRecentNavigationOpen(false)
+      setNavigationOpenMode(null)
+      setRecentEntries((currentEntries) => {
+        const nextEntries = addRecentNavigationEntry(
+          currentEntries,
+          section,
+        )
+        writeRecentNavigationEntries(nextEntries)
+        return nextEntries
+      })
+    }
+
+    window.addEventListener('popstate', handleHistoryNavigation)
+    return () => {
+      window.removeEventListener('popstate', handleHistoryNavigation)
+    }
+  }, [cancelNavigationHoverClose, cancelNavigationHoverOpen])
+
   function selectSection(section: WorkspaceSection) {
     const nextRecentEntries = addRecentNavigationEntry(
       recentEntries,
       section,
     )
+
+    const nextHref = getWorkspaceHref(section)
+    const currentHref = `${window.location.pathname}${window.location.search}`
+
+    if (currentHref !== nextHref) {
+      window.history.pushState({ section }, '', nextHref)
+    }
 
     setActiveSection(section)
     setManagedImportSource(null)
@@ -185,6 +230,17 @@ function App() {
       recentEntries,
       'data-sources',
     )
+
+    const nextHref = getWorkspaceHref('data-sources')
+    const currentHref = `${window.location.pathname}${window.location.search}`
+
+    if (currentHref !== nextHref) {
+      window.history.pushState(
+        { section: 'data-sources' },
+        '',
+        nextHref,
+      )
+    }
 
     setActiveSection('data-sources')
     setManagedImportSource(source)
@@ -259,10 +315,16 @@ function App() {
 
       <header className="app-topbar">
         <div className="app-brand">
-          <span className="app-brand__mark" aria-hidden="true">
-            A
-          </span>
-          <span className="app-brand__name">ARTIFEX</span>
+          <a
+            className="app-brand__home"
+            href="/"
+            aria-label="返回 ARTIFEX 首页"
+          >
+            <span className="app-brand__mark" aria-hidden="true">
+              A
+            </span>
+            <span className="app-brand__name">ARTIFEX</span>
+          </a>
           <span className="app-brand__divider" aria-hidden="true" />
           <span className="app-brand__product">
             岗位能力图谱工作台
@@ -530,6 +592,28 @@ function App() {
       </div>
     </div>
   )
+}
+
+function App() {
+  const [pathname, setPathname] = useState(
+    () => window.location.pathname,
+  )
+
+  useEffect(() => {
+    function handleHistoryNavigation() {
+      setPathname(window.location.pathname)
+    }
+
+    window.addEventListener('popstate', handleHistoryNavigation)
+    return () => {
+      window.removeEventListener('popstate', handleHistoryNavigation)
+    }
+  }, [])
+
+  const isWorkbenchPath =
+    pathname === '/app' || pathname.startsWith('/app/')
+
+  return isWorkbenchPath ? <WorkbenchApp /> : <LandingPage />
 }
 
 export default App
