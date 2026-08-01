@@ -45,6 +45,67 @@
   border-bottom: 1px solid #2b2b2b;
 }
 
+.app-topbar__primary {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-navigation-toggle {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  color: rgba(255, 255, 255, 0.84);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.app-navigation-toggle > span {
+  width: 18px;
+  height: 1.5px;
+  flex: 0 0 auto;
+  background: currentColor;
+  border-radius: 999px;
+  transform-origin: center;
+  transition:
+    width 180ms cubic-bezier(0.22, 0.72, 0.28, 1),
+    opacity 140ms ease,
+    transform 220ms cubic-bezier(0.22, 0.72, 0.28, 1);
+}
+
+.app-navigation-toggle[aria-expanded='true'] > span:first-child {
+  transform: translateY(5.5px) rotate(45deg);
+}
+
+.app-navigation-toggle[aria-expanded='true'] > span:nth-child(2) {
+  width: 8px;
+  opacity: 0;
+  transform: scaleX(0.25);
+}
+
+.app-navigation-toggle[aria-expanded='true'] > span:last-child {
+  transform: translateY(-5.5px) rotate(-45deg);
+}
+
+.app-navigation-toggle:focus-visible {
+  outline: 2px solid var(--artifex-brand-hover);
+  outline-offset: -2px;
+}
+
 .app-brand {
   min-width: 0;
   display: flex;
@@ -66,8 +127,8 @@
 }
 
 .app-brand__home:focus-visible {
-  border-radius: 4px;
-  outline: 2px solid #ffffff;
+  border-radius: 9px;
+  outline: 2px solid var(--artifex-brand-hover);
   outline-offset: 3px;
 }
 
@@ -82,6 +143,12 @@
   border-radius: 3px;
   font-size: 14px;
   font-weight: 700;
+}
+
+.app-brand__mark img {
+  width: 22px;
+  height: 22px;
+  display: block;
 }
 
 .app-brand__name {
@@ -104,6 +171,7 @@
 .app-topbar__meta {
   display: flex;
   align-items: center;
+  margin-left: auto;
 }
 
 .service-indicator {
@@ -180,6 +248,10 @@
   font-weight: 600;
 }
 
+.app-sidebar__mobile-close {
+  display: none;
+}
+
 .workspace-nav {
   padding: 14px 0;
 }
@@ -229,13 +301,13 @@
   background: rgba(255, 255, 255, 0.07);
 }
 
-.workspace-nav button[aria-pressed='true'] {
+.workspace-nav button[aria-current='page'] {
   color: #ffffff;
   background: rgba(38, 99, 255, 0.22);
   font-weight: 600;
 }
 
-.workspace-nav button[aria-pressed='true']::before {
+.workspace-nav button[aria-current='page']::before {
   background: var(--artifex-brand);
 }
 
@@ -501,7 +573,8 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.global-navigation-panel__rail-menu > div {
+.global-navigation-panel__rail-menu > button {
+  width: 100%;
   min-height: 44px;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
@@ -509,11 +582,25 @@
   gap: 10px;
   padding: 0 16px;
   color: rgba(255, 255, 255, 0.7);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
 }
 
-.global-navigation-panel__rail-menu > div.is-active {
+.global-navigation-panel__rail-menu > button.is-active {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
+}
+
+.global-navigation-panel__rail-menu > button:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.global-navigation-panel__rail-menu > button:focus-visible {
+  outline: 2px solid var(--artifex-brand-hover);
+  outline-offset: -2px;
 }
 
 .global-navigation-panel__rail-menu svg {
@@ -521,9 +608,11 @@
   height: 18px;
 }
 
-.global-navigation-panel__rail-menu i {
-  font-size: 18px;
-  font-style: normal;
+.global-navigation-panel__rail-trail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
 }
 
 .global-navigation-panel__rail-menu small {
@@ -537,6 +626,16 @@
   color: rgba(255, 255, 255, 0.42);
   font-size: 11px;
   line-height: 18px;
+}
+
+.global-navigation-panel__rail-footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.global-navigation-panel__rail-footer .app-sidebar__user,
+.global-navigation-panel__rail-footer .app-sidebar__footer {
+  position: static;
+  width: auto;
 }
 
 .global-navigation-panel__content {
@@ -821,7 +920,7 @@
 
 .recent-navigation-backdrop {
   position: absolute;
-  inset: 0 0 0 224px;
+  inset: 0;
   z-index: 0;
   padding: 0;
   background: rgba(0, 0, 0, 0.48);
@@ -834,9 +933,9 @@
 .recent-navigation-panel {
   position: relative;
   z-index: 1;
-  width: min(430px, calc(100vw - 224px));
+  width: min(430px, 100vw);
   height: 100%;
-  margin-left: 224px;
+  margin-left: 0;
   overflow: auto;
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
@@ -1151,9 +1250,9 @@
 }
 
 .workspace-content {
-  width: calc(100% - 224px);
+  width: 100%;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 100%;
   padding: 16px 24px 32px;
   background: var(--artifex-bg-page);
 }
@@ -1196,7 +1295,9 @@
 }
 
 .workspace-page {
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -2550,7 +2651,7 @@
   }
 
   .workspace-content {
-    width: calc(100% - 200px);
+    width: 100%;
     padding-right: 16px;
     padding-left: 16px;
   }
@@ -2639,12 +2740,16 @@
     grid-template-columns: 1fr;
   }
 
-  .global-navigation-panel__rail-menu > div {
+  .global-navigation-panel__rail-menu > button {
     min-height: 40px;
     padding: 0 14px;
   }
 
   .global-navigation-panel__rail > p {
+    display: none;
+  }
+
+  .global-navigation-panel__rail-footer {
     display: none;
   }
 
@@ -2731,6 +2836,47 @@
     transform: translateX(0);
     box-shadow: 10px 0 24px rgba(0, 0, 0, 0.18);
     transition-delay: 0s;
+  }
+
+  .app-sidebar__heading {
+    position: relative;
+    padding-right: 64px;
+  }
+
+  .app-sidebar__mobile-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 44px;
+    height: 44px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    color: rgba(255, 255, 255, 0.74);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+
+  .app-sidebar__mobile-close span {
+    position: absolute;
+    width: 17px;
+    height: 1px;
+    background: currentColor;
+  }
+
+  .app-sidebar__mobile-close span:first-child {
+    transform: rotate(45deg);
+  }
+
+  .app-sidebar__mobile-close span:last-child {
+    transform: rotate(-45deg);
+  }
+
+  .app-sidebar__mobile-close:focus-visible {
+    outline: 2px solid var(--artifex-brand-hover);
+    outline-offset: 2px;
   }
 
   .mobile-navigation-backdrop {

@@ -1,0 +1,70 @@
+.animated-gradient-text {
+  position: relative;
+  display: inline-flex;
+  max-width: fit-content;
+  align-items: center;
+  justify-content: flex-start;
+  border-radius: 1.25rem;
+  font: inherit;
+  letter-spacing: inherit;
+  transition: box-shadow 500ms ease-out;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.animated-gradient-text--bordered {
+  padding: 0.35rem 0.75rem;
+}
+
+.animated-gradient-text__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.animated-gradient-text__overlay::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  border-radius: inherit;
+  background-color: #120f17;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.animated-gradient-text__content {
+  position: relative;
+  z-index: 2;
+  display: inline-block;
+  color: transparent;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-gradient-text {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .animated-gradient-text__content {
+    color: CanvasText;
+    background: none !important;
+    -webkit-text-fill-color: CanvasText;
+  }
+}
+
+@media print {
+  .animated-gradient-text__content {
+    color: currentColor;
+    background: none !important;
+    -webkit-text-fill-color: currentColor;
+  }
+}
