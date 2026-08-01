@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -23,11 +24,12 @@ from artifex.extraction import (
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.llm import create_llm_model
-from artifex.models.extraction import ExtractionStatus
+from artifex.models.extraction import ExtractionRun, ExtractionStatus
 from artifex.models.job import JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.occupation_field import OccupationField
 from artifex.ontology import FieldCatalogEntry
 from artifex.models.import_task import (
+    CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -37,6 +39,8 @@ from artifex.models.skill import Skill
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
+    ClaimedImportWorkItem,
+    ImportTaskClaim,
     ImportTaskRepository,
     ImportWorkItem,
 )
@@ -546,6 +550,41 @@ def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
         asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
 
 
+def test_extractor_enforces_total_run_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extractor = JobPostingExtractor(
+        TestModel(),
+        make_settings(
+            llm_timeout_seconds=0.01,
+            llm_max_retries=1,
+        ),
+    )
+
+    async def run_forever(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(extractor._agent, "run", run_forever)
+
+    with pytest.raises(
+        JobExtractionError,
+        match=r"LLM 岗位抽取超时：完整调用超过 0\.02 秒",
+    ):
+        asyncio.run(
+            extractor.extract(
+                make_cleaning_result(),
+                fields=(
+                    FieldCatalogEntry(
+                        "artificial_intelligence",
+                        "人工智能",
+                        None,
+                    ),
+                ),
+            )
+        )
+
+
 def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
     cleaning_result = make_cleaning_result()
     segments = cleaning_result["segments"]
@@ -573,23 +612,46 @@ def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
 
 
 class FakeSession:
-    def __init__(self) -> None:
+    def __init__(self, factory: FakeSessionFactory) -> None:
+        self.factory = factory
         self.commit = AsyncMock()
+        self.rollback = AsyncMock()
         self.execute = AsyncMock()
+        self.connection = AsyncMock()
+        self.is_open = False
+        self.is_closed = False
 
     async def __aenter__(self) -> FakeSession:
+        self.is_open = True
+        self.factory.peak_active_count = max(
+            self.factory.peak_active_count,
+            self.factory.active_count,
+        )
         return self
 
     async def __aexit__(self, *_args: object) -> None:
+        self.is_open = False
+        self.is_closed = True
         return None
 
 
 class FakeSessionFactory:
-    def __init__(self, session: FakeSession) -> None:
-        self._session = session
+    def __init__(self) -> None:
+        self.sessions: list[FakeSession] = []
+        self.peak_active_count = 0
 
     def __call__(self) -> FakeSession:
-        return self._session
+        session = FakeSession(self)
+        self.sessions.append(session)
+        return session
+
+    @property
+    def active_count(self) -> int:
+        return sum(session.is_open for session in self.sessions)
+
+    @property
+    def commit_count(self) -> int:
+        return sum(session.commit.await_count for session in self.sessions)
 
 
 def make_worker_components(
@@ -601,27 +663,53 @@ def make_worker_components(
     MagicMock,
     MagicMock,
     ImportWorkItem,
-    FakeSession,
+    FakeSessionFactory,
 ]:
     cleaning_result = make_cleaning_result()
     item = ImportWorkItem(
         item_id=1,
         raw_posting_id="raw_job_001",
+        source_id="src_label_studio",
+        external_id="ls-p7-task-27032",
         cleaned_posting_id="cleaned_job_001",
         cleaning_result=cleaning_result,
     )
     import_repository = MagicMock(spec=ImportTaskRepository)
-    import_repository.claim_next_task = AsyncMock(return_value="task_import_001")
+    import_repository.claim_next_task = AsyncMock(
+        return_value=ImportTaskClaim(
+            task_id="task_import_001",
+            attempt_count=1,
+            reclaimed=False,
+        )
+    )
     import_repository.release_task_claim = AsyncMock(return_value=True)
+    import_repository.renew_task_lease = AsyncMock(return_value=True)
     import_repository.list_processable_items = AsyncMock(return_value=[item])
-    import_repository.mark_item_processing = AsyncMock()
-    import_repository.record_item_outcome = AsyncMock()
+    claimed_item = ClaimedImportWorkItem(
+        item_id=item.item_id,
+        task_id="task_import_001",
+        raw_posting_id=item.raw_posting_id,
+        source_id=item.source_id,
+        external_id=item.external_id,
+        cleaned_posting_id=item.cleaned_posting_id,
+        cleaning_result=item.cleaning_result,
+        content_hash=item.content_hash,
+        worker_id="test-worker",
+        attempt_count=1,
+        reclaimed=False,
+    )
+    import_repository.claim_item = AsyncMock(return_value=claimed_item)
+    import_repository.renew_item_lease = AsyncMock(return_value=True)
+    import_repository.lock_active_item_claim = AsyncMock(return_value=True)
+    import_repository.release_item_claim = AsyncMock(return_value=True)
+    import_repository.record_item_outcome = AsyncMock(return_value=True)
     import_repository.record_processing_failure = AsyncMock(return_value=True)
     import_repository.refresh_task_progress = AsyncMock()
     extraction_repository = MagicMock(spec=ExtractionRepository)
     extraction_repository.lock_fingerprint = AsyncMock()
     extraction_repository.find_succeeded_by_fingerprint = AsyncMock(return_value=None)
     extraction_repository.attach_mock(AsyncMock(), "flush")
+    extraction_repository.factory_sessions = []
     job_skill_repository = MagicMock(spec=JobSkillRepository)
     job_skill_repository.create_extracted_job_version = AsyncMock(
         return_value=JobVersion(
@@ -660,20 +748,32 @@ def make_worker_components(
     extractor.prompt_version = "1.2.0"
     extractor.schema_version = "1.2.0"
     extractor.extractor_version = "llm-job-extractor/1.2.0"
-    if isinstance(outcome, Exception):
-        extractor.extract = AsyncMock(side_effect=outcome)
-    else:
-        extractor.extract = AsyncMock(return_value=outcome)
+    session_factory = FakeSessionFactory()
 
-    session = FakeSession()
+    async def extract_without_database_session(
+        *_args: object,
+        **_kwargs: object,
+    ) -> JobExtractionOutcome:
+        assert session_factory.active_count == 0
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    extractor.extract = AsyncMock(side_effect=extract_without_database_session)
+
+    def extraction_repository_factory(session: FakeSession) -> MagicMock:
+        extraction_repository.factory_sessions.append(session)
+        return extraction_repository
+
     worker = ImportWorker(
-        FakeSessionFactory(session),  # type: ignore[arg-type]
+        session_factory,  # type: ignore[arg-type]
         extractor,
         make_settings(),
         import_repository_factory=lambda _session: import_repository,
-        extraction_repository_factory=lambda _session: extraction_repository,
+        extraction_repository_factory=extraction_repository_factory,
         job_skill_repository_factory=lambda _session: job_skill_repository,
         occupation_field_repository_factory=lambda _session: field_repository,
+        worker_id="test-worker",
     )
     return (
         worker,
@@ -682,7 +782,7 @@ def make_worker_components(
         job_skill_repository,
         extractor,
         item,
-        session,
+        session_factory,
     )
 
 
@@ -703,13 +803,13 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         job_skill_repository,
         extractor,
         item,
-        session,
+        session_factory,
     ) = make_worker_components(outcome)
 
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    field_repository = worker._occupation_field_repository_factory(session)
+    field_repository = worker._occupation_field_repository_factory(session_factory)
     field_repository.list_published.assert_awaited_once_with()
     extractor.extract.assert_awaited_once()
     assert extractor.extract.await_args.args == (item.cleaning_result,)
@@ -720,6 +820,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert run.parsed_result == result.model_dump(mode="json")
     assert extraction_repository.flush.await_count == 2
     assert [call[0] for call in extraction_repository.method_calls] == [
+        "find_succeeded_by_fingerprint",
         "lock_fingerprint",
         "find_succeeded_by_fingerprint",
         "add_run",
@@ -733,6 +834,9 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert len(evidences) == len(expected_segment_ids)
     assert max(float(evidence.confidence) for evidence in evidences) == 0.99
     job_skill_repository.create_extracted_job_version.assert_awaited_once()
+    job_args = job_skill_repository.create_extracted_job_version.await_args.kwargs
+    identity_value = f"{item.source_id}\x1f{item.external_id}".encode("utf-8")
+    assert job_args["job_id"] == (f"job_{sha256(identity_value).hexdigest()[:32]}")
     job_skill_repository.ensure_skill.assert_awaited_once()
     skill_args = job_skill_repository.ensure_skill.await_args.kwargs
     assert skill_args["name"] == "Python"
@@ -755,10 +859,88 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     import_repository.record_item_outcome.assert_awaited_once_with(
         item_id=item.item_id,
         raw_posting_id=item.raw_posting_id,
+        worker_id="test-worker",
+        attempt_count=1,
         succeeded=True,
+        now=import_repository.record_item_outcome.await_args.kwargs["now"],
     )
-    assert import_repository.refresh_task_progress.await_count == 1
-    assert session.commit.await_count == 2
+    assert import_repository.refresh_task_progress.await_count == 2
+    assert session_factory.commit_count == 5
+    assert all(session.is_closed for session in session_factory.sessions)
+    repository_sessions = extraction_repository.factory_sessions
+    assert len(repository_sessions) == 2
+    assert repository_sessions[0] is not repository_sessions[1]
+    assert repository_sessions[0].is_closed is True
+    assert repository_sessions[1].is_closed is True
+
+
+def test_import_worker_repeated_execution_reuses_one_successful_result() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        job_skill_repository,
+        extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(outcome)
+
+    async def find_after_first_save(_fingerprint: str) -> ExtractionRun | None:
+        if not extraction_repository.add_run.called:
+            return None
+        return extraction_repository.add_run.call_args.args[0]
+
+    extraction_repository.find_succeeded_by_fingerprint.side_effect = (
+        find_after_first_save
+    )
+
+    async def run_twice() -> None:
+        assert await worker.run_once() is True
+        assert await worker.run_once() is True
+
+    asyncio.run(run_twice())
+
+    assert extractor.extract.await_count == 1
+    assert extraction_repository.add_run.call_count == 1
+    assert import_repository.record_item_outcome.await_count == 2
+    assert job_skill_repository.add_job_version_source.await_count == 2
+
+
+def test_import_worker_does_not_save_after_item_lease_is_lost() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        job_skill_repository,
+        extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(outcome)
+    import_repository.lock_active_item_claim.return_value = False
+
+    assert asyncio.run(worker.run_once()) is True
+
+    extractor.extract.assert_awaited_once()
+    extraction_repository.add_run.assert_not_called()
+    extraction_repository.add_evidences.assert_not_called()
+    job_skill_repository.create_extracted_job_version.assert_not_awaited()
+    import_repository.record_item_outcome.assert_not_awaited()
 
 
 @pytest.mark.parametrize("failure_site", ["items", "fields"])
@@ -772,9 +954,9 @@ def test_import_worker_releases_exact_claim_when_preflight_fails(
         _job_skill_repository,
         extractor,
         _item,
-        session,
+        session_factory,
     ) = make_worker_components(JobExtractionError("unused"))
-    field_repository = worker._occupation_field_repository_factory(session)
+    field_repository = worker._occupation_field_repository_factory(session_factory)
     if failure_site == "items":
         import_repository.list_processable_items.side_effect = RuntimeError(
             "cleaned data unavailable"
@@ -787,13 +969,12 @@ def test_import_worker_releases_exact_claim_when_preflight_fails(
     with pytest.raises(RuntimeError, match="unavailable"):
         asyncio.run(worker.run_once())
 
-    claimed_at = import_repository.claim_next_task.await_args.kwargs["now"]
     import_repository.release_task_claim.assert_awaited_once()
     release_call = import_repository.release_task_claim.await_args
     assert release_call.args == ("task_import_001",)
-    assert release_call.kwargs["claimed_at"] == claimed_at
-    assert release_call.kwargs["now"] >= claimed_at
-    assert session.commit.await_count == 2
+    assert release_call.kwargs["worker_id"] == "test-worker"
+    assert release_call.kwargs["attempt_count"] == 1
+    assert session_factory.commit_count == 2
     extractor.extract.assert_not_awaited()
 
 
@@ -805,10 +986,10 @@ def test_import_worker_completes_empty_task_without_loading_field_catalog() -> N
         _job_skill_repository,
         extractor,
         _item,
-        session,
+        session_factory,
     ) = make_worker_components(JobExtractionError("unused"))
     import_repository.list_processable_items.return_value = []
-    field_repository = worker._occupation_field_repository_factory(session)
+    field_repository = worker._occupation_field_repository_factory(session_factory)
     field_repository.list_published.side_effect = RuntimeError(
         "field catalog unavailable"
     )
@@ -820,7 +1001,7 @@ def test_import_worker_completes_empty_task_without_loading_field_catalog() -> N
     import_repository.refresh_task_progress.assert_awaited_once_with("task_import_001")
     import_repository.release_task_claim.assert_not_awaited()
     extractor.extract.assert_not_awaited()
-    assert session.commit.await_count == 2
+    assert session_factory.commit_count == 2
 
 
 def test_import_worker_processes_items_with_bounded_parallelism(
@@ -841,6 +1022,8 @@ def test_import_worker_processes_items_with_bounded_parallelism(
         ImportWorkItem(
             item_id=index,
             raw_posting_id=f"raw_job_{index:03d}",
+            source_id="src_label_studio",
+            external_id=f"ls-p7-task-{index}",
             cleaned_posting_id=f"cleaned_job_{index:03d}",
             cleaning_result=item.cleaning_result,
         )
@@ -892,6 +1075,236 @@ def test_import_worker_processes_items_with_bounded_parallelism(
     assert max_active_count == 2
     assert started_item_ids == [1, 2, 3]
     assert process_mock.await_count == 3
+
+
+def test_import_worker_cancellation_releases_item_and_task_leases() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+
+    async def run_scenario() -> None:
+        started = asyncio.Event()
+        never_finishes = asyncio.Event()
+
+        async def block_in_llm(*_args: object, **_kwargs: object) -> None:
+            assert session_factory.active_count == 0
+            started.set()
+            await never_finishes.wait()
+
+        extractor.extract.side_effect = block_in_llm
+        worker_task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(started.wait(), timeout=1)
+        worker_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await worker_task
+
+    asyncio.run(run_scenario())
+
+    import_repository.release_item_claim.assert_awaited_once()
+    import_repository.release_task_claim.assert_awaited_once()
+    import_repository.record_item_outcome.assert_not_awaited()
+    assert all(session.is_closed for session in session_factory.sessions)
+
+
+def test_import_worker_renews_long_llm_lease_with_short_sessions() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=30,
+    )
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(outcome)
+    worker._lease_renew_interval = 0.005
+
+    async def delayed_extract(
+        *_args: object,
+        **_kwargs: object,
+    ) -> JobExtractionOutcome:
+        assert session_factory.active_count == 0
+        await asyncio.sleep(0.03)
+        return outcome
+
+    extractor.extract.side_effect = delayed_extract
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert import_repository.renew_task_lease.await_count >= 1
+    assert import_repository.renew_item_lease.await_count >= 1
+    assert all(session.is_closed for session in session_factory.sessions)
+
+
+def test_import_worker_200_items_separates_llm_and_database_concurrency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=20,
+    )
+    (
+        worker,
+        _import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        base_item,
+        session_factory,
+    ) = make_worker_components(outcome)
+    worker._concurrency = 200
+    worker._llm_concurrency = 40
+    worker._db_operation_concurrency = 10
+    worker._llm_semaphore = asyncio.Semaphore(40)
+    worker._db_semaphore = asyncio.Semaphore(10)
+    items = [
+        ImportWorkItem(
+            item_id=index,
+            raw_posting_id=f"raw_job_{index:03d}",
+            source_id="src_test",
+            external_id=f"external-{index:03d}",
+            cleaned_posting_id=f"cleaned_job_{index:03d}",
+            cleaning_result=base_item.cleaning_result,
+            content_hash=f"{index:064x}",
+        )
+        for index in range(1, 201)
+    ]
+    items_by_id = {item.item_id: item for item in items}
+    saved_item_ids: set[int] = set()
+    active_llm = 0
+    peak_llm = 0
+    llm_limit_reached = asyncio.Event()
+    release_llm = asyncio.Event()
+
+    async def fake_claim(
+        *,
+        task_id: str,
+        item_id: int,
+    ) -> tuple[ClaimedImportWorkItem, bool, float, float]:
+        source = items_by_id[item_id]
+        async with worker._database_session(
+            operation="stress_claim",
+            task_id=task_id,
+            job_id=f"job-{item_id}",
+            attempt_count=1,
+        ):
+            await asyncio.sleep(0.001)
+        return (
+            ClaimedImportWorkItem(
+                item_id=source.item_id,
+                task_id=task_id,
+                raw_posting_id=source.raw_posting_id,
+                source_id=source.source_id,
+                external_id=source.external_id,
+                cleaned_posting_id=source.cleaned_posting_id,
+                cleaning_result=source.cleaning_result,
+                content_hash=source.content_hash,
+                worker_id="test-worker",
+                attempt_count=1,
+                reclaimed=False,
+            ),
+            False,
+            0.0,
+            1.0,
+        )
+
+    async def fake_extract(
+        *_args: object,
+        **_kwargs: object,
+    ) -> JobExtractionOutcome:
+        nonlocal active_llm, peak_llm
+        active_llm += 1
+        peak_llm = max(peak_llm, active_llm)
+        if active_llm == 40:
+            llm_limit_reached.set()
+        try:
+            await release_llm.wait()
+            return outcome
+        finally:
+            active_llm -= 1
+
+    async def fake_store_success(
+        *,
+        task_id: str,
+        item: ClaimedImportWorkItem,
+        outcome: JobExtractionOutcome,
+    ) -> tuple[bool, bool, float, float]:
+        assert outcome is not None
+        async with worker._database_session(
+            operation="stress_save",
+            task_id=task_id,
+            job_id=f"job-{item.item_id}",
+            attempt_count=item.attempt_count,
+        ):
+            await asyncio.sleep(0.001)
+            assert item.item_id not in saved_item_ids
+            saved_item_ids.add(item.item_id)
+        return True, False, 0.0, 1.0
+
+    async def idle_lease(
+        _item: ClaimedImportWorkItem,
+        *,
+        job_id: str,
+    ) -> None:
+        assert job_id
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(worker, "_claim_and_load_item", fake_claim)
+    monkeypatch.setattr(worker, "_store_success", fake_store_success)
+    monkeypatch.setattr(worker, "_maintain_item_lease", idle_lease)
+    monkeypatch.setattr(worker, "_refresh_task", AsyncMock())
+    extractor.extract = AsyncMock(side_effect=fake_extract)
+
+    async def run_stress() -> None:
+        process_tasks = [
+            asyncio.create_task(
+                worker._process_item(
+                    task_id="task_import_stress",
+                    item=item,
+                    fields=(FieldCatalogEntry("test", "测试", None),),
+                )
+            )
+            for item in items
+        ]
+
+        async def wait_for_blocked_llm_call() -> None:
+            while worker._waiting_llm == 0:
+                await asyncio.sleep(0)
+
+        try:
+            await asyncio.wait_for(llm_limit_reached.wait(), timeout=5)
+            await asyncio.wait_for(wait_for_blocked_llm_call(), timeout=5)
+            assert active_llm == 40
+            assert peak_llm == 40
+            assert worker._waiting_llm > 0
+        finally:
+            release_llm.set()
+            await asyncio.gather(*process_tasks)
+
+    asyncio.run(run_stress())
+
+    assert len(saved_item_ids) == 200
+    assert peak_llm == 40
+    assert session_factory.peak_active_count <= 10
+    assert session_factory.peak_active_count < 15
+    assert all(session.is_closed for session in session_factory.sessions)
 
 
 def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> None:
@@ -957,7 +1370,7 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
         _job_skill_repository,
         _extractor,
         item,
-        session,
+        session_factory,
     ) = make_worker_components(error)
 
     processed = asyncio.run(worker.run_once())
@@ -969,18 +1382,52 @@ def test_import_worker_records_per_item_extraction_failure() -> None:
     extraction_repository.flush.assert_not_awaited()
     extraction_repository.add_evidences.assert_not_called()
     assert [call[0] for call in extraction_repository.method_calls] == [
-        "lock_fingerprint",
         "find_succeeded_by_fingerprint",
         "add_run",
     ]
     import_repository.record_item_outcome.assert_awaited_once_with(
         item_id=item.item_id,
         raw_posting_id=item.raw_posting_id,
+        worker_id="test-worker",
+        attempt_count=1,
         succeeded=False,
+        now=import_repository.record_item_outcome.await_args.kwargs["now"],
         error_code="LLM_EXTRACTION_FAILED",
         error_message=str(error),
     )
-    assert session.commit.await_count == 2
+    assert session_factory.commit_count == 5
+    repository_sessions = extraction_repository.factory_sessions
+    assert len(repository_sessions) == 2
+    assert repository_sessions[0] is not repository_sessions[1]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_code"),
+    [
+        (TimeoutError("upstream timeout"), "LLM_TIMEOUT"),
+        (RuntimeError("HTTP 429 rate limit"), "LLM_RATE_LIMITED"),
+        (ValueError("invalid output format"), "LLM_INVALID_OUTPUT"),
+    ],
+)
+def test_import_worker_classifies_llm_failures(
+    error: Exception,
+    expected_code: str,
+) -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(error)
+
+    assert asyncio.run(worker.run_once()) is True
+
+    failure = import_repository.record_item_outcome.await_args.kwargs
+    assert failure["succeeded"] is False
+    assert failure["error_code"] == expected_code
 
 
 def test_import_worker_recovers_when_success_persistence_fails() -> None:
@@ -999,7 +1446,7 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
         _job_skill_repository,
         _extractor,
         item,
-        session,
+        session_factory,
     ) = make_worker_components(outcome)
     extraction_repository.flush.side_effect = RuntimeError("database write failed")
 
@@ -1013,8 +1460,8 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
     assert recovery["raw_posting_id"] == item.raw_posting_id
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
-    import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 2
+    assert import_repository.refresh_task_progress.await_count == 2
+    assert session_factory.commit_count == 5
 
 
 def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
@@ -1033,7 +1480,7 @@ def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
         job_skill_repository,
         _extractor,
         item,
-        session,
+        session_factory,
     ) = make_worker_components(outcome)
     job_skill_repository.flush.side_effect = RuntimeError(
         "job skill evidence write failed"
@@ -1047,7 +1494,7 @@ def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
     recovery = import_repository.record_processing_failure.await_args.kwargs
     assert recovery["item_id"] == item.item_id
     assert "job skill evidence write failed" in recovery["error_message"]
-    assert session.commit.await_count == 2
+    assert session_factory.commit_count == 5
 
 
 def test_import_worker_recovers_when_evidence_build_fails(
@@ -1068,7 +1515,7 @@ def test_import_worker_recovers_when_evidence_build_fails(
         _job_skill_repository,
         _extractor,
         item,
-        session,
+        session_factory,
     ) = make_worker_components(outcome)
     monkeypatch.setattr(
         "artifex.ingestion.import_worker._build_evidences",
@@ -1084,8 +1531,8 @@ def test_import_worker_recovers_when_evidence_build_fails(
     assert recovery["item_id"] == item.item_id
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "ValueError: unknown evidence segment" in recovery["error_message"]
-    import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 2
+    assert import_repository.refresh_task_progress.await_count == 2
+    assert session_factory.commit_count == 5
 
 
 def test_import_worker_recovers_when_failure_persistence_fails() -> None:
@@ -1097,7 +1544,7 @@ def test_import_worker_recovers_when_failure_persistence_fails() -> None:
         _job_skill_repository,
         _extractor,
         item,
-        session,
+        session_factory,
     ) = make_worker_components(extraction_error)
     extraction_repository.add_run.side_effect = RuntimeError("database write failed")
 
@@ -1111,8 +1558,8 @@ def test_import_worker_recovers_when_failure_persistence_fails() -> None:
     assert recovery["raw_posting_id"] == item.raw_posting_id
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
-    import_repository.refresh_task_progress.assert_awaited_once()
-    assert session.commit.await_count == 2
+    assert import_repository.refresh_task_progress.await_count == 2
+    assert session_factory.commit_count == 5
 
 
 def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
@@ -1145,14 +1592,18 @@ def test_import_worker_propagates_when_terminal_recovery_fails() -> None:
     import_repository.refresh_task_progress.assert_not_awaited()
 
 
-def test_repository_records_failure_only_for_processing_item() -> None:
+def test_repository_records_failure_for_owned_processing_item() -> None:
     session = MagicMock()
+    now = datetime.now(UTC)
     item = ImportTaskItem(
         item_id=1,
         task_id="task_import_001",
         raw_posting_id="raw_job_001",
         external_id="job_001",
         status="processing",
+        locked_by="worker-1",
+        locked_until=now + timedelta(minutes=5),
+        attempt_count=2,
     )
     raw_posting = RawJobPosting(
         raw_posting_id="raw_job_001",
@@ -1163,12 +1614,16 @@ def test_repository_records_failure_only_for_processing_item() -> None:
         content_hash="a" * 64,
         processing_status=TaskStatus.RUNNING.value,
     )
-    session.get = AsyncMock(side_effect=[item, raw_posting])
+    session.scalar = AsyncMock(return_value=item)
+    session.get = AsyncMock(return_value=raw_posting)
 
     changed = asyncio.run(
         ImportTaskRepository(session).record_processing_failure(
             item_id=item.item_id,
             raw_posting_id=raw_posting.raw_posting_id,
+            worker_id="worker-1",
+            attempt_count=2,
+            now=now,
             error_code="EXTRACTION_PROCESSING_FAILED",
             error_message="岗位抽取处理异常",
         )
@@ -1178,6 +1633,9 @@ def test_repository_records_failure_only_for_processing_item() -> None:
     assert item.status == "failed"
     assert item.error_code == "EXTRACTION_PROCESSING_FAILED"
     assert item.error_message == "岗位抽取处理异常"
+    assert item.locked_by is None
+    assert item.locked_until is None
+    assert item.finished_at == now
     assert raw_posting.processing_status == TaskStatus.FAILED.value
 
 
@@ -1199,12 +1657,17 @@ def test_repository_preserves_existing_terminal_item_during_recovery() -> None:
         content_hash="a" * 64,
         processing_status=TaskStatus.SUCCEEDED.value,
     )
-    session.get = AsyncMock(side_effect=[item, raw_posting])
+    session.scalar = AsyncMock(return_value=None)
+    session.get = AsyncMock(return_value=raw_posting)
+    now = datetime.now(UTC)
 
     changed = asyncio.run(
         ImportTaskRepository(session).record_processing_failure(
             item_id=item.item_id,
             raw_posting_id=raw_posting.raw_posting_id,
+            worker_id="worker-1",
+            attempt_count=2,
+            now=now,
             error_code="EXTRACTION_PROCESSING_FAILED",
             error_message="岗位抽取处理异常",
         )
@@ -1229,6 +1692,9 @@ def make_import_task(**overrides: object) -> ImportTask:
         "failed_count": 0,
         "progress": Decimal("0"),
         "message": "正在执行 LLM 岗位结构化抽取",
+        "locked_by": "worker-1",
+        "locked_until": now + timedelta(minutes=5),
+        "attempt_count": 1,
         "started_at": now,
         "created_at": now,
         "updated_at": now,
@@ -1248,41 +1714,52 @@ def test_repository_claims_pending_task_with_skip_locked() -> None:
     locked_items.all.return_value = []
     session.scalars = AsyncMock(return_value=locked_items)
     now = datetime.now(UTC)
+    locked_until = now + timedelta(minutes=15)
 
-    task_id = asyncio.run(
+    claim = asyncio.run(
         ImportTaskRepository(session).claim_next_task(
-            stale_before=now,
+            worker_id="worker-2",
             now=now,
+            locked_until=locked_until,
         )
     )
 
-    assert task_id == task.task_id
+    assert claim == ImportTaskClaim(
+        task_id=task.task_id,
+        attempt_count=2,
+        reclaimed=False,
+    )
     assert task.status == TaskStatus.RUNNING.value
+    assert task.locked_by == "worker-2"
+    assert task.locked_until == locked_until
+    assert task.attempt_count == 2
     assert task.started_at == now
     assert task.updated_at == now
     query = session.scalar.await_args.args[0]
     assert query._for_update_arg.skip_locked is True
     query_text = str(query)
-    assert "EXISTS" in query_text
-    assert "import_task_items.updated_at <" in query_text
-    assert "processing" in query.compile().params.values()
+    assert "import_tasks.locked_until" in query_text
 
     requeue_query = session.scalars.await_args.args[0]
     assert requeue_query._for_update_arg is not None
     assert task.task_id in requeue_query.compile().params.values()
+    assert "import_task_items.locked_until" in str(requeue_query)
 
 
 def test_repository_releases_only_matching_running_claim() -> None:
-    claimed_at = datetime(2026, 7, 20, 10, tzinfo=UTC)
     released_at = datetime(2026, 7, 20, 10, 0, 1, tzinfo=UTC)
     session = MagicMock()
-    task = make_import_task(updated_at=claimed_at)
+    task = make_import_task(
+        locked_by="worker-1",
+        attempt_count=2,
+    )
     session.scalar = AsyncMock(return_value=task)
 
     released = asyncio.run(
         ImportTaskRepository(session).release_task_claim(
             task.task_id,
-            claimed_at=claimed_at,
+            worker_id="worker-1",
+            attempt_count=2,
             now=released_at,
         )
     )
@@ -1290,6 +1767,8 @@ def test_repository_releases_only_matching_running_claim() -> None:
     assert released is True
     assert task.status == TaskStatus.PENDING.value
     assert task.message == "Worker 前置检查失败，已释放任务等待重试"
+    assert task.locked_by is None
+    assert task.locked_until is None
     assert task.finished_at is None
     assert task.updated_at == released_at
     query = session.scalar.await_args.args[0]
@@ -1297,28 +1776,29 @@ def test_repository_releases_only_matching_running_claim() -> None:
     params = query.compile().params.values()
     assert task.task_id in params
     assert TaskStatus.RUNNING.value in params
-    assert claimed_at in params
+    assert "worker-1" in params
+    assert 2 in params
 
 
 def test_repository_does_not_release_claim_after_ownership_changes() -> None:
     session = MagicMock()
     session.scalar = AsyncMock(return_value=None)
-    claimed_at = datetime(2026, 7, 20, 10, tzinfo=UTC)
+    now = datetime(2026, 7, 20, 10, tzinfo=UTC)
 
     released = asyncio.run(
         ImportTaskRepository(session).release_task_claim(
             "task_import_001",
-            claimed_at=claimed_at,
-            now=claimed_at,
+            worker_id="worker-1",
+            attempt_count=1,
+            now=now,
         )
     )
 
     assert released is False
 
 
-def test_repository_requeues_stale_processing_items() -> None:
+def test_repository_requeues_expired_processing_items() -> None:
     session = MagicMock()
-    old_updated_at = datetime(2026, 7, 19, tzinfo=UTC)
     now = datetime(2026, 7, 19, 1, tzinfo=UTC)
     item = ImportTaskItem(
         item_id=1,
@@ -1328,16 +1808,28 @@ def test_repository_requeues_stale_processing_items() -> None:
         status="processing",
         error_code="OLD_ERROR",
         error_message="旧错误",
-        updated_at=old_updated_at,
+        locked_by="dead-worker",
+        locked_until=now - timedelta(seconds=1),
+        attempt_count=1,
+        updated_at=now - timedelta(hours=1),
+    )
+    raw_posting = RawJobPosting(
+        raw_posting_id="raw_job_001",
+        source_id="src_test_001",
+        external_id="job_001",
+        title="测试岗位",
+        raw_text="测试岗位描述",
+        content_hash="a" * 64,
+        processing_status=TaskStatus.RUNNING.value,
     )
     locked_items = MagicMock()
     locked_items.all.return_value = [item]
     session.scalars = AsyncMock(return_value=locked_items)
+    session.get = AsyncMock(return_value=raw_posting)
 
     count = asyncio.run(
-        ImportTaskRepository(session).requeue_stale_processing_items(
+        ImportTaskRepository(session).requeue_expired_processing_items(
             item.task_id,
-            stale_before=now,
             now=now,
         )
     )
@@ -1346,7 +1838,10 @@ def test_repository_requeues_stale_processing_items() -> None:
     assert item.status == "accepted"
     assert item.error_code is None
     assert item.error_message is None
+    assert item.locked_by is None
+    assert item.locked_until is None
     assert item.updated_at == now
+    assert raw_posting.processing_status == TaskStatus.PENDING.value
     query = session.scalars.await_args.args[0]
     assert query._for_update_arg is not None
     params = query.compile().params.values()
@@ -1355,17 +1850,120 @@ def test_repository_requeues_stale_processing_items() -> None:
     assert now in params
 
 
+def test_repository_claims_expired_item_with_short_lease_and_skip_locked() -> None:
+    session = MagicMock()
+    now = datetime.now(UTC)
+    cleaning_result = make_cleaning_result()
+    item = ImportTaskItem(
+        item_id=1,
+        task_id="task_import_001",
+        raw_posting_id="raw_job_001",
+        external_id="job_001",
+        status="processing",
+        locked_by="dead-worker",
+        locked_until=now - timedelta(seconds=1),
+        attempt_count=2,
+    )
+    raw_posting = RawJobPosting(
+        raw_posting_id="raw_job_001",
+        source_id="src_test_001",
+        external_id="job_001",
+        title="测试岗位",
+        raw_text="测试岗位描述",
+        content_hash="a" * 64,
+        processing_status=TaskStatus.RUNNING.value,
+    )
+    cleaned_posting = CleanedJobPosting(
+        cleaned_posting_id="cleaned_job_001",
+        raw_posting_id=raw_posting.raw_posting_id,
+        content_hash="b" * 64,
+        dedup_status="canonical",
+        cleaning_result=cleaning_result,
+    )
+    rows = MagicMock()
+    rows.one_or_none.return_value = (item, raw_posting, cleaned_posting)
+    session.execute = AsyncMock(return_value=rows)
+    locked_until = now + timedelta(minutes=15)
+
+    claim = asyncio.run(
+        ImportTaskRepository(session).claim_item(
+            task_id=item.task_id,
+            item_id=item.item_id,
+            worker_id="worker-2",
+            now=now,
+            locked_until=locked_until,
+        )
+    )
+
+    assert claim is not None
+    assert claim.worker_id == "worker-2"
+    assert claim.attempt_count == 3
+    assert claim.reclaimed is True
+    assert claim.cleaning_result == cleaning_result
+    assert claim.cleaning_result is not cleaning_result
+    assert item.locked_by == "worker-2"
+    assert item.locked_until == locked_until
+    query = session.execute.await_args.args[0]
+    assert query._for_update_arg.skip_locked is True
+    assert "import_task_items.locked_until" in str(query)
+
+
+def test_repository_does_not_claim_unavailable_processing_item() -> None:
+    session = MagicMock()
+    rows = MagicMock()
+    rows.one_or_none.return_value = None
+    session.execute = AsyncMock(return_value=rows)
+    now = datetime.now(UTC)
+
+    claim = asyncio.run(
+        ImportTaskRepository(session).claim_item(
+            task_id="task_import_001",
+            item_id=1,
+            worker_id="worker-2",
+            now=now,
+            locked_until=now + timedelta(minutes=15),
+        )
+    )
+
+    assert claim is None
+    query = session.execute.await_args.args[0]
+    assert query._for_update_arg.skip_locked is True
+    params = query.compile().params.values()
+    assert "accepted" in params
+    assert "processing" in params
+    assert now in params
+
+
 def test_repository_lists_only_accepted_items_for_processing() -> None:
     session = MagicMock()
     rows = MagicMock()
-    rows.all.return_value = []
+    row = MagicMock(
+        item_id=1,
+        raw_posting_id="raw_job_001",
+        source_id="src_label_studio",
+        external_id="ls-p7-task-27032",
+        cleaned_posting_id="cleaned_job_001",
+        content_hash="a" * 64,
+        cleaning_result={"schema_version": "1.0.0"},
+    )
+    rows.all.return_value = [row]
     session.execute = AsyncMock(return_value=rows)
 
     work_items = asyncio.run(
         ImportTaskRepository(session).list_processable_items("task_import_001")
     )
 
-    assert work_items == []
+    assert work_items == [
+        ImportWorkItem(
+            item_id=1,
+            raw_posting_id="raw_job_001",
+            source_id="src_label_studio",
+            external_id="ls-p7-task-27032",
+            cleaned_posting_id="cleaned_job_001",
+            content_hash="a" * 64,
+            cleaning_result={"schema_version": "1.0.0"},
+        )
+    ]
     query = session.execute.await_args.args[0]
     params = query.compile().params.values()
     assert "accepted" in params
@@ -1375,7 +1973,7 @@ def test_repository_lists_only_accepted_items_for_processing() -> None:
 def test_import_task_item_has_recovery_lookup_index() -> None:
     index_names = {index.name for index in ImportTaskItem.__table__.indexes}
 
-    assert "ix_import_task_items_task_status_updated_at" in index_names
+    assert "ix_import_task_items_task_status_locked_until" in index_names
 
 
 def test_repository_completes_partially_successful_task() -> None:

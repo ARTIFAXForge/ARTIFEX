@@ -176,6 +176,9 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 | `failed_count` | `integer` | 处理失败数量 |
 | `progress` | `numeric(5,4)` | 进度，范围 `0` 到 `1` |
 | `message` | `text` | 当前状态说明，可空 |
+| `locked_by` | `varchar(200)` | 当前 Worker 标识，可空 |
+| `locked_until` | `timestamptz` | 任务租约到期时间，可空 |
+| `attempt_count` | `integer` | 任务被领取次数，从 0 开始 |
 | `started_at` | `timestamptz` | 开始时间，可空 |
 | `finished_at` | `timestamptz` | 结束时间，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
@@ -206,6 +209,11 @@ pending/running → cancelled
 | `status` | `varchar(20)` | 单条处理状态 |
 | `error_code` | `varchar(100)` | 错误代码，可空 |
 | `error_message` | `text` | 错误详情，可空 |
+| `locked_by` | `varchar(200)` | 当前处理该明细的 Worker，可空 |
+| `locked_until` | `timestamptz` | 明细租约到期时间，可空 |
+| `attempt_count` | `integer` | 明细被领取次数，从 0 开始 |
+| `started_at` | `timestamptz` | 当前处理尝试开始时间，可空 |
+| `finished_at` | `timestamptz` | 最近一次终态完成时间，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -213,15 +221,16 @@ pending/running → cancelled
 
 ```sql
 UNIQUE (task_id, external_id)
-CREATE INDEX ix_import_task_items_task_status_updated_at
-    ON import_task_items (task_id, status, updated_at);
+CREATE INDEX ix_import_task_items_task_status_locked_until
+    ON import_task_items (task_id, status, locked_until, item_id);
 ```
 
-当明细处于 `processing` 状态时，`updated_at` 同时作为该次处理的租约起始时间。
-Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约是否过期，
-并在锁定任务的同一事务中把超时明细重置为 `accepted`。后续查询只消费
-`accepted` 明细，因此 Worker 异常退出后可以恢复处理，同时不会重复消费租约尚未
-过期的 `processing` 明细。
+Worker 使用 `FOR UPDATE SKIP LOCKED` 在短事务内领取父任务和明细，写入
+`locked_by`、`locked_until`、`attempt_count` 后立即提交。清洗结果会复制到独立 DTO，
+事务结束后才等待 LLM。长调用由独立短事务定期延长 `locked_until`；Worker 异常退出
+后，其他实例只能重新领取租约已过期的 `processing` 明细，未过期租约不会被接管。
+保存成功或失败时必须同时匹配 `locked_by` 和 `attempt_count`，避免旧 Worker 覆盖
+新租约的结果。`updated_at` 只保留一般更新时间语义，不再充当隐式租约。
 
 ## LLM 抽取和证据
 
@@ -250,10 +259,11 @@ Worker 领取任务时会使用 `import_worker_stale_after_seconds` 判断租约
 | `created_at` | `timestamptz` | 创建时间 |
 | `finished_at` | `timestamptz` | 完成时间，可空 |
 
-相同 `extraction_fingerprint` 的成功运行全局只能有一条。Worker 在调用 LLM 前以
-该 fingerprint 获取事务级 advisory lock：命中成功运行时复用已有岗位版本并仅追加
-来源关联；未命中时持锁完成抽取和持久化。部分唯一索引同时保证异常恢复或其他写入路径
-不会创建第二条成功运行；迁移前遗留的 `legacy` 行不参与这一去重约束。
+相同 `extraction_fingerprint` 的成功运行全局只能有一条。Worker 在领取阶段先查询
+可复用的成功运行，但不会持锁调用 LLM。LLM 返回后，新的短保存事务才获取 fingerprint
+的事务级 advisory lock，并再次查询成功运行：命中时复用已有岗位版本并仅追加来源
+关联，未命中时在同一短事务内写入抽取结果。部分唯一索引继续防止异常恢复或其他写入
+路径创建第二条成功运行；迁移前遗留的 `legacy` 行不参与这一去重约束。
 
 ### `evidences`
 
@@ -315,6 +325,13 @@ segment 写入 `evidences`，再把每个技能引用的 segment 映射为本次
 LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位引用。`jobs.field` 通过外键
 引用该表，新增领域不再需要修改数据库 `CHECK` 约束或重新发布枚举代码。
 
+Label Studio 使用的 31 个岗位职能领域由
+`backend/tools/seed_occupation_fields.py` 幂等同步。该脚本把 31 组
+`code`、展示名称和说明直接硬编码在 Python 中，运行时不读取 YAML；同步会创建缺失
+记录、修正已有记录并统一发布为 `published`，但不会删除目录之外通过 API 创建的领域。
+执行前可在 `backend/` 目录运行
+`uv run python tools/seed_occupation_fields.py --dry-run` 预演。
+
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `code` | `varchar(64)` PK | 小写字母、数字和下划线组成的稳定领域代码 |
@@ -327,16 +344,20 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 `jobs`、`job_versions`、`skills`、`job_version_skills` 和
 `job_skill_evidences` 已由 migration `20260719_0006` 创建，并由岗位导入 Worker
 在抽取成功后写入。LLM 生成的岗位版本和新技能均以 `draft` 状态进入审核流程。
-岗位概念 ID 由规范岗位名、领域和级别稳定生成；同一概念的后续抽取会在行锁保护下
-递增版本号。技能 ID 由规范化技能名稳定生成，同名技能复用已有词典项。
+导入岗位 ID 由 `(source_id, external_id)` 稳定生成；因此不同来源记录即使规范岗位名
+完全相同，也会保留为独立岗位。同一来源记录重新抽取时在行锁保护下递增版本号；
+清洗后内容完全相同的记录仍复用同一抽取结果和岗位版本。技能 ID 由规范化技能名
+稳定生成，同名技能复用已有词典项。
 
 ### `jobs`
 
-表示稳定、归一化后的岗位概念。多条相似的原始 JD 可以共同支持同一个岗位。
+表示岗位概念或由来源记录标识的招聘岗位。手工创建的 `concept` 仍按规范名称唯一；
+导入的 `source_posting` 按来源身份唯一，不再因为展示名称相同而互相覆盖。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_id` | `text` PK | 例如 `job_*` |
+| `identity_type` | `varchar(30)` | `concept` 或 `source_posting` |
 | `normalized_name` | `varchar(300)` | 归一化岗位名称 |
 | `field` | `varchar(64)` FK | 所属领域，引用 `occupation_fields.code` |
 | `level` | `varchar(30)` | 岗位级别 |
@@ -345,6 +366,15 @@ LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位�
 | `published_version` | `integer` | 当前对外生效的发布版本号，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
+
+关键约束：
+
+```sql
+CHECK (identity_type IN ('concept', 'source_posting'))
+CREATE UNIQUE INDEX uq_jobs_concept_normalized_name
+    ON jobs (normalized_name)
+    WHERE identity_type = 'concept';
+```
 
 ### `job_versions`
 

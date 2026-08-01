@@ -16,6 +16,15 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_THINKING_ENABLED",
     "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
+    "ARTIFEX_LLM_CONCURRENCY",
+)
+EXTRACTION_ENV_KEYS = (
+    "ARTIFEX_EXTRACTION_TASK_CONCURRENCY",
+    "ARTIFEX_IMPORT_WORKER_CONCURRENCY",
+    "ARTIFEX_DB_OPERATION_CONCURRENCY",
+    "ARTIFEX_EXTRACTION_LEASE_SECONDS",
+    "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS",
+    "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
 )
 POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_HOST",
@@ -23,6 +32,10 @@ POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_USER",
     "ARTIFEX_POSTGRES_PASSWORD",
     "ARTIFEX_POSTGRES_DB",
+    "ARTIFEX_POSTGRES_POOL_SIZE",
+    "ARTIFEX_POSTGRES_MAX_OVERFLOW",
+    "ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS",
+    "ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS",
 )
 NEO4J_ENV_KEYS = (
     "ARTIFEX_NEO4J_URI",
@@ -48,6 +61,11 @@ def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def clear_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in POSTGRES_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def clear_extraction_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in EXTRACTION_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
 
@@ -102,6 +120,7 @@ def test_settings_read_namespaced_llm_environment(
 
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
+    clear_extraction_environment(monkeypatch)
     clear_qdrant_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
@@ -118,9 +137,14 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
-    assert settings.import_worker_concurrency == 4
+    assert settings.extraction_task_concurrency == 200
+    assert settings.import_worker_concurrency == 200
+    assert settings.llm_concurrency == 50
+    assert settings.db_operation_concurrency == 10
     assert settings.import_worker_poll_interval_seconds == 1.0
+    assert settings.extraction_lease_seconds == 900.0
     assert settings.import_worker_stale_after_seconds == 900.0
+    assert settings.extraction_lease_renew_interval_seconds == 60.0
     assert settings.graph_sync_poll_interval_seconds == 1.0
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
@@ -132,6 +156,94 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.qdrant_https is False
     assert settings.qdrant_api_key is None
     assert settings.qdrant_timeout_seconds == 10.0
+    assert settings.postgres_pool_size == 10
+    assert settings.postgres_max_overflow == 5
+    assert settings.postgres_pool_timeout_seconds == 30.0
+    assert settings.postgres_pool_recycle_seconds == 1800
+
+
+def test_settings_read_split_extraction_concurrency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    clear_extraction_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
+    monkeypatch.setenv("ARTIFEX_EXTRACTION_TASK_CONCURRENCY", "200")
+    monkeypatch.setenv("ARTIFEX_LLM_CONCURRENCY", "40")
+    monkeypatch.setenv("ARTIFEX_DB_OPERATION_CONCURRENCY", "8")
+    monkeypatch.setenv("ARTIFEX_EXTRACTION_LEASE_SECONDS", "600")
+    monkeypatch.setenv(
+        "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
+        "45",
+    )
+
+    settings = Settings(_env_file=None)
+
+    assert settings.extraction_task_concurrency == 200
+    assert settings.llm_concurrency == 40
+    assert settings.db_operation_concurrency == 8
+    assert settings.extraction_lease_seconds == 600
+    assert settings.extraction_lease_renew_interval_seconds == 45
+
+
+def test_settings_accept_legacy_import_worker_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    clear_extraction_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
+    monkeypatch.setenv("ARTIFEX_IMPORT_WORKER_CONCURRENCY", "17")
+    monkeypatch.setenv("ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS", "300")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.extraction_task_concurrency == 17
+    assert settings.extraction_lease_seconds == 300
+
+
+def test_settings_reject_lease_renewal_not_shorter_than_lease() -> None:
+    with pytest.raises(ValidationError, match="必须小于"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            extraction_lease_seconds=30,
+            extraction_lease_renew_interval_seconds=30,
+        )
+
+
+def test_settings_reject_database_concurrency_above_pool_capacity() -> None:
+    with pytest.raises(ValidationError, match="连接池总容量"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            db_operation_concurrency=16,
+            postgres_pool_size=10,
+            postgres_max_overflow=5,
+        )
 
 
 def test_settings_require_connection_fields(
@@ -239,9 +351,12 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_LLM_MAX_RETRIES=" in example
     assert "ARTIFEX_LLM_TEMPERATURE=" in example
     assert "ARTIFEX_LLM_THINKING_ENABLED=" in example
-    assert "ARTIFEX_IMPORT_WORKER_CONCURRENCY=" in example
+    assert "ARTIFEX_EXTRACTION_TASK_CONCURRENCY=" in example
+    assert "ARTIFEX_LLM_CONCURRENCY=" in example
+    assert "ARTIFEX_DB_OPERATION_CONCURRENCY=" in example
     assert "ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=" in example
-    assert "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=" in example
+    assert "ARTIFEX_EXTRACTION_LEASE_SECONDS=" in example
+    assert "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_GRAPH_SYNC_MAX_RETRIES=" in example
     assert "ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS=" in example
@@ -257,6 +372,10 @@ def test_postgres_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_POSTGRES_USER=" in example
     assert "ARTIFEX_POSTGRES_PASSWORD=" in example
     assert "ARTIFEX_POSTGRES_DB=" in example
+    assert "ARTIFEX_POSTGRES_POOL_SIZE=" in example
+    assert "ARTIFEX_POSTGRES_MAX_OVERFLOW=" in example
+    assert "ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS=" in example
+    assert "ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS=" in example
 
 
 def test_settings_read_namespaced_qdrant_environment(

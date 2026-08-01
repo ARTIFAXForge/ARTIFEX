@@ -87,9 +87,12 @@ ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
 
 # Import worker
-ARTIFEX_IMPORT_WORKER_CONCURRENCY=4
+ARTIFEX_EXTRACTION_TASK_CONCURRENCY=200
+ARTIFEX_LLM_CONCURRENCY=50
+ARTIFEX_DB_OPERATION_CONCURRENCY=10
 ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=1
-ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=900
+ARTIFEX_EXTRACTION_LEASE_SECONDS=900
+ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS=60
 
 # PostgreSQL Outbox -> Neo4j
 ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=1
@@ -109,6 +112,10 @@ ARTIFEX_POSTGRES_PORT=5432
 ARTIFEX_POSTGRES_USER=artifex
 ARTIFEX_POSTGRES_PASSWORD=your_postgres_password
 ARTIFEX_POSTGRES_DB=artifex
+ARTIFEX_POSTGRES_POOL_SIZE=10
+ARTIFEX_POSTGRES_MAX_OVERFLOW=5
+ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS=30
+ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS=1800
 ```
 
 ### LLM 配置
@@ -182,13 +189,31 @@ Alibaba/Qwen 兼容 profile。Qwen 的结构化抽取走提示式 JSON 输出，
 
 ### 导入 Worker 配置
 
-| 环境变量                                         | 说明                         | 示例    |
-| -------------------------------------------- | -------------------------- | ----- |
-| `ARTIFEX_IMPORT_WORKER_CONCURRENCY`           | 同时执行的 LLM 岗位抽取任务上限          | `4`   |
-| `ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS` | 无可处理任务时的轮询间隔，单位为秒          | `1`   |
-| `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS`   | 运行中任务和明细的超时恢复阈值，单位为秒      | `900` |
+| 环境变量 | 说明 | 默认值 |
+|---|---|---|
+| `ARTIFEX_EXTRACTION_TASK_CONCURRENCY` | 同时处于调度流程中的岗位明细上限 | `200` |
+| `ARTIFEX_LLM_CONCURRENCY` | 实际远程 LLM 请求上限 | `50` |
+| `ARTIFEX_DB_OPERATION_CONCURRENCY` | 短生命周期 PostgreSQL 操作上限 | `10` |
+| `ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS` | 无可处理任务时的轮询间隔，单位为秒 | `1` |
+| `ARTIFEX_EXTRACTION_LEASE_SECONDS` | 任务和明细租约时长，单位为秒 | `900` |
+| `ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS` | 独立短事务续租间隔，必须小于租约时长 | `60` |
 
-Worker 会并行处理同一导入任务中的岗位文本，并使用并发上限控制 LLM 请求和数据库连接压力。请根据模型服务的限流额度与 PostgreSQL 连接池容量调整并发数。Worker 认领任务后，如果读取清洗结果或已发布领域目录等前置步骤失败，会校验本次认领时间并立即把任务释放回 `pending`；`STALE_AFTER_SECONDS` 继续用于进程崩溃等无法主动释放时的兜底恢复。
+Worker 将每条 JD 拆成“短事务领取和读取 → 关闭 Session 后调用 LLM → 新建
+Session 幂等保存”三个阶段。任务调度、LLM 请求和数据库操作分别限流，因此把调度
+并发提高到 200 不会产生 200 个长期数据库连接。`ARTIFEX_IMPORT_WORKER_CONCURRENCY`
+和 `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS` 仍作为旧部署的兼容别名，但新部署
+应使用上表中的新名称。数据库操作并发不能大于
+`ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW`；建议不超过常驻池大小，
+为 HTTP 请求和其他后台操作保留溢出连接。
+
+任务与明细都使用 `locked_by`、`locked_until` 和 `attempt_count` 标识租约。长调用
+通过独立短事务续租；Worker 崩溃后，其他实例只能领取已过期租约。结果保存会校验
+租约所有者，并在短保存事务中对 extraction fingerprint 加 advisory lock、复查已有
+成功结果；数据库部分唯一索引继续保证同一 fingerprint 只有一条成功结果。
+
+Worker 日志会携带 `task_id`、`job_id`、`worker_id`、`attempt_count`，并记录活跃任务、
+LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读取/LLM/保存/总耗时，以及
+领取失败、租约丢失和重试计数；不会输出完整 JD 或 API Key。
 
 导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
 
@@ -235,6 +260,10 @@ Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持�
 | `ARTIFEX_POSTGRES_USER`     | PostgreSQL 用户名   | `artifex`                |
 | `ARTIFEX_POSTGRES_PASSWORD` | PostgreSQL 密码    | `your_postgres_password` |
 | `ARTIFEX_POSTGRES_DB`       | PostgreSQL 数据库名称 | `artifex`                |
+| `ARTIFEX_POSTGRES_POOL_SIZE` | 常驻连接池大小 | `10` |
+| `ARTIFEX_POSTGRES_MAX_OVERFLOW` | 连接池临时溢出上限 | `5` |
+| `ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS` | 等待连接超时秒数 | `30` |
+| `ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS` | 连接回收周期秒数 | `1800` |
 
 PostgreSQL 用于存储数据源、导入任务、原始岗位数据、结构化岗位信息、技能信息、评估记录和审计日志等事务型数据。
 
@@ -513,6 +542,68 @@ uv run python tools/set_review_status.py needs_review \
 `--skip-graph-rebuild` 可用于只修改 PostgreSQL，但 Neo4j 可能因此暂时不一致；
 `--yes` 可用于受控自动化。工具在 `production` / `prod` 环境中拒绝执行。批量修改
 前仍应先做并验证 PostgreSQL 备份。
+
+### 全链路自动化测试与数据库导出
+
+在 `backend/` 目录执行下面一条命令，会走真实的
+`DataSource -> JD 导入 -> LLM 抽取 -> 技能与岗位审核发布 -> Outbox ->
+Neo4j` 链路。每次运行都会在目标确认后先复用 `clear_graph.py` 和
+`clear_database.py`，依次清空 Neo4j 业务图与 PostgreSQL 业务表；Schema、约束、
+索引及 migration 记录会保留。清理完成后，脚本重新写入代码中硬编码的 31 个领域，
+不读取 YAML；成功后把 PostgreSQL 全部 ORM 表导出为逐表 JSONL，并把 Neo4j 全图
+和本次岗位子图导出为 JSON，同时生成一个无需安装依赖、可离线打开的交互式图谱
+HTML：
+
+```bash
+uv run python tools/run_pipeline_e2e.py -y
+```
+
+默认直接从 Label Studio 项目 `7` 按 task ID 升序选取前 50 条文本唯一、非空的
+真实 JD。源文本优先读取 `raw_text`，并兼容项目 7 使用的 `annotation_text`；脚本
+保留 `ls-p7-task-<task_id>` 作为 `external_id`，不会向 JD 正文追加测试标记。此入口
+只读取环境变量 `ARTIFEX_LABEL_STUDIO_BASE_URL` 和
+`ARTIFEX_LABEL_STUDIO_API_TOKEN`，不会从 YAML 读取项目或领域：
+
+```bash
+ARTIFEX_LABEL_STUDIO_BASE_URL=http://label-studio.example \
+ARTIFEX_LABEL_STUDIO_API_TOKEN=... \
+uv run python tools/run_pipeline_e2e.py -y \
+  --label-studio-project-id 7 \
+  --label-studio-count 50
+```
+
+也可以传入已导出的 JD 对象、JD 数组或 Label Studio `tasks` JSON，以固定并复现
+同一批样本：
+
+```bash
+uv run python tools/run_pipeline_e2e.py -y --input label_studio_project_7_50.json
+```
+
+50 条 JD 会在同一个 import task 中并发抽取。不同 `(source_id, external_id)` 即使
+岗位名称相同，也会创建独立 Job；只有清洗后内容完全相同的输入才复用同一次抽取。
+脚本会校验不同来源不得错误落入同一个 Job 的多个版本，并只发布每个 Job 的 current
+JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一次。单条 LLM 抽取
+失败时，脚本默认最多执行 3 次 import attempt，后续只重试失败项，已成功项不会重复
+调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
+可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
+`ARTIFEX_LLM_TIMEOUT_SECONDS * (ARTIFEX_LLM_MAX_RETRIES + 1)`，避免流式响应持续
+回传时无限阻塞整批任务。
+
+每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：
+
+- `input_jobs.json`：本次实际导入的 JD 与 LS 溯源 ID；
+- `report.json`：阶段、资源 ID、依赖状态、审核迁移、Outbox 和最终校验结果；
+- `api_transcript.json`：本次调用的 API 请求与响应；
+- `postgres/*.jsonl` 与 `postgres/manifest.json`：PostgreSQL 全量内容和行数/hash；
+- `neo4j/full_graph.json`、`neo4j/job_graphs.json` 与
+  `neo4j/manifest.json`：Neo4j 全图、本次全部 current 岗位子图和统计。
+- `neo4j/graph.html`：自包含的 Neo4j 图谱网页，支持节点与关系类型筛选、搜索、
+  缩放、拖拽、详情查看和表格替代视图，不依赖 CDN 或本地服务。
+
+不加 `-y` 时必须输入目标 PostgreSQL/Neo4j 数据库名称确认清库与写入；`-y` 仅用于
+独占的开发/测试数据库。脚本在 `ARTIFEX_ENV=production` 或 `prod` 时拒绝运行。
+`report.json` 的 `cleanup` 字段会记录两库清理前后的节点、关系和行数。导出内容
+可能包含原始 JD、LLM 响应和证据文本，应按敏感数据保管，不要提交到 Git。
 
 ## 运行测试
 

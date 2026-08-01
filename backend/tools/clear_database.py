@@ -2,17 +2,28 @@
 
 使用方法（在 ``backend/`` 目录执行）::
 
-    uv run python tools/clear_database.py [--schema SCHEMA] [--cascade] [-y]
+    # 交互确认目标数据库后清空 public 业务表
+    uv run python tools/clear_database.py
+
+    # 受控自动化；跳过确认
+    uv run python tools/clear_database.py -y
+
+    # 清理指定 Schema；必要时连同跨 Schema 依赖一起清空
+    uv run python tools/clear_database.py --schema SCHEMA [--cascade] [-y]
 
 默认清空 ``public`` Schema 的业务表；``--cascade`` 同时清空依赖数据，
 ``-y`` 跳过确认。
 表结构和 ``alembic_version`` 会保留。
+
+``tools/run_pipeline_e2e.py`` 每次运行时会在目标确认后自动复用本脚本的
+清理函数；不要对共享数据库或生产数据库执行。
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+from collections.abc import Sequence
 import sys
 from typing import Final
 
@@ -49,10 +60,7 @@ def quote_identifier(identifier: str) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description=(
-            "清空 PostgreSQL 中的业务表数据，"
-            "保留表结构和 alembic_version"
-        ),
+        description=("清空 PostgreSQL 中的业务表数据，保留表结构和 alembic_version"),
     )
 
     parser.add_argument(
@@ -134,23 +142,36 @@ async def truncate_tables(
     cascade: bool,
 ) -> None:
     qualified_tables = ", ".join(
-        (
-            f"{quote_identifier(schema)}."
-            f"{quote_identifier(table_name)}"
-        )
+        (f"{quote_identifier(schema)}.{quote_identifier(table_name)}")
         for table_name in table_names
     )
 
-    sql = (
-        f"TRUNCATE TABLE {qualified_tables} "
-        "RESTART IDENTITY"
-    )
+    sql = f"TRUNCATE TABLE {qualified_tables} RESTART IDENTITY"
 
     if cascade:
         sql += " CASCADE"
 
     async with engine.begin() as connection:
         await connection.exec_driver_sql(sql)
+
+
+async def count_table_rows(
+    engine: AsyncEngine,
+    schema: str,
+    table_names: Sequence[str],
+) -> dict[str, int]:
+    """Return exact row counts for the selected business tables."""
+    counts: dict[str, int] = {}
+    async with engine.connect() as connection:
+        for table_name in table_names:
+            qualified_table = (
+                f"{quote_identifier(schema)}.{quote_identifier(table_name)}"
+            )
+            result = await connection.exec_driver_sql(
+                f"SELECT count(*) FROM {qualified_table}"
+            )
+            counts[table_name] = int(result.scalar_one())
+    return counts
 
 
 async def async_main() -> int:
@@ -168,17 +189,13 @@ async def async_main() -> int:
     engine = create_postgres_engine(settings)
 
     try:
-        database_name, table_names = (
-            await get_database_information(
-                engine,
-                args.schema,
-            )
+        database_name, table_names = await get_database_information(
+            engine,
+            args.schema,
         )
 
         if not table_names:
-            print(
-                f"Schema {args.schema!r} 中没有需要清空的业务表。"
-            )
+            print(f"Schema {args.schema!r} 中没有需要清空的业务表。")
             return 0
 
         if not args.yes:
@@ -192,17 +209,31 @@ async def async_main() -> int:
                 print("数据库名称不匹配，操作已取消。")
                 return 1
 
+        rows_before = await count_table_rows(
+            engine,
+            args.schema,
+            table_names,
+        )
         await truncate_tables(
             engine,
             args.schema,
             table_names,
             cascade=args.cascade,
         )
+        rows_after = await count_table_rows(
+            engine,
+            args.schema,
+            table_names,
+        )
+        remaining_rows = sum(rows_after.values())
+        if remaining_rows:
+            raise RuntimeError(f"清库校验失败，仍有 {remaining_rows} 行业务数据")
 
         print()
         print(
             f"已清空数据库 {database_name!r} "
-            f"中的 {len(table_names)} 张业务表。"
+            f"中的 {len(table_names)} 张业务表，"
+            f"删除 {sum(rows_before.values())} 行业务数据。"
         )
         print("表结构和 alembic_version 已保留。")
 

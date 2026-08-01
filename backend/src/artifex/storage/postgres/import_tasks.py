@@ -1,9 +1,10 @@
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.data_source import DataSource
@@ -21,9 +22,33 @@ from artifex.models.import_task import (
 class ImportWorkItem:
     item_id: int
     raw_posting_id: str
+    source_id: str
+    external_id: str
     cleaned_posting_id: str
     cleaning_result: dict[str, Any]
     content_hash: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskClaim:
+    task_id: str
+    attempt_count: int
+    reclaimed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedImportWorkItem:
+    item_id: int
+    task_id: str
+    raw_posting_id: str
+    source_id: str
+    external_id: str
+    cleaned_posting_id: str
+    cleaning_result: dict[str, Any]
+    content_hash: str
+    worker_id: str
+    attempt_count: int
+    reclaimed: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,18 +227,10 @@ class ImportTaskRepository:
     async def claim_next_task(
         self,
         *,
-        stale_before: datetime,
+        worker_id: str,
         now: datetime,
-    ) -> str | None:
-        stale_processing_item_exists = (
-            select(ImportTaskItem.item_id)
-            .where(
-                ImportTaskItem.task_id == ImportTask.task_id,
-                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
-                ImportTaskItem.updated_at < stale_before,
-            )
-            .exists()
-        )
+        locked_until: datetime,
+    ) -> ImportTaskClaim | None:
         task = await self._session.scalar(
             select(ImportTask)
             .where(
@@ -222,8 +239,8 @@ class ImportTaskRepository:
                     and_(
                         ImportTask.status == TaskStatus.RUNNING.value,
                         or_(
-                            ImportTask.updated_at < stale_before,
-                            stale_processing_item_exists,
+                            ImportTask.locked_until.is_(None),
+                            ImportTask.locked_until <= now,
                         ),
                     ),
                 )
@@ -235,23 +252,31 @@ class ImportTaskRepository:
         if task is None:
             return None
 
-        await self.requeue_stale_processing_items(
+        reclaimed = task.status == TaskStatus.RUNNING.value
+        await self.requeue_expired_processing_items(
             task.task_id,
-            stale_before=stale_before,
             now=now,
         )
         task.status = TaskStatus.RUNNING.value
         task.message = "正在执行 LLM 岗位结构化抽取"
+        task.locked_by = worker_id
+        task.locked_until = locked_until
+        task.attempt_count = int(task.attempt_count or 0) + 1
         task.started_at = task.started_at or now
         task.finished_at = None
         task.updated_at = now
-        return task.task_id
+        return ImportTaskClaim(
+            task_id=task.task_id,
+            attempt_count=task.attempt_count,
+            reclaimed=reclaimed,
+        )
 
     async def release_task_claim(
         self,
         task_id: str,
         *,
-        claimed_at: datetime,
+        worker_id: str,
+        attempt_count: int,
         now: datetime,
     ) -> bool:
         """Release only the exact running claim acquired by this worker."""
@@ -260,7 +285,8 @@ class ImportTaskRepository:
             .where(
                 ImportTask.task_id == task_id,
                 ImportTask.status == TaskStatus.RUNNING.value,
-                ImportTask.updated_at == claimed_at,
+                ImportTask.locked_by == worker_id,
+                ImportTask.attempt_count == attempt_count,
             )
             .with_for_update()
         )
@@ -269,15 +295,44 @@ class ImportTaskRepository:
 
         task.status = TaskStatus.PENDING.value
         task.message = "Worker 前置检查失败，已释放任务等待重试"
+        task.locked_by = None
+        task.locked_until = None
         task.finished_at = None
         task.updated_at = now
         return True
+
+    async def renew_task_lease(
+        self,
+        task_id: str,
+        *,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
+        locked_until: datetime,
+    ) -> bool:
+        result = await self._session.execute(
+            update(ImportTask)
+            .where(
+                ImportTask.task_id == task_id,
+                ImportTask.status == TaskStatus.RUNNING.value,
+                ImportTask.locked_by == worker_id,
+                ImportTask.attempt_count == attempt_count,
+                ImportTask.locked_until > now,
+            )
+            .values(
+                locked_until=locked_until,
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
 
     async def list_processable_items(self, task_id: str) -> list[ImportWorkItem]:
         rows = await self._session.execute(
             select(
                 ImportTaskItem.item_id,
                 RawJobPosting.raw_posting_id,
+                RawJobPosting.source_id,
+                RawJobPosting.external_id,
                 CleanedJobPosting.cleaned_posting_id,
                 CleanedJobPosting.content_hash,
                 CleanedJobPosting.cleaning_result,
@@ -300,6 +355,8 @@ class ImportTaskRepository:
             ImportWorkItem(
                 item_id=row.item_id,
                 raw_posting_id=row.raw_posting_id,
+                source_id=row.source_id,
+                external_id=row.external_id,
                 cleaned_posting_id=row.cleaned_posting_id,
                 content_hash=row.content_hash,
                 cleaning_result=row.cleaning_result,
@@ -307,11 +364,10 @@ class ImportTaskRepository:
             for row in rows.all()
         ]
 
-    async def requeue_stale_processing_items(
+    async def requeue_expired_processing_items(
         self,
         task_id: str,
         *,
-        stale_before: datetime,
         now: datetime,
     ) -> int:
         """Return expired processing items to the accepted state for retry."""
@@ -320,7 +376,10 @@ class ImportTaskRepository:
             .where(
                 ImportTaskItem.task_id == task_id,
                 ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
-                ImportTaskItem.updated_at < stale_before,
+                or_(
+                    ImportTaskItem.locked_until.is_(None),
+                    ImportTaskItem.locked_until <= now,
+                ),
             )
             .order_by(ImportTaskItem.item_id.asc())
             .with_for_update()
@@ -330,38 +389,196 @@ class ImportTaskRepository:
             item.status = ImportItemStatus.ACCEPTED.value
             item.error_code = None
             item.error_message = None
+            item.locked_by = None
+            item.locked_until = None
+            item.finished_at = None
             item.updated_at = now
+            if item.raw_posting_id is not None:
+                raw_posting = await self._session.get(
+                    RawJobPosting,
+                    item.raw_posting_id,
+                )
+                if raw_posting is not None:
+                    raw_posting.processing_status = TaskStatus.PENDING.value
         return len(items)
 
-    async def mark_item_processing(
+    async def claim_item(
         self,
         *,
+        task_id: str,
         item_id: int,
-        raw_posting_id: str,
-    ) -> None:
-        item = await self._session.get(ImportTaskItem, item_id)
-        raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
-        if item is None or raw_posting is None:
-            raise LookupError("导入任务明细或原始岗位不存在")
+        worker_id: str,
+        now: datetime,
+        locked_until: datetime,
+    ) -> ClaimedImportWorkItem | None:
+        row = (
+            await self._session.execute(
+                select(
+                    ImportTaskItem,
+                    RawJobPosting,
+                    CleanedJobPosting,
+                )
+                .join(
+                    RawJobPosting,
+                    RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
+                )
+                .join(
+                    CleanedJobPosting,
+                    CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                )
+                .where(
+                    ImportTaskItem.task_id == task_id,
+                    ImportTaskItem.item_id == item_id,
+                    or_(
+                        ImportTaskItem.status == ImportItemStatus.ACCEPTED.value,
+                        and_(
+                            ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
+                            or_(
+                                ImportTaskItem.locked_until.is_(None),
+                                ImportTaskItem.locked_until <= now,
+                            ),
+                        ),
+                    ),
+                )
+                .with_for_update(
+                    of=ImportTaskItem,
+                    skip_locked=True,
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
 
+        item, raw_posting, cleaned_posting = row
+        reclaimed = item.status == ImportItemStatus.PROCESSING.value
         item.status = ImportItemStatus.PROCESSING.value
         item.error_code = None
         item.error_message = None
+        item.locked_by = worker_id
+        item.locked_until = locked_until
+        item.attempt_count = int(item.attempt_count or 0) + 1
+        item.started_at = now
+        item.finished_at = None
+        item.updated_at = now
         raw_posting.processing_status = TaskStatus.RUNNING.value
+        return ClaimedImportWorkItem(
+            item_id=item.item_id,
+            task_id=item.task_id,
+            raw_posting_id=raw_posting.raw_posting_id,
+            source_id=raw_posting.source_id,
+            external_id=raw_posting.external_id,
+            cleaned_posting_id=cleaned_posting.cleaned_posting_id,
+            cleaning_result=deepcopy(cleaned_posting.cleaning_result),
+            content_hash=cleaned_posting.content_hash,
+            worker_id=worker_id,
+            attempt_count=item.attempt_count,
+            reclaimed=reclaimed,
+        )
+
+    async def renew_item_lease(
+        self,
+        *,
+        item_id: int,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
+        locked_until: datetime,
+    ) -> bool:
+        result = await self._session.execute(
+            update(ImportTaskItem)
+            .where(
+                ImportTaskItem.item_id == item_id,
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
+                ImportTaskItem.locked_by == worker_id,
+                ImportTaskItem.attempt_count == attempt_count,
+                ImportTaskItem.locked_until > now,
+            )
+            .values(
+                locked_until=locked_until,
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
+
+    async def lock_active_item_claim(
+        self,
+        *,
+        item_id: int,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
+    ) -> bool:
+        item = await self._session.scalar(
+            select(ImportTaskItem)
+            .where(
+                ImportTaskItem.item_id == item_id,
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
+                ImportTaskItem.locked_by == worker_id,
+                ImportTaskItem.attempt_count == attempt_count,
+                ImportTaskItem.locked_until > now,
+            )
+            .with_for_update()
+        )
+        return item is not None
+
+    async def release_item_claim(
+        self,
+        *,
+        item_id: int,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
+    ) -> bool:
+        item = await self._session.scalar(
+            select(ImportTaskItem)
+            .where(
+                ImportTaskItem.item_id == item_id,
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
+                ImportTaskItem.locked_by == worker_id,
+                ImportTaskItem.attempt_count == attempt_count,
+            )
+            .with_for_update()
+        )
+        if item is None:
+            return False
+        item.status = ImportItemStatus.ACCEPTED.value
+        item.error_code = None
+        item.error_message = None
+        item.locked_by = None
+        item.locked_until = None
+        item.finished_at = None
+        item.updated_at = now
+        if item.raw_posting_id is not None:
+            raw_posting = await self._session.get(
+                RawJobPosting,
+                item.raw_posting_id,
+            )
+            if raw_posting is not None:
+                raw_posting.processing_status = TaskStatus.PENDING.value
+        return True
 
     async def record_item_outcome(
         self,
         *,
         item_id: int,
         raw_posting_id: str,
+        worker_id: str,
+        attempt_count: int,
         succeeded: bool,
+        now: datetime,
         error_code: str | None = None,
         error_message: str | None = None,
-    ) -> None:
+    ) -> bool:
         item = await self._session.get(ImportTaskItem, item_id)
         raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
         if item is None or raw_posting is None:
             raise LookupError("导入任务明细或原始岗位不存在")
+        if (
+            item.status != ImportItemStatus.PROCESSING.value
+            or item.locked_by != worker_id
+            or item.attempt_count != attempt_count
+        ):
+            return False
 
         item.status = (
             ImportItemStatus.SUCCEEDED.value
@@ -370,29 +587,49 @@ class ImportTaskRepository:
         )
         item.error_code = error_code
         item.error_message = error_message
+        item.locked_by = None
+        item.locked_until = None
+        item.finished_at = now
+        item.updated_at = now
         raw_posting.processing_status = (
             TaskStatus.SUCCEEDED.value if succeeded else TaskStatus.FAILED.value
         )
+        return True
 
     async def record_processing_failure(
         self,
         *,
         item_id: int,
         raw_posting_id: str,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
         error_code: str,
         error_message: str,
     ) -> bool:
-        """Fail a processing item without overwriting an existing terminal outcome."""
-        item = await self._session.get(ImportTaskItem, item_id)
+        """Fail an active item without overwriting an existing terminal outcome."""
+        item = await self._session.scalar(
+            select(ImportTaskItem)
+            .where(
+                ImportTaskItem.item_id == item_id,
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
+                ImportTaskItem.locked_by == worker_id,
+                ImportTaskItem.attempt_count == attempt_count,
+                ImportTaskItem.locked_until > now,
+            )
+            .with_for_update()
+        )
         raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
         if item is None or raw_posting is None:
-            raise LookupError("导入任务明细或原始岗位不存在")
-        if item.status != ImportItemStatus.PROCESSING.value:
             return False
 
         item.status = ImportItemStatus.FAILED.value
         item.error_code = error_code
         item.error_message = error_message
+        item.locked_by = None
+        item.locked_until = None
+        item.finished_at = now
+        item.updated_at = now
         raw_posting.processing_status = TaskStatus.FAILED.value
         return True
 
@@ -404,9 +641,7 @@ class ImportTaskRepository:
     ) -> ImportTask:
         current_time = now or datetime.now(UTC)
         task = await self._session.scalar(
-            select(ImportTask)
-            .where(ImportTask.task_id == task_id)
-            .with_for_update()
+            select(ImportTask).where(ImportTask.task_id == task_id).with_for_update()
         )
         if task is None:
             raise LookupError("导入任务不存在")
@@ -445,6 +680,8 @@ class ImportTaskRepository:
         if task.accepted_count == 0 or processed_count >= task.accepted_count:
             task.progress = Decimal("1")
             task.finished_at = current_time
+            task.locked_by = None
+            task.locked_until = None
             if task.accepted_count > 0 and failed_count == task.accepted_count:
                 task.status = TaskStatus.FAILED.value
                 task.message = "岗位数据 LLM 抽取全部失败"
@@ -492,7 +729,9 @@ class ImportTaskRepository:
 
 
 __all__ = [
+    "ClaimedImportWorkItem",
     "ImportRerunItem",
+    "ImportTaskClaim",
     "ImportTaskItemRecord",
     "ImportTaskRepository",
     "ImportWorkItem",

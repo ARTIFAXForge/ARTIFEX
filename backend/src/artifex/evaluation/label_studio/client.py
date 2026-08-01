@@ -110,15 +110,26 @@ class LabelStudioClient:
         project_id: int,
         *,
         only_annotated: bool | None = None,
+        fields: str | None = "all",
+        order: str | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         params: dict[str, Any] = {
             "project": project_id,
-            "fields": "all",
             "page_size": 100,
         }
+        if fields is not None:
+            params["fields"] = fields
+        if order is not None:
+            params["order"] = order
         if only_annotated is not None:
             params["only_annotated"] = str(only_annotated).lower()
-        return [item async for item in self._paginate("/api/tasks/", params=params)]
+        tasks: list[dict[str, Any]] = []
+        async for item in self._paginate("/api/tasks/", params=params):
+            tasks.append(item)
+            if limit is not None and len(tasks) >= limit:
+                break
+        return tasks
 
     async def get_task(self, task_id: int) -> dict[str, Any]:
         return await self._dict("GET", f"/api/tasks/{task_id}/")

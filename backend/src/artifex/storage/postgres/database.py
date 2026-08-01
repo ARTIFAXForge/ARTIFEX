@@ -26,7 +26,12 @@ def create_postgres_url(settings: Settings) -> URL:
 def create_postgres_engine(settings: Settings) -> AsyncEngine:
     return create_async_engine(
         create_postgres_url(settings),
+        pool_size=settings.postgres_pool_size,
+        max_overflow=settings.postgres_max_overflow,
+        pool_timeout=settings.postgres_pool_timeout_seconds,
         pool_pre_ping=True,
+        pool_recycle=settings.postgres_pool_recycle_seconds,
+        hide_parameters=True,
     )
 
 

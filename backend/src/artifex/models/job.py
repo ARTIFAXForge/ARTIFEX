@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -36,14 +37,29 @@ class Job(Base):
             "current_version > 0",
             name="ck_jobs_current_version",
         ),
+        CheckConstraint(
+            "identity_type IN ('concept', 'source_posting')",
+            name="ck_jobs_identity_type",
+        ),
+        Index("ix_jobs_normalized_name", "normalized_name"),
+        Index(
+            "uq_jobs_concept_normalized_name",
+            "normalized_name",
+            unique=True,
+            postgresql_where=text("identity_type = 'concept'"),
+        ),
         Index("ix_jobs_status_updated_at", "status", "updated_at"),
         Index("idx_jobs_field_level_status", "field", "level", "status"),
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
-    normalized_name: Mapped[str] = mapped_column(
-        String(300), nullable=False, unique=True
+    identity_type: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="concept",
+        server_default="concept",
     )
+    normalized_name: Mapped[str] = mapped_column(String(300), nullable=False)
     field: Mapped[str] = mapped_column(
         String(64),
         ForeignKey(

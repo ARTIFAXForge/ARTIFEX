@@ -1,0 +1,2484 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>ARTIFEX Neo4j 图谱</title>
+    <style>
+      :root {
+        --artifex-brand: #0052d9;
+        --artifex-brand-hover: #366ef4;
+        --artifex-brand-active: #003cab;
+        --artifex-brand-light: #f2f3ff;
+        --artifex-text-primary: #181818;
+        --artifex-text-secondary: #5e5e5e;
+        --artifex-text-placeholder: #737373;
+        --artifex-bg-page: #f3f3f3;
+        --artifex-bg-container: #ffffff;
+        --artifex-bg-subtle: #f7f8fa;
+        --artifex-border: #d0d0d0;
+        --artifex-divider: #e7e7e7;
+        --artifex-success: #2b8f68;
+        --artifex-warning: #b85f12;
+        --artifex-error: #c53b34;
+        --artifex-font-sans: system-ui, -apple-system, BlinkMacSystemFont,
+          "Segoe UI", "Microsoft YaHei", sans-serif;
+        --artifex-font-mono: "SFMono-Regular", Consolas, "Liberation Mono",
+          monospace;
+        --graph-job: #0052d9;
+        --graph-skill: #24855f;
+        --graph-field: #7651a8;
+        --graph-evidence: #b85f12;
+        --graph-source: #53657a;
+        --graph-unknown: #6b7280;
+        color: var(--artifex-text-primary);
+        background: var(--artifex-bg-page);
+        font: 14px/1.5715 var(--artifex-font-sans);
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        min-width: 320px;
+        min-height: 100%;
+        margin: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        overflow: hidden;
+        background: var(--artifex-bg-page);
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      button {
+        color: inherit;
+      }
+
+      button:focus-visible,
+      input:focus-visible,
+      summary:focus-visible,
+      canvas:focus-visible {
+        outline: 2px solid var(--artifex-brand-hover);
+        outline-offset: 2px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      .skip-link {
+        position: fixed;
+        top: 8px;
+        left: 12px;
+        z-index: 40;
+        padding: 7px 12px;
+        color: #ffffff;
+        background: var(--artifex-brand);
+        border-radius: 4px;
+        transform: translateY(-160%);
+      }
+
+      .skip-link:focus {
+        transform: translateY(0);
+      }
+
+      .topbar {
+        height: 52px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 0 20px;
+        color: rgba(255, 255, 255, 0.84);
+        background: #191919;
+        border-bottom: 1px solid #2b2b2b;
+      }
+
+      .brand {
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .brand-mark {
+        width: 26px;
+        height: 26px;
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 auto;
+        color: #ffffff;
+        background: var(--artifex-brand);
+        border-radius: 3px;
+        font-weight: 700;
+      }
+
+      .brand-name {
+        color: #ffffff;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+      }
+
+      .brand-divider {
+        width: 1px;
+        height: 18px;
+        background: rgba(255, 255, 255, 0.2);
+      }
+
+      .brand-product {
+        overflow: hidden;
+        color: rgba(255, 255, 255, 0.72);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .topbar-stats {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .topbar-stats strong {
+        margin-right: 4px;
+        color: #ffffff;
+        font-family: var(--artifex-font-mono);
+        font-size: 13px;
+      }
+
+      .workspace {
+        height: calc(100vh - 52px);
+        display: grid;
+        grid-template-columns: 252px minmax(0, 1fr) 310px;
+        overflow: hidden;
+      }
+
+      .filter-panel,
+      .detail-panel {
+        min-width: 0;
+        overflow: auto;
+        background: var(--artifex-bg-container);
+      }
+
+      .filter-panel {
+        border-right: 1px solid var(--artifex-border);
+      }
+
+      .detail-panel {
+        border-left: 1px solid var(--artifex-border);
+      }
+
+      .panel-section {
+        padding: 18px 16px;
+        border-bottom: 1px solid var(--artifex-divider);
+      }
+
+      .panel-section h1,
+      .panel-section h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 600;
+        text-wrap: balance;
+      }
+
+      .panel-section p {
+        margin: 0;
+        color: var(--artifex-text-secondary);
+        font-size: 12px;
+        line-height: 20px;
+      }
+
+      .export-meta {
+        margin: 12px 0 0;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 6px 10px;
+        font-size: 12px;
+      }
+
+      .export-meta dt {
+        color: var(--artifex-text-secondary);
+      }
+
+      .export-meta dd {
+        min-width: 0;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .mono {
+        font-family: var(--artifex-font-mono);
+      }
+
+      .control-label {
+        display: block;
+        margin-bottom: 7px;
+        color: var(--artifex-text-primary);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .search-row {
+        display: flex;
+        gap: 6px;
+      }
+
+      .search-row input {
+        width: 100%;
+        min-width: 0;
+        height: 34px;
+        padding: 0 10px;
+        color: var(--artifex-text-primary);
+        background: #ffffff;
+        border: 1px solid var(--artifex-border);
+        border-radius: 4px;
+      }
+
+      .search-row input::placeholder {
+        color: var(--artifex-text-placeholder);
+      }
+
+      .button {
+        min-height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 11px;
+        color: var(--artifex-text-primary);
+        background: #ffffff;
+        border: 1px solid var(--artifex-border);
+        border-radius: 4px;
+        cursor: pointer;
+      }
+
+      .button:hover {
+        color: var(--artifex-brand);
+        border-color: var(--artifex-brand-hover);
+      }
+
+      .button[aria-pressed="true"],
+      .button.primary {
+        color: #ffffff;
+        background: var(--artifex-brand);
+        border-color: var(--artifex-brand);
+      }
+
+      .button[aria-pressed="true"]:hover,
+      .button.primary:hover {
+        color: #ffffff;
+        background: var(--artifex-brand-hover);
+      }
+
+      .button:disabled {
+        color: #8a8a8a;
+        background: #f2f2f2;
+        border-color: #dedede;
+        cursor: not-allowed;
+      }
+
+      .search-results {
+        margin: 8px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .search-results button {
+        width: 100%;
+        min-height: 32px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 7px;
+        overflow: hidden;
+        background: transparent;
+        border: 0;
+        border-radius: 3px;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .search-results button:hover {
+        background: var(--artifex-brand-light);
+      }
+
+      .search-results span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .filter-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .filter-heading h2 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .text-action {
+        padding: 3px;
+        color: var(--artifex-brand);
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        font-size: 12px;
+      }
+
+      .text-action:hover {
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+
+      .filter-list {
+        display: grid;
+        gap: 7px;
+      }
+
+      .filter-option {
+        min-height: 30px;
+        display: grid;
+        grid-template-columns: 18px 10px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+      }
+
+      .filter-option input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--artifex-brand);
+      }
+
+      .type-dot {
+        width: 9px;
+        height: 9px;
+        background: var(--dot-color, var(--graph-unknown));
+        border-radius: 50%;
+      }
+
+      .filter-count {
+        color: var(--artifex-text-secondary);
+        font-family: var(--artifex-font-mono);
+        font-size: 11px;
+      }
+
+      .button-stack {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .button-stack .button {
+        padding: 0 8px;
+        font-size: 12px;
+      }
+
+      .graph-main {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        background: var(--artifex-bg-subtle);
+      }
+
+      .graph-toolbar {
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 12px;
+        background: #ffffff;
+        border-bottom: 1px solid var(--artifex-border);
+      }
+
+      .visible-summary {
+        min-width: 0;
+        color: var(--artifex-text-secondary);
+        font-size: 12px;
+      }
+
+      .visible-summary strong {
+        color: var(--artifex-text-primary);
+        font-family: var(--artifex-font-mono);
+      }
+
+      .neighborhood-indicator {
+        min-width: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: 8px;
+        padding: 2px 7px;
+        color: var(--artifex-brand-active);
+        background: var(--artifex-brand-light);
+        border-radius: 3px;
+      }
+
+      .neighborhood-indicator span {
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .neighborhood-indicator button {
+        padding: 0;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      .toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .toolbar-actions .button {
+        min-height: 32px;
+        padding: 0 9px;
+        font-size: 12px;
+      }
+
+      .graph-stage {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        background: #ffffff;
+      }
+
+      #graph-canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: grab;
+        touch-action: none;
+      }
+
+      #graph-canvas.dragging {
+        cursor: grabbing;
+      }
+
+      .stage-message {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        color: var(--artifex-text-secondary);
+        background: rgba(255, 255, 255, 0.94);
+        text-align: center;
+      }
+
+      .stage-message strong {
+        display: block;
+        margin-bottom: 6px;
+        color: var(--artifex-text-primary);
+        font-size: 16px;
+      }
+
+      .graph-hint {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        padding: 5px 8px;
+        color: #4d4d4d;
+        background: rgba(255, 255, 255, 0.9);
+        border: 1px solid var(--artifex-divider);
+        border-radius: 4px;
+        font-size: 11px;
+        pointer-events: none;
+      }
+
+      .table-view {
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        padding: 16px;
+        background: var(--artifex-bg-page);
+      }
+
+      .table-view header {
+        margin-bottom: 14px;
+      }
+
+      .table-view h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+      }
+
+      .table-view p {
+        margin: 0;
+        color: var(--artifex-text-secondary);
+        font-size: 12px;
+      }
+
+      .data-table-wrap {
+        margin-bottom: 16px;
+        overflow: auto;
+        background: #ffffff;
+        border: 1px solid var(--artifex-border);
+        border-radius: 4px;
+      }
+
+      .data-table-wrap h3 {
+        position: sticky;
+        left: 0;
+        margin: 0;
+        padding: 10px 12px;
+        background: var(--artifex-bg-subtle);
+        border-bottom: 1px solid var(--artifex-divider);
+        font-size: 13px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        text-align: left;
+      }
+
+      th,
+      td {
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--artifex-divider);
+        vertical-align: top;
+      }
+
+      th {
+        color: var(--artifex-text-secondary);
+        background: #ffffff;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      td {
+        max-width: 340px;
+        overflow-wrap: anywhere;
+      }
+
+      td button {
+        padding: 0;
+        color: var(--artifex-brand);
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      td button:hover {
+        text-decoration: underline;
+      }
+
+      .detail-empty {
+        padding: 28px 18px;
+        color: var(--artifex-text-secondary);
+        text-align: center;
+      }
+
+      .detail-empty strong {
+        display: block;
+        margin-bottom: 6px;
+        color: var(--artifex-text-primary);
+      }
+
+      .detail-heading {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .detail-heading .type-dot {
+        width: 12px;
+        height: 12px;
+        flex: 0 0 auto;
+        margin-top: 5px;
+      }
+
+      .detail-title {
+        min-width: 0;
+      }
+
+      .detail-title h2 {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .detail-type {
+        color: var(--artifex-text-secondary);
+        font-size: 12px;
+      }
+
+      .detail-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-top: 12px;
+      }
+
+      .detail-actions .button {
+        min-height: 30px;
+        font-size: 12px;
+      }
+
+      .property-list {
+        margin: 0;
+      }
+
+      .property-row {
+        display: grid;
+        grid-template-columns: minmax(84px, 0.38fr) minmax(0, 0.62fr);
+        gap: 10px;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--artifex-divider);
+        font-size: 12px;
+      }
+
+      .property-row:last-child {
+        border-bottom: 0;
+      }
+
+      .property-row dt {
+        color: var(--artifex-text-secondary);
+        overflow-wrap: anywhere;
+      }
+
+      .property-row dd {
+        min-width: 0;
+        margin: 0;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+
+      .relation-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .relation-list li {
+        padding: 8px 0;
+        border-bottom: 1px solid var(--artifex-divider);
+      }
+
+      .relation-list button {
+        width: 100%;
+        padding: 0;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .relation-list button:hover strong {
+        color: var(--artifex-brand);
+      }
+
+      .relation-list strong,
+      .relation-list span {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .relation-list span {
+        margin-top: 2px;
+        color: var(--artifex-text-secondary);
+        font-size: 11px;
+      }
+
+      .relation-badge {
+        display: inline-block !important;
+        margin-right: 5px;
+        padding: 1px 5px;
+        color: #3f3f3f !important;
+        background: #eeeeee;
+        border-radius: 3px;
+        font-family: var(--artifex-font-mono);
+        font-size: 10px !important;
+      }
+
+      .fatal-error {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--artifex-bg-page);
+      }
+
+      .fatal-error > div {
+        max-width: 680px;
+        padding: 20px;
+        background: #ffffff;
+        border: 1px solid var(--artifex-error);
+        border-radius: 6px;
+      }
+
+      .fatal-error h1 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+
+      .fatal-error pre {
+        overflow: auto;
+        white-space: pre-wrap;
+      }
+
+      @media (max-width: 1180px) {
+        .workspace {
+          grid-template-columns: 230px minmax(0, 1fr);
+          grid-template-rows: minmax(0, 1fr) 230px;
+        }
+
+        .detail-panel {
+          grid-column: 1 / -1;
+          border-top: 1px solid var(--artifex-border);
+          border-left: 0;
+        }
+
+        .detail-panel #detail-content {
+          display: grid;
+          grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.2fr);
+        }
+
+        .detail-panel #detail-content > .panel-section:first-child {
+          border-right: 1px solid var(--artifex-divider);
+        }
+      }
+
+      @media (max-width: 760px) {
+        body {
+          overflow: auto;
+        }
+
+        .topbar {
+          min-height: 52px;
+          height: auto;
+          align-items: flex-start;
+          padding: 10px 14px;
+        }
+
+        .brand-divider,
+        .brand-product {
+          display: none;
+        }
+
+        .topbar-stats {
+          gap: 8px;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+
+        .topbar-stats .database-stat {
+          display: none;
+        }
+
+        .workspace {
+          height: auto;
+          min-height: calc(100vh - 52px);
+          display: block;
+          overflow: visible;
+        }
+
+        .filter-panel,
+        .detail-panel {
+          border: 0;
+          border-bottom: 1px solid var(--artifex-border);
+        }
+
+        .filter-panel {
+          max-height: none;
+        }
+
+        .filter-panel .panel-section {
+          padding: 14px;
+        }
+
+        .graph-main {
+          height: 68vh;
+          min-height: 520px;
+        }
+
+        .graph-toolbar {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .toolbar-actions {
+          width: 100%;
+          overflow-x: auto;
+          padding-bottom: 2px;
+        }
+
+        .toolbar-actions .button {
+          min-height: 44px;
+          flex: 0 0 auto;
+        }
+
+        .detail-panel #detail-content {
+          display: block;
+        }
+
+        .detail-panel #detail-content > .panel-section:first-child {
+          border-right: 0;
+        }
+
+        .button {
+          min-height: 44px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+        }
+      }
+
+      @media print {
+        body {
+          overflow: visible;
+        }
+
+        .topbar {
+          color: #000000;
+          background: #ffffff;
+          border-bottom-color: #000000;
+        }
+
+        .brand-name,
+        .topbar-stats strong {
+          color: #000000;
+        }
+
+        .filter-panel,
+        .graph-toolbar,
+        .graph-stage,
+        .detail-panel {
+          display: none !important;
+        }
+
+        .workspace,
+        .graph-main,
+        .table-view {
+          height: auto;
+          display: block;
+          overflow: visible;
+        }
+
+        .table-view {
+          padding: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#graph-content">跳至图谱内容</a>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="brand-name">ARTIFEX</span>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-product">Neo4j 岗位能力图谱</span>
+      </div>
+      <div class="topbar-stats" aria-label="图谱规模和处理统计">
+        <span><strong id="header-node-count">0</strong>节点</span>
+        <span><strong id="header-edge-count">0</strong>关系</span>
+        <span title="最终失败条数除以原始输入条数">
+          <strong id="header-failure-rate">—</strong>最终失败率
+        </span>
+        <span title="导入阶段墙钟时间除以原始输入条数，包含重试">
+          <strong id="header-average-processing-time">—</strong>平均/条
+        </span>
+        <span class="database-stat">
+          <strong id="header-database">—</strong>数据库
+        </span>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="filter-panel" aria-label="图谱筛选">
+        <section class="panel-section">
+          <h1>图谱关系浏览器</h1>
+          <p>筛选节点与关系，点击图中对象查看原始属性和相邻关系。</p>
+          <dl class="export-meta">
+            <dt>导出时间</dt>
+            <dd id="exported-at">—</dd>
+            <dt>数据格式</dt>
+            <dd class="mono" id="graph-format">—</dd>
+          </dl>
+        </section>
+
+        <section class="panel-section">
+          <label class="control-label" for="node-search">搜索节点</label>
+          <div class="search-row">
+            <input
+              id="node-search"
+              type="search"
+              placeholder="岗位、技能、领域或编号"
+              autocomplete="off"
+              aria-describedby="search-help"
+            >
+            <button class="button primary" id="search-button" type="button">
+              定位
+            </button>
+          </div>
+          <p id="search-help">输入时会高亮匹配节点，回车定位第一项。</p>
+          <ul class="search-results" id="search-results" aria-live="polite"></ul>
+        </section>
+
+        <section class="panel-section">
+          <div class="filter-heading">
+            <h2>节点类型</h2>
+            <button class="text-action" id="all-types-button" type="button">
+              全部节点
+            </button>
+          </div>
+          <div class="filter-list" id="node-filters"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="filter-heading">
+            <h2>关系类型</h2>
+            <button class="text-action" id="all-relations-button" type="button">
+              全部
+            </button>
+          </div>
+          <div class="filter-list" id="edge-filters"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="button-stack">
+            <button class="button" id="fit-button" type="button">适应画布</button>
+            <button class="button" id="reset-button" type="button">重置筛选</button>
+            <button
+              class="button"
+              id="simulation-button"
+              type="button"
+              aria-pressed="false"
+            >
+              暂停布局
+            </button>
+            <button
+              class="button"
+              id="labels-button"
+              type="button"
+              aria-pressed="false"
+            >
+              始终显示标签
+            </button>
+          </div>
+        </section>
+      </aside>
+
+      <main class="graph-main" id="graph-content">
+        <div class="graph-toolbar">
+          <div class="visible-summary" id="visible-summary" aria-live="polite">
+            正在准备图谱……
+          </div>
+          <div class="toolbar-actions">
+            <button
+              class="button"
+              id="view-toggle-button"
+              type="button"
+              aria-pressed="false"
+            >
+              切换表格视图
+            </button>
+            <button class="button" id="zoom-out-button" type="button" aria-label="缩小">
+              −
+            </button>
+            <button class="button" id="zoom-in-button" type="button" aria-label="放大">
+              +
+            </button>
+          </div>
+        </div>
+
+        <div class="graph-stage" id="graph-stage">
+          <canvas
+            id="graph-canvas"
+            tabindex="0"
+            aria-label="Neo4j 关系图。可使用鼠标拖动画布和节点、滚轮缩放，方向键移动，按加减号缩放。"
+          ></canvas>
+          <div class="stage-message" id="empty-message" hidden>
+            <div>
+              <strong>当前筛选没有可显示的图谱</strong>
+              <span>请恢复节点或关系类型，或清除邻接视图。</span>
+            </div>
+          </div>
+          <div class="graph-hint" aria-hidden="true">
+            拖拽平移 · 滚轮缩放 · 点击查看详情
+          </div>
+        </div>
+
+        <section class="table-view" id="table-view" hidden>
+          <header>
+            <h2>图谱数据表</h2>
+            <p>此视图与当前筛选同步，提供画布内容的键盘和打印替代形式。</p>
+          </header>
+          <div class="data-table-wrap">
+            <h3 id="node-table-title">节点</h3>
+            <table aria-labelledby="node-table-title">
+              <thead>
+                <tr>
+                  <th scope="col">类型</th>
+                  <th scope="col">名称</th>
+                  <th scope="col">业务编号</th>
+                  <th scope="col">属性数</th>
+                </tr>
+              </thead>
+              <tbody id="node-table-body"></tbody>
+            </table>
+          </div>
+          <div class="data-table-wrap">
+            <h3 id="edge-table-title">关系</h3>
+            <table aria-labelledby="edge-table-title">
+              <thead>
+                <tr>
+                  <th scope="col">关系类型</th>
+                  <th scope="col">起点</th>
+                  <th scope="col">终点</th>
+                  <th scope="col">关系编号</th>
+                </tr>
+              </thead>
+              <tbody id="edge-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <aside class="detail-panel" aria-label="节点和关系详情">
+        <div class="detail-empty" id="detail-empty">
+          <strong>尚未选择对象</strong>
+          点击节点或关系后，这里会显示属性与相邻关系。
+        </div>
+        <div id="detail-content" hidden>
+          <section class="panel-section" id="detail-overview"></section>
+          <section class="panel-section">
+            <h2 id="property-heading">属性</h2>
+            <dl class="property-list" id="property-list"></dl>
+          </section>
+          <section class="panel-section" id="relation-section">
+            <h2>相邻关系</h2>
+            <ul class="relation-list" id="relation-list"></ul>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <script id="graph-data" type="application/json">__ARTIFEX_NEO4J_GRAPH_DATA__</script>
+    <script>
+      (() => {
+        "use strict";
+
+        const typeLabels = {
+          Job: "岗位",
+          Skill: "技能",
+          Field: "领域",
+          Evidence: "证据",
+          Source: "来源",
+          Unknown: "其他",
+        };
+        const typeColors = {
+          Job: "#0052d9",
+          Skill: "#24855f",
+          Field: "#7651a8",
+          Evidence: "#b85f12",
+          Source: "#53657a",
+          Unknown: "#6b7280",
+        };
+        const typeOrder = ["Field", "Job", "Skill", "Evidence", "Source", "Unknown"];
+        const relationshipLabels = {
+          BELONGS_TO_FIELD: "属于领域",
+          REQUIRES: "必备技能",
+          PREFERS: "优先技能",
+          SUPPORTED_BY: "证据支持",
+          FROM_SOURCE: "来自来源",
+        };
+        const preferredIds = {
+          Job: ["job_id"],
+          Skill: ["skill_id"],
+          Field: ["code"],
+          Evidence: ["evidence_id"],
+          Source: ["source_id"],
+          Unknown: ["id"],
+        };
+        const preferredNames = {
+          Job: ["name", "normalized_name", "job_id"],
+          Skill: ["name", "normalized_name", "skill_id"],
+          Field: ["name", "code"],
+          Evidence: ["text_span", "source_text", "evidence_id"],
+          Source: ["name", "source_id"],
+          Unknown: ["name", "id"],
+        };
+
+        let graph;
+        try {
+          graph = JSON.parse(document.getElementById("graph-data").textContent);
+        } catch (error) {
+          showFatalError("无法解析图谱数据", error);
+          return;
+        }
+
+        if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+          showFatalError("图谱数据格式不完整", new Error("nodes/edges 必须为数组"));
+          return;
+        }
+
+        const elements = {
+          canvas: document.getElementById("graph-canvas"),
+          stage: document.getElementById("graph-stage"),
+          empty: document.getElementById("empty-message"),
+          visibleSummary: document.getElementById("visible-summary"),
+          nodeFilters: document.getElementById("node-filters"),
+          edgeFilters: document.getElementById("edge-filters"),
+          search: document.getElementById("node-search"),
+          searchButton: document.getElementById("search-button"),
+          searchResults: document.getElementById("search-results"),
+          detailEmpty: document.getElementById("detail-empty"),
+          detailContent: document.getElementById("detail-content"),
+          detailOverview: document.getElementById("detail-overview"),
+          propertyHeading: document.getElementById("property-heading"),
+          propertyList: document.getElementById("property-list"),
+          relationSection: document.getElementById("relation-section"),
+          relationList: document.getElementById("relation-list"),
+          tableView: document.getElementById("table-view"),
+          nodeTableBody: document.getElementById("node-table-body"),
+          edgeTableBody: document.getElementById("edge-table-body"),
+          viewToggle: document.getElementById("view-toggle-button"),
+          simulationButton: document.getElementById("simulation-button"),
+          labelsButton: document.getElementById("labels-button"),
+        };
+        const context = elements.canvas.getContext("2d");
+        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        const nodes = graph.nodes.map((item, index) => {
+          const type = getNodeType(item);
+          const id = String(item.element_id || `node-${index}`);
+          return {
+            ...item,
+            id,
+            type,
+            label: getNodeLabel(item, type),
+            businessId: getBusinessId(item, type),
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            radius: nodeRadius(type),
+          };
+        });
+        const nodeById = new Map(nodes.map((node) => [node.id, node]));
+        const edges = graph.edges
+          .map((item, index) => ({
+            ...item,
+            id: String(item.relationship_id || `relationship-${index}`),
+            source: nodeById.get(String(item.source_element_id)),
+            target: nodeById.get(String(item.target_element_id)),
+            type: String(item.rel_type || "RELATED_TO"),
+          }))
+          .filter((edge) => edge.source && edge.target);
+        const edgeById = new Map(edges.map((edge) => [edge.id, edge]));
+        const nodeTypeCounts = countBy(nodes, (node) => node.type);
+        const edgeTypeCounts = countBy(edges, (edge) => edge.type);
+        const availableNodeTypes = typeOrder.filter((type) => nodeTypeCounts.has(type));
+        for (const type of [...nodeTypeCounts.keys()].sort()) {
+          if (!availableNodeTypes.includes(type)) {
+            availableNodeTypes.push(type);
+          }
+        }
+        const availableEdgeTypes = [...edgeTypeCounts.keys()].sort();
+        const coreNodeTypes = availableNodeTypes.filter((type) =>
+          ["Job", "Skill", "Field"].includes(type),
+        );
+        const defaultNodeTypes = new Set(
+          coreNodeTypes.length ? coreNodeTypes : availableNodeTypes,
+        );
+        const activeNodeTypes = new Set(defaultNodeTypes);
+        const activeEdgeTypes = new Set(availableEdgeTypes);
+
+        let visibleNodes = [];
+        let visibleEdges = [];
+        let selected = null;
+        let neighborhoodRoot = null;
+        let searchMatches = new Set();
+        let showAllLabels = false;
+        let tableMode = false;
+        let simulationRunning = !reduceMotion;
+        let simulationAlpha = reduceMotion ? 0 : 0.9;
+        let frameRequested = false;
+        let canvasWidth = 1;
+        let canvasHeight = 1;
+        let devicePixelRatio = 1;
+        const view = { scale: 0.6, x: 0, y: 0 };
+        const interaction = {
+          mode: null,
+          node: null,
+          pointerId: null,
+          startX: 0,
+          startY: 0,
+          originX: 0,
+          originY: 0,
+          moved: false,
+        };
+
+        initializeNodePositions();
+        populateMetadata();
+        renderFilterControls();
+        attachEvents();
+        recomputeVisibleGraph();
+
+        const resizeObserver = new ResizeObserver(() => {
+          resizeCanvas();
+          requestDraw();
+        });
+        resizeObserver.observe(elements.stage);
+        resizeCanvas();
+        requestAnimationFrame(() => {
+          fitGraph();
+          requestDraw();
+        });
+
+        function showFatalError(title, error) {
+          document.body.innerHTML = "";
+          const wrapper = document.createElement("main");
+          wrapper.className = "fatal-error";
+          const content = document.createElement("div");
+          const heading = document.createElement("h1");
+          const message = document.createElement("pre");
+          heading.textContent = title;
+          message.textContent = error instanceof Error ? error.message : String(error);
+          content.append(heading, message);
+          wrapper.append(content);
+          document.body.append(wrapper);
+        }
+
+        function getNodeType(node) {
+          const labels = Array.isArray(node.labels) ? node.labels : [];
+          return labels.find((label) => typeLabels[label]) || labels[0] || "Unknown";
+        }
+
+        function getNodeLabel(node, type) {
+          const properties = node.properties || {};
+          for (const key of preferredNames[type] || preferredNames.Unknown) {
+            const value = properties[key];
+            if (value !== undefined && value !== null && String(value).trim()) {
+              return shorten(String(value).replace(/\s+/g, " ").trim(), type === "Evidence" ? 46 : 34);
+            }
+          }
+          return getBusinessId(node, type) || typeLabels[type] || type;
+        }
+
+        function getBusinessId(node, type) {
+          const properties = node.properties || {};
+          for (const key of preferredIds[type] || preferredIds.Unknown) {
+            const value = properties[key];
+            if (value !== undefined && value !== null && String(value).trim()) {
+              return String(value);
+            }
+          }
+          return String(node.element_id || "");
+        }
+
+        function shorten(value, length) {
+          return value.length > length ? `${value.slice(0, length - 1)}…` : value;
+        }
+
+        function nodeRadius(type) {
+          return {
+            Field: 12,
+            Job: 10,
+            Skill: 7,
+            Evidence: 5,
+            Source: 9,
+          }[type] || 6;
+        }
+
+        function countBy(items, selector) {
+          const counts = new Map();
+          for (const item of items) {
+            const key = selector(item);
+            counts.set(key, (counts.get(key) || 0) + 1);
+          }
+          return counts;
+        }
+
+        function stableHash(value) {
+          let hash = 2166136261;
+          for (let index = 0; index < value.length; index += 1) {
+            hash ^= value.charCodeAt(index);
+            hash = Math.imul(hash, 16777619);
+          }
+          return hash >>> 0;
+        }
+
+        function initializeNodePositions() {
+          const groups = new Map();
+          for (const node of nodes) {
+            if (!groups.has(node.type)) {
+              groups.set(node.type, []);
+            }
+            groups.get(node.type).push(node);
+          }
+          const radii = {
+            Field: 100,
+            Job: 300,
+            Skill: 610,
+            Evidence: 890,
+            Source: 1080,
+            Unknown: 1180,
+          };
+          for (const [type, group] of groups) {
+            group.sort((left, right) => left.id.localeCompare(right.id));
+            group.forEach((node, index) => {
+              const angle =
+                (Math.PI * 2 * index) / Math.max(1, group.length) +
+                ((stableHash(node.id) % 1000) / 1000) * 0.12;
+              const jitter = (stableHash(`${node.id}-radius`) % 90) - 45;
+              const radius = (radii[type] || radii.Unknown) + jitter;
+              node.x = Math.cos(angle) * radius;
+              node.y = Math.sin(angle) * radius;
+            });
+          }
+        }
+
+        function populateMetadata() {
+          document.getElementById("header-node-count").textContent =
+            nodes.length.toLocaleString("zh-CN");
+          document.getElementById("header-edge-count").textContent =
+            edges.length.toLocaleString("zh-CN");
+          const processingMetrics =
+            graph.processing_metrics &&
+            typeof graph.processing_metrics === "object"
+              ? graph.processing_metrics
+              : {};
+          const rawFailureRate = processingMetrics.failure_rate_percent;
+          const failureRate = Number(rawFailureRate);
+          document.getElementById("header-failure-rate").textContent =
+            rawFailureRate !== undefined && Number.isFinite(failureRate)
+              ? `${failureRate.toFixed(2)}%`
+              : "—";
+          const rawAverageTime =
+            processingMetrics.average_processing_seconds_per_item;
+          const averageTime = Number(rawAverageTime);
+          document.getElementById(
+            "header-average-processing-time",
+          ).textContent =
+            rawAverageTime !== undefined && Number.isFinite(averageTime)
+              ? `${averageTime.toLocaleString("zh-CN", {
+                  minimumFractionDigits: 3,
+                  maximumFractionDigits: 3,
+                })} 秒`
+              : "—";
+          document.getElementById("header-database").textContent =
+            String(graph.database || "neo4j");
+          document.getElementById("graph-format").textContent =
+            String(graph.format || "—");
+          const date = new Date(graph.exported_at);
+          document.getElementById("exported-at").textContent =
+            Number.isNaN(date.getTime())
+              ? String(graph.exported_at || "—")
+              : new Intl.DateTimeFormat("zh-CN", {
+                  dateStyle: "medium",
+                  timeStyle: "medium",
+                }).format(date);
+        }
+
+        function renderFilterControls() {
+          elements.nodeFilters.replaceChildren();
+          for (const type of availableNodeTypes) {
+            elements.nodeFilters.append(
+              createFilterOption({
+                group: "node-type",
+                value: type,
+                label: typeLabels[type] || type,
+                count: nodeTypeCounts.get(type) || 0,
+                color: typeColors[type] || typeColors.Unknown,
+              }),
+            );
+          }
+          elements.edgeFilters.replaceChildren();
+          for (const type of availableEdgeTypes) {
+            elements.edgeFilters.append(
+              createFilterOption({
+                group: "edge-type",
+                value: type,
+                label: relationshipLabels[type] || type,
+                count: edgeTypeCounts.get(type) || 0,
+                color: "#6b7280",
+              }),
+            );
+          }
+        }
+
+        function createFilterOption({ group, value, label, count, color }) {
+          const wrapper = document.createElement("label");
+          wrapper.className = "filter-option";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.name = group;
+          checkbox.value = value;
+          checkbox.checked =
+            group === "node-type"
+              ? activeNodeTypes.has(value)
+              : activeEdgeTypes.has(value);
+          const dot = document.createElement("span");
+          dot.className = "type-dot";
+          dot.style.setProperty("--dot-color", color);
+          dot.setAttribute("aria-hidden", "true");
+          const text = document.createElement("span");
+          text.textContent = label;
+          const countElement = document.createElement("span");
+          countElement.className = "filter-count";
+          countElement.textContent = count.toLocaleString("zh-CN");
+          wrapper.append(checkbox, dot, text, countElement);
+          return wrapper;
+        }
+
+        function attachEvents() {
+          elements.nodeFilters.addEventListener("change", handleFilterChange);
+          elements.edgeFilters.addEventListener("change", handleFilterChange);
+          elements.search.addEventListener("input", handleSearchInput);
+          elements.search.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              locateFirstSearchResult();
+            }
+          });
+          elements.searchButton.addEventListener("click", locateFirstSearchResult);
+          document.getElementById("all-types-button").addEventListener("click", () => {
+            activeNodeTypes.clear();
+            availableNodeTypes.forEach((type) => activeNodeTypes.add(type));
+            syncFilterCheckboxes();
+            neighborhoodRoot = null;
+            recomputeVisibleGraph();
+            fitGraph();
+          });
+          document.getElementById("all-relations-button").addEventListener("click", () => {
+            activeEdgeTypes.clear();
+            availableEdgeTypes.forEach((type) => activeEdgeTypes.add(type));
+            syncFilterCheckboxes();
+            recomputeVisibleGraph();
+          });
+          document.getElementById("fit-button").addEventListener("click", fitGraph);
+          document.getElementById("reset-button").addEventListener("click", resetFilters);
+          document.getElementById("zoom-in-button").addEventListener("click", () => {
+            zoomAt(canvasWidth / 2, canvasHeight / 2, 1.22);
+          });
+          document.getElementById("zoom-out-button").addEventListener("click", () => {
+            zoomAt(canvasWidth / 2, canvasHeight / 2, 1 / 1.22);
+          });
+          elements.viewToggle.addEventListener("click", toggleTableView);
+          elements.simulationButton.addEventListener("click", () => {
+            simulationRunning = !simulationRunning;
+            elements.simulationButton.setAttribute(
+              "aria-pressed",
+              String(!simulationRunning),
+            );
+            elements.simulationButton.textContent = simulationRunning
+              ? "暂停布局"
+              : "继续布局";
+            if (simulationRunning) {
+              warmSimulation(0.45);
+            }
+          });
+          elements.labelsButton.addEventListener("click", () => {
+            showAllLabels = !showAllLabels;
+            elements.labelsButton.setAttribute("aria-pressed", String(showAllLabels));
+            elements.labelsButton.textContent = showAllLabels
+              ? "按缩放显示标签"
+              : "始终显示标签";
+            requestDraw();
+          });
+          elements.canvas.addEventListener("pointerdown", handlePointerDown);
+          elements.canvas.addEventListener("pointermove", handlePointerMove);
+          elements.canvas.addEventListener("pointerup", handlePointerUp);
+          elements.canvas.addEventListener("pointercancel", handlePointerUp);
+          elements.canvas.addEventListener("wheel", handleWheel, { passive: false });
+          elements.canvas.addEventListener("keydown", handleCanvasKeydown);
+          window.addEventListener("resize", resizeCanvas);
+        }
+
+        function handleFilterChange(event) {
+          if (!(event.target instanceof HTMLInputElement)) {
+            return;
+          }
+          const targetSet =
+            event.target.name === "node-type" ? activeNodeTypes : activeEdgeTypes;
+          if (event.target.checked) {
+            targetSet.add(event.target.value);
+          } else {
+            targetSet.delete(event.target.value);
+          }
+          neighborhoodRoot = null;
+          recomputeVisibleGraph();
+        }
+
+        function syncFilterCheckboxes() {
+          for (const input of document.querySelectorAll('input[name="node-type"]')) {
+            input.checked = activeNodeTypes.has(input.value);
+          }
+          for (const input of document.querySelectorAll('input[name="edge-type"]')) {
+            input.checked = activeEdgeTypes.has(input.value);
+          }
+        }
+
+        function resetFilters() {
+          activeNodeTypes.clear();
+          defaultNodeTypes.forEach((type) => activeNodeTypes.add(type));
+          activeEdgeTypes.clear();
+          availableEdgeTypes.forEach((type) => activeEdgeTypes.add(type));
+          neighborhoodRoot = null;
+          searchMatches = new Set();
+          elements.search.value = "";
+          elements.searchResults.replaceChildren();
+          syncFilterCheckboxes();
+          recomputeVisibleGraph();
+          fitGraph();
+        }
+
+        function handleSearchInput() {
+          const query = elements.search.value.trim().toLocaleLowerCase("zh-CN");
+          elements.searchResults.replaceChildren();
+          if (!query) {
+            searchMatches = new Set();
+            requestDraw();
+            return;
+          }
+          const matches = nodes
+            .filter((node) =>
+              `${node.label} ${node.businessId} ${node.type}`
+                .toLocaleLowerCase("zh-CN")
+                .includes(query),
+            )
+            .slice(0, 60);
+          searchMatches = new Set(matches.map((node) => node.id));
+          for (const node of matches.slice(0, 8)) {
+            const item = document.createElement("li");
+            const button = document.createElement("button");
+            button.type = "button";
+            const dot = document.createElement("span");
+            dot.className = "type-dot";
+            dot.style.setProperty(
+              "--dot-color",
+              typeColors[node.type] || typeColors.Unknown,
+            );
+            const label = document.createElement("span");
+            label.textContent = `${typeLabels[node.type] || node.type} · ${node.label}`;
+            button.append(dot, label);
+            button.addEventListener("click", () => focusNode(node));
+            item.append(button);
+            elements.searchResults.append(item);
+          }
+          if (!matches.length) {
+            const item = document.createElement("li");
+            item.textContent = "没有匹配节点";
+            elements.searchResults.append(item);
+          }
+          requestDraw();
+        }
+
+        function locateFirstSearchResult() {
+          const query = elements.search.value.trim().toLocaleLowerCase("zh-CN");
+          if (!query) {
+            elements.search.focus();
+            return;
+          }
+          const exact = nodes.find(
+            (node) =>
+              node.label.toLocaleLowerCase("zh-CN") === query ||
+              node.businessId.toLocaleLowerCase("zh-CN") === query,
+          );
+          const first =
+            exact ||
+            nodes.find((node) =>
+              `${node.label} ${node.businessId}`
+                .toLocaleLowerCase("zh-CN")
+                .includes(query),
+            );
+          if (first) {
+            focusNode(first);
+          }
+        }
+
+        function focusNode(node) {
+          if (!activeNodeTypes.has(node.type)) {
+            activeNodeTypes.add(node.type);
+            syncFilterCheckboxes();
+            recomputeVisibleGraph();
+          }
+          tableMode = false;
+          syncViewMode();
+          selected = { kind: "node", id: node.id };
+          neighborhoodRoot = null;
+          view.scale = Math.max(view.scale, 1.25);
+          view.x = canvasWidth / 2 - node.x * view.scale;
+          view.y = canvasHeight / 2 - node.y * view.scale;
+          renderSelectionDetails();
+          requestDraw();
+          elements.canvas.focus();
+        }
+
+        function recomputeVisibleGraph() {
+          let neighborhoodIds = null;
+          if (neighborhoodRoot) {
+            neighborhoodIds = new Set([neighborhoodRoot]);
+            for (const edge of edges) {
+              if (edge.source.id === neighborhoodRoot) {
+                neighborhoodIds.add(edge.target.id);
+              }
+              if (edge.target.id === neighborhoodRoot) {
+                neighborhoodIds.add(edge.source.id);
+              }
+            }
+          }
+          visibleNodes = nodes.filter(
+            (node) =>
+              activeNodeTypes.has(node.type) &&
+              (!neighborhoodIds || neighborhoodIds.has(node.id)),
+          );
+          const visibleIds = new Set(visibleNodes.map((node) => node.id));
+          visibleEdges = edges.filter(
+            (edge) =>
+              activeEdgeTypes.has(edge.type) &&
+              visibleIds.has(edge.source.id) &&
+              visibleIds.has(edge.target.id),
+          );
+          elements.empty.hidden = visibleNodes.length > 0;
+          updateVisibleSummary();
+          if (selected) {
+            const exists =
+              selected.kind === "node"
+                ? visibleIds.has(selected.id)
+                : visibleEdges.some((edge) => edge.id === selected.id);
+            if (!exists) {
+              selected = null;
+              renderSelectionDetails();
+            }
+          }
+          if (tableMode) {
+            renderTables();
+          }
+          warmSimulation(0.3);
+          requestDraw();
+        }
+
+        function updateVisibleSummary() {
+          elements.visibleSummary.replaceChildren();
+          const strongNodes = document.createElement("strong");
+          strongNodes.textContent = visibleNodes.length.toLocaleString("zh-CN");
+          const strongEdges = document.createElement("strong");
+          strongEdges.textContent = visibleEdges.length.toLocaleString("zh-CN");
+          elements.visibleSummary.append(
+            document.createTextNode("当前显示 "),
+            strongNodes,
+            document.createTextNode(" 个节点、"),
+            strongEdges,
+            document.createTextNode(" 条关系"),
+          );
+          if (neighborhoodRoot) {
+            const root = nodeById.get(neighborhoodRoot);
+            const indicator = document.createElement("span");
+            indicator.className = "neighborhood-indicator";
+            const label = document.createElement("span");
+            label.textContent = `邻接：${root ? root.label : neighborhoodRoot}`;
+            const close = document.createElement("button");
+            close.type = "button";
+            close.setAttribute("aria-label", "清除邻接视图");
+            close.textContent = "×";
+            close.addEventListener("click", () => {
+              neighborhoodRoot = null;
+              recomputeVisibleGraph();
+              fitGraph();
+            });
+            indicator.append(label, close);
+            elements.visibleSummary.append(indicator);
+          }
+        }
+
+        function warmSimulation(value) {
+          if (!simulationRunning) {
+            return;
+          }
+          simulationAlpha = Math.max(simulationAlpha, value);
+          requestDraw();
+        }
+
+        function requestDraw() {
+          if (frameRequested) {
+            return;
+          }
+          frameRequested = true;
+          requestAnimationFrame(drawFrame);
+        }
+
+        function drawFrame() {
+          frameRequested = false;
+          if (simulationRunning && simulationAlpha > 0.008 && visibleNodes.length) {
+            simulate();
+            simulationAlpha *= 0.986;
+            requestDraw();
+          }
+          drawGraph();
+        }
+
+        function simulate() {
+          const alpha = simulationAlpha;
+          const visibleIds = new Set(visibleNodes.map((node) => node.id));
+          for (const edge of visibleEdges) {
+            const source = edge.source;
+            const target = edge.target;
+            const dx = target.x - source.x;
+            const dy = target.y - source.y;
+            const distance = Math.max(1, Math.hypot(dx, dy));
+            const desired =
+              {
+                BELONGS_TO_FIELD: 150,
+                REQUIRES: 190,
+                PREFERS: 210,
+                SUPPORTED_BY: 135,
+                FROM_SOURCE: 185,
+              }[edge.type] || 180;
+            const force = (distance - desired) * 0.005 * alpha;
+            const fx = (dx / distance) * force;
+            const fy = (dy / distance) * force;
+            source.vx += fx;
+            source.vy += fy;
+            target.vx -= fx;
+            target.vy -= fy;
+          }
+
+          const cellSize = 135;
+          const buckets = new Map();
+          for (const node of visibleNodes) {
+            const cellX = Math.floor(node.x / cellSize);
+            const cellY = Math.floor(node.y / cellSize);
+            const key = `${cellX}:${cellY}`;
+            if (!buckets.has(key)) {
+              buckets.set(key, []);
+            }
+            buckets.get(key).push(node);
+          }
+          for (const node of visibleNodes) {
+            const cellX = Math.floor(node.x / cellSize);
+            const cellY = Math.floor(node.y / cellSize);
+            for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+              for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+                const candidates = buckets.get(`${cellX + offsetX}:${cellY + offsetY}`);
+                if (!candidates) {
+                  continue;
+                }
+                for (const other of candidates) {
+                  if (other.id <= node.id) {
+                    continue;
+                  }
+                  let dx = other.x - node.x;
+                  let dy = other.y - node.y;
+                  let distance = Math.hypot(dx, dy);
+                  if (distance < 0.01) {
+                    const angle = (stableHash(`${node.id}:${other.id}`) % 628) / 100;
+                    dx = Math.cos(angle);
+                    dy = Math.sin(angle);
+                    distance = 1;
+                  }
+                  const minimum = node.radius + other.radius + 24;
+                  if (distance >= minimum) {
+                    continue;
+                  }
+                  const force = ((minimum - distance) / distance) * 0.045 * alpha;
+                  const fx = dx * force;
+                  const fy = dy * force;
+                  node.vx -= fx;
+                  node.vy -= fy;
+                  other.vx += fx;
+                  other.vy += fy;
+                }
+              }
+            }
+          }
+
+          for (const node of visibleNodes) {
+            node.vx += -node.x * 0.000018 * alpha;
+            node.vy += -node.y * 0.000018 * alpha;
+            node.vx *= 0.88;
+            node.vy *= 0.88;
+            node.vx = clamp(node.vx, -18, 18);
+            node.vy = clamp(node.vy, -18, 18);
+            if (!(interaction.mode === "node" && interaction.node === node)) {
+              node.x += node.vx;
+              node.y += node.vy;
+            }
+          }
+
+          for (const node of nodes) {
+            if (!visibleIds.has(node.id)) {
+              node.vx *= 0.75;
+              node.vy *= 0.75;
+            }
+          }
+        }
+
+        function drawGraph() {
+          context.save();
+          context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+          context.clearRect(0, 0, canvasWidth, canvasHeight);
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, canvasWidth, canvasHeight);
+
+          const selectedNode =
+            selected && selected.kind === "node" ? nodeById.get(selected.id) : null;
+          const selectedEdge =
+            selected && selected.kind === "edge" ? edgeById.get(selected.id) : null;
+          const connectedIds = new Set();
+          const labelBoxes = [];
+          if (selectedNode) {
+            connectedIds.add(selectedNode.id);
+            for (const edge of visibleEdges) {
+              if (edge.source.id === selectedNode.id) {
+                connectedIds.add(edge.target.id);
+              } else if (edge.target.id === selectedNode.id) {
+                connectedIds.add(edge.source.id);
+              }
+            }
+          }
+
+          context.lineCap = "round";
+          for (const edge of visibleEdges) {
+            const source = toScreen(edge.source.x, edge.source.y);
+            const target = toScreen(edge.target.x, edge.target.y);
+            const isSelected = selectedEdge && selectedEdge.id === edge.id;
+            const isConnected =
+              selectedNode &&
+              (edge.source.id === selectedNode.id || edge.target.id === selectedNode.id);
+            context.beginPath();
+            context.moveTo(source.x, source.y);
+            context.lineTo(target.x, target.y);
+            context.strokeStyle = isSelected
+              ? "#181818"
+              : isConnected
+                ? "#4978c8"
+                : "rgba(83, 101, 122, 0.18)";
+            context.lineWidth = isSelected ? 2.5 : isConnected ? 1.7 : 0.75;
+            context.stroke();
+            if (isSelected || (isConnected && view.scale > 0.95)) {
+              drawEdgeLabel(edge, source, target);
+            }
+          }
+
+          for (const node of visibleNodes) {
+            const screen = toScreen(node.x, node.y);
+            if (
+              screen.x < -50 ||
+              screen.x > canvasWidth + 50 ||
+              screen.y < -50 ||
+              screen.y > canvasHeight + 50
+            ) {
+              continue;
+            }
+            const radius = Math.max(3.5, node.radius * Math.sqrt(view.scale));
+            const isSelected = selectedNode && selectedNode.id === node.id;
+            const isConnected = connectedIds.has(node.id);
+            const isSearchMatch = searchMatches.has(node.id);
+            const dimmed =
+              (selectedNode && !isConnected) ||
+              (searchMatches.size > 0 && !isSearchMatch);
+            context.globalAlpha = dimmed ? 0.22 : 1;
+            context.beginPath();
+            context.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
+            context.fillStyle = typeColors[node.type] || typeColors.Unknown;
+            context.fill();
+            context.lineWidth = isSelected || isSearchMatch ? 3 : 1;
+            context.strokeStyle =
+              isSelected ? "#181818" : isSearchMatch ? "#ffbf3f" : "#ffffff";
+            context.stroke();
+            context.globalAlpha = 1;
+
+            const shouldLabel =
+              showAllLabels ||
+              isSelected ||
+              isConnected ||
+              isSearchMatch ||
+              node.type === "Field" ||
+              (node.type === "Job" && view.scale >= 0.9) ||
+              view.scale >= 1.35;
+            if (shouldLabel && !dimmed) {
+              drawNodeLabel(
+                node,
+                screen,
+                radius,
+                labelBoxes,
+                Boolean(isSelected || isSearchMatch),
+              );
+            }
+          }
+          context.restore();
+        }
+
+        function drawNodeLabel(node, screen, radius, labelBoxes, force) {
+          context.font = `600 11px ${getComputedStyle(document.documentElement)
+            .getPropertyValue("--artifex-font-sans")}`;
+          const text = shorten(node.label, 30);
+          const width = Math.ceil(context.measureText(text).width);
+          const x = screen.x + radius + 5;
+          const y = screen.y - 8;
+          const box = {
+            left: x - 3,
+            right: x + width + 3,
+            top: y - 11,
+            bottom: y + 5,
+          };
+          const overlaps = labelBoxes.some(
+            (existing) =>
+              box.left < existing.right + 2 &&
+              box.right + 2 > existing.left &&
+              box.top < existing.bottom + 2 &&
+              box.bottom + 2 > existing.top,
+          );
+          if (overlaps && !force) {
+            return;
+          }
+          labelBoxes.push(box);
+          context.fillStyle = "rgba(255, 255, 255, 0.92)";
+          context.fillRect(x - 3, y - 11, width + 6, 16);
+          context.fillStyle = "#303030";
+          context.fillText(text, x, y);
+        }
+
+        function drawEdgeLabel(edge, source, target) {
+          const text = relationshipLabels[edge.type] || edge.type;
+          context.font = `10px ${getComputedStyle(document.documentElement)
+            .getPropertyValue("--artifex-font-mono")}`;
+          const width = Math.ceil(context.measureText(text).width);
+          const x = (source.x + target.x) / 2;
+          const y = (source.y + target.y) / 2;
+          context.fillStyle = "rgba(255, 255, 255, 0.94)";
+          context.fillRect(x - width / 2 - 3, y - 10, width + 6, 14);
+          context.fillStyle = "#444444";
+          context.fillText(text, x - width / 2, y);
+        }
+
+        function resizeCanvas() {
+          const rect = elements.stage.getBoundingClientRect();
+          canvasWidth = Math.max(1, rect.width);
+          canvasHeight = Math.max(1, rect.height);
+          devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+          elements.canvas.width = Math.floor(canvasWidth * devicePixelRatio);
+          elements.canvas.height = Math.floor(canvasHeight * devicePixelRatio);
+          requestDraw();
+        }
+
+        function toScreen(x, y) {
+          return {
+            x: x * view.scale + view.x,
+            y: y * view.scale + view.y,
+          };
+        }
+
+        function toWorld(x, y) {
+          return {
+            x: (x - view.x) / view.scale,
+            y: (y - view.y) / view.scale,
+          };
+        }
+
+        function fitGraph() {
+          if (!visibleNodes.length || !canvasWidth || !canvasHeight) {
+            return;
+          }
+          const xs = visibleNodes.map((node) => node.x);
+          const ys = visibleNodes.map((node) => node.y);
+          const minX = Math.min(...xs);
+          const maxX = Math.max(...xs);
+          const minY = Math.min(...ys);
+          const maxY = Math.max(...ys);
+          const width = Math.max(180, maxX - minX + 120);
+          const height = Math.max(180, maxY - minY + 120);
+          view.scale = clamp(
+            Math.min(canvasWidth / width, canvasHeight / height),
+            0.08,
+            2.5,
+          );
+          view.x = canvasWidth / 2 - ((minX + maxX) / 2) * view.scale;
+          view.y = canvasHeight / 2 - ((minY + maxY) / 2) * view.scale;
+          requestDraw();
+        }
+
+        function zoomAt(screenX, screenY, factor) {
+          const before = toWorld(screenX, screenY);
+          view.scale = clamp(view.scale * factor, 0.06, 5);
+          view.x = screenX - before.x * view.scale;
+          view.y = screenY - before.y * view.scale;
+          requestDraw();
+        }
+
+        function clamp(value, minimum, maximum) {
+          return Math.max(minimum, Math.min(maximum, value));
+        }
+
+        function pointerPosition(event) {
+          const rect = elements.canvas.getBoundingClientRect();
+          return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        }
+
+        function findNodeAt(screenX, screenY) {
+          const world = toWorld(screenX, screenY);
+          let result = null;
+          let bestDistance = Infinity;
+          for (const node of visibleNodes) {
+            const distance = Math.hypot(node.x - world.x, node.y - world.y);
+            const threshold = node.radius + 8 / view.scale;
+            if (distance <= threshold && distance < bestDistance) {
+              result = node;
+              bestDistance = distance;
+            }
+          }
+          return result;
+        }
+
+        function findEdgeAt(screenX, screenY) {
+          let result = null;
+          let bestDistance = 7;
+          for (const edge of visibleEdges) {
+            const source = toScreen(edge.source.x, edge.source.y);
+            const target = toScreen(edge.target.x, edge.target.y);
+            const distance = distanceToSegment(
+              screenX,
+              screenY,
+              source.x,
+              source.y,
+              target.x,
+              target.y,
+            );
+            if (distance < bestDistance) {
+              result = edge;
+              bestDistance = distance;
+            }
+          }
+          return result;
+        }
+
+        function distanceToSegment(px, py, x1, y1, x2, y2) {
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const lengthSquared = dx * dx + dy * dy;
+          if (!lengthSquared) {
+            return Math.hypot(px - x1, py - y1);
+          }
+          const amount = clamp(
+            ((px - x1) * dx + (py - y1) * dy) / lengthSquared,
+            0,
+            1,
+          );
+          return Math.hypot(px - (x1 + amount * dx), py - (y1 + amount * dy));
+        }
+
+        function handlePointerDown(event) {
+          const point = pointerPosition(event);
+          const node = findNodeAt(point.x, point.y);
+          interaction.mode = node ? "node" : "pan";
+          interaction.node = node;
+          interaction.pointerId = event.pointerId;
+          interaction.startX = point.x;
+          interaction.startY = point.y;
+          interaction.originX = node ? node.x : view.x;
+          interaction.originY = node ? node.y : view.y;
+          interaction.moved = false;
+          elements.canvas.setPointerCapture(event.pointerId);
+          elements.canvas.classList.add("dragging");
+          if (node) {
+            node.vx = 0;
+            node.vy = 0;
+          }
+        }
+
+        function handlePointerMove(event) {
+          if (interaction.pointerId !== event.pointerId || !interaction.mode) {
+            return;
+          }
+          const point = pointerPosition(event);
+          const dx = point.x - interaction.startX;
+          const dy = point.y - interaction.startY;
+          if (Math.hypot(dx, dy) > 3) {
+            interaction.moved = true;
+          }
+          if (interaction.mode === "node" && interaction.node) {
+            interaction.node.x = interaction.originX + dx / view.scale;
+            interaction.node.y = interaction.originY + dy / view.scale;
+            warmSimulation(0.2);
+          } else {
+            view.x = interaction.originX + dx;
+            view.y = interaction.originY + dy;
+          }
+          requestDraw();
+        }
+
+        function handlePointerUp(event) {
+          if (interaction.pointerId !== event.pointerId) {
+            return;
+          }
+          const point = pointerPosition(event);
+          if (!interaction.moved) {
+            const node = findNodeAt(point.x, point.y);
+            if (node) {
+              selected = { kind: "node", id: node.id };
+            } else {
+              const edge = findEdgeAt(point.x, point.y);
+              selected = edge ? { kind: "edge", id: edge.id } : null;
+            }
+            renderSelectionDetails();
+          }
+          interaction.mode = null;
+          interaction.node = null;
+          interaction.pointerId = null;
+          elements.canvas.classList.remove("dragging");
+          try {
+            elements.canvas.releasePointerCapture(event.pointerId);
+          } catch (_error) {
+            // Pointer capture may already be released by the browser.
+          }
+          requestDraw();
+        }
+
+        function handleWheel(event) {
+          event.preventDefault();
+          const point = pointerPosition(event);
+          zoomAt(point.x, point.y, Math.exp(-event.deltaY * 0.0012));
+        }
+
+        function handleCanvasKeydown(event) {
+          const amount = event.shiftKey ? 80 : 36;
+          if (event.key === "ArrowLeft") {
+            view.x += amount;
+          } else if (event.key === "ArrowRight") {
+            view.x -= amount;
+          } else if (event.key === "ArrowUp") {
+            view.y += amount;
+          } else if (event.key === "ArrowDown") {
+            view.y -= amount;
+          } else if (event.key === "+" || event.key === "=") {
+            zoomAt(canvasWidth / 2, canvasHeight / 2, 1.2);
+          } else if (event.key === "-") {
+            zoomAt(canvasWidth / 2, canvasHeight / 2, 1 / 1.2);
+          } else if (event.key === "0") {
+            fitGraph();
+          } else if (event.key === "Escape") {
+            selected = null;
+            neighborhoodRoot = null;
+            renderSelectionDetails();
+            recomputeVisibleGraph();
+          } else {
+            return;
+          }
+          event.preventDefault();
+          requestDraw();
+        }
+
+        function renderSelectionDetails() {
+          elements.detailOverview.replaceChildren();
+          elements.propertyList.replaceChildren();
+          elements.relationList.replaceChildren();
+          if (!selected) {
+            elements.detailEmpty.hidden = false;
+            elements.detailContent.hidden = true;
+            return;
+          }
+          elements.detailEmpty.hidden = true;
+          elements.detailContent.hidden = false;
+          if (selected.kind === "node") {
+            const node = nodeById.get(selected.id);
+            if (!node) {
+              selected = null;
+              renderSelectionDetails();
+              return;
+            }
+            renderNodeDetails(node);
+          } else {
+            const edge = edgeById.get(selected.id);
+            if (!edge) {
+              selected = null;
+              renderSelectionDetails();
+              return;
+            }
+            renderEdgeDetails(edge);
+          }
+          requestDraw();
+        }
+
+        function renderNodeDetails(node) {
+          const heading = createDetailHeading(
+            node.type,
+            node.label,
+            typeLabels[node.type] || node.type,
+          );
+          const actions = document.createElement("div");
+          actions.className = "detail-actions";
+          const focusButton = document.createElement("button");
+          focusButton.className = "button";
+          focusButton.type = "button";
+          focusButton.textContent = "定位节点";
+          focusButton.addEventListener("click", () => focusNode(node));
+          const neighborButton = document.createElement("button");
+          neighborButton.className = "button";
+          neighborButton.type = "button";
+          neighborButton.textContent =
+            neighborhoodRoot === node.id ? "清除邻接视图" : "只看相邻";
+          neighborButton.addEventListener("click", () => {
+            neighborhoodRoot = neighborhoodRoot === node.id ? null : node.id;
+            recomputeVisibleGraph();
+            fitGraph();
+            renderSelectionDetails();
+          });
+          actions.append(focusButton, neighborButton);
+          elements.detailOverview.append(heading, actions);
+          elements.propertyHeading.textContent = "节点属性";
+          appendProperties(elements.propertyList, {
+            element_id: node.id,
+            labels: node.labels,
+            ...(node.properties || {}),
+          });
+
+          const connected = edges.filter(
+            (edge) => edge.source.id === node.id || edge.target.id === node.id,
+          );
+          elements.relationSection.hidden = false;
+          for (const edge of connected.slice(0, 100)) {
+            const other = edge.source.id === node.id ? edge.target : edge.source;
+            const direction = edge.source.id === node.id ? "→" : "←";
+            const item = document.createElement("li");
+            const button = document.createElement("button");
+            button.type = "button";
+            const title = document.createElement("strong");
+            const badge = document.createElement("span");
+            badge.className = "relation-badge";
+            badge.textContent = relationshipLabels[edge.type] || edge.type;
+            title.append(
+              badge,
+              document.createTextNode(`${direction} ${other.label}`),
+            );
+            const meta = document.createElement("span");
+            meta.textContent = `${typeLabels[other.type] || other.type} · ${other.businessId}`;
+            button.append(title, meta);
+            button.addEventListener("click", () => {
+              selected = { kind: "node", id: other.id };
+              renderSelectionDetails();
+              requestDraw();
+            });
+            item.append(button);
+            elements.relationList.append(item);
+          }
+          if (connected.length > 100) {
+            const item = document.createElement("li");
+            item.textContent = `另有 ${(connected.length - 100).toLocaleString("zh-CN")} 条关系，请使用表格视图查看。`;
+            elements.relationList.append(item);
+          }
+        }
+
+        function renderEdgeDetails(edge) {
+          const heading = createDetailHeading(
+            "Unknown",
+            relationshipLabels[edge.type] || edge.type,
+            "关系",
+          );
+          const route = document.createElement("p");
+          route.textContent = `${edge.source.label} → ${edge.target.label}`;
+          elements.detailOverview.append(heading, route);
+          elements.propertyHeading.textContent = "关系属性";
+          appendProperties(elements.propertyList, {
+            relationship_id: edge.id,
+            rel_type: edge.type,
+            source: edge.source.businessId,
+            target: edge.target.businessId,
+            ...(edge.properties || {}),
+          });
+          elements.relationSection.hidden = false;
+          for (const node of [edge.source, edge.target]) {
+            const item = document.createElement("li");
+            const button = document.createElement("button");
+            button.type = "button";
+            const title = document.createElement("strong");
+            title.textContent = node.label;
+            const meta = document.createElement("span");
+            meta.textContent = `${typeLabels[node.type] || node.type} · ${node.businessId}`;
+            button.append(title, meta);
+            button.addEventListener("click", () => {
+              selected = { kind: "node", id: node.id };
+              renderSelectionDetails();
+              requestDraw();
+            });
+            item.append(button);
+            elements.relationList.append(item);
+          }
+        }
+
+        function createDetailHeading(type, titleText, typeText) {
+          const wrapper = document.createElement("div");
+          wrapper.className = "detail-heading";
+          const dot = document.createElement("span");
+          dot.className = "type-dot";
+          dot.style.setProperty("--dot-color", typeColors[type] || typeColors.Unknown);
+          dot.setAttribute("aria-hidden", "true");
+          const content = document.createElement("div");
+          content.className = "detail-title";
+          const title = document.createElement("h2");
+          title.textContent = titleText;
+          const typeLabel = document.createElement("div");
+          typeLabel.className = "detail-type";
+          typeLabel.textContent = typeText;
+          content.append(title, typeLabel);
+          wrapper.append(dot, content);
+          return wrapper;
+        }
+
+        function appendProperties(container, properties) {
+          const entries = Object.entries(properties).sort(([left], [right]) =>
+            left.localeCompare(right),
+          );
+          if (!entries.length) {
+            const row = document.createElement("div");
+            row.className = "property-row";
+            const label = document.createElement("dt");
+            const value = document.createElement("dd");
+            label.textContent = "属性";
+            value.textContent = "—";
+            row.append(label, value);
+            container.append(row);
+            return;
+          }
+          for (const [key, rawValue] of entries) {
+            const row = document.createElement("div");
+            row.className = "property-row";
+            const label = document.createElement("dt");
+            const value = document.createElement("dd");
+            label.textContent = key;
+            value.textContent = formatPropertyValue(rawValue);
+            if (key.endsWith("_id") || key === "element_id") {
+              value.className = "mono";
+            }
+            row.append(label, value);
+            container.append(row);
+          }
+        }
+
+        function formatPropertyValue(value) {
+          if (value === null || value === undefined || value === "") {
+            return "—";
+          }
+          if (typeof value === "object") {
+            return JSON.stringify(value, null, 2);
+          }
+          return String(value);
+        }
+
+        function toggleTableView() {
+          tableMode = !tableMode;
+          syncViewMode();
+          if (tableMode) {
+            renderTables();
+          } else {
+            resizeCanvas();
+            requestAnimationFrame(() => {
+              fitGraph();
+              elements.canvas.focus();
+            });
+          }
+        }
+
+        function syncViewMode() {
+          elements.tableView.hidden = !tableMode;
+          elements.stage.hidden = tableMode;
+          elements.viewToggle.setAttribute("aria-pressed", String(tableMode));
+          elements.viewToggle.textContent = tableMode
+            ? "切换图谱视图"
+            : "切换表格视图";
+        }
+
+        function renderTables() {
+          elements.nodeTableBody.replaceChildren();
+          elements.edgeTableBody.replaceChildren();
+          const nodeFragment = document.createDocumentFragment();
+          for (const node of visibleNodes) {
+            const row = document.createElement("tr");
+            const typeCell = document.createElement("td");
+            const labelCell = document.createElement("td");
+            const idCell = document.createElement("td");
+            const propertyCell = document.createElement("td");
+            typeCell.textContent = typeLabels[node.type] || node.type;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = node.label;
+            button.addEventListener("click", () => {
+              selected = { kind: "node", id: node.id };
+              renderSelectionDetails();
+            });
+            labelCell.append(button);
+            idCell.className = "mono";
+            idCell.textContent = node.businessId;
+            propertyCell.textContent = Object.keys(node.properties || {}).length.toLocaleString("zh-CN");
+            row.append(typeCell, labelCell, idCell, propertyCell);
+            nodeFragment.append(row);
+          }
+          elements.nodeTableBody.append(nodeFragment);
+
+          const edgeFragment = document.createDocumentFragment();
+          for (const edge of visibleEdges) {
+            const row = document.createElement("tr");
+            const typeCell = document.createElement("td");
+            const sourceCell = document.createElement("td");
+            const targetCell = document.createElement("td");
+            const idCell = document.createElement("td");
+            const typeButton = document.createElement("button");
+            typeButton.type = "button";
+            typeButton.textContent = relationshipLabels[edge.type] || edge.type;
+            typeButton.addEventListener("click", () => {
+              selected = { kind: "edge", id: edge.id };
+              renderSelectionDetails();
+            });
+            typeCell.append(typeButton);
+            sourceCell.textContent = edge.source.label;
+            targetCell.textContent = edge.target.label;
+            idCell.className = "mono";
+            idCell.textContent = edge.id;
+            row.append(typeCell, sourceCell, targetCell, idCell);
+            edgeFragment.append(row);
+          }
+          elements.edgeTableBody.append(edgeFragment);
+        }
+      })();
+    </script>
+  </body>
+</html>

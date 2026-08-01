@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,11 @@ from artifex.models.job import (
 )
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
+
+
+_LOCK_JOB_ID = text(
+    "SELECT pg_advisory_xact_lock(hashtextextended('job-id:' || :job_id, 0))"
+)
 
 
 class JobSkillRepository:
@@ -34,10 +39,15 @@ class JobSkillRepository:
         definition: str,
         confidence: float,
     ) -> JobVersion:
+        await self._session.execute(
+            _LOCK_JOB_ID,
+            {"job_id": job_id},
+        )
         inserted_job_id = await self._session.scalar(
             insert(Job)
             .values(
                 job_id=job_id,
+                identity_type="source_posting",
                 normalized_name=normalized_name,
                 field=field,
                 level=level,
@@ -53,7 +63,12 @@ class JobSkillRepository:
         if job is None:
             raise LookupError("岗位不存在且无法创建")
         if inserted_job_id is None:
+            if job.identity_type != "source_posting":
+                raise ValueError(f"岗位 ID {job_id} 已被非导入岗位占用")
             job.current_version += 1
+            job.normalized_name = normalized_name
+            job.field = field
+            job.level = level
             job.status = ReviewStatus.DRAFT.value
 
         version = JobVersion(
