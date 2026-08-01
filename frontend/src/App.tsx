@@ -20,6 +20,7 @@ import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import type { DataSource } from './features/data-sources/api'
 import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
+import { JobsPage } from './features/jobs/JobsPage'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import './App.css'
 import './motion-theme.css'
@@ -148,6 +149,8 @@ function App() {
         return <DataSourcesPage onManageImports={openSourceImports} />
       case 'fields':
         return <OccupationFieldsPage />
+      case 'jobs':
+        return <JobsPage />
       case 'reviews':
         return <ReviewCenterPage />
       case 'imports':

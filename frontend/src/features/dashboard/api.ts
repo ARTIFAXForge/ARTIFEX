@@ -1,4 +1,10 @@
 import { apiRequest } from '../../api/client'
+import {
+  getJobs,
+  type JobSummary,
+} from '../jobs/api'
+
+export type { JobSummary } from '../jobs/api'
 
 export type ReviewStatus =
   | 'draft'
@@ -7,17 +13,6 @@ export type ReviewStatus =
   | 'archived'
   | 'approved'
   | 'rejected'
-
-export type JobSummary = {
-  job_id: string
-  job_name: string
-  normalized_name: string
-  field: string
-  level: 'intern' | 'junior' | 'intermediate' | 'senior' | 'expert'
-  status: ReviewStatus
-  confidence: number
-  updated_at?: string | null
-}
 
 export type SkillSummary = {
   skill_id: string
@@ -41,10 +36,7 @@ export type DashboardPageData<T> = {
 export function getDashboardJobs(
   signal?: AbortSignal,
 ): Promise<DashboardPageData<JobSummary>> {
-  return apiRequest<DashboardPageData<JobSummary>>(
-    '/jobs?page=1&page_size=5',
-    { signal },
-  )
+  return getJobs({ page: 1, pageSize: 5, signal })
 }
 
 export function getDashboardSkills(

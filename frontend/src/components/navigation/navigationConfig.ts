@@ -5,6 +5,7 @@ export type WorkspaceSection =
   | 'data-sources'
   | 'fields'
   | 'imports'
+  | 'jobs'
   | 'reviews'
 
 export type NavigationItem = {
@@ -27,6 +28,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'data-sources': '数据源',
   fields: '领域字典',
   imports: '任务中心',
+  jobs: '岗位库',
   reviews: '审核中心',
 }
 
@@ -35,6 +37,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   'data-sources': '数据管理',
   fields: '数据管理',
   imports: '任务监控',
+  jobs: '岗位洞察',
   reviews: '任务监控',
 }
 
@@ -109,11 +112,12 @@ export const navigationGroups: NavigationGroup[] = [
     label: '岗位洞察',
     items: [
       {
-        id: 'job-evolution',
-        label: '岗位发现与演化',
-        description: '追踪岗位版本、变化和新岗位',
+        id: 'jobs',
+        label: '岗位库',
+        description: '查看岗位定义、职责与技能证据',
         icon: 'insights',
-        status: 'planned',
+        status: 'available',
+        section: 'jobs',
       },
     ],
   },

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiRequestError } from '../../api/client'
+import {
+  ApiRequestError,
+  formatApiRequestError,
+} from '../../api/client'
 import {
   getOccupationField,
   type OccupationField,
@@ -24,7 +27,7 @@ function getDetailErrorMessage(error: unknown): string {
   }
 
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return formatApiRequestError(error)
   }
 
   if (error instanceof TypeError) {

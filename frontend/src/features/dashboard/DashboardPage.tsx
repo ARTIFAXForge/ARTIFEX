@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ApiRequestError } from '../../api/client'
+import {
+  ApiRequestError,
+  formatApiRequestError,
+} from '../../api/client'
 import {
   getAllDataSources,
   type DataSource,
@@ -16,6 +19,11 @@ import {
   getImportTasks,
   type ImportTaskPage,
 } from '../imports/api'
+import {
+  canContinueTaskPolling,
+  getTaskPollingDelay,
+  hasActiveImportTasks,
+} from '../imports/polling'
 import {
   getDashboardJobs,
   getDashboardSkills,
@@ -55,6 +63,7 @@ type DashboardDestination =
   | 'data-sources'
   | 'fields'
   | 'imports'
+  | 'jobs'
   | 'reviews'
 
 type DashboardGuideStep = {
@@ -131,7 +140,7 @@ const dashboardStatusIcons = {
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return formatApiRequestError(error)
   }
 
   if (error instanceof TypeError) {
@@ -256,6 +265,127 @@ export function DashboardPage({
     return buildImportDashboardSummary(state.imports.data.items)
   }, [state.imports])
 
+  const shouldPollImports =
+    state.imports.status === 'success' &&
+    hasActiveImportTasks(state.imports.data.items)
+
+  useEffect(() => {
+    if (!shouldPollImports) {
+      return
+    }
+
+    const controller = new AbortController()
+    let timerId: number | null = null
+    let failureCount = 0
+    let refreshInProgress = false
+
+    const clearScheduledRefresh = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+        timerId = null
+      }
+    }
+
+    const scheduleRefresh = () => {
+      clearScheduledRefresh()
+
+      if (
+        controller.signal.aborted ||
+        document.visibilityState !== 'visible' ||
+        !canContinueTaskPolling(failureCount)
+      ) {
+        return
+      }
+
+      timerId = window.setTimeout(() => {
+        timerId = null
+        void refreshImports()
+      }, getTaskPollingDelay(failureCount))
+    }
+
+    async function refreshImports() {
+      if (
+        controller.signal.aborted ||
+        refreshInProgress ||
+        document.visibilityState !== 'visible'
+      ) {
+        return
+      }
+
+      refreshInProgress = true
+      let shouldScheduleNext = false
+
+      try {
+        const imports = await getImportTasks({
+          page: 1,
+          pageSize: 100,
+          signal: controller.signal,
+        })
+
+        if (controller.signal.aborted) {
+          return
+        }
+
+        failureCount = 0
+        shouldScheduleNext = hasActiveImportTasks(imports.items)
+        setState((currentState) => ({
+          ...currentState,
+          imports: { status: 'success', data: imports },
+        }))
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return
+        }
+
+        failureCount += 1
+        shouldScheduleNext = canContinueTaskPolling(failureCount)
+
+        if (!shouldScheduleNext) {
+          setState((currentState) => ({
+            ...currentState,
+            imports: {
+              status: 'error',
+              message: `自动刷新已暂停：${getErrorMessage(error)}`,
+            },
+          }))
+        }
+      } finally {
+        refreshInProgress = false
+
+        if (shouldScheduleNext) {
+          scheduleRefresh()
+        }
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        clearScheduledRefresh()
+        return
+      }
+
+      if (!refreshInProgress) {
+        clearScheduledRefresh()
+        void refreshImports()
+      }
+    }
+
+    scheduleRefresh()
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibilityChange,
+    )
+
+    return () => {
+      clearScheduledRefresh()
+      controller.abort()
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange,
+      )
+    }
+  }, [shouldPollImports])
+
   const dataSourceNames = useMemo(
     () =>
       state.dataSources.status === 'success'
@@ -304,7 +434,9 @@ export function DashboardPage({
       ? '正在加载'
       : state.imports.status === 'error'
         ? '数据暂不可用'
-        : '实时统计'
+        : shouldPollImports
+          ? '自动刷新中'
+          : '最近已同步'
 
   return (
     <section
@@ -468,10 +600,10 @@ export function DashboardPage({
               <button
                 type="button"
                 onClick={() => {
-                  onNavigate('data-sources')
+                  onNavigate('jobs')
                 }}
               >
-                管理数据源
+                查看岗位库
                 <span aria-hidden="true">→</span>
               </button>
             </div>
@@ -602,7 +734,7 @@ export function DashboardPage({
           <div className="dashboard-panel-heading">
             <div>
               <h3>导入质量</h3>
-              <p>根据最近最多 100 条任务的真实条目计数计算。</p>
+              <p>根据最近最多 100 个任务的真实条目计数计算。</p>
             </div>
             <button
               type="button"
@@ -752,7 +884,7 @@ export function DashboardPage({
           <div className="dashboard-panel-heading">
             <div>
               <h3>最近导入任务</h3>
-              <p>按更新时间展示任务状态与条目处理结果。</p>
+              <p>从最近最多 100 个任务中，按更新时间展示 5 项。</p>
             </div>
           </div>
 
@@ -815,7 +947,7 @@ export function DashboardPage({
         <div className="dashboard-panel-heading">
           <div>
             <h3>任务状态分布</h3>
-            <p>反映当前加载任务样本中的执行状态。</p>
+            <p>反映最近最多 100 个任务的执行状态。</p>
           </div>
         </div>
 
