@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
+import os
+from unittest.mock import MagicMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+
+from artifex.core.settings import Settings
+from artifex.ingestion.import_worker import ImportWorker
+from artifex.models import Base
+from artifex.models.data_source import (
+    DataSource,
+    DataSourceStatus,
+    SourceType,
+    TrustLevel,
+)
+from artifex.models.import_task import (
+    ImportItemStatus,
+    ImportTask,
+    ImportTaskItem,
+    TaskStatus,
+)
+from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
+from artifex.models.raw_job_posting import RawJobPosting
+from artifex.storage.postgres import (
+    create_postgres_engine,
+    create_postgres_session_factory,
+)
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.skill_resolution import SkillResolutionRepository
+
+
+_RUN_POSTGRES_INTEGRATION = "ARTIFEX_RUN_POSTGRES_INTEGRATION"
+_TEST_TABLES = (
+    DataSource.__table__,
+    RawJobPosting.__table__,
+    ImportTask.__table__,
+    ImportTaskItem.__table__,
+    OutboxEvent.__table__,
+)
+_GRAPH_EVENT_TYPES = (
+    OutboxEventType.JOB_PUBLISHED,
+    OutboxEventType.JOB_ARCHIVED,
+    OutboxEventType.SKILL_PUBLISHED,
+    OutboxEventType.SKILL_ARCHIVED,
+    OutboxEventType.SKILL_MERGED,
+)
+
+
+def _postgres_test_settings() -> Settings:
+    if os.environ.get(_RUN_POSTGRES_INTEGRATION) != "1":
+        pytest.skip(
+            f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database"
+        )
+    settings = Settings()
+    if settings.environment.casefold() in {"prod", "production"}:
+        pytest.fail("PostgreSQL integration tests refuse a production environment")
+    if "test" not in settings.postgres_db.casefold():
+        pytest.fail(
+            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB "
+            "to contain 'test'"
+        )
+    return settings
+
+
+async def _set_search_path(
+    bind: AsyncConnection | AsyncSession,
+    quoted_schema: str,
+) -> None:
+    await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
+
+
+@asynccontextmanager
+async def _isolated_postgres() -> AsyncIterator[
+    tuple[Settings, AsyncEngine, str]
+]:
+    settings = _postgres_test_settings()
+    engine = create_postgres_engine(settings)
+    schema = f"artifex_test_{uuid4().hex}"
+    quoted_schema = engine.dialect.identifier_preparer.quote(schema)
+    created = False
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"CREATE SCHEMA {quoted_schema}"))
+            await _set_search_path(connection, quoted_schema)
+            await connection.run_sync(
+                lambda sync_connection: Base.metadata.create_all(
+                    sync_connection,
+                    tables=list(_TEST_TABLES),
+                )
+            )
+        created = True
+        yield settings, engine, quoted_schema
+    finally:
+        if created:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(f"DROP SCHEMA {quoted_schema} CASCADE")
+                )
+        await engine.dispose()
+
+
+def test_postgres_advisory_lock_is_cross_session() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(engine)
+            async with session_factory() as first, session_factory() as second:
+                await _set_search_path(first, quoted_schema)
+                await _set_search_path(second, quoted_schema)
+
+                assert await SkillResolutionRepository(first).try_lock_run() is True
+                assert await SkillResolutionRepository(second).try_lock_run() is False
+
+                await first.rollback()
+                assert await SkillResolutionRepository(second).try_lock_run() is True
+                await second.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_outbox_consumers_filter_and_skip_locked() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(engine)
+            available_at = datetime(2026, 8, 1, tzinfo=UTC)
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add_all(
+                    (
+                        OutboxEvent(
+                            event_id="evt_graph",
+                            event_type=OutboxEventType.JOB_PUBLISHED.value,
+                            aggregate_type="job_version",
+                            aggregate_id="jobv_test",
+                            payload={"job_version_id": "jobv_test"},
+                            status=OutboxStatus.PENDING.value,
+                            retry_count=0,
+                            available_at=available_at,
+                        ),
+                        OutboxEvent(
+                            event_id="evt_resolution",
+                            event_type=(
+                                OutboxEventType.SKILL_RESOLUTION_REQUESTED.value
+                            ),
+                            aggregate_type="import_task",
+                            aggregate_id="task_test",
+                            payload={"task_id": "task_test"},
+                            status=OutboxStatus.PENDING.value,
+                            retry_count=0,
+                            available_at=available_at,
+                        ),
+                    )
+                )
+                await seed_session.commit()
+
+            async with session_factory() as first, session_factory() as second:
+                await _set_search_path(first, quoted_schema)
+                await _set_search_path(second, quoted_schema)
+                first_repository = OutboxRepository(first)
+                second_repository = OutboxRepository(second)
+
+                graph_event = await first_repository.claim_next_event(
+                    event_types=_GRAPH_EVENT_TYPES,
+                )
+                assert graph_event is not None
+                assert graph_event.event_id == "evt_graph"
+
+                assert (
+                    await second_repository.claim_next_event(
+                        event_types=_GRAPH_EVENT_TYPES,
+                    )
+                    is None
+                )
+                resolution_event = await second_repository.claim_next_event(
+                    event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
+                )
+                assert resolution_event is not None
+                assert resolution_event.event_id == "evt_resolution"
+
+                await first.rollback()
+                await second.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_terminal_transition_enqueues_resolution_once() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (
+            settings,
+            engine,
+            quoted_schema,
+        ):
+            session_factory = create_postgres_session_factory(engine)
+            task_id = "task_postgres_coordination"
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add_all(
+                    (
+                        DataSource(
+                            source_id="src_postgres_coordination",
+                            name="PostgreSQL coordination test",
+                            source_type=SourceType.MANUAL.value,
+                            trust_level=TrustLevel.HIGH.value,
+                            status=DataSourceStatus.ACTIVE.value,
+                        ),
+                        ImportTask(
+                            task_id=task_id,
+                            source_id="src_postgres_coordination",
+                            status=TaskStatus.RUNNING.value,
+                            accepted_count=1,
+                            rejected_count=0,
+                            processed_count=0,
+                            failed_count=0,
+                            progress=Decimal("0"),
+                        ),
+                        ImportTaskItem(
+                            task_id=task_id,
+                            raw_posting_id=None,
+                            external_id="test-item",
+                            status=ImportItemStatus.SUCCEEDED.value,
+                        ),
+                    )
+                )
+                await seed_session.commit()
+
+            barrier = asyncio.Barrier(2)
+
+            class BarrierImportTaskRepository(ImportTaskRepository):
+                async def refresh_task_progress(
+                    self,
+                    target_task_id: str,
+                    *,
+                    now: datetime | None = None,
+                ) -> bool:
+                    await barrier.wait()
+                    return await super().refresh_task_progress(
+                        target_task_id,
+                        now=now,
+                    )
+
+            @asynccontextmanager
+            async def worker_session() -> AsyncIterator[AsyncSession]:
+                async with session_factory() as session:
+                    await _set_search_path(session, quoted_schema)
+                    yield session
+
+            notifier = MagicMock()
+            worker = ImportWorker(
+                worker_session,  # type: ignore[arg-type]
+                MagicMock(),
+                settings,
+                import_repository_factory=BarrierImportTaskRepository,
+                skill_resolution_notifier=notifier,
+            )
+
+            await asyncio.gather(
+                worker._refresh_task(task_id),
+                worker._refresh_task(task_id),
+            )
+
+            async with session_factory() as verification_session:
+                await _set_search_path(verification_session, quoted_schema)
+                task = await verification_session.get(ImportTask, task_id)
+                event_count = await verification_session.scalar(
+                    select(func.count())
+                    .select_from(OutboxEvent)
+                    .where(
+                        OutboxEvent.event_type
+                        == OutboxEventType.SKILL_RESOLUTION_REQUESTED.value,
+                        OutboxEvent.aggregate_id == task_id,
+                    )
+                )
+
+                assert task is not None
+                assert task.status == TaskStatus.SUCCEEDED.value
+                assert task.processed_count == 1
+                assert event_count == 1
+                notifier.assert_called_once_with()
+                await verification_session.rollback()
+
+    asyncio.run(exercise())

@@ -26,6 +26,10 @@ class SkillValidationError(ValueError):
     pass
 
 
+class SkillMergeInProgressError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class ListSkillsCommand:
     page: int
@@ -137,11 +141,21 @@ class SkillService:
             raise SkillConflictError("技能规范名称或别名已被占用") from error
         return CreateSkillResult(skill_id=created.skill_id, status=created.status)
 
-    async def merge_skills(self, command: MergeSkillsCommand) -> MergeSkillsResult:
+    async def merge_skills(
+        self,
+        command: MergeSkillsCommand,
+        *,
+        resolution_run_lock_held: bool = False,
+    ) -> MergeSkillsResult:
         if command.target_skill_id in command.merged_skill_ids:
             raise SkillValidationError("目标技能不能出现在待合并技能列表中")
         if len(set(command.merged_skill_ids)) != len(command.merged_skill_ids):
             raise SkillValidationError("待合并技能 ID 不能重复")
+        if (
+            not resolution_run_lock_held
+            and not await self._repository.try_lock_resolution_run()
+        ):
+            raise SkillMergeInProgressError("另一个技能合并或自动解析任务正在运行")
 
         try:
             stats = await self._repository.merge_skills(
@@ -182,6 +196,7 @@ __all__ = [
     "MergeSkillsCommand",
     "MergeSkillsResult",
     "SkillConflictError",
+    "SkillMergeInProgressError",
     "SkillMergeConflictError",
     "SkillNotFoundError",
     "SkillService",

@@ -31,6 +31,7 @@ from artifex.core.middleware import (
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 
 
 @asynccontextmanager
@@ -42,6 +43,7 @@ async def lifespan(
     )
 
     import_worker: ImportWorker | None = None
+    skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
     worker_tasks: list[asyncio.Task[None]] = []
 
@@ -116,12 +118,17 @@ async def lifespan(
             )
 
         import_worker = await container.get(ImportWorker)
+        skill_resolution_worker = await container.get(SkillResolutionWorker)
         graph_sync_worker = await container.get(GraphSyncWorker)
         worker_tasks.extend(
             (
                 asyncio.create_task(
                     import_worker.run(),
                     name="artifex-import-worker",
+                ),
+                asyncio.create_task(
+                    skill_resolution_worker.run(),
+                    name="artifex-skill-resolution-worker",
                 ),
                 asyncio.create_task(
                     graph_sync_worker.run(),
@@ -134,6 +141,8 @@ async def lifespan(
     finally:
         if import_worker is not None:
             import_worker.stop()
+        if skill_resolution_worker is not None:
+            skill_resolution_worker.stop()
         if graph_sync_worker is not None:
             graph_sync_worker.stop()
         for worker_task in worker_tasks:

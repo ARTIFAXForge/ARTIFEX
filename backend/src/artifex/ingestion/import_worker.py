@@ -46,12 +46,14 @@ from artifex.storage.postgres.import_tasks import (
     ImportWorkItem,
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.outbox import OutboxRepository
 
 
 ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
 ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
 OccupationFieldRepositoryFactory = Callable[[AsyncSession], OccupationFieldRepository]
+OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
@@ -73,6 +75,8 @@ class ImportWorker:
         occupation_field_repository_factory: OccupationFieldRepositoryFactory = (
             OccupationFieldRepository
         ),
+        outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
+        skill_resolution_notifier: Callable[[], None] | None = None,
         worker_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
@@ -87,6 +91,8 @@ class ImportWorker:
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
         self._occupation_field_repository_factory = occupation_field_repository_factory
+        self._outbox_repository_factory = outbox_repository_factory
+        self._skill_resolution_notifier = skill_resolution_notifier
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
         )
@@ -867,6 +873,7 @@ class ImportWorker:
             )
 
     async def _refresh_task(self, task_id: str) -> None:
+        became_terminal = False
         async with self._database_session(
             operation="refresh_task",
             task_id=task_id,
@@ -874,8 +881,14 @@ class ImportWorker:
             attempt_count=0,
         ) as (session, _wait_ms):
             repository = self._import_repository_factory(session)
-            await repository.refresh_task_progress(task_id)
+            became_terminal = await repository.refresh_task_progress(task_id)
+            if became_terminal:
+                self._outbox_repository_factory(
+                    session
+                ).enqueue_skill_resolution_requested(task_id)
             await session.commit()
+        if became_terminal and self._skill_resolution_notifier is not None:
+            self._skill_resolution_notifier()
 
     async def _release_task_claim(
         self,

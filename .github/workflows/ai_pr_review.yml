@@ -23,6 +23,20 @@ jobs:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: artifex_test
+          POSTGRES_PASSWORD: artifex_test
+          POSTGRES_DB: artifex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U artifex_test -d artifex_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -42,6 +56,26 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+
+      - name: Run PostgreSQL integration tests
+        env:
+          ARTIFEX_RUN_POSTGRES_INTEGRATION: "1"
+          ARTIFEX_ENV: test
+          ARTIFEX_LLM_BASE_URL: http://example.invalid/v1
+          ARTIFEX_LLM_API_KEY: test
+          ARTIFEX_LLM_MODEL: test
+          ARTIFEX_NEO4J_USER: test
+          ARTIFEX_NEO4J_PASSWORD: test
+          ARTIFEX_NEO4J_DB: test
+          ARTIFEX_POSTGRES_HOST: 127.0.0.1
+          ARTIFEX_POSTGRES_PORT: "5432"
+          ARTIFEX_POSTGRES_USER: artifex_test
+          ARTIFEX_POSTGRES_PASSWORD: artifex_test
+          ARTIFEX_POSTGRES_DB: artifex_test
+          ARTIFEX_LOG_FILE_ENABLED: "false"
+        run: >-
+          uv run pytest
+          tests/integration/test_postgres_worker_coordination.py
 
   frontend-check:
     name: Frontend quality

@@ -1,0 +1,83 @@
+{
+  "cases": [
+    {
+      "id": "microsoft-excel-alias",
+      "left": "Excel",
+      "right": "Microsoft Excel",
+      "should_merge": true
+    },
+    {
+      "id": "photoshop-parenthetical-alias",
+      "left": "PS (Photoshop)",
+      "right": "Photoshop",
+      "should_merge": true
+    },
+    {
+      "id": "chinese-nlp-parenthetical-alias",
+      "left": "自然语言处理(NLP)",
+      "right": "NLP",
+      "category": "ai_foundation",
+      "should_merge": true
+    },
+    {
+      "id": "english-nlp-parenthetical-alias",
+      "left": "Natural Language Processing (NLP)",
+      "right": "NLP",
+      "category": "ai_foundation",
+      "should_merge": true
+    },
+    {
+      "id": "scoped-python-wrapper",
+      "left": "Python",
+      "right": "数据分析(Python)",
+      "category": "programming_language",
+      "should_merge": false
+    },
+    {
+      "id": "unrelated-ascii-wrapper",
+      "left": "Python",
+      "right": "QA (Python)",
+      "category": "programming_language",
+      "should_merge": false
+    },
+    {
+      "id": "scoped-acronym-wrapper",
+      "left": "NLP",
+      "right": "数据分析(NLP)",
+      "category": "ai_foundation",
+      "should_merge": false
+    },
+    {
+      "id": "broad-office-wrapper",
+      "left": "Excel",
+      "right": "Office办公软件（Excel）",
+      "should_merge": false
+    },
+    {
+      "id": "ability-wrapper",
+      "left": "CET-4",
+      "right": "英语能力（CET-4）",
+      "should_merge": false
+    },
+    {
+      "id": "ambiguous-vendor-product",
+      "left": "Project",
+      "right": "Microsoft Project",
+      "should_merge": false
+    },
+    {
+      "id": "semantic-punctuation-language",
+      "left": "C",
+      "right": "C++",
+      "category": "programming_language",
+      "should_merge": false
+    },
+    {
+      "id": "scope-extension",
+      "left": "Python",
+      "right": "Python数据分析",
+      "category": "programming_language",
+      "should_merge": false
+    }
+  ]
+}

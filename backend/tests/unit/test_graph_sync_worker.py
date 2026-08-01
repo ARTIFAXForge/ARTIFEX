@@ -5,12 +5,13 @@ from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from pydantic import SecretStr
 
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
-from artifex.graph.sync_worker import GraphSyncWorker
-from artifex.models.outbox import OutboxEvent
+from artifex.graph.sync_worker import GraphSyncWorker, NonRetryableGraphSyncError
+from artifex.models.outbox import OutboxEvent, OutboxEventType
 
 
 class FakeResult:
@@ -37,9 +38,21 @@ def projection() -> JobGraphProjection:
 
 class FakePostgresSession:
     def __init__(self, event: OutboxEvent | None) -> None:
-        self.scalar = AsyncMock(return_value=event)
+        self.event = event
+        self.scalar = AsyncMock(side_effect=self._scalar)
         self.commit = AsyncMock()
         self.rollback = AsyncMock()
+
+    async def _scalar(self, statement: Any) -> OutboxEvent | None:
+        if self.event is None:
+            return None
+        compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+        if (
+            "outbox_events.event_type IN" in compiled
+            and f"'{self.event.event_type}'" not in compiled
+        ):
+            return None
+        return self.event
 
     async def __aenter__(self) -> FakePostgresSession:
         return self
@@ -144,6 +157,25 @@ def test_worker_marks_event_processed_only_after_neo4j_write() -> None:
     postgres_session.rollback.assert_not_awaited()
 
 
+def test_worker_claims_only_graph_projection_events() -> None:
+    outbox_event = event()
+    worker, postgres_session, _ = make_worker(outbox_event)
+
+    assert asyncio.run(worker.run_once()) is True
+
+    statement = postgres_session.scalar.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    for event_type in (
+        OutboxEventType.JOB_PUBLISHED,
+        OutboxEventType.JOB_ARCHIVED,
+        OutboxEventType.SKILL_PUBLISHED,
+        OutboxEventType.SKILL_ARCHIVED,
+        OutboxEventType.SKILL_MERGED,
+    ):
+        assert f"'{event_type.value}'" in compiled
+    assert OutboxEventType.SKILL_RESOLUTION_REQUESTED.value not in compiled
+
+
 def test_worker_retries_transient_neo4j_failure_without_losing_event() -> None:
     outbox_event = event()
     worker, postgres_session, _ = make_worker(
@@ -159,16 +191,27 @@ def test_worker_retries_transient_neo4j_failure_without_losing_event() -> None:
     postgres_session.commit.assert_awaited_once_with()
 
 
-def test_worker_fails_unknown_event_without_replaying_it_forever() -> None:
+def test_worker_does_not_claim_unknown_event_type() -> None:
     outbox_event = event(event_type="unknown.event")
     worker, postgres_session, _ = make_worker(outbox_event)
 
-    assert asyncio.run(worker.run_once()) is True
+    assert asyncio.run(worker.run_once()) is False
 
-    assert outbox_event.status == "failed"
-    assert outbox_event.retry_count == 1
-    assert "Unsupported graph sync event type" in str(outbox_event.last_error)
-    postgres_session.commit.assert_awaited_once_with()
+    assert outbox_event.status == "pending"
+    assert outbox_event.retry_count == 0
+    postgres_session.commit.assert_not_awaited()
+    postgres_session.rollback.assert_not_awaited()
+
+
+def test_worker_rejects_unknown_event_if_dispatch_is_invoked() -> None:
+    outbox_event = event(event_type="unknown.event")
+    worker, postgres_session, _ = make_worker(outbox_event)
+
+    with pytest.raises(
+        NonRetryableGraphSyncError,
+        match="Unsupported graph sync event type",
+    ):
+        asyncio.run(worker._process_event(outbox_event, postgres_session))
 
 
 def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:

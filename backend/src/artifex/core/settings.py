@@ -78,6 +78,15 @@ class Settings(BaseSettings):
         ),
     )
     extraction_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
+    skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    skill_resolution_event_batch_size: int = Field(
+        default=1000,
+        ge=1,
+        le=10000,
+    )
+    skill_resolution_max_retries: int = Field(default=10, ge=1)
+    skill_resolution_retry_base_seconds: float = Field(default=5.0, gt=0)
+    skill_resolution_retry_max_seconds: float = Field(default=300.0, gt=0)
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
     graph_sync_max_retries: int = Field(default=10, ge=1)
     graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)

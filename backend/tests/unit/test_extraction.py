@@ -45,6 +45,7 @@ from artifex.storage.postgres.import_tasks import (
     ImportWorkItem,
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.outbox import OutboxRepository
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -639,9 +640,13 @@ class FakeSessionFactory:
     def __init__(self) -> None:
         self.sessions: list[FakeSession] = []
         self.peak_active_count = 0
+        self.commit_side_effects: dict[int, BaseException] = {}
 
     def __call__(self) -> FakeSession:
+        session_index = len(self.sessions)
         session = FakeSession(self)
+        if side_effect := self.commit_side_effects.get(session_index):
+            session.commit.side_effect = side_effect
         self.sessions.append(session)
         return session
 
@@ -704,7 +709,7 @@ def make_worker_components(
     import_repository.release_item_claim = AsyncMock(return_value=True)
     import_repository.record_item_outcome = AsyncMock(return_value=True)
     import_repository.record_processing_failure = AsyncMock(return_value=True)
-    import_repository.refresh_task_progress = AsyncMock()
+    import_repository.refresh_task_progress = AsyncMock(return_value=True)
     extraction_repository = MagicMock(spec=ExtractionRepository)
     extraction_repository.lock_fingerprint = AsyncMock()
     extraction_repository.find_succeeded_by_fingerprint = AsyncMock(return_value=None)
@@ -743,6 +748,8 @@ def make_worker_components(
             ),
         )
     )
+    outbox_repository = MagicMock(spec=OutboxRepository)
+    skill_resolution_notifier = MagicMock()
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
     extractor.prompt_version = "1.2.0"
@@ -773,6 +780,8 @@ def make_worker_components(
         extraction_repository_factory=extraction_repository_factory,
         job_skill_repository_factory=lambda _session: job_skill_repository,
         occupation_field_repository_factory=lambda _session: field_repository,
+        outbox_repository_factory=lambda _session: outbox_repository,
+        skill_resolution_notifier=skill_resolution_notifier,
         worker_id="test-worker",
     )
     return (
@@ -999,9 +1008,58 @@ def test_import_worker_completes_empty_task_without_loading_field_catalog() -> N
     assert processed is True
     field_repository.list_published.assert_not_awaited()
     import_repository.refresh_task_progress.assert_awaited_once_with("task_import_001")
+    outbox_repository = worker._outbox_repository_factory(session_factory)
+    outbox_repository.enqueue_skill_resolution_requested.assert_called_once_with(
+        "task_import_001"
+    )
+    worker._skill_resolution_notifier.assert_called_once_with()
     import_repository.release_task_claim.assert_not_awaited()
     extractor.extract.assert_not_awaited()
     assert session_factory.commit_count == 2
+
+
+def test_import_worker_does_not_enqueue_resolution_for_nonterminal_refresh() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    import_repository.list_processable_items.return_value = []
+    import_repository.refresh_task_progress.return_value = False
+
+    processed = asyncio.run(worker.run_once())
+
+    assert processed is True
+    outbox_repository = worker._outbox_repository_factory(session_factory)
+    outbox_repository.enqueue_skill_resolution_requested.assert_not_called()
+    worker._skill_resolution_notifier.assert_not_called()
+
+
+def test_import_worker_notifies_only_after_terminal_event_commit() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    import_repository.list_processable_items.return_value = []
+    session_factory.commit_side_effects[2] = RuntimeError("commit failed")
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        asyncio.run(worker.run_once())
+
+    outbox_repository = worker._outbox_repository_factory(session_factory)
+    outbox_repository.enqueue_skill_resolution_requested.assert_called_once_with(
+        "task_import_001"
+    )
+    worker._skill_resolution_notifier.assert_not_called()
 
 
 def test_import_worker_processes_items_with_bounded_parallelism(
@@ -1982,21 +2040,58 @@ def test_repository_completes_partially_successful_task() -> None:
     session.scalar = AsyncMock(side_effect=[task, 2, 1])
     now = datetime.now(UTC)
 
-    result = asyncio.run(
+    became_terminal = asyncio.run(
         ImportTaskRepository(session).refresh_task_progress(
             task.task_id,
             now=now,
         )
     )
 
-    assert result.status == TaskStatus.SUCCEEDED.value
-    assert result.progress == Decimal("1")
-    assert result.processed_count == 2
-    assert result.failed_count == 1
-    assert result.finished_at == now
-    assert result.message == "岗位数据导入完成，1 条抽取失败"
+    assert became_terminal is True
+    assert task.status == TaskStatus.SUCCEEDED.value
+    assert task.progress == Decimal("1")
+    assert task.processed_count == 2
+    assert task.failed_count == 1
+    assert task.finished_at == now
+    assert task.message == "岗位数据导入完成，1 条抽取失败"
     task_query = session.scalar.await_args_list[0].args[0]
     assert task_query._for_update_arg is not None
+
+
+def test_repository_filters_resolution_requests_to_terminal_tasks() -> None:
+    session = MagicMock()
+    rows = MagicMock()
+    rows.all.return_value = ["task_succeeded", "task_failed"]
+    session.scalars = AsyncMock(return_value=rows)
+
+    task_ids = asyncio.run(
+        ImportTaskRepository(session).terminal_task_ids(
+            ["task_running", "task_succeeded", "task_failed"]
+        )
+    )
+
+    assert task_ids == {"task_succeeded", "task_failed"}
+    statement = session.scalars.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "import_tasks.status IN" in compiled
+    assert all(
+        f"'{status}'" in compiled for status in ("succeeded", "failed", "cancelled")
+    )
+
+
+def test_repository_reports_no_transition_while_task_is_running() -> None:
+    session = MagicMock()
+    task = make_import_task(accepted_count=3)
+    session.scalar = AsyncMock(side_effect=[task, 1, 0])
+
+    became_terminal = asyncio.run(
+        ImportTaskRepository(session).refresh_task_progress(task.task_id)
+    )
+
+    assert became_terminal is False
+    assert task.status == TaskStatus.RUNNING.value
+    assert task.progress == Decimal(1) / Decimal(3)
+    assert task.finished_at is None
 
 
 def test_repository_marks_task_failed_when_every_extraction_fails() -> None:
@@ -2004,10 +2099,40 @@ def test_repository_marks_task_failed_when_every_extraction_fails() -> None:
     task = make_import_task()
     session.scalar = AsyncMock(side_effect=[task, 2, 2])
 
-    result = asyncio.run(
+    became_terminal = asyncio.run(
         ImportTaskRepository(session).refresh_task_progress(task.task_id)
     )
 
-    assert result.status == TaskStatus.FAILED.value
-    assert result.progress == Decimal("1")
-    assert result.message == "岗位数据 LLM 抽取全部失败"
+    assert became_terminal is True
+    assert task.status == TaskStatus.FAILED.value
+    assert task.progress == Decimal("1")
+    assert task.message == "岗位数据 LLM 抽取全部失败"
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        TaskStatus.SUCCEEDED.value,
+        TaskStatus.FAILED.value,
+        TaskStatus.CANCELLED.value,
+    ],
+)
+def test_repository_does_not_retrigger_or_rewrite_terminal_task(
+    status: str,
+) -> None:
+    session = MagicMock()
+    finished_at = datetime(2026, 8, 1, tzinfo=UTC)
+    task = make_import_task(status=status, finished_at=finished_at)
+    session.scalar = AsyncMock(return_value=task)
+
+    became_terminal = asyncio.run(
+        ImportTaskRepository(session).refresh_task_progress(
+            task.task_id,
+            now=datetime(2026, 8, 2, tzinfo=UTC),
+        )
+    )
+
+    assert became_terminal is False
+    assert task.status == status
+    assert task.finished_at == finished_at
+    assert session.scalar.await_count == 1

@@ -145,6 +145,11 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.extraction_lease_seconds == 900.0
     assert settings.import_worker_stale_after_seconds == 900.0
     assert settings.extraction_lease_renew_interval_seconds == 60.0
+    assert settings.skill_resolution_poll_interval_seconds == 1.0
+    assert settings.skill_resolution_event_batch_size == 1000
+    assert settings.skill_resolution_max_retries == 10
+    assert settings.skill_resolution_retry_base_seconds == 5.0
+    assert settings.skill_resolution_retry_max_seconds == 300.0
     assert settings.graph_sync_poll_interval_seconds == 1.0
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
@@ -357,6 +362,11 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_EXTRACTION_LEASE_SECONDS=" in example
     assert "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_POLL_INTERVAL_SECONDS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_EVENT_BATCH_SIZE=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_RETRY_BASE_SECONDS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_RETRY_MAX_SECONDS=" in example
     assert "ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_GRAPH_SYNC_MAX_RETRIES=" in example
     assert "ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS=" in example

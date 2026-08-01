@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import ModuleType
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from artifex.ontology import skill_resolution_runner
+from artifex.ontology.skill_resolution_service import (
+    AppliedSkillCluster,
+    StaleSkillResolutionPlanError,
+)
+from artifex.ontology.skill_resolver import (
+    MergeCluster,
+    ResolutionMetrics,
+    SkillResolutionPlan,
+)
+from artifex.ontology.skill_service import MergeSkillsResult
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_tool() -> ModuleType:
+    path = ROOT / "tools/resolve_skills.py"
+    spec = importlib.util.spec_from_file_location("resolve_skills_tool", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cli_defaults_to_transactional_dry_run() -> None:
+    tool = load_tool()
+
+    args = tool.parse_args([])
+    policy = tool.build_policy(args)
+
+    assert args.apply is False
+    assert args.dry_run is False
+    assert policy.candidate_window == 48
+    assert policy.top_k == 24
+    assert policy.max_cluster_size == 12
+
+
+def test_cli_accepts_noninteractive_apply_and_bounded_policy() -> None:
+    tool = load_tool()
+
+    args = tool.parse_args(
+        [
+            "--apply",
+            "--yes",
+            "--candidate-window",
+            "32",
+            "--top-k",
+            "16",
+            "--max-cluster-size",
+            "8",
+        ]
+    )
+    policy = tool.build_policy(args)
+
+    assert args.apply is True
+    assert args.yes is True
+    assert policy.candidate_window == 32
+    assert policy.top_k == 16
+    assert policy.max_cluster_size == 8
+
+
+def test_cli_rejects_policy_values_that_can_remove_sparse_bound() -> None:
+    tool = load_tool()
+    args = tool.parse_args(["--candidate-window", "65"])
+
+    with pytest.raises(ValueError, match="must not exceed 64"):
+        tool.build_policy(args)
+
+
+def make_cluster(index: int) -> MergeCluster:
+    return MergeCluster(
+        target_skill_id=f"skill_target_{index}",
+        target_name=f"Target {index}",
+        source_skill_ids=(f"skill_source_{index}",),
+        source_names=(f"Source {index}",),
+        confidence=0.96,
+        rules=("compact_exact",),
+        reasons=("explicit_alias_form",),
+    )
+
+
+class FakeSession:
+    def __init__(self, *, failure: str | None = None) -> None:
+        self.failure = failure
+        self.commit = AsyncMock()
+        self.rollback = AsyncMock()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
+class FakeSessionFactory:
+    def __init__(self, sessions: list[FakeSession]) -> None:
+        self.sessions = sessions
+        self.index = 0
+
+    def __call__(self):
+        session = self.sessions[self.index]
+        self.index += 1
+        return session
+
+
+class FakeResolutionService:
+    def __init__(self, session: FakeSession) -> None:
+        self.session = session
+
+    async def revalidate_and_merge(self, cluster: MergeCluster):
+        if self.session.failure == "stale":
+            raise StaleSkillResolutionPlanError("stale cluster")
+        if self.session.failure == "fatal":
+            raise RuntimeError("database unavailable")
+        return AppliedSkillCluster(
+            cluster=cluster,
+            merge_result=MergeSkillsResult(
+                target_skill_id=cluster.target_skill_id,
+                merged_skill_ids=list(cluster.source_skill_ids),
+                status="succeeded",
+                migrated_alias_count=1,
+                migrated_relation_count=0,
+                migrated_evidence_count=0,
+                collapsed_relation_count=0,
+            ),
+        )
+
+
+def test_dry_run_uses_one_short_rollback_transaction_per_cluster(
+    monkeypatch,
+) -> None:
+    tool = load_tool()
+    sessions = [FakeSession(), FakeSession()]
+    monkeypatch.setattr(
+        skill_resolution_runner,
+        "_resolution_service",
+        lambda session, _resolver: FakeResolutionService(session),
+    )
+
+    outcomes = asyncio.run(
+        tool.execute_plan(
+            FakeSessionFactory(sessions),
+            MagicMock(),
+            [make_cluster(1), make_cluster(2)],
+            apply=False,
+        )
+    )
+
+    assert [outcome.status for outcome in outcomes] == ["validated", "validated"]
+    for session in sessions:
+        session.rollback.assert_awaited_once_with()
+        session.commit.assert_not_awaited()
+
+
+def test_apply_records_partial_failure_and_continues_independent_clusters(
+    monkeypatch,
+) -> None:
+    tool = load_tool()
+    sessions = [FakeSession(), FakeSession(failure="stale"), FakeSession()]
+    monkeypatch.setattr(
+        skill_resolution_runner,
+        "_resolution_service",
+        lambda session, _resolver: FakeResolutionService(session),
+    )
+
+    outcomes = asyncio.run(
+        tool.execute_plan(
+            FakeSessionFactory(sessions),
+            MagicMock(),
+            [make_cluster(1), make_cluster(2), make_cluster(3)],
+            apply=True,
+        )
+    )
+
+    assert [outcome.status for outcome in outcomes] == [
+        "applied",
+        "failed",
+        "applied",
+    ]
+    sessions[0].commit.assert_awaited_once_with()
+    sessions[1].rollback.assert_awaited_once_with()
+    sessions[2].commit.assert_awaited_once_with()
+    assert outcomes[1].error_type == "StaleSkillResolutionPlanError"
+    assert outcomes[1].error_message == "stale cluster"
+    assert outcomes[1].fatal is False
+
+
+def test_apply_stops_after_unknown_infrastructure_failure(monkeypatch) -> None:
+    tool = load_tool()
+    sessions = [FakeSession(), FakeSession(failure="fatal"), FakeSession()]
+    monkeypatch.setattr(
+        skill_resolution_runner,
+        "_resolution_service",
+        lambda session, _resolver: FakeResolutionService(session),
+    )
+
+    outcomes = asyncio.run(
+        tool.execute_plan(
+            FakeSessionFactory(sessions),
+            MagicMock(),
+            [make_cluster(1), make_cluster(2), make_cluster(3)],
+            apply=True,
+        )
+    )
+
+    assert [outcome.status for outcome in outcomes] == ["applied", "failed"]
+    assert outcomes[1].fatal is True
+    assert outcomes[1].error_type == "RuntimeError"
+    sessions[2].commit.assert_not_awaited()
+    sessions[2].rollback.assert_not_awaited()
+
+
+def test_report_contains_actual_cluster_outcomes(tmp_path: Path) -> None:
+    tool = load_tool()
+    cluster = make_cluster(1)
+    outcome = tool.ClusterExecutionOutcome(
+        status="applied",
+        planned_cluster=cluster,
+        actual_cluster=cluster,
+        merge_result={"status": "succeeded"},
+    )
+    plan = SkillResolutionPlan(
+        clusters=(),
+        decisions=(),
+        metrics=ResolutionMetrics(
+            skill_count=0,
+            full_pair_count=0,
+            candidate_pair_count=0,
+            exact_pair_count=0,
+            applied_edge_count=0,
+            rejected_by_constraint=0,
+            rejected_as_bridge=0,
+            merged_cluster_count=0,
+            merged_skill_count=0,
+        ),
+    )
+    report = tmp_path / "skill-resolution.json"
+
+    tool.write_report(
+        report,
+        plan,
+        mode="apply",
+        outcomes=[outcome],
+    )
+
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["execution"] == {
+        "validated": 0,
+        "applied": 1,
+        "failed": 0,
+    }
+    assert payload["outcomes"][0]["actual_cluster"]["target_name"] == "Target 1"

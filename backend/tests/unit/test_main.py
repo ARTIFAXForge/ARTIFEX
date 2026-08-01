@@ -10,6 +10,7 @@ from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.main import create_app, lifespan
 
 
@@ -177,11 +178,18 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     )
     import_worker = MagicMock(spec=ImportWorker)
     import_worker.run = AsyncMock()
+    skill_resolution_worker = MagicMock(spec=SkillResolutionWorker)
+    skill_resolution_worker.run = AsyncMock()
     graph_sync_worker = MagicMock(spec=GraphSyncWorker)
     graph_sync_worker.run = AsyncMock()
     container = MagicMock()
     container.get = AsyncMock(
-        side_effect=[health_service, import_worker, graph_sync_worker]
+        side_effect=[
+            health_service,
+            import_worker,
+            skill_resolution_worker,
+            graph_sync_worker,
+        ]
     )
     container.close = AsyncMock()
     app = MagicMock()
@@ -199,6 +207,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
 
     import_worker.run.assert_awaited_once_with()
     import_worker.stop.assert_called_once_with()
+    skill_resolution_worker.run.assert_awaited_once_with()
+    skill_resolution_worker.stop.assert_called_once_with()
     graph_sync_worker.run.assert_awaited_once_with()
     graph_sync_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
