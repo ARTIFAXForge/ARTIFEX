@@ -58,9 +58,23 @@ class ImportTask(Base):
             "AND processed_count >= 0 AND failed_count >= 0",
             name="ck_import_tasks_counts",
         ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_import_tasks_attempt_count",
+        ),
+        CheckConstraint(
+            "(locked_by IS NULL) = (locked_until IS NULL)",
+            name="ck_import_tasks_lease_pair",
+        ),
         Index(
             "ix_import_tasks_status_created_at",
             "status",
+            "created_at",
+        ),
+        Index(
+            "ix_import_tasks_status_locked_until_created_at",
+            "status",
+            "locked_until",
             "created_at",
         ),
     )
@@ -80,6 +94,14 @@ class ImportTask(Base):
         Numeric(5, 4), nullable=False, default=Decimal("0")
     )
     message: Mapped[str | None] = mapped_column(Text)
+    locked_by: Mapped[str | None] = mapped_column(String(200))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -142,10 +164,19 @@ class ImportTaskItem(Base):
             "task_id", "external_id", name="uq_import_task_items_task_external"
         ),
         Index(
-            "ix_import_task_items_task_status_updated_at",
+            "ix_import_task_items_task_status_locked_until",
             "task_id",
             "status",
-            "updated_at",
+            "locked_until",
+            "item_id",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_import_task_items_attempt_count",
+        ),
+        CheckConstraint(
+            "(locked_by IS NULL) = (locked_until IS NULL)",
+            name="ck_import_task_items_lease_pair",
         ),
     )
 
@@ -164,6 +195,16 @@ class ImportTaskItem(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(100))
     error_message: Mapped[str | None] = mapped_column(Text)
+    locked_by: Mapped[str | None] = mapped_column(String(200))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
