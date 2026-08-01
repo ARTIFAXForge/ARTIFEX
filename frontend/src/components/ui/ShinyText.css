@@ -1,0 +1,33 @@
+.artifex-shiny-text {
+  display: inline-block;
+  will-change: background-position;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artifex-shiny-text {
+    will-change: auto;
+  }
+}
+
+@supports not ((background-clip: text) or (-webkit-background-clip: text)) {
+  .artifex-shiny-text {
+    background: none !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .artifex-shiny-text {
+    color: CanvasText;
+    background: none !important;
+    -webkit-text-fill-color: CanvasText !important;
+  }
+}
+
+@media print {
+  .artifex-shiny-text {
+    color: currentColor;
+    background: none !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+}

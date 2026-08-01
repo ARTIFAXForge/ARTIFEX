@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatVersionTimestamp } from './buildInfo'
 import { GlobalNavigationPanel } from './components/navigation/GlobalNavigationPanel'
+import { getAppSurface } from './components/navigation/appSurface'
 import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
 import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import {
@@ -20,6 +21,7 @@ import {
   writeRecentNavigationHidden,
 } from './components/navigation/recentNavigation'
 import { DashboardPage } from './features/dashboard/DashboardPage'
+import { LoginPage } from './features/auth/LoginPage'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import type { DataSource } from './features/data-sources/api'
 import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
@@ -443,10 +445,17 @@ function App() {
     }
   }, [])
 
-  const isWorkbenchPath =
-    pathname === '/app' || pathname.startsWith('/app/')
+  const surface = getAppSurface(pathname)
 
-  return isWorkbenchPath ? <WorkbenchApp /> : <LandingPage />
+  if (surface === 'workbench') {
+    return <WorkbenchApp />
+  }
+
+  if (surface === 'login') {
+    return <LoginPage />
+  }
+
+  return <LandingPage />
 }
 
 export default App

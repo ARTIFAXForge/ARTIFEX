@@ -6,12 +6,14 @@ import {
   ChevronRight,
   Database,
   FileSearch,
+  LogIn,
   Network,
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { getWorkspaceHref } from '../../components/navigation/workspaceLocation'
+import { ShinyText } from '../../components/ui/ShinyText'
 
 const heroVideoUrl =
   'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260505_101331_74f9b798-3f00-4e86-8a01-377aa16ffeaa.mp4'
@@ -492,6 +494,67 @@ export function LandingPage() {
             <ArrowRight aria-hidden="true" size={15} />
           </a>
         </motion.div>
+
+        <motion.footer
+          aria-label="ARTIFEX 产品与访问入口"
+          className="mb-2 mt-6 overflow-hidden rounded-[34px] border border-[#152744] bg-[#08162d] px-7 py-8 text-white shadow-[0_32px_80px_-44px_rgba(15,37,82,0.72)] md:px-11 md:py-10"
+          initial={cardRevealInitial}
+          whileInView={cardRevealTarget}
+          viewport={{ once: true, amount: 0.24 }}
+          transition={getCardRevealTransition(0.04)}
+        >
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end">
+            <div className="min-w-0">
+              <p className="mb-4 text-[9px] font-semibold tracking-[0.2em] text-[#8fa5d1]">
+                JOB DATA → CAPABILITY EVIDENCE
+              </p>
+              <ShinyText
+                className="font-display text-[clamp(42px,7vw,92px)] font-medium leading-none tracking-[-0.055em]"
+                color="#71809a"
+                delay={2.4}
+                shineColor="#f5f8ff"
+                speed={5.4}
+                spread={110}
+                text="ARTIFEX"
+              />
+              <div className="mt-5 flex flex-wrap items-center gap-3 text-[9px] font-semibold tracking-[0.14em] text-slate-400">
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
+                  V0.8.2 PREVIEW
+                </span>
+                <span>临时版本标识</span>
+              </div>
+            </div>
+
+            <div className="rounded-[26px] border border-white/10 bg-white/[0.055] p-6 backdrop-blur-sm">
+              <div className="mb-5 flex items-center justify-between">
+                <span className="grid h-10 w-10 place-items-center rounded-2xl border border-white/10 bg-white/[0.06] text-[#b5c4ff]">
+                  <LogIn aria-hidden="true" size={17} />
+                </span>
+                <span className="text-[9px] font-semibold tracking-[0.16em] text-slate-500">
+                  ACCESS PORTAL
+                </span>
+              </div>
+              <h2 className="font-display text-[19px] font-medium tracking-[-0.02em] text-white">
+                登录入口已预留
+              </h2>
+              <p className="mt-3 text-[11px] leading-5 text-slate-400">
+                组织账号、企业 SSO 与访问权限将在身份服务接入后启用
+              </p>
+              <a
+                className="mt-6 inline-flex items-center gap-2 text-[11px] font-semibold text-[#c7d2ff] transition-colors hover:text-white"
+                href="/login"
+              >
+                查看登录预留页
+                <ArrowRight aria-hidden="true" size={13} />
+              </a>
+            </div>
+          </div>
+
+          <div className="mt-9 flex flex-col gap-3 border-t border-white/10 pt-5 text-[8px] font-semibold tracking-[0.14em] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+            <span>ARTIFEX / 2026</span>
+            <span>PUBLIC PREVIEW · IDENTITY RESERVED</span>
+          </div>
+        </motion.footer>
       </section>
     </main>
   )
