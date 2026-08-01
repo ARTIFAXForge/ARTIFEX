@@ -49,7 +49,7 @@ export function LoginPage() {
               都有证据可循
             </h2>
             <p className="mt-6 max-w-[470px] text-[13px] leading-7 text-slate-300">
-              可信数据，清晰协作。身份入口沿用同一套品牌语言，为后续组织账号、企业 SSO 与权限策略预留空间
+              可信数据，清晰协作，身份入口沿用同一套品牌语言，为后续组织账号、企业 SSO 与权限策略预留空间
             </p>
           </div>
 
