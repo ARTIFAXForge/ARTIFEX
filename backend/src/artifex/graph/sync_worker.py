@@ -29,6 +29,14 @@ GraphProjectionRepositoryFactory = Callable[
 ]
 Neo4jGraphRepositoryFactory = Callable[[AsyncTransaction], Neo4jGraphRepository]
 
+_GRAPH_SYNC_EVENT_TYPES = (
+    OutboxEventType.JOB_PUBLISHED,
+    OutboxEventType.JOB_ARCHIVED,
+    OutboxEventType.SKILL_PUBLISHED,
+    OutboxEventType.SKILL_ARCHIVED,
+    OutboxEventType.SKILL_MERGED,
+)
+
 
 class NonRetryableGraphSyncError(ValueError):
     pass
@@ -85,7 +93,9 @@ class GraphSyncWorker:
     async def run_once(self) -> bool:
         async with self._postgres_session_factory() as session:
             outbox_repository = self._outbox_repository_factory(session)
-            event = await outbox_repository.claim_next_event()
+            event = await outbox_repository.claim_next_event(
+                event_types=_GRAPH_SYNC_EVENT_TYPES
+            )
             if event is None:
                 return False
 

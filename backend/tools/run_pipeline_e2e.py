@@ -899,6 +899,59 @@ async def load_run_entities(
         await engine.dispose()
 
 
+async def wait_for_skill_resolution_outbox(
+    settings: Settings,
+    task_id: str,
+    *,
+    timeout_seconds: float,
+    poll_interval: float,
+) -> dict[str, Any]:
+    """Wait until automatic skill repair has stabilized this task's skills."""
+    deadline = time.monotonic() + timeout_seconds
+    engine = create_postgres_engine(settings)
+    session_factory = create_postgres_session_factory(engine)
+    latest: OutboxEvent | None = None
+    reported: tuple[str, int] | None = None
+    try:
+        while time.monotonic() < deadline:
+            async with session_factory() as session:
+                latest = await session.scalar(
+                    select(OutboxEvent)
+                    .where(
+                        OutboxEvent.event_type
+                        == OutboxEventType.SKILL_RESOLUTION_REQUESTED.value,
+                        OutboxEvent.aggregate_type == "import_task",
+                        OutboxEvent.aggregate_id == task_id,
+                    )
+                    .order_by(OutboxEvent.created_at.desc())
+                    .limit(1)
+                )
+                if latest is not None:
+                    state = (str(latest.status), int(latest.retry_count))
+                    if reported != state:
+                        reported = state
+                        print(
+                            f"[skill-resolution] task={task_id} "
+                            f"event={latest.event_id} status={latest.status} "
+                            f"retry_count={latest.retry_count}"
+                        )
+                    if str(latest.status) == "processed":
+                        return _outbox_to_dict(latest)
+                    if str(latest.status) == "failed":
+                        raise PipelineE2EError(
+                            f"技能自动解析事件失败（{task_id}）: "
+                            f"{latest.last_error or 'unknown error'}"
+                        )
+            await asyncio.sleep(poll_interval)
+    finally:
+        await engine.dispose()
+    raise PipelineE2EError(
+        f"等待 skill.resolution.requested outbox 超时"
+        f"（task={task_id}, {timeout_seconds:g}s），"
+        f"最后状态={str(latest.status) if latest is not None else 'missing'}"
+    )
+
+
 def run_import_attempts(
     api: ApiRecorder,
     settings: Settings,
@@ -953,6 +1006,14 @@ def run_import_attempts(
             timeout_seconds=timeout_seconds,
             poll_interval=poll_interval,
         )
+        skill_resolution = asyncio.run(
+            wait_for_skill_resolution_outbox(
+                settings,
+                task_id,
+                timeout_seconds=timeout_seconds,
+                poll_interval=poll_interval,
+            )
+        )
         raw_details = task_items.get("items")
         if not isinstance(raw_details, list):
             raise PipelineE2EError(f"导入任务 {task_id} 响应缺少 items 数组")
@@ -985,6 +1046,7 @@ def run_import_attempts(
                 ),
                 "task": task,
                 "items": task_items,
+                "skill_resolution": skill_resolution,
             }
         )
 

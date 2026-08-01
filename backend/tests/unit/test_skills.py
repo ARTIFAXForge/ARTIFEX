@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
 
+from artifex.api.routers.skills import merge_skills as merge_skills_endpoint
 from artifex.api.schemas.skill import CreateSkillRequest
+from artifex.api.schemas.skill import MergeSkillsRequest
 from artifex.main import create_app
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
     MergeSkillsCommand,
     SkillConflictError,
+    SkillMergeInProgressError,
     SkillService,
     SkillValidationError,
 )
@@ -20,12 +24,23 @@ from artifex.storage.postgres.skills import MergeStats, SkillRepository
 
 
 class FakeSkillRepository:
-    def __init__(self, *, names_in_use: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        names_in_use: bool = False,
+        resolution_run_lock_acquired: bool = True,
+    ) -> None:
         self.names_in_use = names_in_use
+        self.resolution_run_lock_acquired = resolution_run_lock_acquired
+        self.resolution_run_lock_attempts = 0
         self.locked_names: set[str] | None = None
         self.created_skill: Skill | None = None
         self.created_aliases: list[SkillAlias] = []
         self.merged: tuple[str, list[str]] | None = None
+
+    async def try_lock_resolution_run(self) -> bool:
+        self.resolution_run_lock_attempts += 1
+        return self.resolution_run_lock_acquired
 
     async def lock_normalized_names(self, normalized_names: set[str]) -> None:
         self.locked_names = normalized_names
@@ -259,6 +274,67 @@ def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
         ["skill_py_dev"],
         "synonym",
     )
+    assert repository.resolution_run_lock_attempts == 1
+
+
+def test_manual_merge_rejects_when_global_resolution_run_is_busy() -> None:
+    repository = FakeSkillRepository(resolution_run_lock_acquired=False)
+    service, repository, audit, outbox = make_service(repository)
+
+    with pytest.raises(SkillMergeInProgressError, match="正在运行"):
+        asyncio.run(
+            service.merge_skills(
+                MergeSkillsCommand(
+                    target_skill_id="skill_python",
+                    merged_skill_ids=["skill_py_dev"],
+                    reason="synonym",
+                )
+            )
+        )
+
+    assert repository.merged is None
+    assert audit.skill_merge is None
+    assert outbox.skill_merged is None
+
+
+def test_automatic_merge_reuses_outer_resolution_run_lock() -> None:
+    service, repository, _, _ = make_service()
+
+    result = asyncio.run(
+        service.merge_skills(
+            MergeSkillsCommand(
+                target_skill_id="skill_python",
+                merged_skill_ids=["skill_py_dev"],
+                reason="automatic exact cluster",
+            ),
+            resolution_run_lock_held=True,
+        )
+    )
+
+    assert result.status == "succeeded"
+    assert repository.resolution_run_lock_attempts == 0
+
+
+def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
+    service = MagicMock()
+    service.merge_skills = AsyncMock(
+        side_effect=SkillMergeInProgressError("自动解析正在运行")
+    )
+
+    response = asyncio.run(
+        merge_skills_endpoint(
+            MergeSkillsRequest(
+                target_skill_id="skill_python",
+                merged_skill_ids=["skill_py_dev"],
+                reason="manual merge",
+            ),
+            service,
+        )
+    )
+
+    assert response.status_code == 409
+    payload = json.loads(response.body)
+    assert payload["error"]["code"] == "SKILL_MERGE_IN_PROGRESS"
 
 
 def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> None:
@@ -304,3 +380,47 @@ def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> No
     canonical_alias = session.add.call_args.args[0]
     assert canonical_alias.normalized_alias == source.normalized_name
     assert canonical_alias.skill_id == target.skill_id
+
+
+def test_repository_locks_merge_names_in_deterministic_order() -> None:
+    session = MagicMock()
+    canonical_names = MagicMock()
+    canonical_names.all.return_value = ["python development", "python"]
+    aliases = MagicMock()
+    aliases.all.return_value = ["py", "python dev"]
+    locked_skills = MagicMock()
+    locked_skills.unique.return_value.all.return_value = []
+    session.scalars = AsyncMock(
+        side_effect=[canonical_names, aliases, locked_skills]
+    )
+    session.execute = AsyncMock()
+
+    asyncio.run(
+        SkillRepository(session).lock_merge_candidates(
+            ["skill_python_development", "skill_python"]
+        )
+    )
+
+    assert "skill-merge" in str(session.execute.await_args_list[0].args[0])
+    assert [
+        call.args[1]["normalized_name"]
+        for call in session.execute.await_args_list[1:]
+    ] == ["py", "python", "python dev", "python development"]
+    assert all(
+        "pg_advisory_xact_lock" in str(call.args[0])
+        for call in session.execute.await_args_list[1:]
+    )
+    locked_skill_query = session.scalars.await_args_list[2].args[0]
+    assert locked_skill_query._for_update_arg is not None
+
+
+def test_repository_uses_global_resolution_lock_for_manual_merge() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=False)
+
+    acquired = asyncio.run(SkillRepository(session).try_lock_resolution_run())
+
+    assert acquired is False
+    statement = session.scalar.await_args.args[0]
+    assert "pg_try_advisory_xact_lock" in str(statement)
+    assert "skill-resolution-run" in str(statement)

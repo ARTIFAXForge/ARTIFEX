@@ -28,6 +28,7 @@ from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.review_workflow import ReviewWorkflowService
+from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
@@ -253,8 +254,22 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
         extractor: JobPostingExtractor,
         settings: Settings,
+        skill_resolution_worker: SkillResolutionWorker,
     ) -> ImportWorker:
-        return ImportWorker(session_factory, extractor, settings)
+        return ImportWorker(
+            session_factory,
+            extractor,
+            settings,
+            skill_resolution_notifier=skill_resolution_worker.notify,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_skill_resolution_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> SkillResolutionWorker:
+        return SkillResolutionWorker(session_factory, settings)
 
     @provide(scope=Scope.APP)
     def provide_graph_sync_worker(

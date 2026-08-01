@@ -33,6 +33,7 @@ class OutboxEventType(StrEnum):
     SKILL_PUBLISHED = "skill.published"
     SKILL_ARCHIVED = "skill.archived"
     SKILL_MERGED = "skill.merged"
+    SKILL_RESOLUTION_REQUESTED = "skill.resolution.requested"
 
 
 class OutboxEvent(Base):

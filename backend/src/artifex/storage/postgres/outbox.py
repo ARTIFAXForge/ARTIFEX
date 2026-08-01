@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -82,6 +83,14 @@ class OutboxRepository:
             },
         )
 
+    def enqueue_skill_resolution_requested(self, task_id: str) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.SKILL_RESOLUTION_REQUESTED,
+            aggregate_type="import_task",
+            aggregate_id=task_id,
+            payload={"task_id": task_id},
+        )
+
     def enqueue(
         self,
         *,
@@ -105,20 +114,62 @@ class OutboxRepository:
     async def claim_next_event(
         self,
         *,
+        event_types: Sequence[OutboxEventType | str] | None = None,
         now: datetime | None = None,
     ) -> OutboxEvent | None:
         claimed_at = now or datetime.now(UTC)
-        statement = (
+        normalized_event_types = _normalize_event_types(event_types)
+        if event_types is not None and not normalized_event_types:
+            return None
+        statement = self._claim_statement(
+            event_types=normalized_event_types,
+            claimed_at=claimed_at,
+        ).limit(1)
+        return await self._session.scalar(statement)
+
+    async def claim_events(
+        self,
+        *,
+        event_types: Sequence[OutboxEventType | str] | None = None,
+        limit: int,
+        now: datetime | None = None,
+    ) -> tuple[OutboxEvent, ...]:
+        if limit < 1:
+            raise ValueError("Outbox claim limit must be at least 1")
+        normalized_event_types = _normalize_event_types(event_types)
+        if event_types is not None and not normalized_event_types:
+            return ()
+        claimed_at = now or datetime.now(UTC)
+        result = await self._session.scalars(
+            self._claim_statement(
+                event_types=normalized_event_types,
+                claimed_at=claimed_at,
+            ).limit(limit)
+        )
+        return tuple(result.all())
+
+    @staticmethod
+    def _claim_statement(
+        *,
+        event_types: tuple[str, ...] | None,
+        claimed_at: datetime,
+    ) -> Any:
+        filters = [
+            OutboxEvent.status == OutboxStatus.PENDING.value,
+            OutboxEvent.available_at <= claimed_at,
+        ]
+        if event_types is not None:
+            filters.append(OutboxEvent.event_type.in_(event_types))
+        return (
             select(OutboxEvent)
-            .where(
-                OutboxEvent.status == OutboxStatus.PENDING.value,
-                OutboxEvent.available_at <= claimed_at,
+            .where(*filters)
+            .order_by(
+                OutboxEvent.available_at,
+                OutboxEvent.created_at,
+                OutboxEvent.event_id,
             )
-            .order_by(OutboxEvent.available_at, OutboxEvent.created_at)
-            .limit(1)
             .with_for_update(skip_locked=True)
         )
-        return await self._session.scalar(statement)
 
     @staticmethod
     def mark_processed(
@@ -154,6 +205,14 @@ class OutboxRepository:
 
     async def flush(self) -> None:
         await self._session.flush()
+
+
+def _normalize_event_types(
+    event_types: Sequence[OutboxEventType | str] | None,
+) -> tuple[str, ...] | None:
+    if event_types is None:
+        return None
+    return tuple(dict.fromkeys(str(event_type) for event_type in event_types))
 
 
 __all__ = ["OutboxRepository"]

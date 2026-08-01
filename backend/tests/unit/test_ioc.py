@@ -12,6 +12,7 @@ from artifex.extraction import JobPostingExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ioc.container import create_container
+from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 
 
 def test_container_provides_application_settings(
@@ -90,6 +91,7 @@ def test_container_provides_workers_and_extractor(
 
     async def resolve_components() -> tuple[
         ImportWorker,
+        SkillResolutionWorker,
         GraphSyncWorker,
         JobPostingExtractor,
     ]:
@@ -97,14 +99,19 @@ def test_container_provides_workers_and_extractor(
         try:
             return (
                 await container.get(ImportWorker),
+                await container.get(SkillResolutionWorker),
                 await container.get(GraphSyncWorker),
                 await container.get(JobPostingExtractor),
             )
         finally:
             await container.close()
 
-    import_worker, graph_sync_worker, extractor = asyncio.run(resolve_components())
+    import_worker, skill_resolution_worker, graph_sync_worker, extractor = asyncio.run(
+        resolve_components()
+    )
 
     assert isinstance(import_worker, ImportWorker)
+    assert isinstance(skill_resolution_worker, SkillResolutionWorker)
+    assert import_worker._skill_resolution_notifier == skill_resolution_worker.notify
     assert isinstance(graph_sync_worker, GraphSyncWorker)
     assert isinstance(extractor, JobPostingExtractor)

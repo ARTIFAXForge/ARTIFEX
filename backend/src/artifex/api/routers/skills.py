@@ -24,6 +24,7 @@ from artifex.ontology.skill_service import (
     ListSkillsCommand,
     MergeSkillsCommand,
     SkillConflictError,
+    SkillMergeInProgressError,
     SkillMergeConflictError,
     SkillNotFoundError,
     SkillService,
@@ -179,6 +180,11 @@ async def merge_skills(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("SKILL_NOT_FOUND", f"技能不存在: {error}"),
+        )
+    except SkillMergeInProgressError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("SKILL_MERGE_IN_PROGRESS", str(error)),
         )
     except (SkillConflictError, SkillMergeConflictError) as error:
         return JSONResponse(

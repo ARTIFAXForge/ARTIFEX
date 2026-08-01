@@ -1,0 +1,564 @@
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+from pathlib import Path
+
+import pytest
+
+from artifex.ontology.skill import normalize_ontology_name
+from artifex.ontology.skill_resolver import (
+    JointOpenWorldSkillResolver,
+    PairDecision,
+    PairFeatures,
+    ResolutionPolicy,
+    SkillObservation,
+    SkillProfile,
+    SkillRelation,
+    _repair_clusters,
+)
+
+
+_GOLDEN_CASES = json.loads(
+    (
+        Path(__file__).parents[1]
+        / "fixtures"
+        / "skill_resolution_golden.json"
+    ).read_text(encoding="utf-8")
+)["cases"]
+
+
+def make_profile(
+    name: str,
+    *,
+    skill_id: str | None = None,
+    category: str = "engineering_practice",
+    status: str = "draft",
+    fields: tuple[str, ...] = (),
+    job_prefix: str | None = None,
+    evidence_prefix: str | None = None,
+) -> SkillProfile:
+    prefix = job_prefix or normalize_ontology_name(name).replace(" ", "_")
+    observations = tuple(
+        SkillObservation(
+            job_version_id=f"{prefix}_{index}",
+            field_name=field_name,
+            title=f"{field_name}工程师",
+            evidence_ids=frozenset(
+                {f"{evidence_prefix}_{index}"} if evidence_prefix else ()
+            ),
+        )
+        for index, field_name in enumerate(fields)
+    )
+    return SkillProfile(
+        skill_id=skill_id or f"skill_{prefix}",
+        name=name,
+        normalized_name=normalize_ontology_name(name),
+        category=category,
+        status=status,
+        observations=observations,
+    )
+
+
+def decision_for(
+    plan,
+    left_skill_id: str,
+    right_skill_id: str,
+) -> PairDecision | None:
+    expected = {left_skill_id, right_skill_id}
+    return next(
+        (
+            decision
+            for decision in plan.decisions
+            if {decision.left_skill_id, decision.right_skill_id} == expected
+        ),
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    _GOLDEN_CASES,
+    ids=lambda case: str(case["id"]),
+)
+def test_resolver_matches_golden_merge_decisions(
+    case: dict[str, object],
+) -> None:
+    category = str(case.get("category", "engineering_practice"))
+    profiles = [
+        make_profile(
+            str(case["left"]),
+            skill_id="skill_left",
+            category=category,
+        ),
+        make_profile(
+            str(case["right"]),
+            skill_id="skill_right",
+            category=category,
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    should_merge = bool(case["should_merge"])
+    merged = any(
+        cluster.member_skill_ids == {"skill_left", "skill_right"}
+        for cluster in plan.clusters
+    )
+    decision = decision_for(plan, "skill_left", "skill_right")
+
+    assert merged is should_merge
+    if should_merge:
+        assert decision is not None
+        assert decision.relation == SkillRelation.EXACT
+    elif decision is not None:
+        assert decision.relation != SkillRelation.EXACT
+
+
+def test_resolver_merges_explicit_excel_vendor_aliases_without_context() -> None:
+    profiles = [
+        make_profile("Excel", skill_id="skill_excel"),
+        make_profile("Microsoft Excel", skill_id="skill_microsoft_excel"),
+        make_profile("MS Excel", skill_id="skill_ms_excel"),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert len(plan.clusters) == 1
+    cluster = plan.clusters[0]
+    assert cluster.target_skill_id == "skill_excel"
+    assert cluster.member_skill_ids == {
+        "skill_excel",
+        "skill_microsoft_excel",
+        "skill_ms_excel",
+    }
+    assert cluster.rules == ("vendor_exact",)
+
+
+def test_resolver_prefers_published_canonical_over_shorter_draft_name() -> None:
+    profiles = [
+        make_profile("Excel", skill_id="skill_excel"),
+        make_profile(
+            "Microsoft Excel",
+            skill_id="skill_microsoft_excel",
+            status="published",
+        ),
+    ]
+
+    cluster = JointOpenWorldSkillResolver().resolve(profiles).clusters[0]
+
+    assert cluster.target_skill_id == "skill_microsoft_excel"
+
+
+def test_resolver_keeps_scope_extensions_independent() -> None:
+    shared_fields = ("data_engineering",) * 3
+    profiles = [
+        make_profile(
+            "Python",
+            skill_id="skill_python",
+            category="programming_language",
+            fields=shared_fields,
+            job_prefix="python",
+        ),
+        make_profile(
+            "Python数据分析",
+            skill_id="skill_python_analysis",
+            category="programming_language",
+            fields=shared_fields,
+            job_prefix="python_analysis",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_python", "skill_python_analysis")
+
+    assert plan.clusters == ()
+    assert decision is not None
+    assert decision.relation == SkillRelation.RELATED
+    assert decision.reason == "scope_modifier"
+
+
+def test_resolver_keeps_semantic_punctuation_languages_independent() -> None:
+    profiles = [
+        make_profile("C", skill_id="skill_c", category="programming_language"),
+        make_profile("C++", skill_id="skill_cpp", category="programming_language"),
+        make_profile("C#", skill_id="skill_csharp", category="programming_language"),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert plan.clusters == ()
+
+
+def test_resolver_requires_context_for_ability_suffix() -> None:
+    dense_fields = ("software_engineering",) * 3
+    profiles = [
+        make_profile(
+            "快速学习",
+            skill_id="skill_fast_learning",
+            category="soft_skill",
+            fields=dense_fields,
+            job_prefix="fast_base",
+        ),
+        make_profile(
+            "快速学习能力",
+            skill_id="skill_fast_learning_ability",
+            category="soft_skill",
+            fields=dense_fields,
+            job_prefix="fast_ability",
+        ),
+        make_profile(
+            "销售",
+            skill_id="skill_sales",
+            category="soft_skill",
+            fields=dense_fields,
+            job_prefix="sales_base",
+        ),
+        make_profile(
+            "销售能力",
+            skill_id="skill_sales_ability",
+            category="soft_skill",
+            fields=dense_fields,
+            job_prefix="sales_ability",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert any(
+        cluster.member_skill_ids
+        == {"skill_fast_learning", "skill_fast_learning_ability"}
+        for cluster in plan.clusters
+    )
+    assert all(
+        {"skill_sales", "skill_sales_ability"} != cluster.member_skill_ids
+        for cluster in plan.clusters
+    )
+    sales_decision = decision_for(plan, "skill_sales", "skill_sales_ability")
+    assert sales_decision is not None
+    assert sales_decision.relation == SkillRelation.RELATED
+    assert sales_decision.reason == "ability_changes_skill_scope"
+
+
+def test_resolver_rejects_repeated_distinct_cooccurrence_before_alias_rule() -> None:
+    shared_jobs = ("software_engineering",) * 3
+    profiles = [
+        make_profile(
+            "Excel",
+            skill_id="skill_excel",
+            fields=shared_jobs,
+            job_prefix="shared",
+            evidence_prefix="excel",
+        ),
+        make_profile(
+            "Microsoft Excel",
+            skill_id="skill_microsoft_excel",
+            fields=shared_jobs,
+            job_prefix="shared",
+            evidence_prefix="microsoft",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_excel", "skill_microsoft_excel")
+
+    assert plan.clusters == ()
+    assert decision is not None
+    assert decision.relation == SkillRelation.DIFFERENT
+    assert decision.reason == "repeated_distinct_cooccurrence"
+
+
+def test_resolver_does_not_treat_upper_concept_parentheses_as_alias() -> None:
+    profiles = [
+        make_profile(
+            "Python",
+            skill_id="skill_python",
+            category="programming_language",
+        ),
+        make_profile(
+            "编程语言(Python)",
+            skill_id="skill_programming_language_python",
+            category="programming_language",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert plan.clusters == ()
+
+
+def test_resolver_rejects_broad_or_ability_parenthetical_wrappers() -> None:
+    profiles = [
+        make_profile("Excel", skill_id="skill_excel"),
+        make_profile(
+            "Office办公软件（Excel）",
+            skill_id="skill_office_excel",
+        ),
+        make_profile("CET-4", skill_id="skill_cet4"),
+        make_profile(
+            "英语能力（CET-4）",
+            skill_id="skill_english_cet4",
+        ),
+        make_profile("LLM", skill_id="skill_llm"),
+        make_profile(
+            "大语言模型(LLM)应用",
+            skill_id="skill_llm_application",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert plan.clusters == ()
+
+
+def test_resolver_merges_explicit_parenthetical_aliases() -> None:
+    profiles = [
+        make_profile("PS (Photoshop)", skill_id="skill_ps"),
+        make_profile("Photoshop", skill_id="skill_photoshop"),
+        make_profile(
+            "自然语言处理(NLP)",
+            skill_id="skill_natural_language_processing",
+            category="ai_foundation",
+        ),
+        make_profile(
+            "NLP",
+            skill_id="skill_nlp",
+            category="ai_foundation",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert {
+        cluster.member_skill_ids for cluster in plan.clusters
+    } == {
+        frozenset({"skill_ps", "skill_photoshop"}),
+        frozenset({"skill_natural_language_processing", "skill_nlp"}),
+    }
+
+
+def test_resolver_does_not_strip_unlisted_vendor_prefix_without_context() -> None:
+    profiles = [
+        make_profile("Project", skill_id="skill_project"),
+        make_profile("Microsoft Project", skill_id="skill_microsoft_project"),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_project", "skill_microsoft_project")
+
+    assert plan.clusters == ()
+    assert decision is not None
+    assert decision.relation == SkillRelation.ABSTAIN
+    assert decision.reason == "ambiguous_vendor_residual"
+
+
+def test_resolver_keeps_numeric_and_version_modifiers_independent() -> None:
+    dense_fields = ("artificial_intelligence",) * 3
+    profiles = [
+        make_profile(
+            "TensorFlow 1.x 深度学习框架应用开发",
+            skill_id="skill_tensorflow_1",
+            category="framework",
+            fields=dense_fields,
+            job_prefix="tensorflow_1",
+        ),
+        make_profile(
+            "TensorFlow 2.x 深度学习框架应用开发",
+            skill_id="skill_tensorflow_2",
+            category="framework",
+            fields=dense_fields,
+            job_prefix="tensorflow_2",
+        ),
+        make_profile(
+            "Python 2 enterprise application development",
+            skill_id="skill_python_2",
+            category="programming_language",
+            fields=dense_fields,
+            job_prefix="python_2",
+        ),
+        make_profile(
+            "Python 3 enterprise application development",
+            skill_id="skill_python_3",
+            category="programming_language",
+            fields=dense_fields,
+            job_prefix="python_3",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert plan.clusters == ()
+    for left, right in (
+        ("skill_tensorflow_1", "skill_tensorflow_2"),
+        ("skill_python_2", "skill_python_3"),
+    ):
+        decision = decision_for(plan, left, right)
+        assert decision is not None
+        assert decision.relation == SkillRelation.RELATED
+        assert decision.reason == "numeric_or_version_modifier"
+
+
+def test_resolver_preserves_unicode_letters_in_compact_keys() -> None:
+    dense_fields = ("software_engineering",) * 3
+    profiles = [
+        make_profile(
+            name,
+            skill_id=f"skill_unicode_{index}",
+            fields=dense_fields,
+            job_prefix=f"unicode_{index}",
+        )
+        for index, name in enumerate(
+            (
+                "Продажи",
+                "Дизайн",
+                "데이터",
+                "영업",
+                "ひらがな",
+                "カタカナ",
+                "résumé",
+                "rsum",
+            )
+        )
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert plan.clusters == ()
+
+
+def test_resolver_abstains_on_function_word_variant_without_context() -> None:
+    profiles = [
+        make_profile("需求调研与分析", skill_id="skill_with_function_word"),
+        make_profile("需求调研分析", skill_id="skill_without_function_word"),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(
+        plan,
+        "skill_with_function_word",
+        "skill_without_function_word",
+    )
+
+    assert plan.clusters == ()
+    assert decision is not None
+    assert decision.relation == SkillRelation.ABSTAIN
+
+
+def test_complete_link_repair_rejects_bridge_without_all_exact_edges() -> None:
+    profiles = {
+        profile.skill_id: profile
+        for profile in (
+            make_profile("Alpha", skill_id="skill_a"),
+            make_profile("Beta", skill_id="skill_b"),
+            make_profile("Gamma", skill_id="skill_c"),
+        )
+    }
+
+    def features(left: str, right: str) -> PairFeatures:
+        return PairFeatures(
+            left_skill_id=left,
+            right_skill_id=right,
+            lexical_score=1.0,
+            category_score=1.0,
+            field_score=1.0,
+            title_score=1.0,
+            context_score=1.0,
+            sense_score=1.0,
+            left_sense_coverage=1.0,
+            right_sense_coverage=1.0,
+            score=1.0,
+            rules=("test",),
+            blockers=(),
+            repeated_distinct_cooccurrence=0,
+        )
+
+    decisions = (
+        PairDecision(
+            "skill_a",
+            "skill_b",
+            SkillRelation.EXACT,
+            0.99,
+            "test",
+            features("skill_a", "skill_b"),
+        ),
+        PairDecision(
+            "skill_b",
+            "skill_c",
+            SkillRelation.EXACT,
+            0.98,
+            "test",
+            features("skill_b", "skill_c"),
+        ),
+        PairDecision(
+            "skill_a",
+            "skill_c",
+            SkillRelation.ABSTAIN,
+            0.90,
+            "test",
+            features("skill_a", "skill_c"),
+        ),
+    )
+
+    clusters, metrics = _repair_clusters(
+        profiles,
+        decisions,
+        ResolutionPolicy(),
+    )
+
+    assert len(clusters) == 1
+    assert clusters[0].member_skill_ids == {"skill_a", "skill_b"}
+    assert metrics["rejected_by_constraint"] == 0
+    assert metrics["rejected_as_bridge"] == 1
+
+
+def test_resolver_abstains_instead_of_splitting_overlarge_alias_component() -> None:
+    profiles = [
+        make_profile(
+            f"A{'-' * index}lias",
+            skill_id=f"skill_alias_{index:02d}",
+        )
+        for index in range(17)
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert plan.clusters == ()
+    assert plan.decisions
+    assert all(
+        decision.relation == SkillRelation.ABSTAIN
+        and decision.reason == "overlarge_alias_component"
+        for decision in plan.decisions
+    )
+
+
+def test_resolver_is_order_stable_and_candidate_graph_is_sparse() -> None:
+    profiles = [
+        make_profile(
+            f"Skill {index:04d}",
+            skill_id=f"skill_{index:04d}",
+            category="framework",
+        )
+        for index in range(500)
+    ]
+    policy = ResolutionPolicy(candidate_window=16, top_k=8)
+    resolver = JointOpenWorldSkillResolver(policy)
+
+    forward = resolver.resolve(profiles)
+    reverse = resolver.resolve(list(reversed(profiles)))
+
+    assert forward == reverse
+    assert forward.metrics.candidate_pair_count <= len(profiles) * policy.top_k
+    assert forward.metrics.candidate_pair_count < forward.metrics.full_pair_count
+    assert forward.metrics.llm_calls == 0
+
+
+def test_resolver_rejects_stale_normalized_name() -> None:
+    profile = make_profile("Python", skill_id="skill_python")
+
+    try:
+        JointOpenWorldSkillResolver().resolve(
+            [replace(profile, normalized_name="not-python")]
+        )
+    except ValueError as error:
+        assert "normalized_name mismatch" in str(error)
+    else:
+        raise AssertionError("expected normalized-name validation failure")

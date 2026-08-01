@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Sequence
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,14 @@ from artifex.models.enums import ReviewStatus
 from artifex.models.job import JobSkillEvidence, JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
+
+
+_LOCK_SKILL_MERGE = text(
+    "SELECT pg_advisory_xact_lock(hashtextextended('skill-merge', 0))"
+)
+_TRY_LOCK_SKILL_RESOLUTION_RUN = text(
+    "SELECT pg_try_advisory_xact_lock(hashtextextended('skill-resolution-run', 0))"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +136,10 @@ class SkillRepository:
         )
         return alias_id is not None
 
+    async def try_lock_resolution_run(self) -> bool:
+        """Prevent a manual merge from overlapping a global resolution run."""
+        return bool(await self._session.scalar(_TRY_LOCK_SKILL_RESOLUTION_RUN))
+
     async def merge_skills(
         self,
         *,
@@ -135,18 +147,7 @@ class SkillRepository:
         merged_skill_ids: list[str],
     ) -> MergeStats:
         all_skill_ids = [target_skill_id, *merged_skill_ids]
-        skills = (
-            (
-                await self._session.scalars(
-                    select(Skill)
-                    .where(Skill.skill_id.in_(all_skill_ids))
-                    .order_by(Skill.skill_id)
-                    .with_for_update()
-                )
-            )
-            .unique()
-            .all()
-        )
+        skills = await self.lock_merge_candidates(all_skill_ids)
         skill_by_id = {skill.skill_id: skill for skill in skills}
         missing = [skill_id for skill_id in all_skill_ids if skill_id not in skill_by_id]
         if missing:
@@ -192,6 +193,46 @@ class SkillRepository:
             migrated_evidence_count=migrated_evidence_count,
             collapsed_relation_count=collapsed_relation_count,
         )
+
+    async def lock_merge_candidates(
+        self,
+        skill_ids: Sequence[str],
+    ) -> tuple[Skill, ...]:
+        """Serialize merges, then lock all names before the related Skill rows."""
+        await self._session.execute(_LOCK_SKILL_MERGE)
+        canonical_names = set(
+            (
+                await self._session.scalars(
+                    select(Skill.normalized_name).where(
+                        Skill.skill_id.in_(skill_ids)
+                    )
+                )
+            ).all()
+        )
+        alias_names = set(
+            (
+                await self._session.scalars(
+                    select(SkillAlias.normalized_alias).where(
+                        SkillAlias.skill_id.in_(skill_ids)
+                    )
+                )
+            ).all()
+        )
+        await lock_skill_names(self._session, canonical_names | alias_names)
+
+        skills = (
+            (
+                await self._session.scalars(
+                    select(Skill)
+                    .where(Skill.skill_id.in_(skill_ids))
+                    .order_by(Skill.skill_id)
+                    .with_for_update()
+                )
+            )
+            .unique()
+            .all()
+        )
+        return tuple(skills)
 
     async def rollback(self) -> None:
         await self._session.rollback()
@@ -245,8 +286,6 @@ class SkillRepository:
         }
         for alias in source_aliases:
             normalized_candidates.setdefault(alias.normalized_alias, alias.alias)
-
-        await lock_skill_names(self._session, normalized_candidates)
 
         conflicting_alias_id = await self._session.scalar(
             select(SkillAlias.alias_id)

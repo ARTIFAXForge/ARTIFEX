@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -695,6 +696,112 @@ def test_import_identity_rejects_cross_posting_version_collision() -> None:
     }
 
 
+def _patch_skill_resolution_outbox_session(
+    tool: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    event: object,
+) -> AsyncMock:
+    class FakeSession:
+        scalar = AsyncMock(return_value=event)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    dispose = AsyncMock()
+    engine = SimpleNamespace(dispose=dispose)
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine: FakeSession,
+    )
+    return dispose
+
+
+def test_wait_for_skill_resolution_outbox_returns_processed_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    event = SimpleNamespace(
+        event_id="evt_resolution_1",
+        event_type="skill.resolution.requested",
+        aggregate_type="import_task",
+        aggregate_id="task_1",
+        payload={"task_id": "task_1"},
+        status="processed",
+        retry_count=0,
+        available_at=datetime.now(UTC),
+        processed_at=datetime.now(UTC),
+        last_error=None,
+        created_at=datetime.now(UTC),
+    )
+    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, event)
+
+    result = asyncio.run(
+        tool.wait_for_skill_resolution_outbox(
+            object(),
+            "task_1",
+            timeout_seconds=1,
+            poll_interval=0.01,
+        )
+    )
+
+    assert result["event_id"] == "evt_resolution_1"
+    assert result["status"] == "processed"
+    dispose.assert_awaited_once_with()
+
+
+def test_wait_for_skill_resolution_outbox_rejects_failed_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    event = SimpleNamespace(
+        event_id="evt_resolution_failed",
+        event_type="skill.resolution.requested",
+        aggregate_type="import_task",
+        aggregate_id="task_failed",
+        payload={"task_id": "task_failed"},
+        status="failed",
+        retry_count=10,
+        last_error="resolution failed",
+    )
+    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, event)
+
+    with pytest.raises(tool.PipelineE2EError, match="resolution failed"):
+        asyncio.run(
+            tool.wait_for_skill_resolution_outbox(
+                object(),
+                "task_failed",
+                timeout_seconds=1,
+                poll_interval=0.01,
+            )
+        )
+
+    dispose.assert_awaited_once_with()
+
+
+def test_wait_for_skill_resolution_outbox_reports_missing_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, None)
+
+    with pytest.raises(tool.PipelineE2EError, match="missing"):
+        asyncio.run(
+            tool.wait_for_skill_resolution_outbox(
+                object(),
+                "task_missing",
+                timeout_seconds=0,
+                poll_interval=0.01,
+            )
+        )
+
+    dispose.assert_awaited_once_with()
+
+
 def test_import_attempts_retry_only_failed_items(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -756,6 +863,19 @@ def test_import_attempts_retry_only_failed_items(
         )
 
     load_calls = 0
+    resolution_calls: list[str] = []
+
+    async def fake_wait_for_skill_resolution(
+        _settings: object,
+        task_id: str,
+        *,
+        timeout_seconds: float,
+        poll_interval: float,
+    ) -> dict[str, object]:
+        assert timeout_seconds == 10
+        assert poll_interval == 0.1
+        resolution_calls.append(task_id)
+        return {"aggregate_id": task_id, "status": "processed"}
 
     async def fake_load(
         _settings: object,
@@ -766,9 +886,15 @@ def test_import_attempts_retry_only_failed_items(
         nonlocal load_calls
         load_calls += 1
         assert expected_count == 1
+        assert task_id in resolution_calls
         return (f"{task_id}-entity",)
 
     monkeypatch.setattr(tool, "wait_for_import", fake_wait)
+    monkeypatch.setattr(
+        tool,
+        "wait_for_skill_resolution_outbox",
+        fake_wait_for_skill_resolution,
+    )
     monkeypatch.setattr(tool, "load_run_entities", fake_load)
     monkeypatch.setattr(tool.time, "sleep", lambda _seconds: None)
     api = FakeApi()
@@ -793,6 +919,11 @@ def test_import_attempts_retry_only_failed_items(
     assert [item["failed_count"] for item in result.attempts] == [1, 0]
     assert all(item["duration_seconds"] >= 0 for item in result.attempts)
     assert load_calls == 2
+    assert resolution_calls == ["task_1", "task_2"]
+    assert [item["skill_resolution"]["status"] for item in result.attempts] == [
+        "processed",
+        "processed",
+    ]
 
 
 def test_import_attempts_preserve_failures_when_retries_are_exhausted(
@@ -825,6 +956,11 @@ def test_import_attempts_preserve_failures_when_retries_are_exhausted(
             {"task_id": "task_failed", "status": "failed"},
             {"items": [{"external_id": "job-1", "status": "failed"}]},
         ),
+    )
+    monkeypatch.setattr(
+        tool,
+        "wait_for_skill_resolution_outbox",
+        AsyncMock(return_value={"status": "processed"}),
     )
 
     result = tool.run_import_attempts(

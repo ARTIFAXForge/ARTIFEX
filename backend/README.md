@@ -91,6 +91,13 @@ ARTIFEX_IMPORT_WORKER_CONCURRENCY=4
 ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=1
 ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=900
 
+# Import task completion -> automatic skill resolution
+ARTIFEX_SKILL_RESOLUTION_POLL_INTERVAL_SECONDS=1
+ARTIFEX_SKILL_RESOLUTION_EVENT_BATCH_SIZE=1000
+ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES=10
+ARTIFEX_SKILL_RESOLUTION_RETRY_BASE_SECONDS=5
+ARTIFEX_SKILL_RESOLUTION_RETRY_MAX_SECONDS=300
+
 # PostgreSQL Outbox -> Neo4j
 ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=1
 ARTIFEX_GRAPH_SYNC_MAX_RETRIES=10
@@ -192,6 +199,23 @@ Worker 会并行处理同一导入任务中的岗位文本，并使用并发上�
 
 导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
 
+### 技能解析 Worker 配置
+
+| 环境变量 | 说明 | 默认值 |
+|---|---|---|
+| `ARTIFEX_SKILL_RESOLUTION_POLL_INTERVAL_SECONDS` | 没有待处理解析事件时的兜底轮询间隔 | `1` |
+| `ARTIFEX_SKILL_RESOLUTION_EVENT_BATCH_SIZE` | 一轮合并共同消费的 task 结束事件上限 | `1000` |
+| `ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES` | 解析请求进入 `failed` 前的最大尝试次数 | `10` |
+| `ARTIFEX_SKILL_RESOLUTION_RETRY_BASE_SECONDS` | 失败指数退避的初始秒数 | `5` |
+| `ARTIFEX_SKILL_RESOLUTION_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
+
+每个导入 task 首次进入 `succeeded` 或 `failed` 时，会在同一 PostgreSQL
+事务中写入 `skill.resolution.requested` Outbox 事件；事务提交后立即唤醒技能解析
+Worker，轮询则负责进程崩溃后的持久化补偿。多个已结束 task 会合并为一次全局
+解析；解析运行期间结束的新 task 保持 `pending`，当前轮完成后自动补跑。
+滚动发布该版本时应先退出旧版应用实例，再启动新版实例，避免旧版 Graph Worker
+把新增事件类型当作未知图事件消费。
+
 ### 图同步 Worker 配置
 
 | 环境变量 | 说明 | 默认值 |
@@ -201,7 +225,7 @@ Worker 会并行处理同一导入任务中的岗位文本，并使用并发上�
 | `ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS` | 指数退避的初始秒数 | `2` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
 
-应用启动时会同时启动导入 Worker 和图同步 Worker。岗位发布请求只在同一个
+应用启动时会同时启动导入 Worker、技能解析 Worker 和图同步 Worker。岗位发布请求只在同一个
 PostgreSQL 事务中更新岗位并写入 `outbox_events`；图同步 Worker 随后执行幂等
 Neo4j 投影。它不是请求内的跨库两次提交，因此 Neo4j 暂时不可用时不会回滚已经
 成功发布的 PostgreSQL 事实数据。
@@ -518,7 +542,9 @@ uv run python tools/set_review_status.py needs_review \
 
 在 `backend/` 目录执行下面一条命令，会走真实的
 `DataSource -> JD 导入 -> LLM 抽取 -> 技能与岗位审核发布 -> Outbox ->
-Neo4j` 链路。每次运行都会在目标确认后先复用 `clear_graph.py` 和
+Neo4j` 链路。每个导入 task 终态后，脚本会先等待
+`skill.resolution.requested` 处理完成，再读取并发布最终技能 ID，避免自动归并与
+审核发布之间出现旧 ID 竞态。每次运行都会在目标确认后先复用 `clear_graph.py` 和
 `clear_database.py`，依次清空 Neo4j 业务图与 PostgreSQL 业务表；Schema、约束、
 索引及 migration 记录会保留。清理完成后，脚本重新写入代码中硬编码的 31 个领域，
 不读取 YAML；成功后把 PostgreSQL 全部 ORM 表导出为逐表 JSONL，并把 Neo4j 全图
@@ -646,6 +672,52 @@ uv run python
 uv run uvicorn artifex.main:app --reload
 ```
 
+## 自动修复碎片化技能
+
+`tools/resolve_skills.py` 使用生产化的 Joint open-world repair 策略处理技能
+碎片化。它先从 PostgreSQL 读取有效技能和当前岗位版本上下文，在内存中执行：
+
+1. 多路排序键、固定窗口和固定 `top-k` 的稀疏候选生成；
+2. 词形、技能类别、岗位领域、岗位标题和独立证据共现特征；
+3. `EXACT`、`RELATED`、`DIFFERENT`、`ABSTAIN` 四类开放世界判定；
+4. cannot-link 与 complete-link 簇修复；
+5. 只把最终 `EXACT` 簇交给现有技能合并事务。
+
+正常运行时不需要手工调用脚本：ImportTask 终态 Outbox 会自动触发应用内的
+技能解析 Worker，并直接应用重新校验后的合并簇。自动 Worker 与本脚本共用
+`skill-resolution-run` PostgreSQL advisory lock，因此多进程、多副本以及手工
+CLI 同一时刻最多只有一轮全局技能解析。HTTP `POST /skills/merge` 也必须取得
+这把锁；自动解析运行期间会返回 `409 SKILL_MERGE_IN_PROGRESS`，从而保证手工
+合并不会插入自动解析轮次。
+
+算法不调用 LLM。`ABSTAIN` 会自动保持独立，不会为了提高缩减率强制合并。
+候选窗口、`top-k`、sense 数和簇大小均有不可绕过的固定上限。参数化复杂度为
+`O(P*N*logN + P*N*(W+B) + M*D + N*D*C^2)`，且
+`D <= K + P*(W+B)`；排序路数 `P`、窗口 `W/B`、候选数 `K` 和最大簇大小
+`C` 都是常数上限，因此随技能数 `N` 次二次增长。
+
+先执行完整事务预演：
+
+```bash
+uv run python tools/resolve_skills.py --dry-run \
+  --report artifacts/skill-resolution-dry-run.json
+```
+
+预演会逐簇实际调用别名迁移、岗位关系折叠、Evidence 迁移、审计和 Outbox
+写入逻辑，随后立即回滚，不提交业务行；PostgreSQL 自增序列可能正常前移。
+确认结果后再应用：
+
+```bash
+uv run python tools/resolve_skills.py --apply \
+  --report artifacts/skill-resolution-applied.json
+```
+
+应用时每个簇都会重新读取当前上下文并重新判定；技能集合、规范目标或 EXACT
+关系发生变化时会拒绝过期计划。每个簇使用独立事务，复用
+`SkillService.merge_skills()`，因此别名、岗位关系、Evidence、归档状态、审计日志
+和 `skill.merged` Outbox 事件保持一致。`--yes` 仅供已经核对数据库目标的受控
+自动任务使用。
+
 ## 目录结构
 
 ```text
@@ -686,6 +758,7 @@ backend/
 └── tools/
     ├── import_jd.py            # 导入岗位描述数据
     ├── build_graph.py          # 构建或更新知识图谱
+    ├── resolve_skills.py       # 自动规划、预演或应用技能碎片修复
     ├── set_review_status.py    # 离线统一修改审核状态并重建图谱
     └── evaluate.py             # 运行系统评估
 ```

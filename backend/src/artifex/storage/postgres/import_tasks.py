@@ -17,6 +17,13 @@ from artifex.models.import_task import (
 )
 
 
+_TERMINAL_TASK_STATUSES = {
+    TaskStatus.SUCCEEDED.value,
+    TaskStatus.FAILED.value,
+    TaskStatus.CANCELLED.value,
+}
+
+
 @dataclass(frozen=True, slots=True)
 class ImportWorkItem:
     item_id: int
@@ -53,6 +60,17 @@ class ImportTaskRepository:
 
     async def source_exists(self, source_id: str) -> bool:
         return await self._session.get(DataSource, source_id) is not None
+
+    async def terminal_task_ids(self, task_ids: list[str]) -> set[str]:
+        if not task_ids:
+            return set()
+        result = await self._session.scalars(
+            select(ImportTask.task_id).where(
+                ImportTask.task_id.in_(set(task_ids)),
+                ImportTask.status.in_(_TERMINAL_TASK_STATUSES),
+            )
+        )
+        return {str(task_id) for task_id in result.all()}
 
     async def existing_external_ids(
         self,
@@ -410,13 +428,16 @@ class ImportTaskRepository:
         task_id: str,
         *,
         now: datetime | None = None,
-    ) -> ImportTask:
+    ) -> bool:
+        """Refresh counters and report only the first transition to terminal."""
         current_time = now or datetime.now(UTC)
         task = await self._session.scalar(
             select(ImportTask).where(ImportTask.task_id == task_id).with_for_update()
         )
         if task is None:
             raise LookupError("导入任务不存在")
+        if task.status in _TERMINAL_TASK_STATUSES:
+            return False
 
         processed_count = int(
             await self._session.scalar(
@@ -469,7 +490,7 @@ class ImportTaskRepository:
                 f"正在执行 LLM 岗位结构化抽取（{processed_count}/"
                 f"{task.accepted_count}）"
             )
-        return task
+        return task.status in _TERMINAL_TASK_STATUSES
 
     async def list(
         self,

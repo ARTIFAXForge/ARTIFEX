@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 from artifex.models import Base
-from artifex.models.outbox import OutboxEvent, OutboxStatus
+from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.storage.postgres.outbox import OutboxRepository
 
 
@@ -120,6 +120,20 @@ def test_repository_enqueues_skill_merge_reason_without_committing() -> None:
     session.commit.assert_not_called()
 
 
+def test_repository_enqueues_skill_resolution_request_without_committing() -> None:
+    session = MagicMock()
+    repository = OutboxRepository(session)
+
+    event = repository.enqueue_skill_resolution_requested("task_import_001")
+
+    assert event.event_type == "skill.resolution.requested"
+    assert event.aggregate_type == "import_task"
+    assert event.aggregate_id == "task_import_001"
+    assert event.payload == {"task_id": "task_import_001"}
+    session.add.assert_called_once_with(event)
+    session.commit.assert_not_called()
+
+
 def test_repository_claims_pending_event_with_skip_locked() -> None:
     session = MagicMock()
     event = make_event()
@@ -135,6 +149,72 @@ def test_repository_claims_pending_event_with_skip_locked() -> None:
     compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
     assert "outbox_events.status = 'pending'" in compiled
     assert "outbox_events.available_at <=" in compiled
+
+
+def test_repository_filters_claim_by_event_types() -> None:
+    session = MagicMock()
+    event = make_event()
+    session.scalar = AsyncMock(return_value=event)
+    now = datetime(2026, 7, 19, 12, tzinfo=UTC)
+
+    result = asyncio.run(
+        OutboxRepository(session).claim_next_event(
+            event_types=(
+                OutboxEventType.JOB_PUBLISHED,
+                OutboxEventType.SKILL_MERGED,
+            ),
+            now=now,
+        )
+    )
+
+    assert result is event
+    statement = session.scalar.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "outbox_events.event_type IN ('job.published', 'skill.merged')" in compiled
+
+
+def test_repository_claims_filtered_event_batch_with_skip_locked() -> None:
+    session = MagicMock()
+    first = make_event()
+    second = make_event()
+    second.event_id = "evt_002"
+    rows = MagicMock()
+    rows.all.return_value = [first, second]
+    session.scalars = AsyncMock(return_value=rows)
+    now = datetime(2026, 7, 19, 12, tzinfo=UTC)
+
+    result = asyncio.run(
+        OutboxRepository(session).claim_events(
+            event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
+            limit=100,
+            now=now,
+        )
+    )
+
+    assert result == (first, second)
+    statement = session.scalars.await_args.args[0]
+    assert statement._for_update_arg is not None
+    assert statement._for_update_arg.skip_locked is True
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "outbox_events.event_type IN ('skill.resolution.requested')" in compiled
+    assert "ORDER BY outbox_events.available_at, outbox_events.created_at, " in compiled
+    assert "outbox_events.event_id" in compiled
+    assert "LIMIT 100" in compiled
+
+
+def test_repository_does_not_query_for_empty_event_type_filter() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock()
+    session.scalars = AsyncMock()
+    repository = OutboxRepository(session)
+
+    next_event = asyncio.run(repository.claim_next_event(event_types=()))
+    events = asyncio.run(repository.claim_events(event_types=(), limit=10))
+
+    assert next_event is None
+    assert events == ()
+    session.scalar.assert_not_awaited()
+    session.scalars.assert_not_awaited()
 
 
 def test_repository_marks_success_and_exponential_retry_state() -> None:
