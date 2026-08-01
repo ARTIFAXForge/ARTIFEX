@@ -87,9 +87,12 @@ ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
 
 # Import worker
-ARTIFEX_IMPORT_WORKER_CONCURRENCY=4
+ARTIFEX_EXTRACTION_TASK_CONCURRENCY=200
+ARTIFEX_LLM_CONCURRENCY=50
+ARTIFEX_DB_OPERATION_CONCURRENCY=10
 ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=1
-ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS=900
+ARTIFEX_EXTRACTION_LEASE_SECONDS=900
+ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS=60
 
 # Import task completion -> automatic skill resolution
 ARTIFEX_SKILL_RESOLUTION_POLL_INTERVAL_SECONDS=1
@@ -116,6 +119,10 @@ ARTIFEX_POSTGRES_PORT=5432
 ARTIFEX_POSTGRES_USER=artifex
 ARTIFEX_POSTGRES_PASSWORD=your_postgres_password
 ARTIFEX_POSTGRES_DB=artifex
+ARTIFEX_POSTGRES_POOL_SIZE=10
+ARTIFEX_POSTGRES_MAX_OVERFLOW=5
+ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS=30
+ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS=1800
 ```
 
 ### LLM 配置
@@ -189,13 +196,31 @@ Alibaba/Qwen 兼容 profile。Qwen 的结构化抽取走提示式 JSON 输出，
 
 ### 导入 Worker 配置
 
-| 环境变量                                         | 说明                         | 示例    |
-| -------------------------------------------- | -------------------------- | ----- |
-| `ARTIFEX_IMPORT_WORKER_CONCURRENCY`           | 同时执行的 LLM 岗位抽取任务上限          | `4`   |
-| `ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS` | 无可处理任务时的轮询间隔，单位为秒          | `1`   |
-| `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS`   | 运行中任务和明细的超时恢复阈值，单位为秒      | `900` |
+| 环境变量 | 说明 | 默认值 |
+|---|---|---|
+| `ARTIFEX_EXTRACTION_TASK_CONCURRENCY` | 同时处于调度流程中的岗位明细上限 | `200` |
+| `ARTIFEX_LLM_CONCURRENCY` | 实际远程 LLM 请求上限 | `50` |
+| `ARTIFEX_DB_OPERATION_CONCURRENCY` | 短生命周期 PostgreSQL 操作上限 | `10` |
+| `ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS` | 无可处理任务时的轮询间隔，单位为秒 | `1` |
+| `ARTIFEX_EXTRACTION_LEASE_SECONDS` | 任务和明细租约时长，单位为秒 | `900` |
+| `ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS` | 独立短事务续租间隔，必须小于租约时长 | `60` |
 
-Worker 会并行处理同一导入任务中的岗位文本，并使用并发上限控制 LLM 请求和数据库连接压力。请根据模型服务的限流额度与 PostgreSQL 连接池容量调整并发数。Worker 认领任务后，如果读取清洗结果或已发布领域目录等前置步骤失败，会校验本次认领时间并立即把任务释放回 `pending`；`STALE_AFTER_SECONDS` 继续用于进程崩溃等无法主动释放时的兜底恢复。
+Worker 将每条 JD 拆成“短事务领取和读取 → 关闭 Session 后调用 LLM → 新建
+Session 幂等保存”三个阶段。任务调度、LLM 请求和数据库操作分别限流，因此把调度
+并发提高到 200 不会产生 200 个长期数据库连接。`ARTIFEX_IMPORT_WORKER_CONCURRENCY`
+和 `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS` 仍作为旧部署的兼容别名，但新部署
+应使用上表中的新名称。数据库操作并发不能大于
+`ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW`；建议不超过常驻池大小，
+为 HTTP 请求和其他后台操作保留溢出连接。
+
+任务与明细都使用 `locked_by`、`locked_until` 和 `attempt_count` 标识租约。长调用
+通过独立短事务续租；Worker 崩溃后，其他实例只能领取已过期租约。结果保存会校验
+租约所有者，并在短保存事务中对 extraction fingerprint 加 advisory lock、复查已有
+成功结果；数据库部分唯一索引继续保证同一 fingerprint 只有一条成功结果。
+
+Worker 日志会携带 `task_id`、`job_id`、`worker_id`、`attempt_count`，并记录活跃任务、
+LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读取/LLM/保存/总耗时，以及
+领取失败、租约丢失和重试计数；不会输出完整 JD 或 API Key。
 
 导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
 
@@ -259,6 +284,10 @@ Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持�
 | `ARTIFEX_POSTGRES_USER`     | PostgreSQL 用户名   | `artifex`                |
 | `ARTIFEX_POSTGRES_PASSWORD` | PostgreSQL 密码    | `your_postgres_password` |
 | `ARTIFEX_POSTGRES_DB`       | PostgreSQL 数据库名称 | `artifex`                |
+| `ARTIFEX_POSTGRES_POOL_SIZE` | 常驻连接池大小 | `10` |
+| `ARTIFEX_POSTGRES_MAX_OVERFLOW` | 连接池临时溢出上限 | `5` |
+| `ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS` | 等待连接超时秒数 | `30` |
+| `ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS` | 连接回收周期秒数 | `1800` |
 
 PostgreSQL 用于存储数据源、导入任务、原始岗位数据、结构化岗位信息、技能信息、评估记录和审计日志等事务型数据。
 

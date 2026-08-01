@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+import os
+import socket
 from time import perf_counter
+from typing import Any
 from uuid import uuid4
 
 from loguru import logger
@@ -36,6 +40,8 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
+    ClaimedImportWorkItem,
+    ImportTaskClaim,
     ImportTaskRepository,
     ImportWorkItem,
 )
@@ -71,24 +77,46 @@ class ImportWorker:
         ),
         outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
         skill_resolution_notifier: Callable[[], None] | None = None,
+        worker_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._extractor = extractor
-        self._concurrency = settings.import_worker_concurrency
+        self._concurrency = settings.extraction_task_concurrency
+        self._llm_concurrency = settings.llm_concurrency
+        self._db_operation_concurrency = settings.db_operation_concurrency
         self._poll_interval = settings.import_worker_poll_interval_seconds
-        self._stale_after = settings.import_worker_stale_after_seconds
+        self._lease_duration = timedelta(seconds=settings.extraction_lease_seconds)
+        self._lease_renew_interval = settings.extraction_lease_renew_interval_seconds
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
         self._occupation_field_repository_factory = occupation_field_repository_factory
         self._outbox_repository_factory = outbox_repository_factory
         self._skill_resolution_notifier = skill_resolution_notifier
+        self._worker_id = worker_id or (
+            f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
+        )
+        self._llm_semaphore = asyncio.Semaphore(self._llm_concurrency)
+        self._db_semaphore = asyncio.Semaphore(self._db_operation_concurrency)
         self._stop_event = asyncio.Event()
+        self._active_tasks = 0
+        self._waiting_llm = 0
+        self._active_llm = 0
+        self._claim_failures = 0
+        self._lease_expirations = 0
+        self._task_retries = 0
 
     async def run(self) -> None:
         logger.info(
-            "Import worker started: concurrency={}",
+            "Import worker started: worker_id={}, task_concurrency={}, "
+            "llm_concurrency={}, db_operation_concurrency={}, lease_seconds={}, "
+            "postgres_pool={}",
+            self._worker_id,
             self._concurrency,
+            self._llm_concurrency,
+            self._db_operation_concurrency,
+            self._lease_duration.total_seconds(),
+            self._pool_status(),
         )
         try:
             while not self._stop_event.is_set():
@@ -96,8 +124,11 @@ class ImportWorker:
                     processed_task = await self.run_once()
                 except asyncio.CancelledError:
                     raise
-                except Exception:
-                    logger.exception("Import worker iteration failed")
+                except Exception as error:
+                    logger.error(
+                        "Import worker iteration failed: error_type={}",
+                        type(error).__name__,
+                    )
                     processed_task = False
 
                 if not processed_task:
@@ -109,70 +140,68 @@ class ImportWorker:
         self._stop_event.set()
 
     async def run_once(self) -> bool:
-        now = datetime.now(UTC)
-        async with self._session_factory() as session:
-            repository = self._import_repository_factory(session)
-            task_id = await repository.claim_next_task(
-                stale_before=now - timedelta(seconds=self._stale_after),
-                now=now,
+        task_claim = await self._claim_next_task()
+        if task_claim is None:
+            return False
+        task_id = task_claim.task_id
+        if task_claim.attempt_count > 1:
+            self._task_retries += 1
+            if task_claim.reclaimed:
+                self._lease_expirations += 1
+            logger.warning(
+                "Import task retry claimed: task_id={}, job_id=batch, "
+                "worker_id={}, attempt_count={}, reclaimed={}, "
+                "lease_expirations={}, retry_count={}",
+                task_id,
+                self._worker_id,
+                task_claim.attempt_count,
+                task_claim.reclaimed,
+                self._lease_expirations,
+                self._task_retries,
             )
-            if task_id is None:
-                return False
-            await session.commit()
-
         try:
-            async with self._session_factory() as session:
-                repository = self._import_repository_factory(session)
-                work_items = await repository.list_processable_items(task_id)
-                if work_items:
-                    field_repository = self._occupation_field_repository_factory(
-                        session
-                    )
-                    published_fields = await field_repository.list_published()
-                    field_catalog = tuple(
-                        FieldCatalogEntry(
-                            code=field.code,
-                            display_name=field.display_name,
-                            description=field.description,
-                        )
-                        for field in published_fields
-                    )
-                else:
-                    field_catalog = ()
-        except Exception:
-            try:
-                await self._release_task_claim(task_id, claimed_at=now)
-            except Exception:
-                logger.exception(
-                    "Import worker failed to release task after preflight failure: "
-                    "task_id={}",
-                    task_id,
-                )
-            raise
+            work_items, field_catalog = await self._load_task_payloads(task_id)
+            if not work_items:
+                await self._refresh_task(task_id)
+                return True
 
-        if not work_items:
+            task_lease_heartbeat = asyncio.create_task(
+                self._maintain_task_lease(task_claim),
+                name=f"artifex-import-task-lease-{task_id}",
+            )
+            task_semaphore = asyncio.Semaphore(self._concurrency)
+
+            async def process_with_limit(item: ImportWorkItem) -> None:
+                async with task_semaphore:
+                    self._active_tasks += 1
+                    try:
+                        await self._process_item(
+                            task_id=task_id,
+                            item=item,
+                            fields=field_catalog,
+                        )
+                    finally:
+                        self._active_tasks -= 1
+
+            try:
+                results = await asyncio.gather(
+                    *(process_with_limit(item) for item in work_items),
+                    return_exceptions=True,
+                )
+                for result in results:
+                    if isinstance(result, BaseException):
+                        raise result
+            finally:
+                await _cancel_background_task(task_lease_heartbeat)
+
             await self._refresh_task(task_id)
             return True
-
-        semaphore = asyncio.Semaphore(self._concurrency)
-
-        async def process_with_limit(item: ImportWorkItem) -> None:
-            async with semaphore:
-                await self._process_item(
-                    task_id=task_id,
-                    item=item,
-                    fields=field_catalog,
-                )
-
-        results = await asyncio.gather(
-            *(process_with_limit(item) for item in work_items),
-            return_exceptions=True,
-        )
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-
-        return True
+        except asyncio.CancelledError:
+            await self._shield_cleanup(self._release_task_claim(task_claim))
+            raise
+        except Exception:
+            await self._shield_cleanup(self._release_task_claim(task_claim))
+            raise
 
     async def _process_item(
         self,
@@ -181,120 +210,363 @@ class ImportWorker:
         item: ImportWorkItem,
         fields: tuple[FieldCatalogEntry, ...],
     ) -> None:
-        extraction_fingerprint = build_extraction_fingerprint(
-            content_hash=item.content_hash,
-            model_name=self._extractor.model_name,
-            prompt_version=self._extractor.prompt_version,
-            schema_version=self._extractor.schema_version,
-            extractor_version=self._extractor.extractor_version,
-        )
-        started_at = perf_counter()
+        task_started_at = perf_counter()
+        job_id = _stable_id("job", item.source_id, item.external_id)
+        claimed_item: ClaimedImportWorkItem | None = None
+        waiting_registered = False
+        recovery_attempted = False
         try:
-            async with self._session_factory() as session:
-                extraction_repository = self._extraction_repository_factory(session)
-                await extraction_repository.lock_fingerprint(extraction_fingerprint)
-                await self._mark_item_processing(item, session)
-                existing_run = (
-                    await extraction_repository.find_succeeded_by_fingerprint(
-                        extraction_fingerprint
+            (
+                claimed_item,
+                reused,
+                db_read_wait_ms,
+                db_read_ms,
+            ) = await self._claim_and_load_item(
+                task_id=task_id,
+                item_id=item.item_id,
+            )
+            if claimed_item is None:
+                if not reused:
+                    self._claim_failures += 1
+                    logger.info(
+                        "Import item claim skipped: task_id={}, job_id={}, "
+                        "worker_id={}, attempt_count=unknown, claim_failures={}",
+                        task_id,
+                        job_id,
+                        self._worker_id,
+                        self._claim_failures,
                     )
+                return
+            if reused:
+                logger.info(
+                    "Import item reused an idempotent extraction: task_id={}, "
+                    "job_id={}, worker_id={}, attempt_count={}, db_read_ms={}, "
+                    "db_wait_ms={}, task_total_ms={}, postgres_pool={}",
+                    task_id,
+                    job_id,
+                    self._worker_id,
+                    claimed_item.attempt_count,
+                    db_read_ms,
+                    db_read_wait_ms,
+                    _elapsed_ms(task_started_at),
+                    self._pool_status(),
                 )
-                if not isinstance(existing_run, ExtractionRun):
-                    existing_run = None
-                if existing_run is not None and existing_run.job_version_id is not None:
-                    import_repository = self._import_repository_factory(session)
-                    job_skill_repository = self._job_skill_repository_factory(session)
-                    await job_skill_repository.add_job_version_source(
-                        job_version_id=existing_run.job_version_id,
-                        raw_posting_id=item.raw_posting_id,
-                        contribution_weight=1,
-                    )
-                    await import_repository.record_item_outcome(
-                        item_id=item.item_id,
-                        raw_posting_id=item.raw_posting_id,
-                        succeeded=True,
-                    )
-                    await session.commit()
-                    await self._refresh_task(task_id)
-                    return
-                try:
-                    outcome = await self._extractor.extract(
-                        item.cleaning_result,
+                return
+
+            if claimed_item.attempt_count > 1:
+                self._task_retries += 1
+                if claimed_item.reclaimed:
+                    self._lease_expirations += 1
+                logger.warning(
+                    "Import item retry claimed: task_id={}, job_id={}, "
+                    "worker_id={}, attempt_count={}, reclaimed={}, "
+                    "lease_expirations={}, retry_count={}",
+                    task_id,
+                    job_id,
+                    self._worker_id,
+                    claimed_item.attempt_count,
+                    claimed_item.reclaimed,
+                    self._lease_expirations,
+                    self._task_retries,
+                )
+
+            item_lease_heartbeat = asyncio.create_task(
+                self._maintain_item_lease(claimed_item, job_id=job_id),
+                name=f"artifex-import-item-lease-{claimed_item.item_id}",
+            )
+            self._waiting_llm += 1
+            waiting_registered = True
+            llm_wait_started_at = perf_counter()
+            logger.info(
+                "Import item waiting for LLM capacity: task_id={}, job_id={}, "
+                "worker_id={}, attempt_count={}, active_tasks={}, "
+                "waiting_llm={}, active_llm={}",
+                task_id,
+                job_id,
+                self._worker_id,
+                claimed_item.attempt_count,
+                self._active_tasks,
+                self._waiting_llm,
+                self._active_llm,
+            )
+            llm_started_at = perf_counter()
+            try:
+                async with self._llm_semaphore:
+                    self._waiting_llm -= 1
+                    waiting_registered = False
+                    llm_wait_ms = _elapsed_ms(llm_wait_started_at)
+                    llm_started_at = perf_counter()
+                    outcome = await self._call_llm(
+                        task_id=task_id,
+                        job_id=job_id,
+                        item=claimed_item,
                         fields=fields,
                     )
-                except JobExtractionError as error:
-                    latency_ms = round((perf_counter() - started_at) * 1000)
-                    logger.warning(
-                        "Import item extraction failed: task_id={}, "
-                        "raw_posting_id={}, error={}",
-                        task_id,
-                        item.raw_posting_id,
-                        error,
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                llm_ms = _elapsed_ms(llm_started_at)
+                extraction_error = (
+                    error
+                    if isinstance(error, JobExtractionError)
+                    else JobExtractionError(
+                        f"LLM 岗位抽取失败：{type(error).__name__}: {error}"
                     )
-                    await self._store_failure(
-                        session,
+                )
+                logger.warning(
+                    "Import item extraction failed: task_id={}, job_id={}, "
+                    "worker_id={}, attempt_count={}, error_code={}, error_type={}",
+                    task_id,
+                    job_id,
+                    self._worker_id,
+                    claimed_item.attempt_count,
+                    _llm_error_code(error),
+                    type(error).__name__,
+                )
+                try:
+                    saved, db_save_wait_ms, db_save_ms = await self._store_failure(
                         task_id=task_id,
-                        item=item,
-                        error=error,
-                        latency_ms=latency_ms,
+                        item=claimed_item,
+                        error=extraction_error,
+                        error_code=_llm_error_code(error),
+                        latency_ms=round(llm_ms),
+                    )
+                except Exception as storage_error:
+                    recovery_attempted = True
+                    await self._recover_processing_failure(
+                        task_id=task_id,
+                        item=claimed_item,
+                        error=storage_error,
                     )
                 else:
-                    await self._store_success(
-                        session,
+                    if saved:
+                        await self._refresh_task(task_id)
+                    self._log_item_completion(
                         task_id=task_id,
-                        item=item,
+                        job_id=job_id,
+                        item=claimed_item,
+                        outcome="failed" if saved else "lease_lost",
+                        llm_wait_ms=llm_wait_ms,
+                        db_read_wait_ms=db_read_wait_ms,
+                        db_read_ms=db_read_ms,
+                        llm_ms=llm_ms,
+                        db_save_wait_ms=db_save_wait_ms,
+                        db_save_ms=db_save_ms,
+                        task_started_at=task_started_at,
+                    )
+            else:
+                llm_ms = _elapsed_ms(llm_started_at)
+                try:
+                    (
+                        saved,
+                        save_reused,
+                        db_save_wait_ms,
+                        db_save_ms,
+                    ) = await self._store_success(
+                        task_id=task_id,
+                        item=claimed_item,
                         outcome=outcome,
                     )
+                except Exception as storage_error:
+                    recovery_attempted = True
+                    await self._recover_processing_failure(
+                        task_id=task_id,
+                        item=claimed_item,
+                        error=storage_error,
+                    )
+                else:
+                    if saved:
+                        await self._refresh_task(task_id)
+                    self._log_item_completion(
+                        task_id=task_id,
+                        job_id=job_id,
+                        item=claimed_item,
+                        outcome=(
+                            "reused_after_llm"
+                            if save_reused
+                            else ("succeeded" if saved else "lease_lost")
+                        ),
+                        llm_wait_ms=llm_wait_ms,
+                        db_read_wait_ms=db_read_wait_ms,
+                        db_read_ms=db_read_ms,
+                        llm_ms=llm_ms,
+                        db_save_wait_ms=db_save_wait_ms,
+                        db_save_ms=db_save_ms,
+                        task_started_at=task_started_at,
+                    )
+            finally:
+                await _cancel_background_task(item_lease_heartbeat)
+        except asyncio.CancelledError:
+            if claimed_item is not None:
+                await self._shield_cleanup(
+                    self._release_item_claim(claimed_item, job_id=job_id)
+                )
+            raise
         except Exception as error:
-            logger.exception(
-                "Import item processing failed unexpectedly; attempting "
-                "terminal recovery: task_id={}, raw_posting_id={}, error={}",
+            logger.error(
+                "Import item processing failed unexpectedly: task_id={}, "
+                "job_id={}, worker_id={}, attempt_count={}, error_type={}",
                 task_id,
-                item.raw_posting_id,
-                error,
+                job_id,
+                self._worker_id,
+                claimed_item.attempt_count if claimed_item is not None else "unknown",
+                type(error).__name__,
             )
+            if claimed_item is None or recovery_attempted:
+                raise
             await self._recover_processing_failure(
                 task_id=task_id,
-                item=item,
+                item=claimed_item,
                 error=error,
             )
+        finally:
+            if waiting_registered:
+                self._waiting_llm -= 1
 
-    async def _mark_item_processing(
+    async def _claim_next_task(self) -> ImportTaskClaim | None:
+        async with self._database_session(
+            operation="claim_task",
+            task_id="pending",
+            job_id="batch",
+            attempt_count=0,
+        ) as (session, _wait_ms):
+            now = datetime.now(UTC)
+            repository = self._import_repository_factory(session)
+            claim = await repository.claim_next_task(
+                worker_id=self._worker_id,
+                now=now,
+                locked_until=now + self._lease_duration,
+            )
+            if claim is not None:
+                await session.commit()
+            return claim
+
+    async def _load_task_payloads(
         self,
-        item: ImportWorkItem,
-        session: AsyncSession | None = None,
-    ) -> None:
-        async def _do_mark(s: AsyncSession) -> None:
-            repository = self._import_repository_factory(s)
-            await repository.mark_item_processing(
-                item_id=item.item_id,
-                raw_posting_id=item.raw_posting_id,
+        task_id: str,
+    ) -> tuple[list[ImportWorkItem], tuple[FieldCatalogEntry, ...]]:
+        async with self._database_session(
+            operation="load_task",
+            task_id=task_id,
+            job_id="batch",
+            attempt_count=0,
+        ) as (session, _wait_ms):
+            repository = self._import_repository_factory(session)
+            work_items = await repository.list_processable_items(task_id)
+            if not work_items:
+                return [], ()
+            field_repository = self._occupation_field_repository_factory(session)
+            published_fields = await field_repository.list_published()
+            return (
+                work_items,
+                tuple(
+                    FieldCatalogEntry(
+                        code=field.code,
+                        display_name=field.display_name,
+                        description=field.description,
+                    )
+                    for field in published_fields
+                ),
             )
 
-        if session is not None:
-            await _do_mark(session)
-        else:
-            async with self._session_factory() as new_session:
-                await _do_mark(new_session)
-                await new_session.commit()
+    async def _claim_and_load_item(
+        self,
+        *,
+        task_id: str,
+        item_id: int,
+    ) -> tuple[ClaimedImportWorkItem | None, bool, float, float]:
+        started_at = perf_counter()
+        claimed: ClaimedImportWorkItem | None = None
+        reused = False
+        async with self._database_session(
+            operation="claim_item",
+            task_id=task_id,
+            job_id=f"item:{item_id}",
+            attempt_count=0,
+        ) as (session, wait_ms):
+            now = datetime.now(UTC)
+            import_repository = self._import_repository_factory(session)
+            claimed = await import_repository.claim_item(
+                task_id=task_id,
+                item_id=item_id,
+                worker_id=self._worker_id,
+                now=now,
+                locked_until=now + self._lease_duration,
+            )
+            if claimed is None:
+                return None, False, wait_ms, _elapsed_ms(started_at)
+
+            extraction_fingerprint = self._fingerprint(claimed)
+            extraction_repository = self._extraction_repository_factory(session)
+            existing_run = await extraction_repository.find_succeeded_by_fingerprint(
+                extraction_fingerprint
+            )
+            if not isinstance(existing_run, ExtractionRun):
+                existing_run = None
+            if existing_run is not None and existing_run.job_version_id is not None:
+                job_skill_repository = self._job_skill_repository_factory(session)
+                await job_skill_repository.add_job_version_source(
+                    job_version_id=existing_run.job_version_id,
+                    raw_posting_id=claimed.raw_posting_id,
+                    contribution_weight=1,
+                )
+                completed = await import_repository.record_item_outcome(
+                    item_id=claimed.item_id,
+                    raw_posting_id=claimed.raw_posting_id,
+                    worker_id=claimed.worker_id,
+                    attempt_count=claimed.attempt_count,
+                    succeeded=True,
+                    now=datetime.now(UTC),
+                )
+                if not completed:
+                    raise RuntimeError("领取后的岗位明细所有权意外丢失")
+                reused = True
+            await session.commit()
+
+        if reused:
+            await self._refresh_task(task_id)
+        return claimed, reused, wait_ms, _elapsed_ms(started_at)
+
+    async def _call_llm(
+        self,
+        *,
+        task_id: str,
+        job_id: str,
+        item: ClaimedImportWorkItem,
+        fields: tuple[FieldCatalogEntry, ...],
+    ) -> JobExtractionOutcome:
+        self._active_llm += 1
+        logger.info(
+            "Import item LLM request started: task_id={}, job_id={}, "
+            "worker_id={}, attempt_count={}, active_tasks={}, waiting_llm={}, "
+            "active_llm={}, postgres_pool={}",
+            task_id,
+            job_id,
+            item.worker_id,
+            item.attempt_count,
+            self._active_tasks,
+            self._waiting_llm,
+            self._active_llm,
+            self._pool_status(),
+        )
+        try:
+            return await self._extractor.extract(
+                item.cleaning_result,
+                fields=fields,
+            )
+        finally:
+            self._active_llm -= 1
 
     async def _store_success(
         self,
-        session: AsyncSession,
         *,
         task_id: str,
-        item: ImportWorkItem,
+        item: ClaimedImportWorkItem,
         outcome: JobExtractionOutcome,
-    ) -> None:
+    ) -> tuple[bool, bool, float, float]:
         finished_at = datetime.now(UTC)
         extraction_id = f"ext_{uuid4().hex}"
-        extraction_fingerprint = build_extraction_fingerprint(
-            content_hash=item.content_hash,
-            model_name=self._extractor.model_name,
-            prompt_version=self._extractor.prompt_version,
-            schema_version=self._extractor.schema_version,
-            extractor_version=self._extractor.extractor_version,
-        )
+        extraction_fingerprint = self._fingerprint(item)
         run = ExtractionRun(
             extraction_id=extraction_id,
             raw_posting_id=item.raw_posting_id,
@@ -318,11 +590,53 @@ class ImportWorker:
             extractor_version=self._extractor.extractor_version,
         )
         evidence_by_segment = {evidence.segment_id: evidence for evidence in evidences}
-
-        if True:
+        save_started_at = perf_counter()
+        async with self._database_session(
+            operation="save_success",
+            task_id=task_id,
+            job_id=_stable_id("job", item.source_id, item.external_id),
+            attempt_count=item.attempt_count,
+        ) as (session, wait_ms):
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
             job_skill_repository = self._job_skill_repository_factory(session)
+            active_claim = await import_repository.lock_active_item_claim(
+                item_id=item.item_id,
+                worker_id=item.worker_id,
+                attempt_count=item.attempt_count,
+                now=datetime.now(UTC),
+            )
+            if not active_claim:
+                self._lease_expirations += 1
+                return False, False, wait_ms, _elapsed_ms(save_started_at)
+
+            # The advisory lock is intentionally acquired only for the short
+            # idempotent save transaction, never while the LLM is running.
+            await extraction_repository.lock_fingerprint(extraction_fingerprint)
+            existing_run = await extraction_repository.find_succeeded_by_fingerprint(
+                extraction_fingerprint
+            )
+            if isinstance(existing_run, ExtractionRun) and (
+                existing_run.job_version_id is not None
+            ):
+                await job_skill_repository.add_job_version_source(
+                    job_version_id=existing_run.job_version_id,
+                    raw_posting_id=item.raw_posting_id,
+                    contribution_weight=1,
+                )
+                completed = await import_repository.record_item_outcome(
+                    item_id=item.item_id,
+                    raw_posting_id=item.raw_posting_id,
+                    worker_id=item.worker_id,
+                    attempt_count=item.attempt_count,
+                    succeeded=True,
+                    now=finished_at,
+                )
+                if not completed:
+                    raise RuntimeError("保存复用结果时岗位明细所有权丢失")
+                await session.commit()
+                return True, True, wait_ms, _elapsed_ms(save_started_at)
+
             extraction_repository.add_run(run)
             await extraction_repository.flush()
             extraction_repository.add_evidences(evidences)
@@ -446,23 +760,28 @@ class ImportWorker:
             await job_skill_repository.flush()
             job_skill_repository.add_job_skill_evidences(evidence_links)
             await job_skill_repository.flush()
-            await import_repository.record_item_outcome(
+            completed = await import_repository.record_item_outcome(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
+                worker_id=item.worker_id,
+                attempt_count=item.attempt_count,
                 succeeded=True,
+                now=finished_at,
             )
+            if not completed:
+                raise RuntimeError("保存抽取结果时岗位明细所有权丢失")
             await session.commit()
-            await self._refresh_task(task_id)
+            return True, False, wait_ms, _elapsed_ms(save_started_at)
 
     async def _store_failure(
         self,
-        session: AsyncSession,
         *,
         task_id: str,
-        item: ImportWorkItem,
+        item: ClaimedImportWorkItem,
         error: JobExtractionError,
+        error_code: str,
         latency_ms: int,
-    ) -> None:
+    ) -> tuple[bool, float, float]:
         finished_at = datetime.now(UTC)
         error_message = str(error)[:_MAX_ERROR_MESSAGE_LENGTH]
         run = ExtractionRun(
@@ -472,58 +791,95 @@ class ImportWorker:
             model_name=self._extractor.model_name,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
-            extraction_fingerprint=build_extraction_fingerprint(
-                content_hash=item.content_hash,
-                model_name=self._extractor.model_name,
-                prompt_version=self._extractor.prompt_version,
-                schema_version=self._extractor.schema_version,
-                extractor_version=self._extractor.extractor_version,
-            ),
+            extraction_fingerprint=self._fingerprint(item),
             status=ExtractionStatus.FAILED.value,
             error_message=error_message,
             latency_ms=latency_ms,
             finished_at=finished_at,
         )
-
-        if True:
+        save_started_at = perf_counter()
+        async with self._database_session(
+            operation="save_failure",
+            task_id=task_id,
+            job_id=_stable_id("job", item.source_id, item.external_id),
+            attempt_count=item.attempt_count,
+        ) as (session, wait_ms):
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
+            active_claim = await import_repository.lock_active_item_claim(
+                item_id=item.item_id,
+                worker_id=item.worker_id,
+                attempt_count=item.attempt_count,
+                now=datetime.now(UTC),
+            )
+            if not active_claim:
+                self._lease_expirations += 1
+                return False, wait_ms, _elapsed_ms(save_started_at)
             extraction_repository.add_run(run)
-            await import_repository.record_item_outcome(
+            completed = await import_repository.record_item_outcome(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
+                worker_id=item.worker_id,
+                attempt_count=item.attempt_count,
                 succeeded=False,
-                error_code="LLM_EXTRACTION_FAILED",
+                now=finished_at,
+                error_code=error_code,
                 error_message=error_message,
             )
+            if not completed:
+                raise RuntimeError("保存抽取失败状态时岗位明细所有权丢失")
             await session.commit()
-            await self._refresh_task(task_id)
+            return True, wait_ms, _elapsed_ms(save_started_at)
 
     async def _recover_processing_failure(
         self,
         *,
         task_id: str,
-        item: ImportWorkItem,
+        item: ClaimedImportWorkItem,
         error: Exception,
     ) -> None:
         error_message = (f"岗位抽取处理异常：{type(error).__name__}: {error}")[
             :_MAX_ERROR_MESSAGE_LENGTH
         ]
-
-        async with self._session_factory() as session:
+        async with self._database_session(
+            operation="recover_failure",
+            task_id=task_id,
+            job_id=_stable_id("job", item.source_id, item.external_id),
+            attempt_count=item.attempt_count,
+        ) as (session, _wait_ms):
+            now = datetime.now(UTC)
             repository = self._import_repository_factory(session)
-            await repository.record_processing_failure(
+            recovered = await repository.record_processing_failure(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
+                worker_id=item.worker_id,
+                attempt_count=item.attempt_count,
+                now=now,
                 error_code=_UNEXPECTED_PROCESSING_ERROR_CODE,
                 error_message=error_message,
             )
             await session.commit()
-        await self._refresh_task(task_id)
+        if recovered:
+            await self._refresh_task(task_id)
+        else:
+            self._lease_expirations += 1
+            logger.warning(
+                "Import item recovery skipped after lease ownership changed: "
+                "task_id={}, job_id={}, worker_id={}, attempt_count={}",
+                task_id,
+                _stable_id("job", item.source_id, item.external_id),
+                item.worker_id,
+                item.attempt_count,
+            )
 
     async def _refresh_task(self, task_id: str) -> None:
         became_terminal = False
-        async with self._session_factory() as session:
+        async with self._database_session(
+            operation="refresh_task",
+            task_id=task_id,
+            job_id="batch",
+            attempt_count=0,
+        ) as (session, _wait_ms):
             repository = self._import_repository_factory(session)
             became_terminal = await repository.refresh_task_progress(task_id)
             if became_terminal:
@@ -536,24 +892,268 @@ class ImportWorker:
 
     async def _release_task_claim(
         self,
-        task_id: str,
-        *,
-        claimed_at: datetime,
+        claim: ImportTaskClaim,
     ) -> None:
-        async with self._session_factory() as session:
+        async with self._database_session(
+            operation="release_task",
+            task_id=claim.task_id,
+            job_id="batch",
+            attempt_count=claim.attempt_count,
+        ) as (session, _wait_ms):
             repository = self._import_repository_factory(session)
             released = await repository.release_task_claim(
-                task_id,
-                claimed_at=claimed_at,
+                claim.task_id,
+                worker_id=self._worker_id,
+                attempt_count=claim.attempt_count,
                 now=datetime.now(UTC),
             )
             await session.commit()
         if not released:
             logger.warning(
                 "Import worker claim was not released because ownership changed: "
-                "task_id={}",
-                task_id,
+                "task_id={}, job_id=batch, worker_id={}, attempt_count={}",
+                claim.task_id,
+                self._worker_id,
+                claim.attempt_count,
             )
+
+    async def _release_item_claim(
+        self,
+        item: ClaimedImportWorkItem,
+        *,
+        job_id: str,
+    ) -> None:
+        async with self._database_session(
+            operation="release_item",
+            task_id=item.task_id,
+            job_id=job_id,
+            attempt_count=item.attempt_count,
+        ) as (session, _wait_ms):
+            repository = self._import_repository_factory(session)
+            released = await repository.release_item_claim(
+                item_id=item.item_id,
+                worker_id=item.worker_id,
+                attempt_count=item.attempt_count,
+                now=datetime.now(UTC),
+            )
+            await session.commit()
+        logger.info(
+            "Import item cancellation cleanup: task_id={}, job_id={}, "
+            "worker_id={}, attempt_count={}, released={}",
+            item.task_id,
+            job_id,
+            item.worker_id,
+            item.attempt_count,
+            released,
+        )
+
+    async def _maintain_task_lease(self, claim: ImportTaskClaim) -> None:
+        while True:
+            await asyncio.sleep(self._lease_renew_interval)
+            try:
+                async with self._database_session(
+                    operation="renew_task_lease",
+                    task_id=claim.task_id,
+                    job_id="batch",
+                    attempt_count=claim.attempt_count,
+                ) as (session, _wait_ms):
+                    now = datetime.now(UTC)
+                    repository = self._import_repository_factory(session)
+                    renewed = await repository.renew_task_lease(
+                        claim.task_id,
+                        worker_id=self._worker_id,
+                        attempt_count=claim.attempt_count,
+                        now=now,
+                        locked_until=now + self._lease_duration,
+                    )
+                    await session.commit()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.error(
+                    "Import task lease renewal failed: task_id={}, job_id=batch, "
+                    "worker_id={}, attempt_count={}, error_type={}",
+                    claim.task_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                    type(error).__name__,
+                )
+                continue
+            if not renewed:
+                self._lease_expirations += 1
+                logger.warning(
+                    "Import task lease ownership lost: task_id={}, job_id=batch, "
+                    "worker_id={}, attempt_count={}, lease_expirations={}",
+                    claim.task_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                    self._lease_expirations,
+                )
+                return
+
+    async def _maintain_item_lease(
+        self,
+        item: ClaimedImportWorkItem,
+        *,
+        job_id: str,
+    ) -> None:
+        while True:
+            await asyncio.sleep(self._lease_renew_interval)
+            try:
+                async with self._database_session(
+                    operation="renew_item_lease",
+                    task_id=item.task_id,
+                    job_id=job_id,
+                    attempt_count=item.attempt_count,
+                ) as (session, _wait_ms):
+                    now = datetime.now(UTC)
+                    repository = self._import_repository_factory(session)
+                    renewed = await repository.renew_item_lease(
+                        item_id=item.item_id,
+                        worker_id=item.worker_id,
+                        attempt_count=item.attempt_count,
+                        now=now,
+                        locked_until=now + self._lease_duration,
+                    )
+                    await session.commit()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.error(
+                    "Import item lease renewal failed: task_id={}, job_id={}, "
+                    "worker_id={}, attempt_count={}, error_type={}",
+                    item.task_id,
+                    job_id,
+                    item.worker_id,
+                    item.attempt_count,
+                    type(error).__name__,
+                )
+                continue
+            if not renewed:
+                self._lease_expirations += 1
+                logger.warning(
+                    "Import item lease ownership lost: task_id={}, job_id={}, "
+                    "worker_id={}, attempt_count={}, lease_expirations={}",
+                    item.task_id,
+                    job_id,
+                    item.worker_id,
+                    item.attempt_count,
+                    self._lease_expirations,
+                )
+                return
+
+    @asynccontextmanager
+    async def _database_session(
+        self,
+        *,
+        operation: str,
+        task_id: str,
+        job_id: str,
+        attempt_count: int,
+    ) -> AsyncIterator[tuple[AsyncSession, float]]:
+        wait_started_at = perf_counter()
+        async with self._db_semaphore:
+            slot_wait_ms = _elapsed_ms(wait_started_at)
+            connection_wait_ms = 0.0
+            operation_started_at = perf_counter()
+            try:
+                async with self._session_factory() as session:
+                    connection_wait_started_at = perf_counter()
+                    await session.connection()
+                    connection_wait_ms = _elapsed_ms(connection_wait_started_at)
+                    yield session, slot_wait_ms + connection_wait_ms
+            finally:
+                logger.debug(
+                    "Import database operation complete: operation={}, task_id={}, "
+                    "job_id={}, worker_id={}, attempt_count={}, "
+                    "db_slot_wait_ms={}, db_connection_wait_ms={}, db_wait_ms={}, "
+                    "db_operation_ms={}, postgres_pool={}",
+                    operation,
+                    task_id,
+                    job_id,
+                    self._worker_id,
+                    attempt_count,
+                    slot_wait_ms,
+                    connection_wait_ms,
+                    slot_wait_ms + connection_wait_ms,
+                    _elapsed_ms(operation_started_at),
+                    self._pool_status(),
+                )
+
+    def _fingerprint(
+        self,
+        item: ImportWorkItem | ClaimedImportWorkItem,
+    ) -> str:
+        return build_extraction_fingerprint(
+            content_hash=item.content_hash,
+            model_name=self._extractor.model_name,
+            prompt_version=self._extractor.prompt_version,
+            schema_version=self._extractor.schema_version,
+            extractor_version=self._extractor.extractor_version,
+        )
+
+    def _log_item_completion(
+        self,
+        *,
+        task_id: str,
+        job_id: str,
+        item: ClaimedImportWorkItem,
+        outcome: str,
+        llm_wait_ms: float,
+        db_read_wait_ms: float,
+        db_read_ms: float,
+        llm_ms: float,
+        db_save_wait_ms: float,
+        db_save_ms: float,
+        task_started_at: float,
+    ) -> None:
+        logger.info(
+            "Import item completed: task_id={}, job_id={}, worker_id={}, "
+            "attempt_count={}, outcome={}, active_tasks={}, waiting_llm={}, "
+            "active_llm={}, db_read_wait_ms={}, db_read_ms={}, llm_wait_ms={}, "
+            "llm_ms={}, db_save_wait_ms={}, db_save_ms={}, task_total_ms={}, "
+            "claim_failures={}, lease_expirations={}, retry_count={}, "
+            "postgres_pool={}",
+            task_id,
+            job_id,
+            item.worker_id,
+            item.attempt_count,
+            outcome,
+            self._active_tasks,
+            self._waiting_llm,
+            self._active_llm,
+            db_read_wait_ms,
+            db_read_ms,
+            llm_wait_ms,
+            llm_ms,
+            db_save_wait_ms,
+            db_save_ms,
+            _elapsed_ms(task_started_at),
+            self._claim_failures,
+            self._lease_expirations,
+            self._task_retries,
+            self._pool_status(),
+        )
+
+    def _pool_status(self) -> str:
+        factory_options = getattr(self._session_factory, "kw", {})
+        engine = (
+            factory_options.get("bind") if isinstance(factory_options, dict) else None
+        )
+        pool = getattr(engine, "pool", None)
+        status = getattr(pool, "status", None)
+        return str(status()) if callable(status) else "unavailable"
+
+    @staticmethod
+    async def _shield_cleanup(
+        cleanup: Coroutine[Any, Any, None],
+    ) -> None:
+        cleanup_task = asyncio.create_task(cleanup)
+        try:
+            await asyncio.shield(cleanup_task)
+        except asyncio.CancelledError:
+            with suppress(Exception):
+                await cleanup_task
 
     async def _wait_for_next_poll(self) -> None:
         try:
@@ -568,7 +1168,7 @@ class ImportWorker:
 def _build_evidences(
     *,
     extraction_id: str,
-    item: ImportWorkItem,
+    item: ImportWorkItem | ClaimedImportWorkItem,
     outcome: JobExtractionOutcome,
     extractor_version: str,
 ) -> list[Evidence]:
@@ -601,6 +1201,41 @@ def _build_evidences(
             key=lambda pair: (segments[pair[0]].source_order, pair[0]),
         )
     ]
+
+
+def _llm_error_code(error: Exception) -> str:
+    messages: list[str] = []
+    current: BaseException | None = error
+    while current is not None:
+        messages.append(f"{type(current).__name__}: {current}".lower())
+        current = current.__cause__ or current.__context__
+    detail = " ".join(messages)
+    if "timeout" in detail or "超时" in detail:
+        return "LLM_TIMEOUT"
+    if "429" in detail or "rate limit" in detail or "限流" in detail:
+        return "LLM_RATE_LIMITED"
+    if any(
+        marker in detail
+        for marker in (
+            "validation",
+            "invalid output",
+            "unexpected model behavior",
+            "不符合契约",
+            "格式",
+        )
+    ):
+        return "LLM_INVALID_OUTPUT"
+    return "LLM_EXTRACTION_FAILED"
+
+
+def _elapsed_ms(started_at: float) -> float:
+    return round((perf_counter() - started_at) * 1000, 2)
+
+
+async def _cancel_background_task(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 def _stable_id(prefix: str, *parts: str) -> str:
