@@ -87,7 +87,7 @@ def make_extraction_data(
     first_body = body_segment_ids[0]
     skill_body = body_segment_ids[-1]
     return {
-        "schema_version": "1.2.0",
+        "schema_version": "1.3.0",
         "normalized_title": "高级机器学习工程师",
         "normalized_title_confidence": 0.98,
         "normalized_title_evidence_segment_ids": [title_segment_id],
@@ -112,7 +112,7 @@ def make_extraction_data(
         "skills": [
             {
                 "name": "Python",
-                "category": "programming_language",
+                "category": "software_development",
                 "requirement_type": "required",
                 "weight": 0.95,
                 "confidence": 0.99,
@@ -196,14 +196,28 @@ def test_extractor_uses_dashscope_thinking_parameter() -> None:
 
 
 @pytest.mark.parametrize(
-    ("model_name", "uses_json_object_mode"),
+    ("base_url", "model_name", "uses_json_object_mode"),
     [
-        ("qwen3.5-plus", True),
-        ("qwen-plus", False),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen3.5-plus",
+            True,
+        ),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen-plus",
+            False,
+        ),
+        (
+            "https://api.siliconflow.cn/v1",
+            "Qwen/Qwen3.5-35B-A3B",
+            True,
+        ),
     ],
 )
 def test_qwen_extractor_uses_prompted_json_output(
     monkeypatch: pytest.MonkeyPatch,
+    base_url: str,
     model_name: str,
     uses_json_object_mode: bool,
 ) -> None:
@@ -242,7 +256,7 @@ def test_qwen_extractor_uses_prompted_json_output(
         http_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_request))
         qwen_client = AsyncOpenAI(
             api_key="secret-key",
-            base_url=("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            base_url=base_url,
             http_client=http_client,
         )
         monkeypatch.setattr(
@@ -250,7 +264,7 @@ def test_qwen_extractor_uses_prompted_json_output(
             MagicMock(return_value=qwen_client),
         )
         settings = make_settings(
-            llm_base_url=("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            llm_base_url=base_url,
             llm_model=model_name,
             llm_thinking_enabled=False,
         )
@@ -289,6 +303,9 @@ def test_qwen_extractor_uses_prompted_json_output(
         for message in messages
         if isinstance(message, dict)
     )
+    if base_url.startswith("https://api.siliconflow.cn"):
+        assert messages[0]["role"] == "system"
+        assert sum(message.get("role") == "system" for message in messages) == 1
 
 
 @pytest.mark.parametrize(
@@ -732,7 +749,7 @@ def make_worker_components(
             skill_id="skill_python",
             name="Python",
             normalized_name="python",
-            category="programming_language",
+            category="software_development",
             status="draft",
         )
     )
@@ -752,9 +769,9 @@ def make_worker_components(
     skill_resolution_notifier = MagicMock()
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
-    extractor.prompt_version = "1.2.0"
-    extractor.schema_version = "1.2.0"
-    extractor.extractor_version = "llm-job-extractor/1.2.0"
+    extractor.prompt_version = "1.3.0"
+    extractor.schema_version = "1.3.0"
+    extractor.extractor_version = "llm-job-extractor/1.3.0"
     session_factory = FakeSessionFactory()
 
     async def extract_without_database_session(
@@ -850,7 +867,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     skill_args = job_skill_repository.ensure_skill.await_args.kwargs
     assert skill_args["name"] == "Python"
     assert skill_args["normalized_name"] == "python"
-    assert skill_args["category"] == "programming_language"
+    assert skill_args["category"] == "software_development"
     relations = job_skill_repository.add_job_version_skills.call_args.args[0]
     assert len(relations) == 1
     assert isinstance(relations[0], JobVersionSkill)

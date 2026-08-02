@@ -33,7 +33,7 @@ def make_skill(
         skill_id=skill_id,
         name="Python",
         normalized_name="python",
-        category="programming_language",
+        category="software_development",
         status=status,
         merged_into_skill_id=merged_into_skill_id,
     )
@@ -147,7 +147,7 @@ def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
             proposed_skill_id="skill_proposed",
             name="PYTHON",
             normalized_name="python",
-            category="programming_language",
+            category="software_development",
         )
     )
 
@@ -167,7 +167,7 @@ def test_repository_resolves_existing_alias_before_inserting() -> None:
             proposed_skill_id="skill_proposed",
             name="Py",
             normalized_name="py",
-            category="programming_language",
+            category="software_development",
         )
     )
 

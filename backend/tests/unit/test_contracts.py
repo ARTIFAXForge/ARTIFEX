@@ -8,11 +8,37 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
+from artifex.models.enums import SkillCategory
+
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACTS = ROOT / "contracts"
 DATA_CONTRACTS = CONTRACTS / "data"
 API_EXAMPLES = CONTRACTS / "api" / "examples"
+
+EXPECTED_SKILL_CATEGORIES = (
+    "software_development",
+    "data_ai",
+    "digital_tools",
+    "infrastructure_network",
+    "cybersecurity_privacy",
+    "hardware_automation",
+    "science_engineering",
+    "quantitative_methods",
+    "business_finance",
+    "sales_marketing",
+    "operations_supply_chain",
+    "service_customer",
+    "law_policy_compliance",
+    "quality_safety",
+    "domain_knowledge",
+    "design_creative",
+    "education_training",
+    "language_communication",
+    "interpersonal",
+    "management_leadership",
+    "physical_practical",
+)
 
 
 def load_json(path: Path) -> Any:
@@ -196,6 +222,10 @@ def test_job_extraction_skill_category_matches_openapi() -> None:
     assert extraction_schema["$defs"]["extracted_skill"]["properties"]["category"][
         "enum"
     ] == openapi_schema["enum"]
+
+
+def test_skill_category_is_the_flat_universal_taxonomy() -> None:
+    assert tuple(item.value for item in SkillCategory) == EXPECTED_SKILL_CATEGORIES
 
 
 def test_job_extraction_rejects_downstream_generated_ids() -> None:

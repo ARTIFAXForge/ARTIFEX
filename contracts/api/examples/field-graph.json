@@ -29,7 +29,7 @@
         "node_type": "skill",
         "label": "RAG",
         "properties": {
-          "category": "ai_application"
+          "category": "data_ai"
         }
       }
     ],

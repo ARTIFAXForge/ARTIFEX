@@ -925,6 +925,12 @@
         <span title="导入阶段墙钟时间除以原始输入条数，包含重试">
           <strong id="header-average-processing-time">—</strong>平均/条
         </span>
+        <span title="发布后的唯一技能节点数量">
+          <strong id="header-skill-total">—</strong>技能总数
+        </span>
+        <span title="重复技能引用次数除以技能引用总次数；每个技能首次出现不计复用">
+          <strong id="header-skill-reuse-rate">—</strong>技能复用率
+        </span>
         <span class="database-stat">
           <strong id="header-database">—</strong>数据库
         </span>
@@ -1404,6 +1410,22 @@
                   minimumFractionDigits: 3,
                   maximumFractionDigits: 3,
                 })} 秒`
+              : "—";
+          const skillMetrics =
+            graph.skill_metrics && typeof graph.skill_metrics === "object"
+              ? graph.skill_metrics
+              : {};
+          const rawSkillTotal = skillMetrics.total_skills;
+          const skillTotal = Number(rawSkillTotal);
+          document.getElementById("header-skill-total").textContent =
+            rawSkillTotal !== undefined && Number.isFinite(skillTotal)
+              ? skillTotal.toLocaleString("zh-CN")
+              : "—";
+          const rawSkillReuseRate = skillMetrics.skill_reuse_rate_percent;
+          const skillReuseRate = Number(rawSkillReuseRate);
+          document.getElementById("header-skill-reuse-rate").textContent =
+            rawSkillReuseRate !== undefined && Number.isFinite(skillReuseRate)
+              ? `${skillReuseRate.toFixed(2)}%`
               : "—";
           document.getElementById("header-database").textContent =
             String(graph.database || "neo4j");

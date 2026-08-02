@@ -67,7 +67,7 @@ def projection() -> JobGraphProjection:
         skill_id="skill_python",
         name="Python",
         normalized_name="python",
-        category="programming_language",
+        category="software_development",
         description=None,
         status="approved",
         requirement_type="required",

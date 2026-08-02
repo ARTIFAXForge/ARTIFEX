@@ -22,7 +22,7 @@
         "node_type": "skill",
         "label": "Python",
         "properties": {
-          "category": "programming_language"
+          "category": "software_development"
         }
       },
       {
@@ -30,7 +30,7 @@
         "node_type": "skill",
         "label": "RAG",
         "properties": {
-          "category": "ai_application"
+          "category": "data_ai"
         }
       }
     ],

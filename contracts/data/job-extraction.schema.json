@@ -26,7 +26,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.2.0"
+      "const": "1.3.0"
     },
     "normalized_title": {
       "type": "string",
@@ -158,16 +158,27 @@
         "category": {
           "type": "string",
           "enum": [
-            "programming_language",
-            "framework",
-            "database",
-            "cloud_native",
-            "ai_foundation",
-            "ai_application",
-            "data_engineering",
-            "iot",
-            "engineering_practice",
-            "soft_skill"
+            "software_development",
+            "data_ai",
+            "digital_tools",
+            "infrastructure_network",
+            "cybersecurity_privacy",
+            "hardware_automation",
+            "science_engineering",
+            "quantitative_methods",
+            "business_finance",
+            "sales_marketing",
+            "operations_supply_chain",
+            "service_customer",
+            "law_policy_compliance",
+            "quality_safety",
+            "domain_knowledge",
+            "design_creative",
+            "education_training",
+            "language_communication",
+            "interpersonal",
+            "management_leadership",
+            "physical_practical"
           ]
         },
         "requirement_type": {

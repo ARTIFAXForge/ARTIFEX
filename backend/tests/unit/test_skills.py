@@ -140,7 +140,7 @@ def test_create_skill_normalizes_names_and_preserves_aliases() -> None:
         service.create_skill(
             CreateSkillCommand(
                 skill_name=" Python ",
-                category="programming_language",
+                category="software_development",
                 description=None,
                 aliases=["Py", "Python 3"],
             )
@@ -174,7 +174,7 @@ def test_create_skill_rejects_semantically_duplicate_names(
             service.create_skill(
                 CreateSkillCommand(
                     skill_name="Python",
-                    category="programming_language",
+                    category="software_development",
                     description=None,
                     aliases=aliases,
                 )
@@ -192,7 +192,7 @@ def test_create_skill_checks_canonical_and_alias_namespaces_together() -> None:
             service.create_skill(
                 CreateSkillCommand(
                     skill_name="Python",
-                    category="programming_language",
+                category="software_development",
                     description=None,
                     aliases=["Py"],
                 )
@@ -204,7 +204,7 @@ def test_create_skill_request_rejects_exact_duplicate_aliases() -> None:
     with pytest.raises(ValidationError):
         CreateSkillRequest(
             skill_name="Python",
-            category="programming_language",
+            category="software_development",
             aliases=["Py", "Py"],
         )
 
@@ -343,14 +343,14 @@ def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> No
         skill_id="skill_python",
         name="Python",
         normalized_name="python",
-        category="programming_language",
+        category="software_development",
         status="draft",
     )
     source = Skill(
         skill_id="skill_python_development",
         name="Python Development",
         normalized_name="python development",
-        category="programming_language",
+        category="software_development",
         status="draft",
     )
     source_alias = SkillAlias(

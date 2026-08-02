@@ -27,11 +27,11 @@ _COMPOSITE = re.compile(r"[/、,，]|(?:\band\b)|(?:\bor\b)", re.IGNORECASE)
 _VENDOR_PREFIX = re.compile(r"^(?:microsoft|ms)[\s._-]+", re.IGNORECASE)
 
 _STABLE_ENTITY_CATEGORIES = {
-    "programming_language",
-    "framework",
-    "database",
-    "cloud_native",
-    "ai_foundation",
+    "software_development",
+    "digital_tools",
+    "infrastructure_network",
+    "cybersecurity_privacy",
+    "hardware_automation",
 }
 _SCOPE_TERMS = {
     "数据分析",

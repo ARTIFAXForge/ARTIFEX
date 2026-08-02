@@ -35,7 +35,7 @@ def make_profile(
     name: str,
     *,
     skill_id: str | None = None,
-    category: str = "engineering_practice",
+    category: str = "science_engineering",
     status: str = "draft",
     fields: tuple[str, ...] = (),
     job_prefix: str | None = None,
@@ -87,7 +87,7 @@ def decision_for(
 def test_resolver_matches_golden_merge_decisions(
     case: dict[str, object],
 ) -> None:
-    category = str(case.get("category", "engineering_practice"))
+    category = str(case.get("category", "science_engineering"))
     profiles = [
         make_profile(
             str(case["left"]),
@@ -158,14 +158,14 @@ def test_resolver_keeps_scope_extensions_independent() -> None:
         make_profile(
             "Python",
             skill_id="skill_python",
-            category="programming_language",
+            category="software_development",
             fields=shared_fields,
             job_prefix="python",
         ),
         make_profile(
             "Python数据分析",
             skill_id="skill_python_analysis",
-            category="programming_language",
+            category="software_development",
             fields=shared_fields,
             job_prefix="python_analysis",
         ),
@@ -182,9 +182,9 @@ def test_resolver_keeps_scope_extensions_independent() -> None:
 
 def test_resolver_keeps_semantic_punctuation_languages_independent() -> None:
     profiles = [
-        make_profile("C", skill_id="skill_c", category="programming_language"),
-        make_profile("C++", skill_id="skill_cpp", category="programming_language"),
-        make_profile("C#", skill_id="skill_csharp", category="programming_language"),
+        make_profile("C", skill_id="skill_c", category="software_development"),
+        make_profile("C++", skill_id="skill_cpp", category="software_development"),
+        make_profile("C#", skill_id="skill_csharp", category="software_development"),
     ]
 
     plan = JointOpenWorldSkillResolver().resolve(profiles)
@@ -198,28 +198,28 @@ def test_resolver_requires_context_for_ability_suffix() -> None:
         make_profile(
             "快速学习",
             skill_id="skill_fast_learning",
-            category="soft_skill",
+            category="interpersonal",
             fields=dense_fields,
             job_prefix="fast_base",
         ),
         make_profile(
             "快速学习能力",
             skill_id="skill_fast_learning_ability",
-            category="soft_skill",
+            category="interpersonal",
             fields=dense_fields,
             job_prefix="fast_ability",
         ),
         make_profile(
             "销售",
             skill_id="skill_sales",
-            category="soft_skill",
+            category="interpersonal",
             fields=dense_fields,
             job_prefix="sales_base",
         ),
         make_profile(
             "销售能力",
             skill_id="skill_sales_ability",
-            category="soft_skill",
+            category="interpersonal",
             fields=dense_fields,
             job_prefix="sales_ability",
         ),
@@ -275,12 +275,12 @@ def test_resolver_does_not_treat_upper_concept_parentheses_as_alias() -> None:
         make_profile(
             "Python",
             skill_id="skill_python",
-            category="programming_language",
+            category="software_development",
         ),
         make_profile(
             "编程语言(Python)",
             skill_id="skill_programming_language_python",
-            category="programming_language",
+            category="software_development",
         ),
     ]
 
@@ -320,12 +320,12 @@ def test_resolver_merges_explicit_parenthetical_aliases() -> None:
         make_profile(
             "自然语言处理(NLP)",
             skill_id="skill_natural_language_processing",
-            category="ai_foundation",
+            category="data_ai",
         ),
         make_profile(
             "NLP",
             skill_id="skill_nlp",
-            category="ai_foundation",
+            category="data_ai",
         ),
     ]
 
@@ -360,28 +360,28 @@ def test_resolver_keeps_numeric_and_version_modifiers_independent() -> None:
         make_profile(
             "TensorFlow 1.x 深度学习框架应用开发",
             skill_id="skill_tensorflow_1",
-            category="framework",
+            category="software_development",
             fields=dense_fields,
             job_prefix="tensorflow_1",
         ),
         make_profile(
             "TensorFlow 2.x 深度学习框架应用开发",
             skill_id="skill_tensorflow_2",
-            category="framework",
+            category="software_development",
             fields=dense_fields,
             job_prefix="tensorflow_2",
         ),
         make_profile(
             "Python 2 enterprise application development",
             skill_id="skill_python_2",
-            category="programming_language",
+            category="software_development",
             fields=dense_fields,
             job_prefix="python_2",
         ),
         make_profile(
             "Python 3 enterprise application development",
             skill_id="skill_python_3",
-            category="programming_language",
+            category="software_development",
             fields=dense_fields,
             job_prefix="python_3",
         ),
@@ -538,7 +538,7 @@ def test_resolver_is_order_stable_and_candidate_graph_is_sparse() -> None:
         make_profile(
             f"Skill {index:04d}",
             skill_id=f"skill_{index:04d}",
-            category="framework",
+            category="software_development",
         )
         for index in range(500)
     ]

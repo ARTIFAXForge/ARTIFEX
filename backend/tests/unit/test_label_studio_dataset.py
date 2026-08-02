@@ -47,7 +47,7 @@ def _record(record_id: str = "record_中文Ａ") -> DatasetRecord:
     responsibility_id = segments[1]["segment_id"]
     skill_id = segments[2]["segment_id"]
     annotation = {
-        "schema_version": "1.2.0",
+        "schema_version": "1.3.0",
         "normalized_title": "机器学习工程师",
         "normalized_title_confidence": 0.98,
         "normalized_title_evidence_segment_ids": [title_id],
@@ -72,7 +72,7 @@ def _record(record_id: str = "record_中文Ａ") -> DatasetRecord:
         "skills": [
             {
                 "name": "Python",
-                "category": "programming_language",
+                "category": "software_development",
                 "requirement_type": "required",
                 "weight": 0.95,
                 "confidence": 0.99,
@@ -103,8 +103,8 @@ def _record(record_id: str = "record_中文Ａ") -> DatasetRecord:
             }
         ],
         extraction_status="succeeded",
-        schema_version="1.2.0",
-        prompt_version="1.2.0",
+        schema_version="1.3.0",
+        prompt_version="1.3.0",
         model_name="test-model",
         extractor_version="test-extractor/1.0",
         raw_model_output={"original": True},
@@ -326,7 +326,7 @@ def test_missing_evidence_segment_is_not_assigned_fake_offsets() -> None:
 def test_label_config_uses_fast_review_and_conditional_editing() -> None:
     config = build_labeling_config(["artificial_intelligence"])
     assert 'Choice value="senior"' in config
-    assert 'Choice value="programming_language"' in config
+    assert 'Choice value="software_development"' in config
     assert 'Choice value="approved" html="直接通过" hotkey="1"' in config
     assert 'whenChoiceValue="modified"' in config
     assert 'whenChoiceValue="modified,uncertain,rejected"' in config

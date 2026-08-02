@@ -60,7 +60,7 @@ def test_repository_builds_traceable_projection_from_postgres_rows() -> None:
         "relation_confidence": Decimal("0.9000"),
         "skill_name": "Python",
         "skill_normalized_name": "python",
-        "skill_category": "programming_language",
+        "skill_category": "software_development",
         "skill_description": None,
         "skill_status": "approved",
     }

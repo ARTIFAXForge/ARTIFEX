@@ -33,7 +33,7 @@ def _record(record_id: str) -> DatasetRecord:
     responsibility_id = segments[1]["segment_id"]
     skill_id = segments[2]["segment_id"]
     annotation = {
-        "schema_version": "1.2.0",
+        "schema_version": "1.3.0",
         "normalized_title": "机器学习工程师",
         "normalized_title_confidence": 0.98,
         "normalized_title_evidence_segment_ids": [title_id],
@@ -58,7 +58,7 @@ def _record(record_id: str) -> DatasetRecord:
         "skills": [
             {
                 "name": "Python",
-                "category": "programming_language",
+                "category": "software_development",
                 "requirement_type": "required",
                 "weight": 0.95,
                 "confidence": 0.99,
@@ -84,8 +84,8 @@ def _record(record_id: str) -> DatasetRecord:
             }
         ],
         extraction_status="succeeded",
-        schema_version="1.2.0",
-        prompt_version="1.2.0",
+        schema_version="1.3.0",
+        prompt_version="1.3.0",
         model_name="test-model",
         annotation=annotation,
         quality=QualityReport(score=0.93, difficulty="normal"),

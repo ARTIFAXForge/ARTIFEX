@@ -48,16 +48,27 @@ class ReviewAction(StrEnum):
 
 
 class SkillCategory(StrEnum):
-    PROGRAMMING_LANGUAGE = "programming_language"
-    FRAMEWORK = "framework"
-    DATABASE = "database"
-    CLOUD_NATIVE = "cloud_native"
-    AI_FOUNDATION = "ai_foundation"
-    AI_APPLICATION = "ai_application"
-    DATA_ENGINEERING = "data_engineering"
-    IOT = "iot"
-    ENGINEERING_PRACTICE = "engineering_practice"
-    SOFT_SKILL = "soft_skill"
+    SOFTWARE_DEVELOPMENT = "software_development"
+    DATA_AI = "data_ai"
+    DIGITAL_TOOLS = "digital_tools"
+    INFRASTRUCTURE_NETWORK = "infrastructure_network"
+    CYBERSECURITY_PRIVACY = "cybersecurity_privacy"
+    HARDWARE_AUTOMATION = "hardware_automation"
+    SCIENCE_ENGINEERING = "science_engineering"
+    QUANTITATIVE_METHODS = "quantitative_methods"
+    BUSINESS_FINANCE = "business_finance"
+    SALES_MARKETING = "sales_marketing"
+    OPERATIONS_SUPPLY_CHAIN = "operations_supply_chain"
+    SERVICE_CUSTOMER = "service_customer"
+    LAW_POLICY_COMPLIANCE = "law_policy_compliance"
+    QUALITY_SAFETY = "quality_safety"
+    DOMAIN_KNOWLEDGE = "domain_knowledge"
+    DESIGN_CREATIVE = "design_creative"
+    EDUCATION_TRAINING = "education_training"
+    LANGUAGE_COMMUNICATION = "language_communication"
+    INTERPERSONAL = "interpersonal"
+    MANAGEMENT_LEADERSHIP = "management_leadership"
+    PHYSICAL_PRACTICAL = "physical_practical"
 
 
 __all__ = [

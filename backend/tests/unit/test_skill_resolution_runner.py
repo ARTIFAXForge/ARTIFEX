@@ -142,7 +142,7 @@ def test_build_plan_replays_cache_and_persists_only_new_reviews(
             skill_id=f"skill_{name}",
             name=name,
             normalized_name=name.lower(),
-            category="engineering_practice",
+            category="science_engineering",
             status="draft",
         )
         for name in ("Alpha", "Alfa", "Beta", "Béta")

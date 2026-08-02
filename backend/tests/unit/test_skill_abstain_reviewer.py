@@ -53,7 +53,7 @@ def make_profile(
         skill_id=skill_id,
         name=name,
         normalized_name=normalize_ontology_name(name),
-        category="engineering_practice",
+        category="science_engineering",
         status="draft",
         observations=observations,
     )
