@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,7 +14,11 @@ from artifex.ontology.skill_resolution_service import (
 )
 from artifex.ontology.skill_resolver import (
     JointOpenWorldSkillResolver,
+    SkillObservation,
+    SkillPairReview,
     SkillProfile,
+    SkillRelation,
+    skill_pair_review_fingerprint,
 )
 from artifex.ontology.skill_service import MergeSkillsResult
 from artifex.storage.postgres.skill_resolution import SkillResolutionRepository
@@ -214,6 +219,100 @@ def test_service_rejects_cluster_when_current_context_no_longer_matches() -> Non
                 skill_service,
                 resolver,
             ).revalidate_and_merge(cluster)
+        )
+
+    assert skill_service.command is None
+
+
+def _llm_review_for(
+    profiles: tuple[SkillProfile, ...],
+    resolver: JointOpenWorldSkillResolver,
+) -> SkillPairReview:
+    plan = resolver.resolve(profiles)
+    decision = plan.decisions[0]
+    return SkillPairReview(
+        left_skill_id=decision.left_skill_id,
+        right_skill_id=decision.right_skill_id,
+        input_fingerprint=skill_pair_review_fingerprint(
+            profiles[0],
+            profiles[1],
+            decision,
+        ),
+        reported_relation=SkillRelation.EXACT,
+        relation=SkillRelation.EXACT,
+        confidence=0.98,
+        reason_code="same_entity_alias",
+        rationale="名称在给定语境中可互换",
+        model_name="test-model",
+        prompt_version="1.0.0",
+    )
+
+
+def test_service_replays_llm_review_without_calling_llm_inside_transaction() -> None:
+    profiles = (
+        make_profile("skill_communication", "沟通"),
+        make_profile("skill_communication_ability", "沟通能力"),
+    )
+    resolver = JointOpenWorldSkillResolver()
+    review = _llm_review_for(profiles, resolver)
+    plan = resolver.apply_reviews(
+        profiles,
+        resolver.resolve(profiles),
+        [review],
+    )
+    skill_service = FakeSkillService()
+
+    result = asyncio.run(
+        SkillResolutionService(
+            FakeResolutionRepository(profiles),
+            FakeLockingSkillRepository(),
+            skill_service,
+            resolver,
+        ).revalidate_and_merge(plan.clusters[0], reviews=(review,))
+    )
+
+    assert result.cluster.member_skill_ids == {
+        "skill_communication",
+        "skill_communication_ability",
+    }
+    assert "llm_review" in skill_service.command.reason
+
+
+def test_service_rejects_llm_review_when_observation_fingerprint_changed() -> None:
+    profiles = (
+        make_profile("skill_communication", "沟通"),
+        make_profile("skill_communication_ability", "沟通能力"),
+    )
+    resolver = JointOpenWorldSkillResolver()
+    review = _llm_review_for(profiles, resolver)
+    reviewed_plan = resolver.apply_reviews(
+        profiles,
+        resolver.resolve(profiles),
+        [review],
+    )
+    stale_profiles = (
+        replace(
+            profiles[0],
+            observations=(
+                SkillObservation(
+                    job_version_id="jobv_new",
+                    field_name="sales",
+                    title="销售经理",
+                ),
+            ),
+        ),
+        profiles[1],
+    )
+    skill_service = FakeSkillService()
+
+    with pytest.raises(StaleSkillResolutionPlanError, match="LLM 复核上下文已变化"):
+        asyncio.run(
+            SkillResolutionService(
+                FakeResolutionRepository(stale_profiles),
+                FakeLockingSkillRepository(),
+                skill_service,
+                resolver,
+            ).revalidate_and_merge(reviewed_plan.clusters[0], reviews=(review,))
         )
 
     assert skill_service.command is None

@@ -1,4 +1,0 @@
-interface:
-  display_name: "ARTIFEX Development"
-  short_description: "ARTIFEX 后端契约驱动开发、数据库迁移、测试与 Git 交付"
-  default_prompt: "使用 $develop-artifex 基于当前仓库完成这个 ARTIFEX 开发任务并验证结果。"

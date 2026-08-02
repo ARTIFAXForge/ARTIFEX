@@ -1,18 +1,20 @@
-"""Deterministic open-world skill resolution with sparse graph repair.
+"""Open-world skill resolution with deterministic sparse graph repair.
 
-This module is an engineering synthesis rather than a paper-faithful model.
-It deliberately uses no LLM: unresolved pairs remain ``ABSTAIN`` instead of
-consuming an unbounded context or forcing a binary match decision.
+The core resolver is deterministic.  A separate, bounded LLM reviewer may
+propose overrides for a small allowlist of ``ABSTAIN`` decisions; every
+override is fingerprinted and still has to pass the same complete-link repair.
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import StrEnum
+from hashlib import sha256
 import heapq
+import json
 import math
 import re
 import unicodedata
@@ -126,6 +128,15 @@ _POLICY_LIMITS = {
     "max_cluster_size": 16,
     "repeated_cooccurrence_threshold": 100,
 }
+_LLM_REVIEWABLE_ABSTAIN_REASONS = frozenset(
+    {
+        "low_support_ability",
+        "wording_variant_without_context",
+        "ambiguous_acronym",
+        "plausible_but_not_equivalent",
+    }
+)
+SKILL_PAIR_REVIEW_STRATEGY_VERSION = "1.0.0"
 
 
 class SkillRelation(StrEnum):
@@ -249,9 +260,36 @@ class ResolutionMetrics:
     merged_skill_count: int
     declared_complexity: str = (
         "O(P*N*logN + P*N*(W+B) + M*D + N*D*C^2), "
-        "D<=K+P*(W+B); P,W,B,K,C are hard-bounded"
+        "D<=K+P*(W+B); optional LLM A<=L and context are hard-bounded"
     )
     llm_calls: int = 0
+    llm_eligible_pair_count: int = 0
+    llm_cached_pair_count: int = 0
+    llm_selected_pair_count: int = 0
+    llm_budget_skipped_pair_count: int = 0
+    llm_reviewed_pair_count: int = 0
+    llm_promoted_exact_pair_count: int = 0
+    llm_batch_count: int = 0
+    llm_failed_batch_count: int = 0
+    llm_input_tokens: int = 0
+    llm_output_tokens: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SkillPairReview:
+    """A replayable, fingerprint-bound review of one deterministic ABSTAIN."""
+
+    left_skill_id: str
+    right_skill_id: str
+    input_fingerprint: str
+    reported_relation: SkillRelation
+    relation: SkillRelation
+    confidence: float
+    reason_code: str
+    rationale: str
+    model_name: str
+    prompt_version: str
+    policy_fingerprint: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +297,11 @@ class SkillResolutionPlan:
     clusters: tuple[MergeCluster, ...]
     decisions: tuple[PairDecision, ...]
     metrics: ResolutionMetrics
+    reviews: tuple[SkillPairReview, ...] = ()
+
+
+class InvalidSkillPairReviewError(ValueError):
+    """A stored LLM review no longer matches its deterministic input."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,6 +409,178 @@ class JointOpenWorldSkillResolver:
             decisions=decisions,
             metrics=metrics,
         )
+
+    def apply_reviews(
+        self,
+        profiles: Sequence[SkillProfile],
+        base_plan: SkillResolutionPlan,
+        reviews: Sequence[SkillPairReview],
+    ) -> SkillResolutionPlan:
+        """Replay valid LLM decisions, then run deterministic graph repair again."""
+        profile_by_id = _validated_profiles(profiles)
+        decision_by_pair = {
+            _pair_key(decision.left_skill_id, decision.right_skill_id): decision
+            for decision in base_plan.decisions
+        }
+        review_by_pair: dict[tuple[str, str], SkillPairReview] = {}
+        for review in reviews:
+            pair = _pair_key(review.left_skill_id, review.right_skill_id)
+            if pair in review_by_pair:
+                raise InvalidSkillPairReviewError(
+                    f"duplicate reviewed pair: {pair[0]} / {pair[1]}"
+                )
+            decision = decision_by_pair.get(pair)
+            if decision is None or not is_llm_review_eligible(decision):
+                raise InvalidSkillPairReviewError(
+                    f"pair is not an eligible ABSTAIN: {pair[0]} / {pair[1]}"
+                )
+            expected_fingerprint = skill_pair_review_fingerprint(
+                profile_by_id[pair[0]],
+                profile_by_id[pair[1]],
+                decision,
+            )
+            if review.input_fingerprint != expected_fingerprint:
+                raise InvalidSkillPairReviewError(
+                    f"review fingerprint mismatch: {pair[0]} / {pair[1]}"
+                )
+            if not 0 <= review.confidence <= 1:
+                raise InvalidSkillPairReviewError(
+                    f"review confidence out of range: {pair[0]} / {pair[1]}"
+                )
+            if review.relation == SkillRelation.EXACT and decision.features.blockers:
+                raise InvalidSkillPairReviewError(
+                    f"review cannot override deterministic blockers: {pair[0]} / {pair[1]}"
+                )
+            review_by_pair[pair] = review
+
+        decisions = tuple(
+            _apply_review_to_decision(
+                decision,
+                review_by_pair.get(
+                    _pair_key(decision.left_skill_id, decision.right_skill_id)
+                ),
+            )
+            for decision in base_plan.decisions
+        )
+        clusters, repair = _repair_clusters(profile_by_id, decisions, self._policy)
+        metrics = replace(
+            base_plan.metrics,
+            exact_pair_count=sum(
+                decision.relation == SkillRelation.EXACT for decision in decisions
+            ),
+            applied_edge_count=repair["applied_edge_count"],
+            rejected_by_constraint=repair["rejected_by_constraint"],
+            rejected_as_bridge=repair["rejected_as_bridge"],
+            merged_cluster_count=len(clusters),
+            merged_skill_count=sum(len(cluster.source_skill_ids) for cluster in clusters),
+            llm_reviewed_pair_count=len(reviews),
+            llm_promoted_exact_pair_count=sum(
+                review.relation == SkillRelation.EXACT for review in reviews
+            ),
+        )
+        return SkillResolutionPlan(
+            clusters=clusters,
+            decisions=decisions,
+            metrics=metrics,
+            reviews=tuple(sorted(reviews, key=_review_sort_key)),
+        )
+
+
+def _pair_key(left_skill_id: str, right_skill_id: str) -> tuple[str, str]:
+    left, right = sorted((left_skill_id, right_skill_id))
+    return left, right
+
+
+def _review_sort_key(review: SkillPairReview) -> tuple[str, str]:
+    return _pair_key(review.left_skill_id, review.right_skill_id)
+
+
+def is_llm_review_eligible(decision: PairDecision) -> bool:
+    """Return whether policy permits an LLM to clarify this ABSTAIN."""
+    return (
+        decision.relation == SkillRelation.ABSTAIN
+        and decision.reason in _LLM_REVIEWABLE_ABSTAIN_REASONS
+        and decision.features.category_score == 1.0
+        and not decision.features.blockers
+    )
+
+
+def skill_pair_review_fingerprint(
+    left: SkillProfile,
+    right: SkillProfile,
+    decision: PairDecision,
+) -> str:
+    """Bind a review to complete profile context and deterministic features."""
+    pair = _pair_key(left.skill_id, right.skill_id)
+    if pair != _pair_key(decision.left_skill_id, decision.right_skill_id):
+        raise ValueError("decision pair does not match review profiles")
+    profiles = sorted((left, right), key=lambda profile: profile.skill_id)
+    payload = {
+        "schema_version": "1",
+        "profiles": [_profile_fingerprint_payload(profile) for profile in profiles],
+        "decision": {
+            "left_skill_id": decision.left_skill_id,
+            "right_skill_id": decision.right_skill_id,
+            "relation": str(decision.relation),
+            "confidence": decision.confidence,
+            "reason": decision.reason,
+            "features": asdict(decision.features),
+        },
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+def _profile_fingerprint_payload(profile: SkillProfile) -> dict[str, object]:
+    observations = sorted(
+        (
+            {
+                "job_version_id": observation.job_version_id,
+                "field_name": observation.field_name,
+                "title": observation.title,
+                "evidence_ids": sorted(observation.evidence_ids),
+            }
+            for observation in profile.observations
+        ),
+        key=lambda value: (
+            str(value["job_version_id"]),
+            str(value["field_name"]),
+            str(value["title"]),
+            tuple(value["evidence_ids"]),
+        ),
+    )
+    return {
+        "skill_id": profile.skill_id,
+        "name": profile.name,
+        "normalized_name": profile.normalized_name,
+        "category": profile.category,
+        "status": profile.status,
+        "observations": observations,
+    }
+
+
+def _apply_review_to_decision(
+    decision: PairDecision,
+    review: SkillPairReview | None,
+) -> PairDecision:
+    if review is None:
+        return decision
+    reason = (
+        f"llm_review:{review.reason_code}"
+        if review.relation != SkillRelation.ABSTAIN
+        else f"llm_review_abstain:{review.reason_code}"
+    )
+    return replace(
+        decision,
+        relation=review.relation,
+        confidence=review.confidence,
+        reason=reason,
+    )
 
 
 def _validated_profiles(
@@ -1332,14 +1547,19 @@ def _repair_clusters(
 
 
 __all__ = [
+    "InvalidSkillPairReviewError",
     "JointOpenWorldSkillResolver",
     "MergeCluster",
     "PairDecision",
     "PairFeatures",
     "ResolutionMetrics",
     "ResolutionPolicy",
+    "SKILL_PAIR_REVIEW_STRATEGY_VERSION",
     "SkillObservation",
+    "SkillPairReview",
     "SkillProfile",
     "SkillRelation",
     "SkillResolutionPlan",
+    "is_llm_review_eligible",
+    "skill_pair_review_fingerprint",
 ]

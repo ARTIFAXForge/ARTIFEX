@@ -23,6 +23,7 @@ from artifex.extraction import (
     JobPostingExtractor,
     build_extraction_fingerprint,
 )
+from artifex.llm import LLMCapacityLimiter
 from artifex.models.extraction import (
     Evidence,
     ExtractionRun,
@@ -76,6 +77,7 @@ class ImportWorker:
             OccupationFieldRepository
         ),
         outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
+        llm_capacity_limiter: LLMCapacityLimiter | None = None,
         skill_resolution_notifier: Callable[[], None] | None = None,
         worker_id: str | None = None,
     ) -> None:
@@ -96,7 +98,10 @@ class ImportWorker:
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
         )
-        self._llm_semaphore = asyncio.Semaphore(self._llm_concurrency)
+        self._llm_capacity_limiter = llm_capacity_limiter or LLMCapacityLimiter(
+            self._llm_concurrency
+        )
+        self._llm_semaphore = self._llm_capacity_limiter.semaphore
         self._db_semaphore = asyncio.Semaphore(self._db_operation_concurrency)
         self._stop_event = asyncio.Event()
         self._active_tasks = 0
@@ -705,8 +710,14 @@ class ImportWorker:
             await job_skill_repository.flush()
             relation_by_skill_id: dict[str, JobVersionSkill] = {}
             evidence_segments_by_relation: dict[str, set[str]] = {}
-            for extracted_skill in outcome.result.skills:
-                normalized_skill_name = normalize_ontology_name(extracted_skill.name)
+            normalized_skills = sorted(
+                (
+                    (normalize_ontology_name(extracted_skill.name), extracted_skill)
+                    for extracted_skill in outcome.result.skills
+                ),
+                key=lambda item: item[0],
+            )
+            for normalized_skill_name, extracted_skill in normalized_skills:
                 skill = await job_skill_repository.ensure_skill(
                     proposed_skill_id=_stable_id("skill", normalized_skill_name),
                     name=extracted_skill.name,

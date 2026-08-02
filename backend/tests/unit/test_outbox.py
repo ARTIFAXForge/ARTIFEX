@@ -217,6 +217,43 @@ def test_repository_does_not_query_for_empty_event_type_filter() -> None:
     session.scalars.assert_not_awaited()
 
 
+def test_repository_refetches_pending_events_for_update_in_stable_order() -> None:
+    session = MagicMock()
+    first = make_event()
+    second = make_event()
+    second.event_id = "evt_002"
+    rows = MagicMock()
+    rows.all.return_value = [first, second]
+    session.scalars = AsyncMock(return_value=rows)
+
+    result = asyncio.run(
+        OutboxRepository(session).lock_pending_events(
+            ["evt_002", "evt_001", "evt_002"],
+            event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
+        )
+    )
+
+    assert result == (first, second)
+    statement = session.scalars.await_args.args[0]
+    assert statement._for_update_arg is not None
+    assert statement._for_update_arg.skip_locked is False
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "outbox_events.event_id IN ('evt_001', 'evt_002')" in compiled
+    assert "outbox_events.status = 'pending'" in compiled
+    assert "outbox_events.event_type IN ('skill.resolution.requested')" in compiled
+    assert "ORDER BY outbox_events.event_id" in compiled
+
+
+def test_repository_does_not_query_when_refetch_ids_are_empty() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock()
+
+    result = asyncio.run(OutboxRepository(session).lock_pending_events([]))
+
+    assert result == ()
+    session.scalars.assert_not_awaited()
+
+
 def test_repository_marks_success_and_exponential_retry_state() -> None:
     event = make_event()
     processed_at = datetime(2026, 7, 19, 12, tzinfo=UTC)
@@ -239,6 +276,30 @@ def test_repository_marks_success_and_exponential_retry_state() -> None:
     assert event.retry_count == 1
     assert event.available_at == processed_at + timedelta(seconds=4)
     assert event.last_error == "ConnectionError: neo4j unavailable"
+
+    event.processed_at = processed_at
+    event.last_error = "old error"
+    retry_count = event.retry_count
+    OutboxRepository.defer_pending(
+        event,
+        delay=timedelta(seconds=2),
+        now=processed_at,
+    )
+    assert event.status == "pending"
+    assert event.retry_count == retry_count
+    assert event.available_at == processed_at + timedelta(seconds=2)
+    assert event.processed_at is None
+    assert event.last_error is None
+
+    retry_count = event.retry_count
+    OutboxRepository.mark_failed(
+        event,
+        error=RuntimeError("continuation limit"),
+    )
+    assert event.status == "failed"
+    assert event.retry_count == retry_count
+    assert event.processed_at is None
+    assert event.last_error == "RuntimeError: continuation limit"
 
     event.retry_count = 2
     OutboxRepository.mark_retry_or_failed(

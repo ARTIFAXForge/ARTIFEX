@@ -12,7 +12,10 @@ from artifex.extraction import JobPostingExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ioc.container import create_container
+from artifex.llm import LLMCapacityLimiter
+from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
+from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 
 
 def test_container_provides_application_settings(
@@ -94,6 +97,9 @@ def test_container_provides_workers_and_extractor(
         SkillResolutionWorker,
         GraphSyncWorker,
         JobPostingExtractor,
+        SkillAbstainReviewer,
+        LLMCapacityLimiter,
+        SkillResolutionRunLock,
     ]:
         container = create_container()
         try:
@@ -102,16 +108,31 @@ def test_container_provides_workers_and_extractor(
                 await container.get(SkillResolutionWorker),
                 await container.get(GraphSyncWorker),
                 await container.get(JobPostingExtractor),
+                await container.get(SkillAbstainReviewer),
+                await container.get(LLMCapacityLimiter),
+                await container.get(SkillResolutionRunLock),
             )
         finally:
             await container.close()
 
-    import_worker, skill_resolution_worker, graph_sync_worker, extractor = asyncio.run(
-        resolve_components()
-    )
+    (
+        import_worker,
+        skill_resolution_worker,
+        graph_sync_worker,
+        extractor,
+        reviewer,
+        limiter,
+        run_lock,
+    ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
     assert isinstance(skill_resolution_worker, SkillResolutionWorker)
     assert import_worker._skill_resolution_notifier == skill_resolution_worker.notify
     assert isinstance(graph_sync_worker, GraphSyncWorker)
     assert isinstance(extractor, JobPostingExtractor)
+    assert isinstance(reviewer, SkillAbstainReviewer)
+    assert isinstance(run_lock, SkillResolutionRunLock)
+    assert import_worker._llm_capacity_limiter is limiter
+    assert reviewer._capacity_limiter is limiter
+    assert skill_resolution_worker._reviewer is reviewer
+    assert skill_resolution_worker._global_run_lock is run_lock

@@ -30,6 +30,7 @@ from artifex.models.import_task import (
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
+from artifex.models.skill_pair_review import SkillPairReviewRecord
 from artifex.models.occupation_field import OccupationField
 from artifex.models.raw_job_posting import RawJobPosting
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "JobVersionSkill",
     "Skill",
     "SkillAlias",
+    "SkillPairReviewRecord",
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",

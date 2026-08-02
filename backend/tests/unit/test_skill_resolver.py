@@ -8,14 +8,17 @@ import pytest
 
 from artifex.ontology.skill import normalize_ontology_name
 from artifex.ontology.skill_resolver import (
+    InvalidSkillPairReviewError,
     JointOpenWorldSkillResolver,
     PairDecision,
     PairFeatures,
     ResolutionPolicy,
     SkillObservation,
+    SkillPairReview,
     SkillProfile,
     SkillRelation,
     _repair_clusters,
+    skill_pair_review_fingerprint,
 )
 
 
@@ -549,6 +552,92 @@ def test_resolver_is_order_stable_and_candidate_graph_is_sparse() -> None:
     assert forward.metrics.candidate_pair_count <= len(profiles) * policy.top_k
     assert forward.metrics.candidate_pair_count < forward.metrics.full_pair_count
     assert forward.metrics.llm_calls == 0
+    assert forward.metrics.llm_cached_pair_count == 0
+
+
+def make_review(
+    profiles: list[SkillProfile],
+    decision: PairDecision,
+    *,
+    confidence: float = 0.98,
+) -> SkillPairReview:
+    profile_by_id = {profile.skill_id: profile for profile in profiles}
+    return SkillPairReview(
+        left_skill_id=decision.left_skill_id,
+        right_skill_id=decision.right_skill_id,
+        input_fingerprint=skill_pair_review_fingerprint(
+            profile_by_id[decision.left_skill_id],
+            profile_by_id[decision.right_skill_id],
+            decision,
+        ),
+        reported_relation=SkillRelation.EXACT,
+        relation=SkillRelation.EXACT,
+        confidence=confidence,
+        reason_code="same_entity_alias",
+        rationale="同一能力名称的别名",
+        model_name="test-model",
+        prompt_version="1.0.0",
+        policy_fingerprint="policy-fingerprint",
+    )
+
+
+def test_resolver_replays_fingerprinted_review_and_repairs_clusters() -> None:
+    profiles = [
+        make_profile("沟通", skill_id="skill_a"),
+        make_profile("沟通能力", skill_id="skill_b"),
+        make_profile("沟通的能力", skill_id="skill_c"),
+    ]
+    resolver = JointOpenWorldSkillResolver()
+    base_plan = resolver.resolve(profiles)
+    ab = decision_for(base_plan, "skill_a", "skill_b")
+    bc = decision_for(base_plan, "skill_b", "skill_c")
+    assert ab is not None
+    assert bc is not None
+
+    reviewed = resolver.apply_reviews(
+        profiles,
+        base_plan,
+        [make_review(profiles, ab, confidence=0.99), make_review(profiles, bc)],
+    )
+
+    assert len(reviewed.clusters) == 1
+    assert reviewed.clusters[0].member_skill_ids == {"skill_a", "skill_b"}
+    assert reviewed.metrics.llm_promoted_exact_pair_count == 2
+    assert reviewed.metrics.rejected_by_constraint == 1
+    assert all(
+        review.policy_fingerprint == "policy-fingerprint"
+        for review in reviewed.reviews
+    )
+
+
+def test_resolver_rejects_review_after_profile_context_changes() -> None:
+    profiles = [
+        make_profile("沟通", skill_id="skill_a"),
+        make_profile("沟通能力", skill_id="skill_b"),
+    ]
+    resolver = JointOpenWorldSkillResolver()
+    base_plan = resolver.resolve(profiles)
+    decision = decision_for(base_plan, "skill_a", "skill_b")
+    assert decision is not None
+    review = make_review(profiles, decision)
+    changed_profiles = [
+        replace(
+            profiles[0],
+            observations=(
+                SkillObservation(
+                    job_version_id="jobv_changed",
+                    field_name="sales",
+                    title="销售经理",
+                    evidence_ids=frozenset({"ev_changed"}),
+                ),
+            ),
+        ),
+        profiles[1],
+    ]
+    current_plan = resolver.resolve(changed_profiles)
+
+    with pytest.raises(InvalidSkillPairReviewError, match="fingerprint mismatch"):
+        resolver.apply_reviews(changed_profiles, current_plan, [review])
 
 
 def test_resolver_rejects_stale_normalized_name() -> None:

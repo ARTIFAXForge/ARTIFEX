@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.skill import Skill
@@ -17,6 +20,140 @@ _TRY_LOCK_SKILL_RESOLUTION_RUN = text(
     "SELECT pg_try_advisory_xact_lock("
     "hashtextextended('skill-resolution-run', 0))"
 )
+_TRY_SESSION_LOCK_SKILL_RESOLUTION_RUN = text(
+    "SELECT pg_try_advisory_lock("
+    "hashtextextended('skill-resolution-run', 0))"
+)
+_UNLOCK_SKILL_RESOLUTION_RUN = text(
+    "SELECT pg_advisory_unlock("
+    "hashtextextended('skill-resolution-run', 0))"
+)
+_SKILL_RESOLUTION_RUN_LOCK_OWNED = text(
+    "WITH lock_key AS ("
+    "SELECT hashtextextended('skill-resolution-run', 0) AS value"
+    ") "
+    "SELECT EXISTS ("
+    "SELECT 1 FROM pg_locks, lock_key "
+    "WHERE locktype = 'advisory' "
+    "AND pid = pg_backend_pid() "
+    "AND granted "
+    "AND classid::bigint = "
+    "((lock_key.value >> 32) & 4294967295::bigint) "
+    "AND objid::bigint = (lock_key.value & 4294967295::bigint)"
+    ")"
+)
+
+
+class SkillResolutionRunLockLostError(RuntimeError):
+    """The connection no longer owns the cross-process resolution lock."""
+
+
+@dataclass(slots=True)
+class SkillResolutionRunLease:
+    """A transaction-free connection holding a PostgreSQL session lock."""
+
+    _connection: AsyncConnection
+    backend_pid: int
+
+    async def assert_owned(self) -> None:
+        if self._connection.closed:
+            raise SkillResolutionRunLockLostError("技能解析全局锁连接已关闭")
+        try:
+            owned = bool(
+                await self._connection.scalar(_SKILL_RESOLUTION_RUN_LOCK_OWNED)
+            )
+            await self._connection.commit()
+        except Exception as error:
+            await _invalidate_connection(self._connection)
+            raise SkillResolutionRunLockLostError(
+                "无法确认技能解析全局锁所有权"
+            ) from error
+        if not owned:
+            await _invalidate_connection(self._connection)
+            raise SkillResolutionRunLockLostError("技能解析全局锁所有权已丢失")
+
+
+class SkillResolutionRunLock:
+    """Cross-process single-flight lock without an open DB transaction."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    @asynccontextmanager
+    async def try_acquire(
+        self,
+    ) -> AsyncIterator[SkillResolutionRunLease | None]:
+        connection = await self._engine.connect()
+        acquired = False
+        safe_to_pool = False
+        try:
+            acquired = bool(
+                await connection.scalar(_TRY_SESSION_LOCK_SKILL_RESOLUTION_RUN)
+            )
+            backend_pid = int(await connection.scalar(text("SELECT pg_backend_pid()")))
+            await connection.commit()
+            if not acquired:
+                safe_to_pool = True
+                yield None
+                return
+
+            lease = SkillResolutionRunLease(connection, backend_pid)
+            try:
+                yield lease
+            finally:
+                if not connection.closed:
+                    await _release_without_cancellation(connection)
+                safe_to_pool = True
+        except BaseException:
+            if not safe_to_pool and not connection.closed:
+                await _invalidate_without_cancellation(connection)
+            raise
+        finally:
+            if not connection.closed:
+                if safe_to_pool:
+                    await connection.close()
+                else:
+                    await _invalidate_without_cancellation(connection)
+
+
+async def _release_without_cancellation(connection: AsyncConnection) -> None:
+    release_task = asyncio.create_task(_release_connection_lock(connection))
+    try:
+        await asyncio.shield(release_task)
+    except asyncio.CancelledError:
+        await release_task
+        raise
+
+
+async def _invalidate_without_cancellation(connection: AsyncConnection) -> None:
+    invalidate_task = asyncio.create_task(_invalidate_connection(connection))
+    try:
+        await asyncio.shield(invalidate_task)
+    except asyncio.CancelledError:
+        await invalidate_task
+        raise
+
+
+async def _release_connection_lock(connection: AsyncConnection) -> None:
+    try:
+        unlocked = bool(await connection.scalar(_UNLOCK_SKILL_RESOLUTION_RUN))
+        await connection.commit()
+        if not unlocked:
+            raise SkillResolutionRunLockLostError(
+                "技能解析全局锁在显式释放前已丢失"
+            )
+    except BaseException:
+        await _invalidate_connection(connection)
+        raise
+
+
+async def _invalidate_connection(connection: AsyncConnection) -> None:
+    if connection.closed:
+        return
+    try:
+        await connection.invalidate()
+    finally:
+        await connection.close()
 
 
 class SkillResolutionRepository:
@@ -131,4 +268,9 @@ class SkillResolutionRepository:
         )
 
 
-__all__ = ["SkillResolutionRepository"]
+__all__ = [
+    "SkillResolutionRepository",
+    "SkillResolutionRunLease",
+    "SkillResolutionRunLock",
+    "SkillResolutionRunLockLostError",
+]

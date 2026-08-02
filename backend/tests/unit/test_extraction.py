@@ -1419,6 +1419,55 @@ def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> N
     assert len(links) == 1
 
 
+def test_import_worker_ensures_skills_in_normalized_name_order() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = data["skills"]
+    assert isinstance(skills, list)
+    template = dict(skills[0])
+    data["skills"] = [
+        {**template, "name": "Zsh"},
+        {**template, "name": "Microsoft Excel"},
+        {**template, "name": "Apache Spark"},
+    ]
+    result = JobExtractionResult.model_validate(
+        data,
+        context={
+            "evidence_segment_ids": set(segment_ids),
+            "published_field_codes": {"artificial_intelligence"},
+        },
+    )
+    outcome = JobExtractionOutcome(
+        result=result,
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        _import_repository,
+        _extraction_repository,
+        job_skill_repository,
+        _extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(outcome)
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert [
+        call.kwargs["normalized_name"]
+        for call in job_skill_repository.ensure_skill.await_args_list
+    ] == ["apache spark", "microsoft excel", "zsh"]
+
+
 def test_import_worker_records_per_item_extraction_failure() -> None:
     error = JobExtractionError("LLM 岗位抽取失败：temporary error")
     (

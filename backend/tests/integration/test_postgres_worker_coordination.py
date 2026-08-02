@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 import os
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -30,13 +30,22 @@ from artifex.models.import_task import (
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.ontology import skill_resolution_runner
+from artifex.ontology.skill_resolution_service import AppliedSkillCluster
+from artifex.ontology.skill_resolver import MergeCluster
+from artifex.ontology.skill_service import MergeSkillsResult
 from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.outbox import OutboxRepository
-from artifex.storage.postgres.skill_resolution import SkillResolutionRepository
+from artifex.storage.postgres.skill_resolution import (
+    SkillResolutionRepository,
+    SkillResolutionRunLock,
+    SkillResolutionRunLockLostError,
+)
+from artifex.storage.postgres.skills import SkillRepository
 
 
 _RUN_POSTGRES_INTEGRATION = "ARTIFEX_RUN_POSTGRES_INTEGRATION"
@@ -123,6 +132,148 @@ def test_postgres_advisory_lock_is_cross_session() -> None:
                 await first.rollback()
                 assert await SkillResolutionRepository(second).try_lock_run() is True
                 await second.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_session_run_lock_blocks_manual_merge_without_transaction() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(engine)
+            run_lock = SkillResolutionRunLock(engine)
+            async with run_lock.try_acquire() as lease:
+                assert lease is not None
+                async with session_factory() as observer:
+                    await _set_search_path(observer, quoted_schema)
+                    state = await observer.scalar(
+                        text(
+                            "SELECT state FROM pg_stat_activity "
+                            "WHERE pid = :backend_pid"
+                        ),
+                        {"backend_pid": lease.backend_pid},
+                    )
+                    assert state == "idle"
+                    assert (
+                        await SkillRepository(observer).try_lock_resolution_run()
+                        is False
+                    )
+                    await observer.rollback()
+
+            async with session_factory() as after_release:
+                await _set_search_path(after_release, quoted_schema)
+                assert (
+                    await SkillRepository(after_release).try_lock_resolution_run()
+                    is True
+                )
+                await after_release.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_lock_loss_before_apply_commit_rolls_back_and_allows_takeover(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class TransactionSession:
+        def __init__(self) -> None:
+            self.commit = AsyncMock()
+            self.rollback = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class SessionFactory:
+        def __init__(self, session: TransactionSession) -> None:
+            self.session = session
+
+        def __call__(self):
+            return self.session
+
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, _quoted_schema):
+            revalidated = asyncio.Event()
+            continue_to_commit = asyncio.Event()
+            session = TransactionSession()
+            cluster = MergeCluster(
+                target_skill_id="skill_excel",
+                target_name="Excel",
+                source_skill_ids=("skill_ms_excel",),
+                source_names=("MS Excel",),
+                confidence=0.99,
+                rules=("llm_reviewed_exact",),
+                reasons=("same_entity_alias",),
+            )
+
+            class BlockingService:
+                async def revalidate_and_merge(
+                    self,
+                    planned_cluster: MergeCluster,
+                    *,
+                    reviews=(),
+                ) -> AppliedSkillCluster:
+                    assert planned_cluster is cluster
+                    assert reviews == ()
+                    revalidated.set()
+                    await continue_to_commit.wait()
+                    return AppliedSkillCluster(
+                        cluster=planned_cluster,
+                        merge_result=MergeSkillsResult(
+                            target_skill_id=planned_cluster.target_skill_id,
+                            merged_skill_ids=list(
+                                planned_cluster.source_skill_ids
+                            ),
+                            status="succeeded",
+                            migrated_alias_count=1,
+                            migrated_relation_count=0,
+                            migrated_evidence_count=0,
+                            collapsed_relation_count=0,
+                        ),
+                    )
+
+            monkeypatch.setattr(
+                skill_resolution_runner,
+                "_resolution_service",
+                lambda _session, _resolver: BlockingService(),
+            )
+            run_lock = SkillResolutionRunLock(engine)
+            async with run_lock.try_acquire() as lease:
+                assert lease is not None
+                apply_task = asyncio.create_task(
+                    skill_resolution_runner.execute_plan(
+                        SessionFactory(session),  # type: ignore[arg-type]
+                        MagicMock(),
+                        (cluster,),
+                        apply=True,
+                        run_lease=lease,
+                    )
+                )
+                await asyncio.wait_for(revalidated.wait(), timeout=5)
+
+                async with engine.connect() as terminator:
+                    terminated = await terminator.scalar(
+                        text(
+                            "SELECT pg_terminate_backend("
+                            ":backend_pid, 5000)"
+                        ),
+                        {"backend_pid": lease.backend_pid},
+                    )
+                    await terminator.commit()
+                assert terminated is True
+                continue_to_commit.set()
+
+                with pytest.raises(
+                    SkillResolutionRunLockLostError,
+                    match="无法确认|连接已关闭|所有权已丢失",
+                ):
+                    await asyncio.wait_for(apply_task, timeout=5)
+
+                session.rollback.assert_awaited_once_with()
+                session.commit.assert_not_awaited()
+                async with run_lock.try_acquire() as replacement:
+                    assert replacement is not None
+                    await replacement.assert_owned()
 
     asyncio.run(exercise())
 

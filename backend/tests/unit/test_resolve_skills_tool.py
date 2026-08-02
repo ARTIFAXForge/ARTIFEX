@@ -5,7 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -21,6 +21,9 @@ from artifex.ontology.skill_resolver import (
     SkillResolutionPlan,
 )
 from artifex.ontology.skill_service import MergeSkillsResult
+from artifex.storage.postgres.skill_resolution import (
+    SkillResolutionRunLockLostError,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +48,7 @@ def test_cli_defaults_to_transactional_dry_run() -> None:
 
     assert args.apply is False
     assert args.dry_run is False
+    assert args.no_llm_review is False
     assert policy.candidate_window == 48
     assert policy.top_k == 24
     assert policy.max_cluster_size == 12
@@ -57,6 +61,7 @@ def test_cli_accepts_noninteractive_apply_and_bounded_policy() -> None:
         [
             "--apply",
             "--yes",
+            "--no-llm-review",
             "--candidate-window",
             "32",
             "--top-k",
@@ -69,6 +74,7 @@ def test_cli_accepts_noninteractive_apply_and_bounded_policy() -> None:
 
     assert args.apply is True
     assert args.yes is True
+    assert args.no_llm_review is True
     assert policy.candidate_window == 32
     assert policy.top_k == 16
     assert policy.max_cluster_size == 8
@@ -122,7 +128,7 @@ class FakeResolutionService:
     def __init__(self, session: FakeSession) -> None:
         self.session = session
 
-    async def revalidate_and_merge(self, cluster: MergeCluster):
+    async def revalidate_and_merge(self, cluster: MergeCluster, *, reviews=()):
         if self.session.failure == "stale":
             raise StaleSkillResolutionPlanError("stale cluster")
         if self.session.failure == "fatal":
@@ -200,6 +206,42 @@ def test_apply_records_partial_failure_and_continues_independent_clusters(
     assert outcomes[1].fatal is False
 
 
+def test_apply_rechecks_global_lease_before_commit(monkeypatch) -> None:
+    tool = load_tool()
+    session = FakeSession()
+    lock_lost = SkillResolutionRunLockLostError(
+        "技能解析全局锁所有权已丢失"
+    )
+    lease = SimpleNamespace(
+        assert_owned=AsyncMock(side_effect=(None, lock_lost))
+    )
+    monkeypatch.setattr(
+        skill_resolution_runner,
+        "_resolution_service",
+        lambda current_session, _resolver: FakeResolutionService(
+            current_session
+        ),
+    )
+
+    with pytest.raises(
+        SkillResolutionRunLockLostError,
+        match="所有权已丢失",
+    ):
+        asyncio.run(
+            tool.execute_plan(
+                FakeSessionFactory([session]),
+                MagicMock(),
+                [make_cluster(1)],
+                apply=True,
+                run_lease=lease,
+            )
+        )
+
+    assert lease.assert_owned.await_count == 2
+    session.rollback.assert_awaited_once_with()
+    session.commit.assert_not_awaited()
+
+
 def test_apply_stops_after_unknown_infrastructure_failure(monkeypatch) -> None:
     tool = load_tool()
     sessions = [FakeSession(), FakeSession(failure="fatal"), FakeSession()]
@@ -265,3 +307,245 @@ def test_report_contains_actual_cluster_outcomes(tmp_path: Path) -> None:
         "failed": 0,
     }
     assert payload["outcomes"][0]["actual_cluster"]["target_name"] == "Target 1"
+    assert payload["reviews"] == []
+
+
+def test_cli_plan_output_distinguishes_llm_selection_budget(capsys) -> None:
+    tool = load_tool()
+    plan = SkillResolutionPlan(
+        clusters=(),
+        decisions=(),
+        metrics=ResolutionMetrics(
+            skill_count=6,
+            full_pair_count=15,
+            candidate_pair_count=3,
+            exact_pair_count=0,
+            applied_edge_count=0,
+            rejected_by_constraint=0,
+            rejected_as_bridge=0,
+            merged_cluster_count=0,
+            merged_skill_count=0,
+            llm_eligible_pair_count=3,
+            llm_cached_pair_count=1,
+            llm_selected_pair_count=2,
+            llm_budget_skipped_pair_count=1,
+            llm_reviewed_pair_count=2,
+        ),
+    )
+
+    tool.print_plan(plan)
+
+    output = capsys.readouterr().out
+    assert "llm_eligible=3" in output
+    assert "llm_cached=1" in output
+    assert "llm_selected=2" in output
+    assert "llm_reviewed=2" in output
+    assert "llm_budget_skipped=1" in output
+
+
+@pytest.mark.parametrize("no_llm_review", [False, True])
+def test_cli_closes_created_llm_client_and_honors_opt_out(
+    monkeypatch: pytest.MonkeyPatch,
+    no_llm_review: bool,
+) -> None:
+    tool = load_tool()
+    engine = SimpleNamespace(dispose=AsyncMock())
+    client = SimpleNamespace(close=AsyncMock())
+    create_model = MagicMock(return_value=(MagicMock(), client))
+    monkeypatch.setattr(
+        tool,
+        "Settings",
+        lambda: SimpleNamespace(
+            skill_resolution_llm_enabled=True,
+            llm_concurrency=4,
+        ),
+    )
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine: MagicMock(),
+    )
+    monkeypatch.setattr(tool, "create_llm_model", create_model)
+    monkeypatch.setattr(tool, "SkillAbstainReviewer", MagicMock())
+    monkeypatch.setattr(
+        tool,
+        "get_database_name",
+        AsyncMock(side_effect=ConnectionError("database unavailable")),
+    )
+    argv = ["--no-llm-review"] if no_llm_review else []
+
+    result = asyncio.run(tool.async_main(argv))
+
+    assert result == 2
+    engine.dispose.assert_awaited_once_with()
+    if no_llm_review:
+        create_model.assert_not_called()
+        client.close.assert_not_awaited()
+    else:
+        create_model.assert_called_once()
+        client.close.assert_awaited_once_with()
+
+
+def test_cli_disposes_engine_when_llm_client_close_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    engine = SimpleNamespace(dispose=AsyncMock())
+    client = SimpleNamespace(
+        close=AsyncMock(side_effect=RuntimeError("close failed"))
+    )
+    monkeypatch.setattr(
+        tool,
+        "Settings",
+        lambda: SimpleNamespace(
+            skill_resolution_llm_enabled=True,
+            llm_concurrency=4,
+        ),
+    )
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine: MagicMock(),
+    )
+    monkeypatch.setattr(
+        tool,
+        "create_llm_model",
+        lambda _settings: (MagicMock(), client),
+    )
+    monkeypatch.setattr(tool, "SkillAbstainReviewer", MagicMock())
+    monkeypatch.setattr(
+        tool,
+        "get_database_name",
+        AsyncMock(side_effect=ConnectionError("database unavailable")),
+    )
+
+    with pytest.raises(RuntimeError, match="close failed"):
+        asyncio.run(tool.async_main([]))
+
+    engine.dispose.assert_awaited_once_with()
+
+
+def test_interactive_apply_releases_global_lock_before_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    engine = SimpleNamespace(dispose=AsyncMock())
+    plan = SkillResolutionPlan(
+        clusters=(),
+        decisions=(),
+        metrics=ResolutionMetrics(
+            skill_count=0,
+            full_pair_count=0,
+            candidate_pair_count=0,
+            exact_pair_count=0,
+            applied_edge_count=0,
+            rejected_by_constraint=0,
+            rejected_as_bridge=0,
+            merged_cluster_count=0,
+            merged_skill_count=0,
+        ),
+    )
+
+    class LeaseContext:
+        async def __aenter__(self):
+            run_lock.active = True
+            run_lock.acquire_count += 1
+            return MagicMock()
+
+        async def __aexit__(self, *_args):
+            run_lock.active = False
+
+    class TrackingRunLock:
+        active = False
+        acquire_count = 0
+
+        def try_acquire(self):
+            return LeaseContext()
+
+    run_lock = TrackingRunLock()
+    confirmation_lock_states: list[bool] = []
+
+    monkeypatch.setattr(
+        tool,
+        "Settings",
+        lambda: SimpleNamespace(skill_resolution_llm_enabled=False),
+    )
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine: MagicMock(),
+    )
+    monkeypatch.setattr(tool, "SkillResolutionRunLock", lambda _engine: run_lock)
+    monkeypatch.setattr(tool, "get_database_name", AsyncMock(return_value="testdb"))
+    monkeypatch.setattr(tool, "build_plan", AsyncMock(return_value=plan))
+    monkeypatch.setattr(tool, "print_plan", MagicMock())
+
+    def confirm(_database_name: str, _cluster_count: int) -> bool:
+        confirmation_lock_states.append(run_lock.active)
+        return False
+
+    monkeypatch.setattr(tool, "confirm_apply", confirm)
+
+    result = asyncio.run(tool.async_main(["--apply"]))
+
+    assert result == 1
+    assert confirmation_lock_states == [False]
+    assert run_lock.acquire_count == 1
+    engine.dispose.assert_awaited_once_with()
+
+
+def test_cli_returns_incomplete_when_llm_budget_has_another_page(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tool = load_tool()
+    engine = SimpleNamespace(dispose=AsyncMock())
+    plan = SkillResolutionPlan(
+        clusters=(),
+        decisions=(),
+        metrics=ResolutionMetrics(
+            skill_count=3,
+            full_pair_count=3,
+            candidate_pair_count=3,
+            exact_pair_count=0,
+            applied_edge_count=0,
+            rejected_by_constraint=0,
+            rejected_as_bridge=0,
+            merged_cluster_count=0,
+            merged_skill_count=0,
+            llm_budget_skipped_pair_count=1,
+        ),
+    )
+
+    class LeaseContext:
+        async def __aenter__(self):
+            return MagicMock()
+
+        async def __aexit__(self, *_args):
+            return None
+
+    run_lock = SimpleNamespace(try_acquire=lambda: LeaseContext())
+    monkeypatch.setattr(
+        tool,
+        "Settings",
+        lambda: SimpleNamespace(skill_resolution_llm_enabled=False),
+    )
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine: MagicMock(),
+    )
+    monkeypatch.setattr(tool, "SkillResolutionRunLock", lambda _engine: run_lock)
+    monkeypatch.setattr(tool, "get_database_name", AsyncMock(return_value="testdb"))
+    monkeypatch.setattr(tool, "build_plan", AsyncMock(return_value=plan))
+    monkeypatch.setattr(tool, "execute_plan", AsyncMock(return_value=()))
+
+    result = asyncio.run(tool.async_main(["--dry-run"]))
+
+    assert result == 2
+    assert "手工 CLI 需要再次运行" in capsys.readouterr().err
+    engine.dispose.assert_awaited_once_with()

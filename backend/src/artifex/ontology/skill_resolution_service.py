@@ -3,8 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from artifex.ontology.skill_resolver import (
+    InvalidSkillPairReviewError,
     JointOpenWorldSkillResolver,
     MergeCluster,
+    SkillPairReview,
 )
 from artifex.ontology.skill_service import (
     MergeSkillsCommand,
@@ -43,6 +45,8 @@ class SkillResolutionService:
     async def revalidate_and_merge(
         self,
         planned_cluster: MergeCluster,
+        *,
+        reviews: tuple[SkillPairReview, ...] = (),
     ) -> AppliedSkillCluster:
         await self._skill_repository.lock_merge_candidates(
             sorted(planned_cluster.member_skill_ids)
@@ -58,6 +62,17 @@ class SkillResolutionService:
             )
 
         current_plan = self._resolver.resolve(profiles)
+        if reviews:
+            try:
+                current_plan = self._resolver.apply_reviews(
+                    profiles,
+                    current_plan,
+                    reviews,
+                )
+            except InvalidSkillPairReviewError as error:
+                raise StaleSkillResolutionPlanError(
+                    "LLM 复核上下文已变化，拒绝应用过期的自动合并计划"
+                ) from error
         current_cluster = next(
             (
                 cluster
@@ -75,8 +90,9 @@ class SkillResolutionService:
                 "规范技能目标已变化，拒绝应用过期的自动合并计划"
             )
 
+        merge_mode = "llm_reviewed_exact" if reviews else "auto_exact"
         reason = (
-            "joint_open_world_repair:auto_exact;"
+            f"joint_open_world_repair:{merge_mode};"
             f"confidence={current_cluster.confidence:.4f};"
             f"rules={','.join(current_cluster.rules) or 'context'}"
         )
