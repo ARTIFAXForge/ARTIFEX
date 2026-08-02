@@ -87,6 +87,35 @@ class Settings(BaseSettings):
     skill_resolution_max_retries: int = Field(default=10, ge=1)
     skill_resolution_retry_base_seconds: float = Field(default=5.0, gt=0)
     skill_resolution_retry_max_seconds: float = Field(default=300.0, gt=0)
+    skill_resolution_llm_enabled: bool = True
+    skill_resolution_llm_max_pairs: int = Field(default=64, ge=1, le=256)
+    skill_resolution_llm_batch_size: int = Field(default=16, ge=1, le=32)
+    skill_resolution_llm_concurrency: int = Field(default=4, ge=1, le=16)
+    skill_resolution_llm_exact_threshold: float = Field(
+        default=0.95,
+        ge=0.5,
+        le=1.0,
+    )
+    skill_resolution_llm_contexts_per_skill: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+    )
+    skill_resolution_llm_max_prompt_chars: int = Field(
+        default=24000,
+        ge=4000,
+        le=100000,
+    )
+    skill_resolution_llm_max_output_tokens: int = Field(
+        default=4096,
+        ge=512,
+        le=16384,
+    )
+    skill_resolution_llm_max_continuation_pages: int = Field(
+        default=16,
+        ge=1,
+        le=256,
+    )
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
     graph_sync_max_retries: int = Field(default=10, ge=1)
     graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)
@@ -116,7 +145,7 @@ class Settings(BaseSettings):
     postgres_pool_recycle_seconds: int = Field(default=1800, ge=1)
 
     @model_validator(mode="after")
-    def validate_extraction_limits(self) -> "Settings":
+    def validate_runtime_limits(self) -> "Settings":
         if (
             self.extraction_lease_renew_interval_seconds
             >= self.extraction_lease_seconds
@@ -126,6 +155,10 @@ class Settings(BaseSettings):
                 "extraction_lease_seconds"
             )
         pool_capacity = self.postgres_pool_size + self.postgres_max_overflow
+        if pool_capacity < 2:
+            raise ValueError(
+                "PostgreSQL 连接池总容量至少为 2，以便技能解析锁与短事务并行"
+            )
         if self.db_operation_concurrency > pool_capacity:
             raise ValueError(
                 "db_operation_concurrency 不能大于 PostgreSQL 连接池总容量"

@@ -73,7 +73,7 @@ def make_skill(*, status: str = "draft") -> Skill:
         skill_id="skill_python",
         name="Python",
         normalized_name="python",
-        category="programming_language",
+        category="software_development",
         status=status,
     )
 

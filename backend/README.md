@@ -100,6 +100,14 @@ ARTIFEX_SKILL_RESOLUTION_EVENT_BATCH_SIZE=1000
 ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES=10
 ARTIFEX_SKILL_RESOLUTION_RETRY_BASE_SECONDS=5
 ARTIFEX_SKILL_RESOLUTION_RETRY_MAX_SECONDS=300
+ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED=true
+ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS=64
+ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE=16
+ARTIFEX_SKILL_RESOLUTION_LLM_CONCURRENCY=4
+ARTIFEX_SKILL_RESOLUTION_LLM_EXACT_THRESHOLD=0.95
+ARTIFEX_SKILL_RESOLUTION_LLM_CONTEXTS_PER_SKILL=5
+ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PROMPT_CHARS=24000
+ARTIFEX_SKILL_RESOLUTION_LLM_MAX_OUTPUT_TOKENS=4096
 
 # PostgreSQL Outbox -> Neo4j
 ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=1
@@ -233,11 +241,32 @@ LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读
 | `ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES` | 解析请求进入 `failed` 前的最大尝试次数 | `10` |
 | `ARTIFEX_SKILL_RESOLUTION_RETRY_BASE_SECONDS` | 失败指数退避的初始秒数 | `5` |
 | `ARTIFEX_SKILL_RESOLUTION_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED` | 是否用现有 env LLM 复核可复核的 `ABSTAIN` | `true` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS` | 单轮最多送入 LLM 的候选对 | `64` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE` | 单次模型请求最多包含的候选对 | `16` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_CONCURRENCY` | 技能复核自身并发上限，同时受全局 LLM 上限约束 | `4` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_EXACT_THRESHOLD` | 接受 LLM `EXACT` 的最低置信度 | `0.95` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_CONTEXTS_PER_SKILL` | 每个技能发送的代表性岗位语境上限 | `5` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PROMPT_CHARS` | 单次复核 Prompt 字符硬上限 | `24000` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_MAX_OUTPUT_TOKENS` | 单次结构化复核输出 token 上限 | `4096` |
+| `ARTIFEX_SKILL_RESOLUTION_LLM_MAX_CONTINUATION_PAGES` | 单个 Outbox 请求的 LLM 分页续跑硬上限 | `16` |
 
 每个导入 task 首次进入 `succeeded` 或 `failed` 时，会在同一 PostgreSQL
 事务中写入 `skill.resolution.requested` Outbox 事件；事务提交后立即唤醒技能解析
 Worker，轮询则负责进程崩溃后的持久化补偿。多个已结束 task 会合并为一次全局
 解析；解析运行期间结束的新 task 保持 `pending`，当前轮完成后自动补跑。
+Worker 用专用 PostgreSQL connection 持有 session advisory lock，但取得锁后立即结束
+事务；领取请求、逐簇合并和最终标记分别使用短 Session。等待 LLM 时没有活动
+AsyncSession、数据库事务或 Outbox 行锁，取消后请求保持 `pending` 可重放。
+LLM 超时、服务端错误或结构化输出不合法时，已成功的批次仍保留，但本轮
+Outbox 请求不会标记为 `processed`；它会按上述退避配置重试，并在重读
+profile 后重新校验 review 指纹和合并簇。
+合法结果会先写入 `skill_pair_reviews` 指纹缓存；因此部分批次失败时，重试只会
+调用尚未缓存的 pair。当未缓存候选超过单轮预算时，同一 Outbox 请求保持
+`pending` 并按页续跑，但不增加失败 retry_count；默认 16 页后仍有 backlog 则以
+`SkillResolutionLLMContinuationLimitError` 进入 `failed`，避免持续漂移的 profile 无限消耗额度。
+启动该版本前必须先执行 Alembic 升级到 `20260801_0017`，否则新 Worker 无法读写
+复核缓存表。
 滚动发布该版本时应先退出旧版应用实例，再启动新版实例，避免旧版 Graph Worker
 把新增事件类型当作未知图事件消费。
 
@@ -290,6 +319,9 @@ Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持�
 | `ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS` | 连接回收周期秒数 | `1800` |
 
 PostgreSQL 用于存储数据源、导入任务、原始岗位数据、结构化岗位信息、技能信息、评估记录和审计日志等事务型数据。
+自动技能解析在整轮内用一个无事务连接持有全局锁，因此
+`ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW` 必须至少为 2；
+否则配置校验会拒绝启动，避免全局锁连接与短事务互相等待。
 
 > `.env` 文件包含数据库密码和 API Key，已经被 Git 忽略。不要将真实的 `.env` 文件、密码或 API Key 提交到代码仓库。
 
@@ -581,34 +613,36 @@ Neo4j` 链路。每个导入 task 终态后，脚本会先等待
 HTML：
 
 ```bash
-uv run python tools/run_pipeline_e2e.py -y
+uv run python tools/run_pipeline_e2e.py -y --input input_jobs.jsonl
 ```
 
-默认直接从 Label Studio 项目 `7` 按 task ID 升序选取前 50 条文本唯一、非空的
-真实 JD。源文本优先读取 `raw_text`，并兼容项目 7 使用的 `annotation_text`；脚本
-保留 `ls-p7-task-<task_id>` 作为 `external_id`，不会向 JD 正文追加测试标记。此入口
-只读取环境变量 `ARTIFEX_LABEL_STUDIO_BASE_URL` 和
-`ARTIFEX_LABEL_STUDIO_API_TOKEN`，不会从 YAML 读取项目或领域：
+E2E 只接受本地 `.jsonl` 或 `.json` 文件，不再从 Label Studio 获取数据。新版
+JSONL 每个非空行必须是一个直接包含 JD 文本的 JSON 对象；旧版 JSON 兼容单个 JD
+对象或 JD 数组。文本字段支持 `raw_text`、`annotation_text`、`jd_text`、`text`，
+并可选传入 `title`、`company`、`location`、`url`、`published_at`。例如：
+
+```jsonl
+{"title":"数据工程师","raw_text":"使用 Python 构建数据管道。","company":"Example"}
+{"raw_text":"后端工程师\n负责 API 服务开发。","location":"Shanghai"}
+```
 
 ```bash
-ARTIFEX_LABEL_STUDIO_BASE_URL=http://label-studio.example \
-ARTIFEX_LABEL_STUDIO_API_TOKEN=... \
+uv run python tools/run_pipeline_e2e.py -y --input /path/to/jobs.jsonl
+```
+
+上次 50 条 E2E 数据也可以直接复用旧版文件：
+
+```bash
 uv run python tools/run_pipeline_e2e.py -y \
-  --label-studio-project-id 7 \
-  --label-studio-count 50
+  --input /Users/zyw/Desktop/ARTIFEX/ARTIFEX/outputs/pipeline-e2e/20260730T004140-89669833/input_jobs.json
 ```
 
-也可以传入已导出的 JD 对象、JD 数组或 Label Studio `tasks` JSON，以固定并复现
-同一批样本：
-
-```bash
-uv run python tools/run_pipeline_e2e.py -y --input label_studio_project_7_50.json
-```
-
-50 条 JD 会在同一个 import task 中并发抽取。不同 `(source_id, external_id)` 即使
+输入的 JD 会在同一个 import task 中并发抽取。不同 `(source_id, external_id)` 即使
 岗位名称相同，也会创建独立 Job；只有清洗后内容完全相同的输入才复用同一次抽取。
 脚本会校验不同来源不得错误落入同一个 Job 的多个版本，并只发布每个 Job 的 current
-JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一次。单条 LLM 抽取
+JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一次。报告中的技能统计
+以本次发布岗位的技能引用为准：`total_skills` 是唯一技能数，`skill_reuse_rate` 是
+“重复技能引用次数 / 技能引用总次数”，每个唯一技能的首次引用不计为复用。单条 LLM 抽取
 失败时，脚本默认最多执行 3 次 import attempt，后续只重试失败项，已成功项不会重复
 调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
 可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
@@ -617,14 +651,16 @@ JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一
 
 每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：
 
-- `input_jobs.json`：本次实际导入的 JD 与 LS 溯源 ID；
-- `report.json`：阶段、资源 ID、依赖状态、审核迁移、Outbox 和最终校验结果；
+- `input_jobs.jsonl`：本次实际导入的规范化 JD，每行一个 JSON 对象；
+- `report.json`：阶段、资源 ID、依赖状态、审核迁移、Outbox、最终校验结果及
+  `skill_metrics`（技能总数、技能引用数和技能复用率）；
 - `api_transcript.json`：本次调用的 API 请求与响应；
 - `postgres/*.jsonl` 与 `postgres/manifest.json`：PostgreSQL 全量内容和行数/hash；
 - `neo4j/full_graph.json`、`neo4j/job_graphs.json` 与
   `neo4j/manifest.json`：Neo4j 全图、本次全部 current 岗位子图和统计。
 - `neo4j/graph.html`：自包含的 Neo4j 图谱网页，支持节点与关系类型筛选、搜索、
-  缩放、拖拽、详情查看和表格替代视图，不依赖 CDN 或本地服务。
+  缩放、拖拽、详情查看和表格替代视图，并展示技能总数与技能复用率；不依赖 CDN
+  或本地服务。
 
 不加 `-y` 时必须输入目标 PostgreSQL/Neo4j 数据库名称确认清库与写入；`-y` 仅用于
 独占的开发/测试数据库。脚本在 `ARTIFEX_ENV=production` 或 `prod` 时拒绝运行。
@@ -709,8 +745,9 @@ uv run uvicorn artifex.main:app --reload
 1. 多路排序键、固定窗口和固定 `top-k` 的稀疏候选生成；
 2. 词形、技能类别、岗位领域、岗位标题和独立证据共现特征；
 3. `EXACT`、`RELATED`、`DIFFERENT`、`ABSTAIN` 四类开放世界判定；
-4. cannot-link 与 complete-link 簇修复；
-5. 只把最终 `EXACT` 簇交给现有技能合并事务。
+4. 使用 `.env` 中同一套 LLM，对有界、无硬 blocker 的语义型 `ABSTAIN` 做结构化复核；
+5. cannot-link 与 complete-link 簇修复；
+6. 只把最终 `EXACT` 簇交给现有技能合并事务。
 
 正常运行时不需要手工调用脚本：ImportTask 终态 Outbox 会自动触发应用内的
 技能解析 Worker，并直接应用重新校验后的合并簇。自动 Worker 与本脚本共用
@@ -719,8 +756,29 @@ CLI 同一时刻最多只有一轮全局技能解析。HTTP `POST /skills/merge`
 这把锁；自动解析运行期间会返回 `409 SKILL_MERGE_IN_PROGRESS`，从而保证手工
 合并不会插入自动解析轮次。
 
-算法不调用 LLM。`ABSTAIN` 会自动保持独立，不会为了提高缩减率强制合并。
-候选窗口、`top-k`、sense 数和簇大小均有不可绕过的固定上限。参数化复杂度为
+LLM 不会看到全量技能，也不能覆盖 `RELATED`、`DIFFERENT`、用途/版本/组合差异、
+语义标点或超大别名分量等安全结论。单轮默认最多复核 64 对，每批最多 16 对、每个
+技能最多 5 条聚合岗位语境，Prompt 不超过 24000 字符、输出不超过 4096 tokens；
+低于 0.95 的 `EXACT` 自动降回 `ABSTAIN`。模型超时、拒绝、结构错误或合法
+`ABSTAIN` 都不会触发合并。每个合法结果（包括 `RELATED`、`DIFFERENT` 和
+`ABSTAIN`）都会以“完整 profile 输入指纹 + reviewer 策略指纹”写入
+`skill_pair_reviews`。下一轮先短事务读取缓存，只把未复核候选交给 LLM；
+模型、endpoint、Prompt、阈值或复核策略改变会自动切换缓存命名空间。写库事务
+重读后只重放输入指纹仍一致的结果，并重新执行
+complete-link 修复，事务内不会再次等待 LLM。
+
+运行日志和 JSON 报告分别记录 `llm_eligible`（全部可复核对）、`llm_cached`
+（本轮指纹缓存命中对）、`llm_selected`
+（本轮预算内选中对）、`llm_reviewed`（成功得到合法结构化输出的对）以及
+`llm_budget_skipped`（仅因单轮 pair 预算而跳过的对），避免把预算截断误报为全部已复核。
+只要 `llm_budget_skipped > 0`，当前 Outbox 请求就会保持 `pending` 并延迟续跑，
+不消耗失败重试次数。在 profile 快照稳定时，已持久化结果使后续轮次单调处理
+下一页，不会让高分非 `EXACT` 候选反复占满前 64 个名额。持续导入可能改变
+profile 指纹，因此每个 Outbox 请求默认最多续跑 16 页；到达上限仍未排空时，
+请求进入 `failed` 并记录 `SkillResolutionLLMContinuationLimitError`，而不是无限消耗额度。
+
+导入抽取和技能复核共享 `ARTIFEX_LLM_CONCURRENCY` 的应用级容量限制。候选窗口、
+`top-k`、LLM pair/context、sense 数和簇大小均有不可绕过的固定上限。参数化复杂度为
 `O(P*N*logN + P*N*(W+B) + M*D + N*D*C^2)`，且
 `D <= K + P*(W+B)`；排序路数 `P`、窗口 `W/B`、候选数 `K` 和最大簇大小
 `C` 都是常数上限，因此随技能数 `N` 次二次增长。
@@ -732,8 +790,16 @@ uv run python tools/resolve_skills.py --dry-run \
   --report artifacts/skill-resolution-dry-run.json
 ```
 
+如需对比纯确定性基线，可显式增加 `--no-llm-review`；正常自动 Worker 默认启用复核。
+
 预演会逐簇实际调用别名迁移、岗位关系折叠、Evidence 迁移、审计和 Outbox
-写入逻辑，随后立即回滚，不提交业务行；PostgreSQL 自增序列可能正常前移。
+写入逻辑，随后立即回滚，不提交技能、别名、岗位关系、Evidence、审计或 Outbox
+业务行；PostgreSQL 自增序列可能正常前移。但默认启用 LLM 时，新的合法复核结果
+会提前幂等提交到 `skill_pair_reviews` 缓存，以避免下一次预演或自动任务重复消耗
+token；若需要完全无 LLM 缓存写入的纯确定性基线，使用 `--no-llm-review`。
+手工 CLI 不会自己循环排空多页 backlog；如果存在 LLM 失败批次或
+`llm_budget_skipped > 0`，它会保留报告与成功缓存并以退出码 `2` 结束，提示操作者
+在服务恢复后或为下一页重新运行。应用内的自动 Worker 则会通过 Outbox 自动续跑。
 确认结果后再应用：
 
 ```bash

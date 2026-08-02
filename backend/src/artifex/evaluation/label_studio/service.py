@@ -69,9 +69,9 @@ class LabelStudioProjectService:
                 label_config=label_config,
                 description=(
                     "ARTIFEX JD Hard Case 分诊与结构化抽取人工审核；"
-                    "生产 Schema 1.2.0。"
+                    "生产 Schema 1.3.0。"
                     if hard_cases
-                    else "ARTIFEX JD 结构化抽取人工审核；生产 Schema 1.2.0。"
+                    else "ARTIFEX JD 结构化抽取人工审核；生产 Schema 1.3.0。"
                 ),
             )
             result[alias] = int(created["id"])

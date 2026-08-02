@@ -17,6 +17,15 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_CONCURRENCY",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_CONCURRENCY",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_EXACT_THRESHOLD",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_CONTEXTS_PER_SKILL",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PROMPT_CHARS",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_OUTPUT_TOKENS",
+    "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_CONTINUATION_PAGES",
 )
 EXTRACTION_ENV_KEYS = (
     "ARTIFEX_EXTRACTION_TASK_CONCURRENCY",
@@ -106,6 +115,18 @@ def test_settings_read_namespaced_llm_environment(
     monkeypatch.setenv("ARTIFEX_LLM_MAX_RETRIES", "4")
     monkeypatch.setenv("ARTIFEX_LLM_TEMPERATURE", "0.2")
     monkeypatch.setenv("ARTIFEX_LLM_THINKING_ENABLED", "false")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED", "false")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS", "32")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE", "8")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_CONCURRENCY", "2")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_EXACT_THRESHOLD", "0.97")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_CONTEXTS_PER_SKILL", "3")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PROMPT_CHARS", "12000")
+    monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_MAX_OUTPUT_TOKENS", "2048")
+    monkeypatch.setenv(
+        "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_CONTINUATION_PAGES",
+        "12",
+    )
 
     settings = Settings(_env_file=None)
 
@@ -116,6 +137,15 @@ def test_settings_read_namespaced_llm_environment(
     assert settings.llm_max_retries == 4
     assert settings.llm_temperature == 0.2
     assert settings.llm_thinking_enabled is False
+    assert settings.skill_resolution_llm_enabled is False
+    assert settings.skill_resolution_llm_max_pairs == 32
+    assert settings.skill_resolution_llm_batch_size == 8
+    assert settings.skill_resolution_llm_concurrency == 2
+    assert settings.skill_resolution_llm_exact_threshold == 0.97
+    assert settings.skill_resolution_llm_contexts_per_skill == 3
+    assert settings.skill_resolution_llm_max_prompt_chars == 12000
+    assert settings.skill_resolution_llm_max_output_tokens == 2048
+    assert settings.skill_resolution_llm_max_continuation_pages == 12
 
 
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,6 +180,15 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.skill_resolution_max_retries == 10
     assert settings.skill_resolution_retry_base_seconds == 5.0
     assert settings.skill_resolution_retry_max_seconds == 300.0
+    assert settings.skill_resolution_llm_enabled is True
+    assert settings.skill_resolution_llm_max_pairs == 64
+    assert settings.skill_resolution_llm_batch_size == 16
+    assert settings.skill_resolution_llm_concurrency == 4
+    assert settings.skill_resolution_llm_exact_threshold == 0.95
+    assert settings.skill_resolution_llm_contexts_per_skill == 5
+    assert settings.skill_resolution_llm_max_prompt_chars == 24000
+    assert settings.skill_resolution_llm_max_output_tokens == 4096
+    assert settings.skill_resolution_llm_max_continuation_pages == 16
     assert settings.graph_sync_poll_interval_seconds == 1.0
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
@@ -248,6 +287,25 @@ def test_settings_reject_database_concurrency_above_pool_capacity() -> None:
             db_operation_concurrency=16,
             postgres_pool_size=10,
             postgres_max_overflow=5,
+        )
+
+
+def test_settings_require_two_connections_for_resolution_run_lock() -> None:
+    with pytest.raises(ValidationError, match="总容量至少为 2"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            db_operation_concurrency=1,
+            postgres_pool_size=1,
+            postgres_max_overflow=0,
         )
 
 
@@ -367,6 +425,15 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES=" in example
     assert "ARTIFEX_SKILL_RESOLUTION_RETRY_BASE_SECONDS=" in example
     assert "ARTIFEX_SKILL_RESOLUTION_RETRY_MAX_SECONDS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_CONCURRENCY=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_EXACT_THRESHOLD=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_CONTEXTS_PER_SKILL=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PROMPT_CHARS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_OUTPUT_TOKENS=" in example
+    assert "ARTIFEX_SKILL_RESOLUTION_LLM_MAX_CONTINUATION_PAGES=" in example
     assert "ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_GRAPH_SYNC_MAX_RETRIES=" in example
     assert "ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS=" in example

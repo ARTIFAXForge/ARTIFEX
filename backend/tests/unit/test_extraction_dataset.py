@@ -72,8 +72,8 @@ def make_record(
         content_hash=str(cleaning["content_hash"]),
         field_catalog=[FIELD.to_prompt_data()],
         extraction_status=status,
-        schema_version="1.2.0",
-        prompt_version="1.2.0",
+        schema_version="1.3.0",
+        prompt_version="1.3.0",
         model_name="test-model",
         extractor_version="test-extractor/1.0",
         annotation=annotation,
@@ -87,7 +87,7 @@ def make_annotation(cleaning: dict[str, Any]) -> dict[str, Any]:
     body_id = segments[1]["segment_id"]
     skill_id = segments[-1]["segment_id"]
     return {
-        "schema_version": "1.2.0",
+        "schema_version": "1.3.0",
         "normalized_title": "机器学习工程师",
         "normalized_title_confidence": 0.98,
         "normalized_title_evidence_segment_ids": [title_id],
@@ -112,7 +112,7 @@ def make_annotation(cleaning: dict[str, Any]) -> dict[str, Any]:
         "skills": [
             {
                 "name": "Python",
-                "category": "programming_language",
+                "category": "software_development",
                 "requirement_type": "required",
                 "weight": 0.95,
                 "confidence": 0.99,
@@ -176,8 +176,8 @@ def test_duplicate_normalized_skills_are_schema_invalid_not_business_warning() -
 
 class FakeExtractor:
     model_name = "test-model"
-    prompt_version = "1.2.0"
-    schema_version = "1.2.0"
+    prompt_version = "1.3.0"
+    schema_version = "1.3.0"
     extractor_version = "test-extractor/1.0"
 
     def __init__(self, *, fail_ids: set[str] | None = None) -> None:
@@ -699,7 +699,7 @@ def test_export_uses_production_prompts_and_parseable_assistant(
     assert line["messages"][0]["content"] == JOB_POSTING_EXTRACTION_INSTRUCTIONS
     assert line["messages"][1]["content"] == render_job_posting_extraction_prompt(
         {
-            "schema_version": "1.2.0",
+            "schema_version": "1.3.0",
             "available_fields": [FIELD.to_prompt_data()],
             "job_posting": {
                 "cleaning_schema_version": record.cleaning_result["schema_version"],
@@ -725,7 +725,7 @@ def test_export_uses_production_prompts_and_parseable_assistant(
             "published_field_codes": {FIELD.code},
         },
     )
-    assert parsed.schema_version == "1.2.0"
+    assert parsed.schema_version == "1.3.0"
     assert manifest["counts"]["train_silver_a"] == 1
 
 

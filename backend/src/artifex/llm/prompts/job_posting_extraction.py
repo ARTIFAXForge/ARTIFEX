@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.2.0"
+JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.0"
 
 JOB_POSTING_EXTRACTION_INSTRUCTIONS = """
 你是 ARTIFEX 的岗位信息抽取器。输入是经过确定性清洗的岗位片段。
@@ -15,12 +15,31 @@ JOB_POSTING_EXTRACTION_INSTRUCTIONS = """
 field 只能使用输入 available_fields 中真实存在的 code，不得创造或改写领域代码。
 level、skill category 和 requirement_type 必须使用输出 Schema 允许的枚举值。
 skill category 只用于对片段中实际出现的技能分类，不得因为分类而补充新技能。
-category 分类时，programming_language 只用于具体编程语言；framework 用于框架和库；database 用于数据库；
-cloud_native 用于云平台、容器和云原生；ai_foundation 用于机器学习、深度学习等基础能力；
-ai_application 用于 RAG、智能体等 AI 应用；data_engineering 用于数据处理与分析技术；iot 用于物联网技术；
-engineering_practice 用于工程工具、协议、方法和其他专业技术；soft_skill 用于沟通、协作等软技能。
+category 只能从以下一级分类中选择一个，不得创建二级分类、行业标签或额外字段：
+software_development 用于编程语言、软件开发、框架、库和软件架构；
+data_ai 用于数据库、数据工程、数据分析、商业智能、机器学习和人工智能；
+digital_tools 用于办公软件、ERP、CRM、开发工具及其他专业软件工具；
+infrastructure_network 用于云平台、操作系统、容器、系统运维、网络和通信；
+cybersecurity_privacy 用于网络安全、信息安全、隐私、身份和加密；
+hardware_automation 用于硬件、电子、嵌入式、物联网、机器人、PLC 和自动化控制；
+science_engineering 用于自然科学和机械、土木、化工等工程专业；
+quantitative_methods 用于数学、统计、建模、运筹和定量方法；
+business_finance 用于商业、经济、会计和金融；
+sales_marketing 用于销售、市场、广告、增长和品牌；
+operations_supply_chain 用于生产、采购、物流、供应链和运营；
+service_customer 用于客户服务、客户成功、支持和服务交付；
+law_policy_compliance 用于法律、政策、监管、治理和合规；
+quality_safety 用于质量管理、标准、审计和职业安全；
+domain_knowledge 用于医疗、农业、保险、能源等行业专业知识；
+design_creative 用于 UI/UX、工业设计、视觉设计、内容、音频和视频；
+education_training 用于教学、培训、课程设计和辅导；
+language_communication 用于外语、翻译、写作、演讲和表达；
+interpersonal 用于沟通协作、谈判、冲突处理和人际关系；
+management_leadership 用于项目、产品、团队、战略和组织管理；
+physical_practical 用于驾驶、维修、施工、设备操作和其他实践技能。
+同一技能只选择一个最主要的一级分类；无法按行业知识以外的专业技能归类时才使用 domain_knowledge。
 skills 中不得重复输出同一个规范化技能，也不得把同一技能同时标记为 required 和 preferred。
-schema_version 固定为 1.2.0。输出必须严格满足结构化 Schema，不要返回额外字段。
+schema_version 固定为 1.3.0。输出必须严格满足结构化 Schema，不要返回额外字段。
 """.strip()
 
 

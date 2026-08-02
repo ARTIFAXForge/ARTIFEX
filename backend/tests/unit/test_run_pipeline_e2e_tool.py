@@ -40,6 +40,8 @@ def test_module_header_documents_usage_and_automatic_cleanup() -> None:
     assert "会删除既有业务数据" in tool.__doc__
     assert "最终失败率" in tool.__doc__
     assert "平均每条处理时间" in tool.__doc__
+    assert "JSONL" in tool.__doc__
+    assert "不会从 Label Studio 获取" in tool.__doc__
 
 
 @pytest.mark.parametrize(
@@ -264,35 +266,31 @@ def test_clear_test_datastores_stops_when_graph_cleanup_is_incomplete(
         )
 
 
-def test_normalize_label_studio_task_uses_annotation_text_unchanged() -> None:
+def test_normalize_jsonl_record_uses_annotation_text_unchanged() -> None:
     tool = load_tool()
 
     item = tool.normalize_job_input(
         {
-            "id": 27003,
-            "data": {
-                "annotation_text": "GIS开发工程师\n负责 GIS 系统开发。",
-                "company": "Example",
-            },
+            "annotation_text": "GIS开发工程师\n负责 GIS 系统开发。",
+            "company": "Example",
         },
         run_id="run-001",
         index=0,
-        label_studio_project_id=7,
     )
 
     assert item == {
-        "external_id": "ls-p7-task-27003",
+        "external_id": "artifex-pipeline-e2e-run-001-0001",
         "title": "GIS开发工程师",
         "raw_text": "GIS开发工程师\n负责 GIS 系统开发。",
         "company": "Example",
     }
 
 
-def test_build_job_from_json_keeps_supported_fields_and_original_text(
+def test_build_job_from_jsonl_keeps_supported_fields_and_original_text(
     tmp_path: Path,
 ) -> None:
     tool = load_tool()
-    input_path = tmp_path / "job.json"
+    input_path = tmp_path / "job.jsonl"
     input_path.write_text(
         json.dumps(
             {
@@ -304,7 +302,8 @@ def test_build_job_from_json_keeps_supported_fields_and_original_text(
                 "ignored": "not forwarded",
             },
             ensure_ascii=False,
-        ),
+        )
+        + "\n",
         encoding="utf-8",
     )
 
@@ -319,81 +318,53 @@ def test_build_job_from_json_keeps_supported_fields_and_original_text(
             "location": "Shanghai",
         }
     ]
-    assert metadata["kind"] == "json"
+    assert metadata["kind"] == "jsonl"
+    assert metadata["line_count"] == 1
     assert metadata["selected_count"] == 1
 
 
-def test_build_label_studio_export_preserves_task_provenance(
+def test_build_job_inputs_supports_legacy_json_and_validates_jsonl_records(
     tmp_path: Path,
 ) -> None:
     tool = load_tool()
-    input_path = tmp_path / "label-studio.json"
-    input_path.write_text(
+    legacy_path = tmp_path / "jobs.json"
+    legacy_path.write_text(
         json.dumps(
-            {
-                "label_studio": {
-                    "project_id": 7,
-                    "project_title": "JD-Gold-Review",
-                },
-                "tasks": [
-                    {
-                        "id": 27004,
-                        "data": {"annotation_text": "内容策略实习生-TikTok\n岗位职责"},
-                    },
-                    {
-                        "id": 27005,
-                        "data": {"raw_text": "总经理助理\n协助总经理工作"},
-                    },
-                ],
-            },
+            [
+                {"raw_text": "旧版数据工程师\n负责数据管道"},
+                {"raw_text": "旧版后端工程师\n负责 API 开发"},
+            ],
             ensure_ascii=False,
         ),
         encoding="utf-8",
     )
 
-    items, metadata = tool.build_job_inputs("run-003", input_path)
+    items, metadata = tool.build_job_inputs("run-003", legacy_path)
 
-    assert [item["external_id"] for item in items] == [
-        "ls-p7-task-27004",
-        "ls-p7-task-27005",
-    ]
     assert [item["title"] for item in items] == [
-        "内容策略实习生-TikTok",
-        "总经理助理",
+        "旧版数据工程师",
+        "旧版后端工程师",
     ]
-    assert metadata["kind"] == "label_studio_export"
-    assert metadata["project_id"] == 7
+    assert metadata["kind"] == "legacy_json"
+    assert metadata["line_count"] == 2
 
-
-def test_label_studio_selection_is_stable_unique_and_skips_unusable() -> None:
-    tool = load_tool()
-    tasks = [
-        {"id": 4, "data": {"annotation_text": "重复岗位\n同一份 JD"}},
-        {"id": 2, "data": {"annotation_text": ""}},
-        {"id": 3, "data": {"annotation_text": "重复岗位\n同一份 JD"}},
-        {"id": 1, "data": {"annotation_text": "第一条\n职责 A"}},
-        {"id": 5, "data": {"annotation_text": "第三条\n职责 C"}},
-    ]
-
-    items, metadata = tool.select_label_studio_job_inputs(
-        tasks,
-        project_id=7,
-        count=3,
-        run_id="run-004",
+    input_path = tmp_path / "jobs.jsonl"
+    input_path.write_text(
+        "[{}]\n",
+        encoding="utf-8",
     )
 
-    assert metadata["selected_task_ids"] == [1, 3, 5]
-    assert [item["external_id"] for item in items] == [
-        "ls-p7-task-1",
-        "ls-p7-task-3",
-        "ls-p7-task-5",
-    ]
-    assert {item["raw_text"] for item in items} == {
-        "第一条\n职责 A",
-        "重复岗位\n同一份 JD",
-        "第三条\n职责 C",
-    }
-    assert {item["task_id"] for item in metadata["skipped"]} == {2, 4}
+    with pytest.raises(tool.PipelineE2EError, match="第 1 行必须是 JSON 对象"):
+        tool.build_job_inputs("run-003", input_path)
+
+    input_path.write_text("not-json\n", encoding="utf-8")
+    with pytest.raises(tool.PipelineE2EError, match="第 1 行不是有效 JSON"):
+        tool.build_job_inputs("run-003", input_path)
+
+    unsupported_path = tmp_path / "jobs.txt"
+    unsupported_path.write_text("{}\n", encoding="utf-8")
+    with pytest.raises(tool.PipelineE2EError, match=r"只能是 \.jsonl 或旧版 \.json"):
+        tool.build_job_inputs("run-003", unsupported_path)
 
 
 def test_output_directory_is_unique_and_never_overwritten(
@@ -469,6 +440,34 @@ def test_processing_metrics_report_failure_rate_and_average_time() -> None:
         )
 
 
+def test_skill_metrics_report_total_and_reuse_rate() -> None:
+    tool = load_tool()
+    skill_python = tool.ResourceState("skill-python", "published", "Python")
+    skill_sql = tool.ResourceState("skill-sql", "published", "SQL")
+
+    metrics = tool.build_skill_metrics(
+        [
+            SimpleNamespace(skills=(skill_python, skill_sql)),
+            SimpleNamespace(skills=(skill_python,)),
+        ]
+    )
+
+    assert metrics == {
+        "total_skills": 2,
+        "total_skill_mentions": 3,
+        "reused_skill_mentions": 1,
+        "skill_reuse_rate": 0.333333,
+        "skill_reuse_rate_percent": 33.333,
+        "reuse_rate_basis": (
+            "reused_skill_mentions / total_skill_mentions; "
+            "each unique skill's first occurrence is excluded"
+        ),
+    }
+    assert tool.format_skill_metrics(metrics) == (
+        "技能总数 2，技能引用 3 次，复用引用 1 次，技能复用率 33.33%"
+    )
+
+
 def test_graph_visualization_payload_requires_resolvable_relationships() -> None:
     tool = load_tool()
     exported_at = datetime(2026, 7, 30, 1, 0, tzinfo=UTC)
@@ -501,12 +500,17 @@ def test_graph_visualization_payload_requires_resolvable_relationships() -> None
             "failure_rate_percent": 25.0,
             "average_processing_seconds_per_item": 2.5,
         },
+        skill_metrics={
+            "total_skills": 2,
+            "skill_reuse_rate_percent": 33.333,
+        },
     )
 
     assert payload["format"] == "artifex-neo4j-visualization-v1"
     assert payload["nodes"][0]["element_id"] == "node-job"
     assert payload["edges"][0]["rel_type"] == "REQUIRES"
     assert payload["processing_metrics"]["failure_rate_percent"] == 25.0
+    assert payload["skill_metrics"]["total_skills"] == 2
 
     with pytest.raises(tool.PipelineE2EError, match="缺失端点"):
         tool.build_graph_visualization_payload(
@@ -535,6 +539,10 @@ def test_render_graph_html_is_self_contained_and_script_safe() -> None:
             "failure_rate_percent": 25.0,
             "average_processing_seconds_per_item": 2.5,
         },
+        "skill_metrics": {
+            "total_skills": 2,
+            "skill_reuse_rate_percent": 33.333,
+        },
         "nodes": [
             {
                 "element_id": "node-job",
@@ -560,7 +568,10 @@ def test_render_graph_html_is_self_contained_and_script_safe() -> None:
     assert "切换表格视图" in html
     assert 'id="header-failure-rate"' in html
     assert 'id="header-average-processing-time"' in html
+    assert 'id="header-skill-total"' in html
+    assert 'id="header-skill-reuse-rate"' in html
     assert '"failure_rate_percent":25.0' in html
+    assert '"total_skills":2' in html
 
 
 def test_verify_job_graph_compares_postgres_skill_set() -> None:
@@ -879,15 +890,13 @@ def test_import_attempts_retry_only_failed_items(
 
     async def fake_load(
         _settings: object,
-        task_id: str,
-        *,
-        expected_count: int,
+        successful_tasks: tuple[tuple[str, int], ...],
     ) -> tuple[object, ...]:
         nonlocal load_calls
         load_calls += 1
-        assert expected_count == 1
-        assert task_id in resolution_calls
-        return (f"{task_id}-entity",)
+        assert successful_tasks == (("task_1", 1), ("task_2", 1))
+        assert resolution_calls == ["task_1", "task_2"]
+        return ("task_1-entity", "task_2-entity")
 
     monkeypatch.setattr(tool, "wait_for_import", fake_wait)
     monkeypatch.setattr(
@@ -918,12 +927,186 @@ def test_import_attempts_retry_only_failed_items(
     assert api.submissions[1][0]["external_id"] == "job-2-retry-2"
     assert [item["failed_count"] for item in result.attempts] == [1, 0]
     assert all(item["duration_seconds"] >= 0 for item in result.attempts)
-    assert load_calls == 2
+    assert load_calls == 1
     assert resolution_calls == ["task_1", "task_2"]
     assert [item["skill_resolution"]["status"] for item in result.attempts] == [
         "processed",
         "processed",
     ]
+
+
+def test_import_retry_refreshes_merged_skill_before_publish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    source_skill = tool.ResourceState(
+        "skill_source",
+        "draft",
+        "沟通表达能力",
+    )
+    target_skill = tool.ResourceState(
+        "skill_target",
+        "draft",
+        "沟通能力",
+    )
+    current_skills = {"job_1": (source_skill,), "job_2": (target_skill,)}
+    current_statuses = {source_skill.resource_id: "draft"}
+    merged_into: dict[str, str] = {}
+    resolution_calls: list[str] = []
+    load_calls: list[tuple[tuple[str, int], ...]] = []
+
+    class FakeImportApi:
+        def __init__(self) -> None:
+            self.submissions = 0
+
+        def request(
+            self,
+            method: str,
+            path: str,
+            *,
+            json_body: dict[str, object],
+            accepted_statuses: set[int],
+        ) -> dict[str, object]:
+            assert method == "POST"
+            assert path == "/api/v1/imports/job-postings"
+            assert accepted_statuses == {202}
+            self.submissions += 1
+            items = json_body["items"]
+            assert isinstance(items, list)
+            return {
+                "task_id": f"task_{self.submissions}",
+                "accepted_count": len(items),
+                "rejected_count": 0,
+            }
+
+    def fake_wait_for_import(
+        _api: object,
+        task_id: str,
+        **_kwargs: object,
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        if task_id == "task_1":
+            return (
+                {"task_id": task_id, "status": "succeeded"},
+                {
+                    "items": [
+                        {"external_id": "job-1", "status": "succeeded"},
+                        {"external_id": "job-2", "status": "failed"},
+                    ]
+                },
+            )
+        return (
+            {"task_id": task_id, "status": "succeeded"},
+            {
+                "items": [
+                    {"external_id": "job-2-retry-2", "status": "succeeded"}
+                ]
+            },
+        )
+
+    async def fake_wait_for_skill_resolution(
+        _settings: object,
+        task_id: str,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        resolution_calls.append(task_id)
+        if task_id == "task_2":
+            current_statuses[source_skill.resource_id] = "archived"
+            merged_into[source_skill.resource_id] = target_skill.resource_id
+            current_skills["job_1"] = (target_skill,)
+        return {"aggregate_id": task_id, "status": "processed"}
+
+    async def fake_load(
+        _settings: object,
+        successful_tasks: tuple[tuple[str, int], ...],
+    ) -> tuple[object, ...]:
+        load_calls.append(successful_tasks)
+        assert resolution_calls == ["task_1", "task_2"]
+        return tuple(
+            tool.RunEntities(
+                external_id=f"external_{index}",
+                raw_posting_id=f"raw_{index}",
+                extraction_ids=(f"ext_{index}",),
+                job_id=job_id,
+                job_version_id=f"jobv_{index}",
+                job_version_number=1,
+                job_current_version=1,
+                job_status="draft",
+                skills=current_skills[job_id],
+            )
+            for index, job_id in enumerate(("job_1", "job_2"), start=1)
+        )
+
+    monkeypatch.setattr(tool, "wait_for_import", fake_wait_for_import)
+    monkeypatch.setattr(
+        tool,
+        "wait_for_skill_resolution_outbox",
+        fake_wait_for_skill_resolution,
+    )
+    monkeypatch.setattr(tool, "load_run_entities", fake_load)
+    monkeypatch.setattr(tool.time, "sleep", lambda _seconds: None)
+
+    result = tool.run_import_attempts(
+        FakeImportApi(),
+        object(),
+        source_id="source-1",
+        job_inputs=[
+            {"external_id": "job-1", "title": "A", "raw_text": "A"},
+            {"external_id": "job-2", "title": "B", "raw_text": "B"},
+        ],
+        max_attempts=2,
+        timeout_seconds=10,
+        poll_interval=0.1,
+    )
+
+    assert load_calls == [(("task_1", 1), ("task_2", 1))]
+    assert current_statuses[source_skill.resource_id] == "archived"
+    assert merged_into[source_skill.resource_id] == target_skill.resource_id
+    assert all(entity.skills == (target_skill,) for entity in result.entities)
+    publish_entities, _ = tool.select_publish_entities(result.entities)
+    unique_skills = tool.collect_unique_skills(publish_entities)
+    assert unique_skills == (target_skill,)
+    assert tool.build_skill_metrics(publish_entities) == {
+        "total_skills": 1,
+        "total_skill_mentions": 2,
+        "reused_skill_mentions": 1,
+        "skill_reuse_rate": 0.5,
+        "skill_reuse_rate_percent": 50.0,
+        "reuse_rate_basis": (
+            "reused_skill_mentions / total_skill_mentions; "
+            "each unique skill's first occurrence is excluded"
+        ),
+    }
+
+    class FakeReviewApi:
+        def __init__(self) -> None:
+            self.paths: list[str] = []
+
+        def request(
+            self,
+            method: str,
+            path: str,
+            *,
+            json_body: dict[str, object],
+        ) -> dict[str, object]:
+            assert method == "POST"
+            if source_skill.resource_id in path:
+                raise tool.PipelineE2EError("REVIEW_STATUS_CONFLICT")
+            assert target_skill.resource_id in path
+            self.paths.append(path)
+            return {"status": json_body["action"]}
+
+    review_api = FakeReviewApi()
+    for skill in unique_skills:
+        tool.publish_resource(
+            review_api,
+            resource_type="skill",
+            resource_id=skill.resource_id,
+            initial_status=skill.status,
+            actor_id="pipeline-e2e",
+        )
+
+    assert len(review_api.paths) == 3
+    assert all(source_skill.resource_id not in path for path in review_api.paths)
 
 
 def test_import_attempts_preserve_failures_when_retries_are_exhausted(
@@ -991,15 +1174,30 @@ def test_import_attempts_preserve_failures_when_retries_are_exhausted(
 def test_parse_args_validates_timeouts() -> None:
     tool = load_tool()
 
-    args = tool.parse_args(["-y", "--timeout-seconds", "10", "--poll-interval", "0.25"])
+    args = tool.parse_args(
+        [
+            "-y",
+            "--input",
+            "jobs.jsonl",
+            "--timeout-seconds",
+            "10",
+            "--poll-interval",
+            "0.25",
+        ]
+    )
     assert args.yes is True
+    assert args.input == Path("jobs.jsonl")
     assert args.timeout_seconds == 10
     assert args.poll_interval == 0.25
-    assert args.label_studio_project_id == 7
-    assert args.label_studio_count == 50
     assert args.max_import_attempts == 3
 
     with pytest.raises(SystemExit):
-        tool.parse_args(["--timeout-seconds", "0"])
+        tool.parse_args(["-y"])
+    legacy_args = tool.parse_args(["-y", "--input", "jobs.json"])
+    assert legacy_args.input == Path("jobs.json")
     with pytest.raises(SystemExit):
-        tool.parse_args(["--max-import-attempts", "0"])
+        tool.parse_args(["-y", "--input", "jobs.txt"])
+    with pytest.raises(SystemExit):
+        tool.parse_args(["--input", "jobs.jsonl", "--timeout-seconds", "0"])
+    with pytest.raises(SystemExit):
+        tool.parse_args(["--input", "jobs.jsonl", "--max-import-attempts", "0"])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
@@ -13,20 +14,35 @@ from artifex.ontology.skill_resolution_runner import (
     SkillResolutionRunResult,
     execute_resolution_run,
 )
+from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolver import JointOpenWorldSkillResolver
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.outbox import OutboxRepository
-from artifex.storage.postgres.skill_resolution import SkillResolutionRepository
+from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
-SkillResolutionRepositoryFactory = Callable[[AsyncSession], SkillResolutionRepository]
 ImportTaskRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
+_LLM_CONTINUATION_PAGE_KEY = "skill_resolution_llm_continuation_page"
+
+
+@dataclass(frozen=True, slots=True)
+class _ClaimedRequestBatch:
+    had_events: bool
+    event_ids: tuple[str, ...]
 
 
 class SkillResolutionRunFailedError(RuntimeError):
     """A resolution run completed with one or more failed clusters."""
+
+
+class SkillResolutionLLMReviewFailedError(RuntimeError):
+    """One or more bounded LLM review batches need a durable retry."""
+
+
+class SkillResolutionLLMContinuationLimitError(RuntimeError):
+    """A request reached its hard LLM pagination safety boundary."""
 
 
 class InvalidSkillResolutionRequestError(ValueError):
@@ -40,25 +56,28 @@ class SkillResolutionWorker:
         self,
         session_factory: AsyncSessionFactory,
         settings: Settings,
+        run_lock: SkillResolutionRunLock,
+        reviewer: SkillAbstainReviewer | None = None,
         *,
         resolver: JointOpenWorldSkillResolver | None = None,
         outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
-        resolution_repository_factory: SkillResolutionRepositoryFactory = (
-            SkillResolutionRepository
-        ),
         import_task_repository_factory: ImportTaskRepositoryFactory = (
             ImportTaskRepository
         ),
     ) -> None:
         self._session_factory = session_factory
+        self._global_run_lock = run_lock
+        self._reviewer = reviewer
         self._resolver = resolver or JointOpenWorldSkillResolver()
         self._poll_interval = settings.skill_resolution_poll_interval_seconds
         self._event_batch_size = settings.skill_resolution_event_batch_size
         self._max_retries = settings.skill_resolution_max_retries
         self._retry_base = settings.skill_resolution_retry_base_seconds
         self._retry_max = settings.skill_resolution_retry_max_seconds
+        self._max_continuation_pages = (
+            settings.skill_resolution_llm_max_continuation_pages
+        )
         self._outbox_repository_factory = outbox_repository_factory
-        self._resolution_repository_factory = resolution_repository_factory
         self._import_task_repository_factory = import_task_repository_factory
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
@@ -98,99 +117,194 @@ class SkillResolutionWorker:
             return await self._run_once_locked()
 
     async def _run_once_locked(self) -> bool:
-        async with self._session_factory() as control_session:
-            resolution_repository = self._resolution_repository_factory(control_session)
-            outbox_repository = self._outbox_repository_factory(control_session)
-            try:
-                if not await resolution_repository.try_lock_run():
-                    await control_session.rollback()
-                    return False
+        async with self._global_run_lock.try_acquire() as lease:
+            if lease is None:
+                return False
 
-                events = await outbox_repository.claim_events(
+            batch = await self._claim_requests()
+            if not batch.had_events:
+                return False
+            if not batch.event_ids:
+                return True
+
+            try:
+                result = await execute_resolution_run(
+                    self._session_factory,
+                    self._resolver,
+                    apply=True,
+                    reviewer=self._reviewer,
+                    run_lease=lease,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                await lease.assert_owned()
+                await self._record_failure(batch.event_ids, error)
+                logger.exception(
+                    "Skill resolution run failed: request_count={}",
+                    len(batch.event_ids),
+                )
+                return True
+
+            if result.failed_count:
+                error = SkillResolutionRunFailedError(
+                    "技能解析运行包含失败簇："
+                    f"failed_count={result.failed_count}, "
+                    f"fatal={result.fatal_failure}"
+                )
+                await lease.assert_owned()
+                await self._record_failure(batch.event_ids, error)
+                logger.warning(
+                    "Skill resolution run completed with failures: "
+                    "request_count={}, failed_count={}, fatal={}",
+                    len(batch.event_ids),
+                    result.failed_count,
+                    result.fatal_failure,
+                )
+                return True
+
+            failed_review_batches = result.plan.metrics.llm_failed_batch_count
+            if failed_review_batches:
+                error = SkillResolutionLLMReviewFailedError(
+                    "技能解析 LLM 复核包含失败批次："
+                    f"failed_batch_count={failed_review_batches}, "
+                    f"batch_count={result.plan.metrics.llm_batch_count}, "
+                    "已成功批次的合并保持提交并在重试时重新校验"
+                )
+                await lease.assert_owned()
+                await self._record_failure(batch.event_ids, error)
+                logger.warning(
+                    "Skill resolution LLM review completed with failed batches; "
+                    "Outbox requests will retry: request_count={}, "
+                    "failed_batch_count={}, batch_count={}, reviewed_pairs={}",
+                    len(batch.event_ids),
+                    failed_review_batches,
+                    result.plan.metrics.llm_batch_count,
+                    result.plan.metrics.llm_reviewed_pair_count,
+                )
+                return True
+
+            budget_skipped = (
+                result.plan.metrics.llm_budget_skipped_pair_count
+            )
+            if budget_skipped:
+                await lease.assert_owned()
+                deferred_count, exhausted_count = (
+                    await self._defer_budget_continuation(batch.event_ids)
+                )
+                logger.info(
+                    "Skill resolution LLM budget page finalized: "
+                    "request_count={}, eligible={}, cached={}, selected={}, "
+                    "reviewed={}, llm_calls={}, input_tokens={}, "
+                    "output_tokens={}, budget_skipped={}, deferred_requests={}, "
+                    "exhausted_requests={}, max_continuation_pages={}",
+                    len(batch.event_ids),
+                    result.plan.metrics.llm_eligible_pair_count,
+                    result.plan.metrics.llm_cached_pair_count,
+                    result.plan.metrics.llm_selected_pair_count,
+                    result.plan.metrics.llm_reviewed_pair_count,
+                    result.plan.metrics.llm_calls,
+                    result.plan.metrics.llm_input_tokens,
+                    result.plan.metrics.llm_output_tokens,
+                    budget_skipped,
+                    deferred_count,
+                    exhausted_count,
+                    self._max_continuation_pages,
+                )
+                return True
+
+            await lease.assert_owned()
+            await self._mark_processed(batch.event_ids)
+            self._log_success(result, len(batch.event_ids))
+            return True
+
+    async def _claim_requests(self) -> _ClaimedRequestBatch:
+        async with self._session_factory() as session:
+            repository = self._outbox_repository_factory(session)
+            try:
+                events = await repository.claim_events(
                     event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
                     limit=self._event_batch_size,
                     now=datetime.now(UTC),
                 )
                 if not events:
-                    await control_session.rollback()
-                    return False
-                events = await self._validate_requests(
-                    control_session,
-                    outbox_repository,
+                    await session.rollback()
+                    return _ClaimedRequestBatch(False, ())
+                valid = await self._validate_requests(
+                    session,
+                    repository,
                     events,
                 )
-                if not events:
-                    await control_session.commit()
-                    return True
-
-                try:
-                    result = await execute_resolution_run(
-                        self._session_factory,
-                        self._resolver,
-                        apply=True,
-                    )
-                except Exception as error:
-                    await self._record_failure(
-                        control_session,
-                        outbox_repository,
-                        events,
-                        error,
-                    )
-                    logger.exception(
-                        "Skill resolution run failed: request_count={}",
-                        len(events),
-                    )
-                    return True
-
-                if result.failed_count:
-                    error = SkillResolutionRunFailedError(
-                        "技能解析运行包含失败簇："
-                        f"failed_count={result.failed_count}, "
-                        f"fatal={result.fatal_failure}"
-                    )
-                    await self._record_failure(
-                        control_session,
-                        outbox_repository,
-                        events,
-                        error,
-                    )
-                    logger.warning(
-                        "Skill resolution run completed with failures: "
-                        "request_count={}, failed_count={}, fatal={}",
-                        len(events),
-                        result.failed_count,
-                        result.fatal_failure,
-                    )
-                    return True
-
-                self._mark_processed(outbox_repository, events)
-                await control_session.commit()
-                self._log_success(result, len(events))
-                return True
-            except asyncio.CancelledError:
-                await control_session.rollback()
-                raise
-            except Exception:
-                await control_session.rollback()
+                event_ids = tuple(sorted(str(event.event_id) for event in valid))
+                await session.commit()
+                return _ClaimedRequestBatch(True, event_ids)
+            except BaseException:
+                await session.rollback()
                 raise
 
     async def _record_failure(
         self,
-        session: AsyncSession,
-        repository: OutboxRepository,
-        events: tuple[OutboxEvent, ...],
+        event_ids: tuple[str, ...],
         error: BaseException,
     ) -> None:
-        failed_at = datetime.now(UTC)
-        for event in events:
-            repository.mark_retry_or_failed(
-                event,
-                error=error,
-                max_retries=self._max_retries,
-                retry_delay=self._retry_delay(event.retry_count),
-                now=failed_at,
-            )
-        await session.commit()
+        async with self._session_factory() as session:
+            repository = self._outbox_repository_factory(session)
+            try:
+                events = await self._lock_requests(repository, event_ids)
+                failed_at = datetime.now(UTC)
+                for event in events:
+                    repository.mark_retry_or_failed(
+                        event,
+                        error=error,
+                        max_retries=self._max_retries,
+                        retry_delay=self._retry_delay(event.retry_count),
+                        now=failed_at,
+                    )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _defer_budget_continuation(
+        self,
+        event_ids: tuple[str, ...],
+    ) -> tuple[int, int]:
+        async with self._session_factory() as session:
+            repository = self._outbox_repository_factory(session)
+            try:
+                events = await self._lock_requests(repository, event_ids)
+                deferred_at = datetime.now(UTC)
+                delay = timedelta(seconds=self._retry_base)
+                deferred_count = 0
+                exhausted_count = 0
+                for event in events:
+                    page = _llm_continuation_page(event)
+                    if page >= self._max_continuation_pages:
+                        repository.mark_failed(
+                            event,
+                            error=SkillResolutionLLMContinuationLimitError(
+                                "技能解析 LLM 分页达到安全上限："
+                                f"page={page}, "
+                                f"max_pages={self._max_continuation_pages}"
+                            ),
+                        )
+                        exhausted_count += 1
+                        continue
+                    event.payload = {
+                        **event.payload,
+                        _LLM_CONTINUATION_PAGE_KEY: page + 1,
+                    }
+                    repository.defer_pending(
+                        event,
+                        delay=delay,
+                        now=deferred_at,
+                    )
+                    deferred_count += 1
+                await session.commit()
+                return deferred_count, exhausted_count
+            except BaseException:
+                await session.rollback()
+                raise
 
     async def _validate_requests(
         self,
@@ -253,14 +367,31 @@ class SkillResolutionWorker:
             reason,
         )
 
-    @staticmethod
-    def _mark_processed(
+    async def _mark_processed(self, event_ids: tuple[str, ...]) -> None:
+        async with self._session_factory() as session:
+            repository = self._outbox_repository_factory(session)
+            try:
+                events = await self._lock_requests(repository, event_ids)
+                processed_at = datetime.now(UTC)
+                for event in events:
+                    repository.mark_processed(event, now=processed_at)
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _lock_requests(
+        self,
         repository: OutboxRepository,
-        events: tuple[OutboxEvent, ...],
-    ) -> None:
-        processed_at = datetime.now(UTC)
-        for event in events:
-            repository.mark_processed(event, now=processed_at)
+        event_ids: tuple[str, ...],
+    ) -> tuple[OutboxEvent, ...]:
+        events = await repository.lock_pending_events(
+            event_ids,
+            event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
+        )
+        if {str(event.event_id) for event in events} != set(event_ids):
+            raise RuntimeError("技能解析 Outbox 请求在最终写入前已变化")
+        return events
 
     def _retry_delay(self, retry_count: int) -> timedelta:
         seconds = min(self._retry_base * (2**retry_count), self._retry_max)
@@ -274,11 +405,21 @@ class SkillResolutionWorker:
         metrics = result.plan.metrics
         logger.info(
             "Skill resolution run completed: requests={}, skills={}, "
-            "clusters={}, merged_skills={}",
+            "clusters={}, merged_skills={}, llm_eligible={}, "
+            "llm_cached={}, llm_selected={}, llm_budget_skipped={}, "
+            "llm_reviewed={}, "
+            "llm_calls={}, llm_failed_batches={}",
             request_count,
             metrics.skill_count,
             metrics.merged_cluster_count,
             metrics.merged_skill_count,
+            metrics.llm_eligible_pair_count,
+            metrics.llm_cached_pair_count,
+            metrics.llm_selected_pair_count,
+            metrics.llm_budget_skipped_pair_count,
+            metrics.llm_reviewed_pair_count,
+            metrics.llm_calls,
+            metrics.llm_failed_batch_count,
         )
 
     async def _wait_for_work(self) -> None:
@@ -293,8 +434,17 @@ class SkillResolutionWorker:
             self._wake_event.clear()
 
 
+def _llm_continuation_page(event: OutboxEvent) -> int:
+    raw_page = event.payload.get(_LLM_CONTINUATION_PAGE_KEY)
+    if type(raw_page) is int and raw_page >= 1:
+        return raw_page
+    return 1
+
+
 __all__ = [
     "InvalidSkillResolutionRequestError",
+    "SkillResolutionLLMContinuationLimitError",
+    "SkillResolutionLLMReviewFailedError",
     "SkillResolutionRunFailedError",
     "SkillResolutionWorker",
 ]

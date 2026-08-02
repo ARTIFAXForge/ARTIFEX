@@ -203,6 +203,7 @@ def test_create_llm_model_applies_siliconflow_family_profile() -> None:
         assert model.profile["supports_thinking"] is True
         assert model.profile["thinking_always_enabled"] is True
         assert model.profile["openai_chat_thinking_field"] == "reasoning_content"
+        assert model.profile["openai_chat_supports_multiple_system_messages"] is False
         assert model.profile["supports_json_object_output"] is True
     finally:
         asyncio.run(client.close())

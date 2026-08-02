@@ -1,3 +1,4 @@
+from artifex.llm.capacity import LLMCapacityLimiter
 from artifex.llm.model import (
     LLMBackend,
     build_llm_model_settings,
@@ -8,6 +9,7 @@ from artifex.llm.model import (
 )
 
 __all__ = [
+    "LLMCapacityLimiter",
     "LLMBackend",
     "build_llm_model_settings",
     "create_llm_model",

@@ -8,14 +8,11 @@ transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
 
 使用方法（在 ``backend/`` 目录执行，以加载常规 ``.env``）::
 
-    # 默认：从 Label Studio 项目 7 读取 50 条 JD
-    uv run python tools/run_pipeline_e2e.py -y
+    # 使用新版 JSONL；每行一个直接包含 JD 文本的 JSON 对象
+    uv run python tools/run_pipeline_e2e.py -y --input input_jobs.jsonl
 
-    # 指定 Label Studio 项目和条数
-    uv run python tools/run_pipeline_e2e.py -y --label-studio-project-id 7
-
-    # 使用固定的本地 JD / Label Studio tasks JSON
-    uv run python tools/run_pipeline_e2e.py -y --input label_studio_tasks.json
+    # 兼容 JSON 单对象或 JSON 数组
+    uv run python tools/run_pipeline_e2e.py -y --input input_jobs.json
 
 每次运行都会在目标确认后、创建 DataSource 前依次执行：
 
@@ -27,9 +24,12 @@ transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
 脚本在 ``production`` 和 ``prod`` 环境中硬阻断，只应用于独占的开发/测试数据库。
 每次导出仍写入新的唯一目录，不会覆盖旧文件。
 
-终端、``report.json``、Neo4j ``manifest.json`` 和图谱网页会展示最终失败率
-与平均每条处理时间。失败率按“最终失败条数 / 原始输入条数”计算；平均时间按
-“导入阶段墙钟时间 / 原始输入条数”计算，包含失败项重试及重试等待时间。
+终端、``report.json``、Neo4j ``manifest.json`` 和图谱网页会展示最终失败率、
+平均每条处理时间、技能总数和技能复用率。技能复用率按“重复技能引用次数 /
+技能引用总次数”计算；每个唯一技能的首次引用不计为复用，导入失败项不会进入
+技能统计。输入只允许来自本地 JSONL 或旧版 JSON 文件，不会从 Label Studio 获取。
+失败率按“最终失败条数 / 原始输入条数”计算；平均时间按“导入阶段
+墙钟时间 / 原始输入条数”计算，包含失败项重试及重试等待时间。
 """
 
 from __future__ import annotations
@@ -59,8 +59,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 import artifex.models  # noqa: F401 - register every ORM table on Base.metadata
 from artifex.core.settings import Settings
-from artifex.evaluation.label_studio import LabelStudioClient
-from artifex.evaluation.label_studio.config import LabelStudioSettings
 from artifex.main import create_app
 from artifex.models.data_source import Base
 from artifex.models.extraction import ExtractionRun
@@ -82,11 +80,9 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT_ROOT = REPOSITORY_ROOT / "outputs" / "pipeline-e2e"
 GRAPH_HTML_TEMPLATE = Path(__file__).resolve().parent / "templates" / "neo4j_graph.html"
 GRAPH_HTML_DATA_MARKER = "__ARTIFEX_NEO4J_GRAPH_DATA__"
-DEFAULT_LABEL_STUDIO_PROJECT_ID = 7
-DEFAULT_LABEL_STUDIO_COUNT = 50
 TERMINAL_IMPORT_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 PRODUCTION_ENVIRONMENTS = frozenset({"production", "prod"})
-LABEL_STUDIO_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
+INPUT_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
 OPTIONAL_JOB_FIELDS = ("company", "location", "url", "published_at")
 PUBLISH_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "draft": (
@@ -331,42 +327,22 @@ def normalize_job_input(
     *,
     run_id: str,
     index: int,
-    label_studio_project_id: int | None = None,
 ) -> dict[str, Any]:
-    """Normalize a direct JD object or one Label Studio task."""
-    task_data = item.get("data")
-    is_label_studio_task = isinstance(task_data, Mapping)
-    payload = task_data if isinstance(task_data, Mapping) else item
-    task_id = item.get("id") if is_label_studio_task else None
-
-    raw_text = _first_text(payload, LABEL_STUDIO_TEXT_FIELDS)
+    """Normalize one direct JSON object read from a JSONL input file."""
+    raw_text = _first_text(item, INPUT_TEXT_FIELDS)
     if raw_text is None:
-        task_label = f" task_id={task_id}" if task_id is not None else ""
         raise PipelineE2EError(
             "输入缺少非空 JD 文本；支持 raw_text、annotation_text、"
-            f"jd_text、text。{task_label}"
+            "jd_text、text"
         )
 
-    title = _optional_string(payload, "title")
+    title = _optional_string(item, "title")
     if title is None:
-        fallback = (
-            f"Label Studio Task {task_id}"
-            if task_id is not None
-            else f"ARTIFEX E2E JD {index + 1}"
-        )
-        title = _derived_title(raw_text, fallback)
+        title = _derived_title(raw_text, f"ARTIFEX E2E JD {index + 1}")
     elif len(title) > 300:
         title = title[:300]
 
-    if task_id is not None:
-        project_part = (
-            f"p{label_studio_project_id}-"
-            if label_studio_project_id is not None
-            else ""
-        )
-        external_id = f"ls-{project_part}task-{task_id}"
-    else:
-        external_id = f"artifex-pipeline-e2e-{run_id}-{index + 1:04d}"
+    external_id = f"artifex-pipeline-e2e-{run_id}-{index + 1:04d}"
 
     result: dict[str, Any] = {
         "external_id": external_id,
@@ -374,182 +350,102 @@ def normalize_job_input(
         "raw_text": raw_text,
     }
     for key in OPTIONAL_JOB_FIELDS:
-        value = _optional_string(payload, key)
+        value = _optional_string(item, key)
         if value is not None:
             result[key] = value
     return result
 
 
-def _input_items_and_metadata(
-    loaded: Any,
-) -> tuple[list[Mapping[str, Any]], dict[str, Any]]:
-    metadata: dict[str, Any] = {"kind": "json"}
-    values: Any = loaded
-    if isinstance(loaded, Mapping):
-        label_studio = loaded.get("label_studio")
-        if isinstance(label_studio, Mapping):
-            metadata = {
-                "kind": "label_studio_export",
-                **{
-                    str(key): value
-                    for key, value in label_studio.items()
-                    if key != "api_token"
-                },
-            }
-        if isinstance(loaded.get("tasks"), list):
-            values = loaded["tasks"]
-        elif isinstance(loaded.get("items"), list):
-            values = loaded["items"]
-        else:
-            values = [loaded]
-    if not isinstance(values, list) or not values:
+def read_jsonl_items(input_path: Path) -> list[Mapping[str, Any]]:
+    """Read one direct JSON object per non-empty line from a JSONL file."""
+    if input_path.suffix.lower() != ".jsonl":
         raise PipelineE2EError(
-            "--input 必须是 JD 对象、非空 JD 数组，或包含 tasks/items 的对象"
+            f"E2E 输入只能是 .jsonl 文件，实际为: {input_path.name}"
         )
-    if not all(isinstance(item, Mapping) for item in values):
-        raise PipelineE2EError("--input 中的每个 JD/任务都必须是 JSON 对象")
-    return list(values), metadata
+
+    items: list[Mapping[str, Any]] = []
+    try:
+        with input_path.expanduser().open(encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise PipelineE2EError(
+                        f"JSONL 第 {line_number} 行不是有效 JSON: {error.msg}"
+                    ) from error
+                if not isinstance(item, Mapping):
+                    raise PipelineE2EError(
+                        f"JSONL 第 {line_number} 行必须是 JSON 对象，"
+                        f"不能是 {type(item).__name__}"
+                    )
+                items.append(item)
+    except PipelineE2EError:
+        raise
+    except OSError as error:
+        raise PipelineE2EError(f"无法读取输入 JSONL: {error}") from error
+
+    if not items:
+        raise PipelineE2EError("JSONL 输入不能为空，至少需要一条 JD 记录")
+    return items
+
+
+def read_legacy_json_items(input_path: Path) -> list[Mapping[str, Any]]:
+    """Read the pre-JSONL single-object or array input format."""
+    try:
+        loaded = json.loads(input_path.expanduser().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineE2EError(f"无法读取旧版 JSON 输入: {error}") from error
+
+    if isinstance(loaded, Mapping):
+        items: Any = [loaded]
+    elif isinstance(loaded, list):
+        items = loaded
+    else:
+        raise PipelineE2EError("旧版 JSON 输入必须是 JD 对象或非空 JD 数组")
+    if not items:
+        raise PipelineE2EError("旧版 JSON 输入不能为空，至少需要一条 JD 记录")
+    if not all(isinstance(item, Mapping) for item in items):
+        raise PipelineE2EError("旧版 JSON 中的每条 JD 都必须是 JSON 对象")
+    return list(items)
+
+
+def read_input_items(input_path: Path) -> tuple[list[Mapping[str, Any]], str]:
+    """Read either the current JSONL input or the legacy JSON input."""
+    suffix = input_path.suffix.lower()
+    if suffix == ".jsonl":
+        return read_jsonl_items(input_path), "jsonl"
+    if suffix == ".json":
+        return read_legacy_json_items(input_path), "legacy_json"
+    raise PipelineE2EError(
+        f"E2E 输入只能是 .jsonl 或旧版 .json 文件，实际为: {input_path.name}"
+    )
 
 
 def build_job_inputs(
     run_id: str,
     input_path: Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Read direct or Label Studio JSON without changing the JD content."""
-    try:
-        loaded = json.loads(input_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise PipelineE2EError(f"无法读取输入 JSON: {error}") from error
-
-    raw_items, metadata = _input_items_and_metadata(loaded)
-    project_id_value = metadata.get("project_id")
-    project_id = (
-        int(project_id_value)
-        if isinstance(project_id_value, int | str) and str(project_id_value).isdigit()
-        else None
-    )
+    """Read local JSONL or legacy JSON records without changing JD content."""
+    raw_items, input_kind = read_input_items(input_path)
     jobs = [
         normalize_job_input(
             item,
             run_id=run_id,
             index=index,
-            label_studio_project_id=project_id,
         )
         for index, item in enumerate(raw_items)
     ]
     external_ids = [item["external_id"] for item in jobs]
     if len(set(external_ids)) != len(external_ids):
         raise PipelineE2EError("--input 生成了重复 external_id")
-    metadata.update(
-        {
-            "path": str(input_path.expanduser().resolve()),
-            "selected_count": len(jobs),
-        }
-    )
-    return jobs, metadata
-
-
-def select_label_studio_job_inputs(
-    tasks: Sequence[Mapping[str, Any]],
-    *,
-    project_id: int,
-    count: int,
-    run_id: str,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Select the first unique, usable LS JDs in stable task-id order."""
-
-    def task_order(item: Mapping[str, Any]) -> tuple[int, int | str]:
-        task_id = item.get("id")
-        if isinstance(task_id, int):
-            return (0, task_id)
-        if isinstance(task_id, str) and task_id.isdigit():
-            return (0, int(task_id))
-        return (1, str(task_id))
-
-    selected: list[dict[str, Any]] = []
-    selected_task_ids: list[int | str] = []
-    seen_texts: set[str] = set()
-    skipped: list[dict[str, Any]] = []
-    for candidate in sorted(tasks, key=task_order):
-        try:
-            normalized = normalize_job_input(
-                candidate,
-                run_id=run_id,
-                index=len(selected),
-                label_studio_project_id=project_id,
-            )
-        except PipelineE2EError as error:
-            skipped.append({"task_id": candidate.get("id"), "reason": str(error)})
-            continue
-        text_fingerprint = sha256(normalized["raw_text"].encode("utf-8")).hexdigest()
-        if text_fingerprint in seen_texts:
-            skipped.append(
-                {
-                    "task_id": candidate.get("id"),
-                    "reason": "duplicate_jd_text",
-                }
-            )
-            continue
-        seen_texts.add(text_fingerprint)
-        selected.append(normalized)
-        selected_task_ids.append(candidate.get("id", ""))
-        if len(selected) == count:
-            break
-
-    if len(selected) != count:
-        raise PipelineE2EError(
-            f"Label Studio 项目 {project_id} 需要 {count} 条唯一可用 JD，"
-            f"实际只找到 {len(selected)} 条"
-        )
-    return selected, {
-        "kind": "label_studio",
-        "project_id": project_id,
-        "selection_order": "task_id_ascending",
-        "selected_count": len(selected),
-        "selected_task_ids": selected_task_ids,
-        "skipped": skipped,
+    metadata = {
+        "kind": input_kind,
+        "path": str(input_path.expanduser().resolve()),
+        "line_count": len(raw_items),
+        "selected_count": len(jobs),
     }
-
-
-async def fetch_label_studio_job_inputs(
-    *,
-    project_id: int,
-    count: int,
-    run_id: str,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Read JDs directly from Label Studio without consulting YAML."""
-    label_studio_settings = LabelStudioSettings()
-    api_token = label_studio_settings.api_token.get_secret_value()
-    if not api_token:
-        raise PipelineE2EError(
-            "直接读取 Label Studio 需要设置 "
-            "ARTIFEX_LABEL_STUDIO_API_TOKEN；也可先导出 JSON 后用 --input"
-        )
-    async with LabelStudioClient(
-        base_url=label_studio_settings.base_url,
-        api_token=api_token,
-        timeout_seconds=label_studio_settings.timeout_seconds,
-        max_retries=label_studio_settings.max_retries,
-    ) as client:
-        project = await client.get_project(project_id)
-        tasks = await client.list_tasks(
-            project_id,
-            fields=None,
-            order="id",
-        )
-    jobs, metadata = select_label_studio_job_inputs(
-        tasks,
-        project_id=project_id,
-        count=count,
-        run_id=run_id,
-    )
-    metadata.update(
-        {
-            "base_url": label_studio_settings.base_url,
-            "project_title": project.get("title"),
-            "project_task_count": project.get("task_number", len(tasks)),
-        }
-    )
     return jobs, metadata
 
 
@@ -557,15 +453,12 @@ def resolve_job_inputs(
     args: argparse.Namespace,
     run_id: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if args.input is not None:
-        return build_job_inputs(run_id, args.input)
-    return asyncio.run(
-        fetch_label_studio_job_inputs(
-            project_id=args.label_studio_project_id,
-            count=args.label_studio_count,
-            run_id=run_id,
+    input_path = getattr(args, "input", None)
+    if not isinstance(input_path, Path):
+        raise PipelineE2EError(
+            "E2E 必须通过 --input 提供本地 JSONL 或旧版 JSON 文件"
         )
-    )
+    return build_job_inputs(run_id, input_path)
 
 
 def create_output_directory(output_root: Path, run_id: str) -> Path:
@@ -791,109 +684,115 @@ def wait_for_import(
 
 async def load_run_entities(
     settings: Settings,
-    task_id: str,
-    *,
-    expected_count: int,
+    successful_tasks: Sequence[tuple[str, int]],
 ) -> tuple[RunEntities, ...]:
+    """Load one final entity snapshot after every attempt has stabilized."""
     engine = create_postgres_engine(settings)
     session_factory = create_postgres_session_factory(engine)
     try:
         async with session_factory() as session:
-            item_rows = (
-                await session.execute(
-                    select(
-                        ImportTaskItem.external_id,
-                        ImportTaskItem.raw_posting_id,
-                    )
-                    .where(
-                        ImportTaskItem.task_id == task_id,
-                        ImportTaskItem.status == "succeeded",
-                        ImportTaskItem.raw_posting_id.is_not(None),
-                    )
-                    .order_by(ImportTaskItem.item_id)
-                )
-            ).all()
-            if len(item_rows) != expected_count:
-                raise PipelineE2EError(
-                    f"任务应产生 {expected_count} 条成功 raw posting，"
-                    f"实际={len(item_rows)}"
-                )
             entities: list[RunEntities] = []
-            for item_row in item_rows:
-                if item_row.raw_posting_id is None:
-                    raise PipelineE2EError(
-                        f"任务条目 {item_row.external_id} 缺少 raw_posting_id"
-                    )
-                raw_posting_id = str(item_row.raw_posting_id)
-                version_row = (
+            for task_id, expected_count in successful_tasks:
+                item_rows = (
                     await session.execute(
-                        select(JobVersion, Job)
-                        .join(
-                            JobVersionSource,
-                            JobVersionSource.job_version_id
-                            == JobVersion.job_version_id,
+                        select(
+                            ImportTaskItem.external_id,
+                            ImportTaskItem.raw_posting_id,
                         )
-                        .join(Job, Job.job_id == JobVersion.job_id)
-                        .where(JobVersionSource.raw_posting_id == raw_posting_id)
-                        .order_by(
-                            JobVersion.created_at.desc(),
-                            JobVersion.version.desc(),
+                        .where(
+                            ImportTaskItem.task_id == task_id,
+                            ImportTaskItem.status == "succeeded",
+                            ImportTaskItem.raw_posting_id.is_not(None),
                         )
-                        .limit(1)
-                    )
-                ).one_or_none()
-                if version_row is None:
-                    raise PipelineE2EError(
-                        f"raw posting {raw_posting_id} 未关联 JobVersion"
-                    )
-                version, job = version_row
-
-                extraction_ids = tuple(
-                    (
-                        await session.scalars(
-                            select(ExtractionRun.extraction_id)
-                            .where(
-                                ExtractionRun.job_version_id == version.job_version_id
-                            )
-                            .order_by(ExtractionRun.created_at)
-                        )
-                    ).all()
-                )
-                skill_rows = (
-                    await session.execute(
-                        select(Skill.skill_id, Skill.status, Skill.name)
-                        .join(
-                            JobVersionSkill,
-                            JobVersionSkill.skill_id == Skill.skill_id,
-                        )
-                        .where(JobVersionSkill.job_version_id == version.job_version_id)
-                        .order_by(Skill.skill_id)
+                        .order_by(ImportTaskItem.item_id)
                     )
                 ).all()
-                if not skill_rows:
+                if len(item_rows) != expected_count:
                     raise PipelineE2EError(
-                        f"JobVersion {version.job_version_id} 没有技能关系"
+                        f"任务 {task_id} 应产生 {expected_count} 条成功 raw posting，"
+                        f"实际={len(item_rows)}"
                     )
-                entities.append(
-                    RunEntities(
-                        external_id=str(item_row.external_id),
-                        raw_posting_id=raw_posting_id,
-                        extraction_ids=tuple(str(value) for value in extraction_ids),
-                        job_id=str(job.job_id),
-                        job_version_id=str(version.job_version_id),
-                        job_version_number=int(version.version),
-                        job_current_version=int(job.current_version),
-                        job_status=str(version.review_status),
-                        skills=tuple(
-                            ResourceState(
-                                resource_id=str(row.skill_id),
-                                status=str(row.status),
-                                name=str(row.name),
+                for item_row in item_rows:
+                    if item_row.raw_posting_id is None:
+                        raise PipelineE2EError(
+                            f"任务条目 {item_row.external_id} 缺少 raw_posting_id"
+                        )
+                    raw_posting_id = str(item_row.raw_posting_id)
+                    version_row = (
+                        await session.execute(
+                            select(JobVersion, Job)
+                            .join(
+                                JobVersionSource,
+                                JobVersionSource.job_version_id
+                                == JobVersion.job_version_id,
                             )
-                            for row in skill_rows
-                        ),
+                            .join(Job, Job.job_id == JobVersion.job_id)
+                            .where(JobVersionSource.raw_posting_id == raw_posting_id)
+                            .order_by(
+                                JobVersion.created_at.desc(),
+                                JobVersion.version.desc(),
+                            )
+                            .limit(1)
+                        )
+                    ).one_or_none()
+                    if version_row is None:
+                        raise PipelineE2EError(
+                            f"raw posting {raw_posting_id} 未关联 JobVersion"
+                        )
+                    version, job = version_row
+
+                    extraction_ids = tuple(
+                        (
+                            await session.scalars(
+                                select(ExtractionRun.extraction_id)
+                                .where(
+                                    ExtractionRun.job_version_id
+                                    == version.job_version_id
+                                )
+                                .order_by(ExtractionRun.created_at)
+                            )
+                        ).all()
                     )
-                )
+                    skill_rows = (
+                        await session.execute(
+                            select(Skill.skill_id, Skill.status, Skill.name)
+                            .join(
+                                JobVersionSkill,
+                                JobVersionSkill.skill_id == Skill.skill_id,
+                            )
+                            .where(
+                                JobVersionSkill.job_version_id
+                                == version.job_version_id
+                            )
+                            .order_by(Skill.skill_id)
+                        )
+                    ).all()
+                    if not skill_rows:
+                        raise PipelineE2EError(
+                            f"JobVersion {version.job_version_id} 没有技能关系"
+                        )
+                    entities.append(
+                        RunEntities(
+                            external_id=str(item_row.external_id),
+                            raw_posting_id=raw_posting_id,
+                            extraction_ids=tuple(
+                                str(value) for value in extraction_ids
+                            ),
+                            job_id=str(job.job_id),
+                            job_version_id=str(version.job_version_id),
+                            job_version_number=int(version.version),
+                            job_current_version=int(job.current_version),
+                            job_status=str(version.review_status),
+                            skills=tuple(
+                                ResourceState(
+                                    resource_id=str(row.skill_id),
+                                    status=str(row.status),
+                                    name=str(row.name),
+                                )
+                                for row in skill_rows
+                            ),
+                        )
+                    )
             return tuple(entities)
     finally:
         await engine.dispose()
@@ -962,9 +861,12 @@ def run_import_attempts(
     timeout_seconds: float,
     poll_interval: float,
 ) -> ImportRunResult:
-    """Retry only failed items and return both successes and final failures."""
+    """Retry failed items, then load one final post-resolution snapshot."""
     pending = {str(item["external_id"]): dict(item) for item in job_inputs}
-    entities: list[RunEntities] = []
+    # A later attempt may merge skills referenced by an earlier attempt. Keep
+    # only task identities here and materialize ResourceState after every
+    # matching skill-resolution outbox has reached ``processed``.
+    successful_tasks: list[tuple[str, int]] = []
     attempts: list[dict[str, Any]] = []
     for attempt in range(1, max_attempts + 1):
         attempt_started = time.monotonic()
@@ -1025,15 +927,7 @@ def run_import_attempts(
             and str(item.get("external_id")) in submitted_to_original
         }
         if succeeded_sent:
-            entities.extend(
-                asyncio.run(
-                    load_run_entities(
-                        settings,
-                        task_id,
-                        expected_count=len(succeeded_sent),
-                    )
-                )
-            )
+            successful_tasks.append((task_id, len(succeeded_sent)))
         attempts.append(
             {
                 "attempt": attempt,
@@ -1056,11 +950,7 @@ def run_import_attempts(
                 next_pending[original_external_id] = pending[original_external_id]
         pending = next_pending
         if not pending:
-            return ImportRunResult(
-                entities=tuple(entities),
-                attempts=tuple(attempts),
-                failed_external_ids=(),
-            )
+            break
         if attempt < max_attempts:
             print(
                 f"[import] {len(pending)} 条失败，"
@@ -1068,8 +958,13 @@ def run_import_attempts(
             )
             time.sleep(min(2**attempt, 8))
 
+    entities = (
+        asyncio.run(load_run_entities(settings, tuple(successful_tasks)))
+        if successful_tasks
+        else ()
+    )
     return ImportRunResult(
-        entities=tuple(entities),
+        entities=entities,
         attempts=tuple(attempts),
         failed_external_ids=tuple(sorted(pending)),
     )
@@ -1126,6 +1021,49 @@ def format_processing_metrics(metrics: Mapping[str, Any]) -> str:
         f"导入耗时 {float(metrics['import_duration_seconds']):.3f} 秒，"
         "平均 "
         f"{float(metrics['average_processing_seconds_per_item']):.3f} 秒/条"
+    )
+
+
+def build_skill_metrics(entities: Sequence[RunEntities]) -> dict[str, Any]:
+    """Calculate unique skills and the batch-level skill reuse rate.
+
+    A skill's first occurrence is the dictionary entry; every later
+    job-skill occurrence is counted as a reused mention. This keeps the
+    denominator tied to the published job-skill relations rather than to
+    the number of jobs.
+    """
+    skill_ids = {
+        skill.resource_id
+        for entity in entities
+        for skill in entity.skills
+    }
+    total_skill_mentions = sum(len(entity.skills) for entity in entities)
+    reused_skill_mentions = max(0, total_skill_mentions - len(skill_ids))
+    reuse_rate = (
+        reused_skill_mentions / total_skill_mentions
+        if total_skill_mentions
+        else 0.0
+    )
+    return {
+        "total_skills": len(skill_ids),
+        "total_skill_mentions": total_skill_mentions,
+        "reused_skill_mentions": reused_skill_mentions,
+        "skill_reuse_rate": round(reuse_rate, 6),
+        "skill_reuse_rate_percent": round(reuse_rate * 100, 3),
+        "reuse_rate_basis": (
+            "reused_skill_mentions / total_skill_mentions; "
+            "each unique skill's first occurrence is excluded"
+        ),
+    }
+
+
+def format_skill_metrics(metrics: Mapping[str, Any]) -> str:
+    """Format the skill count and reuse rate for the E2E terminal output."""
+    return (
+        f"技能总数 {int(metrics['total_skills'])}，"
+        f"技能引用 {int(metrics['total_skill_mentions'])} 次，"
+        f"复用引用 {int(metrics['reused_skill_mentions'])} 次，"
+        f"技能复用率 {float(metrics['skill_reuse_rate_percent']):.2f}%"
     )
 
 
@@ -1387,6 +1325,27 @@ def write_json(path: Path, value: Any) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def write_jsonl(path: Path, values: Sequence[Mapping[str, Any]]) -> None:
+    """Write one JSON object per line using the same safe replacement pattern."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid4().hex}.part")
+    try:
+        with temporary.open("w", encoding="utf-8") as handle:
+            for value in values:
+                handle.write(
+                    json.dumps(
+                        to_json_value(value),
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                    + "\n"
+                )
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_text(path: Path, value: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.part")
@@ -1422,6 +1381,7 @@ def build_graph_visualization_payload(
     database: str,
     exported_at: datetime,
     processing_metrics: Mapping[str, Any] | None = None,
+    skill_metrics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     node_ids: set[str] = set()
     normalized_nodes: list[dict[str, Any]] = []
@@ -1469,6 +1429,7 @@ def build_graph_visualization_payload(
         "exported_at": exported_at,
         "stats": dict(stats),
         "processing_metrics": dict(processing_metrics or {}),
+        "skill_metrics": dict(skill_metrics or {}),
         "nodes": normalized_nodes,
         "edges": normalized_edges,
     }
@@ -1593,6 +1554,7 @@ async def export_neo4j(
     *,
     job_ids: Sequence[str],
     processing_metrics: Mapping[str, Any],
+    skill_metrics: Mapping[str, Any],
 ) -> dict[str, Any]:
     neo4j_dir = output_dir / "neo4j"
     neo4j_dir.mkdir(parents=True, exist_ok=True)
@@ -1631,6 +1593,7 @@ async def export_neo4j(
         database=settings.neo4j_db,
         exported_at=exported_at,
         processing_metrics=processing_metrics,
+        skill_metrics=skill_metrics,
     )
     graph_html = render_graph_html(visualization_payload)
     write_text(neo4j_dir / "graph.html", graph_html)
@@ -1648,6 +1611,7 @@ async def export_neo4j(
         "job_graph_count": len(job_graphs),
         "stats": full_graph.get("stats", {}),
         "processing_metrics": dict(processing_metrics),
+        "skill_metrics": dict(skill_metrics),
         "node_count": len(full_graph.get("nodes", [])),
         "edge_count": len(full_graph.get("edges", [])),
     }
@@ -1720,30 +1684,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "Neo4j 同步，并导出 PostgreSQL 与 Neo4j 内容。"
         )
     )
-    source_group = parser.add_mutually_exclusive_group()
-    source_group.add_argument(
+    parser.add_argument(
         "--input",
         type=Path,
+        required=True,
         help=(
-            "JD JSON、JD 数组或 Label Studio tasks 导出对象；"
-            "文本支持 raw_text/annotation_text/jd_text/text。"
-        ),
-    )
-    source_group.add_argument(
-        "--label-studio-project-id",
-        type=int,
-        help=(
-            "直接读取 Label Studio 项目；未传 --input 时默认项目 "
-            f"{DEFAULT_LABEL_STUDIO_PROJECT_ID}。"
-        ),
-    )
-    parser.add_argument(
-        "--label-studio-count",
-        type=int,
-        default=DEFAULT_LABEL_STUDIO_COUNT,
-        help=(
-            "按 task_id 升序读取的唯一可用 JD 数量，默认 "
-            f"{DEFAULT_LABEL_STUDIO_COUNT}。"
+            "必填的本地 JSONL 或旧版 JSON 文件；JSONL 每个非空行是一个 JSON 对象，"
+            "旧版 JSON 支持单对象/数组；文本支持 raw_text/annotation_text/jd_text/text。"
         ),
     )
     parser.add_argument(
@@ -1782,12 +1729,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="跳过清库及写入目标确认，仅用于独占的开发/测试数据库。",
     )
     args = parser.parse_args(argv)
-    if args.input is None and args.label_studio_project_id is None:
-        args.label_studio_project_id = DEFAULT_LABEL_STUDIO_PROJECT_ID
-    if args.label_studio_project_id is not None and args.label_studio_project_id <= 0:
-        parser.error("--label-studio-project-id 必须大于 0")
-    if args.label_studio_count <= 0:
-        parser.error("--label-studio-count 必须大于 0")
+    if args.input.suffix.lower() not in {".jsonl", ".json"}:
+        parser.error("--input 只能指向 .jsonl 或旧版 .json 文件")
     if args.timeout_seconds <= 0:
         parser.error("--timeout-seconds 必须大于 0")
     if args.poll_interval <= 0:
@@ -1809,7 +1752,7 @@ def run_pipeline(
 ) -> dict[str, Any]:
     started = time.monotonic()
     report: dict[str, Any] = {
-        "format": "artifex-pipeline-e2e-report-v2",
+        "format": "artifex-pipeline-e2e-report-v3",
         "run_id": run_id,
         "status": "running",
         "started_at": datetime.now().astimezone(),
@@ -1817,7 +1760,7 @@ def run_pipeline(
         "input": {
             **dict(input_source),
             "selected_count": len(job_inputs),
-            "file": "input_jobs.json",
+            "file": "input_jobs.jsonl",
         },
         "targets": {
             "postgres": {
@@ -1830,7 +1773,7 @@ def run_pipeline(
         },
     }
     write_json(output_dir / "report.json", report)
-    write_json(output_dir / "input_jobs.json", list(job_inputs))
+    write_jsonl(output_dir / "input_jobs.jsonl", job_inputs)
 
     cleanup = asyncio.run(clear_test_datastores(settings))
     report["cleanup"] = cleanup
@@ -1854,6 +1797,7 @@ def run_pipeline(
     entities: tuple[RunEntities, ...] = ()
     publish_entities: tuple[RunEntities, ...] = ()
     processing_metrics: dict[str, Any] = {}
+    skill_metrics: dict[str, Any] = {}
     api: ApiRecorder | None = None
 
     with TestClient(create_app()) as client:
@@ -1927,13 +1871,17 @@ def run_pipeline(
         identity_verification = verify_import_job_identities(entities)
         publish_entities, superseded_entities = select_publish_entities(entities)
         unique_skills = collect_unique_skills(publish_entities)
+        skill_metrics = build_skill_metrics(publish_entities)
         report["identity_verification"] = identity_verification
+        report["skill_metrics"] = skill_metrics
         report["publish_selection"] = {
             "imported_entities": len(entities),
             "distinct_current_jobs": len(publish_entities),
             "unique_skills": len(unique_skills),
             "superseded_entities": [asdict(entity) for entity in superseded_entities],
         }
+        write_json(output_dir / "report.json", report)
+        print(f"[skills] {format_skill_metrics(skill_metrics)}")
         transitions: dict[str, list[dict[str, Any]]] = {}
         for skill in unique_skills:
             transitions[f"skill:{skill.resource_id}"] = publish_resource(
@@ -1978,6 +1926,7 @@ def run_pipeline(
             output_dir,
             job_ids=[entity.job_id for entity in publish_entities],
             processing_metrics=processing_metrics,
+            skill_metrics=skill_metrics,
         )
     )
     graph_verification = verify_job_graphs(
@@ -2038,7 +1987,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     report = loaded_report
             failure_report = {
                 **report,
-                "format": "artifex-pipeline-e2e-report-v2",
+                "format": "artifex-pipeline-e2e-report-v3",
                 "run_id": run_id,
                 "status": "failed",
                 "finished_at": datetime.now().astimezone(),

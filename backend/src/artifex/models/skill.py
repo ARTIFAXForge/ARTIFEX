@@ -22,9 +22,15 @@ class Skill(Base):
     __tablename__ = "skills"
     __table_args__ = (
         CheckConstraint(
-            "category IN ('programming_language', 'framework', 'database', "
-            "'cloud_native', 'ai_foundation', 'ai_application', "
-            "'data_engineering', 'iot', 'engineering_practice', 'soft_skill')",
+            "category IN ('software_development', 'data_ai', 'digital_tools', "
+            "'infrastructure_network', 'cybersecurity_privacy', "
+            "'hardware_automation', 'science_engineering', "
+            "'quantitative_methods', 'business_finance', 'sales_marketing', "
+            "'operations_supply_chain', 'service_customer', "
+            "'law_policy_compliance', 'quality_safety', 'domain_knowledge', "
+            "'design_creative', 'education_training', "
+            "'language_communication', 'interpersonal', "
+            "'management_leadership', 'physical_practical')",
             name="ck_skills_category",
         ),
         CheckConstraint(

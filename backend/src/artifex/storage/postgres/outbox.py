@@ -148,6 +148,33 @@ class OutboxRepository:
         )
         return tuple(result.all())
 
+    async def lock_pending_events(
+        self,
+        event_ids: Sequence[str],
+        *,
+        event_types: Sequence[OutboxEventType | str] | None = None,
+    ) -> tuple[OutboxEvent, ...]:
+        """Re-fetch pending events for finalization in a new short transaction."""
+        normalized_ids = tuple(sorted(set(event_ids)))
+        if not normalized_ids:
+            return ()
+        normalized_event_types = _normalize_event_types(event_types)
+        if event_types is not None and not normalized_event_types:
+            return ()
+        filters = [
+            OutboxEvent.event_id.in_(normalized_ids),
+            OutboxEvent.status == OutboxStatus.PENDING.value,
+        ]
+        if normalized_event_types is not None:
+            filters.append(OutboxEvent.event_type.in_(normalized_event_types))
+        result = await self._session.scalars(
+            select(OutboxEvent)
+            .where(*filters)
+            .order_by(OutboxEvent.event_id)
+            .with_for_update()
+        )
+        return tuple(result.all())
+
     @staticmethod
     def _claim_statement(
         *,
@@ -180,6 +207,35 @@ class OutboxRepository:
         event.status = OutboxStatus.PROCESSED.value
         event.processed_at = now or datetime.now(UTC)
         event.last_error = None
+
+    @staticmethod
+    def defer_pending(
+        event: OutboxEvent,
+        *,
+        delay: timedelta,
+        now: datetime | None = None,
+    ) -> None:
+        """Continue bounded work later without consuming the failure budget."""
+        if delay < timedelta(0):
+            raise ValueError("Outbox deferral delay cannot be negative")
+        deferred_at = now or datetime.now(UTC)
+        event.status = OutboxStatus.PENDING.value
+        event.available_at = deferred_at + delay
+        event.processed_at = None
+        event.last_error = None
+
+    @staticmethod
+    def mark_failed(
+        event: OutboxEvent,
+        *,
+        error: BaseException,
+    ) -> None:
+        """Stop a non-retry continuation at an explicit safety boundary."""
+        event.status = OutboxStatus.FAILED.value
+        event.processed_at = None
+        event.last_error = (
+            f"{type(error).__name__}: {error}"
+        )[:_MAX_ERROR_LENGTH]
 
     @staticmethod
     def mark_retry_or_failed(

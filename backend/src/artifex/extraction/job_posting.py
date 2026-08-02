@@ -36,8 +36,8 @@ from artifex.models.enums import (
 from artifex.ontology import FieldCatalogEntry, normalize_ontology_name
 
 
-SCHEMA_VERSION = "1.2.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.2.0"
+SCHEMA_VERSION = "1.3.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.3.0"
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 
@@ -87,7 +87,7 @@ class ExtractedSkill(_StrictModel):
 
 
 class JobExtractionResult(_StrictModel):
-    schema_version: Literal["1.2.0"]
+    schema_version: Literal["1.3.0"]
     normalized_title: Annotated[str, StringConstraints(min_length=1, max_length=300)]
     normalized_title_confidence: Confidence
     normalized_title_evidence_segment_ids: Annotated[

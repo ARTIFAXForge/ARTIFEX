@@ -1,0 +1,513 @@
+# ARTIFEX 技能碎片自动合并算法技术报告
+
+> 版本：2026-08-01
+>
+> 实现名称：Joint open-world repair
+>
+> 适用范围：ARTIFEX PostgreSQL 技能本体中的重复、别名和格式碎片自动修复
+
+## 摘要
+
+招聘 JD 中的同一技能经常以不同表面形式出现，例如 `Excel`、`MS Excel` 和
+`Microsoft Excel`；与此同时，名称相近并不代表用途相同，例如 `Python` 与
+`Python数据分析`、`Excel` 与 `Excel宏`。如果只按字符串相似度或传递闭包合并，
+很容易把不同应用领域粘成一个概念。
+
+ARTIFEX 当前分支实现了一个“确定性主判定 + 有界 LLM 拒判复核”的保守合并器。
+它先用固定窗口、固定桶窗口和固定 `top-k` 构造稀疏候选图，再结合名称规则、技能
+类别、JD 领域、岗位标题、上下文 sense 和独立证据共现，将候选对判为 `EXACT`、
+`RELATED`、`DIFFERENT` 或 `ABSTAIN`。只有无硬 blocker 的少量语义型 `ABSTAIN`
+会送入 `.env` 配置的 LLM；模型的高置信 `EXACT` 仍需通过 profile 指纹、
+complete-link 和写库前重验证。最终合并事务迁移别名、岗位关系和证据。
+
+“Joint open-world repair”是 ARTIFEX 对这套工程组合的命名，不是某篇论文的题名，
+也不是对单篇论文算法的复现。它借鉴了 entity resolution、blocking、拒判、
+collective resolution、约束聚类和 canonicalization，但阈值、规则和事务流程均是
+针对当前招聘技能数据设计的。
+
+## 1. 问题定义
+
+设当前有效技能集合为 \(S=\{s_1,\ldots,s_N\}\)。每个技能不是只有一个名称，而是
+一个 profile：
+
+- `skill_id`、原始名称和统一规范化名称；
+- 技能类别与审核状态；
+- 该技能在当前 JD 版本中的 observation，包括岗位领域、岗位标题和 Evidence ID。
+
+候选召回当前只使用 canonical `Skill.name`；已有 `skill_aliases` 不参与候选生成，
+但会在正式合并事务中迁移和去重。
+
+算法需要输出若干互不冲突的合并簇。每个簇包含一个规范目标和一个或多个来源
+技能。设计目标按优先级排列如下：
+
+1. 不自动合并不同用途或不同语义的技能；
+2. 自动消除有充分证据的别名和格式碎片；
+3. 候选生成与簇修复相对于技能数 \(N\) 保持次二次增长；
+4. LLM 调用数和单次 context 有硬上限，失败时保持 `ABSTAIN`，不得放宽硬约束；
+5. 自动运行时具备重验证、互斥、回滚、审计和重试能力。
+
+这意味着算法优化的不是“合并率最大”，而是“无人值守写库时的错误合并风险最小”。
+证据不足的候选保持独立，不会为了缩减率被强制归类。
+
+## 2. 方法定位与文献关系
+
+经典 record linkage 已经包含 `link / non-link / possible link` 的决策思想；其中
+`possible link` 说明系统可以在证据不足时拒绝二选一，而不必强制匹配
+([Fellegi & Sunter, 1969](https://doi.org/10.1080/01621459.1969.10501049))。
+大规模 entity resolution 通常先做 blocking 或 filtering，减少原本可能达到
+\(N(N-1)/2\) 的比较数
+([Christen, 2012](https://doi.org/10.1109/TKDE.2011.127)；
+[Papadakis et al., 2020](https://doi.org/10.1145/3377455))。
+
+只做独立的 pairwise 判断仍可能产生传递错误。关系型数据中的 collective entity
+resolution 强调联合使用属性和关系证据
+([Bhattacharya & Getoor, 2007](https://doi.org/10.1145/1217299.1217304))；
+must-link/cannot-link 约束和正负边聚类则说明，成对冲突应进入全局簇决策，而不能被
+一条相似边覆盖
+([Davidson & Ravi, 2005](https://doi.org/10.1137/1.9781611972757.13)；
+[Bansal, Blum & Chawla, 2004](https://doi.org/10.1023/B:MACH.0000033116.57574.95))。
+开放集识别进一步提供了“未知是合法输出”的原则
+([Scheirer et al., 2013](https://doi.org/10.1109/TPAMI.2012.256))。
+
+ARTIFEX 只借用这些问题分解和安全原则：它没有实现 Fellegi–Sunter 概率模型、
+correlation clustering 优化器或视觉 open-set 模型，也不应把当前工程分数解释成
+校准概率。
+
+## 3. 总体流程
+
+```mermaid
+flowchart LR
+    A["有效技能 + 当前 JD observations"] --> B["多路排序与有界分桶"]
+    B --> C["稀疏候选图"]
+    C --> D["名称、类别、领域、标题、sense、共现特征"]
+    D --> E["EXACT / RELATED / DIFFERENT / ABSTAIN"]
+    E --> R["有界 LLM 复核可复核 ABSTAIN"]
+    R --> F["cannot-link 与 complete-link 簇修复"]
+    F --> G["确定 canonical target"]
+    G --> H["逐簇锁定并重验证"]
+    H --> I["原子迁移别名、关系、Evidence、审计与 Outbox"]
+```
+
+核心实现位于
+[`skill_resolver.py`](../../backend/src/artifex/ontology/skill_resolver.py)，
+数据库 profile 装载位于
+[`skill_resolution.py`](../../backend/src/artifex/storage/postgres/skill_resolution.py)。
+
+## 4. 稀疏候选生成
+
+全量两两比较是 \(O(N^2)\)。当前实现先为每个技能生成 9 组廉价排序键：
+
+- 去空格和非语义标点后的 compact key，以及其逆序；
+- 去 Microsoft/MS 前缀后的 vendor key；
+- 去“能力”后缀后的 ability key；
+- 括号外文本与单一括号内文本；
+- 英文缩写；
+- 字符 bigram 摘要；
+- 英文 token 无序签名。
+
+每一路排序只比较后续固定窗口内的元素，默认窗口 \(W=48\)。对 compact、vendor、
+ability、括号、缩写和 token 等精确键再分桶，每个元素也只向后比较默认
+\(B=64\) 个成员。候选至少要命中一条名称规则，或达到词面候选阈值 0.52。
+
+词面分数取以下三者的最大值：compact 字符串的序列相似度、字符 bigram Jaccard、
+以及短字符串被长字符串包含时的长度比。最后每个节点保留默认 `top_k=24` 的优先
+候选，同时保留有强别名规则的边。强边本身也只能来自前述有界窗口，因此不会重新
+退化为全对扫描。
+
+默认参数和不可绕过的硬上限如下：
+
+| 参数 | 默认值 | 硬上限 | 作用 |
+|---|---:|---:|---|
+| `candidate_window` | 48 | 64 | 每一路排序的局部比较宽度 |
+| `bucket_window` | 64 | 64 | 同键桶内的局部比较宽度 |
+| `top_k` | 24 | 64 | 每个技能保留的普通候选数 |
+| `max_senses` | 6 | 8 | 单技能最多上下文 sense 数 |
+| `max_cluster_size` | 12 | 16 | 自动合并簇的成员上限 |
+| `repeated_cooccurrence_threshold` | 3 | 100 | 独立证据重复共现的阻断阈值 |
+
+## 5. 上下文建模与成对判定
+
+### 5.1 名称规则不是最终结论
+
+名称规则负责识别显式别名形式，包括：
+
+- 空格、大小写或非语义标点差异，例如 `Spring Boot` / `Springboot`；
+- 安全的 Microsoft 产品前缀，例如 `Excel` / `Microsoft Excel`；
+- 括号内显式全称或缩写，例如 `PS (Photoshop)` / `Photoshop`；
+- 括号组件集合相同但顺序不同；
+- “能力”后缀、连接词变体和英文缩写等需要上下文的弱规则。
+
+规则不会无条件把所有相似名称合并。重复独立共现、语义标点、版本号、原子/复合
+概念、用途修饰词和超大别名连通分量会先形成阻断或降级信号。
+
+### 5.2 JD 上下文与 sense
+
+对每个技能，算法从当前有效 JD 版本聚合三类上下文：
+
+- `category_score`：技能类别是否一致；
+- `field_score`：岗位领域计数向量的 cosine；
+- `title_score`：岗位标题字符 bigram 计数向量的 cosine。
+
+整体上下文分数为：
+
+\[
+context=0.50\,category+0.30\,field+0.20\,title.
+\]
+
+对容易出现用途差异的类别，observation 再按领域和标题贪心归入最多 6 个 sense；
+编程语言、框架、数据库、云原生和 AI 基础实体则使用单一 sense。两个技能会得到
+最佳 sense 对齐分数以及左右两侧的 sense 覆盖率。最终排序分数为：
+
+\[
+score=0.58\,name\_prior+0.27\,context+0.15\,sense.
+\]
+
+这些权重和阈值是确定性的工程参数，不是通过人工 gold 校准出的概率。
+
+### 5.3 四类关系
+
+| 关系 | 含义 | 后续行为 |
+|---|---|---|
+| `EXACT` | 同一技能的别名或等价表面形式 | 可以进入合并图 |
+| `RELATED` | 有关联，但范围、版本、组合或用途不同 | 保持独立，并阻止同簇 |
+| `DIFFERENT` | 类别或证据明确冲突 | 保持独立，并作为 cannot-link |
+| `ABSTAIN` | 看起来相近，但证据不足或结构风险过高 | 保持独立，不自动猜测 |
+
+非 `EXACT` 关系不会物化为本体边，也不会自动创建人工复核任务。其中 LLM
+产生的合法非 `EXACT` review 会进入指纹缓存，在输入和策略未变时跨轮重放，用于
+阻断同簇并避免重复 LLM 调用；它不是一条已发布的技能语义关系。
+
+主要判定顺序如下：
+
+1. 同一批当前 JD 版本中，如果两个技能至少 3 次以互不相同的 Evidence 同时出现，
+   判为 `DIFFERENT`；这能阻止经常被招聘方并列要求的两个概念被误当别名。
+2. `C` / `C++` 一类语义标点冲突直接判为 `DIFFERENT`；版本号差异和原子/复合差异
+   判为 `RELATED`。
+3. 超过最大别名连通分量时判为 `ABSTAIN`，不拆出一个看似安全的小簇冒险写库。
+4. 在硬阻断均未命中后，compact、白名单 vendor、组件集合和可靠括号别名可以判为
+   `EXACT`。
+5. `Python数据分析` 相对 `Python` 多出的“数据分析”属于有意义的用途残差，因此
+   判为 `RELATED`，不会因为包含关系而合并。
+6. 模糊 vendor、“能力”后缀、连接词和缩写各自有不同的类别、领域、sense、覆盖率
+   或最小 support 门槛，并非共用一组全都必须满足的条件；不满足时按规则分别转为
+   `DIFFERENT`、`RELATED` 或 `ABSTAIN`。
+7. 普通词面相似只有在词面分数至少 0.95 且上下文证据密集时才能自动合并。
+
+完整顺序及阈值见
+[`_decide_pair()`](../../backend/src/artifex/ontology/skill_resolver.py)。
+
+### 5.4 有界 LLM 拒判复核
+
+LLM 不是第二个全量 Resolver。系统只从稀疏候选图中选择原因属于
+`low_support_ability`、`wording_variant_without_context`、
+`ambiguous_acronym` 或 `plausible_but_not_equivalent`，且没有任何确定性 blocker 的
+`ABSTAIN`。`RELATED`、`DIFFERENT`、用途/版本/组合差异、语义标点冲突和
+`overlarge_alias_component` 永远不会交给模型改判。
+
+默认单轮最多选择 64 对，按确定性分数和 ID 稳定排序；每次请求最多 16 对，每个
+技能最多携带 5 条按出现次数聚合的岗位领域与标题，单个 Prompt 不超过 24000 字符，
+结构化输出不超过 4096 tokens。
+模型严格输出 `EXACT / RELATED / DIFFERENT / ABSTAIN`、置信度、原因码和短理由。
+只有置信度至少 0.95 的 `EXACT` 才会晋升；其余结果保持或加强 cannot-link。
+超时、结构错误、遗漏/重复 pair ID 或拒答使该批保持原 `ABSTAIN`，并使持久化
+Outbox 请求指数退避重试，不会被当作成功消费。
+
+每条复核记录绑定完整 profile 与确定性 PairFeatures 的 SHA-256 指纹，并记录模型名和
+Prompt 版本。所有合法结果都持久化到 `skill_pair_reviews`，唯一键为输入指纹和
+reviewer 策略指纹；后者覆盖模型、endpoint、Prompt、接受阈值和有界 context 配置。
+每轮先用短事务批量读取缓存，然后在无 Session 状态下只复核未命中候选；合法新结果
+再用独立短事务 `ON CONFLICT DO NOTHING` 保存。写库合并事务只重放已有记录，
+不调用 LLM；任何名称、类别、状态、岗位语境或 Evidence 变化都会造成输入指纹不一致，
+从而自动忽略过期缓存并拒绝过期计划。复核后的边会重新进入
+同一个 complete-link 修复器，模型不能直接指定簇或 canonical target。
+
+## 6. 联合簇修复与规范目标选择
+
+若只对所有 `EXACT` 边做普通并查集，`A≈B`、`B≈C` 就会推出 `A≈C`，即使
+`A` 和 `C` 没有证据或已经冲突。这是技能跨用途串联的主要风险。
+
+当前修复器按置信度和特征分数从高到低处理 `EXACT` 边。合并两个已有分量之前，
+要求：
+
+- 合并后的成员数不超过 `max_cluster_size`；
+- 两个分量之间的每一个成员对都存在显式判定；
+- 每一个跨分量判定都必须是 `EXACT`；
+- 任一 `RELATED`、`DIFFERENT`、`ABSTAIN` 或缺失边都会阻止传递合并。
+
+这相当于一个保守的 complete-link 准入规则。它没有求解一般 correlation clustering
+目标，而是用稀疏图上的硬约束牺牲召回率，避免桥接边放大一次误判。
+
+簇形成后，canonical target 按固定顺序选择：
+
+1. 状态优先级 `published > approved > needs_review > draft`；
+2. 当前 JD observation support 更高；
+3. 名称更短；
+4. 名称和 `skill_id` 的稳定字典序。
+
+这保证输入顺序变化不会改变结果。canonicalization 的概念可追溯到数据库记录规范化
+研究，但当前选择器是 ARTIFEX 自己的确定性策略
+([Culotta et al., 2007](https://doi.org/10.1145/1281192.1281217))。
+
+## 7. 复杂度与 LLM context
+
+实现中声明的参数化复杂度为：
+
+\[
+O(PN\log N + PN(W+B) + MD + NDC^2).
+\]
+
+其中 \(N\) 是技能数，\(P\) 是固定的排序/分桶路数，\(W/B\) 是窗口，\(K\) 是
+每节点保留候选数，\(D\) 是有界候选度，\(C\) 是最大簇大小，\(M\) 表示需要参与
+上下文统计的 observation/特征规模。源码和 README 没有单独形式化定义 \(M\)，
+这里是根据 profile Counter、same-job Evidence 检查等循环给出的实现解释。
+代码中的 metrics 字符串把候选度写成 \(D\le K+P(W+B)\)；由于无向边也可能由另一
+端的 `top_k` 选择或由强规则保留，更稳妥的渐近表述是
+\(D=O(K+P(W+B))\)，而不是把该不等式当作严格度数证明。\(P,W,B,K,C\) 均有代码级
+硬上限，因此相对于 \(N\) 的候选和修复部分为次二次。只有在技能名长度有界且
+上下文规模满足 \(M=O(N)\) 时，整体主导项才接近 \(O(N\log N)\)；若每个技能关联的
+observation 持续增长，运行时间仍随 \(M\) 增长。内存也随 active profile、当前 JD
+observation 和 Evidence 总量增长，不能仅根据技能数推断峰值内存。
+
+设单轮允许复核的硬上限为 \(L=64\)，批大小为 \(Q=16\)，单个 Outbox
+请求的续跑页数上限为 \(H=16\)，单 Prompt 字符上限为
+\(T=24000\)。候选选择增加至多 \(O(DN\log(DN))\) 的稳定排序；由于 \(D\) 和
+\(L\) 均有代码级上限，它仍落在 \(O(N\log N)\) 主项的常数倍内。模型请求数至多为
+\(\lceil L/Q\rceil=4\) **每轮**，单次 context 为 \(O(T)\)，不会把 5645 个技能或全部
+`ABSTAIN` 塞入一个上下文。导入抽取与技能复核共享应用级
+`ARTIFEX_LLM_CONCURRENCY` semaphore，复核自身另受默认 4 的并发上限约束。
+
+因此，引入 LLM 不改变候选图的次二次边界。它只在每轮固定预算内提高拒判召回，不能
+把算法变成全对语义比较。若当前未缓存候选数为 \(U>L\)，Outbox 保持 `pending`
+并延迟续跑。profile 稳定时需要 \(R=\lceil U/L\rceil\) 轮，每轮持久化成功结果，
+下一轮只处理未命中页。持续导入会使 profile 指纹变化并可能破坏单调性，因此每个
+请求最多执行 \(H\) 页，仍未排空则显式进入 `failed`。这使每个触发事件的正常分页
+逻辑批次上限为 \(H\lceil L/Q\rceil=64\)；实际 HTTP 尝试数还受模型客户端/结构化输出
+重试影响，并由 `LLM_MAX_RETRIES`、总超时以及 Outbox 最大失败重试次数共同封顶，
+不应把 64 误解为最底层 provider 请求的绝对上限。
+因为稀疏候选边数本身受 \(O(DN)\) 约束，完整排空 backlog 的 LLM 总复核数仍是线性于
+实际候选边，但总 token 费用不再是“每个 task 固定 64 对”；上线时必须按 backlog 监控费用。
+
+## 8. 自动触发与写库安全
+
+当前代码路径设计为全自动运行，`EXACT` 簇不需要人工确认；这说明当前分支行为，
+不等于已经部署到生产环境。流程如下：
+
+1. ImportTask 第一次进入 `succeeded` 或 `failed` 终态时，在更新任务状态的同一
+   PostgreSQL 事务中写入 `skill.resolution.requested` Outbox；
+2. 应用内 SkillResolutionWorker 被本地通知唤醒，同时持续轮询持久化 Outbox；
+3. Worker 用专用 connection 取得 `skill-resolution-run` PostgreSQL session advisory
+   lock，立即提交以结束隐式事务；再用一个短 Session 批量 claim、校验并提交请求，
+   跨 LLM 阶段只携带 event ID；
+4. 多个终态事件被合并成一轮全局解析；计划重新读取所有有效技能并关闭 Session，
+   用第二个短 Session 按当前输入与策略指纹批量读取缓存，关闭后才在事务外复核
+   未命中的有界 `ABSTAIN`；合法新结果在另一短事务中幂等保存。新终态请求
+   留在 Outbox，进入下一轮；
+5. 每个计划簇在独立短事务中锁定成员，重新装载最新 profile，重跑确定性 Resolver，
+   并只重放指纹匹配的 LLM review；
+6. 成员集合、canonical target、review 指纹或完整 `EXACT` 关系发生变化时，拒绝过期计划；
+7. 通过后复用 `SkillService.merge_skills()`：来源名称补为 target alias，已有 alias
+   迁移去重；重复 JD 关系折叠时 `required` 优先于 `preferred`，weight/confidence 取
+   最大值，Evidence 去重迁移；随后归档来源技能，并写审计日志与
+   `skill.merged` Outbox；
+8. 完成后用新的短 Session 按 event ID `FOR UPDATE` 重取请求并标记处理；可恢复失败
+   使用数据库中的最新 retry_count 指数退避。进程在 LLM 阶段取消时没有活动事务，
+   触发事件仍为 `pending`；LLM 超时、服务错误或非法结构化输出也会使请求
+   进入持久化重试，而不是被当作成功消费。此前已经逐簇提交的合并不会被整轮回滚，
+   重试时依靠重读 profile、指纹和逐簇重校验保持幂等。若只是未缓存候选超过
+   单轮预算，则不增加 retry_count，而是保持 `pending` 并延迟续跑下一页；单个请求
+   达到默认 16 页上限后仍有 backlog，会进入 `failed` 并记录安全上限原因；
+
+自动 Worker、HTTP 手工合并和 CLI 使用同一把全局锁。自动解析期间，HTTP 合并返回
+`409 SKILL_MERGE_IN_PROGRESS`，避免手工操作插入自动轮次。CLI 的 `--apply` 默认仍
+要求输入数据库名和簇数确认；等待人工输入时会释放全局锁，确认后重新取锁并
+逐簇验证原计划。只有受控任务显式传入 `--yes` 才跳过确认。也就是说，
+“线上自动 Worker 无人工确认”和“手工 CLI 默认确认”是两个不同入口。
+
+相关实现见
+[`import_worker.py`](../../backend/src/artifex/ingestion/import_worker.py)、
+[`skill_resolution_worker.py`](../../backend/src/artifex/ontology/skill_resolution_worker.py)、
+[`skill_resolution_service.py`](../../backend/src/artifex/ontology/skill_resolution_service.py)
+和 [`skills.py`](../../backend/src/artifex/storage/postgres/skills.py)。
+
+## 9. 当前实验结果
+
+### 9.1 同一批 1000 条 JD 的确定性基线结果
+
+2026-08-01 的固定快照使用 1000 条 JD，经过 identity normalization 后得到 5645 个
+技能 profile。这里评估的是当前 `JointOpenWorldSkillResolver` 的纯确定性阶段，
+没有启用后来加入的 LLM `ABSTAIN` 复核，因此表中的 LLM 调用为 0；它不是此前的
+研究原型，也不能代表混合流程的新合并率。
+本地证据文件为 `/private/tmp/artifex-skill-resolution-eval-final.json`，未纳入版本控制。
+
+| 指标 | 结果 |
+|---|---:|
+| 技能数 | 5645 |
+| 全量两两组合 | 15,930,190 |
+| 实际候选对 | 16,172（全对的 0.1015%） |
+| 候选比较缩减 | 99.8985% |
+| `EXACT` 对 | 48 |
+| 进入最终簇的边 | 43 |
+| 最终簇 | 40 |
+| 被合并的来源技能 | 43 |
+| 潜在技能数变化 | 5645 → 5602 |
+| 技能缩减率 | 0.7617% |
+| 约束拒绝 / 桥接拒绝 | 1 / 1 |
+| 运行时间 | 43.73 秒 |
+| LLM 调用 | 0 |
+
+固定控制对中，`Excel / Microsoft Excel`、`Excel / MS Excel`、
+`Word / Microsoft Word`、`SpringBoot / Spring Boot` 和
+`PS (Photoshop) / Photoshop` 被合并；`C / C++`、`C / C#`、
+`C++ / C#`、`Excel / Excel宏`、`Java / JavaScript`、
+`销售 / 销售能力` 和 `任务拆解 / 任务拆解能力` 保持独立。
+
+该样本没有同时包含 `Python` 与 `Python数据分析`，所以不能把它列为这次 1000 JD
+实测通过项；该负例由 golden fixture 和单元测试覆盖。golden 用例见
+[`skill_resolution_golden.json`](../../backend/tests/fixtures/skill_resolution_golden.json)。
+
+结果中有 3 个跨 category 簇：`AxureRP / Axure RP`、
+`Excel / MS Excel / Microsoft Excel`、`GRR / GR&R`。从名称规则看它们是别名，
+category 差异可能来自上游标注；但由于这批数据没有人工 gold，不能据此宣称
+“跨领域误合并率为 0”。
+
+### 9.2 PostgreSQL 纯确定性事务 dry-run
+
+另一轮针对当时数据库的 `--dry-run --no-llm-review` 等价路径共读取 1694 个有效技能：
+本地证据文件为
+`/private/tmp/artifex-live-skill-resolution-auto-final-v2.json`，未纳入版本控制。
+
+| 指标 | 结果 |
+|---|---:|
+| 全量组合 / 实际候选 | 1,433,971 / 4,016 |
+| 候选比较缩减 | 99.7199% |
+| `EXACT` 对 | 14 |
+| 最终簇 / 来源技能 | 12 / 13 |
+| 潜在技能数变化 | 1694 → 1681 |
+| 潜在缩减率 | 0.7674% |
+| 逐簇事务验证 | 12 成功，0 失败 |
+| 实际提交 | 0 |
+| LLM 调用 | 0 |
+
+候选簇包括 `AutoCAD ← Auto CAD`、
+`MS Office ← Office, Microsoft Office`、
+`Photoshop ← PS (Photoshop)`、`Spring Boot ← Springboot`、
+`商务谈判 ← 商务谈判能力`、`数据分析 ← 数据分析能力` 和
+`沟通协作 ← 沟通协作能力`。dry-run 对每个簇实际执行合并事务路径后回滚，因此能
+证明事务和约束可执行，但不能写成“数据库已经合并”。PostgreSQL 自增序列在回滚后
+仍可能正常前移。
+
+### 9.3 如何解读 0.76% 的缩减率
+
+这个数字说明当前方法比“只做字符串去重”更保守，也说明稀疏候选并没有靠大量
+自动合并换取漂亮指标。对于无人值守写库，低缩减率本身不是缺陷；真正需要衡量的
+是自动合并 precision、候选 recall、错误跨域合并率和长期回滚成本。
+
+现有结果只能证明：候选图足够稀疏、固定正负控制对符合预期、事务 dry-run 成功。
+它不能证明真实 precision/recall/F1，也不能证明所有应用领域都没有误合并。此前
+研究原型得到的 1.7892% 缩减率来自不同实现和未人工审核的代理指标，不能作为当前
+分支 Resolver 的结果。
+
+## 10. 验证、限制与后续工作
+
+本轮执行 backend 全量测试，结果为 653 passed、4 skipped、1 warning。通过项
+覆盖显式别名、用途扩展、语义标点、版本号、独立证据
+共现、complete-link 桥接阻断、输入顺序稳定性、自动触发、全局锁、失败重试和 CLI
+路径。唯一 warning 是 Alembic `prepend_sys_path` 未设置 `path_separator`的现有弃用提示。
+另有 4 个真实 PostgreSQL 集成测试用于检查跨 Session advisory lock、持锁连接无活动
+事务、Outbox `SKIP LOCKED` 分流和终态事件只生成一次；本次环境没有设置
+`ARTIFEX_RUN_POSTGRES_INTEGRATION=1` 和隔离测试库，因此这 4 项被明确跳过，不能计入
+已通过测试。
+
+当前仍有以下限制：
+
+- 1000 JD 数据是未人工审核的候选集，没有足够 gold 计算 precision、recall 或 F1；
+- `confidence` 是规则优先级和分数下限，不是校准概率；
+- 领域词表、Microsoft 产品白名单和“能力”后缀策略需要随数据漂移维护；
+- blocking 通过固定窗口保证复杂度，但可能漏掉排序键上距离较远的罕见别名；
+- 已有 `skill_aliases` 不进入候选召回，历史别名不能帮助发现另一个碎片；
+- profile 快照一次装入内存，内存随 observation 和 Evidence 总量增长；
+- `skill_pair_reviews` 按输入与策略指纹追加保留历史结果，当前没有 TTL 或定期清理作业；
+  岗位上下文频繁变化时需监控表增长，并在保留审计需求的前提下设计归档策略；
+- 当前持久层仍要求 `normalized_name` 全局唯一，真正同名多义的 sense 不能同时作为
+  两个 canonical skill 落库；
+- Worker 在整轮期间占用一个无事务的 PostgreSQL connection 来持有 session advisory
+  lock；虽然没有长事务或行锁，仍需为连接池预留一个连接并监控整轮耗时；
+  配置已要求 `pool_size + max_overflow >= 2`，这对总容量为 1 的旧部署是显式升级约束；
+- 只有固定原因的 `ABSTAIN` 会进入 LLM；超出单轮 64 对预算的候选会由持久化
+  缓存和 Outbox 延迟续跑分页处理，因此需监控 backlog 轮数和 token 总成本；
+  默认 16 页硬上限避免持续 profile 漂移导致无限调用，但也意味着极大的最后一个静态
+  backlog 可能在一个事件内未完全排空；此时会明确标记 `failed`，需调整上限或重新发起。
+  系统仍没有自动创建人工复核队列。
+
+上线后建议持续保存每轮候选、判定理由、规则、blocker 和最终事务结果；按领域分层
+抽样 `EXACT` 与 `ABSTAIN`，建立人工 gold。只有在盲审 precision 达到业务阈值后，
+才应扩大弱规则的自动合并范围。若要提升召回率，优先增加新的有界排序键或局部
+embedding 候选，而不是降低所有 pair 的 `EXACT` 阈值。
+
+## 11. 运行与复现
+
+在 `backend/` 下先执行完整事务预演：
+
+```bash
+uv run python tools/resolve_skills.py --dry-run \
+  --report artifacts/skill-resolution-dry-run.json
+```
+
+该命令默认使用 `.env` 的 LLM。需要复现实验表中的纯确定性基线时增加
+`--no-llm-review`。JSON 报告会同时记录实际 LLM 请求数、token、失败批次和逐 pair
+review；任何 API Key 都不会写入报告。合并簇的业务事务会回滚，但合法 LLM review
+会幂等写入 `skill_pair_reviews` 指纹缓存；需要完全无此类写入的基线必须使用
+`--no-llm-review`。
+其中 `llm_eligible_pair_count` 表示全部可复核候选，`llm_cached_pair_count` 表示
+当前输入与 reviewer 策略指纹下的持久化命中，`llm_selected_pair_count` 表示
+单轮预算内选中候选，`llm_reviewed_pair_count` 表示成功返回合法结构化结果的数量，
+`llm_budget_skipped_pair_count` 则单独记录仅因预算被跳过的数量。
+
+人工确认目标数据库和报告后，可手工应用：
+
+```bash
+uv run python tools/resolve_skills.py --apply \
+  --report artifacts/skill-resolution-applied.json
+```
+
+正常应用运行不需要调用这两个命令；ImportTask 终态事件会自动触发 Worker。CLI 使用
+说明和回滚边界见 [`backend/README.md`](../../backend/README.md#自动修复碎片化技能)。
+
+## 参考文献
+
+1. Fellegi, I. P., & Sunter, A. B. (1969). A Theory for Record Linkage.
+   *Journal of the American Statistical Association*, 64(328), 1183–1210.
+   <https://doi.org/10.1080/01621459.1969.10501049>
+2. Christen, P. (2012). A Survey of Indexing Techniques for Scalable Record
+   Linkage and Deduplication. *IEEE Transactions on Knowledge and Data
+   Engineering*, 24(9), 1537–1555.
+   <https://doi.org/10.1109/TKDE.2011.127>
+3. Papadakis, G., Skoutas, D., Thanos, E., & Palpanas, T. (2020). Blocking and
+   Filtering Techniques for Entity Resolution: A Survey. *ACM Computing
+   Surveys*, 53(2), Article 31, 1–42. <https://doi.org/10.1145/3377455>
+4. Bhattacharya, I., & Getoor, L. (2007). Collective Entity Resolution in
+   Relational Data. *ACM Transactions on Knowledge Discovery from Data*, 1(1),
+   Article 5. <https://doi.org/10.1145/1217299.1217304>
+5. Davidson, I., & Ravi, S. S. (2005). Clustering With Constraints: Feasibility
+   Issues and the k-Means Algorithm. *Proceedings of the 2005 SIAM International
+   Conference on Data Mining*, 138–149.
+   <https://doi.org/10.1137/1.9781611972757.13>
+6. Bansal, N., Blum, A., & Chawla, S. (2004). Correlation Clustering.
+   *Machine Learning*, 56, 89–113.
+   <https://doi.org/10.1023/B:MACH.0000033116.57574.95>
+7. Scheirer, W. J., Rocha, A., Sapkota, A., & Boult, T. E. (2013). Toward Open
+   Set Recognition. *IEEE Transactions on Pattern Analysis and Machine
+   Intelligence*, 35(7), 1757–1772.
+   <https://doi.org/10.1109/TPAMI.2012.256>
+8. Culotta, A., Wick, M. L., Hall, R. J., Marzilli, M., & McCallum, A. (2007).
+   Canonicalization of Database Records Using Adaptive Similarity Measures.
+   *Proceedings of the 13th ACM SIGKDD International Conference on Knowledge
+   Discovery and Data Mining*, 201–209.
+   <https://doi.org/10.1145/1281192.1281217>
+
+## 撰写与验证说明
+
+本文由 Codex 根据当前分支代码、测试、1000 JD 离线快照、PostgreSQL dry-run 报告和
+经 DOI/出版社页面核验的文献整理。AI 参与了结构组织和措辞；算法行为、阈值、指标
+及限制均回查到当前实现或本地证据。本文不把未人工审核的候选集表述为 gold，也不把
+dry-run 表述为已经提交的生产合并。

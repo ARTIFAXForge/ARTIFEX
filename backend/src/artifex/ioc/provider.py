@@ -19,7 +19,7 @@ from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
-from artifex.llm import create_llm_model
+from artifex.llm import LLMCapacityLimiter, create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
@@ -28,6 +28,7 @@ from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.review_workflow import ReviewWorkflowService
+from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
 from artifex.storage.neo4j import (
@@ -48,6 +49,7 @@ from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
+from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.skills import SkillRepository
 
 
@@ -249,17 +251,46 @@ class AppProvider(Provider):
         return JobPostingExtractor(llm_model, settings)
 
     @provide(scope=Scope.APP)
+    def provide_llm_capacity_limiter(
+        self,
+        settings: Settings,
+    ) -> LLMCapacityLimiter:
+        return LLMCapacityLimiter(settings.llm_concurrency)
+
+    @provide(scope=Scope.APP)
+    def provide_skill_abstain_reviewer(
+        self,
+        llm_model: Model,
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> SkillAbstainReviewer:
+        return SkillAbstainReviewer(
+            llm_model,
+            settings,
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_skill_resolution_run_lock(
+        self,
+        engine: AsyncEngine,
+    ) -> SkillResolutionRunLock:
+        return SkillResolutionRunLock(engine)
+
+    @provide(scope=Scope.APP)
     def provide_import_worker(
         self,
         session_factory: AsyncSessionFactory,
         extractor: JobPostingExtractor,
         settings: Settings,
         skill_resolution_worker: SkillResolutionWorker,
+        llm_capacity_limiter: LLMCapacityLimiter,
     ) -> ImportWorker:
         return ImportWorker(
             session_factory,
             extractor,
             settings,
+            llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
         )
 
@@ -268,8 +299,15 @@ class AppProvider(Provider):
         self,
         session_factory: AsyncSessionFactory,
         settings: Settings,
+        run_lock: SkillResolutionRunLock,
+        reviewer: SkillAbstainReviewer,
     ) -> SkillResolutionWorker:
-        return SkillResolutionWorker(session_factory, settings)
+        return SkillResolutionWorker(
+            session_factory,
+            settings,
+            run_lock,
+            reviewer,
+        )
 
     @provide(scope=Scope.APP)
     def provide_graph_sync_worker(

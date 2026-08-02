@@ -182,6 +182,7 @@ class _SiliconFlowProvider(Provider[AsyncOpenAI]):
                 json_schema_transformer=OpenAIJsonSchemaTransformer,
                 openai_chat_send_back_thinking_parts="field",
                 openai_chat_thinking_field="reasoning_content",
+                openai_chat_supports_multiple_system_messages=False,
                 openai_supports_strict_tool_definition=False,
                 openai_supports_tool_choice_required=False,
                 supports_json_object_output=True,

@@ -88,14 +88,14 @@ def test_bulk_publish_aligns_current_aggregates_and_preserves_invariants() -> No
         skill_id="skill_python",
         name="Python",
         normalized_name="python",
-        category="programming_language",
+        category="software_development",
         status=ReviewStatus.DRAFT.value,
     )
     merged_skill = Skill(
         skill_id="skill_py",
         name="Py",
         normalized_name="py",
-        category="programming_language",
+        category="software_development",
         status=ReviewStatus.ARCHIVED.value,
         merged_into_skill_id="skill_python",
     )
