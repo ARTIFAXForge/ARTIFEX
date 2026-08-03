@@ -21,6 +21,7 @@ from artifex.extraction import (
     JobExtractionOutcome,
     JobExtractionResult,
     JobPostingExtractor,
+    canonicalize_extracted_skill_name,
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.llm import create_llm_model
@@ -568,6 +569,115 @@ def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
         asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("上进心强", "进取心"),
+        ("有上进心", "进取心"),
+        ("有进取心", "进取心"),
+        ("进取心很强", "进取心"),
+        ("学习能力强", "学习能力"),
+        ("具备较强的学习能力", "学习能力"),
+        ("较强学习能力", "学习能力"),
+        ("执行力突出", "执行力"),
+        ("强化学习", "强化学习"),
+        ("Python数据分析", "Python数据分析"),
+        ("增强", "增强"),
+        ("能力强", "能力强"),
+        ("有氧能力", "有氧能力"),
+    ],
+)
+def test_canonicalize_extracted_skill_name(
+    name: str,
+    expected: str,
+) -> None:
+    assert canonicalize_extracted_skill_name(name) == expected
+
+
+def test_extractor_canonicalizes_and_merges_initial_skill_mentions() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = data["skills"]
+    assert isinstance(skills, list)
+    template = dict(skills[0])
+    skills[:] = [
+        {
+            **template,
+            "name": "学习能力强",
+            "category": "interpersonal",
+            "requirement_type": "required",
+            "weight": 0.8,
+            "confidence": 0.9,
+            "evidence_segment_ids": [segment_ids[1]],
+        },
+        {
+            **template,
+            "name": "学习能力",
+            "category": "interpersonal",
+            "requirement_type": "preferred",
+            "weight": 0.95,
+            "confidence": 0.8,
+            "evidence_segment_ids": [segment_ids[-1]],
+        },
+        {
+            **template,
+            "name": "上进心强",
+            "category": "interpersonal",
+            "evidence_segment_ids": [segment_ids[-1]],
+        },
+        {
+            **template,
+            "name": "进取心",
+            "category": "interpersonal",
+            "requirement_type": "preferred",
+            "weight": 0.7,
+            "confidence": 0.8,
+            "evidence_segment_ids": [segment_ids[1]],
+        },
+        {
+            **template,
+            "name": "强化学习",
+            "category": "data_ai",
+            "evidence_segment_ids": [segment_ids[1]],
+        },
+    ]
+    extractor = JobPostingExtractor(
+        TestModel(custom_output_args=data),
+        make_settings(),
+    )
+
+    outcome = asyncio.run(
+        extractor.extract(
+            cleaning_result,
+            fields=(
+                FieldCatalogEntry("artificial_intelligence", "人工智能", None),
+            ),
+        )
+    )
+
+    assert [skill.name for skill in outcome.result.skills] == [
+        "学习能力",
+        "进取心",
+        "强化学习",
+    ]
+    learning = outcome.result.skills[0]
+    assert learning.requirement_type == "required"
+    assert learning.weight == 0.95
+    assert learning.confidence == 0.9
+    assert learning.evidence_segment_ids == [segment_ids[1], segment_ids[-1]]
+    initiative = outcome.result.skills[1]
+    assert initiative.requirement_type == "required"
+    assert initiative.weight == 0.95
+    assert initiative.confidence == 0.99
+    assert initiative.evidence_segment_ids == [segment_ids[-1], segment_ids[1]]
+
+
 def test_extractor_enforces_total_run_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -769,9 +879,9 @@ def make_worker_components(
     skill_resolution_notifier = MagicMock()
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
-    extractor.prompt_version = "1.3.0"
+    extractor.prompt_version = "1.3.1"
     extractor.schema_version = "1.3.0"
-    extractor.extractor_version = "llm-job-extractor/1.3.0"
+    extractor.extractor_version = "llm-job-extractor/1.3.1"
     session_factory = FakeSessionFactory()
 
     async def extract_without_database_session(

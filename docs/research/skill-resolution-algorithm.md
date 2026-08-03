@@ -1,34 +1,48 @@
-# ARTIFEX 技能碎片自动合并算法技术报告
+# ARTIFEX OpenFuse 技能归一融合算法技术报告
 
-> 版本：2026-08-01
+> 版本：2026-08-03
 >
-> 实现名称：Joint open-world repair
+> 算法名称：ARTIFEX OpenFuse
 >
-> 适用范围：ARTIFEX PostgreSQL 技能本体中的重复、别名和格式碎片自动修复
+> 中文全称：ARTIFEX 开放世界约束式技能归一融合算法
+>
+> 英文释义：ARTIFEX Open-World Constrained Skill Fusion
+>
+> 核心实现类：`JointOpenWorldSkillResolver`
+>
+> 适用范围：JD 首次技能提取结果的源头规范化，以及 PostgreSQL 技能本体中存量碎片的受约束融合
 
 ## 摘要
 
-招聘 JD 中的同一技能经常以不同表面形式出现，例如 `Excel`、`MS Excel` 和
-`Microsoft Excel`；与此同时，名称相近并不代表用途相同，例如 `Python` 与
-`Python数据分析`、`Excel` 与 `Excel宏`。如果只按字符串相似度或传递闭包合并，
-很容易把不同应用领域粘成一个概念。
+招聘 JD 中的同一技能经常以不同表面形式出现，例如“上进心强”与
+“进取心”、“学习能力强”与“学习能力”，以及 `Excel`、`MS Excel` 和
+`Microsoft Excel`。与此同时，名称相近并不代表用途相同，例如 `Python`
+与 `Python数据分析`、“学习能力”与“强化学习”。如果只按字符串相似度或传递闭包
+合并，很容易把不同应用领域粘成一个概念。
 
-ARTIFEX 当前分支实现了一个“确定性主判定 + 有界 LLM 拒判复核”的保守合并器。
-它先用固定窗口、固定桶窗口和固定 `top-k` 构造稀疏候选图，再结合名称规则、技能
-类别、JD 领域、岗位标题、上下文 sense 和独立证据共现，将候选对判为 `EXACT`、
-`RELATED`、`DIFFERENT` 或 `ABSTAIN`。只有无硬 blocker 的少量语义型 `ABSTAIN`
-会送入 `.env` 配置的 LLM；模型的高置信 `EXACT` 仍需通过 profile 指纹、
-complete-link 和写库前重验证。最终合并事务迁移别名、岗位关系和证据。
+ARTIFEX 当前分支将这个问题拆成两层。第一层作用于 LLM 首次结构化提取：
+Prompt 要求模型输出可跨岗位复用的最小技能概念名，输出校验器再用窄口径确定性
+规则去掉特质类名称的要求语气和程度修饰，并合并同一次提取中归一后同名的
+mention。这一层不查询 `skill_aliases`，也不执行数据库 Skill 合并。
 
-“Joint open-world repair”是 ARTIFEX 对这套工程组合的命名，不是某篇论文的题名，
-也不是对单篇论文算法的复现。它借鉴了 entity resolution、blocking、拒判、
-collective resolution、约束聚类和 canonicalization，但阈值、规则和事务流程均是
-针对当前招聘技能数据设计的。
+第二层是存量技能的“确定性主判定 + 有界 LLM 拒判复核”保守融合器。它先用
+固定窗口、固定桶窗口和固定 `top-k` 构造稀疏候选图，再结合名称规则、技能类别、
+JD 领域、岗位标题、上下文 sense 和独立证据共现，将候选对判为 `EXACT`、`RELATED`、
+`DIFFERENT` 或 `ABSTAIN`。只有无硬 blocker 的少量语义型 `ABSTAIN` 会送入 LLM；
+高置信 `EXACT` 仍需通过 profile 指纹、complete-link 和写库前重验证。最终事务迁移别名、
+岗位关系和证据。
+
+这套双层方案正式命名为“ARTIFEX OpenFuse”。它是 ARTIFEX 的工程算法名，不是某篇
+论文的题名，也不是对单篇论文算法的复现。
 
 ## 1. 问题定义
 
-设当前有效技能集合为 \(S=\{s_1,\ldots,s_N\}\)。每个技能不是只有一个名称，而是
-一个 profile：
+输入同时包含首次提取的技能 mention 集合 \(M=\{m_1,\ldots,m_J\}\)，以及当前有效
+技能集合 \(S=\{s_1,\ldots,s_N\}\)。源头规范化函数 \(c(m)\) 只根据当前 mention 的文本形态
+产生可复用概念名；同一次提取中的 \(c(m)\) 归一键相同时，合并其需求类型、分数和
+证据。它不使用历史别名或其他 JD 上下文。
+
+存量融合层中，每个技能 \(s_i\) 不是只有一个名称，而是一个 profile：
 
 - `skill_id`、原始名称和统一规范化名称；
 - 技能类别与审核状态；
@@ -37,19 +51,36 @@ collective resolution、约束聚类和 canonicalization，但阈值、规则和
 候选召回当前只使用 canonical `Skill.name`；已有 `skill_aliases` 不参与候选生成，
 但会在正式合并事务中迁移和去重。
 
-算法需要输出若干互不冲突的合并簇。每个簇包含一个规范目标和一个或多个来源
-技能。设计目标按优先级排列如下：
+存量融合层需要输出若干互不冲突的合并簇。每个簇包含一个规范目标和一个或多个
+来源技能。设计目标按优先级排列如下：
 
 1. 不自动合并不同用途或不同语义的技能；
-2. 自动消除有充分证据的别名和格式碎片；
-3. 候选生成与簇修复相对于技能数 \(N\) 保持次二次增长；
-4. LLM 调用数和单次 context 有硬上限，失败时保持 `ABSTAIN`，不得放宽硬约束；
-5. 自动运行时具备重验证、互斥、回滚、审计和重试能力。
+2. 在首次提取边界阻断程度修饰造成的新碎片，不用别名表倒推模型输出；
+3. 自动消除存量中有充分证据的别名和格式碎片；
+4. 候选生成与簇修复相对于技能数 \(N\) 保持次二次增长；
+5. LLM 调用数和单次 context 有硬上限，失败时保持 `ABSTAIN`，不得放宽硬约束；
+6. 自动运行时具备重验证、互斥、回滚、审计和重试能力。
 
 这意味着算法优化的不是“合并率最大”，而是“无人值守写库时的错误合并风险最小”。
 证据不足的候选保持独立，不会为了缩减率被强制归类。
 
-## 2. 方法定位与文献关系
+## 2. 算法命名、方法定位与文献关系
+
+### 2.1 算法命名
+
+当前方案的正式名称为 **ARTIFEX OpenFuse**，中文全称为“ARTIFEX 开放世界约束式
+技能归一融合算法”。
+
+- **Open** 表示开放世界边界：新概念和证据不足都是合法状态，系统可输出 `ABSTAIN`，
+  不强制归入已有技能。
+- **Fuse** 表示有证据的归一与融合：同一次提取内只融合规范后同名的 mention；存量层只融合
+  通过全部硬约束的 `EXACT` 簇。
+- **Constrained** 强调 cannot-link、complete-link、有界 LLM 和写库前重验证，而不是追求最大合并率。
+
+`JointOpenWorldSkillResolver` 仍是存量解析核心的代码类名；本次命名是文档和算法层的
+统一名称，不暗示已对公共 API 或持久化契约做破坏性重命名。
+
+### 2.2 方法定位与文献关系
 
 经典 record linkage 已经包含 `link / non-link / possible link` 的决策思想；其中
 `possible link` 说明系统可以在证据不足时拒绝二选一，而不必强制匹配
@@ -71,27 +102,66 @@ must-link/cannot-link 约束和正负边聚类则说明，成对冲突应进入�
 
 ARTIFEX 只借用这些问题分解和安全原则：它没有实现 Fellegi–Sunter 概率模型、
 correlation clustering 优化器或视觉 open-set 模型，也不应把当前工程分数解释成
-校准概率。
+校准概率。OpenFuse 借鉴了 entity resolution、blocking、拒判、collective
+resolution、约束聚类和 canonicalization，但阈值、规则和事务流程均是针对当前
+招聘技能数据设计的。
 
 ## 3. 总体流程
 
 ```mermaid
 flowchart LR
-    A["有效技能 + 当前 JD observations"] --> B["多路排序与有界分桶"]
-    B --> C["稀疏候选图"]
-    C --> D["名称、类别、领域、标题、sense、共现特征"]
-    D --> E["EXACT / RELATED / DIFFERENT / ABSTAIN"]
-    E --> R["有界 LLM 复核可复核 ABSTAIN"]
-    R --> F["cannot-link 与 complete-link 簇修复"]
-    F --> G["确定 canonical target"]
-    G --> H["逐簇锁定并重验证"]
-    H --> I["原子迁移别名、关系、Evidence、审计与 Outbox"]
+    subgraph SOURCE["第一层：首次提取规范化"]
+        A["确定性清洗后的 JD 片段"] --> B["LLM 结构化首次提取"]
+        B --> C["窄口径名称规范化"]
+        C --> D["同结果同名 mention 融合"]
+        D --> E["持久化 parsed_result；原始响应单独留存"]
+    end
+    subgraph STORE["第二层：存量技能受约束融合"]
+        F["有效技能 + 当前 JD observations"] --> G["多路排序与有界分桶"]
+        G --> H["稀疏候选图与上下文特征"]
+        H --> I["EXACT / RELATED / DIFFERENT / ABSTAIN"]
+        I --> J["有界 LLM 复核可复核 ABSTAIN"]
+        J --> K["cannot-link 与 complete-link 簇修复"]
+        K --> L["canonical target + 写库前重验证"]
+        L --> M["原子迁移别名、关系、Evidence、审计与 Outbox"]
+    end
+    E --> F
 ```
 
-核心实现位于
+图中两层的数据边界不同：第一层改写的是首次提取的解析结果，第二层才会对
+PostgreSQL 中的存量 Skill 执行合并事务。
+
+### 3.1 首次提取规范化
+
+首次提取的 Prompt 和 extractor 版本均为 `1.3.1`，输出 Schema 仍为 `1.3.0`；本次只改变
+技能名称的规范化语义，没有增删结构化字段。实现位于
+[`job_posting.py`](../../backend/src/artifex/extraction/job_posting.py) 的
+`canonicalize_extracted_skill_name()` 和输出校验器，Prompt 约束位于
+[`job_posting_extraction.py`](../../backend/src/artifex/llm/prompts/job_posting_extraction.py)。
+
+确定性处理顺序如下：
+
+1. 对名称做 Unicode NFKC 与空白规范化；
+2. 只当剩余短语长度充足且以“能力、意识、思维、素养、精神、态度、力、心”等特质名词结尾时，
+   去掉“具备、具有、拥有”要求语气和“强、较强、良好、优秀、突出”等程度修饰；
+3. 对可明确统一的软技能做窄口径语义映射，当前将“上进心、有上进心、有进取心”统一为
+   “进取心”；
+4. 对同一次抽取中归一键相同的技能保留首次出现顺序，`required` 优先于 `preferred`，
+   `weight` 和 `confidence` 取最大值，Evidence ID 按稳定顺序去重并集；
+5. 如果归一后同名技能的 category 冲突，触发模型重试，不静默合并。
+
+安全负例被显式保留：“强化学习”不会变成“学习”，`Python数据分析` 不会变成 `Python`，
+“有氧能力”不会变成“氧能力”。规范后的 parsed result 用于后续持久化和建图，模型原始
+response 仍单独保留，便于审计和重放。
+
+### 3.2 存量技能融合边界
+
+OpenFuse 的存量融合核心实现位于
 [`skill_resolver.py`](../../backend/src/artifex/ontology/skill_resolver.py)，
 数据库 profile 装载位于
 [`skill_resolution.py`](../../backend/src/artifex/storage/postgres/skill_resolution.py)。
+这一层从已持久化的有效技能与当前 JD observations 出发；`skill_aliases` 不参与候选召回，
+只在最终合并事务中迁移和去重。
 
 ## 4. 稀疏候选生成
 
@@ -331,10 +401,15 @@ observation 和 Evidence 总量增长，不能仅根据技能数推断峰值内�
 
 ## 9. 当前实验结果
 
+本节两组数值实验均生成于 2026-08-01，早于首次提取规范化 `1.3.1`。它们只评估
+OpenFuse 的存量技能解析与事务路径，本次没有重跑 1000 JD 端到端抽取，因此不能用
+下列数字声称源头规范化已带来某个实际缩减率。
+
 ### 9.1 同一批 1000 条 JD 的确定性基线结果
 
 2026-08-01 的固定快照使用 1000 条 JD，经过 identity normalization 后得到 5645 个
-技能 profile。这里评估的是当前 `JointOpenWorldSkillResolver` 的纯确定性阶段，
+技能 profile。这里评估的是 OpenFuse 存量解析核心
+`JointOpenWorldSkillResolver` 的纯确定性阶段，
 没有启用后来加入的 LLM `ABSTAIN` 复核，因此表中的 LLM 调用为 0；它不是此前的
 研究原型，也不能代表混合流程的新合并率。
 本地证据文件为 `/private/tmp/artifex-skill-resolution-eval-final.json`，未纳入版本控制。
@@ -407,21 +482,42 @@ category 差异可能来自上游标注；但由于这批数据没有人工 gold
 研究原型得到的 1.7892% 缩减率来自不同实现和未人工审核的代理指标，不能作为当前
 分支 Resolver 的结果。
 
+### 9.4 首次提取规范化的当前验证
+
+源头规范化目前有确定性单元测试，但还没有基于新鲜真实 LLM 调用的独立语料指标。
+
+| 验证类型 | 已覆盖行为 |
+|---|---|
+| 正例归一 | `上进心强 → 进取心`、`有上进心 → 进取心`、`进取心很强 → 进取心`、`学习能力强 → 学习能力`、`具备较强的学习能力 → 学习能力` |
+| 负例保护 | `强化学习`、`Python数据分析`、`有氧能力`、`能力强` 保持不变 |
+| 同结果融合 | `required` 优先，weight/confidence 取最大值，Evidence 稳定去重并集 |
+| 冲突保护 | 归一后同名但 category 不同时重试，不静默融合 |
+| 版本契约 | Prompt/extractor 升至 `1.3.1`，Schema 保持 `1.3.0` |
+
+因此，当前可以确认的是规则行为与回归保护，而不是真实语料上的精度、召回率或技能库
+缩减率改善。
+
 ## 10. 验证、限制与后续工作
 
-本轮执行 backend 全量测试，结果为 653 passed、4 skipped、1 warning。通过项
-覆盖显式别名、用途扩展、语义标点、版本号、独立证据
-共现、complete-link 桥接阻断、输入顺序稳定性、自动触发、全局锁、失败重试和 CLI
-路径。唯一 warning 是 Alembic `prepend_sys_path` 未设置 `path_separator`的现有弃用提示。
-另有 4 个真实 PostgreSQL 集成测试用于检查跨 Session advisory lock、持锁连接无活动
-事务、Outbox `SKIP LOCKED` 分流和终态事件只生成一次；本次环境没有设置
-`ARTIFEX_RUN_POSTGRES_INTEGRATION=1` 和隔离测试库，因此这 4 项被明确跳过，不能计入
-已通过测试。
+本轮执行 backend 全量测试，结果为 **679 passed、5 skipped、1 warning**。通过项覆盖
+首次提取名称归一、同结果融合与负例保护，以及存量层的显式别名、用途扩展、
+语义标点、版本号、独立证据共现、complete-link 桥接阻断、输入顺序稳定性、自动触发、
+全局锁、失败重试和 CLI 路径。唯一 warning 是 Alembic `prepend_sys_path` 未设置
+`path_separator` 的现有弃用提示。
+
+另有 5 个真实 PostgreSQL 集成测试，用于检查跨 Session advisory lock、无活动事务时阻断
+手工合并、锁丢失时回滚并允许接管、Outbox `SKIP LOCKED` 分流，以及终态事件只生成一次。
+本次环境没有设置 `ARTIFEX_RUN_POSTGRES_INTEGRATION=1` 和隔离测试库，因此这 5 项被明确
+跳过，不能计入已通过测试。
 
 当前仍有以下限制：
 
 - 1000 JD 数据是未人工审核的候选集，没有足够 gold 计算 precision、recall 或 F1；
+- 2026-08-01 的数值实验尚未在首次提取规范化 `1.3.1` 上重跑，当前没有源头治理的
+  真实语料增量指标；
 - `confidence` 是规则优先级和分数下限，不是校准概率；
+- 首次提取规范化故意使用窄口径规则；目前只有“上进心 → 进取心”这类显式语义映射，
+  不能当作通用软技能词典或语义本体；
 - 领域词表、Microsoft 产品白名单和“能力”后缀策略需要随数据漂移维护；
 - blocking 通过固定窗口保证复杂度，但可能漏掉排序键上距离较远的罕见别名；
 - 已有 `skill_aliases` 不进入候选召回，历史别名不能帮助发现另一个碎片；
@@ -445,6 +541,10 @@ category 差异可能来自上游标注；但由于这批数据没有人工 gold
 embedding 候选，而不是降低所有 pair 的 `EXACT` 阈值。
 
 ## 11. 运行与复现
+
+首次提取规范化已注册为 `JobPostingExtractor` 的输出校验器，使用导入 Worker 的正常
+抽取路径即会自动执行，不需要额外 CLI。需要审计时，`extraction_runs.parsed_result`
+保存规范后结果，`raw_response` 保存模型原始响应。
 
 在 `backend/` 下先执行完整事务预演：
 
@@ -504,10 +604,3 @@ uv run python tools/resolve_skills.py --apply \
    *Proceedings of the 13th ACM SIGKDD International Conference on Knowledge
    Discovery and Data Mining*, 201–209.
    <https://doi.org/10.1145/1281192.1281217>
-
-## 撰写与验证说明
-
-本文由 Codex 根据当前分支代码、测试、1000 JD 离线快照、PostgreSQL dry-run 报告和
-经 DOI/出版社页面核验的文献整理。AI 参与了结构组织和措辞；算法行为、阈值、指标
-及限制均回查到当前实现或本地证据。本文不把未人工审核的候选集表述为 gold，也不把
-dry-run 表述为已经提交的生产合并。
