@@ -739,8 +739,9 @@ uv run uvicorn artifex.main:app --reload
 
 ## 自动修复碎片化技能
 
-`tools/resolve_skills.py` 使用生产化的 Joint open-world repair 策略处理技能
-碎片化。它先从 PostgreSQL 读取有效技能和当前岗位版本上下文，在内存中执行：
+`tools/resolve_skills.py` 使用 ARTIFEX OpenFuse（开放世界约束式技能归一融合算法）
+的存量融合核心处理技能碎片。它先从 PostgreSQL 读取有效技能和当前岗位版本
+上下文，在内存中执行：
 
 1. 多路排序键、固定窗口和固定 `top-k` 的稀疏候选生成；
 2. 词形、技能类别、岗位领域、岗位标题和独立证据共现特征；

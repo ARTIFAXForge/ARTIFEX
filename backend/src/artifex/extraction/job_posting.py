@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from hashlib import sha256
+import re
 from time import perf_counter
 from typing import Annotated, Any, Literal
+import unicodedata
 
 from pydantic import (
     BaseModel,
@@ -16,7 +18,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 
@@ -37,7 +39,57 @@ from artifex.ontology import FieldCatalogEntry, normalize_ontology_name
 
 
 SCHEMA_VERSION = "1.3.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.3.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.3.1"
+
+_TRAIT_NAME_SUFFIXES = (
+    "能力",
+    "意识",
+    "思维",
+    "素养",
+    "精神",
+    "态度",
+    "力",
+    "心",
+)
+_TRAIT_QUALITY_TERMS = tuple(
+    sorted(
+        (
+            "非常强",
+            "比较强",
+            "较强",
+            "很强",
+            "强",
+            "非常好",
+            "比较好",
+            "较好",
+            "很好",
+            "良好",
+            "优秀",
+            "突出",
+            "出色",
+            "较高",
+            "很高",
+            "高",
+        ),
+        key=len,
+        reverse=True,
+    )
+)
+_TRAIT_QUALITY_PATTERN = "|".join(
+    re.escape(term) for term in _TRAIT_QUALITY_TERMS
+)
+_QUALIFIED_TRAIT_PREFIX = re.compile(
+    rf"^(?:(?:具备|具有|拥有))?(?:{_TRAIT_QUALITY_PATTERN})的?(?P<base>.+)$"
+)
+_TRAIT_WRAPPER_PREFIX = re.compile(r"^(?:具备|具有|拥有)(?P<base>.+)$")
+_QUALIFIED_TRAIT_SUFFIX = re.compile(
+    rf"^(?P<base>.+?)(?:{_TRAIT_QUALITY_PATTERN})$"
+)
+_CANONICAL_SOFT_SKILL_NAMES = {
+    "上进心": "进取心",
+    "有上进心": "进取心",
+    "有进取心": "进取心",
+}
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 
@@ -84,6 +136,96 @@ class ExtractedSkill(_StrictModel):
         if len(values) != len(set(values)):
             raise ValueError("evidence_segment_ids 不能包含重复值")
         return values
+
+
+def canonicalize_extracted_skill_name(value: str) -> str:
+    """Return a reusable skill concept name for a model-extracted mention.
+
+    The deterministic rules intentionally cover only evaluative wrappers around
+    trait-like noun phrases.  They must not strip scope-bearing prefixes from
+    technical concepts such as ``强化学习`` or ``Python数据分析``.
+    """
+    canonical = re.sub(
+        r"\s+",
+        " ",
+        unicodedata.normalize("NFKC", value),
+    ).strip()
+
+    for _ in range(2):
+        stripped = _strip_trait_quality(canonical)
+        if stripped == canonical:
+            break
+        canonical = stripped
+
+    normalized = normalize_ontology_name(canonical)
+    return _CANONICAL_SOFT_SKILL_NAMES.get(normalized, canonical)
+
+
+def _strip_trait_quality(value: str) -> str:
+    for pattern in (
+        _QUALIFIED_TRAIT_PREFIX,
+        _TRAIT_WRAPPER_PREFIX,
+        _QUALIFIED_TRAIT_SUFFIX,
+    ):
+        match = pattern.fullmatch(value)
+        if match is None:
+            continue
+        base = match.group("base").strip()
+        compact = re.sub(r"\s+", "", base)
+        if len(compact) >= 3 and compact.endswith(_TRAIT_NAME_SUFFIXES):
+            return base
+    return value
+
+
+def _canonicalize_extracted_skills(
+    result: JobExtractionResult,
+) -> JobExtractionResult:
+    canonical_by_name: dict[str, ExtractedSkill] = {}
+    ordered_names: list[str] = []
+    for skill in result.skills:
+        canonical_name = canonicalize_extracted_skill_name(skill.name)
+        normalized_name = normalize_ontology_name(canonical_name)
+        canonical_skill = skill.model_copy(update={"name": canonical_name})
+        existing = canonical_by_name.get(normalized_name)
+        if existing is None:
+            canonical_by_name[normalized_name] = canonical_skill
+            ordered_names.append(normalized_name)
+            continue
+        if existing.category != canonical_skill.category:
+            raise ModelRetry(
+                "规范化后的同名技能 category 不一致: "
+                f"{canonical_name} ({existing.category} / {canonical_skill.category})"
+            )
+        evidence_segment_ids = list(
+            dict.fromkeys(
+                [
+                    *existing.evidence_segment_ids,
+                    *canonical_skill.evidence_segment_ids,
+                ]
+            )
+        )
+        requirement_type = (
+            RequirementType.REQUIRED
+            if RequirementType.REQUIRED
+            in {existing.requirement_type, canonical_skill.requirement_type}
+            else RequirementType.PREFERRED
+        )
+        canonical_by_name[normalized_name] = existing.model_copy(
+            update={
+                "requirement_type": requirement_type,
+                "weight": max(existing.weight, canonical_skill.weight),
+                "confidence": max(
+                    existing.confidence,
+                    canonical_skill.confidence,
+                ),
+                "evidence_segment_ids": evidence_segment_ids,
+            }
+        )
+    return result.model_copy(
+        update={
+            "skills": [canonical_by_name[name] for name in ordered_names],
+        }
+    )
 
 
 class JobExtractionResult(_StrictModel):
@@ -217,6 +359,7 @@ class JobPostingExtractor:
             retries=settings.llm_max_retries,
             model_settings=model_settings,
         )
+        self._agent.output_validator(_canonicalize_extracted_skills)
 
     @staticmethod
     def _validation_context(
@@ -347,4 +490,5 @@ __all__ = [
     "SkillCategory",
     "SupportedText",
     "build_extraction_fingerprint",
+    "canonicalize_extracted_skill_name",
 ]

@@ -33,6 +33,7 @@ from artifex.evaluation.dataset_models import DatasetRecord, ValidationReport
 from artifex.extraction import JobExtractionOutcome, JobExtractionResult
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
+    JOB_POSTING_EXTRACTION_PROMPT_VERSION,
     render_job_posting_extraction_prompt,
 )
 from artifex.ontology import FieldCatalogEntry
@@ -73,7 +74,7 @@ def make_record(
         field_catalog=[FIELD.to_prompt_data()],
         extraction_status=status,
         schema_version="1.3.0",
-        prompt_version="1.3.0",
+        prompt_version=JOB_POSTING_EXTRACTION_PROMPT_VERSION,
         model_name="test-model",
         extractor_version="test-extractor/1.0",
         annotation=annotation,
@@ -176,7 +177,7 @@ def test_duplicate_normalized_skills_are_schema_invalid_not_business_warning() -
 
 class FakeExtractor:
     model_name = "test-model"
-    prompt_version = "1.3.0"
+    prompt_version = JOB_POSTING_EXTRACTION_PROMPT_VERSION
     schema_version = "1.3.0"
     extractor_version = "test-extractor/1.0"
 

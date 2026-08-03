@@ -15,6 +15,7 @@ from artifex.extraction.job_posting import (
     SkillCategory,
     SupportedText,
     build_extraction_fingerprint,
+    canonicalize_extracted_skill_name,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "SkillCategory",
     "SupportedText",
     "build_extraction_fingerprint",
+    "canonicalize_extracted_skill_name",
 ]

@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.0"
+JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.1"
 
 JOB_POSTING_EXTRACTION_INSTRUCTIONS = """
 你是 ARTIFEX 的岗位信息抽取器。输入是经过确定性清洗的岗位片段。
@@ -38,6 +38,10 @@ interpersonal 用于沟通协作、谈判、冲突处理和人际关系；
 management_leadership 用于项目、产品、团队、战略和组织管理；
 physical_practical 用于驾驶、维修、施工、设备操作和其他实践技能。
 同一技能只选择一个最主要的一级分类；无法按行业知识以外的专业技能归类时才使用 domain_knowledge。
+skill.name 必须使用可跨岗位复用的最小技能概念名，不得保留“具备、具有、拥有”等要求语气，
+也不得保留“强、较强、良好、优秀、突出”等只描述能力程度的词。例如“上进心强”统一输出为
+“进取心”，“学习能力强”或“具备较强的学习能力”统一输出为“学习能力”。不得因此删除会改变
+技能概念范围的词：“强化学习”仍是“强化学习”，“Python数据分析”不能缩写为“Python”。
 skills 中不得重复输出同一个规范化技能，也不得把同一技能同时标记为 required 和 preferred。
 schema_version 固定为 1.3.0。输出必须严格满足结构化 Schema，不要返回额外字段。
 """.strip()
