@@ -764,8 +764,17 @@ CREATE INDEX ix_graph_snapshots_field_created_at
 15. `audit_logs`（已由 `20260720_0009` 创建）
 16. `outbox_events`（已由 `20260719_0007` 创建）
 17. `graph_snapshots`（已由 `20260727_0014` 创建）
+18. 简历域六张表（已由 `20260803_0019` 创建）：
+    `resumes`、`resume_parse_runs`、`resume_skills`、
+    `resume_skill_aliases`、`resume_run_skills`、
+    `resume_job_skill_mappings`
 
-MVP 先实现以上表。简历、匹配、推荐、岗位演化和评测对应的表，在相关功能进入开发时再单独设计和迁移。
+简历技能使用独立的 `rskill_*` ID 体系。模型输出先写入
+`resume_run_skills`，再通过标准名或别名解析到 `resume_skills`；未命中和
+歧义项不自动进入技能主表。未来人岗匹配通过
+`resume_job_skill_mappings` 显式映射到岗位 `skills`。
+
+匹配、推荐、岗位演化和评测的其他表，在相关功能进入开发时再单独设计和迁移。
 
 ## 验证要求
 

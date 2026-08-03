@@ -17,6 +17,12 @@ from artifex.cleaning.markitdown_document import (
     MarkItDownConversionError,
     MarkItDownDocumentConverter,
 )
+from artifex.cleaning.resume import (
+    EmptyResumeError,
+    ResumeCleaningResult,
+    ResumeCleaningService,
+    ResumeSegment,
+)
 
 
 __all__ = [
@@ -31,4 +37,8 @@ __all__ = [
     "MarkItDownDocumentConverter",
     "SegmentKind",
     "UnsupportedDocumentTypeError",
+    "EmptyResumeError",
+    "ResumeCleaningResult",
+    "ResumeCleaningService",
+    "ResumeSegment",
 ]

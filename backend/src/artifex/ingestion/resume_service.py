@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+from zipfile import BadZipFile, ZipFile
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.cleaning.resume import RESUME_PARSER_VERSION
+from artifex.extraction.resume import ResumeExtractor, build_resume_extraction_fingerprint
+from artifex.models.resume import Resume, ResumeParseRun, ResumeParseStatus
+from artifex.storage.files import ResumeFileStorage
+from artifex.storage.postgres.resumes import ResumeRepository
+
+
+class ResumeNotFoundError(Exception):
+    pass
+
+
+class ResumeFileTooLargeError(ValueError):
+    pass
+
+
+class UnsupportedResumeTypeError(ValueError):
+    pass
+
+
+class InvalidResumeFileError(ValueError):
+    pass
+
+
+class ResumeConflictError(Exception):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeAcceptedResult:
+    resume_id: str
+    file_name: str
+    parse_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeDetailResult:
+    resume_id: str
+    file_name: str
+    parse_status: str
+    candidate_profile: dict[str, Any] | None
+    warnings: list[str]
+    failure: dict[str, str] | None
+
+
+class ResumeService:
+    def __init__(
+        self,
+        repository: ResumeRepository,
+        session: AsyncSession,
+        file_storage: ResumeFileStorage,
+        extractor: ResumeExtractor,
+        max_file_size_bytes: int,
+    ) -> None:
+        self._repository = repository
+        self._session = session
+        self._file_storage = file_storage
+        self._extractor = extractor
+        self.max_file_size_bytes = max_file_size_bytes
+
+    async def create(
+        self,
+        *,
+        file_name: str | None,
+        declared_content_type: str | None,
+        content: bytes,
+    ) -> ResumeAcceptedResult:
+        safe_name = _safe_file_name(file_name)
+        if not content:
+            raise InvalidResumeFileError("简历文件不能为空")
+        if len(content) > self.max_file_size_bytes:
+            raise ResumeFileTooLargeError("简历文件超过大小限制")
+        media_type = _detect_content_type(content, safe_name)
+        resume_id = f"resume_{uuid4().hex}"
+        parse_run_id = f"rprun_{uuid4().hex}"
+        file_hash = sha256(content).hexdigest()
+        object_key = self._file_storage.object_key(resume_id, media_type)
+        fingerprint = build_resume_extraction_fingerprint(
+            content_hash=file_hash,
+            model_name=self._extractor.model_name,
+            prompt_version=self._extractor.prompt_version,
+            schema_version=self._extractor.schema_version,
+            extractor_version=self._extractor.extractor_version,
+        )
+        await self._file_storage.save(object_key, content)
+        try:
+            self._repository.add_resume(
+                Resume(
+                    resume_id=resume_id,
+                    original_file_name=safe_name,
+                    declared_content_type=declared_content_type,
+                    detected_content_type=media_type,
+                    file_size=len(content),
+                    file_sha256=file_hash,
+                    object_key=object_key,
+                )
+            )
+            self._repository.add_parse_run(
+                ResumeParseRun(
+                    parse_run_id=parse_run_id,
+                    resume_id=resume_id,
+                    run_no=1,
+                    status=ResumeParseStatus.PENDING.value,
+                    attempt_count=0,
+                    model_name=self._extractor.model_name,
+                    parser_version=RESUME_PARSER_VERSION,
+                    prompt_version=self._extractor.prompt_version,
+                    schema_version=self._extractor.schema_version,
+                    extractor_version=self._extractor.extractor_version,
+                    extraction_fingerprint=fingerprint,
+                    warnings=[],
+                )
+            )
+            await self._repository.flush()
+        except IntegrityError as error:
+            await self._session.rollback()
+            await self._file_storage.delete(object_key)
+            raise ResumeConflictError from error
+        return ResumeAcceptedResult(
+            resume_id=resume_id,
+            file_name=safe_name,
+            parse_status=ResumeParseStatus.PENDING.value,
+        )
+
+    async def get(self, resume_id: str) -> ResumeDetailResult:
+        resume = await self._repository.get_active(resume_id)
+        if resume is None:
+            raise ResumeNotFoundError(resume_id)
+        run = await self._repository.get_latest_run(resume_id)
+        if run is None:
+            raise ResumeNotFoundError(resume_id)
+
+        profile = dict(run.parsed_result) if run.parsed_result is not None else None
+        if profile is not None:
+            profile["skills"] = await self._build_skills(run.parse_run_id, run)
+        failure = None
+        if run.status == ResumeParseStatus.FAILED.value:
+            failure = {
+                "code": run.error_code or "RESUME_PARSE_FAILED",
+                "message": run.error_message or "简历解析失败",
+            }
+        return ResumeDetailResult(
+            resume_id=resume.resume_id,
+            file_name=resume.original_file_name,
+            parse_status=run.status,
+            candidate_profile=profile,
+            warnings=list(run.warnings or []),
+            failure=failure,
+        )
+
+    async def delete(self, resume_id: str) -> None:
+        resume = await self._repository.get_active(resume_id)
+        if resume is None:
+            raise ResumeNotFoundError(resume_id)
+        await self._repository.hard_delete(resume)
+        await self._file_storage.delete(resume.object_key)
+
+    async def _build_skills(
+        self, parse_run_id: str, run: ResumeParseRun
+    ) -> list[dict[str, Any]]:
+        rows = await self._repository.list_run_skills(parse_run_id)
+        resume_skill_ids = [
+            row.resume_skill_id for row in rows if row.resume_skill_id is not None
+        ]
+        mappings = await self._repository.list_mappings(resume_skill_ids)
+        mappings_by_skill: dict[str, list[dict[str, Any]]] = {}
+        for mapping in mappings:
+            mappings_by_skill.setdefault(mapping.resume_skill_id, []).append(
+                {
+                    "skill_id": mapping.job_skill_id,
+                    "mapping_type": mapping.mapping_type,
+                    "confidence": float(mapping.confidence),
+                }
+            )
+        segment_text = {
+            segment["segment_id"]: segment["text"]
+            for segment in (run.cleaning_result or {}).get("segments", [])
+            if "segment_id" in segment and "text" in segment
+        }
+        return [
+            {
+                "resume_skill_id": row.resume_skill_id,
+                "skill_name": row.extracted_name,
+                "category": row.extracted_category,
+                "level": row.level,
+                "experience_months": row.experience_months,
+                "confidence": float(row.confidence),
+                "evidence_segment_ids": list(row.evidence_segment_ids),
+                "evidence_text": "\n".join(
+                    segment_text[segment_id]
+                    for segment_id in row.evidence_segment_ids
+                    if segment_id in segment_text
+                ),
+                "resolution_status": row.resolution_status,
+                "resolution_method": row.resolution_method,
+                "mapped_job_skills": mappings_by_skill.get(
+                    row.resume_skill_id or "", []
+                ),
+            }
+            for row in rows
+        ]
+
+
+def _safe_file_name(value: str | None) -> str:
+    if value is None or not value.strip():
+        raise InvalidResumeFileError("必须提供简历文件名")
+    name = Path(value.replace("\\", "/")).name.strip()
+    if not name or "\x00" in name or len(name) > 500:
+        raise InvalidResumeFileError("简历文件名不合法")
+    return name
+
+
+def _detect_content_type(content: bytes, file_name: str) -> str:
+    extension = Path(file_name).suffix.casefold()
+    if content.startswith(b"%PDF-"):
+        if extension != ".pdf":
+            raise UnsupportedResumeTypeError("文件扩展名与 PDF 内容不一致")
+        return "application/pdf"
+    if content.startswith(b"PK"):
+        try:
+            with ZipFile(BytesIO(content)) as archive:
+                names = set(archive.namelist())
+        except BadZipFile as error:
+            raise InvalidResumeFileError("DOCX 文件已损坏") from error
+        if "word/document.xml" in names and "[Content_Types].xml" in names:
+            if extension != ".docx":
+                raise UnsupportedResumeTypeError("文件扩展名与 DOCX 内容不一致")
+            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    if extension in {".txt", ".md"}:
+        try:
+            content.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise InvalidResumeFileError("文本简历必须使用 UTF-8 编码") from error
+        return "text/markdown" if extension == ".md" else "text/plain"
+    raise UnsupportedResumeTypeError("仅支持 PDF、DOCX、TXT 和 Markdown 简历")
+
+
+__all__ = [
+    "InvalidResumeFileError",
+    "ResumeAcceptedResult",
+    "ResumeConflictError",
+    "ResumeDetailResult",
+    "ResumeFileTooLargeError",
+    "ResumeNotFoundError",
+    "ResumeService",
+    "UnsupportedResumeTypeError",
+]

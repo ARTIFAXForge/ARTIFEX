@@ -17,12 +17,14 @@ from artifex.cleaning import (
 )
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
-from artifex.extraction import JobPostingExtractor
+from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.llm import LLMCapacityLimiter, create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.resume_service import ResumeService
+from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
@@ -51,6 +53,9 @@ from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.skills import SkillRepository
+from artifex.storage.files import ResumeFileStorage
+from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.cleaning import ResumeCleaningService
 
 
 class AppProvider(Provider):
@@ -75,6 +80,17 @@ class AppProvider(Provider):
         document_converter: MarkItDownDocumentConverter,
     ) -> DocumentCleaningService:
         return DocumentCleaningService(cleaner, document_converter)
+
+    @provide(scope=Scope.APP)
+    def provide_resume_cleaning_service(
+        self,
+        document_converter: MarkItDownDocumentConverter,
+    ) -> ResumeCleaningService:
+        return ResumeCleaningService(document_converter)
+
+    @provide(scope=Scope.APP)
+    def provide_resume_file_storage(self, settings: Settings) -> ResumeFileStorage:
+        return ResumeFileStorage(settings.resume_storage_path)
 
     @provide(scope=Scope.APP)
     def provide_settings(self) -> Settings:
@@ -170,6 +186,10 @@ class AppProvider(Provider):
         return ReviewWorkflowRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_resume_repository(self, session: AsyncSession) -> ResumeRepository:
+        return ResumeRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -232,6 +252,23 @@ class AppProvider(Provider):
         return AuditLogService(repository)
 
     @provide(scope=Scope.REQUEST)
+    def provide_resume_service(
+        self,
+        repository: ResumeRepository,
+        session: AsyncSession,
+        file_storage: ResumeFileStorage,
+        extractor: ResumeExtractor,
+        settings: Settings,
+    ) -> ResumeService:
+        return ResumeService(
+            repository,
+            session,
+            file_storage,
+            extractor,
+            settings.resume_max_file_size_bytes,
+        )
+
+    @provide(scope=Scope.REQUEST)
     def provide_graph_service(
         self,
         session_factory: AsyncSessionFactory,
@@ -249,6 +286,14 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> JobPostingExtractor:
         return JobPostingExtractor(llm_model, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_resume_extractor(
+        self,
+        llm_model: Model,
+        settings: Settings,
+    ) -> ResumeExtractor:
+        return ResumeExtractor(llm_model, settings)
 
     @provide(scope=Scope.APP)
     def provide_llm_capacity_limiter(
@@ -292,6 +337,25 @@ class AppProvider(Provider):
             settings,
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_resume_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        file_storage: ResumeFileStorage,
+        cleaner: ResumeCleaningService,
+        extractor: ResumeExtractor,
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> ResumeWorker:
+        return ResumeWorker(
+            session_factory,
+            file_storage,
+            cleaner,
+            extractor,
+            settings,
+            llm_capacity_limiter,
         )
 
     @provide(scope=Scope.APP)

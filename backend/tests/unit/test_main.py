@@ -10,6 +10,7 @@ from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.main import create_app, lifespan
 
@@ -182,6 +183,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     skill_resolution_worker.run = AsyncMock()
     graph_sync_worker = MagicMock(spec=GraphSyncWorker)
     graph_sync_worker.run = AsyncMock()
+    resume_worker = MagicMock(spec=ResumeWorker)
+    resume_worker.run = AsyncMock()
     container = MagicMock()
     container.get = AsyncMock(
         side_effect=[
@@ -189,6 +192,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             import_worker,
             skill_resolution_worker,
             graph_sync_worker,
+            resume_worker,
         ]
     )
     container.close = AsyncMock()
@@ -211,6 +215,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     skill_resolution_worker.stop.assert_called_once_with()
     graph_sync_worker.run.assert_awaited_once_with()
     graph_sync_worker.stop.assert_called_once_with()
+    resume_worker.run.assert_awaited_once_with()
+    resume_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
 
@@ -239,8 +245,10 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}/rerun",
         "/api/v1/imports/{task_id}/retry-failed",
         "/api/v1/jobs",
-        "/api/v1/jobs/{job_id}",
-        "/api/v1/review-items",
+            "/api/v1/jobs/{job_id}",
+            "/api/v1/resumes/parse",
+            "/api/v1/resumes/{resume_id}",
+            "/api/v1/review-items",
         "/api/v1/review-items/{resource_type}/{resource_id}/transitions",
         "/api/v1/skills",
         "/api/v1/skills/merge",

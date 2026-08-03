@@ -1,0 +1,121 @@
+from typing import Any
+
+from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from fastapi import APIRouter, File, UploadFile, status
+from fastapi.responses import JSONResponse, Response
+
+from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.data_source import ErrorResponse
+from artifex.api.schemas.resume import (
+    ResumeAccepted,
+    ResumeParseAcceptedResponse,
+    ResumeDetail,
+    ResumeParseResponse,
+)
+from artifex.ingestion.resume_service import (
+    InvalidResumeFileError,
+    ResumeConflictError,
+    ResumeFileTooLargeError,
+    ResumeNotFoundError,
+    ResumeService,
+    UnsupportedResumeTypeError,
+)
+
+
+router = APIRouter(prefix="/resumes", tags=["resumes"], route_class=DishkaRoute)
+
+
+@router.post(
+    "/parse",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ResumeParseAcceptedResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+        status.HTTP_413_CONTENT_TOO_LARGE: {"model": ErrorResponse},
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE: {"model": ErrorResponse},
+    },
+)
+async def parse_resume(
+    service: FromDishka[ResumeService],
+    file: UploadFile = File(...),
+) -> Any:
+    content = await file.read(service.max_file_size_bytes + 1)
+    try:
+        result = await service.create(
+            file_name=file.filename,
+            declared_content_type=file.content_type,
+            content=content,
+        )
+    except ResumeFileTooLargeError:
+        return JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content=api_error("FILE_TOO_LARGE", "简历文件超过大小限制"),
+        )
+    except UnsupportedResumeTypeError as error:
+        return JSONResponse(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            content=api_error("UNSUPPORTED_FILE_TYPE", str(error)),
+        )
+    except InvalidResumeFileError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_RESUME_FILE", str(error)),
+        )
+    except ResumeConflictError:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("RESUME_CONFLICT", "简历解析任务创建冲突，请重试"),
+        )
+
+    data = ResumeAccepted(
+        resume_id=result.resume_id,
+        file_name=result.file_name,
+        parse_status="pending",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/{resume_id}",
+    response_model=ResumeParseResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
+    try:
+        result = await service.get(resume_id)
+    except ResumeNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("RESUME_NOT_FOUND", "简历不存在"),
+        )
+    data = ResumeDetail(
+        resume_id=result.resume_id,
+        file_name=result.file_name,
+        parse_status=result.parse_status,
+        candidate_profile=result.candidate_profile,
+        warnings=result.warnings,
+        failure=result.failure,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.delete(
+    "/{resume_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+async def delete_resume(
+    resume_id: str, service: FromDishka[ResumeService]
+) -> Response:
+    try:
+        await service.delete(resume_id)
+    except ResumeNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("RESUME_NOT_FOUND", "简历不存在"),
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+__all__ = ["router"]
