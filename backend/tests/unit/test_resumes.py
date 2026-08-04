@@ -11,7 +11,7 @@ from starlette.datastructures import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resumes import get_resume, parse_resume
-from artifex.cleaning.resume import ResumeCleaningService
+from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
 from artifex.extraction.resume import (
     ResumeExtractor,
@@ -23,6 +23,7 @@ from artifex.ingestion.resume_service import (
     ResumeFileTooLargeError,
     ResumeService,
 )
+from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
 from artifex.models import Base
 from artifex.models.resume import Resume, ResumeParseRun, ResumeRunSkill
@@ -159,6 +160,76 @@ def test_resume_candidate_recall_uses_dictionary_alias_and_fuzzy_only_as_candida
         ("rskill_python", "fuzzy"),
         ("rskill_pytorch", "exact_name"),
     ]
+
+
+def test_resume_candidate_recall_deduplicates_evidence_with_its_section() -> None:
+    segment_id = "seg_0123456789abcdef"
+    cleaning = ResumeCleaningResult(
+        content_hash="a" * 64,
+        segments=[
+            {
+                "segment_id": segment_id,
+                "text": "Python",
+                "section": "skills",
+                "position": 0,
+            },
+            {
+                "segment_id": segment_id,
+                "text": "Python",
+                "section": "work_experience",
+                "position": 1,
+            },
+        ],
+        warnings=[],
+    )
+    catalog = [
+        ResumeSkillCatalogEntry(
+            "rskill_python", "Python", "python", "language"
+        )
+    ]
+
+    candidate = recall_resume_skill_candidates(cleaning, catalog)[0]
+
+    assert candidate.evidence_segment_ids == (segment_id,)
+    assert candidate.evidence_sections == ("skills",)
+    assert calculate_resume_skill_confidence(
+        candidate,
+        mention_status="used",
+        evidence_segment_ids=[segment_id],
+        level=None,
+    ) > 0
+
+
+def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
+    worker = object.__new__(ResumeWorker)
+    worker._stop_event = asyncio.Event()
+    worker._poll_interval = 0
+    claim = MagicMock()
+    calls = 0
+
+    async def claim_next():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("database unavailable")
+        return claim
+
+    process_calls = 0
+
+    async def process(_claim):
+        nonlocal process_calls
+        process_calls += 1
+        if process_calls == 1:
+            raise RuntimeError("failure save unavailable")
+        worker.stop()
+
+    worker._claim_next = claim_next
+    worker._process = process
+
+    asyncio.run(worker.run())
+
+    assert calls == 3
+    assert process_calls == 2
 
 
 def test_resume_llm_decisions_cannot_add_skills_or_foreign_evidence() -> None:

@@ -111,7 +111,10 @@ def recall_resume_skill_candidates(
 
     candidates: list[ResumeSkillCandidate] = []
     for skill_id, item in recalled.items():
-        evidence_ids = list(dict.fromkeys(item.evidence))
+        evidence_by_segment: dict[str, ResumeSection] = {}
+        for segment_id, section in zip(item.evidence, item.sections, strict=True):
+            evidence_by_segment.setdefault(segment_id, section)
+        evidence_ids = tuple(evidence_by_segment)
         if item.method == "fuzzy" and any(
             (exact_id, skill_id) in forbidden or (skill_id, exact_id) in forbidden
             for segment_id in evidence_ids
@@ -126,8 +129,8 @@ def recall_resume_skill_candidates(
                 category=entry.category,
                 match_method=item.method,
                 match_score=item.score,
-                evidence_segment_ids=tuple(evidence_ids),
-                evidence_sections=tuple(item.sections),
+                evidence_segment_ids=evidence_ids,
+                evidence_sections=tuple(evidence_by_segment.values()),
             )
         )
     return sorted(candidates, key=lambda value: value.candidate_skill_id)

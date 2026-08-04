@@ -64,16 +64,18 @@ class ResumeWorker:
 
     async def run(self) -> None:
         while not self._stop_event.is_set():
-            claim = await self._claim_next()
+            try:
+                claim = await self._claim_next()
+                if claim is not None:
+                    await self._process(claim)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Resume worker iteration failed")
+                claim = None
+
             if claim is None:
-                try:
-                    await asyncio.wait_for(
-                        self._stop_event.wait(), timeout=self._poll_interval
-                    )
-                except TimeoutError:
-                    continue
-                continue
-            await self._process(claim)
+                await self._wait_for_next_poll()
 
     async def _claim_next(self) -> ResumeParseClaim | None:
         async with self._session_factory() as session:
@@ -227,6 +229,14 @@ class ResumeWorker:
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()
+
+    async def _wait_for_next_poll(self) -> None:
+        try:
+            await asyncio.wait_for(
+                self._stop_event.wait(), timeout=self._poll_interval
+            )
+        except TimeoutError:
+            pass
 
 
 __all__ = ["ResumeWorker"]
