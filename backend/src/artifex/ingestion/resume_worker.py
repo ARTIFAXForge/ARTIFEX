@@ -10,17 +10,22 @@ from uuid import uuid4
 
 from loguru import logger
 
-from artifex.cleaning.resume import ResumeCleaningService
+from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
-from artifex.extraction.resume import ResumeExtractor, build_resume_extraction_fingerprint
+from artifex.extraction.resume import (
+    ResumeExtractor,
+    build_resume_extraction_fingerprint,
+)
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.resume import (
     ResumeParseStatus,
     ResumeRunSkill,
-    ResumeSkillResolutionMethod,
-    ResumeSkillResolutionStatus,
 )
-from artifex.ontology.resume_skill import normalize_resume_skill_name
+from artifex.ontology.resume_skill import (
+    normalize_resume_skill_name,
+    recall_resume_skill_candidates,
+    ResumeSkillCandidate,
+)
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.resumes import (
@@ -89,8 +94,9 @@ class ResumeWorker:
                 media_type=claim.media_type,
                 filename=claim.file_name,
             )
+            candidates = await self._recall_candidates(cleaning)
             async with self._llm_semaphore:
-                outcome = await self._extractor.extract(cleaning)
+                outcome = await self._extractor.extract(cleaning, candidates)
             saved = await self._save_success(claim, cleaning, outcome)
             if not saved:
                 logger.warning(
@@ -112,6 +118,15 @@ class ResumeWorker:
             heartbeat.cancel()
             with suppress(asyncio.CancelledError):
                 await heartbeat
+
+    async def _recall_candidates(
+        self, cleaning: ResumeCleaningResult
+    ) -> list[ResumeSkillCandidate]:
+        async with self._session_factory() as session:
+            repository = ResumeRepository(session)
+            catalog = await repository.list_skill_catalog()
+            relations = await repository.list_skill_relations()
+        return recall_resume_skill_candidates(cleaning, catalog, relations)
 
     async def _heartbeat(self, claim: ResumeParseClaim) -> None:
         interval = min(self._lease_seconds / 3, 60.0)
@@ -137,32 +152,15 @@ class ResumeWorker:
                     return False
                 assert run is not None
                 await repository.delete_run_skills(claim.parse_run_id)
-                resolved_ids: set[str] = set()
                 rows: list[ResumeRunSkill] = []
                 for index, skill in enumerate(outcome.result.skills):
                     normalized = normalize_resume_skill_name(skill.name)
-                    target, method, ambiguous = await repository.resolve_skill(normalized)
-                    if target is not None and target.resume_skill_id in resolved_ids:
-                        target = None
-                        method = None
-                        ambiguous = True
-                    if target is not None:
-                        resolved_ids.add(target.resume_skill_id)
-                    status = (
-                        ResumeSkillResolutionStatus.RESOLVED.value
-                        if target is not None
-                        else ResumeSkillResolutionStatus.AMBIGUOUS.value
-                        if ambiguous
-                        else ResumeSkillResolutionStatus.UNRESOLVED.value
-                    )
                     rows.append(
                         ResumeRunSkill(
                             resume_run_skill_id=f"rrskill_{uuid4().hex}",
                             parse_run_id=claim.parse_run_id,
                             source_skill_index=index,
-                            resume_skill_id=(
-                                target.resume_skill_id if target is not None else None
-                            ),
+                            resume_skill_id=skill.resume_skill_id,
                             extracted_name=skill.name,
                             normalized_name=normalized,
                             extracted_category=skill.category,
@@ -170,12 +168,8 @@ class ResumeWorker:
                             experience_months=skill.experience_months,
                             confidence=Decimal(str(skill.confidence)),
                             evidence_segment_ids=skill.evidence_segment_ids,
-                            resolution_status=status,
-                            resolution_method=(
-                                ResumeSkillResolutionMethod(method).value
-                                if method is not None
-                                else None
-                            ),
+                            resolution_status=skill.resolution_status,
+                            resolution_method=skill.resolution_method,
                         )
                     )
                 repository.add_run_skills(rows)
@@ -189,9 +183,7 @@ class ResumeWorker:
                     extractor_version=run.extractor_version,
                 )
                 run.parsed_result = outcome.result.model_dump(mode="json")
-                run.overall_confidence = Decimal(
-                    str(outcome.result.overall_confidence)
-                )
+                run.overall_confidence = Decimal(str(outcome.result.overall_confidence))
                 run.warnings = list(
                     dict.fromkeys([*cleaning.warnings, *outcome.result.warnings])
                 )

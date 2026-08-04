@@ -2296,10 +2296,10 @@ components:
           type: string
         resolution_status:
           type: string
-          enum: [resolved, unresolved, ambiguous]
+          enum: [resolved, needs_review, unresolved, ambiguous]
         resolution_method:
           type: [string, "null"]
-          enum: [exact_name, alias, null]
+          enum: [exact_name, alias, normalized_name, fuzzy, null]
         mapped_job_skills:
           type: array
           items:

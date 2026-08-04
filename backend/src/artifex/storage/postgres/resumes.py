@@ -14,6 +14,11 @@ from artifex.models.resume import (
     ResumeRunSkill,
     ResumeSkill,
     ResumeSkillAlias,
+    ResumeSkillRelation,
+)
+from artifex.ontology.resume_skill import (
+    ResumeSkillCatalogEntry,
+    ResumeSkillRelationEntry,
 )
 
 
@@ -80,6 +85,55 @@ class ResumeRepository:
         )
         return list(values)
 
+    async def list_skill_catalog(self) -> list[ResumeSkillCatalogEntry]:
+        rows = (
+            await self._session.execute(
+                select(ResumeSkill, ResumeSkillAlias)
+                .outerjoin(
+                    ResumeSkillAlias,
+                    ResumeSkillAlias.resume_skill_id == ResumeSkill.resume_skill_id,
+                )
+                .where(ResumeSkill.is_active.is_(True))
+                .order_by(ResumeSkill.resume_skill_id, ResumeSkillAlias.alias_id)
+            )
+        ).all()
+        skills_by_id: dict[str, ResumeSkill] = {}
+        aliases_by_id: dict[str, list[tuple[str, str]]] = {}
+        for skill, alias in rows:
+            skills_by_id[skill.resume_skill_id] = skill
+            aliases = aliases_by_id.setdefault(skill.resume_skill_id, [])
+            if alias is not None:
+                aliases.append((alias.alias, alias.normalized_alias))
+        return [
+            ResumeSkillCatalogEntry(
+                resume_skill_id=skill_id,
+                name=skill.name,
+                normalized_name=skill.normalized_name,
+                category=skill.category,
+                aliases=tuple(aliases_by_id[skill_id]),
+            )
+            for skill_id, skill in skills_by_id.items()
+        ]
+
+    async def list_skill_relations(self) -> list[ResumeSkillRelationEntry]:
+        values = await self._session.scalars(
+            select(ResumeSkillRelation)
+            .where(ResumeSkillRelation.is_active.is_(True))
+            .order_by(
+                ResumeSkillRelation.source_skill_id,
+                ResumeSkillRelation.target_skill_id,
+                ResumeSkillRelation.relation_type,
+            )
+        )
+        return [
+            ResumeSkillRelationEntry(
+                source_skill_id=value.source_skill_id,
+                target_skill_id=value.target_skill_id,
+                relation_type=value.relation_type,
+            )
+            for value in values
+        ]
+
     async def hard_delete(self, resume: Resume) -> None:
         await self._session.delete(resume)
         await self._session.flush()
@@ -97,8 +151,7 @@ class ResumeRepository:
                     or_(
                         ResumeParseRun.status == ResumeParseStatus.PENDING.value,
                         and_(
-                            ResumeParseRun.status
-                            == ResumeParseStatus.RUNNING.value,
+                            ResumeParseRun.status == ResumeParseStatus.RUNNING.value,
                             ResumeParseRun.locked_until < now,
                         ),
                     ),
@@ -187,9 +240,7 @@ class ResumeRepository:
         )
 
 
-def _owns_claim(
-    run: ResumeParseRun | None, worker_id: str, attempt_count: int
-) -> bool:
+def _owns_claim(run: ResumeParseRun | None, worker_id: str, attempt_count: int) -> bool:
     return bool(
         run is not None
         and run.status == ResumeParseStatus.RUNNING.value

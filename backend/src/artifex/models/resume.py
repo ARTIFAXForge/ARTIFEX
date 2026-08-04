@@ -36,6 +36,7 @@ class ResumeParseStatus(StrEnum):
 
 class ResumeSkillResolutionStatus(StrEnum):
     RESOLVED = "resolved"
+    NEEDS_REVIEW = "needs_review"
     UNRESOLVED = "unresolved"
     AMBIGUOUS = "ambiguous"
 
@@ -43,6 +44,15 @@ class ResumeSkillResolutionStatus(StrEnum):
 class ResumeSkillResolutionMethod(StrEnum):
     EXACT_NAME = "exact_name"
     ALIAS = "alias"
+    NORMALIZED_NAME = "normalized_name"
+    FUZZY = "fuzzy"
+
+
+class ResumeSkillRelationType(StrEnum):
+    BROADER = "broader"
+    NARROWER = "narrower"
+    RELATED = "related"
+    FORBIDDEN_EQUIVALENCE = "forbidden_equivalence"
 
 
 class ResumeJobSkillMappingType(StrEnum):
@@ -188,8 +198,7 @@ class ResumeSkill(Base):
     __table_args__ = (
         UniqueConstraint("normalized_name", name="uq_resume_skills_normalized_name"),
         CheckConstraint(
-            "merged_into_skill_id IS NULL OR "
-            "merged_into_skill_id <> resume_skill_id",
+            "merged_into_skill_id IS NULL OR merged_into_skill_id <> resume_skill_id",
             name="ck_resume_skills_not_self_merged",
         ),
         CheckConstraint(
@@ -254,6 +263,39 @@ class ResumeSkillAlias(Base):
     )
 
 
+class ResumeSkillRelation(Base):
+    __tablename__ = "resume_skill_relations"
+    __table_args__ = (
+        CheckConstraint(
+            "source_skill_id <> target_skill_id",
+            name="ck_resume_skill_relations_not_self",
+        ),
+        CheckConstraint(
+            "relation_type IN ('broader', 'narrower', 'related', "
+            "'forbidden_equivalence')",
+            name="ck_resume_skill_relations_type",
+        ),
+        Index("ix_resume_skill_relations_target", "target_skill_id", "relation_type"),
+    )
+
+    source_skill_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_skills.resume_skill_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    target_skill_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_skills.resume_skill_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    relation_type: Mapped[str] = mapped_column(String(30), primary_key=True)
+    source: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class ResumeRunSkill(Base):
     __tablename__ = "resume_run_skills"
     __table_args__ = (
@@ -274,16 +316,20 @@ class ResumeRunSkill(Base):
             name="ck_resume_run_skills_confidence",
         ),
         CheckConstraint(
-            "resolution_status IN ('resolved', 'unresolved', 'ambiguous')",
+            "resolution_status IN "
+            "('resolved', 'needs_review', 'unresolved', 'ambiguous')",
             name="ck_resume_run_skills_resolution_status",
         ),
         CheckConstraint(
-            "resolution_method IS NULL OR resolution_method IN ('exact_name', 'alias')",
+            "resolution_method IS NULL OR resolution_method IN "
+            "('exact_name', 'alias', 'normalized_name', 'fuzzy')",
             name="ck_resume_run_skills_resolution_method",
         ),
         CheckConstraint(
-            "(resolution_status = 'resolved' AND resume_skill_id IS NOT NULL) OR "
-            "(resolution_status <> 'resolved' AND resume_skill_id IS NULL)",
+            "(resolution_status IN ('resolved', 'needs_review') "
+            "AND resume_skill_id IS NOT NULL) OR "
+            "(resolution_status IN ('unresolved', 'ambiguous') "
+            "AND resume_skill_id IS NULL)",
             name="ck_resume_run_skills_resolution_target",
         ),
         Index("ix_resume_run_skills_run", "parse_run_id", "source_skill_index"),
@@ -292,9 +338,7 @@ class ResumeRunSkill(Base):
             "ix_resume_run_skills_unresolved",
             "normalized_name",
             "created_at",
-            postgresql_where=text(
-                "resolution_status IN ('unresolved', 'ambiguous')"
-            ),
+            postgresql_where=text("resolution_status IN ('unresolved', 'ambiguous')"),
         ),
         Index(
             "uq_resume_run_resolved_skill",
@@ -386,6 +430,8 @@ __all__ = [
     "ResumeRunSkill",
     "ResumeSkill",
     "ResumeSkillAlias",
+    "ResumeSkillRelation",
+    "ResumeSkillRelationType",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
 ]

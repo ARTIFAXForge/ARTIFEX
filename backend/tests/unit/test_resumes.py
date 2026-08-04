@@ -1,18 +1,23 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 import json
 from unittest.mock import AsyncMock, MagicMock
 
 from fastapi.responses import JSONResponse
+from pydantic_ai.models.test import TestModel
 from starlette.datastructures import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resumes import get_resume, parse_resume
 from artifex.cleaning.resume import ResumeCleaningService
-from artifex.extraction.resume import ResumeExtractor
-from artifex.extraction.resume import ResumeExtractionResult
+from artifex.core.settings import Settings
+from artifex.extraction.resume import (
+    ResumeExtractor,
+    ResumeLLMExtractionResult,
+    calculate_experience_months,
+)
 from artifex.ingestion.resume_service import (
     ResumeDetailResult,
     ResumeFileTooLargeError,
@@ -21,7 +26,14 @@ from artifex.ingestion.resume_service import (
 from artifex.main import create_app
 from artifex.models import Base
 from artifex.models.resume import Resume, ResumeParseRun, ResumeRunSkill
-from artifex.ontology.resume_skill import normalize_resume_skill_name
+from artifex.ontology.resume_skill import (
+    ResumeSkillCandidate,
+    ResumeSkillCatalogEntry,
+    calculate_resume_skill_confidence,
+    normalize_resume_skill_name,
+    recall_resume_skill_candidates,
+    resolution_status_for_confidence,
+)
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 
@@ -33,6 +45,22 @@ def make_extractor() -> MagicMock:
     extractor.schema_version = "1.0.0"
     extractor.extractor_version = "llm-resume-extractor/1.0.0"
     return extractor
+
+
+def make_settings() -> Settings:
+    return Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+        llm_max_retries=0,
+        neo4j_user="neo4j",
+        neo4j_password="neo4j-secret",
+        neo4j_db="neo4j",
+        postgres_user="artifex",
+        postgres_password="postgres-secret",
+        postgres_db="artifex",
+    )
 
 
 def make_service(
@@ -74,43 +102,199 @@ def test_resume_cleaner_builds_deterministic_evidence_segments() -> None:
     assert len(first.segments) == 2
     assert all(segment.segment_id.startswith("seg_") for segment in first.segments)
     assert first.content_hash
+    assert [segment.position for segment in first.segments] == [0, 1]
     converter.convert.assert_not_called()
 
 
-def test_resume_skill_normalization_removes_spacing_without_using_job_dictionary() -> None:
+def test_resume_cleaner_recognizes_sections_and_preserves_order() -> None:
+    cleaner = ResumeCleaningService(MagicMock())
+
+    result = asyncio.run(
+        cleaner.clean(
+            content="专业技能：Python\n\nPython、PostgreSQL\n\n项目经历\n\n使用 FastAPI 开发服务".encode(),
+            media_type="text/plain",
+            filename="resume.txt",
+        )
+    )
+
+    assert [segment.section for segment in result.segments] == [
+        "skills",
+        "skills",
+        "project_experience",
+        "project_experience",
+    ]
+    assert [segment.position for segment in result.segments] == list(range(4))
+
+
+def test_resume_skill_normalization_removes_spacing_without_using_job_dictionary() -> (
+    None
+):
     assert normalize_resume_skill_name(" Py Torch ") == "pytorch"
     assert normalize_resume_skill_name("C++") == "c++"
 
 
-def test_resume_extraction_rejects_duplicate_normalized_skill_names() -> None:
+def test_resume_candidate_recall_uses_dictionary_alias_and_fuzzy_only_as_candidates() -> (
+    None
+):
+    cleaner = ResumeCleaningService(MagicMock())
+    cleaning = asyncio.run(
+        cleaner.clean(
+            content="技能\n\n使用 JS 和 Pythno 开发；使用 PyTorch 训练模型".encode(),
+            media_type="text/plain",
+            filename="resume.txt",
+        )
+    )
+    catalog = [
+        ResumeSkillCatalogEntry(
+            "rskill_js", "JavaScript", "javascript", "language", (("JS", "js"),)
+        ),
+        ResumeSkillCatalogEntry("rskill_python", "Python", "python", "language"),
+        ResumeSkillCatalogEntry("rskill_pytorch", "PyTorch", "pytorch", "framework"),
+    ]
+
+    candidates = recall_resume_skill_candidates(cleaning, catalog)
+
+    assert [(item.candidate_skill_id, item.match_method) for item in candidates] == [
+        ("rskill_js", "alias"),
+        ("rskill_python", "fuzzy"),
+        ("rskill_pytorch", "exact_name"),
+    ]
+
+
+def test_resume_llm_decisions_cannot_add_skills_or_foreign_evidence() -> None:
+    candidate = ResumeSkillCandidate(
+        candidate_skill_id="rskill_python",
+        skill_name="Python",
+        category="language",
+        match_method="exact_name",
+        match_score=1.0,
+        evidence_segment_ids=("seg_0123456789abcdef",),
+        evidence_sections=("skills",),
+    )
     payload = {
         "schema_version": "1.0.0",
         "education": [],
-        "work_experience_years": 0,
         "work_experiences": [],
         "project_experiences": [],
-        "skills": [
+        "skill_decisions": [
             {
-                "name": "Py Torch",
-                "confidence": 0.9,
-                "evidence_segment_ids": ["seg_0123456789abcdef"],
-            },
-            {
-                "name": "PyTorch",
-                "confidence": 0.8,
+                "candidate_skill_id": "rskill_unknown",
+                "mention_status": "used",
                 "evidence_segment_ids": ["seg_0123456789abcdef"],
             },
         ],
-        "overall_confidence": 0.8,
         "warnings": [],
     }
 
     try:
-        ResumeExtractionResult.model_validate(payload)
+        ResumeLLMExtractionResult.model_validate(
+            payload,
+            context={"skill_candidates": {candidate.candidate_skill_id: candidate}},
+        )
     except ValueError as error:
-        assert "重复" in str(error)
+        assert "候选集合外" in str(error)
     else:
-        raise AssertionError("expected duplicate skill validation error")
+        raise AssertionError("expected candidate validation error")
+
+
+def test_resume_confidence_uses_match_section_context_and_evidence() -> None:
+    candidate = ResumeSkillCandidate(
+        candidate_skill_id="rskill_python",
+        skill_name="Python",
+        category="language",
+        match_method="exact_name",
+        match_score=1.0,
+        evidence_segment_ids=("seg_0123456789abcdef",),
+        evidence_sections=("skills",),
+    )
+
+    confidence = calculate_resume_skill_confidence(
+        candidate,
+        mention_status="used",
+        evidence_segment_ids=["seg_0123456789abcdef"],
+        level="advanced",
+    )
+
+    assert confidence >= 0.90
+    assert (
+        resolution_status_for_confidence(confidence, mention_status="used")
+        == "resolved"
+    )
+    assert (
+        resolution_status_for_confidence(0.99, mention_status="negated") == "unresolved"
+    )
+
+
+def test_resume_experience_months_merges_overlapping_roles() -> None:
+    experiences = [
+        {"start_date": "2023-01", "end_date": "2023-12"},
+        {"start_date": "2023-06", "end_date": "2024-03"},
+        {"start_date": "2025-01", "end_date": "present"},
+    ]
+
+    months = calculate_experience_months(
+        experiences,
+        today=date(2025, 3, 1),
+    )
+
+    assert months == 18
+
+
+def test_resume_extractor_confirms_only_candidate_and_fuses_rule_confidence() -> None:
+    cleaner = ResumeCleaningService(MagicMock())
+    cleaning = asyncio.run(
+        cleaner.clean(
+            content="工作经历\n\n2023-01 至 2023-12 使用 Python 开发服务".encode(),
+            media_type="text/plain",
+            filename="resume.txt",
+        )
+    )
+    evidence_id = cleaning.segments[1].segment_id
+    candidate = ResumeSkillCandidate(
+        candidate_skill_id="rskill_python",
+        skill_name="Python",
+        category="language",
+        match_method="exact_name",
+        match_score=1.0,
+        evidence_segment_ids=(evidence_id,),
+        evidence_sections=("work_experience",),
+    )
+    extractor = ResumeExtractor(
+        TestModel(
+            custom_output_args={
+                "schema_version": "1.0.0",
+                "education": [],
+                "work_experiences": [
+                    {
+                        "start_date": "2023-01",
+                        "end_date": "2023-12",
+                        "evidence_segment_ids": [evidence_id],
+                    }
+                ],
+                "project_experiences": [],
+                "skill_decisions": [
+                    {
+                        "candidate_skill_id": "rskill_python",
+                        "mention_status": "used",
+                        "level": "advanced",
+                        "experience_months": 60,
+                        "evidence_segment_ids": [evidence_id],
+                    }
+                ],
+                "warnings": [],
+            }
+        ),
+        make_settings(),
+    )
+
+    outcome = asyncio.run(extractor.extract(cleaning, [candidate]))
+
+    assert len(outcome.result.skills) == 1
+    skill = outcome.result.skills[0]
+    assert skill.resume_skill_id == "rskill_python"
+    assert skill.resolution_status == "resolved"
+    assert skill.experience_months == 12
+    assert outcome.result.work_experience_years == 1.0
 
 
 def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
@@ -285,6 +469,7 @@ def test_resume_models_are_registered_on_shared_metadata() -> None:
         "resume_parse_runs",
         "resume_skills",
         "resume_skill_aliases",
+        "resume_skill_relations",
         "resume_run_skills",
         "resume_job_skill_mappings",
     } <= set(Base.metadata.tables)
