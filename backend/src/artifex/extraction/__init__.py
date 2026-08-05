@@ -17,6 +17,16 @@ from artifex.extraction.job_posting import (
     build_extraction_fingerprint,
     canonicalize_extracted_skill_name,
 )
+from artifex.extraction.resume import (
+    RESUME_EXTRACTOR_VERSION,
+    RESUME_SCHEMA_VERSION,
+    ResumeExtractedSkill,
+    ResumeExtractionError,
+    ResumeExtractionOutcome,
+    ResumeExtractionResult,
+    ResumeExtractor,
+    build_resume_extraction_fingerprint,
+)
 
 __all__ = [
     "EXTRACTOR_VERSION",
@@ -34,4 +44,12 @@ __all__ = [
     "SupportedText",
     "build_extraction_fingerprint",
     "canonicalize_extracted_skill_name",
+    "RESUME_EXTRACTOR_VERSION",
+    "RESUME_SCHEMA_VERSION",
+    "ResumeExtractedSkill",
+    "ResumeExtractionError",
+    "ResumeExtractionOutcome",
+    "ResumeExtractionResult",
+    "ResumeExtractor",
+    "build_resume_extraction_fingerprint",
 ]

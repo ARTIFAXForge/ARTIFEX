@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "resume_id": "resume_001",
+    "file_name": "resume.pdf",
+    "parse_status": "pending"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_resume_accept_001",
+    "timestamp": "2026-08-03T10:30:00+08:00"
+  }
+}

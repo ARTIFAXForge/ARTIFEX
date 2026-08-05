@@ -6,11 +6,13 @@ from artifex.cleaning import (
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
+    ResumeCleaningService,
 )
 from artifex.core.settings import Settings
-from artifex.extraction import JobPostingExtractor
+from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
 from artifex.llm import LLMCapacityLimiter
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
@@ -100,6 +102,9 @@ def test_container_provides_workers_and_extractor(
         SkillAbstainReviewer,
         LLMCapacityLimiter,
         SkillResolutionRunLock,
+        ResumeWorker,
+        ResumeExtractor,
+        ResumeCleaningService,
     ]:
         container = create_container()
         try:
@@ -111,6 +116,9 @@ def test_container_provides_workers_and_extractor(
                 await container.get(SkillAbstainReviewer),
                 await container.get(LLMCapacityLimiter),
                 await container.get(SkillResolutionRunLock),
+                await container.get(ResumeWorker),
+                await container.get(ResumeExtractor),
+                await container.get(ResumeCleaningService),
             )
         finally:
             await container.close()
@@ -123,6 +131,9 @@ def test_container_provides_workers_and_extractor(
         reviewer,
         limiter,
         run_lock,
+        resume_worker,
+        resume_extractor,
+        resume_cleaner,
     ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
@@ -136,3 +147,6 @@ def test_container_provides_workers_and_extractor(
     assert reviewer._capacity_limiter is limiter
     assert skill_resolution_worker._reviewer is reviewer
     assert skill_resolution_worker._global_run_lock is run_lock
+    assert isinstance(resume_worker, ResumeWorker)
+    assert isinstance(resume_extractor, ResumeExtractor)
+    assert isinstance(resume_cleaner, ResumeCleaningService)

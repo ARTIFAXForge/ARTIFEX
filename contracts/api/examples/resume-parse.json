@@ -5,14 +5,12 @@
     "file_name": "resume.pdf",
     "parse_status": "succeeded",
     "candidate_profile": {
+      "schema_version": "1.0.0",
       "education": [
-        {
-          "degree": "本科",
-          "major": "计算机科学与技术",
-          "school": "示例大学"
-        }
+        {"degree": "本科", "major": "计算机科学与技术", "school": "示例大学"}
       ],
       "work_experience_years": 1.5,
+      "work_experiences": [],
       "project_experiences": [
         {
           "project_name": "知识图谱问答系统",
@@ -22,26 +20,43 @@
       ],
       "skills": [
         {
-          "skill_id": "skill_python",
+          "resume_skill_id": "rskill_python_backend",
           "skill_name": "Python",
+          "category": "programming_language",
           "level": "intermediate",
+          "experience_months": 18,
+          "confidence": 0.93,
+          "evidence_segment_ids": ["seg_0123456789abcdef"],
           "evidence_text": "熟悉 Python 后端开发",
-          "confidence": 0.93
+          "resolution_status": "resolved",
+          "resolution_method": "exact_name",
+          "mapped_job_skills": [
+            {"skill_id": "skill_python", "mapping_type": "equivalent", "confidence": 0.98}
+          ]
         },
         {
-          "skill_id": "skill_neo4j",
+          "resume_skill_id": null,
           "skill_name": "Neo4j",
+          "category": "database",
           "level": "basic",
+          "experience_months": null,
+          "confidence": 0.86,
+          "evidence_segment_ids": ["seg_fedcba9876543210"],
           "evidence_text": "参与知识图谱查询模块",
-          "confidence": 0.86
+          "resolution_status": "unresolved",
+          "resolution_method": null,
+          "mapped_job_skills": []
         }
-      ]
+      ],
+      "overall_confidence": 0.9,
+      "warnings": []
     },
-    "warnings": []
+    "warnings": [],
+    "failure": null
   },
   "error": null,
   "meta": {
     "request_id": "req_mock_resume_001",
-    "timestamp": "2026-07-09T10:30:00+08:00"
+    "timestamp": "2026-08-03T10:30:00+08:00"
   }
 }

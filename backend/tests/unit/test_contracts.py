@@ -55,6 +55,32 @@ def load_openapi_schemas() -> dict[str, Any]:
     return load_openapi_document()["components"]["schemas"]
 
 
+def test_openapi_internal_references_exist() -> None:
+    document = load_openapi_document()
+    references: list[str] = []
+    pending: list[Any] = [document]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            reference = value.get("$ref")
+            if isinstance(reference, str) and reference.startswith("#/"):
+                references.append(reference)
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+
+    missing: list[str] = []
+    for reference in references:
+        value: Any = document
+        for key in reference.removeprefix("#/").split("/"):
+            if not isinstance(value, dict) or key not in value:
+                missing.append(reference)
+                break
+            value = value[key]
+
+    assert not missing, sorted(set(missing))
+
+
 def test_dependency_health_example_matches_nested_contract() -> None:
     example = load_json(API_EXAMPLES / "dependency-health.json")
     data = example["data"]

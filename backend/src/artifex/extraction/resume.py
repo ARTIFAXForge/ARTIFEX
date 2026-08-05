@@ -1,0 +1,376 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from datetime import date
+from hashlib import sha256
+import re
+from time import perf_counter
+from typing import Annotated, Any, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_ai import Agent, RunContext
+from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.models import Model
+
+from artifex.cleaning.resume import ResumeCleaningResult
+from artifex.core.settings import Settings
+from artifex.llm.model import build_llm_model_settings
+from artifex.llm.prompts.resume_extraction import (
+    RESUME_EXTRACTION_INSTRUCTIONS,
+    RESUME_EXTRACTION_PROMPT_VERSION,
+    render_resume_extraction_prompt,
+)
+from artifex.ontology.resume_skill import (
+    ResumeSkillCandidate,
+    calculate_resume_skill_confidence,
+    resolution_status_for_confidence,
+)
+
+
+RESUME_SCHEMA_VERSION = "1.0.0"
+RESUME_EXTRACTOR_VERSION = "llm-resume-candidate-confirmer/2.0.0"
+Confidence = Annotated[float, Field(ge=0, le=1)]
+EvidenceSegmentId = Annotated[str, StringConstraints(pattern=r"^seg_[a-f0-9]{16}$")]
+MentionStatus = Literal[
+    "mastered", "used", "familiar", "planned", "negated", "ambiguous"
+]
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ResumeSkillDecision(_StrictModel):
+    candidate_skill_id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    mention_status: MentionStatus
+    level: Annotated[str | None, StringConstraints(max_length=30)] = None
+    experience_months: Annotated[int | None, Field(ge=0)] = None
+    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+
+    @field_validator("evidence_segment_ids")
+    @classmethod
+    def unique_evidence(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("evidence_segment_ids 不能重复")
+        return values
+
+    @model_validator(mode="after")
+    def validate_candidate_evidence(self, info: ValidationInfo) -> ResumeSkillDecision:
+        context = info.context if isinstance(info.context, dict) else {}
+        candidates = context.get("skill_candidates")
+        if candidates is None:
+            return self
+        candidate = candidates.get(self.candidate_skill_id)
+        if candidate is None:
+            raise ValueError("技能判断引用了候选集合外的 candidate_skill_id")
+        unknown = set(self.evidence_segment_ids) - set(candidate.evidence_segment_ids)
+        if unknown:
+            raise ValueError("技能判断引用了该候选未召回的证据段")
+        if (
+            self.mention_status in {"mastered", "used", "familiar"}
+            and not self.evidence_segment_ids
+        ):
+            raise ValueError("确认具备的技能必须提供证据段")
+        return self
+
+
+class ResumeLLMExtractionResult(_StrictModel):
+    schema_version: Literal["1.0.0"]
+    education: list[dict[str, Any]]
+    work_experiences: list[dict[str, Any]]
+    project_experiences: list[dict[str, Any]]
+    skill_decisions: list[ResumeSkillDecision]
+    warnings: list[Annotated[str, StringConstraints(min_length=1)]]
+
+    @model_validator(mode="after")
+    def validate_candidate_coverage(
+        self, info: ValidationInfo
+    ) -> ResumeLLMExtractionResult:
+        ids = [decision.candidate_skill_id for decision in self.skill_decisions]
+        if len(ids) != len(set(ids)):
+            raise ValueError("skill_decisions 不能包含重复候选")
+        context = info.context if isinstance(info.context, dict) else {}
+        candidates = context.get("skill_candidates")
+        if candidates is not None and set(ids) != set(candidates):
+            raise ValueError("LLM 必须逐一判断全部候选技能，且不能增加候选")
+        return self
+
+
+class ResumeExtractedSkill(_StrictModel):
+    resume_skill_id: str | None
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    category: Annotated[str | None, StringConstraints(max_length=100)] = None
+    level: Annotated[str | None, StringConstraints(max_length=30)] = None
+    experience_months: Annotated[int | None, Field(ge=0)] = None
+    confidence: Confidence
+    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    resolution_status: Literal["resolved", "needs_review", "unresolved", "ambiguous"]
+    resolution_method: Literal["exact_name", "alias", "normalized_name", "fuzzy"]
+
+
+class ResumeExtractionResult(_StrictModel):
+    schema_version: Literal["1.0.0"]
+    education: list[dict[str, Any]]
+    work_experience_years: Annotated[float, Field(ge=0)]
+    work_experiences: list[dict[str, Any]]
+    project_experiences: list[dict[str, Any]]
+    skills: list[ResumeExtractedSkill]
+    overall_confidence: Confidence
+    warnings: list[Annotated[str, StringConstraints(min_length=1)]]
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeExtractionDependencies:
+    evidence_segment_ids: frozenset[str]
+    skill_candidates: dict[str, ResumeSkillCandidate]
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeExtractionOutcome:
+    result: ResumeExtractionResult
+    raw_response: dict[str, Any]
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+
+
+class ResumeExtractionError(RuntimeError):
+    pass
+
+
+class ResumeExtractor:
+    def __init__(self, model: Model, settings: Settings) -> None:
+        self.model_name = settings.llm_model
+        self.prompt_version = RESUME_EXTRACTION_PROMPT_VERSION
+        self.schema_version = RESUME_SCHEMA_VERSION
+        self.extractor_version = RESUME_EXTRACTOR_VERSION
+        self._timeout_seconds = settings.llm_timeout_seconds * max(
+            settings.llm_max_retries + 1, 1
+        )
+        self._agent = Agent[ResumeExtractionDependencies, ResumeLLMExtractionResult](
+            model,
+            output_type=ResumeLLMExtractionResult,
+            instructions=RESUME_EXTRACTION_INSTRUCTIONS,
+            deps_type=ResumeExtractionDependencies,
+            validation_context=self._validation_context,
+            retries=settings.llm_max_retries,
+            model_settings=build_llm_model_settings(settings),
+        )
+
+    @staticmethod
+    def _validation_context(
+        context: RunContext[ResumeExtractionDependencies],
+    ) -> dict[str, object]:
+        return {
+            "evidence_segment_ids": context.deps.evidence_segment_ids,
+            "skill_candidates": context.deps.skill_candidates,
+        }
+
+    async def extract(
+        self,
+        cleaning_result: ResumeCleaningResult,
+        skill_candidates: list[ResumeSkillCandidate],
+    ) -> ResumeExtractionOutcome:
+        candidate_map = {
+            candidate.candidate_skill_id: candidate for candidate in skill_candidates
+        }
+        payload = {
+            "schema_version": RESUME_SCHEMA_VERSION,
+            "resume": {
+                "cleaning_schema_version": cleaning_result.schema_version,
+                "segments": [
+                    segment.model_dump(mode="json")
+                    for segment in cleaning_result.segments
+                ],
+            },
+            "skill_candidates": [
+                {
+                    "candidate_skill_id": candidate.candidate_skill_id,
+                    "skill_name": candidate.skill_name,
+                    "category": candidate.category,
+                    "match_method": candidate.match_method,
+                    "evidence_segment_ids": list(candidate.evidence_segment_ids),
+                }
+                for candidate in skill_candidates
+            ],
+        }
+        dependencies = ResumeExtractionDependencies(
+            evidence_segment_ids=frozenset(
+                segment.segment_id for segment in cleaning_result.segments
+            ),
+            skill_candidates=candidate_map,
+        )
+        started_at = perf_counter()
+        try:
+            async with asyncio.timeout(self._timeout_seconds):
+                run = await self._agent.run(
+                    render_resume_extraction_prompt(payload), deps=dependencies
+                )
+        except Exception as error:
+            raise ResumeExtractionError(
+                f"LLM 简历抽取失败：{type(error).__name__}: {error}"
+            ) from error
+        latency_ms = round((perf_counter() - started_at) * 1000)
+        raw_response = ModelMessagesTypeAdapter.dump_python(
+            [run.response], mode="json"
+        )[0]
+        result = _fuse_extraction(run.output, candidate_map)
+        return ResumeExtractionOutcome(
+            result=result,
+            raw_response=raw_response,
+            input_tokens=run.usage.input_tokens,
+            output_tokens=run.usage.output_tokens,
+            latency_ms=latency_ms,
+        )
+
+
+def _fuse_extraction(
+    output: ResumeLLMExtractionResult,
+    candidates: dict[str, ResumeSkillCandidate],
+) -> ResumeExtractionResult:
+    total_months = calculate_experience_months(output.work_experiences)
+    skills: list[ResumeExtractedSkill] = []
+    for decision in output.skill_decisions:
+        candidate = candidates[decision.candidate_skill_id]
+        confidence = calculate_resume_skill_confidence(
+            candidate,
+            mention_status=decision.mention_status,
+            evidence_segment_ids=decision.evidence_segment_ids,
+            level=decision.level,
+        )
+        status = resolution_status_for_confidence(
+            confidence, mention_status=decision.mention_status
+        )
+        rule_months = calculate_experience_months(
+            output.work_experiences,
+            evidence_segment_ids=set(decision.evidence_segment_ids),
+        )
+        experience_months = rule_months or decision.experience_months
+        skills.append(
+            ResumeExtractedSkill(
+                resume_skill_id=(
+                    candidate.candidate_skill_id
+                    if status in {"resolved", "needs_review"}
+                    else None
+                ),
+                name=candidate.skill_name,
+                category=candidate.category,
+                level=decision.level,
+                experience_months=experience_months,
+                confidence=confidence,
+                evidence_segment_ids=decision.evidence_segment_ids,
+                resolution_status=status,
+                resolution_method=candidate.match_method,
+            )
+        )
+    overall = (
+        round(sum(skill.confidence for skill in skills) / len(skills), 4)
+        if skills
+        else 1.0
+    )
+    return ResumeExtractionResult(
+        schema_version=RESUME_SCHEMA_VERSION,
+        education=output.education,
+        work_experience_years=round(total_months / 12, 2),
+        work_experiences=output.work_experiences,
+        project_experiences=output.project_experiences,
+        skills=skills,
+        overall_confidence=overall,
+        warnings=output.warnings,
+    )
+
+
+def calculate_experience_months(
+    experiences: list[dict[str, Any]],
+    evidence_segment_ids: set[str] | None = None,
+    *,
+    today: date | None = None,
+) -> int:
+    """Parse date ranges, merge overlaps and avoid double-counting concurrent roles."""
+    current = today or date.today()
+    intervals: list[tuple[int, int]] = []
+    for experience in experiences:
+        if evidence_segment_ids is not None:
+            evidence = set(experience.get("evidence_segment_ids") or [])
+            if not evidence.intersection(evidence_segment_ids):
+                continue
+        start = _parse_month(
+            experience.get("start_date") or experience.get("start"), current
+        )
+        end = _parse_month(experience.get("end_date") or experience.get("end"), current)
+        if start is None or end is None or end < start:
+            continue
+        intervals.append(
+            (start.year * 12 + start.month - 1, end.year * 12 + end.month - 1)
+        )
+    if not intervals:
+        return 0
+    intervals.sort()
+    merged: list[list[int]] = []
+    for start, end in intervals:
+        if not merged or start > merged[-1][1] + 1:
+            merged.append([start, end])
+        else:
+            merged[-1][1] = max(merged[-1][1], end)
+    return sum(end - start + 1 for start, end in merged)
+
+
+def _parse_month(value: object, current: date) -> date | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    normalized = value.strip().casefold()
+    if normalized in {"present", "current", "now", "至今", "现在"}:
+        return current.replace(day=1)
+    match = re.search(
+        r"(?P<year>19\d{2}|20\d{2})\s*[-/.年]\s*"
+        r"(?P<month>1[0-2]|0?[1-9])(?!\d)",
+        normalized,
+    )
+    if match is None:
+        match = re.search(r"(?P<year>19\d{2}|20\d{2})", normalized)
+    if match is None:
+        return None
+    year = int(match.group("year"))
+    month_value = match.groupdict().get("month")
+    month = int(month_value or 1)
+    return date(year, month, 1)
+
+
+def build_resume_extraction_fingerprint(
+    *,
+    content_hash: str,
+    model_name: str,
+    prompt_version: str,
+    schema_version: str,
+    extractor_version: str,
+) -> str:
+    value = "\x1f".join(
+        (content_hash, model_name, prompt_version, schema_version, extractor_version)
+    )
+    return sha256(value.encode("utf-8")).hexdigest()
+
+
+__all__ = [
+    "RESUME_EXTRACTOR_VERSION",
+    "RESUME_SCHEMA_VERSION",
+    "ResumeExtractedSkill",
+    "ResumeExtractionError",
+    "ResumeExtractionOutcome",
+    "ResumeExtractionResult",
+    "ResumeExtractor",
+    "ResumeLLMExtractionResult",
+    "ResumeSkillDecision",
+    "build_resume_extraction_fingerprint",
+    "calculate_experience_months",
+]

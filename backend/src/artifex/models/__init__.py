@@ -25,7 +25,7 @@ from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
     ImportTaskItem,
-    #RawJobPosting,
+    # RawJobPosting,
     TaskStatus,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
@@ -33,6 +33,21 @@ from artifex.models.skill import Skill, SkillAlias
 from artifex.models.skill_pair_review import SkillPairReviewRecord
 from artifex.models.occupation_field import OccupationField
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.models.resume import (
+    Resume,
+    ResumeJobSkillMapping,
+    ResumeJobSkillMappingType,
+    ResumeParseRun,
+    ResumeParseStatus,
+    ResumeRunSkill,
+    ResumeSkill,
+    ResumeSkillAlias,
+    ResumeSkillRelation,
+    ResumeSkillRelationType,
+    ResumeSkillResolutionMethod,
+    ResumeSkillResolutionStatus,
+)
+
 __all__ = [
     "AuditLog",
     "Base",
@@ -64,4 +79,16 @@ __all__ = [
     "OutboxEventType",
     "OutboxStatus",
     "OccupationField",
+    "Resume",
+    "ResumeJobSkillMapping",
+    "ResumeJobSkillMappingType",
+    "ResumeParseRun",
+    "ResumeParseStatus",
+    "ResumeRunSkill",
+    "ResumeSkill",
+    "ResumeSkillAlias",
+    "ResumeSkillRelation",
+    "ResumeSkillRelationType",
+    "ResumeSkillResolutionMethod",
+    "ResumeSkillResolutionStatus",
 ]

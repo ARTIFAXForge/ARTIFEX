@@ -6,60 +6,141 @@
   "additionalProperties": false,
   "required": [
     "resume_id",
+    "file_name",
     "parse_status",
-    "candidate_profile"
+    "candidate_profile",
+    "warnings",
+    "failure"
   ],
   "properties": {
-    "resume_id": {
-      "type": "string"
-    },
-    "file_name": {
-      "type": "string"
-    },
+    "resume_id": {"type": "string", "pattern": "^resume_[A-Za-z0-9_-]+$"},
+    "file_name": {"type": "string", "minLength": 1},
     "parse_status": {
       "type": "string",
-      "enum": [
-        "pending",
-        "running",
-        "succeeded",
-        "failed",
-        "cancelled"
-      ]
+      "enum": ["pending", "running", "succeeded", "failed", "cancelled"]
     },
     "candidate_profile": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "education": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "work_experience_years": {
-          "type": "number"
-        },
-        "project_experiences": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "skills": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        }
-      }
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/candidateProfile"}
+      ]
     },
     "warnings": {
       "type": "array",
-      "items": {
-        "type": "string"
+      "items": {"type": "string"}
+    },
+    "failure": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"type": "string", "minLength": 1},
+            "message": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"parse_status": {"const": "succeeded"}}},
+      "then": {"properties": {"candidate_profile": {"$ref": "#/$defs/candidateProfile"}}}
+    }
+  ],
+  "$defs": {
+    "candidateProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "education",
+        "work_experience_years",
+        "work_experiences",
+        "project_experiences",
+        "skills",
+        "overall_confidence",
+        "warnings"
+      ],
+      "properties": {
+        "schema_version": {"const": "1.0.0"},
+        "education": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": true}
+        },
+        "work_experience_years": {"type": "number", "minimum": 0},
+        "work_experiences": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": true}
+        },
+        "project_experiences": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": true}
+        },
+        "skills": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/candidateSkill"}
+        },
+        "overall_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "warnings": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "candidateSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resume_skill_id",
+        "skill_name",
+        "category",
+        "level",
+        "experience_months",
+        "confidence",
+        "evidence_segment_ids",
+        "evidence_text",
+        "resolution_status",
+        "resolution_method",
+        "mapped_job_skills"
+      ],
+      "properties": {
+        "resume_skill_id": {"type": ["string", "null"]},
+        "skill_name": {"type": "string", "minLength": 1},
+        "category": {"type": ["string", "null"]},
+        "level": {"type": ["string", "null"]},
+        "experience_months": {"type": ["integer", "null"], "minimum": 0},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_segment_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^seg_[a-f0-9]{16}$"}
+        },
+        "evidence_text": {"type": "string"},
+        "resolution_status": {
+          "type": "string",
+          "enum": ["resolved", "needs_review", "unresolved", "ambiguous"]
+        },
+        "resolution_method": {
+          "type": ["string", "null"],
+          "enum": ["exact_name", "alias", "normalized_name", "fuzzy", null]
+        },
+        "mapped_job_skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["skill_id", "mapping_type", "confidence"],
+            "properties": {
+              "skill_id": {"type": "string"},
+              "mapping_type": {
+                "type": "string",
+                "enum": ["exact", "equivalent", "narrower", "broader", "related"]
+              },
+              "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          }
+        }
       }
     }
   }
