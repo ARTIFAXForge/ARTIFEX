@@ -44,6 +44,9 @@ from artifex.models.resume import (
     ResumeSkillAlias,
     ResumeSkillRelation,
     ResumeSkillRelationType,
+    ResumeSkillReviewCandidate,
+    ResumeSkillReviewMode,
+    ResumeSkillReviewStatus,
     ResumeSkillResolutionMethod,
     ResumeSkillResolutionStatus,
 )
@@ -89,6 +92,9 @@ __all__ = [
     "ResumeSkillAlias",
     "ResumeSkillRelation",
     "ResumeSkillRelationType",
+    "ResumeSkillReviewCandidate",
+    "ResumeSkillReviewMode",
+    "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
 ]

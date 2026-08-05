@@ -8,6 +8,7 @@
     "resume_id",
     "file_name",
     "parse_status",
+    "skill_review_mode",
     "candidate_profile",
     "warnings",
     "failure"
@@ -18,6 +19,10 @@
     "parse_status": {
       "type": "string",
       "enum": ["pending", "running", "succeeded", "failed", "cancelled"]
+    },
+    "skill_review_mode": {
+      "type": "string",
+      "enum": ["manual", "skip"]
     },
     "candidate_profile": {
       "oneOf": [
@@ -123,7 +128,7 @@
         },
         "resolution_method": {
           "type": ["string", "null"],
-          "enum": ["exact_name", "alias", "normalized_name", "fuzzy", null]
+          "enum": ["exact_name", "alias", "normalized_name", "fuzzy", "manual_review", null]
         },
         "mapped_job_skills": {
           "type": "array",

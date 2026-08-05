@@ -34,6 +34,11 @@ class ResumeParseStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class ResumeSkillReviewMode(StrEnum):
+    MANUAL = "manual"
+    SKIP = "skip"
+
+
 class ResumeSkillResolutionStatus(StrEnum):
     RESOLVED = "resolved"
     NEEDS_REVIEW = "needs_review"
@@ -46,6 +51,13 @@ class ResumeSkillResolutionMethod(StrEnum):
     ALIAS = "alias"
     NORMALIZED_NAME = "normalized_name"
     FUZZY = "fuzzy"
+    MANUAL_REVIEW = "manual_review"
+
+
+class ResumeSkillReviewStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 
 class ResumeSkillRelationType(StrEnum):
@@ -118,6 +130,10 @@ class ResumeParseRun(Base):
             name="ck_resume_parse_runs_status",
         ),
         CheckConstraint(
+            "skill_review_mode IN ('manual', 'skip')",
+            name="ck_resume_parse_runs_skill_review_mode",
+        ),
+        CheckConstraint(
             "overall_confidence IS NULL OR "
             "(overall_confidence >= 0 AND overall_confidence <= 1)",
             name="ck_resume_parse_runs_confidence",
@@ -159,6 +175,9 @@ class ResumeParseRun(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
+    )
+    skill_review_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="manual", server_default=text("'manual'")
     )
     cleaning_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     cleaned_content_hash: Mapped[str | None] = mapped_column(String(64))
@@ -296,6 +315,64 @@ class ResumeSkillRelation(Base):
     )
 
 
+class ResumeSkillReviewCandidate(Base):
+    __tablename__ = "resume_skill_review_candidates"
+    __table_args__ = (
+        UniqueConstraint(
+            "normalized_name",
+            name="uq_resume_skill_review_candidates_normalized_name",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_resume_skill_review_candidates_status",
+        ),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1",
+            name="ck_resume_skill_review_candidates_confidence",
+        ),
+        CheckConstraint(
+            "(status = 'pending' AND approved_resume_skill_id IS NULL "
+            "AND reviewed_by IS NULL AND reviewed_at IS NULL) OR "
+            "(status = 'approved' AND approved_resume_skill_id IS NOT NULL "
+            "AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL) OR "
+            "(status = 'rejected' AND approved_resume_skill_id IS NULL "
+            "AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL "
+            "AND review_note IS NOT NULL)",
+            name="ck_resume_skill_review_candidates_state",
+        ),
+        Index(
+            "ix_resume_skill_review_candidates_status_created",
+            "status",
+            text("created_at DESC"),
+            "candidate_id",
+        ),
+    )
+
+    candidate_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    proposed_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    proposed_category: Mapped[str | None] = mapped_column(String(100))
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default=text("'pending'")
+    )
+    approved_resume_skill_id: Mapped[str | None] = mapped_column(
+        ForeignKey("resume_skills.resume_skill_id", ondelete="RESTRICT")
+    )
+    reviewed_by: Mapped[str | None] = mapped_column(String(200))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class ResumeRunSkill(Base):
     __tablename__ = "resume_run_skills"
     __table_args__ = (
@@ -322,18 +399,24 @@ class ResumeRunSkill(Base):
         ),
         CheckConstraint(
             "resolution_method IS NULL OR resolution_method IN "
-            "('exact_name', 'alias', 'normalized_name', 'fuzzy')",
+            "('exact_name', 'alias', 'normalized_name', 'fuzzy', 'manual_review')",
             name="ck_resume_run_skills_resolution_method",
         ),
         CheckConstraint(
-            "(resolution_status IN ('resolved', 'needs_review') "
-            "AND resume_skill_id IS NOT NULL) OR "
+            "(resolution_status = 'resolved' AND resume_skill_id IS NOT NULL) OR "
+            "resolution_status = 'needs_review' OR "
             "(resolution_status IN ('unresolved', 'ambiguous') "
             "AND resume_skill_id IS NULL)",
             name="ck_resume_run_skills_resolution_target",
         ),
         Index("ix_resume_run_skills_run", "parse_run_id", "source_skill_index"),
         Index("ix_resume_run_skills_skill", "resume_skill_id", "parse_run_id"),
+        Index(
+            "ix_resume_run_skills_review_candidate",
+            "review_candidate_id",
+            "created_at",
+            postgresql_where=text("review_candidate_id IS NOT NULL"),
+        ),
         Index(
             "ix_resume_run_skills_unresolved",
             "normalized_name",
@@ -357,6 +440,9 @@ class ResumeRunSkill(Base):
     source_skill_index: Mapped[int] = mapped_column(Integer, nullable=False)
     resume_skill_id: Mapped[str | None] = mapped_column(
         ForeignKey("resume_skills.resume_skill_id", ondelete="RESTRICT")
+    )
+    review_candidate_id: Mapped[str | None] = mapped_column(
+        ForeignKey("resume_skill_review_candidates.candidate_id", ondelete="RESTRICT")
     )
     extracted_name: Mapped[str] = mapped_column(String(200), nullable=False)
     normalized_name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -432,6 +518,9 @@ __all__ = [
     "ResumeSkillAlias",
     "ResumeSkillRelation",
     "ResumeSkillRelationType",
+    "ResumeSkillReviewCandidate",
+    "ResumeSkillReviewMode",
+    "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
 ]

@@ -1,7 +1,7 @@
-from typing import Any
+from typing import Annotated, Any
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, File, UploadFile, status
+from fastapi import APIRouter, File, Form, UploadFile, status
 from fastapi.responses import JSONResponse, Response
 
 from artifex.api.responses import api_error, api_success
@@ -20,6 +20,7 @@ from artifex.ingestion.resume_service import (
     ResumeService,
     UnsupportedResumeTypeError,
 )
+from artifex.models.resume import ResumeSkillReviewMode
 
 
 router = APIRouter(prefix="/resumes", tags=["resumes"], route_class=DishkaRoute)
@@ -39,6 +40,9 @@ router = APIRouter(prefix="/resumes", tags=["resumes"], route_class=DishkaRoute)
 async def parse_resume(
     service: FromDishka[ResumeService],
     file: UploadFile = File(...),
+    skill_review_mode: Annotated[ResumeSkillReviewMode, Form()] = (
+        ResumeSkillReviewMode.MANUAL
+    ),
 ) -> Any:
     content = await file.read(service.max_file_size_bytes + 1)
     try:
@@ -46,6 +50,7 @@ async def parse_resume(
             file_name=file.filename,
             declared_content_type=file.content_type,
             content=content,
+            skill_review_mode=skill_review_mode,
         )
     except ResumeFileTooLargeError:
         return JSONResponse(
@@ -72,6 +77,7 @@ async def parse_resume(
         resume_id=result.resume_id,
         file_name=result.file_name,
         parse_status="pending",
+        skill_review_mode=result.skill_review_mode,
     )
     return api_success(data.model_dump(mode="json"))
 
@@ -93,6 +99,7 @@ async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
         resume_id=result.resume_id,
         file_name=result.file_name,
         parse_status=result.parse_status,
+        skill_review_mode=result.skill_review_mode,
         candidate_profile=result.candidate_profile,
         warnings=result.warnings,
         failure=result.failure,
@@ -105,9 +112,7 @@ async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
     status_code=status.HTTP_204_NO_CONTENT,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )
-async def delete_resume(
-    resume_id: str, service: FromDishka[ResumeService]
-) -> Response:
+async def delete_resume(resume_id: str, service: FromDishka[ResumeService]) -> Response:
     try:
         await service.delete(resume_id)
     except ResumeNotFoundError:

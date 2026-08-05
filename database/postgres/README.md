@@ -764,15 +764,23 @@ CREATE INDEX ix_graph_snapshots_field_created_at
 15. `audit_logs`（已由 `20260720_0009` 创建）
 16. `outbox_events`（已由 `20260719_0007` 创建）
 17. `graph_snapshots`（已由 `20260727_0014` 创建）
-18. 简历域表（由 `20260803_0019` 创建基础表，`20260804_0020` 增强技能关系）：
+18. 简历域表（由 `20260803_0019` 创建基础表，`20260804_0020` 增强技能关系，
+    `20260805_0021` 增加新技能审核队列，`20260805_0022` 增加解析审核策略）：
     `resumes`、`resume_parse_runs`、`resume_skills`、
-    `resume_skill_aliases`、`resume_skill_relations`、`resume_run_skills`、
-    `resume_job_skill_mappings`
+    `resume_skill_aliases`、`resume_skill_relations`、
+    `resume_skill_review_candidates`、`resume_run_skills`、`resume_job_skill_mappings`
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
 `resume_skill_relations` 保存上下位、相关和禁止等价关系，`resume_run_skills` 保存
 规则融合后的置信度以及 resolved、needs_review、unresolved 或 ambiguous 状态。
+目录外技能以规范化名称聚合到 `resume_skill_review_candidates`。人工审核通过后创建
+`resume_skills` 和必要别名，并将关联的 `resume_run_skills` 回写为 `resolved`；驳回后
+保留候选及证据用于审计，并将关联记录标为 `unresolved`。该目录是简历抽取的受控词表，
+不直接等同于岗位技能目录。
+`resume_parse_runs.skill_review_mode` 保存每次解析采用的技能审核策略：`manual`
+会将目录外技能送入审核队列，`skip` 会直接返回抽取结果并将目录外技能标记为
+`unresolved`，不会写入审核队列或正式技能目录。
 未来人岗匹配通过
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 
