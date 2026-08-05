@@ -15,7 +15,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-TOOL_PATH = ROOT / "backend" / "tools" / "run_pipeline_e2e.py"
+TOOL_PATH = ROOT / "backend" / "tools" / "run_extraction_e2e.py"
 
 
 def load_tool() -> ModuleType:

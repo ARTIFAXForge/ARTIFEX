@@ -1,4 +1,8 @@
-"""Run the real ARTIFEX import-to-graph pipeline and export both databases.
+"""统一运行岗位或简历抽取 E2E。
+
+可用输入格式：岗位 ``.jsonl``、``.json``；简历 ``.pdf``、``.docx``、``.txt``、``.md``、``.markdown``。
+
+Run the real ARTIFEX import-to-graph pipeline and export both databases.
 
 The tool exercises the public HTTP contract while the application's real
 ImportWorker and GraphSyncWorker run in the FastAPI lifespan:
@@ -9,10 +13,10 @@ transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
 使用方法（在 ``backend/`` 目录执行，以加载常规 ``.env``）::
 
     # 使用新版 JSONL；每行一个直接包含 JD 文本的 JSON 对象
-    uv run python tools/run_pipeline_e2e.py -y --input input_jobs.jsonl
+    uv run python tools/run_extraction_e2e.py pipeline -y --input input_jobs.jsonl
 
     # 兼容 JSON 单对象或 JSON 数组
-    uv run python tools/run_pipeline_e2e.py -y --input input_jobs.json
+    uv run python tools/run_extraction_e2e.py pipeline -y --input input_jobs.json
 
 每次运行都会在目标确认后、创建 DataSource 前依次执行：
 
@@ -1947,7 +1951,7 @@ def run_pipeline(
     return report
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def pipeline_main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     run_id = make_run_id()
     output_dir: Path | None = None
@@ -2018,6 +2022,114 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"图谱网页：{output_dir / 'neo4j' / 'graph.html'}")
     print(f"完整报告：{output_dir / 'report.json'}")
     return 0
+
+
+def _resume_operator_name(value: str) -> str:
+    value = "-".join(value.strip().split())
+    value = "".join(c for c in value if c.isalnum() or c in "._-")
+    return value[:80] or "unknown-operator"
+
+
+def _resume_parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    """Parse resume-mode options; PDF/DOCX/TXT/MD/Markdown are supported."""
+    parser = argparse.ArgumentParser(description="上传简历并等待 ResumeWorker 完成解析")
+    parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, default=REPOSITORY_ROOT / "outputs" / "resume-e2e")
+    parser.add_argument("--timeout-seconds", type=float, default=300.0)
+    parser.add_argument("--poll-interval", type=float, default=1.0)
+    parser.add_argument("--operator", default="operator")
+    args = parser.parse_args(list(argv))
+    args.input = args.input.expanduser().resolve()
+    if not args.input.is_file():
+        parser.error(f"--input 文件不存在：{args.input}")
+    if args.input.suffix.lower() not in {".pdf", ".docx", ".txt", ".md", ".markdown"}:
+        parser.error("--input 仅支持 PDF、DOCX、TXT、MD 和 Markdown")
+    if args.timeout_seconds <= 0 or args.poll_interval <= 0:
+        parser.error("超时时间和轮询间隔必须大于 0")
+    if not args.operator.strip():
+        parser.error("--operator 不能为空")
+    return args
+
+
+def _resume_write_json(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+
+
+def _resume_error_message(payload: Any) -> str:
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        error = payload["error"]
+        return f"{error.get('code')}: {error.get('message')}"
+    return str(payload)
+
+
+def resume_main(argv: Sequence[str]) -> int:
+    args = _resume_parse_args(argv)
+    suffix = args.input.suffix.lower()
+    media_types = {
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".markdown": "text/markdown",
+    }
+    run_id = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S") + f"-{_resume_operator_name(args.operator)}-{uuid4().hex[:8]}"
+    output_dir = args.output_root.expanduser().resolve() / run_id
+    output_dir.mkdir(parents=True, exist_ok=False)
+    print(f"[output] {output_dir}")
+    try:
+        from artifex.main import create_app
+
+        started = time.monotonic()
+        with TestClient(create_app()) as client:
+            response = client.post(
+                "/api/v1/resumes/parse",
+                files={"file": (args.input.name, args.input.read_bytes(), media_types[suffix])},
+            )
+            payload = response.json()
+            if response.status_code != 202 or payload.get("success") is not True:
+                raise RuntimeError(f"简历上传失败 HTTP {response.status_code}: {_resume_error_message(payload)}")
+            resume_id = payload["data"]["resume_id"]
+            deadline = time.monotonic() + args.timeout_seconds
+            detail: dict[str, Any] | None = None
+            while time.monotonic() < deadline:
+                response = client.get(f"/api/v1/resumes/{resume_id}")
+                payload = response.json()
+                if response.status_code != 200 or payload.get("success") is not True:
+                    raise RuntimeError(f"简历查询失败 HTTP {response.status_code}: {_resume_error_message(payload)}")
+                detail = payload["data"]
+                if detail.get("parse_status") in {"succeeded", "failed", "cancelled"}:
+                    break
+                time.sleep(args.poll_interval)
+            if detail is None or detail.get("parse_status") not in {"succeeded", "failed", "cancelled"}:
+                raise RuntimeError(f"简历解析超时：resume_id={resume_id}")
+            _resume_write_json(output_dir / "result.json", detail)
+            report = {"format": "artifex-resume-e2e-report-v1", "run_id": run_id, "resume_id": resume_id, "status": detail.get("parse_status"), "result": detail, "duration_seconds": round(time.monotonic() - started, 3), "finished_at": datetime.now().astimezone()}
+            _resume_write_json(output_dir / "report.json", report)
+            if detail.get("parse_status") != "succeeded":
+                raise RuntimeError(f"简历解析失败：{_resume_error_message(detail.get('failure'))}")
+        print(f"简历 E2E 测试通过：resume_id={resume_id}")
+        print(f"结果：{output_dir / 'result.json'}")
+        print(f"报告：{output_dir / 'report.json'}")
+        return 0
+    except Exception as error:
+        _resume_write_json(output_dir / "report.json", {"format": "artifex-resume-e2e-report-v1", "run_id": run_id, "status": "failed", "finished_at": datetime.now().astimezone(), "error": {"type": type(error).__name__, "message": str(error)}})
+        print(f"简历 E2E 测试失败：{error}", file=sys.stderr)
+        return 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if not arguments or arguments[0] in {"-h", "--help"}:
+        print(__doc__)
+        print("用法：run_extraction_e2e.py pipeline|resume [参数]")
+        return 0 if arguments else 2
+    mode, *rest = arguments
+    if mode == "pipeline":
+        return pipeline_main(rest)
+    if mode == "resume":
+        return resume_main(rest)
+    print(f"未知模式：{mode}；可选模式：pipeline、resume", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

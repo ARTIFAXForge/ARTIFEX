@@ -669,6 +669,20 @@ JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一
 
 ## 运行测试
 
+### 简历解析一键 E2E
+
+从 `backend/` 目录执行。脚本会在进程内启动真实 FastAPI lifespan 和
+`ResumeWorker`，通过公开 HTTP 接口上传一份简历并等待解析完成；不会清空数据库，
+也不会删除上传的简历文件。
+
+```bash
+uv run python tools/run_resume_e2e.py --input /path/to/resume.pdf
+```
+
+支持 PDF、DOCX、TXT 和 Markdown。默认等待 300 秒，报告写入
+`../outputs/resume-e2e/<run-id>/`；可用 `--timeout-seconds` 和 `--poll-interval`
+调整等待参数。解析结果在 `result.json`，完整诊断在 `report.json`。
+
 运行全部测试：
 
 ```bash
