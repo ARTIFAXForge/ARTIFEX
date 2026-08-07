@@ -102,6 +102,35 @@ class AuditLogRepository:
         self._session.add(audit_log)
         return audit_log
 
+    def record_resume_skill_candidate_review(
+        self,
+        *,
+        candidate_id: str,
+        action: str,
+        actor_id: str,
+        proposed_name: str,
+        resume_skill_id: str | None,
+        note: str | None,
+        request_id: str | None,
+    ) -> AuditLog:
+        after_data: dict[str, Any] = {"status": action}
+        if resume_skill_id is not None:
+            after_data["resume_skill_id"] = resume_skill_id
+        if note is not None:
+            after_data["note"] = note
+        audit_log = AuditLog(
+            actor_type="user",
+            actor_id=actor_id,
+            action=f"resume_skill_candidate.{action}",
+            resource_type="resume_skill_candidate",
+            resource_id=candidate_id,
+            before_data={"status": "pending", "proposed_name": proposed_name},
+            after_data=after_data,
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
     async def list(
         self,
         *,

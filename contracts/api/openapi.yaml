@@ -935,6 +935,8 @@ paths:
                 file:
                   type: string
                   format: binary
+                skill_review_mode:
+                  $ref: "#/components/schemas/ResumeSkillReviewMode"
       responses:
         "202":
           description: 简历解析任务已受理
@@ -973,6 +975,107 @@ paths:
                   externalValue: ./examples/resume-parse.json
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /resume-skill-candidates:
+    get:
+      tags: [resumes]
+      summary: 查询简历新技能待审核队列
+      operationId: listResumeSkillCandidates
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ResumeSkillReviewStatus"
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: 简历新技能候选分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeSkillCandidateListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/resume-skill-candidate-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /resume-skill-candidates/{candidate_id}/approve:
+    post:
+      tags: [resumes]
+      summary: 审核通过简历新技能并写入正式目录
+      operationId: approveResumeSkillCandidate
+      parameters:
+        - name: candidate_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveResumeSkillCandidateRequest"
+      responses:
+        "200":
+          description: 审核通过后的候选技能
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeSkillCandidateResponse"
+              examples:
+                default:
+                  externalValue: ./examples/resume-skill-candidate-review-response.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resume-skill-candidates/{candidate_id}/reject:
+    post:
+      tags: [resumes]
+      summary: 驳回简历新技能候选
+      operationId: rejectResumeSkillCandidate
+      parameters:
+        - name: candidate_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectResumeSkillCandidateRequest"
+      responses:
+        "200":
+          description: 已驳回的候选技能
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeSkillCandidateResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
     delete:
       tags: [resumes]
       summary: 删除简历解析结果
@@ -2299,7 +2402,7 @@ components:
           enum: [resolved, needs_review, unresolved, ambiguous]
         resolution_method:
           type: [string, "null"]
-          enum: [exact_name, alias, normalized_name, fuzzy, null]
+          enum: [exact_name, alias, normalized_name, fuzzy, manual_review, null]
         mapped_job_skills:
           type: array
           items:
@@ -2318,6 +2421,145 @@ components:
           type: number
           minimum: 0
           maximum: 1
+
+    ResumeSkillReviewStatus:
+      type: string
+      enum: [pending, approved, rejected]
+
+    ResumeSkillReviewMode:
+      type: string
+      enum: [manual, skip]
+      default: manual
+
+    ResumeSkillCandidateEvidence:
+      type: object
+      required: [resume_id, parse_run_id, skill_name, confidence, evidence_text]
+      properties:
+        resume_id:
+          type: string
+        parse_run_id:
+          type: string
+        skill_name:
+          type: string
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence_text:
+          type: string
+
+    ResumeSkillReviewCandidate:
+      type: object
+      required: [candidate_id, proposed_name, normalized_name, proposed_category, confidence, status, occurrence_count, evidence_examples, approved_resume_skill_id, reviewed_by, review_note, reviewed_at, created_at, updated_at]
+      properties:
+        candidate_id:
+          type: string
+        proposed_name:
+          type: string
+        normalized_name:
+          type: string
+        proposed_category:
+          oneOf:
+            - $ref: "#/components/schemas/SkillCategory"
+            - type: "null"
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        status:
+          $ref: "#/components/schemas/ResumeSkillReviewStatus"
+        occurrence_count:
+          type: integer
+          minimum: 0
+        evidence_examples:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeSkillCandidateEvidence"
+        approved_resume_skill_id:
+          type: [string, "null"]
+        reviewed_by:
+          type: [string, "null"]
+        review_note:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ApproveResumeSkillCandidateRequest:
+      type: object
+      additionalProperties: false
+      required: [canonical_name, category, actor_id]
+      properties:
+        canonical_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        aliases:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        description:
+          type: [string, "null"]
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        note:
+          type: [string, "null"]
+
+    RejectResumeSkillCandidateRequest:
+      type: object
+      additionalProperties: false
+      required: [actor_id, note]
+      properties:
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        note:
+          type: string
+          minLength: 1
+
+    ResumeSkillCandidateListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [items, page, page_size, total, has_next]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/ResumeSkillReviewCandidate"
+                page:
+                  type: integer
+                page_size:
+                  type: integer
+                total:
+                  type: integer
+                has_next:
+                  type: boolean
+
+    ResumeSkillCandidateResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeSkillReviewCandidate"
 
     CreateMatchRequest:
       type: object
@@ -2849,7 +3091,7 @@ components:
           properties:
             data:
               type: object
-              required: [resume_id, file_name, parse_status]
+              required: [resume_id, file_name, parse_status, skill_review_mode]
               properties:
                 resume_id:
                   type: string
@@ -2858,6 +3100,8 @@ components:
                 parse_status:
                   type: string
                   const: pending
+                skill_review_mode:
+                  $ref: "#/components/schemas/ResumeSkillReviewMode"
 
     ResumeParseResponse:
       allOf:
@@ -2866,7 +3110,7 @@ components:
           properties:
             data:
               type: object
-              required: [resume_id, file_name, parse_status, candidate_profile, warnings, failure]
+              required: [resume_id, file_name, parse_status, skill_review_mode, candidate_profile, warnings, failure]
               properties:
                 resume_id:
                   type: string
@@ -2874,6 +3118,8 @@ components:
                   type: string
                 parse_status:
                   $ref: "#/components/schemas/TaskStatus"
+                skill_review_mode:
+                  $ref: "#/components/schemas/ResumeSkillReviewMode"
                 candidate_profile:
                   oneOf:
                     - $ref: "#/components/schemas/CandidateProfile"

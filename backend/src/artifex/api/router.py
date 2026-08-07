@@ -11,6 +11,9 @@ from artifex.api.routers.imports import router as imports_router
 from artifex.api.routers.jobs import router as jobs_router
 from artifex.api.routers.reviews import router as reviews_router
 from artifex.api.routers.resumes import router as resumes_router
+from artifex.api.routers.resume_skill_reviews import (
+    router as resume_skill_reviews_router,
+)
 from artifex.api.routers.skills import router as skills_router
 
 api_router = APIRouter(prefix="/api/v1")
@@ -25,3 +28,4 @@ api_router.include_router(skills_router)
 api_router.include_router(reviews_router)
 api_router.include_router(audit_router)
 api_router.include_router(resumes_router)
+api_router.include_router(resume_skill_reviews_router)

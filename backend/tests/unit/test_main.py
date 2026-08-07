@@ -172,7 +172,12 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             "dependencies": {
                 "postgres": {"status": "ok", "latency_ms": 1},
                 "neo4j": {"status": "ok", "latency_ms": 1},
-                "vector_store": {"status": "ok", "latency_ms": 1, "collections": 0, "transport": "http"},
+                "vector_store": {
+                    "status": "ok",
+                    "latency_ms": 1,
+                    "collections": 0,
+                    "transport": "http",
+                },
                 "llm": {"status": "ok", "latency_ms": 1},
             },
         }
@@ -245,15 +250,18 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}/rerun",
         "/api/v1/imports/{task_id}/retry-failed",
         "/api/v1/jobs",
-            "/api/v1/jobs/{job_id}",
-            "/api/v1/resumes/parse",
-            "/api/v1/resumes/{resume_id}",
-            "/api/v1/review-items",
+        "/api/v1/jobs/{job_id}",
+        "/api/v1/resume-skill-candidates",
+        "/api/v1/resume-skill-candidates/{candidate_id}/approve",
+        "/api/v1/resume-skill-candidates/{candidate_id}/reject",
+        "/api/v1/resumes/parse",
+        "/api/v1/resumes/{resume_id}",
+        "/api/v1/review-items",
         "/api/v1/review-items/{resource_type}/{resource_id}/transitions",
         "/api/v1/skills",
         "/api/v1/skills/merge",
     ]
-    dependency_responses = response.json()["paths"][
-        "/api/v1/health/dependencies"
-    ]["get"]["responses"]
+    dependency_responses = response.json()["paths"]["/api/v1/health/dependencies"][
+        "get"
+    ]["responses"]
     assert set(dependency_responses) == {"200", "503"}

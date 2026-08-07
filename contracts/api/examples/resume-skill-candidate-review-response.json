@@ -1,0 +1,32 @@
+{
+  "success": true,
+  "data": {
+    "candidate_id": "rscand_001",
+    "proposed_name": "LangGraph",
+    "normalized_name": "langgraph",
+    "proposed_category": "data_ai",
+    "confidence": 0.91,
+    "status": "approved",
+    "occurrence_count": 2,
+    "evidence_examples": [
+      {
+        "resume_id": "resume_001",
+        "parse_run_id": "rprun_001",
+        "skill_name": "LangGraph",
+        "confidence": 0.91,
+        "evidence_text": "使用 LangGraph 构建多智能体工作流"
+      }
+    ],
+    "approved_resume_skill_id": "rskill_001",
+    "reviewed_by": "reviewer_001",
+    "review_note": "确认是独立技能",
+    "reviewed_at": "2026-08-05T04:05:00Z",
+    "created_at": "2026-08-05T04:00:00Z",
+    "updated_at": "2026-08-05T04:05:00Z"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_resume_skill_candidate_review",
+    "timestamp": "2026-08-05T04:05:00Z"
+  }
+}

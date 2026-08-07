@@ -30,6 +30,7 @@ from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.review_workflow import ReviewWorkflowService
+from artifex.ontology.resume_skill_review import ResumeSkillReviewService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
@@ -267,6 +268,15 @@ class AppProvider(Provider):
             extractor,
             settings.resume_max_file_size_bytes,
         )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_resume_skill_review_service(
+        self,
+        repository: ResumeRepository,
+        audit_repository: AuditLogRepository,
+        session: AsyncSession,
+    ) -> ResumeSkillReviewService:
+        return ResumeSkillReviewService(repository, audit_repository, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_graph_service(

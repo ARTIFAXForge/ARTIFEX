@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.responses import JSONResponse
 from pydantic_ai.models.test import TestModel
@@ -14,6 +14,9 @@ from artifex.api.routers.resumes import get_resume, parse_resume
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
 from artifex.extraction.resume import (
+    ResumeExtractedSkill,
+    ResumeExtractionOutcome,
+    ResumeExtractionResult,
     ResumeExtractor,
     ResumeLLMExtractionResult,
     calculate_experience_months,
@@ -26,7 +29,12 @@ from artifex.ingestion.resume_service import (
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
 from artifex.models import Base
-from artifex.models.resume import Resume, ResumeParseRun, ResumeRunSkill
+from artifex.models.resume import (
+    Resume,
+    ResumeParseRun,
+    ResumeRunSkill,
+    ResumeSkillReviewMode,
+)
 from artifex.ontology.resume_skill import (
     ResumeSkillCandidate,
     ResumeSkillCatalogEntry,
@@ -36,7 +44,7 @@ from artifex.ontology.resume_skill import (
     resolution_status_for_confidence,
 )
 from artifex.storage.files import ResumeFileStorage
-from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
 
 
 def make_extractor() -> MagicMock:
@@ -182,22 +190,21 @@ def test_resume_candidate_recall_deduplicates_evidence_with_its_section() -> Non
         ],
         warnings=[],
     )
-    catalog = [
-        ResumeSkillCatalogEntry(
-            "rskill_python", "Python", "python", "language"
-        )
-    ]
+    catalog = [ResumeSkillCatalogEntry("rskill_python", "Python", "python", "language")]
 
     candidate = recall_resume_skill_candidates(cleaning, catalog)[0]
 
     assert candidate.evidence_segment_ids == (segment_id,)
     assert candidate.evidence_sections == ("skills",)
-    assert calculate_resume_skill_confidence(
-        candidate,
-        mention_status="used",
-        evidence_segment_ids=[segment_id],
-        level=None,
-    ) > 0
+    assert (
+        calculate_resume_skill_confidence(
+            candidate,
+            mention_status="used",
+            evidence_segment_ids=[segment_id],
+            level=None,
+        )
+        > 0
+    )
 
 
 def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
@@ -232,6 +239,104 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     assert process_calls == 2
 
 
+def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
+    worker = object.__new__(ResumeWorker)
+    worker._worker_id = "worker_001"
+    session = MagicMock(spec=AsyncSession)
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=False)
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=False)
+    session.begin.return_value = transaction_context
+    worker._session_factory = MagicMock(return_value=session_context)
+
+    run = ResumeParseRun(
+        parse_run_id="rprun_001",
+        resume_id="resume_001",
+        run_no=1,
+        status="running",
+        attempt_count=1,
+        skill_review_mode="skip",
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+        locked_by="worker_001",
+        locked_until=datetime.now(UTC),
+    )
+    repository = MagicMock(spec=ResumeRepository)
+    repository.lock_claim = AsyncMock(return_value=run)
+    repository.delete_run_skills = AsyncMock()
+    repository.upsert_review_candidate = AsyncMock()
+    repository.flush = AsyncMock()
+    claim = ResumeParseClaim(
+        parse_run_id="rprun_001",
+        resume_id="resume_001",
+        attempt_count=1,
+        object_key="resumes/resume_001/source.txt",
+        file_name="resume.txt",
+        media_type="text/plain",
+        skill_review_mode="skip",
+    )
+    cleaning = ResumeCleaningResult(
+        content_hash="b" * 64,
+        segments=[
+            {
+                "segment_id": "seg_0123456789abcdef",
+                "text": "使用 LangGraph",
+                "section": "skills",
+                "position": 0,
+            }
+        ],
+        warnings=[],
+    )
+    outcome = ResumeExtractionOutcome(
+        result=ResumeExtractionResult(
+            schema_version="1.0.0",
+            education=[],
+            work_experience_years=0,
+            work_experiences=[],
+            project_experiences=[],
+            skills=[
+                ResumeExtractedSkill(
+                    resume_skill_id=None,
+                    name="LangGraph",
+                    category="data_ai",
+                    confidence=0.9,
+                    evidence_segment_ids=["seg_0123456789abcdef"],
+                    resolution_status="needs_review",
+                    resolution_method=None,
+                )
+            ],
+            overall_confidence=0.9,
+            warnings=[],
+        ),
+        raw_response={},
+        input_tokens=1,
+        output_tokens=1,
+        latency_ms=1,
+    )
+
+    with patch(
+        "artifex.ingestion.resume_worker.ResumeRepository",
+        return_value=repository,
+    ):
+        saved = asyncio.run(worker._save_success(claim, cleaning, outcome))
+
+    assert saved is True
+    repository.upsert_review_candidate.assert_not_awaited()
+    row = repository.add_run_skills.call_args.args[0][0]
+    assert row.review_candidate_id is None
+    assert row.resume_skill_id is None
+    assert row.resolution_status == "unresolved"
+    assert row.resolution_method is None
+
+
 def test_resume_llm_decisions_cannot_add_skills_or_foreign_evidence() -> None:
     candidate = ResumeSkillCandidate(
         candidate_skill_id="rskill_python",
@@ -254,6 +359,7 @@ def test_resume_llm_decisions_cannot_add_skills_or_foreign_evidence() -> None:
                 "evidence_segment_ids": ["seg_0123456789abcdef"],
             },
         ],
+        "discovered_skills": [],
         "warnings": [],
     }
 
@@ -352,6 +458,7 @@ def test_resume_extractor_confirms_only_candidate_and_fuses_rule_confidence() ->
                         "evidence_segment_ids": [evidence_id],
                     }
                 ],
+                "discovered_skills": [],
                 "warnings": [],
             }
         ),
@@ -368,6 +475,82 @@ def test_resume_extractor_confirms_only_candidate_and_fuses_rule_confidence() ->
     assert outcome.result.work_experience_years == 1.0
 
 
+def test_resume_extractor_discovers_catalog_missing_skill_for_review() -> None:
+    cleaner = ResumeCleaningService(MagicMock())
+    cleaning = asyncio.run(
+        cleaner.clean(
+            content="项目经历\n\n使用 LangGraph 构建多智能体工作流".encode(),
+            media_type="text/plain",
+            filename="resume.txt",
+        )
+    )
+    evidence_id = cleaning.segments[1].segment_id
+    extractor = ResumeExtractor(
+        TestModel(
+            custom_output_args={
+                "schema_version": "1.0.0",
+                "education": [],
+                "work_experiences": [],
+                "project_experiences": [],
+                "skill_decisions": [],
+                "discovered_skills": [
+                    {
+                        "name": "LangGraph",
+                        "category": "data_ai",
+                        "mention_status": "used",
+                        "level": None,
+                        "experience_months": None,
+                        "evidence_segment_ids": [evidence_id],
+                    }
+                ],
+                "warnings": [],
+            }
+        ),
+        make_settings(),
+    )
+
+    outcome = asyncio.run(extractor.extract(cleaning, []))
+
+    assert len(outcome.result.skills) == 1
+    skill = outcome.result.skills[0]
+    assert skill.resume_skill_id is None
+    assert skill.name == "LangGraph"
+    assert skill.category == "data_ai"
+    assert skill.resolution_status == "needs_review"
+    assert skill.resolution_method is None
+    assert 0 < outcome.result.overall_confidence < 1
+
+
+def test_resume_extractor_uses_zero_confidence_when_no_skill_is_extracted() -> None:
+    cleaner = ResumeCleaningService(MagicMock())
+    cleaning = asyncio.run(
+        cleaner.clean(
+            content="个人简介\n\n应届毕业生".encode(),
+            media_type="text/plain",
+            filename="resume.txt",
+        )
+    )
+    extractor = ResumeExtractor(
+        TestModel(
+            custom_output_args={
+                "schema_version": "1.0.0",
+                "education": [],
+                "work_experiences": [],
+                "project_experiences": [],
+                "skill_decisions": [],
+                "discovered_skills": [],
+                "warnings": [],
+            }
+        ),
+        make_settings(),
+    )
+
+    outcome = asyncio.run(extractor.extract(cleaning, []))
+
+    assert outcome.result.skills == []
+    assert outcome.result.overall_confidence == 0.0
+
+
 def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     service, repository, storage, _ = make_service()
 
@@ -380,6 +563,7 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     )
 
     assert result.parse_status == "pending"
+    assert result.skill_review_mode == "manual"
     assert result.resume_id.startswith("resume_")
     storage.save.assert_awaited_once()
     resume = repository.add_resume.call_args.args[0]
@@ -388,8 +572,26 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     assert resume.object_key == "resumes/resume_test/source.txt"
     assert run.resume_id == resume.resume_id
     assert run.status == "pending"
+    assert run.skill_review_mode == "manual"
     assert len(run.extraction_fingerprint) == 64
     repository.flush.assert_awaited_once_with()
+
+
+def test_service_persists_skip_review_mode() -> None:
+    service, repository, _, _ = make_service()
+
+    result = asyncio.run(
+        service.create(
+            file_name="candidate.txt",
+            declared_content_type="text/plain",
+            content="使用 LangGraph 开发智能体".encode(),
+            skill_review_mode=ResumeSkillReviewMode.SKIP,
+        )
+    )
+
+    run = repository.add_parse_run.call_args.args[0]
+    assert result.skill_review_mode == "skip"
+    assert run.skill_review_mode == "skip"
 
 
 def test_service_rejects_oversized_resume_before_storage_write() -> None:
@@ -431,6 +633,7 @@ def test_service_gets_enriched_independent_resume_skill() -> None:
             run_no=1,
             status="succeeded",
             attempt_count=1,
+            skill_review_mode="manual",
             model_name="test-model",
             parser_version="resume-cleaner/1.0.0",
             prompt_version="1.0.0",
@@ -507,6 +710,7 @@ def test_get_endpoint_returns_nullable_pending_profile() -> None:
             resume_id="resume_001",
             file_name="resume.txt",
             parse_status="pending",
+            skill_review_mode="manual",
             candidate_profile=None,
             warnings=[],
             failure=None,
@@ -517,6 +721,7 @@ def test_get_endpoint_returns_nullable_pending_profile() -> None:
 
     assert result["data"]["candidate_profile"] is None
     assert result["data"]["parse_status"] == "pending"
+    assert result["data"]["skill_review_mode"] == "manual"
 
 
 def test_openapi_declares_async_resume_contract() -> None:
@@ -532,6 +737,19 @@ def test_openapi_declares_async_resume_contract() -> None:
     assert get["responses"]["200"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/ResumeParseResponse"
     }
+    multipart = parse["requestBody"]["content"]["multipart/form-data"]["schema"]
+    multipart_schema = schema["components"]["schemas"][
+        multipart["$ref"].rsplit("/", 1)[-1]
+    ]
+    assert multipart_schema["properties"]["skill_review_mode"]["$ref"].endswith(
+        "/ResumeSkillReviewMode"
+    )
+    assert multipart_schema["properties"]["skill_review_mode"]["default"] == "manual"
+    assert schema["components"]["schemas"]["ResumeSkillReviewMode"] == {
+        "type": "string",
+        "enum": ["manual", "skip"],
+        "title": "ResumeSkillReviewMode",
+    }
 
 
 def test_resume_models_are_registered_on_shared_metadata() -> None:
@@ -541,6 +759,7 @@ def test_resume_models_are_registered_on_shared_metadata() -> None:
         "resume_skills",
         "resume_skill_aliases",
         "resume_skill_relations",
+        "resume_skill_review_candidates",
         "resume_run_skills",
         "resume_job_skill_mappings",
     } <= set(Base.metadata.tables)
