@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.field import (
@@ -16,6 +17,7 @@ from artifex.api.schemas.field import (
     UpdateOccupationFieldRequest,
 )
 from artifex.models.enums import ReviewStatus
+from artifex.identity.permissions import Permission
 from artifex.ontology.field_service import (
     CreateOccupationFieldCommand,
     OccupationFieldAlreadyExistsError,
@@ -29,7 +31,7 @@ from artifex.ontology.field_service import (
 router = APIRouter(
     prefix="/fields",
     tags=["fields"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 validation_error_response = {
@@ -60,6 +62,7 @@ def _transition_conflict(error: OccupationFieldTransitionError) -> JSONResponse:
     response_model=OccupationFieldListResponse,
     responses=validation_error_response,
 )
+@require_workspace(Permission.CATALOG_READ)
 async def list_occupation_fields(
     service: FromDishka[OccupationFieldService],
     page: int = Query(default=1, ge=1),
@@ -94,6 +97,7 @@ async def list_occupation_fields(
         },
     },
 )
+@require_workspace(Permission.CATALOG_EDIT)
 async def create_occupation_field(
     payload: CreateOccupationFieldRequest,
     service: FromDishka[OccupationFieldService],
@@ -127,6 +131,7 @@ async def create_occupation_field(
         }
     },
 )
+@require_workspace(Permission.CATALOG_READ)
 async def get_occupation_field(
     code: FieldCode,
     service: FromDishka[OccupationFieldService],
@@ -155,6 +160,7 @@ async def get_occupation_field(
         },
     },
 )
+@require_workspace(Permission.CATALOG_EDIT)
 async def update_occupation_field(
     code: FieldCode,
     payload: UpdateOccupationFieldRequest,

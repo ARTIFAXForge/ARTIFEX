@@ -17,6 +17,7 @@ import sys
 
 from artifex.core.settings import Settings
 from artifex.graph.rebuild import GraphRebuilder
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.storage.neo4j import (
     create_neo4j_driver,
     create_neo4j_session_factory,
@@ -36,6 +37,11 @@ def parse_args() -> argparse.Namespace:
         "--replace",
         action="store_true",
         help="先清空 Neo4j 业务图，再执行完整重建",
+    )
+    parser.add_argument(
+        "--workspace-id",
+        default=DEFAULT_WORKSPACE_ID,
+        help=f"只构建指定 Workspace 的图谱，默认 {DEFAULT_WORKSPACE_ID}",
     )
     parser.add_argument(
         "-y",
@@ -79,8 +85,12 @@ async def async_main() -> int:
             settings.neo4j_db,
         ).check()
         rebuilder = GraphRebuilder(
-            create_postgres_session_factory(postgres_engine),
+            create_postgres_session_factory(
+                postgres_engine,
+                workspace_id=args.workspace_id,
+            ),
             create_neo4j_session_factory(neo4j_driver, settings),
+            workspace_id=args.workspace_id,
         )
         result = await rebuilder.rebuild(replace=args.replace)
         action = "完整重建" if result.replaced_graph else "幂等更新"

@@ -727,7 +727,7 @@ def _patch_skill_resolution_outbox_session(
     monkeypatch.setattr(
         tool,
         "create_postgres_session_factory",
-        lambda _engine: FakeSession,
+        lambda _engine, **_kwargs: FakeSession,
     )
     return dispose
 

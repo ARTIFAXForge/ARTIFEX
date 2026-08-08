@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from artifex.models.base import DEFAULT_WORKSPACE_ID
+
 
 @dataclass(frozen=True, slots=True)
 class GraphSource:
@@ -99,9 +101,11 @@ class JobGraphProjection:
     confidence: float
     published_at: datetime | None
     skills: tuple[GraphSkillRelation, ...]
+    workspace_id: str = DEFAULT_WORKSPACE_ID
 
     def to_cypher_parameters(self) -> dict[str, object]:
         return {
+            "workspace_id": self.workspace_id,
             "job": {
                 "job_id": self.job_id,
                 "job_version_id": self.job_version_id,

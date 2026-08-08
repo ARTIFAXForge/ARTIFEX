@@ -364,7 +364,7 @@ def test_cli_closes_created_llm_client_and_honors_opt_out(
     monkeypatch.setattr(
         tool,
         "create_postgres_session_factory",
-        lambda _engine: MagicMock(),
+        lambda _engine, **_kwargs: MagicMock(),
     )
     monkeypatch.setattr(tool, "create_llm_model", create_model)
     monkeypatch.setattr(tool, "SkillAbstainReviewer", MagicMock())
@@ -407,7 +407,7 @@ def test_cli_disposes_engine_when_llm_client_close_fails(
     monkeypatch.setattr(
         tool,
         "create_postgres_session_factory",
-        lambda _engine: MagicMock(),
+        lambda _engine, **_kwargs: MagicMock(),
     )
     monkeypatch.setattr(
         tool,
@@ -476,7 +476,7 @@ def test_interactive_apply_releases_global_lock_before_confirmation(
     monkeypatch.setattr(
         tool,
         "create_postgres_session_factory",
-        lambda _engine: MagicMock(),
+        lambda _engine, **_kwargs: MagicMock(),
     )
     monkeypatch.setattr(tool, "SkillResolutionRunLock", lambda _engine: run_lock)
     monkeypatch.setattr(tool, "get_database_name", AsyncMock(return_value="testdb"))
@@ -537,7 +537,7 @@ def test_cli_returns_incomplete_when_llm_budget_has_another_page(
     monkeypatch.setattr(
         tool,
         "create_postgres_session_factory",
-        lambda _engine: MagicMock(),
+        lambda _engine, **_kwargs: MagicMock(),
     )
     monkeypatch.setattr(tool, "SkillResolutionRunLock", lambda _engine: run_lock)
     monkeypatch.setattr(tool, "get_database_name", AsyncMock(return_value="testdb"))

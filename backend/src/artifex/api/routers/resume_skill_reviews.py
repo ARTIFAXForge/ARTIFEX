@@ -1,9 +1,10 @@
 from typing import Annotated, Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Query, status
+from dishka.integrations.fastapi import FromDishka
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.resume_skill_review import (
@@ -15,6 +16,8 @@ from artifex.api.schemas.resume_skill_review import (
     ResumeSkillReviewCandidatePage,
 )
 from artifex.core.middleware import request_id_var
+from artifex.identity.permissions import Permission
+from artifex.identity.types import Principal
 from artifex.models.resume import ResumeSkillReviewStatus
 from artifex.ontology.resume_skill_review import (
     ApproveResumeSkillCandidateCommand,
@@ -28,7 +31,7 @@ from artifex.ontology.resume_skill_review import (
 router = APIRouter(
     prefix="/resume-skill-candidates",
     tags=["resumes"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 validation_error_response = {
@@ -45,6 +48,7 @@ validation_error_response = {
     response_model=ResumeSkillCandidateListResponse,
     responses=validation_error_response,
 )
+@require_workspace(Permission.CATALOG_READ)
 async def list_resume_skill_candidates(
     service: FromDishka[ResumeSkillReviewService],
     status_filter: Annotated[
@@ -81,11 +85,14 @@ async def list_resume_skill_candidates(
         status.HTTP_409_CONFLICT: {"model": ErrorResponse},
     },
 )
+@require_workspace(Permission.CATALOG_REVIEW)
 async def approve_resume_skill_candidate(
     candidate_id: str,
     payload: ApproveResumeSkillCandidateRequest,
+    request: Request,
     service: FromDishka[ResumeSkillReviewService],
 ) -> Any:
+    principal: Principal = request.state.principal
     try:
         result = await service.approve(
             ApproveResumeSkillCandidateCommand(
@@ -94,9 +101,10 @@ async def approve_resume_skill_candidate(
                 category=payload.category.value,
                 aliases=tuple(payload.aliases),
                 description=payload.description,
-                actor_id=payload.actor_id,
+                actor_id=principal.actor_id,
                 note=payload.note,
                 request_id=request_id_var.get() or None,
+                actor_type=principal.audit_actor_type,
             )
         )
     except ResumeSkillReviewCandidateNotFoundError:
@@ -123,18 +131,22 @@ async def approve_resume_skill_candidate(
         status.HTTP_409_CONFLICT: {"model": ErrorResponse},
     },
 )
+@require_workspace(Permission.CATALOG_REVIEW)
 async def reject_resume_skill_candidate(
     candidate_id: str,
     payload: RejectResumeSkillCandidateRequest,
+    request: Request,
     service: FromDishka[ResumeSkillReviewService],
 ) -> Any:
+    principal: Principal = request.state.principal
     try:
         result = await service.reject(
             RejectResumeSkillCandidateCommand(
                 candidate_id=candidate_id,
-                actor_id=payload.actor_id,
+                actor_id=principal.actor_id,
                 note=payload.note,
                 request_id=request_id_var.get() or None,
+                actor_type=principal.audit_actor_type,
             )
         )
     except ResumeSkillReviewCandidateNotFoundError:

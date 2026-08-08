@@ -1,9 +1,10 @@
 from typing import Annotated, Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, File, Form, UploadFile, status
 from fastapi.responses import JSONResponse, Response
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.resume import (
@@ -21,9 +22,12 @@ from artifex.ingestion.resume_service import (
     UnsupportedResumeTypeError,
 )
 from artifex.models.resume import ResumeSkillReviewMode
+from artifex.identity.permissions import Permission
 
 
-router = APIRouter(prefix="/resumes", tags=["resumes"], route_class=DishkaRoute)
+router = APIRouter(
+    prefix="/resumes", tags=["resumes"], route_class=AccessControlledRoute
+)
 
 
 @router.post(
@@ -37,6 +41,7 @@ router = APIRouter(prefix="/resumes", tags=["resumes"], route_class=DishkaRoute)
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE: {"model": ErrorResponse},
     },
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def parse_resume(
     service: FromDishka[ResumeService],
     file: UploadFile = File(...),
@@ -87,6 +92,7 @@ async def parse_resume(
     response_model=ResumeParseResponse,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
     try:
         result = await service.get(resume_id)
@@ -112,6 +118,7 @@ async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
     status_code=status.HTTP_204_NO_CONTENT,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def delete_resume(resume_id: str, service: FromDishka[ResumeService]) -> Response:
     try:
         await service.delete(resume_id)

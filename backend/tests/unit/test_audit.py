@@ -24,6 +24,7 @@ def test_audit_log_table_is_registered_in_metadata() -> None:
         "after_data",
         "request_id",
         "created_at",
+        "workspace_id",
     }
     assert table.columns.actor_type.nullable is True
     assert table.columns.actor_id.nullable is True

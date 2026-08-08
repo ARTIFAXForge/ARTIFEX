@@ -16,6 +16,7 @@ from artifex.models.job import (
 )
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 _LOCK_JOB_ID = text(
@@ -39,14 +40,16 @@ class JobSkillRepository:
         definition: str,
         confidence: float,
     ) -> JobVersion:
+        workspace_id = get_workspace_scope(self._session)
         await self._session.execute(
             _LOCK_JOB_ID,
-            {"job_id": job_id},
+            {"job_id": f"{workspace_id}:{job_id}"},
         )
         inserted_job_id = await self._session.scalar(
             insert(Job)
             .values(
                 job_id=job_id,
+                workspace_id=workspace_id,
                 identity_type="source_posting",
                 normalized_name=normalized_name,
                 field=field,
@@ -92,6 +95,7 @@ class JobSkillRepository:
         normalized_name: str,
         category: str,
     ) -> Skill:
+        workspace_id = get_workspace_scope(self._session)
         await lock_skill_names(self._session, [normalized_name])
         skill = await self._session.scalar(
             select(Skill).where(Skill.normalized_name == normalized_name)
@@ -111,6 +115,7 @@ class JobSkillRepository:
             insert(Skill)
             .values(
                 skill_id=proposed_skill_id,
+                workspace_id=workspace_id,
                 name=name,
                 normalized_name=normalized_name,
                 category=category,
@@ -149,11 +154,13 @@ class JobSkillRepository:
         raw_posting_id: str,
         contribution_weight: float | None = None,
     ) -> None:
+        workspace_id = get_workspace_scope(self._session)
         await self._session.execute(
             insert(JobVersionSource)
             .values(
                 job_version_id=job_version_id,
                 raw_posting_id=raw_posting_id,
+                workspace_id=workspace_id,
                 contribution_weight=contribution_weight,
             )
             .on_conflict_do_nothing()

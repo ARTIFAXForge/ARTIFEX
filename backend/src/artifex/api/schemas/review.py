@@ -15,10 +15,6 @@ NonEmptyString = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1),
 ]
-ActorId = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-]
 
 
 class ReviewItem(BaseModel):
@@ -52,7 +48,6 @@ class ReviewTransitionRequest(BaseModel):
 
     action: ReviewAction
     expected_status: ReviewStatus
-    actor_id: ActorId
     note: NonEmptyString | None = None
 
 

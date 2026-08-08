@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from artifex.api.routers.skills import merge_skills as merge_skills_endpoint
 from artifex.api.schemas.skill import CreateSkillRequest
 from artifex.api.schemas.skill import MergeSkillsRequest
+from artifex.identity.types import Principal
 from artifex.main import create_app
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_service import (
@@ -21,6 +22,7 @@ from artifex.ontology.skill_service import (
     SkillValidationError,
 )
 from artifex.storage.postgres.skills import MergeStats, SkillRepository
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 class FakeSkillRepository:
@@ -75,7 +77,16 @@ class FakeSkillRepository:
 class FakeAuditLogRepository:
     def __init__(self) -> None:
         self.skill_merge: (
-            tuple[str, list[str], str, MergeStats, str | None] | None
+            tuple[
+                str,
+                list[str],
+                str,
+                MergeStats,
+                str | None,
+                str | None,
+                str | None,
+            ]
+            | None
         ) = None
 
     def record_skill_merge(
@@ -86,6 +97,8 @@ class FakeAuditLogRepository:
         reason: str,
         stats: MergeStats,
         request_id: str | None = None,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
     ) -> None:
         self.skill_merge = (
             target_skill_id,
@@ -93,6 +106,8 @@ class FakeAuditLogRepository:
             reason,
             stats,
             request_id,
+            actor_type,
+            actor_id,
         )
 
 
@@ -255,6 +270,8 @@ def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
                 merged_skill_ids=["skill_py_dev"],
                 reason="synonym",
                 request_id="req_skill_merge_001",
+                actor_type="user",
+                actor_id="usr_editor",
             )
         )
     )
@@ -269,6 +286,7 @@ def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
         "synonym",
     )
     assert audit.skill_merge[4] == "req_skill_merge_001"
+    assert audit.skill_merge[5:] == ("user", "usr_editor")
     assert outbox.skill_merged == (
         "skill_python",
         ["skill_py_dev"],
@@ -328,6 +346,7 @@ def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
                 merged_skill_ids=["skill_py_dev"],
                 reason="manual merge",
             ),
+            _request_with_principal(),
             service,
         )
     )
@@ -337,8 +356,19 @@ def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
     assert payload["error"]["code"] == "SKILL_MERGE_IN_PROGRESS"
 
 
+def _request_with_principal() -> MagicMock:
+    request = MagicMock()
+    request.state.principal = Principal(
+        auth_kind="session",
+        actor_id="usr_editor",
+        user_id="usr_editor",
+    )
+    return request
+
+
 def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     target = Skill(
         skill_id="skill_python",
         name="Python",
@@ -384,6 +414,7 @@ def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> No
 
 def test_repository_locks_merge_names_in_deterministic_order() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     canonical_names = MagicMock()
     canonical_names.all.return_value = ["python development", "python"]
     aliases = MagicMock()
@@ -405,7 +436,12 @@ def test_repository_locks_merge_names_in_deterministic_order() -> None:
     assert [
         call.args[1]["normalized_name"]
         for call in session.execute.await_args_list[1:]
-    ] == ["py", "python", "python dev", "python development"]
+    ] == [
+        "ws_default:py",
+        "ws_default:python",
+        "ws_default:python dev",
+        "ws_default:python development",
+    ]
     assert all(
         "pg_advisory_xact_lock" in str(call.args[0])
         for call in session.execute.await_args_list[1:]
@@ -416,6 +452,7 @@ def test_repository_locks_merge_names_in_deterministic_order() -> None:
 
 def test_repository_uses_global_resolution_lock_for_manual_merge() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     session.scalar = AsyncMock(return_value=False)
 
     acquired = asyncio.run(SkillRepository(session).try_lock_resolution_run())

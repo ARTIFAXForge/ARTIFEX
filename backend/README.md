@@ -131,6 +131,19 @@ ARTIFEX_POSTGRES_POOL_SIZE=10
 ARTIFEX_POSTGRES_MAX_OVERFLOW=5
 ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS=30
 ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS=1800
+
+# Authentication and first-run owner bootstrap
+ARTIFEX_AUTH_SESSION_COOKIE_NAME=artifex_session
+ARTIFEX_AUTH_SESSION_TTL_SECONDS=43200
+ARTIFEX_AUTH_BOOTSTRAP_SESSION_TTL_SECONDS=900
+ARTIFEX_AUTH_BOOTSTRAP_CREDENTIAL_TTL_SECONDS=7200
+ARTIFEX_AUTH_INVITATION_TTL_SECONDS=604800
+ARTIFEX_AUTH_LOGIN_WINDOW_SECONDS=300
+ARTIFEX_AUTH_LOGIN_ACCOUNT_ATTEMPT_LIMIT=5
+ARTIFEX_AUTH_LOGIN_IP_ATTEMPT_LIMIT=30
+ARTIFEX_AUTH_LOGIN_LOCKOUT_SECONDS=900
+ARTIFEX_AUTH_COOKIE_SECURE=false
+ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 ```
 
 ### LLM 配置
@@ -427,6 +440,52 @@ http://127.0.0.1:8000
 * `app` 表示该模块中的 FastAPI 应用实例
 * `--reload` 表示检测到代码变化后自动重启服务，仅建议在开发环境使用
 
+## 账号、Workspace 与权限
+
+首次启动前必须先执行 PostgreSQL 和 Neo4j 迁移；迁移会创建默认 Organization 和
+Workspace。当默认 Organization 尚未记录初始 owner、且默认 Workspace 也没有
+owner 时，应用才会创建一次性 owner 账号，并把邮箱、随机密码和失效时间同时输出到
+控制台与
+`runtime/bootstrap/owner-credentials.json`。目录权限为 `0700`，文件权限为
+`0600`。控制台凭证仅在 owner 创建成功的第一次启动时输出一次，并紧跟在 Uvicorn
+的 `Application startup complete.` 之后；后续重启不会再次输出。未使用的凭证在
+后端重启后仍保持有效、不会重新生成或重新计算失效时间；它只会在首次成功登录后或
+生成两小时后失效。首次登录只能访问
+`GET /api/v1/auth/me`、退出和 `POST /api/v1/auth/bootstrap/complete`。完成初始化后
+必须换成正式邮箱、密码和名称，凭证文件会被删除。
+
+浏览器登录使用 HttpOnly 会话 Cookie；登录响应中的 `csrf_token` 必须通过
+`X-CSRF-Token` 回传给非只读请求。业务接口还必须通过 `X-Workspace-ID` 明确数据
+边界。API Key 使用 `Authorization: Bearer <token>`，仅绑定一个 Workspace，不需要
+CSRF，且不能访问账号管理接口。明文邀请 token 和 API Key 都只返回一次，数据库只
+保存 SHA-256 摘要；本地密码使用 Argon2id 保存。
+
+登录入口使用 PostgreSQL 共享限流状态：默认 5 分钟窗口内每个账号允许 5 次尝试、
+每个来源 IP 允许 30 次尝试，超限后锁定 15 分钟并返回 `429` 与 `Retry-After`。
+以上四个阈值可通过对应的 `ARTIFEX_AUTH_LOGIN_*` 环境变量调整。创建新的
+Organization 时，后端会在同一事务中把 `ws_default` 的已发布岗位领域复制到首个
+Workspace；因此首次创建 Organization 前应先运行
+`uv run python tools/seed_occupation_fields.py` 初始化默认目录。
+
+| 权限组 | owner | admin | data_manager | reviewer | analyst | viewer |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Workspace 查看 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Workspace 配置 | ✓ | ✓ |  |  |  |  |
+| 删除/转让 Workspace | ✓ |  |  |  |  |  |
+| 成员管理 | ✓ | ✓ |  |  |  |  |
+| 数据源与导入 | ✓ | ✓ | ✓ | 只读 | 只读 | 只读 |
+| 岗位/技能编辑 | ✓ | ✓ | ✓ | 审核 | 只读 | 只读 |
+| 知识库/图谱重建 | ✓ | ✓ | ✓ |  |  |  |
+| 分析/匹配/评测运行 | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| Agent 运行 | ✓ | ✓ | ✓ | Workspace 可选 | ✓ |  |
+| Agent 配置 | ✓ | ✓ |  |  |  |  |
+| 审计日志 | ✓ | ✓ |  |  |  |  |
+| API Key | ✓ | ✓ |  |  |  |  |
+
+`AuthIdentity(provider, subject)`、`IdentityProvider` 协议和
+`IdentityProviderRegistry` 是 OIDC、SAML 等 SSO 的扩展边界。未来接入 SSO 时复用
+现有 User、会话、Workspace 成员和 RBAC，不需要修改业务接口的鉴权方式。
+
 ## 健康检查
 
 启动完成后，可以访问健康检查接口：
@@ -473,7 +532,7 @@ http://127.0.0.1:8000/openapi.json
 
 ### 动态领域字典
 
-领域是独立的全局字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
+领域是独立的 Workspace 字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
 初始为 `draft`，再通过统一审核接口依次执行 `submit`、`approve` 和 `publish`。
 下一个岗位导入任务会自动读取全部 `published` 领域并将其作为本次 LLM 抽取的
 允许集合，无需重启服务。发布后可通过同一接口执行 `archive`；归档领域不再进入
@@ -539,8 +598,8 @@ uv run python tools/clear_graph.py
 过期请求返回 `409`。完整主线为
 `draft -> needs_review -> approved -> published -> archived`；审核也可进入
 `rejected`，被拒绝资源允许重新提交。`reject` 和
-`archive` 必须提供 `note`，每次成功迁移都会写入 `audit_logs`。当前项目尚未接入
-用户鉴权，因此暂由请求传入 `actor_id`；接入认证后应改为服务端身份注入。
+`archive` 必须提供 `note`，每次成功迁移都会写入 `audit_logs`。审计主体由服务端
+从当前会话或 API Key 注入，客户端不能伪造 `actor_id`。
 
 岗位审核使用详情接口返回的 `job_version_id`，且除归档当前生效发布版本外，只允许
 迁移岗位最新版本。发布状态、审计记录和 `job.published` Outbox 事件在同一个

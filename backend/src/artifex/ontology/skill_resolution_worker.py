@@ -9,6 +9,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.ontology.skill_resolution_runner import (
     SkillResolutionRunResult,
@@ -20,6 +21,10 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
 
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
@@ -31,6 +36,7 @@ _LLM_CONTINUATION_PAGE_KEY = "skill_resolution_llm_continuation_page"
 class _ClaimedRequestBatch:
     had_events: bool
     event_ids: tuple[str, ...]
+    workspace_id: str | None = None
 
 
 class SkillResolutionRunFailedError(RuntimeError):
@@ -82,6 +88,7 @@ class SkillResolutionWorker:
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
         self._run_lock = asyncio.Lock()
+        self._active_workspace_id: str | None = None
 
     def notify(self) -> None:
         """Wake the local worker; PostgreSQL Outbox remains the durable signal."""
@@ -126,10 +133,15 @@ class SkillResolutionWorker:
                 return False
             if not batch.event_ids:
                 return True
+            self._active_workspace_id = batch.workspace_id
 
             try:
                 result = await execute_resolution_run(
-                    self._session_factory,
+                    (
+                        self._scoped_session_factory
+                        if self._active_workspace_id is not None
+                        else self._session_factory
+                    ),
                     self._resolver,
                     apply=True,
                     reviewer=self._reviewer,
@@ -220,6 +232,7 @@ class SkillResolutionWorker:
 
     async def _claim_requests(self) -> _ClaimedRequestBatch:
         async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
             repository = self._outbox_repository_factory(session)
             try:
                 events = await repository.claim_events(
@@ -230,14 +243,21 @@ class SkillResolutionWorker:
                 if not events:
                     await session.rollback()
                     return _ClaimedRequestBatch(False, ())
+                workspace_id = events[0].workspace_id or DEFAULT_WORKSPACE_ID
+                workspace_events = tuple(
+                    event
+                    for event in events
+                    if (event.workspace_id or DEFAULT_WORKSPACE_ID) == workspace_id
+                )
+                set_workspace_scope(session, workspace_id)
                 valid = await self._validate_requests(
                     session,
                     repository,
-                    events,
+                    workspace_events,
                 )
                 event_ids = tuple(sorted(str(event.event_id) for event in valid))
                 await session.commit()
-                return _ClaimedRequestBatch(True, event_ids)
+                return _ClaimedRequestBatch(True, event_ids, workspace_id)
             except BaseException:
                 await session.rollback()
                 raise
@@ -247,7 +267,7 @@ class SkillResolutionWorker:
         event_ids: tuple[str, ...],
         error: BaseException,
     ) -> None:
-        async with self._session_factory() as session:
+        async with self._scoped_session_factory() as session:
             repository = self._outbox_repository_factory(session)
             try:
                 events = await self._lock_requests(repository, event_ids)
@@ -269,7 +289,7 @@ class SkillResolutionWorker:
         self,
         event_ids: tuple[str, ...],
     ) -> tuple[int, int]:
-        async with self._session_factory() as session:
+        async with self._scoped_session_factory() as session:
             repository = self._outbox_repository_factory(session)
             try:
                 events = await self._lock_requests(repository, event_ids)
@@ -368,7 +388,7 @@ class SkillResolutionWorker:
         )
 
     async def _mark_processed(self, event_ids: tuple[str, ...]) -> None:
-        async with self._session_factory() as session:
+        async with self._scoped_session_factory() as session:
             repository = self._outbox_repository_factory(session)
             try:
                 events = await self._lock_requests(repository, event_ids)
@@ -396,6 +416,12 @@ class SkillResolutionWorker:
     def _retry_delay(self, retry_count: int) -> timedelta:
         seconds = min(self._retry_base * (2**retry_count), self._retry_max)
         return timedelta(seconds=seconds)
+
+    def _scoped_session_factory(self) -> AsyncSession:
+        session = self._session_factory()
+        if self._active_workspace_id is not None:
+            set_workspace_scope(session, self._active_workspace_id)
+        return session
 
     def _log_success(
         self,

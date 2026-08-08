@@ -10,6 +10,10 @@ servers:
 tags:
   - name: health
     description: 服务健康检查
+  - name: authentication
+    description: 邮箱登录、会话、首次 owner 初始化和身份提供方扩展
+  - name: organizations
+    description: Organization、Workspace、成员和 API Key 管理
   - name: data-sources
     description: 数据源和导入任务
   - name: fields
@@ -37,12 +41,19 @@ tags:
   - name: audit
     description: 资源变更审计日志
 
+security:
+  - SessionCookie: []
+    WorkspaceHeader: []
+  - ApiKeyBearer: []
+    WorkspaceHeader: []
+
 paths:
   /health:
     get:
       tags: [health]
       summary: 查询服务健康状态
       operationId: getHealth
+      security: []
       responses:
         "200":
           description: 服务可用
@@ -59,6 +70,7 @@ paths:
       tags: [health]
       summary: 查询依赖服务健康状态
       operationId: getDependencyHealth
+      security: []
       responses:
         "200":
           description: 依赖状态
@@ -75,6 +87,380 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DependencyHealthResponse"
+
+  /auth/providers:
+    get:
+      tags: [authentication]
+      summary: 查询可用身份提供方
+      operationId: listIdentityProviders
+      security: []
+      responses:
+        "200":
+          description: 身份提供方列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityProviderResponse"
+
+  /auth/login:
+    post:
+      tags: [authentication]
+      summary: 使用邮箱和密码登录
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: 登录成功并设置 HttpOnly 会话 Cookie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/logout:
+    post:
+      tags: [authentication]
+      summary: 注销当前会话
+      operationId: logout
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: 已注销
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/me:
+    get:
+      tags: [authentication]
+      summary: 查询当前账号与 Workspace 列表
+      operationId: getCurrentUser
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 当前账号
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/bootstrap/complete:
+    post:
+      tags: [authentication]
+      summary: 完成首次 owner 账号初始化
+      description: 仅限一次性启动账号第一次成功登录后调用。
+      operationId: completeOwnerBootstrap
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BootstrapCompleteRequest"
+      responses:
+        "200":
+          description: 初始化完成并替换会话
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /auth/invitations/accept:
+    post:
+      tags: [authentication]
+      summary: 接受 Workspace 邀请
+      operationId: acceptWorkspaceInvitation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationAcceptRequest"
+      responses:
+        "200":
+          description: 邀请已接受并创建会话
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          description: 邀请无效或已过期
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /organizations:
+    get:
+      tags: [organizations]
+      summary: 查询当前账号的 Organization 与 Workspace
+      operationId: listOrganizations
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Organization 列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationListResponse"
+    post:
+      tags: [organizations]
+      summary: 创建 Organization 及首个 Workspace
+      operationId: createOrganization
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrganizationRequest"
+      responses:
+        "201":
+          description: 创建成功，当前账号成为 owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationCreatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /workspaces/{workspace_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [organizations]
+      summary: 查询 Workspace
+      operationId: getWorkspace
+      security:
+        - SessionCookie: []
+        - ApiKeyBearer: []
+      responses:
+        "200":
+          description: Workspace 信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [organizations]
+      summary: 配置 Workspace
+      operationId: updateWorkspace
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorkspaceRequest"
+      responses:
+        "200":
+          description: Workspace 已更新
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [organizations]
+      summary: 删除 Workspace
+      operationId: deleteWorkspace
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Workspace 已软删除
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /workspaces/{workspace_id}/transfer:
+    post:
+      tags: [organizations]
+      summary: 转让 Workspace 所有权
+      operationId: transferWorkspace
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferWorkspaceRequest"
+      responses:
+        "204":
+          description: 所有权已转让，原 owner 降为 admin
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/members:
+    get:
+      tags: [organizations]
+      summary: 查询 Workspace 成员
+      operationId: listWorkspaceMembers
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+      responses:
+        "200":
+          description: 成员列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberListResponse"
+
+  /workspaces/{workspace_id}/members/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/UserId"
+      - $ref: "#/components/parameters/CsrfToken"
+    patch:
+      tags: [organizations]
+      summary: 修改 Workspace 成员角色
+      operationId: changeWorkspaceMemberRole
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeMemberRoleRequest"
+      responses:
+        "204":
+          description: 角色已修改
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [organizations]
+      summary: 移除 Workspace 成员
+      operationId: removeWorkspaceMember
+      security:
+        - SessionCookie: []
+      responses:
+        "204":
+          description: 成员已移除
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/invitations:
+    post:
+      tags: [organizations]
+      summary: 邀请 Workspace 成员
+      operationId: inviteWorkspaceMember
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteMemberRequest"
+      responses:
+        "201":
+          description: 邀请已签发，token 仅在本次响应返回
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationResponse"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/api-keys:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [organizations]
+      summary: 查询 Workspace API Key
+      operationId: listWorkspaceApiKeys
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: API Key 列表，不返回明文 token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyListResponse"
+    post:
+      tags: [organizations]
+      summary: 创建 Workspace API Key
+      operationId: createWorkspaceApiKey
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: API Key 已创建，明文 token 仅返回一次
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyResponse"
+
+  /workspaces/{workspace_id}/api-keys/{api_key_id}:
+    delete:
+      tags: [organizations]
+      summary: 吊销 Workspace API Key
+      operationId: revokeWorkspaceApiKey
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/ApiKeyId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: API Key 已吊销
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /data-sources:
     get:
@@ -306,7 +692,6 @@ paths:
                 value:
                   action: approve
                   expected_status: needs_review
-                  actor_id: reviewer@example.com
                   note: 证据完整，审核通过
       responses:
         "200":
@@ -1288,7 +1673,52 @@ paths:
           $ref: "#/components/responses/ValidationError"
 
 components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: artifex_session
+      description: 浏览器登录后签发的 HttpOnly 服务端会话 Cookie
+    ApiKeyBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: ARTIFEX API Key
+    WorkspaceHeader:
+      type: apiKey
+      in: header
+      name: X-Workspace-ID
+      description: 非 Workspace 路径型业务接口必须明确指定的数据隔离边界
+
   parameters:
+    WorkspaceId:
+      name: workspace_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    ApiKeyId:
+      name: api_key_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: 使用会话 Cookie 发起非只读请求时必填；API Key 请求不需要
+      schema:
+        type: string
+        minLength: 1
     Page:
       name: page
       in: query
@@ -1380,6 +1810,18 @@ components:
         default: skill_point
 
   responses:
+    Unauthorized:
+      description: 未登录或凭证已失效
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: 当前身份或角色无权执行操作
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     ValidationError:
       description: 请求参数不合法
       content:
@@ -1397,6 +1839,18 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
       description: 资源状态或唯一性冲突
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: 登录尝试过于频繁
+      headers:
+        Retry-After:
+          description: 允许再次尝试前需等待的秒数
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/json:
           schema:
@@ -1452,6 +1906,399 @@ components:
           $ref: "#/components/schemas/ApiError"
         meta:
           $ref: "#/components/schemas/ApiMeta"
+
+    WorkspaceRole:
+      type: string
+      enum: [owner, admin, data_manager, reviewer, analyst, viewer]
+
+    AssignableWorkspaceRole:
+      type: string
+      enum: [admin, data_manager, reviewer, analyst, viewer]
+
+    ApiKeyRole:
+      type: string
+      enum: [data_manager, reviewer, analyst, viewer]
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    BootstrapCompleteRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, display_name, organization_name, workspace_name]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 15
+          maxLength: 128
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        organization_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        workspace_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    InvitationAcceptRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password, display_name]
+      properties:
+        token:
+          type: string
+          minLength: 32
+          maxLength: 200
+        password:
+          type: string
+          minLength: 15
+          maxLength: 128
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    SessionData:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, display_name, csrf_token, expires_at, requires_bootstrap_completion]
+      properties:
+        user_id:
+          type: string
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        csrf_token:
+          type: string
+          description: 会话 Cookie 发起非只读请求时通过 X-CSRF-Token 回传
+        expires_at:
+          type: string
+          format: date-time
+        requires_bootstrap_completion:
+          type: boolean
+
+    SessionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SessionData"
+
+    IdentityProviderResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [providers, sso_extension_supported]
+              properties:
+                providers:
+                  type: array
+                  items:
+                    type: string
+                sso_extension_supported:
+                  type: boolean
+
+    WorkspaceAccessItem:
+      type: object
+      additionalProperties: false
+      required: [organization_id, organization_name, workspace_id, workspace_name, role]
+      properties:
+        organization_id:
+          type: string
+        organization_name:
+          type: string
+        workspace_id:
+          type: string
+        workspace_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+
+    CurrentUserResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [user_id, email, display_name, bootstrap_restricted, workspaces]
+              properties:
+                user_id:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                display_name:
+                  type: string
+                bootstrap_restricted:
+                  type: boolean
+                workspaces:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/WorkspaceAccessItem"
+
+    CreateOrganizationRequest:
+      type: object
+      additionalProperties: false
+      required: [organization_name, workspace_name]
+      properties:
+        organization_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        workspace_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    UpdateWorkspaceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+        reviewer_can_run_agent:
+          type: [boolean, "null"]
+
+    TransferWorkspaceRequest:
+      type: object
+      additionalProperties: false
+      required: [target_user_id]
+      properties:
+        target_user_id:
+          type: string
+          minLength: 1
+
+    ChangeMemberRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/AssignableWorkspaceRole"
+
+    InviteMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/AssignableWorkspaceRole"
+
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        role:
+          $ref: "#/components/schemas/ApiKeyRole"
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+
+    WorkspaceData:
+      type: object
+      additionalProperties: false
+      required: [workspace_id, organization_id, name, slug, reviewer_can_run_agent]
+      properties:
+        workspace_id:
+          type: string
+        organization_id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        reviewer_can_run_agent:
+          type: boolean
+        role:
+          oneOf:
+            - $ref: "#/components/schemas/WorkspaceRole"
+            - type: "null"
+
+    OrganizationData:
+      type: object
+      additionalProperties: false
+      required: [organization_id, name, slug, workspaces]
+      properties:
+        organization_id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        workspaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceData"
+
+    OrganizationListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrganizationData"
+
+    OrganizationCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [organization]
+              properties:
+                organization:
+                  $ref: "#/components/schemas/OrganizationData"
+
+    WorkspaceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/WorkspaceData"
+
+    WorkspaceMember:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, display_name, role, joined_at]
+      properties:
+        user_id:
+          type: string
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        joined_at:
+          type: string
+          format: date-time
+
+    MemberListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/WorkspaceMember"
+
+    InvitationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [invitation_id, email, role, token, expires_at]
+              properties:
+                invitation_id:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                role:
+                  $ref: "#/components/schemas/AssignableWorkspaceRole"
+                token:
+                  type: string
+                  description: 仅本次响应返回明文
+                expires_at:
+                  type: string
+                  format: date-time
+
+    ApiKeyData:
+      type: object
+      additionalProperties: false
+      required: [api_key_id, name, token_prefix, role, expires_at, revoked_at, last_used_at, created_at]
+      properties:
+        api_key_id:
+          type: string
+        name:
+          type: string
+        token_prefix:
+          type: string
+        role:
+          $ref: "#/components/schemas/ApiKeyRole"
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    ApiKeyCreatedData:
+      allOf:
+        - $ref: "#/components/schemas/ApiKeyData"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: 仅本次响应返回明文
+
+    ApiKeyResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ApiKeyCreatedData"
+
+    ApiKeyListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/ApiKeyData"
 
     Pagination:
       type: object
@@ -1538,17 +2385,12 @@ components:
     ReviewTransitionRequest:
       type: object
       additionalProperties: false
-      required: [action, expected_status, actor_id]
+      required: [action, expected_status]
       properties:
         action:
           $ref: "#/components/schemas/ReviewAction"
         expected_status:
           $ref: "#/components/schemas/ReviewStatus"
-        actor_id:
-          type: string
-          minLength: 1
-          maxLength: 200
-          description: 当前无鉴权层，由调用方传入；接入认证后应改由服务端身份注入
         note:
           type: [string, "null"]
           minLength: 1
@@ -2494,7 +3336,7 @@ components:
     ApproveResumeSkillCandidateRequest:
       type: object
       additionalProperties: false
-      required: [canonical_name, category, actor_id]
+      required: [canonical_name, category]
       properties:
         canonical_name:
           type: string
@@ -2511,22 +3353,14 @@ components:
             maxLength: 200
         description:
           type: [string, "null"]
-        actor_id:
-          type: string
-          minLength: 1
-          maxLength: 200
         note:
           type: [string, "null"]
 
     RejectResumeSkillCandidateRequest:
       type: object
       additionalProperties: false
-      required: [actor_id, note]
+      required: [note]
       properties:
-        actor_id:
-          type: string
-          minLength: 1
-          maxLength: 200
         note:
           type: string
           minLength: 1

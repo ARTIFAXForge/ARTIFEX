@@ -962,7 +962,7 @@ def test_get_import_task_returns_404_when_missing() -> None:
     assert json.loads(result.body)["error"]["code"] == "IMPORT_TASK_NOT_FOUND"
 
 
-def test_import_request_validation_uses_400_error_envelope() -> None:
+def test_unauthenticated_import_is_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
     response = client.post(
@@ -970,31 +970,28 @@ def test_import_request_validation_uses_400_error_envelope() -> None:
         json={"source_id": "src_test_001", "items": []},
     )
 
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert response.json()["error"]["details"][0]["field"] == "items"
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "HTTP_401"
 
 
-def test_import_list_validation_uses_400_error_envelope() -> None:
+def test_unauthenticated_import_list_is_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
     response = client.get("/api/v1/imports?page=0&page_size=101")
 
-    assert response.status_code == 400
-    fields = {detail["field"] for detail in response.json()["error"]["details"]}
-    assert fields == {"page", "page_size"}
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "HTTP_401"
 
 
-def test_import_item_list_validation_uses_400_error_envelope() -> None:
+def test_unauthenticated_import_items_are_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
     response = client.get(
         "/api/v1/imports/task_import_001/items?page=0&status=unknown"
     )
 
-    assert response.status_code == 400
-    fields = {detail["field"] for detail in response.json()["error"]["details"]}
-    assert fields == {"page", "status"}
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "HTTP_401"
 
 
 def test_import_openapi_matches_contract_response_models() -> None:

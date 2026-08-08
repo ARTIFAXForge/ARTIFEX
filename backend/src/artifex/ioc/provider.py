@@ -9,6 +9,7 @@ from neo4j import (
 )
 from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from fastapi import Request
 
 from artifex.cleaning import (
     DocumentCleaningService,
@@ -19,6 +20,15 @@ from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
+from artifex.identity import (
+    AuthService,
+    IdentityProviderRegistry,
+    LoginRateLimiter,
+    OwnerBootstrapService,
+    RequestAuthorizer,
+)
+from artifex.identity.security import PasswordHasher
+from artifex.identity.workspaces import WorkspaceService
 from artifex.llm import LLMCapacityLimiter, create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
@@ -49,6 +59,7 @@ from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
@@ -98,6 +109,16 @@ class AppProvider(Provider):
         return Settings()
 
     @provide(scope=Scope.APP)
+    def provide_password_hasher(self) -> PasswordHasher:
+        return PasswordHasher()
+
+    @provide(scope=Scope.APP)
+    def provide_identity_provider_registry(self) -> IdentityProviderRegistry:
+        # OIDC/SAML adapters can be registered here without changing local login,
+        # user linkage, session issuance, or authorization code.
+        return IdentityProviderRegistry()
+
+    @provide(scope=Scope.APP)
     async def provide_postgres_engine(
         self,
         settings: Settings,
@@ -114,6 +135,23 @@ class AppProvider(Provider):
         engine: AsyncEngine,
     ) -> AsyncSessionFactory:
         return create_postgres_session_factory(engine)
+
+    @provide(scope=Scope.APP)
+    def provide_owner_bootstrap_service(
+        self,
+        session_factory: AsyncSessionFactory,
+        password_hasher: PasswordHasher,
+        settings: Settings,
+    ) -> OwnerBootstrapService:
+        return OwnerBootstrapService(session_factory, password_hasher, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_login_rate_limiter(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> LoginRateLimiter:
+        return LoginRateLimiter(session_factory, settings)
 
     @provide(scope=Scope.REQUEST)
     async def provide_postgres_session(
@@ -136,6 +174,39 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> DataSourceRepository:
         return DataSourceRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_identity_repository(
+        self,
+        session: AsyncSession,
+    ) -> IdentityRepository:
+        return IdentityRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_request_authorizer(
+        self,
+        repository: IdentityRepository,
+        settings: Settings,
+    ) -> RequestAuthorizer:
+        return RequestAuthorizer(repository, settings)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_auth_service(
+        self,
+        repository: IdentityRepository,
+        password_hasher: PasswordHasher,
+        settings: Settings,
+    ) -> AuthService:
+        return AuthService(repository, password_hasher, settings)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_workspace_service(
+        self,
+        repository: IdentityRepository,
+        field_repository: OccupationFieldRepository,
+        settings: Settings,
+    ) -> WorkspaceService:
+        return WorkspaceService(repository, field_repository, settings)
 
     @provide(scope=Scope.REQUEST)
     def provide_import_task_repository(
@@ -283,10 +354,12 @@ class AppProvider(Provider):
         self,
         session_factory: AsyncSessionFactory,
         neo4j_session_factory: Neo4jSessionFactory,
+        request: Request,
     ) -> GraphService:
         return GraphService(
             postgres_session_factory=session_factory,
             neo4j_session_factory=neo4j_session_factory,
+            workspace_id=request.state.workspace_context.workspace_id,
         )
 
     @provide(scope=Scope.APP)

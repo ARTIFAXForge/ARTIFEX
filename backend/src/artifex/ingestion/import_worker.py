@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import os
@@ -48,6 +49,10 @@ from artifex.storage.postgres.import_tasks import (
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
 
 
 ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
@@ -104,6 +109,10 @@ class ImportWorker:
         self._llm_semaphore = self._llm_capacity_limiter.semaphore
         self._db_semaphore = asyncio.Semaphore(self._db_operation_concurrency)
         self._stop_event = asyncio.Event()
+        self._workspace_id: ContextVar[str | None] = ContextVar(
+            "import_worker_workspace_id",
+            default=None,
+        )
         self._active_tasks = 0
         self._waiting_llm = 0
         self._active_llm = 0
@@ -148,6 +157,7 @@ class ImportWorker:
         task_claim = await self._claim_next_task()
         if task_claim is None:
             return False
+        workspace_token = self._workspace_id.set(task_claim.workspace_id)
         task_id = task_claim.task_id
         if task_claim.attempt_count > 1:
             self._task_retries += 1
@@ -207,6 +217,8 @@ class ImportWorker:
         except Exception:
             await self._shield_cleanup(self._release_task_claim(task_claim))
             raise
+        finally:
+            self._workspace_id.reset(workspace_token)
 
     async def _process_item(
         self,
@@ -1069,6 +1081,11 @@ class ImportWorker:
             operation_started_at = perf_counter()
             try:
                 async with self._session_factory() as session:
+                    workspace_id = self._workspace_id.get()
+                    if workspace_id is not None:
+                        set_workspace_scope(session, workspace_id)
+                    else:
+                        set_workspace_scope_bypass(session)
                     connection_wait_started_at = perf_counter()
                     await session.connection()
                     connection_wait_ms = _elapsed_ms(connection_wait_started_at)

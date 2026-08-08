@@ -40,6 +40,11 @@ class FakeResult:
     async def consume(self) -> None:
         return None
 
+    async def single(self, *, strict: bool = False) -> dict[str, Any] | None:
+        if strict and len(self.records) != 1:
+            raise RuntimeError("expected exactly one record")
+        return self.records[0] if self.records else None
+
 
 class FakeTransaction:
     def __init__(self, driver: FakeDriver, batch: list[str]) -> None:
@@ -100,6 +105,7 @@ class FakeDriver:
         self.executed: list[str] = []
         self.write_batches: list[list[str]] = []
         self.fail_on_query: str | None = None
+        self.non_default_workspace_count = 0
 
     def session(self, **_kwargs: Any) -> FakeSession:
         return FakeSession(self)
@@ -139,6 +145,14 @@ class FakeDriver:
             assert parameters is not None
             self.applied.pop(str(parameters["version"]), None)
             return FakeResult([])
+        if "RETURN count(node) AS non_default_count" in normalized:
+            return FakeResult(
+                [
+                    {
+                        "non_default_count": self.non_default_workspace_count,
+                    }
+                ]
+            )
 
         self.executed.append(normalized)
         return FakeResult([])
@@ -399,6 +413,39 @@ def test_schema_upgrade_can_retry_after_history_record_failure(
     assert "20260719_0001" in driver.applied
 
 
+def test_schema_downgrade_guard_rejects_non_default_workspace_data(
+    tmp_path: Path,
+) -> None:
+    write_migration(
+        tmp_path,
+        "20260719_0001",
+        "workspace_schema",
+        up="""
+        CREATE CONSTRAINT scoped_unique IF NOT EXISTS
+        FOR (node:Example) REQUIRE (node.workspace_id, node.id) IS UNIQUE;
+        """,
+        down="""
+        // artifex: require-default-workspace-only
+        DROP CONSTRAINT scoped_unique IF EXISTS;
+        """,
+    )
+    driver = FakeDriver()
+    manager = Neo4jMigrationManager(
+        driver,  # type: ignore[arg-type]
+        "neo4j",
+        tmp_path,
+    )
+    asyncio.run(manager.upgrade())
+    executed_before = list(driver.executed)
+    driver.non_default_workspace_count = 1
+
+    with pytest.raises(Neo4jMigrationStateError, match="非默认 Workspace"):
+        asyncio.run(manager.downgrade())
+
+    assert "20260719_0001" in driver.applied
+    assert driver.executed == executed_before
+
+
 def test_manager_check_rejects_database_behind_head(tmp_path: Path) -> None:
     write_migration(
         tmp_path,
@@ -448,6 +495,8 @@ def test_checked_in_migrations_cover_constraints_and_field_code_upgrade() -> Non
         "20260719_0001",
         "20260720_0002",
         "20260720_0003",
+        "20260807_0004",
+        "20260807_0005",
     ]
     up = "\n".join(migrations[0].up_statements)
     for expected in (
@@ -465,6 +514,10 @@ def test_checked_in_migrations_cover_constraints_and_field_code_upgrade() -> Non
     constraint_up = "\n".join(migrations[2].up_statements)
     assert "artifex_field_code_unique" in constraint_up
     assert "node.code IS UNIQUE" in constraint_up
+    assert "workspace_id" in migrations[3].up_statements[0]
+    workspace_constraints = "\n".join(migrations[4].up_statements)
+    assert "artifex_job_workspace_job_id_unique" in workspace_constraints
+    assert "(node.workspace_id, node.job_id) IS UNIQUE" in workspace_constraints
 
 
 def test_online_cli_closes_driver_when_manager_initialization_fails(

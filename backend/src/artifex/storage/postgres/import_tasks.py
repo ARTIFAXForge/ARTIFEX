@@ -16,6 +16,7 @@ from artifex.models.import_task import (
     RawJobPosting,
     TaskStatus,
 )
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 
 
 _TERMINAL_TASK_STATUSES = {
@@ -41,6 +42,7 @@ class ImportTaskClaim:
     task_id: str
     attempt_count: int
     reclaimed: bool
+    workspace_id: str = DEFAULT_WORKSPACE_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +289,7 @@ class ImportTaskRepository:
             task_id=task.task_id,
             attempt_count=task.attempt_count,
             reclaimed=reclaimed,
+            workspace_id=task.workspace_id or DEFAULT_WORKSPACE_ID,
         )
 
     async def release_task_claim(

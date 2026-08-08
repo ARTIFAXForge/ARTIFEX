@@ -57,7 +57,7 @@ def test_rebuilder_optionally_clears_then_projects_all_latest_jobs() -> None:
     operation_order: list[str] = []
     graph_repository = MagicMock()
     graph_repository.clear_business_graph = AsyncMock(
-        side_effect=lambda: operation_order.append("clear")
+        side_effect=lambda **_kwargs: operation_order.append("clear")
     )
     graph_repository.replace_job_projection = AsyncMock(
         side_effect=lambda item: operation_order.append(item.job_id)
@@ -83,7 +83,9 @@ def test_rebuilder_optionally_clears_then_projects_all_latest_jobs() -> None:
     assert result.discovered_jobs == 2
     assert result.projected_jobs == 2
     assert result.replaced_graph is True
-    graph_repository.clear_business_graph.assert_awaited_once_with()
+    graph_repository.clear_business_graph.assert_awaited_once_with(
+        workspace_id="ws_default"
+    )
     assert graph_repository.replace_job_projection.await_count == 2
     assert operation_order == ["clear", "job_1", "job_2"]
     assert len(neo4j_session.callbacks) == 1
@@ -124,5 +126,7 @@ def test_rebuilder_uses_one_transaction_when_projection_write_fails() -> None:
         )
 
     assert len(neo4j_session.callbacks) == 1
-    graph_repository.clear_business_graph.assert_awaited_once_with()
+    graph_repository.clear_business_graph.assert_awaited_once_with(
+        workspace_id="ws_default"
+    )
     assert graph_repository.replace_job_projection.await_count == 2

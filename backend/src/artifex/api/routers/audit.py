@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Query, status
 from pydantic import StringConstraints
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_success
 from artifex.api.schemas.audit import (
     AuditLogItem,
@@ -12,6 +13,7 @@ from artifex.api.schemas.audit import (
 )
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.ontology.audit_service import AuditLogService
+from artifex.identity.permissions import Permission
 
 
 OptionalNonEmptyString = Annotated[
@@ -22,7 +24,7 @@ OptionalNonEmptyString = Annotated[
 router = APIRouter(
     prefix="/audit-logs",
     tags=["audit"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 
@@ -37,6 +39,7 @@ router = APIRouter(
         }
     },
 )
+@require_workspace(Permission.AUDIT_READ)
 async def list_audit_logs(
     service: FromDishka[AuditLogService],
     page: int = Query(default=1, ge=1),

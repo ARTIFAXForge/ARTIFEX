@@ -33,6 +33,9 @@ _SCHEMA_STATEMENT_PATTERN = re.compile(
 )
 _IF_NOT_EXISTS_PATTERN = re.compile(r"\bIF\s+NOT\s+EXISTS\b", re.IGNORECASE)
 _IF_EXISTS_PATTERN = re.compile(r"\bIF\s+EXISTS\b", re.IGNORECASE)
+_DEFAULT_WORKSPACE_DOWNGRADE_GUARD = (
+    "artifex: require-default-workspace-only"
+)
 
 _MIGRATION_LABEL_EXISTS_QUERY = """
 CALL db.labels() YIELD label
@@ -68,6 +71,13 @@ MATCH (migration:{MIGRATION_LABEL} {{version: $version}})
 DELETE migration
 """
 
+_COUNT_NON_DEFAULT_WORKSPACE_DATA_QUERY = """
+MATCH (node)
+WHERE (node:Job OR node:Skill OR node:Field OR node:Source OR node:Evidence)
+  AND coalesce(node.workspace_id, 'ws_default') <> 'ws_default'
+RETURN count(node) AS non_default_count
+"""
+
 
 class Neo4jMigrationError(RuntimeError):
     """Base error for Neo4j migration operations."""
@@ -88,6 +98,7 @@ class Neo4jMigration:
     down_statements: tuple[str, ...]
     up_is_schema: bool
     down_is_schema: bool
+    down_requires_default_workspace: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +331,9 @@ def load_neo4j_migrations(
                 down_statements=down_statements,
                 up_is_schema=up_is_schema,
                 down_is_schema=down_is_schema,
+                down_requires_default_workspace=(
+                    _DEFAULT_WORKSPACE_DOWNGRADE_GUARD in down_source
+                ),
             )
         )
 
@@ -333,6 +347,26 @@ async def _run_statements(
     for statement in statements:
         result = await transaction.run(statement)
         await result.consume()
+
+
+async def _assert_default_workspace_only(
+    transaction: AsyncManagedTransaction,
+) -> None:
+    result = await transaction.run(_COUNT_NON_DEFAULT_WORKSPACE_DATA_QUERY)
+    record = await result.single(strict=True)
+    if int(record["non_default_count"]) != 0:
+        raise Neo4jMigrationStateError(
+            "不能恢复 Neo4j 全局唯一约束：图中包含非默认 Workspace 数据"
+        )
+
+
+async def _run_downgrade_statements(
+    transaction: AsyncManagedTransaction,
+    migration: Neo4jMigration,
+) -> None:
+    if migration.down_requires_default_workspace:
+        await _assert_default_workspace_only(transaction)
+    await _run_statements(transaction, migration.down_statements)
 
 
 async def _record_migration(
@@ -373,7 +407,7 @@ async def _downgrade_data_migration(
     transaction: AsyncManagedTransaction,
     migration: Neo4jMigration,
 ) -> None:
-    await _run_statements(transaction, migration.down_statements)
+    await _run_downgrade_statements(transaction, migration)
     await _delete_migration(transaction, migration)
 
 
@@ -491,8 +525,8 @@ class Neo4jMigrationManager:
                 migration = migration_by_version[applied_migration.version]
                 if migration.down_is_schema:
                     await session.execute_write(
-                        _run_statements,
-                        migration.down_statements,
+                        _run_downgrade_statements,
+                        migration,
                     )
                     await session.execute_write(_delete_migration, migration)
                 else:

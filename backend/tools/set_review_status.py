@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from artifex.core.settings import Settings
 from artifex.graph.rebuild import GraphRebuilder
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.enums import ReviewStatus
 from artifex.ontology.bulk_review_status import (
     ALL_REVIEW_RESOURCES,
@@ -74,6 +75,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--actor-id",
         help="可选维护者标识；当前无用户系统时留空即可",
+    )
+    parser.add_argument(
+        "--workspace-id",
+        default=DEFAULT_WORKSPACE_ID,
+        help=f"只处理指定 Workspace，默认 {DEFAULT_WORKSPACE_ID}",
     )
     parser.add_argument(
         "--review-note",
@@ -183,13 +189,18 @@ def confirm_apply(
 async def rebuild_graph(
     settings: Settings,
     postgres_engine: AsyncEngine,
+    workspace_id: str,
 ) -> tuple[int, int]:
     neo4j_driver = create_neo4j_driver(settings)
     try:
         await Neo4jMigrationManager(neo4j_driver, settings.neo4j_db).check()
         result = await GraphRebuilder(
-            create_postgres_session_factory(postgres_engine),
+            create_postgres_session_factory(
+                postgres_engine,
+                workspace_id=workspace_id,
+            ),
             create_neo4j_session_factory(neo4j_driver, settings),
+            workspace_id=workspace_id,
         ).rebuild(replace=True)
         return result.discovered_jobs, result.projected_jobs
     finally:
@@ -213,9 +224,13 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
         review_note=args.review_note,
     )
     postgres_engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(postgres_engine)
+    session_factory = create_postgres_session_factory(
+        postgres_engine,
+        workspace_id=args.workspace_id,
+    )
     try:
         database_name = await get_database_name(postgres_engine)
+        print(f"目标 Workspace：{args.workspace_id}")
         preview = await run_transaction(
             session_factory,
             command,
@@ -253,6 +268,7 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
             discovered, projected = await rebuild_graph(
                 settings,
                 postgres_engine,
+                args.workspace_id,
             )
         except Exception as error:
             print(

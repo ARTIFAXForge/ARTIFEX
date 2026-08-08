@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
@@ -36,7 +37,7 @@ class OutboxEventType(StrEnum):
     SKILL_RESOLUTION_REQUESTED = "skill.resolution.requested"
 
 
-class OutboxEvent(Base):
+class OutboxEvent(WorkspaceScoped, Base):
     __tablename__ = "outbox_events"
     __table_args__ = (
         CheckConstraint(

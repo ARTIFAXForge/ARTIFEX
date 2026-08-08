@@ -250,7 +250,8 @@ def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:
     assert outbox_event.status == "processed"
     assert len(transaction.calls) == 2
     assert transaction.calls[1][1] == {
-        "skill_ids": ["skill_old_1", "skill_old_2"]
+        "skill_ids": ["skill_old_1", "skill_old_2"],
+        "workspace_id": "ws_default",
     }
     list_versions = (
         projection_repository.list_published_job_version_ids_for_skill
@@ -313,7 +314,10 @@ def test_worker_deletes_a_job_projection_when_its_publication_is_archived() -> N
 
     assert outbox_event.status == "processed"
     assert len(transaction.calls) == 1
-    assert transaction.calls[0][1] == {"job_id": "job_001"}
+    assert transaction.calls[0][1] == {
+        "job_id": "job_001",
+        "workspace_id": "ws_default",
+    }
 
 
 def test_worker_rebuilds_affected_jobs_when_a_skill_is_archived() -> None:

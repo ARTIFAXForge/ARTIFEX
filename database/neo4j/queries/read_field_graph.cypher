@@ -1,5 +1,5 @@
-MATCH (field:Field {code: $field_code})
-OPTIONAL MATCH (job:Job)-[:BELONGS_TO_FIELD]->(field)
+MATCH (field:Field {workspace_id: $workspace_id, code: $field_code})
+OPTIONAL MATCH (job:Job {workspace_id: $workspace_id})-[:BELONGS_TO_FIELD]->(field)
 RETURN field,
        [ (job:Job)-[:BELONGS_TO_FIELD]->(field) | job ] AS jobs,
        [ (job_inner:Job)-[:BELONGS_TO_FIELD]->(field),

@@ -18,6 +18,8 @@ from artifex.models.resume import (
     ResumeSkillRelation,
     ResumeSkillReviewCandidate,
 )
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.ontology.resume_skill import (
     ResumeSkillCatalogEntry,
     ResumeSkillRelationEntry,
@@ -33,6 +35,7 @@ class ResumeParseClaim:
     file_name: str
     media_type: str
     skill_review_mode: str
+    workspace_id: str = DEFAULT_WORKSPACE_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,8 +168,10 @@ class ResumeRepository:
         proposed_category: str | None,
         confidence: float,
     ) -> ResumeSkillReviewCandidateState:
+        workspace_id = get_workspace_scope(self._session)
         insert_statement = postgresql_insert(ResumeSkillReviewCandidate).values(
             candidate_id=candidate_id,
+            workspace_id=workspace_id,
             proposed_name=proposed_name,
             normalized_name=normalized_name,
             proposed_category=proposed_category,
@@ -174,7 +179,10 @@ class ResumeRepository:
             status="pending",
         )
         statement = insert_statement.on_conflict_do_update(
-            index_elements=[ResumeSkillReviewCandidate.normalized_name],
+            index_elements=[
+                ResumeSkillReviewCandidate.workspace_id,
+                ResumeSkillReviewCandidate.normalized_name,
+            ],
             set_={
                 "proposed_category": func.coalesce(
                     ResumeSkillReviewCandidate.proposed_category,
@@ -379,6 +387,7 @@ class ResumeRepository:
             file_name=resume.original_file_name,
             media_type=resume.detected_content_type,
             skill_review_mode=run.skill_review_mode,
+            workspace_id=resume.workspace_id or DEFAULT_WORKSPACE_ID,
         )
 
     async def lock_claim(self, parse_run_id: str) -> ResumeParseRun | None:

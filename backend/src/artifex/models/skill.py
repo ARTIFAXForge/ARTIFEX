@@ -15,10 +15,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
-class Skill(Base):
+class Skill(WorkspaceScoped, Base):
     __tablename__ = "skills"
     __table_args__ = (
         CheckConstraint(
@@ -47,6 +48,7 @@ class Skill(Base):
             name="ck_skills_not_self_merged",
         ),
         UniqueConstraint(
+            "workspace_id",
             "normalized_name",
             name="uq_skills_normalized_name",
         ),
@@ -77,10 +79,14 @@ class Skill(Base):
         cascade="all, delete-orphan",
     )
 
-class SkillAlias(Base):
+class SkillAlias(WorkspaceScoped, Base):
     __tablename__ = "skill_aliases"
     __table_args__ = (
-        UniqueConstraint("normalized_alias", name="uq_skill_aliases_normalized_alias"),
+        UniqueConstraint(
+            "workspace_id",
+            "normalized_alias",
+            name="uq_skill_aliases_normalized_alias",
+        ),
         Index("ix_skill_aliases_skill_id", "skill_id"),
     )
 

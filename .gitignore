@@ -6,6 +6,7 @@
 .venv-label-studio/
 runtime/label-studio/
 /backend/runtime/logs/
+/backend/runtime/bootstrap/
 data/annotations/
 *.log
 __pycache__/

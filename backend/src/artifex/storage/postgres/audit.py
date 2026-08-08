@@ -21,11 +21,13 @@ class AuditLogRepository:
         reason: str,
         stats: MergeStats,
         request_id: str | None = None,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
     ) -> AuditLog:
         sorted_merged_skill_ids = sorted(merged_skill_ids)
         audit_log = AuditLog(
-            actor_type=None,
-            actor_id=None,
+            actor_type=actor_type,
+            actor_id=actor_id,
             action="skill.merge",
             resource_type="skill",
             resource_id=target_skill_id,
@@ -85,12 +87,13 @@ class AuditLogRepository:
         to_status: str,
         note: str | None,
         request_id: str | None = None,
+        actor_type: str = "user",
     ) -> AuditLog:
         after_data: dict[str, Any] = {"status": to_status}
         if note is not None:
             after_data["note"] = note
         audit_log = AuditLog(
-            actor_type="user",
+            actor_type=actor_type,
             actor_id=actor_id,
             action=f"review.{action}",
             resource_type=resource_type,
@@ -112,6 +115,7 @@ class AuditLogRepository:
         resume_skill_id: str | None,
         note: str | None,
         request_id: str | None,
+        actor_type: str = "user",
     ) -> AuditLog:
         after_data: dict[str, Any] = {"status": action}
         if resume_skill_id is not None:
@@ -119,7 +123,7 @@ class AuditLogRepository:
         if note is not None:
             after_data["note"] = note
         audit_log = AuditLog(
-            actor_type="user",
+            actor_type=actor_type,
             actor_id=actor_id,
             action=f"resume_skill_candidate.{action}",
             resource_type="resume_skill_candidate",

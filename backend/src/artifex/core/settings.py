@@ -125,6 +125,23 @@ class Settings(BaseSettings):
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
 
+    auth_session_cookie_name: str = Field(
+        default="artifex_session",
+        min_length=1,
+    )
+    auth_session_ttl_seconds: int = Field(default=12 * 60 * 60, ge=300)
+    auth_bootstrap_session_ttl_seconds: int = Field(default=15 * 60, ge=300)
+    auth_bootstrap_credential_ttl_seconds: int = Field(default=2 * 60 * 60, ge=300)
+    auth_invitation_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, ge=300)
+    auth_login_window_seconds: int = Field(default=5 * 60, ge=1)
+    auth_login_account_attempt_limit: int = Field(default=5, ge=1)
+    auth_login_ip_attempt_limit: int = Field(default=30, ge=1)
+    auth_login_lockout_seconds: int = Field(default=15 * 60, ge=1)
+    auth_cookie_secure: bool | None = None
+    auth_bootstrap_credentials_path: Path = Path(
+        "runtime/bootstrap/owner-credentials.json"
+    )
+
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str
     neo4j_password: SecretStr
@@ -167,6 +184,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "db_operation_concurrency 不能大于 PostgreSQL 连接池总容量"
             )
+        production = self.environment.lower() in {"production", "prod"}
+        if self.auth_cookie_secure is None:
+            self.auth_cookie_secure = production
+        elif production and not self.auth_cookie_secure:
+            raise ValueError("生产环境必须启用 auth_cookie_secure")
         return self
 
     @property
