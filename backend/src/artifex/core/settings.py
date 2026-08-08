@@ -14,6 +14,7 @@ _SETTINGS_CONFIG = SettingsConfigDict(
 )
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+AuthMode = Literal["required", "dev_auto_login"]
 LogCompression = Literal[
     "gz",
     "bz2",
@@ -129,6 +130,9 @@ class Settings(BaseSettings):
         default="artifex_session",
         min_length=1,
     )
+    auth_mode: AuthMode = "required"
+    auth_dev_workspace_id: str = Field(default="ws_default", min_length=1)
+    auth_dev_organization_id: str = Field(default="org_default", min_length=1)
     auth_session_ttl_seconds: int = Field(default=12 * 60 * 60, ge=300)
     auth_bootstrap_session_ttl_seconds: int = Field(default=15 * 60, ge=300)
     auth_bootstrap_credential_ttl_seconds: int = Field(default=2 * 60 * 60, ge=300)
@@ -185,6 +189,13 @@ class Settings(BaseSettings):
                 "db_operation_concurrency 不能大于 PostgreSQL 连接池总容量"
             )
         production = self.environment.lower() in {"production", "prod"}
+        if (
+            self.auth_mode == "dev_auto_login"
+            and self.environment.lower() != "development"
+        ):
+            raise ValueError(
+                "auth_mode=dev_auto_login 仅允许在 development 环境启用"
+            )
         if self.auth_cookie_secure is None:
             self.auth_cookie_secure = production
         elif production and not self.auth_cookie_secure:
@@ -202,4 +213,4 @@ class Settings(BaseSettings):
         return self.extraction_lease_seconds
 
 
-__all__ = ["LoggingSettings", "Settings"]
+__all__ = ["AuthMode", "LoggingSettings", "Settings"]

@@ -61,6 +61,17 @@ QDRANT_ENV_KEYS = (
     "ARTIFEX_QDRANT_API_KEY",
     "ARTIFEX_QDRANT_TIMEOUT_SECONDS",
 )
+AUTH_ENV_KEYS = (
+    "ARTIFEX_AUTH_MODE",
+    "ARTIFEX_AUTH_DEV_WORKSPACE_ID",
+    "ARTIFEX_AUTH_DEV_ORGANIZATION_ID",
+)
+
+
+@pytest.fixture(autouse=True)
+def clear_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in AUTH_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
 
 
 def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,6 +178,9 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
+    assert settings.auth_mode == "required"
+    assert settings.auth_dev_workspace_id == "ws_default"
+    assert settings.auth_dev_organization_id == "org_default"
     assert settings.extraction_task_concurrency == 200
     assert settings.import_worker_concurrency == 200
     assert settings.llm_concurrency == 50
@@ -352,6 +366,27 @@ def test_settings_read_runtime_environment(
     assert settings.environment == "production"
 
 
+@pytest.mark.parametrize("environment", ["production", "prod", "test"])
+def test_settings_reject_dev_auto_login_outside_development(
+    environment: str,
+) -> None:
+    with pytest.raises(ValidationError, match="仅允许在 development 环境启用"):
+        Settings(
+            _env_file=None,
+            environment=environment,
+            auth_mode="dev_auto_login",
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+        )
+
+
 def test_settings_read_namespaced_postgres_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -400,6 +435,9 @@ def test_llm_environment_example_documents_all_settings() -> None:
     example = (backend_root / ".env.example").read_text(encoding="utf-8")
 
     assert "ARTIFEX_ENV=development" in example
+    assert "ARTIFEX_AUTH_MODE=required" in example
+    assert "ARTIFEX_AUTH_DEV_WORKSPACE_ID=ws_default" in example
+    assert "ARTIFEX_AUTH_DEV_ORGANIZATION_ID=org_default" in example
     assert "ARTIFEX_LOG_LEVEL=INFO" in example
     assert "ARTIFEX_LOG_FILE_ENABLED=true" in example
     assert "ARTIFEX_LOG_FILE_PATH=runtime/logs/artifex.log" in example

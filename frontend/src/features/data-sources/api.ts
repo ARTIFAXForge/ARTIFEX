@@ -1,5 +1,5 @@
-import { apiRequest } from '../../api/client'
-import { shouldLoadNextDataSourcePage } from './dataSourcePagination'
+import { apiRequest } from '../../api/client.ts'
+import { shouldLoadNextDataSourcePage } from './dataSourcePagination.ts'
 
 export type SourceType =
   | 'job_board'

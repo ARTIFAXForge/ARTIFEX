@@ -460,6 +460,23 @@ owner 时，应用才会创建一次性 owner 账号，并把邮箱、随机密�
 CSRF，且不能访问账号管理接口。明文邀请 token 和 API Key 都只返回一次，数据库只
 保存 SHA-256 摘要；本地密码使用 Argon2id 保存。
 
+严格本机开发时，可以显式设置 `ARTIFEX_AUTH_MODE=dev_auto_login`。该模式仅在
+`ARTIFEX_ENV=development` 且请求来自 `127.0.0.1` 或 `::1` 时生效：未携带会话
+Cookie 或 API Key 的 Workspace 业务请求会直接使用配置的开发 Workspace 和 owner
+权限，不需要发送 `Authorization`、`X-CSRF-Token` 或 `X-Workspace-ID`。实现使用
+内存快路径，不查询会话、API Key、成员或 Workspace 表；账号、成员、API Key 和
+其他不允许 API Key 的管理接口仍要求真实登录。可以通过以下配置选择固定数据边界：
+
+```env
+ARTIFEX_AUTH_MODE=dev_auto_login
+ARTIFEX_AUTH_DEV_WORKSPACE_ID=ws_default
+ARTIFEX_AUTH_DEV_ORGANIZATION_ID=org_default
+```
+
+若请求显式携带凭证，后端始终验证该凭证，验证失败不会降级为开发身份。任何非
+`development` 环境启用此模式都会在配置加载时失败。共享开发环境仍应保持
+`ARTIFEX_AUTH_MODE=required` 并使用 Workspace API Key。
+
 登录入口使用 PostgreSQL 共享限流状态：默认 5 分钟窗口内每个账号允许 5 次尝试、
 每个来源 IP 允许 30 次尝试，超限后锁定 15 分钟并返回 `429` 与 `Retry-After`。
 以上四个阈值可通过对应的 `ARTIFEX_AUTH_LOGIN_*` 环境变量调整。创建新的

@@ -16,12 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 from artifex.core.settings import Settings
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.models import Base
+from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
     DataSource,
     DataSourceStatus,
     SourceType,
     TrustLevel,
 )
+from artifex.models.identity import Organization, User, Workspace
 from artifex.models.import_task import (
     ImportItemStatus,
     ImportTask,
@@ -50,6 +52,9 @@ from artifex.storage.postgres.skills import SkillRepository
 
 _RUN_POSTGRES_INTEGRATION = "ARTIFEX_RUN_POSTGRES_INTEGRATION"
 _TEST_TABLES = (
+    User.__table__,
+    Organization.__table__,
+    Workspace.__table__,
     DataSource.__table__,
     RawJobPosting.__table__,
     ImportTask.__table__,
@@ -107,6 +112,21 @@ async def _isolated_postgres() -> AsyncIterator[
                     tables=list(_TEST_TABLES),
                 )
             )
+            await connection.execute(
+                Organization.__table__.insert().values(
+                    organization_id=DEFAULT_ORGANIZATION_ID,
+                    name="ARTIFEX",
+                    slug="default",
+                )
+            )
+            await connection.execute(
+                Workspace.__table__.insert().values(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    organization_id=DEFAULT_ORGANIZATION_ID,
+                    name="Default Workspace",
+                    slug="default",
+                )
+            )
         created = True
         yield settings, engine, quoted_schema
     finally:
@@ -121,7 +141,10 @@ async def _isolated_postgres() -> AsyncIterator[
 def test_postgres_advisory_lock_is_cross_session() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (_, engine, quoted_schema):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             async with session_factory() as first, session_factory() as second:
                 await _set_search_path(first, quoted_schema)
                 await _set_search_path(second, quoted_schema)
@@ -139,7 +162,10 @@ def test_postgres_advisory_lock_is_cross_session() -> None:
 def test_postgres_session_run_lock_blocks_manual_merge_without_transaction() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (_, engine, quoted_schema):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             run_lock = SkillResolutionRunLock(engine)
             async with run_lock.try_acquire() as lease:
                 assert lease is not None
@@ -281,7 +307,10 @@ def test_postgres_lock_loss_before_apply_commit_rolls_back_and_allows_takeover(
 def test_postgres_outbox_consumers_filter_and_skip_locked() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (_, engine, quoted_schema):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             available_at = datetime(2026, 8, 1, tzinfo=UTC)
             async with session_factory() as seed_session:
                 await _set_search_path(seed_session, quoted_schema)
@@ -350,7 +379,10 @@ def test_postgres_terminal_transition_enqueues_resolution_once() -> None:
             engine,
             quoted_schema,
         ):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             task_id = "task_postgres_coordination"
             async with session_factory() as seed_session:
                 await _set_search_path(seed_session, quoted_schema)
