@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+﻿from collections.abc import AsyncIterator
 
 from dishka import Provider, Scope, provide
 from loguru import logger
@@ -35,6 +35,7 @@ from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
@@ -44,6 +45,7 @@ from artifex.ontology.resume_skill_review import ResumeSkillReviewService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
+from artifex.recommendation import RecommendationService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -61,6 +63,7 @@ from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
@@ -72,7 +75,7 @@ from artifex.cleaning import ResumeCleaningService
 
 class AppProvider(Provider):
     @provide(scope=Scope.APP)
-    def provide_logger(self) -> type(logger):
+    def provide_logger(self):
         return logger
 
     @provide(scope=Scope.APP)
@@ -262,6 +265,13 @@ class AppProvider(Provider):
         return ResumeRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_matching_repository(
+        self,
+        session: AsyncSession,
+    ) -> MatchingRepository:
+        return MatchingRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -293,6 +303,25 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> JobService:
         return JobService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_matching_service(
+        self,
+        matching_repository: MatchingRepository,
+        job_repository: JobRepository,
+        resume_repository: ResumeRepository,
+        session: AsyncSession,
+    ) -> MatchingService:
+        return MatchingService(matching_repository, job_repository, resume_repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_recommendation_service(
+        self,
+        matching_repository: MatchingRepository,
+        matching_service: MatchingService,
+        session: AsyncSession,
+    ) -> RecommendationService:
+        return RecommendationService(matching_repository, matching_service, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_skill_service(

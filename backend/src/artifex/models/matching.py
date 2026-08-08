@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from artifex.models.base import WorkspaceScoped
+from artifex.models.data_source import Base
+
+
+class MatchStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class SkillMatchType(StrEnum):
+    EXACT = "exact"
+    EQUIVALENT = "equivalent"
+    NARROWER = "narrower"
+    BROADER = "broader"
+    RELATED = "related"
+
+
+class RecommendationPriority(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class MatchResult(WorkspaceScoped, Base):
+    __tablename__ = "match_results"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'running', 'succeeded', 'failed')",
+            name="ck_match_results_status",
+        ),
+        CheckConstraint(
+            "overall_score IS NULL OR (overall_score >= 0 AND overall_score <= 1)",
+            name="ck_match_results_overall_score",
+        ),
+        Index("ix_match_results_job", "target_job_id"),
+        Index("ix_match_results_resume", "resume_id"),
+        Index("ix_match_results_status_created", "status", "created_at"),
+    )
+
+    match_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    target_job_id: Mapped[str] = mapped_column(
+        String, ForeignKey("jobs.job_id", ondelete="CASCADE"), nullable=False
+    )
+    resume_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("resumes.resume_id", ondelete="SET NULL"), nullable=True
+    )
+    candidate_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    overall_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
+    dimension_scores: Mapped[dict[str, float] | None] = mapped_column(JSONB, nullable=True)
+    matched_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    missing_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    advantage_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    project_experience: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    domain_experience: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    target_job = relationship("Job", lazy="selectin")
+
+
+class RecommendationItem(WorkspaceScoped, Base):
+    __tablename__ = "recommendation_items"
+    __table_args__ = (
+        CheckConstraint(
+            "priority IN ('high', 'medium', 'low')",
+            name="ck_recommendation_items_priority",
+        ),
+        CheckConstraint(
+            "score >= 0 AND score <= 1",
+            name="ck_recommendation_items_score",
+        ),
+        Index("ix_recommendation_items_match", "match_id"),
+    )
+
+    recommendation_item_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    recommendation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    match_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+    )
+    skill_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("skills.skill_id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    priority: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    suggested_actions: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class LearningPathStep(WorkspaceScoped, Base):
+    __tablename__ = "learning_path_steps"
+    __table_args__ = (
+        CheckConstraint(
+            "step_order > 0",
+            name="ck_learning_path_steps_order",
+        ),
+        CheckConstraint(
+            "estimated_weeks > 0",
+            name="ck_learning_path_steps_weeks",
+        ),
+        Index("ix_learning_path_steps_path", "learning_path_id", "step_order"),
+    )
+
+    learning_path_step_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    learning_path_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    match_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+    )
+    step_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    target_skills: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    estimated_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
+    deliverable: Mapped[str] = mapped_column(Text, nullable=False)
+    resources: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = [
+    "MatchResult",
+    "MatchStatus",
+    "SkillMatchType",
+    "RecommendationPriority",
+    "RecommendationItem",
+    "LearningPathStep",
+]

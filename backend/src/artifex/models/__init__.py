@@ -22,6 +22,14 @@ from artifex.models.extraction import (
 )
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.matching import (
+    LearningPathStep,
+    MatchResult,
+    MatchStatus,
+    RecommendationItem,
+    RecommendationPriority,
+    SkillMatchType,
+)
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
@@ -89,8 +97,14 @@ __all__ = [
     "JobSkillEvidence",
     "JobVersion",
     "JobVersionSkill",
+    "LearningPathStep",
+    "MatchResult",
+    "MatchStatus",
+    "RecommendationItem",
+    "RecommendationPriority",
     "Skill",
     "SkillAlias",
+    "SkillMatchType",
     "SkillPairReviewRecord",
     "CleanedJobPosting",
     "ImportTask",

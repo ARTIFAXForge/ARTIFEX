@@ -10,6 +10,8 @@ from artifex.api.routers.graphs import router as graphs_router
 from artifex.api.routers.health import router as health_router
 from artifex.api.routers.imports import router as imports_router
 from artifex.api.routers.jobs import router as jobs_router
+from artifex.api.routers.matching import router as matching_router
+from artifex.api.routers.recommendations import router as recommendations_router
 from artifex.api.routers.reviews import router as reviews_router
 from artifex.api.routers.resumes import router as resumes_router
 from artifex.api.routers.resume_skill_reviews import (
@@ -28,6 +30,8 @@ api_router.include_router(fields_router)
 api_router.include_router(graphs_router)
 api_router.include_router(imports_router)
 api_router.include_router(jobs_router)
+api_router.include_router(matching_router)
+api_router.include_router(recommendations_router)
 api_router.include_router(skills_router)
 api_router.include_router(reviews_router)
 api_router.include_router(audit_router)
