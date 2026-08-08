@@ -1,7 +1,6 @@
 """Matching and ranking components."""
 
 from artifex.matching.service import (
-    ResumeNotFoundError,
     AdvantageSkillDetail,
     CandidateSkillInput,
     CreateMatchCommand,
@@ -14,6 +13,7 @@ from artifex.matching.service import (
     MatchListItemResult,
     MatchNotFoundError,
     MissingSkillDetail,
+    ResumeNotFoundError,
 )
 
 __all__ = [
@@ -29,4 +29,5 @@ __all__ = [
     "MatchListItemResult",
     "MatchNotFoundError",
     "MissingSkillDetail",
+    "ResumeNotFoundError",
 ]

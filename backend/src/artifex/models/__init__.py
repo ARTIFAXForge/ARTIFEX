@@ -22,14 +22,6 @@ from artifex.models.extraction import (
 )
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
-from artifex.models.matching import (
-    LearningPathStep,
-    MatchResult,
-    MatchStatus,
-    RecommendationItem,
-    RecommendationPriority,
-    SkillMatchType,
-)
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
@@ -49,6 +41,14 @@ from artifex.models.identity import (
     WorkspaceApiKey,
     WorkspaceInvitation,
     WorkspaceMembership,
+)
+from artifex.models.matching import (
+    LearningPathStep,
+    MatchResult,
+    MatchStatus,
+    RecommendationItem,
+    RecommendationPriority,
+    SkillMatchType,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
@@ -97,22 +97,22 @@ __all__ = [
     "JobSkillEvidence",
     "JobVersion",
     "JobVersionSkill",
-    "LearningPathStep",
-    "MatchResult",
-    "MatchStatus",
-    "RecommendationItem",
-    "RecommendationPriority",
     "Skill",
     "SkillAlias",
-    "SkillMatchType",
     "SkillPairReviewRecord",
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
+    "LearningPathStep",
     "LocalPasswordCredential",
+    "MatchResult",
+    "MatchStatus",
     "Organization",
     "OrganizationMembership",
     "RawJobPosting",
+    "RecommendationItem",
+    "RecommendationPriority",
+    "SkillMatchType",
     "TaskStatus",
     "User",
     "Workspace",

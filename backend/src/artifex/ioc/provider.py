@@ -75,7 +75,7 @@ from artifex.cleaning import ResumeCleaningService
 
 class AppProvider(Provider):
     @provide(scope=Scope.APP)
-    def provide_logger(self):
+    def provide_logger(self) -> type(logger):
         return logger
 
     @provide(scope=Scope.APP)
