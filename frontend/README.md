@@ -141,7 +141,7 @@ npm.cmd run test:coverage
 npm.cmd run build
 ```
 
-提交前至少运行 ESLint、TypeScript 类型检查和核心纯逻辑测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试尚未覆盖 React 组件、API 请求和端到端链路，这些部分仍需本地联调或 E2E 验证。
+提交前至少运行 ESLint、TypeScript 类型检查和核心纯逻辑测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试已覆盖统一 API Client 与各 feature 的请求路径、参数和写入负载，但尚未覆盖 React 组件和端到端链路，这些部分仍需本地联调或 E2E 验证。
 
 ## 开发与 Pull Request 规范
 

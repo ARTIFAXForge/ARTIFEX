@@ -126,7 +126,7 @@ jobs:
     name: OpenCodeReview gate
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       issues: write
@@ -187,7 +187,23 @@ jobs:
           fi
 
       - name: Test OpenCodeReview LLM config
-        run: ocr llm test
+        run: |
+          set -euo pipefail
+
+          for attempt in 1 2 3; do
+            if ocr llm test; then
+              exit 0
+            fi
+
+            if [ "${attempt}" -eq 3 ]; then
+              echo "::error::OpenCodeReview LLM connection test failed after 3 attempts."
+              exit 1
+            fi
+
+            retry_delay=$((attempt * 15))
+            echo "::warning::OpenCodeReview LLM connection test attempt ${attempt}/3 failed; retrying in ${retry_delay}s."
+            sleep "${retry_delay}"
+          done
 
       - name: Run OpenCodeReview
         env:
