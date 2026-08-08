@@ -1360,6 +1360,17 @@ paths:
                   externalValue: ./examples/resume-parse.json
         "404":
           $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [resumes]
+      summary: 删除简历解析结果
+      operationId: deleteResume
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "204":
+          description: 删除成功
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /resume-skill-candidates:
     get:
@@ -1461,17 +1472,6 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
-    delete:
-      tags: [resumes]
-      summary: 删除简历解析结果
-      operationId: deleteResume
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "204":
-          description: 删除成功
-        "404":
-          $ref: "#/components/responses/NotFound"
 
   /matches:
     post:
@@ -2273,14 +2273,33 @@ components:
           format: date-time
 
     ApiKeyCreatedData:
-      allOf:
-        - $ref: "#/components/schemas/ApiKeyData"
-        - type: object
-          required: [token]
-          properties:
-            token:
-              type: string
-              description: 仅本次响应返回明文
+      type: object
+      additionalProperties: false
+      required: [api_key_id, name, token_prefix, role, expires_at, revoked_at, last_used_at, created_at, token]
+      properties:
+        api_key_id:
+          type: string
+        name:
+          type: string
+        token_prefix:
+          type: string
+        role:
+          $ref: "#/components/schemas/ApiKeyRole"
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        token:
+          type: string
+          description: 仅本次响应返回明文
 
     ApiKeyResponse:
       allOf:

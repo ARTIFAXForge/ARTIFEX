@@ -81,6 +81,29 @@ def test_openapi_internal_references_exist() -> None:
     assert not missing, sorted(set(missing))
 
 
+def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
+    paths = load_openapi_document()["paths"]
+
+    assert paths["/resumes/{resume_id}"]["delete"]["operationId"] == "deleteResume"
+    assert set(paths["/resumes/{resume_id}"]["delete"]["responses"]) == {
+        "204",
+        "404",
+    }
+    assert "delete" not in paths["/resume-skill-candidates/{candidate_id}/reject"]
+
+
+def test_created_api_key_schema_allows_its_one_time_token() -> None:
+    schemas = load_openapi_schemas()
+    created = schemas["ApiKeyCreatedData"]
+
+    assert created["additionalProperties"] is False
+    assert "allOf" not in created
+    assert set(created["required"]) == set(schemas["ApiKeyData"]["required"]) | {
+        "token"
+    }
+    assert "token" in created["properties"]
+
+
 def test_dependency_health_example_matches_nested_contract() -> None:
     example = load_json(API_EXAMPLES / "dependency-health.json")
     data = example["data"]
