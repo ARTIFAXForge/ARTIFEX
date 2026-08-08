@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 import artifex.models  # noqa: F401 - register every ORM table on Base.metadata
 from artifex.core.settings import Settings
 from artifex.main import create_app
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import Base
 from artifex.models.extraction import ExtractionRun
 from artifex.models.import_task import ImportTaskItem
@@ -587,7 +588,10 @@ async def prepare_datastores(settings: Settings) -> dict[str, Any]:
     seed_tool.validate_hardcoded_catalog()
 
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=DEFAULT_WORKSPACE_ID,
+    )
     try:
         database_name = await seed_tool.get_database_name(engine)
         summary = await seed_tool.seed_transaction(
@@ -692,7 +696,10 @@ async def load_run_entities(
 ) -> tuple[RunEntities, ...]:
     """Load one final entity snapshot after every attempt has stabilized."""
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=DEFAULT_WORKSPACE_ID,
+    )
     try:
         async with session_factory() as session:
             entities: list[RunEntities] = []
@@ -812,7 +819,10 @@ async def wait_for_skill_resolution_outbox(
     """Wait until automatic skill repair has stabilized this task's skills."""
     deadline = time.monotonic() + timeout_seconds
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=DEFAULT_WORKSPACE_ID,
+    )
     latest: OutboxEvent | None = None
     reported: tuple[str, int] | None = None
     try:
@@ -1188,7 +1198,10 @@ async def wait_for_job_outboxes(
         return {}
     deadline = time.monotonic() + timeout_seconds
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=DEFAULT_WORKSPACE_ID,
+    )
     latest_by_id: dict[str, OutboxEvent] = {}
     reported: dict[str, tuple[str, int]] = {}
     try:

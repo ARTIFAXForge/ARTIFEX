@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.neo4j.graph import Neo4jGraphRepository
@@ -21,6 +22,10 @@ from artifex.storage.postgres.graph_projection import (
     GraphProjectionRepository,
 )
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
 
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
@@ -92,15 +97,18 @@ class GraphSyncWorker:
 
     async def run_once(self) -> bool:
         async with self._postgres_session_factory() as session:
+            set_workspace_scope_bypass(session)
             outbox_repository = self._outbox_repository_factory(session)
             event = await outbox_repository.claim_next_event(
                 event_types=_GRAPH_SYNC_EVENT_TYPES
             )
             if event is None:
                 return False
+            workspace_id = event.workspace_id or DEFAULT_WORKSPACE_ID
+            set_workspace_scope(session, workspace_id)
 
             try:
-                await self._process_event(event, session)
+                await self._process_event(event, session, workspace_id)
             except asyncio.CancelledError:
                 await session.rollback()
                 raise
@@ -148,6 +156,7 @@ class GraphSyncWorker:
         self,
         event: OutboxEvent,
         postgres_session: AsyncSession,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
     ) -> None:
         projection_repository = self._projection_repository_factory(
             postgres_session
@@ -169,7 +178,10 @@ class GraphSyncWorker:
                     job_version_id
                 )
             )
-            await self._replace_job_projections((projection,))
+            await self._replace_job_projections(
+                (projection,),
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.JOB_ARCHIVED.value:
@@ -179,7 +191,10 @@ class GraphSyncWorker:
                 raise NonRetryableGraphSyncError(
                     "job.archived event aggregate does not match its payload"
                 )
-            await self._delete_job_projection(job_id)
+            await self._delete_job_projection(
+                job_id,
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.SKILL_PUBLISHED.value:
@@ -195,7 +210,10 @@ class GraphSyncWorker:
                 projection_repository,
                 skill_id,
             )
-            await self._replace_job_projections(projections)
+            await self._replace_job_projections(
+                projections,
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.SKILL_ARCHIVED.value:
@@ -211,7 +229,10 @@ class GraphSyncWorker:
                 projection_repository,
                 skill_id,
             )
-            await self._replace_job_projections(projections)
+            await self._replace_job_projections(
+                projections,
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.SKILL_MERGED.value:
@@ -238,6 +259,7 @@ class GraphSyncWorker:
             await self._replace_job_projections(
                 projections,
                 merged_skill_ids=merged_skill_ids,
+                workspace_id=workspace_id,
             )
             return
 
@@ -265,21 +287,33 @@ class GraphSyncWorker:
         projections: tuple[JobGraphProjection, ...],
         *,
         merged_skill_ids: list[str] | None = None,
+        workspace_id: str,
     ) -> None:
         async def write(transaction: AsyncTransaction) -> None:
             graph_repository = self._graph_repository_factory(transaction)
             for projection in projections:
                 await graph_repository.replace_job_projection(projection)
             if merged_skill_ids:
-                await graph_repository.delete_merged_skills(merged_skill_ids)
+                await graph_repository.delete_merged_skills(
+                    merged_skill_ids,
+                    workspace_id=workspace_id,
+                )
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
 
-    async def _delete_job_projection(self, job_id: str) -> None:
+    async def _delete_job_projection(
+        self,
+        job_id: str,
+        *,
+        workspace_id: str,
+    ) -> None:
         async def write(transaction: AsyncTransaction) -> None:
             graph_repository = self._graph_repository_factory(transaction)
-            await graph_repository.delete_job_projection(job_id)
+            await graph_repository.delete_job_projection(
+                job_id,
+                workspace_id=workspace_id,
+            )
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)

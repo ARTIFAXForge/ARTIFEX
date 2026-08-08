@@ -4,11 +4,9 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import CheckConstraint, DateTime, String, Text, UniqueConstraint, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
-
-class Base(DeclarativeBase):
-    """Base class for PostgreSQL ORM models."""
+from artifex.models.base import Base, WorkspaceScoped
 
 
 class SourceType(StrEnum):
@@ -32,10 +30,15 @@ class DataSourceStatus(StrEnum):
     INACTIVE = "inactive"
 
 
-class DataSource(Base):
+class DataSource(WorkspaceScoped, Base):
     __tablename__ = "data_sources"
     __table_args__ = (
-        UniqueConstraint("name", "source_type", name="uq_data_sources_name_type"),
+        UniqueConstraint(
+            "workspace_id",
+            "name",
+            "source_type",
+            name="uq_data_sources_name_type",
+        ),
         CheckConstraint(
             "source_type IN ('job_board', 'company_site', 'public_dataset', "
             "'industry_report', 'technical_community', 'manual', 'resume_sample')",

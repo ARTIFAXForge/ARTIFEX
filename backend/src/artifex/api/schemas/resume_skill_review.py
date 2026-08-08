@@ -16,10 +16,6 @@ SkillName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
 ]
-ActorId = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-]
 
 
 class ResumeSkillCandidateEvidence(BaseModel):
@@ -66,7 +62,6 @@ class ApproveResumeSkillCandidateRequest(BaseModel):
     category: SkillCategory
     aliases: list[SkillName] = Field(default_factory=list)
     description: NonEmptyString | None = None
-    actor_id: ActorId
     note: NonEmptyString | None = None
 
     @field_validator("aliases")
@@ -81,7 +76,6 @@ class ApproveResumeSkillCandidateRequest(BaseModel):
 class RejectResumeSkillCandidateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    actor_id: ActorId
     note: NonEmptyString
 
 

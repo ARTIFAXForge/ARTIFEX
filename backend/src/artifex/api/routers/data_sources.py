@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import (
     CreateDataSourceRequest,
@@ -19,12 +20,13 @@ from artifex.ingestion.data_source_service import (
     DataSourceAlreadyExistsError,
     DataSourceService,
 )
+from artifex.identity.permissions import Permission
 
 
 router = APIRouter(
     prefix="/data-sources",
     tags=["data-sources"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 
@@ -41,6 +43,7 @@ validation_error_response = {
     response_model=DataSourceListResponse,
     responses=validation_error_response,
 )
+@require_workspace(Permission.DATA_READ)
 async def list_data_sources(
     service: FromDishka[DataSourceService],
     page: int = Query(default=1, ge=1),
@@ -75,6 +78,7 @@ async def list_data_sources(
         },
     },
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def create_data_source(
     payload: CreateDataSourceRequest,
     service: FromDishka[DataSourceService],

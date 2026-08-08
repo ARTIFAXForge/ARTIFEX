@@ -75,6 +75,7 @@ class ReviewTransitionCommand:
     actor_id: str
     note: str | None = None
     request_id: str | None = None
+    actor_type: str = "user"
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +245,7 @@ class ReviewWorkflowService:
                 to_status=ReviewStatus.ARCHIVED.value,
                 note=f"由岗位版本 {command.resource_id} 替代",
                 request_id=command.request_id,
+                actor_type=command.actor_type,
             )
 
         audit = self._audit_repository.record_review_transition(
@@ -255,6 +257,7 @@ class ReviewWorkflowService:
             to_status=target_status.value,
             note=note,
             request_id=command.request_id,
+            actor_type=command.actor_type,
         )
         await self._repository.flush()
         if not audit.audit_id:

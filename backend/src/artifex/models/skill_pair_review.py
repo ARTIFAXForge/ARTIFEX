@@ -15,13 +15,15 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
-class SkillPairReviewRecord(Base):
+class SkillPairReviewRecord(WorkspaceScoped, Base):
     __tablename__ = "skill_pair_reviews"
     __table_args__ = (
         UniqueConstraint(
+            "workspace_id",
             "input_fingerprint",
             "policy_fingerprint",
             name="uq_skill_pair_reviews_input_policy_fingerprint",

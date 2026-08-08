@@ -6,6 +6,7 @@ from typing import Any
 from neo4j import AsyncTransaction
 
 from artifex.graph.projection import JobGraphProjection
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.storage.neo4j.migrations import MIGRATION_LABEL
 from artifex.storage.neo4j.queries import load_cypher_query
 
@@ -46,36 +47,58 @@ class Neo4jGraphRepository:
         )
         await result.consume()
 
-    async def delete_merged_skills(self, skill_ids: Sequence[str]) -> None:
+    async def delete_merged_skills(
+        self,
+        skill_ids: Sequence[str],
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
+    ) -> None:
         if not skill_ids:
             return
         result = await self._transaction.run(
             load_cypher_query("delete_merged_skills"),
-            parameters={"skill_ids": sorted(set(skill_ids))},
+            parameters={
+                "skill_ids": sorted(set(skill_ids)),
+                "workspace_id": workspace_id,
+            },
         )
         await result.consume()
 
-    async def delete_job_projection(self, job_id: str) -> None:
+    async def delete_job_projection(
+        self,
+        job_id: str,
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
+    ) -> None:
         result = await self._transaction.run(
             load_cypher_query("delete_job_projection"),
-            parameters={"job_id": job_id},
+            parameters={"job_id": job_id, "workspace_id": workspace_id},
         )
         await result.consume()
 
-    async def clear_business_graph(self) -> None:
+    async def clear_business_graph(
+        self,
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
+    ) -> None:
         result = await self._transaction.run(
             load_cypher_query("clear_business_graph"),
-            parameters={"migration_label": MIGRATION_LABEL},
+            parameters={
+                "migration_label": MIGRATION_LABEL,
+                "workspace_id": workspace_id,
+            },
         )
         await result.consume()
 
     async def read_job_graph(
         self,
         job_id: str,
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
     ) -> dict[str, Any]:
         job_result = await self._transaction.run(
             load_cypher_query("read_job_graph"),
-            parameters={"job_id": job_id},
+            parameters={"job_id": job_id, "workspace_id": workspace_id},
         )
         job_record = await job_result.single()
         if job_record is None or job_record["job"] is None:
@@ -85,7 +108,7 @@ class Neo4jGraphRepository:
 
         skills_result = await self._transaction.run(
             load_cypher_query("read_job_skills"),
-            parameters={"job_id": job_id},
+            parameters={"job_id": job_id, "workspace_id": workspace_id},
         )
         skills = []
         async for record in skills_result:
@@ -96,7 +119,7 @@ class Neo4jGraphRepository:
 
         evidences_result = await self._transaction.run(
             load_cypher_query("read_job_evidences"),
-            parameters={"job_id": job_id},
+            parameters={"job_id": job_id, "workspace_id": workspace_id},
         )
         evidences = []
         async for record in evidences_result:
@@ -114,10 +137,15 @@ class Neo4jGraphRepository:
     async def read_field_graph(
         self,
         field_code: str,
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
     ) -> dict[str, Any]:
         field_result = await self._transaction.run(
             load_cypher_query("read_field"),
-            parameters={"field_code": field_code},
+            parameters={
+                "field_code": field_code,
+                "workspace_id": workspace_id,
+            },
         )
         field_record = await field_result.single()
         if field_record is None or field_record["field"] is None:
@@ -126,7 +154,10 @@ class Neo4jGraphRepository:
 
         jobs_result = await self._transaction.run(
             load_cypher_query("read_field_jobs"),
-            parameters={"field_code": field_code},
+            parameters={
+                "field_code": field_code,
+                "workspace_id": workspace_id,
+            },
         )
         jobs = []
         async for record in jobs_result:
@@ -134,7 +165,10 @@ class Neo4jGraphRepository:
 
         skills_result = await self._transaction.run(
             load_cypher_query("read_field_skills"),
-            parameters={"field_code": field_code},
+            parameters={
+                "field_code": field_code,
+                "workspace_id": workspace_id,
+            },
         )
         skill_edges = []
         async for record in skills_result:
@@ -151,7 +185,7 @@ class Neo4jGraphRepository:
         for job_id in job_ids:
             ev_result = await self._transaction.run(
                 load_cypher_query("read_job_evidences"),
-                parameters={"job_id": job_id},
+                parameters={"job_id": job_id, "workspace_id": workspace_id},
             )
             async for record in ev_result:
                 evidence = _clean_properties(dict(record["evidence"]))
@@ -165,9 +199,14 @@ class Neo4jGraphRepository:
             "evidences_by_job": evidences_by_job,
         }
 
-    async def read_full_graph(self) -> dict[str, Any]:
+    async def read_full_graph(
+        self,
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
+    ) -> dict[str, Any]:
         nodes_result = await self._transaction.run(
             load_cypher_query("read_all_nodes"),
+            parameters={"workspace_id": workspace_id},
         )
         nodes: list[dict[str, Any]] = []
         async for record in nodes_result:
@@ -177,6 +216,7 @@ class Neo4jGraphRepository:
 
         edges_result = await self._transaction.run(
             load_cypher_query("read_all_relationships"),
+            parameters={"workspace_id": workspace_id},
         )
         edges: list[dict[str, Any]] = []
         async for record in edges_result:
@@ -192,6 +232,7 @@ class Neo4jGraphRepository:
 
         count_result = await self._transaction.run(
             load_cypher_query("count_graph_nodes"),
+            parameters={"workspace_id": workspace_id},
         )
         count_record = await count_result.single()
         stats = {

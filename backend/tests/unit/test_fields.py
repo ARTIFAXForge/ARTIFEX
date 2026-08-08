@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +36,7 @@ from artifex.ontology.field_service import (
     UpdateOccupationFieldCommand,
 )
 from artifex.storage.postgres.fields import OccupationFieldRepository
+from artifex.storage.postgres.workspace_scope import SKIP_WORKSPACE_SCOPE
 
 
 def make_field(**overrides: str | None) -> OccupationField:
@@ -60,6 +62,11 @@ def make_result(**overrides: str | None) -> OccupationFieldResult:
 
 def test_occupation_fields_are_registered_in_metadata() -> None:
     assert "occupation_fields" in Base.metadata.tables
+    fields_table = Base.metadata.tables["occupation_fields"]
+    assert tuple(fields_table.primary_key.columns.keys()) == (
+        "workspace_id",
+        "code",
+    )
     foreign_keys = Base.metadata.tables["jobs"].c.field.foreign_keys
     assert {foreign_key.target_fullname for foreign_key in foreign_keys} == {
         "occupation_fields.code"
@@ -169,6 +176,26 @@ def test_repository_lists_published_fields_in_code_order() -> None:
     assert "ORDER BY occupation_fields.code" in query
 
 
+def test_repository_clones_catalog_with_explicit_cross_workspace_filter() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalars = AsyncMock(return_value=["field_a", "field_b"])
+
+    cloned = asyncio.run(
+        OccupationFieldRepository(session).clone_published_catalog(
+            source_workspace_id="ws_default",
+            target_workspace_id="ws_new",
+        )
+    )
+
+    assert cloned == 2
+    statement = session.scalars.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "INSERT INTO occupation_fields" in sql
+    assert "source_field.workspace_id" in sql
+    assert "ON CONFLICT (workspace_id, code) DO NOTHING" in sql
+    assert statement.get_execution_options()[SKIP_WORKSPACE_SCOPE] is True
+
+
 def test_list_endpoint_returns_field_page() -> None:
     service = MagicMock(spec=OccupationFieldService)
     service.list = AsyncMock(
@@ -237,7 +264,7 @@ def test_update_endpoint_can_clear_description() -> None:
     assert command.description_provided is True
 
 
-def test_invalid_field_code_uses_validation_error_envelope() -> None:
+def test_unauthenticated_field_create_is_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
     response = client.post(
@@ -245,5 +272,5 @@ def test_invalid_field_code_uses_validation_error_envelope() -> None:
         json={"code": "Cyber-Security", "display_name": "网络安全"},
     )
 
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "HTTP_401"

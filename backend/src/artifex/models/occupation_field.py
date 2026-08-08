@@ -2,14 +2,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import DEFAULT_WORKSPACE_ID, WorkspaceScoped
 from artifex.models.data_source import Base
 from artifex.models.enums import ReviewStatus
 
 
-class OccupationField(Base):
+class OccupationField(WorkspaceScoped, Base):
     __tablename__ = "occupation_fields"
     __table_args__ = (
         CheckConstraint(
@@ -23,6 +24,13 @@ class OccupationField(Base):
         ),
     )
 
+    workspace_id: Mapped[str] = mapped_column(
+        String,
+        ForeignKey("workspaces.workspace_id", ondelete="RESTRICT"),
+        primary_key=True,
+        default=DEFAULT_WORKSPACE_ID,
+        index=True,
+    )
     code: Mapped[str] = mapped_column(String(64), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)

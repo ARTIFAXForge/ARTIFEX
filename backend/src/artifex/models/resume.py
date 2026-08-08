@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
@@ -75,7 +76,7 @@ class ResumeJobSkillMappingType(StrEnum):
     RELATED = "related"
 
 
-class Resume(Base):
+class Resume(WorkspaceScoped, Base):
     __tablename__ = "resumes"
     __table_args__ = (
         UniqueConstraint("object_key", name="uq_resumes_object_key"),
@@ -117,7 +118,7 @@ class Resume(Base):
     )
 
 
-class ResumeParseRun(Base):
+class ResumeParseRun(WorkspaceScoped, Base):
     __tablename__ = "resume_parse_runs"
     __table_args__ = (
         UniqueConstraint("resume_id", "run_no", name="uq_resume_parse_runs_resume_no"),
@@ -212,10 +213,14 @@ class ResumeParseRun(Base):
     )
 
 
-class ResumeSkill(Base):
+class ResumeSkill(WorkspaceScoped, Base):
     __tablename__ = "resume_skills"
     __table_args__ = (
-        UniqueConstraint("normalized_name", name="uq_resume_skills_normalized_name"),
+        UniqueConstraint(
+            "workspace_id",
+            "normalized_name",
+            name="uq_resume_skills_normalized_name",
+        ),
         CheckConstraint(
             "merged_into_skill_id IS NULL OR merged_into_skill_id <> resume_skill_id",
             name="ck_resume_skills_not_self_merged",
@@ -255,7 +260,7 @@ class ResumeSkill(Base):
     )
 
 
-class ResumeSkillAlias(Base):
+class ResumeSkillAlias(WorkspaceScoped, Base):
     __tablename__ = "resume_skill_aliases"
     __table_args__ = (
         UniqueConstraint(
@@ -282,7 +287,7 @@ class ResumeSkillAlias(Base):
     )
 
 
-class ResumeSkillRelation(Base):
+class ResumeSkillRelation(WorkspaceScoped, Base):
     __tablename__ = "resume_skill_relations"
     __table_args__ = (
         CheckConstraint(
@@ -315,10 +320,11 @@ class ResumeSkillRelation(Base):
     )
 
 
-class ResumeSkillReviewCandidate(Base):
+class ResumeSkillReviewCandidate(WorkspaceScoped, Base):
     __tablename__ = "resume_skill_review_candidates"
     __table_args__ = (
         UniqueConstraint(
+            "workspace_id",
             "normalized_name",
             name="uq_resume_skill_review_candidates_normalized_name",
         ),
@@ -373,7 +379,7 @@ class ResumeSkillReviewCandidate(Base):
     )
 
 
-class ResumeRunSkill(Base):
+class ResumeRunSkill(WorkspaceScoped, Base):
     __tablename__ = "resume_run_skills"
     __table_args__ = (
         UniqueConstraint(
@@ -464,7 +470,7 @@ class ResumeRunSkill(Base):
     )
 
 
-class ResumeJobSkillMapping(Base):
+class ResumeJobSkillMapping(WorkspaceScoped, Base):
     __tablename__ = "resume_job_skill_mappings"
     __table_args__ = (
         CheckConstraint(

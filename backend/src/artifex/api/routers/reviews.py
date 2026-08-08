@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Query, status
+from dishka.integrations.fastapi import FromDishka
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.review import (
@@ -15,7 +16,9 @@ from artifex.api.schemas.review import (
     ReviewTransitionResponse,
 )
 from artifex.core.middleware import request_id_var
-from artifex.models.enums import ReviewResourceType, ReviewStatus
+from artifex.identity.permissions import Permission, role_has_permission
+from artifex.identity.types import Principal, WorkspaceContext
+from artifex.models.enums import ReviewAction, ReviewResourceType, ReviewStatus
 from artifex.ontology.review_workflow import (
     ReviewItemNotFoundError,
     ReviewNoteRequiredError,
@@ -29,7 +32,7 @@ from artifex.ontology.review_workflow import (
 router = APIRouter(
     prefix="/review-items",
     tags=["review"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 validation_error_response = {
@@ -46,6 +49,7 @@ validation_error_response = {
     response_model=ReviewItemListResponse,
     responses=validation_error_response,
 )
+@require_workspace(Permission.CATALOG_READ)
 async def list_review_items(
     service: FromDishka[ReviewWorkflowService],
     page: int = Query(default=1, ge=1),
@@ -95,12 +99,34 @@ async def list_review_items(
         },
     },
 )
+@require_workspace(
+    Permission.CATALOG_EDIT,
+    Permission.CATALOG_REVIEW,
+    any_permission=True,
+)
 async def transition_review_item(
     resource_type: ReviewResourceType,
     resource_id: str,
     payload: ReviewTransitionRequest,
+    request: Request,
     service: FromDishka[ReviewWorkflowService],
 ) -> Any:
+    principal: Principal = request.state.principal
+    workspace: WorkspaceContext = request.state.workspace_context
+    required_permission = (
+        Permission.CATALOG_REVIEW
+        if payload.action in {ReviewAction.APPROVE, ReviewAction.REJECT}
+        else Permission.CATALOG_EDIT
+    )
+    if not role_has_permission(
+        workspace.role,
+        required_permission,
+        reviewer_can_run_agent=workspace.reviewer_can_run_agent,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="当前角色不能执行该审核状态迁移",
+        )
     try:
         result = await service.transition(
             ReviewTransitionCommand(
@@ -108,9 +134,10 @@ async def transition_review_item(
                 resource_id=resource_id,
                 action=payload.action,
                 expected_status=payload.expected_status,
-                actor_id=payload.actor_id,
+                actor_id=principal.actor_id,
                 note=payload.note,
                 request_id=request_id_var.get() or None,
+                actor_type=principal.audit_actor_type,
             )
         )
     except ReviewItemNotFoundError:

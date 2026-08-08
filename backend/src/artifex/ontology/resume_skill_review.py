@@ -64,6 +64,7 @@ class ApproveResumeSkillCandidateCommand:
     actor_id: str
     note: str | None
     request_id: str | None
+    actor_type: str = "user"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ class RejectResumeSkillCandidateCommand:
     actor_id: str
     note: str
     request_id: str | None
+    actor_type: str = "user"
 
 
 class ResumeSkillReviewCandidateNotFoundError(LookupError):
@@ -177,6 +179,7 @@ class ResumeSkillReviewService:
             resume_skill_id=resume_skill_id,
             note=candidate.review_note,
             request_id=command.request_id,
+            actor_type=command.actor_type,
         )
         try:
             await self._repository.flush()
@@ -214,6 +217,7 @@ class ResumeSkillReviewService:
             resume_skill_id=None,
             note=candidate.review_note,
             request_id=command.request_id,
+            actor_type=command.actor_type,
         )
         await self._repository.flush()
         return await self._build_result(candidate)

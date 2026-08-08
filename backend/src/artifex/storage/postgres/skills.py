@@ -12,6 +12,7 @@ from artifex.models.enums import ReviewStatus
 from artifex.models.job import JobSkillEvidence, JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 _LOCK_SKILL_MERGE = text(
@@ -433,10 +434,15 @@ class SkillRepository:
             )
         ).all()
         migrated = 0
+        workspace_id = get_workspace_scope(self._session)
         for evidence_id in set(evidence_ids):
             result = await self._session.execute(
                 insert(JobSkillEvidence)
-                .values(job_version_skill_id=keeper_id, evidence_id=evidence_id)
+                .values(
+                    job_version_skill_id=keeper_id,
+                    evidence_id=evidence_id,
+                    workspace_id=workspace_id,
+                )
                 .on_conflict_do_nothing()
             )
             migrated += int(result.rowcount or 0)

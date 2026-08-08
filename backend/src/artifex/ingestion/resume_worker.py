@@ -34,6 +34,10 @@ from artifex.storage.postgres.resumes import (
     ResumeRepository,
     _owns_claim,
 )
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
 
 
 class ResumeWorker:
@@ -80,6 +84,7 @@ class ResumeWorker:
 
     async def _claim_next(self) -> ResumeParseClaim | None:
         async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
             async with session.begin():
                 return await ResumeRepository(session).claim_next(
                     worker_id=self._worker_id,
@@ -97,7 +102,7 @@ class ResumeWorker:
                 media_type=claim.media_type,
                 filename=claim.file_name,
             )
-            candidates = await self._recall_candidates(cleaning)
+            candidates = await self._recall_candidates(cleaning, claim.workspace_id)
             async with self._llm_semaphore:
                 outcome = await self._extractor.extract(cleaning, candidates)
             saved = await self._save_success(claim, cleaning, outcome)
@@ -123,9 +128,12 @@ class ResumeWorker:
                 await heartbeat
 
     async def _recall_candidates(
-        self, cleaning: ResumeCleaningResult
+        self,
+        cleaning: ResumeCleaningResult,
+        workspace_id: str,
     ) -> list[ResumeSkillCandidate]:
         async with self._session_factory() as session:
+            set_workspace_scope(session, workspace_id)
             repository = ResumeRepository(session)
             catalog = await repository.list_skill_catalog()
             relations = await repository.list_skill_relations()
@@ -136,6 +144,7 @@ class ResumeWorker:
         while True:
             await asyncio.sleep(interval)
             async with self._session_factory() as session:
+                set_workspace_scope(session, claim.workspace_id)
                 async with session.begin():
                     renewed = await ResumeRepository(session).renew_claim(
                         parse_run_id=claim.parse_run_id,
@@ -148,6 +157,7 @@ class ResumeWorker:
 
     async def _save_success(self, claim, cleaning, outcome) -> bool:
         async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
             async with session.begin():
                 repository = ResumeRepository(session)
                 run = await repository.lock_claim(claim.parse_run_id)
@@ -234,6 +244,7 @@ class ResumeWorker:
 
     async def _save_failure(self, claim: ResumeParseClaim, error: Exception) -> None:
         async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
             async with session.begin():
                 repository = ResumeRepository(session)
                 run = await repository.lock_claim(claim.parse_run_id)
@@ -250,6 +261,7 @@ class ResumeWorker:
 
     async def _release_claim(self, claim: ResumeParseClaim) -> None:
         async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
             async with session.begin():
                 repository = ResumeRepository(session)
                 run = await repository.lock_claim(claim.parse_run_id)

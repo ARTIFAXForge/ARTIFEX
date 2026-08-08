@@ -8,6 +8,7 @@
 
     uv run python tools/seed_occupation_fields.py --dry-run
     uv run python tools/seed_occupation_fields.py
+    uv run python tools/seed_occupation_fields.py --workspace-id ws_example
     uv run python tools/seed_occupation_fields.py -y
 """
 
@@ -25,6 +26,7 @@ from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from artifex.core.settings import Settings
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.enums import ReviewStatus
 from artifex.models.occupation_field import OccupationField
 from artifex.storage.postgres import (
@@ -32,6 +34,7 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 EXPECTED_FIELD_COUNT: Final = 31
@@ -355,10 +358,13 @@ def summarize_seed(
     )
 
 
-def build_upsert_statement() -> Insert:
+def build_upsert_statement(
+    workspace_id: str = DEFAULT_WORKSPACE_ID,
+) -> Insert:
     """Build one PostgreSQL upsert for all embedded fields."""
     rows = [
         {
+            "workspace_id": workspace_id,
             "code": field.code,
             "display_name": field.display_name,
             "description": field.description,
@@ -369,7 +375,10 @@ def build_upsert_statement() -> Insert:
     statement = insert(OccupationField).values(rows)
     excluded = statement.excluded
     return statement.on_conflict_do_update(
-        index_elements=[OccupationField.code],
+        index_elements=[
+            OccupationField.workspace_id,
+            OccupationField.code,
+        ],
         set_={
             "display_name": excluded.display_name,
             "description": excluded.description,
@@ -396,9 +405,11 @@ async def seed_transaction(
     session_factory: AsyncSessionFactory,
     *,
     rollback: bool,
+    workspace_id: str = DEFAULT_WORKSPACE_ID,
 ) -> SeedSummary:
     codes = [field.code for field in LABEL_STUDIO_OCCUPATION_FIELDS]
     async with session_factory() as session:
+        set_workspace_scope(session, workspace_id)
         try:
             existing = list(
                 (
@@ -423,7 +434,7 @@ async def seed_transaction(
                 existing,
                 outside_catalog=outside_catalog,
             )
-            await session.execute(build_upsert_statement())
+            await session.execute(build_upsert_statement(workspace_id))
             if rollback:
                 await session.rollback()
             else:
@@ -436,9 +447,12 @@ async def seed_transaction(
 
 async def verify_seed(
     session_factory: AsyncSessionFactory,
+    *,
+    workspace_id: str = DEFAULT_WORKSPACE_ID,
 ) -> tuple[int, int]:
     codes = [field.code for field in LABEL_STUDIO_OCCUPATION_FIELDS]
     async with session_factory() as session:
+        set_workspace_scope(session, workspace_id)
         fields = list(
             (
                 await session.scalars(
@@ -479,9 +493,10 @@ def print_summary(summary: SeedSummary, *, preview: bool) -> None:
         )
 
 
-def confirm_apply(database_name: str) -> bool:
-    prompt = f"请输入 PostgreSQL 数据库名称“{database_name}”确认写入："
-    return input(prompt) == database_name
+def confirm_apply(database_name: str, workspace_id: str) -> bool:
+    expected = f"{database_name}:{workspace_id}"
+    prompt = f"请输入“{expected}”确认写入 PostgreSQL 与 Workspace："
+    return input(prompt) == expected
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -494,6 +509,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--dry-run",
         action="store_true",
         help="执行完整事务预演后回滚，不修改 PostgreSQL。",
+    )
+    parser.add_argument(
+        "--workspace-id",
+        default=DEFAULT_WORKSPACE_ID,
+        help=f"写入指定 Workspace，默认 {DEFAULT_WORKSPACE_ID}。",
     )
     parser.add_argument(
         "-y",
@@ -509,22 +529,37 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
     validate_hardcoded_catalog()
     settings = Settings()
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=args.workspace_id,
+    )
     try:
         database_name = await get_database_name(engine)
-        preview = await seed_transaction(session_factory, rollback=True)
+        preview = await seed_transaction(
+            session_factory,
+            rollback=True,
+            workspace_id=args.workspace_id,
+        )
         print(f"目标 PostgreSQL 数据库：{database_name}")
+        print(f"目标 Workspace：{args.workspace_id}")
         print_summary(preview, preview=True)
         if args.dry_run:
             print("dry-run 已回滚，PostgreSQL 未修改。")
             return 0
-        if not args.yes and not confirm_apply(database_name):
+        if not args.yes and not confirm_apply(database_name, args.workspace_id):
             print("数据库名称不匹配，操作已取消。")
             return 1
 
-        result = await seed_transaction(session_factory, rollback=False)
+        result = await seed_transaction(
+            session_factory,
+            rollback=False,
+            workspace_id=args.workspace_id,
+        )
         print_summary(result, preview=False)
-        published, total = await verify_seed(session_factory)
+        published, total = await verify_seed(
+            session_factory,
+            workspace_id=args.workspace_id,
+        )
         print(
             f"回查通过：目标领域 published={published}/"
             f"{EXPECTED_FIELD_COUNT}，occupation_fields 总数={total}。"

@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from artifex.core.settings import Settings
+from artifex.storage.postgres import workspace_scope as _workspace_scope  # noqa: F401
+from artifex.storage.postgres.workspace_scope import WORKSPACE_SESSION_KEY
 
 
 AsyncSessionFactory = async_sessionmaker[AsyncSession]
@@ -37,9 +39,13 @@ def create_postgres_engine(settings: Settings) -> AsyncEngine:
 
 def create_postgres_session_factory(
     engine: AsyncEngine,
+    *,
+    workspace_id: str | None = None,
 ) -> AsyncSessionFactory:
+    info = {WORKSPACE_SESSION_KEY: workspace_id} if workspace_id else None
     return async_sessionmaker(
         bind=engine,
         class_=AsyncSession,
         expire_on_commit=False,
+        info=info,
     )

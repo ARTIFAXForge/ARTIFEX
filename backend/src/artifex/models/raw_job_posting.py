@@ -5,10 +5,11 @@ from datetime import datetime
 from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
-class RawJobPosting(Base):
+class RawJobPosting(WorkspaceScoped, Base):
     __tablename__ = "raw_job_postings"
     __table_args__ = (
         UniqueConstraint(

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.skill_pair_review import SkillPairReviewRecord
 from artifex.ontology.skill_resolver import SkillPairReview, SkillRelation
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 _REVIEW_UNIQUE_CONSTRAINT = "uq_skill_pair_reviews_input_policy_fingerprint"
@@ -73,8 +74,10 @@ class SkillPairReviewRepository:
                 "review policy_fingerprint does not match repository key: "
                 + ", ".join(sorted(set(mismatched)))
             )
+        workspace_id = get_workspace_scope(self._session)
         values = [
             {
+                "workspace_id": workspace_id,
                 "input_fingerprint": review.input_fingerprint,
                 "policy_fingerprint": policy_fingerprint,
                 "left_skill_id": review.left_skill_id,

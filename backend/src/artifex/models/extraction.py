@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
@@ -30,7 +31,7 @@ class ExtractionStatus(StrEnum):
     FAILED = "failed"
 
 
-class ExtractionRun(Base):
+class ExtractionRun(WorkspaceScoped, Base):
     __tablename__ = "extraction_runs"
     __table_args__ = (
         CheckConstraint(
@@ -61,6 +62,7 @@ class ExtractionRun(Base):
         ),
         Index(
             "uq_extraction_runs_succeeded_fingerprint",
+            "workspace_id",
             "extraction_fingerprint",
             unique=True,
             postgresql_where=text(
@@ -100,7 +102,7 @@ class ExtractionRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Evidence(Base):
+class Evidence(WorkspaceScoped, Base):
     __tablename__ = "evidences"
     __table_args__ = (
         UniqueConstraint(

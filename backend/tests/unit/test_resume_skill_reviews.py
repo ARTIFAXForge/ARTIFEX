@@ -17,6 +17,7 @@ from artifex.api.schemas.resume_skill_review import (
     ApproveResumeSkillCandidateRequest,
     RejectResumeSkillCandidateRequest,
 )
+from artifex.identity.types import Principal
 from artifex.models.resume import ResumeSkillReviewCandidate
 from artifex.ontology.resume_skill_review import (
     ApproveResumeSkillCandidateCommand,
@@ -215,11 +216,24 @@ def test_approve_endpoint_maps_review_conflict() -> None:
     payload = ApproveResumeSkillCandidateRequest(
         canonical_name="LangGraph",
         category="data_ai",
-        actor_id="reviewer_001",
+    )
+    request = SimpleNamespace(
+        state=SimpleNamespace(
+            principal=Principal(
+                auth_kind="session",
+                actor_id="reviewer_001",
+                user_id="reviewer_001",
+            )
+        )
     )
 
     response = asyncio.run(
-        approve_resume_skill_candidate("rscand_001", payload, service)
+        approve_resume_skill_candidate(
+            "rscand_001",
+            payload,
+            request,  # type: ignore[arg-type]
+            service,
+        )
     )
 
     assert isinstance(response, JSONResponse)
@@ -235,12 +249,25 @@ def test_reject_endpoint_maps_missing_candidate() -> None:
         side_effect=ResumeSkillReviewCandidateNotFoundError("rscand_missing")
     )
     payload = RejectResumeSkillCandidateRequest(
-        actor_id="reviewer_001",
         note="重复候选",
+    )
+    request = SimpleNamespace(
+        state=SimpleNamespace(
+            principal=Principal(
+                auth_kind="session",
+                actor_id="reviewer_001",
+                user_id="reviewer_001",
+            )
+        )
     )
 
     response = asyncio.run(
-        reject_resume_skill_candidate("rscand_missing", payload, service)
+        reject_resume_skill_candidate(
+            "rscand_missing",
+            payload,
+            request,  # type: ignore[arg-type]
+            service,
+        )
     )
 
     assert isinstance(response, JSONResponse)

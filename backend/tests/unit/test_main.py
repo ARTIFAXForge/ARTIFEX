@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,6 +10,11 @@ from fastapi.testclient import TestClient
 from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
 from artifex.graph.sync_worker import GraphSyncWorker
+from artifex.identity.bootstrap import (
+    BootstrapCredentials,
+    BootstrapCredentialsLogHandler,
+    OwnerBootstrapService,
+)
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
@@ -190,10 +196,16 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     graph_sync_worker.run = AsyncMock()
     resume_worker = MagicMock(spec=ResumeWorker)
     resume_worker.run = AsyncMock()
+    bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
+    owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
+    owner_bootstrap.ensure_initial_owner = AsyncMock(
+        return_value=bootstrap_credentials
+    )
     container = MagicMock()
     container.get = AsyncMock(
         side_effect=[
             health_service,
+            owner_bootstrap,
             import_worker,
             skill_resolution_worker,
             graph_sync_worker,
@@ -203,9 +215,16 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     container.close = AsyncMock()
     app = MagicMock()
     app.state.dishka_container = container
+    root_logger = logging.getLogger()
+    handlers_before = set(root_logger.handlers)
+    installed_handler: BootstrapCredentialsLogHandler | None = None
 
     async def run_lifespan() -> None:
+        nonlocal installed_handler
         async with lifespan(app):
+            added_handlers = set(root_logger.handlers) - handlers_before
+            assert len(added_handlers) == 1
+            installed_handler = added_handlers.pop()
             await asyncio.sleep(0)
 
     with patch(
@@ -215,6 +234,9 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
         asyncio.run(run_lifespan())
 
     import_worker.run.assert_awaited_once_with()
+    owner_bootstrap.ensure_initial_owner.assert_awaited_once_with()
+    assert isinstance(installed_handler, BootstrapCredentialsLogHandler)
+    assert installed_handler not in root_logger.handlers
     import_worker.stop.assert_called_once_with()
     skill_resolution_worker.run.assert_awaited_once_with()
     skill_resolution_worker.stop.assert_called_once_with()
@@ -234,6 +256,12 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
         "/api/v1/audit-logs",
+        "/api/v1/auth/bootstrap/complete",
+        "/api/v1/auth/invitations/accept",
+        "/api/v1/auth/login",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/me",
+        "/api/v1/auth/providers",
         "/api/v1/data-sources",
         "/api/v1/fields",
         "/api/v1/fields/{code}",
@@ -251,6 +279,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}/retry-failed",
         "/api/v1/jobs",
         "/api/v1/jobs/{job_id}",
+        "/api/v1/organizations",
         "/api/v1/resume-skill-candidates",
         "/api/v1/resume-skill-candidates/{candidate_id}/approve",
         "/api/v1/resume-skill-candidates/{candidate_id}/reject",
@@ -260,6 +289,13 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/review-items/{resource_type}/{resource_id}/transitions",
         "/api/v1/skills",
         "/api/v1/skills/merge",
+        "/api/v1/workspaces/{workspace_id}",
+        "/api/v1/workspaces/{workspace_id}/api-keys",
+        "/api/v1/workspaces/{workspace_id}/api-keys/{api_key_id}",
+        "/api/v1/workspaces/{workspace_id}/invitations",
+        "/api/v1/workspaces/{workspace_id}/members",
+        "/api/v1/workspaces/{workspace_id}/members/{user_id}",
+        "/api/v1/workspaces/{workspace_id}/transfer",
     ]
     dependency_responses = response.json()["paths"]["/api/v1/health/dependencies"][
         "get"

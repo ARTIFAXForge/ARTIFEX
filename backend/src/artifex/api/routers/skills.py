@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Query, status
+from dishka.integrations.fastapi import FromDishka
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.skill import (
@@ -18,6 +19,8 @@ from artifex.api.schemas.skill import (
     SkillMutationResponse,
 )
 from artifex.core.middleware import request_id_var
+from artifex.identity.permissions import Permission
+from artifex.identity.types import Principal
 from artifex.models.enums import ReviewStatus, SkillCategory
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
@@ -35,7 +38,7 @@ from artifex.ontology.skill_service import (
 router = APIRouter(
     prefix="/skills",
     tags=["skills"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 
@@ -50,6 +53,7 @@ router = APIRouter(
         },
     },
 )
+@require_workspace(Permission.CATALOG_READ)
 async def list_skills(
     service: FromDishka[SkillService],
     page: int = Query(default=1, ge=1),
@@ -105,6 +109,7 @@ async def list_skills(
         },
     },
 )
+@require_workspace(Permission.CATALOG_EDIT)
 async def create_skill(
     payload: CreateSkillRequest,
     service: FromDishka[SkillService],
@@ -158,10 +163,13 @@ async def create_skill(
         },
     },
 )
+@require_workspace(Permission.CATALOG_EDIT)
 async def merge_skills(
     payload: MergeSkillsRequest,
+    request: Request,
     service: FromDishka[SkillService],
 ) -> Any:
+    principal: Principal = request.state.principal
     try:
         result = await service.merge_skills(
             MergeSkillsCommand(
@@ -169,6 +177,8 @@ async def merge_skills(
                 merged_skill_ids=payload.merged_skill_ids,
                 reason=payload.reason,
                 request_id=request_id_var.get() or None,
+                actor_type=principal.audit_actor_type,
+                actor_id=principal.actor_id,
             )
         )
     except SkillValidationError as error:

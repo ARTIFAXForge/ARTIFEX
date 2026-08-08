@@ -1,4 +1,5 @@
-MATCH (job:Job)-[:BELONGS_TO_FIELD]->(field:Field {code: $field_code})
+MATCH (job:Job {workspace_id: $workspace_id})-[:BELONGS_TO_FIELD]->
+      (field:Field {workspace_id: $workspace_id, code: $field_code})
 MATCH (job)-[rel:REQUIRES|PREFERS]->(skill:Skill)
 RETURN properties(rel) AS relationship,
        properties(skill) AS skill,

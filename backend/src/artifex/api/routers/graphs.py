@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.graph import (
@@ -17,12 +18,13 @@ from artifex.ontology.graph_service import (
     GraphSnapshotNotFoundError,
     JobGraphNotFoundError,
 )
+from artifex.identity.permissions import Permission
 
 
 router = APIRouter(
     prefix="/graphs",
     tags=["graphs"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 
@@ -45,6 +47,7 @@ validation_error_response = {
         },
     },
 )
+@require_workspace(Permission.CATALOG_READ)
 async def get_job_graph(
     job_id: str,
     service: FromDishka[GraphService],
@@ -74,6 +77,7 @@ async def get_job_graph(
         },
     },
 )
+@require_workspace(Permission.CATALOG_READ)
 async def get_field_graph(
     field: str,
     service: FromDishka[GraphService],
@@ -98,6 +102,7 @@ async def get_field_graph(
     status_code=status.HTTP_201_CREATED,
     responses=validation_error_response,
 )
+@require_workspace(Permission.KNOWLEDGE_REBUILD)
 async def build_graph_snapshot(
     payload: SnapshotCreateRequest,
     service: FromDishka[GraphService],
@@ -138,6 +143,7 @@ async def build_graph_snapshot(
         },
     },
 )
+@require_workspace(Permission.CATALOG_READ)
 async def export_graph_snapshot(
     snapshot_id: str,
     service: FromDishka[GraphService],

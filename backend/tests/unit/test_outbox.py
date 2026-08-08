@@ -37,10 +37,12 @@ def test_outbox_table_is_registered_with_retry_and_pending_index() -> None:
         "processed_at",
         "last_error",
         "created_at",
+        "workspace_id",
     }
     assert {index.name for index in table.indexes} == {
         "ix_outbox_events_aggregate",
         "ix_outbox_events_pending",
+        "ix_outbox_events_workspace_id",
     }
 
 
