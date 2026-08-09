@@ -4,15 +4,27 @@ from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from artifex.api.access import AccessControlledRoute, require_access
+from artifex.api.auth_http import (
+    auth_method_disabled_exception,
+    request_context,
+    session_data,
+    set_session_cookie,
+)
 from artifex.api.responses import api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.auth import (
     BootstrapCompleteRequest,
+    AuthMethodsResponse,
     CurrentUserResponse,
     InvitationAcceptRequest,
     LoginRequest,
     ProviderResponse,
     SessionResponse,
+)
+from artifex.core.auth_methods import (
+    AuthMethod,
+    AuthMethodDisabledError,
+    AuthMethodPolicy,
 )
 from artifex.core.settings import Settings
 from artifex.identity.auth import (
@@ -21,11 +33,10 @@ from artifex.identity.auth import (
     BootstrapCompletionError,
     InvalidCredentialsError,
     InvitationError,
-    IssuedSession,
     LoginRateLimitExceededError,
     LoginRateLimiter,
+    public_user_email,
 )
-from artifex.identity.providers import IdentityProviderRegistry
 from artifex.identity.types import Principal
 from artifex.identity.workspaces import WorkspaceService
 from artifex.storage.postgres.identity import IdentityRepository
@@ -44,12 +55,38 @@ router = APIRouter(
     response_model=ProviderResponse,
 )
 async def list_identity_providers(
-    registry: FromDishka[IdentityProviderRegistry],
+    policy: FromDishka[AuthMethodPolicy],
+) -> dict[str, object]:
+    providers = [
+        "local" if method is AuthMethod.PASSWORD else method.value
+        for method in policy.get_enabled_methods()
+    ]
+    return api_success(
+        {
+            "providers": providers,
+            "sso_extension_supported": True,
+        }
+    )
+
+
+@router.get(
+    "/methods",
+    operation_id="listAuthMethods",
+    response_model=AuthMethodsResponse,
+)
+async def list_auth_methods(
+    policy: FromDishka[AuthMethodPolicy],
 ) -> dict[str, object]:
     return api_success(
         {
-            "providers": ["local", *registry.names()],
-            "sso_extension_supported": True,
+            "methods": [
+                {
+                    "id": item.method.value,
+                    "type": item.method_type,
+                    "display_name": item.display_name,
+                }
+                for item in policy.get_enabled_method_info()
+            ]
         }
     )
 
@@ -61,6 +98,10 @@ async def list_identity_providers(
     responses={
         status.HTTP_401_UNAUTHORIZED: {
             "description": "邮箱或密码错误",
+            "model": ErrorResponse,
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "密码登录方式未启用",
             "model": ErrorResponse,
         },
         status.HTTP_429_TOO_MANY_REQUESTS: {
@@ -84,6 +125,11 @@ async def login(
     settings: FromDishka[Settings],
 ) -> dict[str, object]:
     client_ip = request.client.host if request.client is not None else "unknown"
+    context = request_context(request)
+    try:
+        await service.require_password_login_enabled(context=context)
+    except AuthMethodDisabledError as error:
+        raise auth_method_disabled_exception(error) from error
     try:
         await rate_limiter.reserve(email=str(payload.email), client_ip=client_ip)
     except LoginRateLimitExceededError as error:
@@ -93,15 +139,21 @@ async def login(
             headers={"Retry-After": str(error.retry_after_seconds)},
         ) from error
     try:
-        issued = await service.login(str(payload.email), payload.password)
+        issued = await service.login(
+            str(payload.email),
+            payload.password,
+            context=context,
+        )
+    except AuthMethodDisabledError as error:
+        raise auth_method_disabled_exception(error) from error
     except InvalidCredentialsError as error:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(error),
         ) from error
     await rate_limiter.clear_account(str(payload.email))
-    _set_session_cookie(response, issued, settings)
-    return api_success(_session_data(issued))
+    set_session_cookie(response, issued, settings)
+    return api_success(session_data(issued))
 
 
 @router.post(
@@ -127,6 +179,13 @@ async def logout(
         httponly=True,
         samesite="lax",
     )
+    response.delete_cookie(
+        settings.auth_csrf_cookie_name,
+        path="/",
+        secure=settings.auth_cookie_secure,
+        httponly=False,
+        samesite="lax",
+    )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
@@ -150,7 +209,7 @@ async def get_current_user(
     return api_success(
         {
             "user_id": user.user_id,
-            "email": user.email,
+            "email": public_user_email(user),
             "display_name": user.display_name,
             "bootstrap_restricted": principal.bootstrap_restricted,
             "workspaces": [
@@ -206,8 +265,10 @@ async def complete_owner_bootstrap(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         ) from error
-    _set_session_cookie(response, issued, settings)
-    return api_success(_session_data(issued))
+    except AuthMethodDisabledError as error:
+        raise auth_method_disabled_exception(error) from error
+    set_session_cookie(response, issued, settings)
+    return api_success(session_data(issued))
 
 
 @router.post(
@@ -216,6 +277,10 @@ async def complete_owner_bootstrap(
     response_model=SessionResponse,
     responses={
         status.HTTP_401_UNAUTHORIZED: {"description": "已有账号密码错误"},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "密码登录方式未启用",
+            "model": ErrorResponse,
+        },
         status.HTTP_410_GONE: {"description": "邀请无效或已过期"},
     },
 )
@@ -241,35 +306,10 @@ async def accept_workspace_invitation(
             status_code=status.HTTP_410_GONE,
             detail=str(error),
         ) from error
-    _set_session_cookie(response, issued, settings)
-    return api_success(_session_data(issued))
-
-
-def _set_session_cookie(
-    response: Response,
-    issued: IssuedSession,
-    settings: Settings,
-) -> None:
-    response.set_cookie(
-        key=settings.auth_session_cookie_name,
-        value=issued.session_token,
-        expires=issued.expires_at,
-        httponly=True,
-        secure=settings.auth_cookie_secure,
-        samesite="lax",
-        path="/api/v1",
-    )
-
-
-def _session_data(issued: IssuedSession) -> dict[str, object]:
-    return {
-        "user_id": issued.user_id,
-        "email": issued.email,
-        "display_name": issued.display_name,
-        "csrf_token": issued.csrf_token,
-        "expires_at": issued.expires_at,
-        "requires_bootstrap_completion": issued.bootstrap_restricted,
-    }
+    except AuthMethodDisabledError as error:
+        raise auth_method_disabled_exception(error) from error
+    set_session_cookie(response, issued, settings)
+    return api_success(session_data(issued))
 
 
 __all__ = ["router"]

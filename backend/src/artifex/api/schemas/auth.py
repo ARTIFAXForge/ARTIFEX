@@ -45,7 +45,7 @@ class InvitationAcceptRequest(StrictRequestModel):
 
 class SessionData(BaseModel):
     user_id: str
-    email: EmailStr
+    email: EmailStr | None
     display_name: str
     csrf_token: str
     expires_at: datetime
@@ -71,6 +71,89 @@ class ProviderResponse(BaseModel):
     meta: ApiMeta
 
 
+class AuthMethodItem(BaseModel):
+    id: str
+    type: Literal["local", "sso"]
+    display_name: str
+
+
+class AuthMethodsData(BaseModel):
+    methods: list[AuthMethodItem]
+
+
+class AuthMethodsResponse(BaseModel):
+    success: Literal[True]
+    data: AuthMethodsData
+    error: None
+    meta: ApiMeta
+
+
+class SSOAuthorizationData(BaseModel):
+    provider: str
+    operation: Literal["login", "bind"]
+    authorization_url: str
+    expires_at: datetime
+
+
+class SSOAuthorizationResponse(BaseModel):
+    success: Literal[True]
+    data: SSOAuthorizationData
+    error: None
+    meta: ApiMeta
+
+
+class SSOCallbackData(BaseModel):
+    provider: str
+    operation: Literal["login", "bind"]
+    account_created: bool
+    identity_created: bool
+    redirect_target: str | None
+    session: SessionData | None
+
+
+class SSOCallbackResponse(BaseModel):
+    success: Literal[True]
+    data: SSOCallbackData
+    error: None
+    meta: ApiMeta
+
+
+class SSOIdentitySummary(BaseModel):
+    display_name: str | None
+    bound_at: datetime
+
+
+class SSOIdentityItem(BaseModel):
+    provider: str
+    display_name: str
+    enabled: bool
+    bound: bool
+    identity: SSOIdentitySummary | None
+
+
+class SSOIdentitiesData(BaseModel):
+    identities: list[SSOIdentityItem]
+
+
+class SSOIdentitiesResponse(BaseModel):
+    success: Literal[True]
+    data: SSOIdentitiesData
+    error: None
+    meta: ApiMeta
+
+
+class SSOUnbindData(BaseModel):
+    provider: str
+    removed: bool
+
+
+class SSOUnbindResponse(BaseModel):
+    success: Literal[True]
+    data: SSOUnbindData
+    error: None
+    meta: ApiMeta
+
+
 class WorkspaceAccessItem(BaseModel):
     organization_id: str
     organization_name: str
@@ -81,7 +164,7 @@ class WorkspaceAccessItem(BaseModel):
 
 class CurrentUserData(BaseModel):
     user_id: str
-    email: EmailStr
+    email: EmailStr | None
     display_name: str
     bootstrap_restricted: bool
     workspaces: list[WorkspaceAccessItem]
@@ -95,10 +178,15 @@ class CurrentUserResponse(BaseModel):
 
 
 __all__ = [
+    "AuthMethodsResponse",
     "BootstrapCompleteRequest",
     "CurrentUserResponse",
     "InvitationAcceptRequest",
     "LoginRequest",
     "ProviderResponse",
+    "SSOAuthorizationResponse",
+    "SSOCallbackResponse",
+    "SSOIdentitiesResponse",
+    "SSOUnbindResponse",
     "SessionResponse",
 ]

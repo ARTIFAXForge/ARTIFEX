@@ -93,12 +93,75 @@ class IdentityRepository:
     async def lock_email_identity(self, email_normalized: str) -> None:
         await self._session.execute(
             text(
-                "SELECT pg_advisory_xact_lock("
-                "hashtextextended(:email_normalized, 0)"
-                ")"
+                "SELECT pg_advisory_xact_lock(hashtextextended(:email_normalized, 0))"
             ),
             {"email_normalized": email_normalized},
         )
+
+    async def lock_external_identity(
+        self,
+        *,
+        provider: str,
+        provider_app_id: str,
+        provider_user_id: str,
+    ) -> None:
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:identity_key, 0))"),
+            {"identity_key": (f"sso:{provider}:{provider_app_id}:{provider_user_id}")},
+        )
+
+    async def lock_user_provider(self, *, user_id: str, provider: str) -> None:
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:binding_key, 0))"),
+            {"binding_key": f"sso-binding:{user_id}:{provider}"},
+        )
+
+    async def get_external_identity(
+        self,
+        *,
+        provider: str,
+        provider_app_id: str,
+        provider_user_id: str,
+        for_update: bool = False,
+    ) -> AuthIdentity | None:
+        statement = select(AuthIdentity).where(
+            AuthIdentity.provider == provider,
+            AuthIdentity.provider_app_id == provider_app_id,
+            AuthIdentity.provider_user_id == provider_user_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_external_identity_for_user_provider(
+        self,
+        *,
+        user_id: str,
+        provider: str,
+        for_update: bool = False,
+    ) -> AuthIdentity | None:
+        statement = select(AuthIdentity).where(
+            AuthIdentity.user_id == user_id,
+            AuthIdentity.provider == provider,
+            AuthIdentity.provider != "local",
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def list_external_identities(
+        self,
+        user_id: str,
+    ) -> tuple[AuthIdentity, ...]:
+        rows = await self._session.scalars(
+            select(AuthIdentity)
+            .where(
+                AuthIdentity.user_id == user_id,
+                AuthIdentity.provider != "local",
+            )
+            .order_by(AuthIdentity.provider)
+        )
+        return tuple(rows)
 
     async def get_local_login(
         self,
@@ -430,9 +493,7 @@ class LoginThrottleRepository:
                     for key in sorted(limits)
                 ]
             )
-            .on_conflict_do_nothing(
-                index_elements=[AuthLoginThrottle.throttle_key]
-            )
+            .on_conflict_do_nothing(index_elements=[AuthLoginThrottle.throttle_key])
         )
         rows = tuple(
             await self._session.scalars(
@@ -450,10 +511,7 @@ class LoginThrottleRepository:
             if row.blocked_until is not None and row.blocked_until > now:
                 active_blocks.append(row.blocked_until)
                 continue
-            if (
-                row.blocked_until is not None
-                or row.window_started_at + window <= now
-            ):
+            if row.blocked_until is not None or row.window_started_at + window <= now:
                 row.attempt_count = 0
                 row.window_started_at = now
                 row.blocked_until = None
