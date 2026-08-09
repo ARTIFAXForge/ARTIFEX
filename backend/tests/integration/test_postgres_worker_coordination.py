@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import os
 from unittest.mock import AsyncMock, MagicMock
@@ -16,12 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 from artifex.core.settings import Settings
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.models import Base
+from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
     DataSource,
     DataSourceStatus,
     SourceType,
     TrustLevel,
 )
+from artifex.models.identity import Organization, User, Workspace
 from artifex.models.import_task import (
     ImportItemStatus,
     ImportTask,
@@ -50,6 +52,9 @@ from artifex.storage.postgres.skills import SkillRepository
 
 _RUN_POSTGRES_INTEGRATION = "ARTIFEX_RUN_POSTGRES_INTEGRATION"
 _TEST_TABLES = (
+    User.__table__,
+    Organization.__table__,
+    Workspace.__table__,
     DataSource.__table__,
     RawJobPosting.__table__,
     ImportTask.__table__,
@@ -107,6 +112,21 @@ async def _isolated_postgres() -> AsyncIterator[
                     tables=list(_TEST_TABLES),
                 )
             )
+            await connection.execute(
+                Organization.__table__.insert().values(
+                    organization_id=DEFAULT_ORGANIZATION_ID,
+                    name="ARTIFEX",
+                    slug="default",
+                )
+            )
+            await connection.execute(
+                Workspace.__table__.insert().values(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    organization_id=DEFAULT_ORGANIZATION_ID,
+                    name="Default Workspace",
+                    slug="default",
+                )
+            )
         created = True
         yield settings, engine, quoted_schema
     finally:
@@ -121,7 +141,10 @@ async def _isolated_postgres() -> AsyncIterator[
 def test_postgres_advisory_lock_is_cross_session() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (_, engine, quoted_schema):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             async with session_factory() as first, session_factory() as second:
                 await _set_search_path(first, quoted_schema)
                 await _set_search_path(second, quoted_schema)
@@ -139,7 +162,10 @@ def test_postgres_advisory_lock_is_cross_session() -> None:
 def test_postgres_session_run_lock_blocks_manual_merge_without_transaction() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (_, engine, quoted_schema):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             run_lock = SkillResolutionRunLock(engine)
             async with run_lock.try_acquire() as lease:
                 assert lease is not None
@@ -281,7 +307,10 @@ def test_postgres_lock_loss_before_apply_commit_rolls_back_and_allows_takeover(
 def test_postgres_outbox_consumers_filter_and_skip_locked() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (_, engine, quoted_schema):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             available_at = datetime(2026, 8, 1, tzinfo=UTC)
             async with session_factory() as seed_session:
                 await _set_search_path(seed_session, quoted_schema)
@@ -290,9 +319,12 @@ def test_postgres_outbox_consumers_filter_and_skip_locked() -> None:
                         OutboxEvent(
                             event_id="evt_graph",
                             event_type=OutboxEventType.JOB_PUBLISHED.value,
-                            aggregate_type="job_version",
-                            aggregate_id="jobv_test",
-                            payload={"job_version_id": "jobv_test"},
+                            aggregate_type="job",
+                            aggregate_id="job_test",
+                            payload={
+                                "job_id": "job_test",
+                                "job_version_id": "jobv_test",
+                            },
                             status=OutboxStatus.PENDING.value,
                             retry_count=0,
                             available_at=available_at,
@@ -343,6 +375,126 @@ def test_postgres_outbox_consumers_filter_and_skip_locked() -> None:
     asyncio.run(exercise())
 
 
+def test_postgres_graph_leases_serialize_each_aggregate_without_row_locks() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            available_at = datetime(2026, 8, 1, tzinfo=UTC)
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add_all(
+                    (
+                        OutboxEvent(
+                            event_id="evt_job_001_publish",
+                            event_type=OutboxEventType.JOB_PUBLISHED.value,
+                            aggregate_type="job",
+                            aggregate_id="job_001",
+                            payload={
+                                "job_id": "job_001",
+                                "job_version_id": "jobv_001",
+                            },
+                            status=OutboxStatus.PENDING.value,
+                            retry_count=0,
+                            available_at=available_at,
+                            created_at=available_at,
+                        ),
+                        OutboxEvent(
+                            event_id="evt_job_001_archive",
+                            event_type=OutboxEventType.JOB_ARCHIVED.value,
+                            aggregate_type="job",
+                            aggregate_id="job_001",
+                            payload={
+                                "job_id": "job_001",
+                                "job_version_id": "jobv_001",
+                            },
+                            status=OutboxStatus.PENDING.value,
+                            retry_count=0,
+                            available_at=available_at,
+                            created_at=available_at + timedelta(microseconds=1),
+                        ),
+                        OutboxEvent(
+                            event_id="evt_job_002_publish",
+                            event_type=OutboxEventType.JOB_PUBLISHED.value,
+                            aggregate_type="job",
+                            aggregate_id="job_002",
+                            payload={
+                                "job_id": "job_002",
+                                "job_version_id": "jobv_002",
+                            },
+                            status=OutboxStatus.PENDING.value,
+                            retry_count=0,
+                            available_at=available_at,
+                            created_at=available_at + timedelta(microseconds=2),
+                        ),
+                    )
+                )
+                await seed_session.commit()
+
+            first_now = datetime(2026, 8, 1, 1, tzinfo=UTC)
+            async with session_factory() as first:
+                await _set_search_path(first, quoted_schema)
+                first_claim = await OutboxRepository(
+                    first
+                ).claim_next_event_with_lease(
+                    event_types=_GRAPH_EVENT_TYPES,
+                    worker_id="graph-worker-1",
+                    lease_duration=timedelta(minutes=5),
+                    now=first_now,
+                    enforce_aggregate_order=True,
+                )
+                assert first_claim is not None
+                assert first_claim.event_id == "evt_job_001_publish"
+                await first.commit()
+
+            async with session_factory() as second:
+                await _set_search_path(second, quoted_schema)
+                second_claim = await OutboxRepository(
+                    second
+                ).claim_next_event_with_lease(
+                    event_types=_GRAPH_EVENT_TYPES,
+                    worker_id="graph-worker-2",
+                    lease_duration=timedelta(minutes=5),
+                    now=first_now,
+                    enforce_aggregate_order=True,
+                )
+                assert second_claim is not None
+                assert second_claim.event_id == "evt_job_002_publish"
+                await second.commit()
+
+            async with session_factory() as finalize:
+                await _set_search_path(finalize, quoted_schema)
+                repository = OutboxRepository(finalize)
+                first_event = await repository.lock_active_claim(
+                    event_id="evt_job_001_publish",
+                    worker_id="graph-worker-1",
+                    attempt_count=1,
+                    now=first_now,
+                )
+                assert first_event is not None
+                repository.mark_processed(first_event, now=first_now)
+                await finalize.commit()
+
+            async with session_factory() as third:
+                await _set_search_path(third, quoted_schema)
+                third_claim = await OutboxRepository(
+                    third
+                ).claim_next_event_with_lease(
+                    event_types=_GRAPH_EVENT_TYPES,
+                    worker_id="graph-worker-3",
+                    lease_duration=timedelta(minutes=5),
+                    now=first_now,
+                    enforce_aggregate_order=True,
+                )
+                assert third_claim is not None
+                assert third_claim.event_id == "evt_job_001_archive"
+                await third.rollback()
+
+    asyncio.run(exercise())
+
+
 def test_postgres_terminal_transition_enqueues_resolution_once() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (
@@ -350,7 +502,10 @@ def test_postgres_terminal_transition_enqueues_resolution_once() -> None:
             engine,
             quoted_schema,
         ):
-            session_factory = create_postgres_session_factory(engine)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             task_id = "task_postgres_coordination"
             async with session_factory() as seed_session:
                 await _set_search_path(seed_session, quoted_schema)

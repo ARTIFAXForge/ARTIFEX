@@ -16,7 +16,11 @@ class Principal:
 
     @property
     def audit_actor_type(self) -> str:
-        return "api_key" if self.auth_kind == "api_key" else "user"
+        if self.auth_kind == "api_key":
+            return "api_key"
+        if self.auth_kind == "development":
+            return "development"
+        return "user"
 
 
 @dataclass(frozen=True, slots=True)

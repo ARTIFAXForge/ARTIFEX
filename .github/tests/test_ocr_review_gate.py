@@ -238,7 +238,10 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertIn("ocr review", workflow)
         self.assertIn("--background", workflow)
         self.assertIn("请使用中文输出审查结果", workflow)
-        self.assertIn("ocr llm test", workflow)
+        self.assertIn("for attempt in 1 2 3", workflow)
+        self.assertIn("if ocr llm test; then", workflow)
+        self.assertIn("retry_delay=$((attempt * 15))", workflow)
+        self.assertIn("failed after 3 attempts", workflow)
         self.assertIn("ocr_review_gate.py", workflow)
         self.assertIn("secrets.OCR_LLM_TOKEN || secrets.OCR_LLM_AUTH_TOKEN", workflow)
         self.assertIn("LLM_URL: ${{ secrets.OCR_LLM_URL }}", workflow)
@@ -255,7 +258,9 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertNotIn("--auto", workflow)
         self.assertIn("gh pr merge", workflow)
         self.assertIn("--squash --delete-branch", workflow)
-        ai_review_permissions = workflow.split("  ai-review:", 1)[1].split("    env:", 1)[0]
+        ai_review_job = workflow.split("  ai-review:", 1)[1]
+        ai_review_permissions = ai_review_job.split("    env:", 1)[0]
+        self.assertIn("timeout-minutes: 25", ai_review_permissions)
         self.assertIn("pull-requests: write", ai_review_permissions)
 
 

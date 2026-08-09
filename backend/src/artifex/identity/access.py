@@ -18,6 +18,9 @@ from artifex.identity.types import Principal, WorkspaceContext
 from artifex.storage.postgres.identity import IdentityRepository
 
 
+_LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1"})
+
+
 class WorkspaceSource(StrEnum):
     HEADER = "header"
     PATH = "path"
@@ -40,12 +43,23 @@ class RequestAuthorizer:
     ) -> None:
         self._repository = repository
         self._settings = settings
+        self._dev_auto_login_enabled = settings.auth_mode == "dev_auto_login"
 
     async def authorize(
         self,
         request: Request,
         requirement: AccessRequirement,
     ) -> tuple[Principal, WorkspaceContext | None]:
+        if self._dev_auto_login_enabled:
+            development_access = self._development_access(request, requirement)
+            if development_access is not None:
+                principal, workspace_context = development_access
+                self._check_permissions(workspace_context, requirement)
+                self._repository.set_workspace_scope(workspace_context.workspace_id)
+                request.state.principal = principal
+                request.state.workspace_context = workspace_context
+                return principal, workspace_context
+
         principal, api_key_workspace = await self._authenticate(request)
 
         if principal.auth_kind == "api_key" and not requirement.allow_api_key:
@@ -74,6 +88,49 @@ class RequestAuthorizer:
         request.state.principal = principal
         request.state.workspace_context = workspace_context
         return principal, workspace_context
+
+    def _development_access(
+        self,
+        request: Request,
+        requirement: AccessRequirement,
+    ) -> tuple[Principal, WorkspaceContext] | None:
+        if (
+            requirement.workspace_source is None
+            or not requirement.allow_api_key
+            or request.headers.get("Authorization")
+            or request.cookies.get(self._settings.auth_session_cookie_name)
+        ):
+            return None
+
+        client = request.client
+        if client is None or client.host not in _LOOPBACK_CLIENTS:
+            return None
+
+        if requirement.workspace_source is WorkspaceSource.PATH:
+            requested_workspace_id = request.path_params.get("workspace_id")
+        else:
+            requested_workspace_id = request.headers.get("X-Workspace-ID")
+        workspace_id = str(
+            requested_workspace_id or self._settings.auth_dev_workspace_id
+        )
+        if workspace_id != self._settings.auth_dev_workspace_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="开发自动登录仅允许访问配置的 Workspace",
+            )
+
+        return (
+            Principal(
+                auth_kind="development",
+                actor_id="dev:local",
+            ),
+            WorkspaceContext(
+                workspace_id=workspace_id,
+                organization_id=self._settings.auth_dev_organization_id,
+                role=WorkspaceRole.OWNER,
+                reviewer_can_run_agent=False,
+            ),
+        )
 
     async def _authenticate(
         self,

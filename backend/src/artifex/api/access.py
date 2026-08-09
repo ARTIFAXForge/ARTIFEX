@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 
 from dishka.integrations.fastapi import DishkaRoute
-from fastapi import HTTPException, Request, status
+from fastapi import Request
 
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.identity.access import (
@@ -107,12 +107,6 @@ class AccessControlledRoute(DishkaRoute):
             return original
 
         async def secured(request: Request) -> Any:
-            if not request.headers.get("Authorization") and not request.cookies:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="需要登录",
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
             authorizer = await request.state.dishka_container.get(RequestAuthorizer)
             await authorizer.authorize(request, requirement)
             return await original(request)

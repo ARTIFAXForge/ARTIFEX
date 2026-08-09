@@ -335,7 +335,8 @@ class ReviewWorkflowService:
             version.published_at = now
             job.published_version = version.version
             self._outbox_repository.enqueue_job_published(
-                version.job_version_id
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
             )
         elif command.action == ReviewAction.ARCHIVE:
             job.published_version = None

@@ -14,6 +14,7 @@ _SETTINGS_CONFIG = SettingsConfigDict(
 )
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+AuthMode = Literal["required", "dev_auto_login"]
 LogCompression = Literal[
     "gz",
     "bz2",
@@ -48,6 +49,7 @@ class Settings(BaseSettings):
         default="development",
         validation_alias="ARTIFEX_ENV",
     )
+    embedded_workers_enabled: bool | None = None
 
     llm_base_url: str
     llm_api_key: SecretStr
@@ -117,6 +119,8 @@ class Settings(BaseSettings):
         le=256,
     )
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    graph_sync_lease_seconds: float = Field(default=300.0, gt=0)
+    graph_sync_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
     graph_sync_max_retries: int = Field(default=10, ge=1)
     graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)
     graph_sync_retry_max_seconds: float = Field(default=300.0, gt=0)
@@ -129,6 +133,9 @@ class Settings(BaseSettings):
         default="artifex_session",
         min_length=1,
     )
+    auth_mode: AuthMode = "required"
+    auth_dev_workspace_id: str = Field(default="ws_default", min_length=1)
+    auth_dev_organization_id: str = Field(default="org_default", min_length=1)
     auth_session_ttl_seconds: int = Field(default=12 * 60 * 60, ge=300)
     auth_bootstrap_session_ttl_seconds: int = Field(default=15 * 60, ge=300)
     auth_bootstrap_credential_ttl_seconds: int = Field(default=2 * 60 * 60, ge=300)
@@ -175,6 +182,14 @@ class Settings(BaseSettings):
                 "extraction_lease_renew_interval_seconds 必须小于 "
                 "extraction_lease_seconds"
             )
+        if (
+            self.graph_sync_lease_renew_interval_seconds
+            >= self.graph_sync_lease_seconds
+        ):
+            raise ValueError(
+                "graph_sync_lease_renew_interval_seconds 必须小于 "
+                "graph_sync_lease_seconds"
+            )
         pool_capacity = self.postgres_pool_size + self.postgres_max_overflow
         if pool_capacity < 2:
             raise ValueError(
@@ -184,7 +199,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "db_operation_concurrency 不能大于 PostgreSQL 连接池总容量"
             )
-        production = self.environment.lower() in {"production", "prod"}
+        normalized_environment = self.environment.lower()
+        production = normalized_environment in {"production", "prod"}
+        if self.embedded_workers_enabled is None:
+            self.embedded_workers_enabled = normalized_environment == "development"
+        if (
+            self.auth_mode == "dev_auto_login"
+            and self.environment.lower() != "development"
+        ):
+            raise ValueError(
+                "auth_mode=dev_auto_login 仅允许在 development 环境启用"
+            )
         if self.auth_cookie_secure is None:
             self.auth_cookie_secure = production
         elif production and not self.auth_cookie_secure:
@@ -202,4 +227,4 @@ class Settings(BaseSettings):
         return self.extraction_lease_seconds
 
 
-__all__ = ["LoggingSettings", "Settings"]
+__all__ = ["AuthMode", "LoggingSettings", "Settings"]

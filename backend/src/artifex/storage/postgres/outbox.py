@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 
@@ -13,24 +16,43 @@ from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 _MAX_ERROR_LENGTH = 4000
 
 
+@dataclass(frozen=True, slots=True)
+class OutboxEventClaim:
+    """Detached event data and fencing identity for one leased attempt."""
+
+    event_id: str
+    event_type: str
+    aggregate_type: str
+    aggregate_id: str
+    payload: dict[str, Any]
+    workspace_id: str
+    retry_count: int
+    attempt_count: int
+    reclaimed: bool
+
+
 class OutboxRepository:
     """Persist and consume transactional outbox events.
 
-    ``claim_next_event`` deliberately keeps the selected row locked in the
-    caller's PostgreSQL transaction. The worker commits only after the
-    idempotent Neo4j write succeeds. A crash between the two commits therefore
-    leaves the event pending and safe to replay.
+    Consumers that perform external work must use ``claim_next_event_with_lease``
+    and commit the claim before leaving PostgreSQL. Short in-transaction
+    consumers may continue to use the row-locking batch methods.
     """
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    def enqueue_job_published(self, job_version_id: str) -> OutboxEvent:
+    def enqueue_job_published(
+        self,
+        *,
+        job_id: str,
+        job_version_id: str,
+    ) -> OutboxEvent:
         return self.enqueue(
             event_type=OutboxEventType.JOB_PUBLISHED,
-            aggregate_type="job_version",
-            aggregate_id=job_version_id,
-            payload={"job_version_id": job_version_id},
+            aggregate_type="job",
+            aggregate_id=job_id,
+            payload={"job_id": job_id, "job_version_id": job_version_id},
         )
 
     def enqueue_job_archived(
@@ -127,6 +149,52 @@ class OutboxRepository:
         ).limit(1)
         return await self._session.scalar(statement)
 
+    async def claim_next_event_with_lease(
+        self,
+        *,
+        event_types: Sequence[OutboxEventType | str],
+        worker_id: str,
+        lease_duration: timedelta,
+        now: datetime | None = None,
+        enforce_aggregate_order: bool = False,
+    ) -> OutboxEventClaim | None:
+        """Claim one event durably without retaining its row lock."""
+
+        if not worker_id:
+            raise ValueError("Outbox worker_id cannot be empty")
+        if lease_duration <= timedelta(0):
+            raise ValueError("Outbox lease duration must be positive")
+        normalized_event_types = _normalize_event_types(event_types)
+        if not normalized_event_types:
+            return None
+        claimed_at = now or datetime.now(UTC)
+        event = await self._session.scalar(
+            self._lease_claim_statement(
+                event_types=normalized_event_types,
+                claimed_at=claimed_at,
+                enforce_aggregate_order=enforce_aggregate_order,
+            ).limit(1)
+        )
+        if event is None:
+            return None
+
+        reclaimed = event.locked_until is not None
+        event.locked_by = worker_id
+        event.locked_until = claimed_at + lease_duration
+        event.attempt_count = int(event.attempt_count or 0) + 1
+        await self._session.flush()
+        return OutboxEventClaim(
+            event_id=event.event_id,
+            event_type=event.event_type,
+            aggregate_type=event.aggregate_type,
+            aggregate_id=event.aggregate_id,
+            payload=deepcopy(event.payload),
+            workspace_id=event.workspace_id,
+            retry_count=event.retry_count,
+            attempt_count=event.attempt_count,
+            reclaimed=reclaimed,
+        )
+
     async def claim_events(
         self,
         *,
@@ -175,6 +243,74 @@ class OutboxRepository:
         )
         return tuple(result.all())
 
+    async def renew_claim(
+        self,
+        *,
+        event_id: str,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
+        locked_until: datetime,
+    ) -> bool:
+        result = await self._session.execute(
+            update(OutboxEvent)
+            .where(
+                OutboxEvent.event_id == event_id,
+                OutboxEvent.status == OutboxStatus.PENDING.value,
+                OutboxEvent.locked_by == worker_id,
+                OutboxEvent.attempt_count == attempt_count,
+                OutboxEvent.locked_until > now,
+            )
+            .values(locked_until=locked_until)
+        )
+        return result.rowcount == 1
+
+    async def lock_active_claim(
+        self,
+        *,
+        event_id: str,
+        worker_id: str,
+        attempt_count: int,
+        now: datetime,
+    ) -> OutboxEvent | None:
+        """Lock an unexpired exact attempt before recording its outcome."""
+
+        return await self._session.scalar(
+            select(OutboxEvent)
+            .where(
+                OutboxEvent.event_id == event_id,
+                OutboxEvent.status == OutboxStatus.PENDING.value,
+                OutboxEvent.locked_by == worker_id,
+                OutboxEvent.attempt_count == attempt_count,
+                OutboxEvent.locked_until > now,
+            )
+            .with_for_update()
+        )
+
+    async def release_claim(
+        self,
+        *,
+        event_id: str,
+        worker_id: str,
+        attempt_count: int,
+    ) -> bool:
+        """Release only this attempt; never clear a replacement worker's lease."""
+
+        event = await self._session.scalar(
+            select(OutboxEvent)
+            .where(
+                OutboxEvent.event_id == event_id,
+                OutboxEvent.status == OutboxStatus.PENDING.value,
+                OutboxEvent.locked_by == worker_id,
+                OutboxEvent.attempt_count == attempt_count,
+            )
+            .with_for_update()
+        )
+        if event is None:
+            return False
+        self._clear_lease(event)
+        return True
+
     @staticmethod
     def _claim_statement(
         *,
@@ -199,6 +335,54 @@ class OutboxRepository:
         )
 
     @staticmethod
+    def _lease_claim_statement(
+        *,
+        event_types: tuple[str, ...],
+        claimed_at: datetime,
+        enforce_aggregate_order: bool,
+    ) -> Any:
+        filters = [
+            OutboxEvent.status == OutboxStatus.PENDING.value,
+            OutboxEvent.available_at <= claimed_at,
+            OutboxEvent.event_type.in_(event_types),
+            or_(
+                OutboxEvent.locked_until.is_(None),
+                OutboxEvent.locked_until <= claimed_at,
+            ),
+        ]
+        if enforce_aggregate_order:
+            older_event = aliased(OutboxEvent)
+            older_pending_event = (
+                select(1)
+                .where(
+                    older_event.workspace_id == OutboxEvent.workspace_id,
+                    older_event.aggregate_type == OutboxEvent.aggregate_type,
+                    older_event.aggregate_id == OutboxEvent.aggregate_id,
+                    older_event.event_type.in_(event_types),
+                    older_event.status == OutboxStatus.PENDING.value,
+                    or_(
+                        older_event.created_at < OutboxEvent.created_at,
+                        and_(
+                            older_event.created_at == OutboxEvent.created_at,
+                            older_event.event_id < OutboxEvent.event_id,
+                        ),
+                    ),
+                )
+                .exists()
+            )
+            filters.append(~older_pending_event)
+        return (
+            select(OutboxEvent)
+            .where(*filters)
+            .order_by(
+                OutboxEvent.available_at,
+                OutboxEvent.created_at,
+                OutboxEvent.event_id,
+            )
+            .with_for_update(skip_locked=True)
+        )
+
+    @staticmethod
     def mark_processed(
         event: OutboxEvent,
         *,
@@ -207,6 +391,7 @@ class OutboxRepository:
         event.status = OutboxStatus.PROCESSED.value
         event.processed_at = now or datetime.now(UTC)
         event.last_error = None
+        OutboxRepository._clear_lease(event)
 
     @staticmethod
     def defer_pending(
@@ -223,6 +408,7 @@ class OutboxRepository:
         event.available_at = deferred_at + delay
         event.processed_at = None
         event.last_error = None
+        OutboxRepository._clear_lease(event)
 
     @staticmethod
     def mark_failed(
@@ -236,6 +422,7 @@ class OutboxRepository:
         event.last_error = (
             f"{type(error).__name__}: {error}"
         )[:_MAX_ERROR_LENGTH]
+        OutboxRepository._clear_lease(event)
 
     @staticmethod
     def mark_retry_or_failed(
@@ -252,6 +439,7 @@ class OutboxRepository:
             f"{type(error).__name__}: {error}"
         )[:_MAX_ERROR_LENGTH]
         event.processed_at = None
+        OutboxRepository._clear_lease(event)
         if event.retry_count >= max_retries:
             event.status = OutboxStatus.FAILED.value
             return
@@ -262,6 +450,11 @@ class OutboxRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
+    @staticmethod
+    def _clear_lease(event: OutboxEvent) -> None:
+        event.locked_by = None
+        event.locked_until = None
+
 
 def _normalize_event_types(
     event_types: Sequence[OutboxEventType | str] | None,
@@ -271,4 +464,4 @@ def _normalize_event_types(
     return tuple(dict.fromkeys(str(event_type) for event_type in event_types))
 
 
-__all__ = ["OutboxRepository"]
+__all__ = ["OutboxEventClaim", "OutboxRepository"]
