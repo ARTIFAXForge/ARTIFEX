@@ -18,11 +18,9 @@ from artifex.api.schemas.auth import (
     CurrentUserResponse,
     InvitationAcceptRequest,
     LoginRequest,
-    ProviderResponse,
     SessionResponse,
 )
 from artifex.core.auth_methods import (
-    AuthMethod,
     AuthMethodDisabledError,
     AuthMethodPolicy,
 )
@@ -47,26 +45,6 @@ router = APIRouter(
     tags=["authentication"],
     route_class=AccessControlledRoute,
 )
-
-
-@router.get(
-    "/providers",
-    operation_id="listIdentityProviders",
-    response_model=ProviderResponse,
-)
-async def list_identity_providers(
-    policy: FromDishka[AuthMethodPolicy],
-) -> dict[str, object]:
-    providers = [
-        "local" if method is AuthMethod.PASSWORD else method.value
-        for method in policy.get_enabled_methods()
-    ]
-    return api_success(
-        {
-            "providers": providers,
-            "sso_extension_supported": True,
-        }
-    )
 
 
 @router.get(

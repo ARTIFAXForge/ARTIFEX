@@ -102,20 +102,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/AuthMethodsResponse"
 
-  /auth/providers:
-    get:
-      tags: [authentication]
-      summary: 查询可用身份提供方
-      operationId: listIdentityProviders
-      security: []
-      responses:
-        "200":
-          description: 身份提供方列表
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IdentityProviderResponse"
-
   /auth/login:
     post:
       tags: [authentication]
@@ -2184,22 +2170,6 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/SessionData"
-
-    IdentityProviderResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              type: object
-              required: [providers, sso_extension_supported]
-              properties:
-                providers:
-                  type: array
-                  items:
-                    type: string
-                sso_extension_supported:
-                  type: boolean
 
     AuthMethodItem:
       type: object

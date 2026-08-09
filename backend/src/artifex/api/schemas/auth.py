@@ -59,18 +59,6 @@ class SessionResponse(BaseModel):
     meta: ApiMeta
 
 
-class ProviderData(BaseModel):
-    providers: list[str]
-    sso_extension_supported: bool
-
-
-class ProviderResponse(BaseModel):
-    success: Literal[True]
-    data: ProviderData
-    error: None
-    meta: ApiMeta
-
-
 class AuthMethodItem(BaseModel):
     id: str
     type: Literal["local", "sso"]
@@ -183,7 +171,6 @@ __all__ = [
     "CurrentUserResponse",
     "InvitationAcceptRequest",
     "LoginRequest",
-    "ProviderResponse",
     "SSOAuthorizationResponse",
     "SSOCallbackResponse",
     "SSOIdentitiesResponse",
