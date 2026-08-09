@@ -5,13 +5,11 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from artifex.identity.types import WorkspaceContext
 from artifex.models.enums import RequirementType
-from artifex.models.job import Job, JobVersion, JobVersionSkill
+from artifex.models.job import JobVersionSkill
 from artifex.models.matching import (
     MatchResult,
     MatchStatus,
@@ -20,10 +18,7 @@ from artifex.models.matching import (
 from artifex.models.resume import (
     ResumeJobSkillMapping,
     ResumeJobSkillMappingType,
-    ResumeParseRun,
-    ResumeSkill,
 )
-from artifex.models.skill import Skill
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.matching import (
     MatchListItemRow,
@@ -353,7 +348,6 @@ class MatchingService:
         if job_detail is None:
             raise JobNotFoundError(target_job_id)
 
-        job = job_detail.job
         version = job_detail.version
 
         required_job_skills = [
