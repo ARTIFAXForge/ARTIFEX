@@ -8,7 +8,14 @@ from math import ceil
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.core.auth_methods import (
+    AuthMethod,
+    AuthMethodDisabledError,
+    AuthMethodPolicy,
+    parse_auth_methods,
+)
 from artifex.core.settings import Settings
+from artifex.identity.auth_audit import AuthAuditService, AuthRequestContext
 from artifex.identity.security import (
     InvalidEmailError,
     PasswordHasher,
@@ -123,7 +130,7 @@ class IssuedSession:
     csrf_token: str
     session_id: str
     user_id: str
-    email: str
+    email: str | None
     display_name: str
     expires_at: datetime
     bootstrap_restricted: bool
@@ -135,13 +142,27 @@ class AuthService:
         repository: IdentityRepository,
         password_hasher: PasswordHasher,
         settings: Settings,
+        method_policy: AuthMethodPolicy | None = None,
+        audit_service: AuthAuditService | None = None,
     ) -> None:
         self._repository = repository
         self._password_hasher = password_hasher
         self._settings = settings
         self._dummy_password_hash = password_hasher.dummy_hash
+        self._method_policy = method_policy or AuthMethodPolicy(
+            parse_auth_methods(getattr(settings, "auth_enabled_methods", "password"))
+        )
+        self._audit_service = audit_service
 
-    async def login(self, email: str, password: str) -> IssuedSession:
+    async def login(
+        self,
+        email: str,
+        password: str,
+        *,
+        context: AuthRequestContext | None = None,
+    ) -> IssuedSession:
+        await self.require_password_login_enabled(context=context)
+
         try:
             email_normalized = normalize_email(email)
         except InvalidEmailError:
@@ -158,6 +179,12 @@ class AuthService:
         password_valid = self._password_hasher.verify(password, password_hash)
         now = datetime.now(UTC)
         if record is None or not password_valid or record.user.status != "active":
+            await self._audit_login(
+                result="failure",
+                user_id=record.user.user_id if record is not None else None,
+                error_code="INVALID_CREDENTIALS",
+                context=context,
+            )
             raise InvalidCredentialsError("邮箱或密码错误")
 
         credential = record.credential
@@ -167,15 +194,42 @@ class AuthService:
                 or credential.bootstrap_expires_at is None
                 or credential.bootstrap_expires_at <= now
             ):
+                await self._audit_login(
+                    result="failure",
+                    user_id=record.user.user_id,
+                    error_code="INVALID_CREDENTIALS",
+                    context=context,
+                )
                 raise InvalidCredentialsError("初始 owner 凭证已失效")
             credential.bootstrap_consumed_at = now
 
         record.identity.last_login_at = now
-        return self._issue_session(
+        issued = self._issue_session(
             record.user,
             bootstrap_restricted=credential.bootstrap,
             now=now,
         )
+        await self._audit_login(
+            result="success",
+            user_id=record.user.user_id,
+            context=context,
+        )
+        return issued
+
+    async def require_password_login_enabled(
+        self,
+        *,
+        context: AuthRequestContext | None = None,
+    ) -> None:
+        try:
+            self._method_policy.require_enabled(AuthMethod.PASSWORD)
+        except AuthMethodDisabledError:
+            await self._audit_login(
+                result="rejected",
+                error_code="AUTH_METHOD_DISABLED",
+                context=context,
+            )
+            raise
 
     async def logout(self, session_id: str) -> None:
         session = await self._repository.get_session(session_id, for_update=True)
@@ -192,6 +246,7 @@ class AuthService:
         organization_name: str,
         workspace_name: str,
     ) -> IssuedSession:
+        self._method_policy.require_enabled(AuthMethod.PASSWORD)
         now = datetime.now(UTC)
         session = await self._repository.get_session(session_id, for_update=True)
         if (
@@ -259,6 +314,7 @@ class AuthService:
         password: str,
         display_name: str,
     ) -> IssuedSession:
+        self._method_policy.require_enabled(AuthMethod.PASSWORD)
         now = datetime.now(UTC)
         invitation = await self._repository.get_invitation_by_token_hash(
             hash_secret(token),
@@ -375,11 +431,51 @@ class AuthService:
             csrf_token=csrf_token,
             session_id=session.session_id,
             user_id=user.user_id,
-            email=user.email,
+            email=public_user_email(user),
             display_name=user.display_name,
             expires_at=expires_at,
             bootstrap_restricted=bootstrap_restricted,
         )
+
+    def issue_session_for_user(
+        self,
+        user: User,
+        *,
+        now: datetime | None = None,
+    ) -> IssuedSession:
+        if user.status != "active":
+            raise InvalidCredentialsError("账号不可用")
+        return self._issue_session(
+            user,
+            bootstrap_restricted=False,
+            now=now or datetime.now(UTC),
+        )
+
+    async def _audit_login(
+        self,
+        *,
+        result: str,
+        user_id: str | None = None,
+        error_code: str | None = None,
+        context: AuthRequestContext | None = None,
+    ) -> None:
+        if self._audit_service is None:
+            return
+        await self._audit_service.record(
+            action=f"auth.password.login.{result}",
+            result=result,
+            auth_method=AuthMethod.PASSWORD.value,
+            user_id=user_id,
+            error_code=error_code,
+            context=context,
+        )
+
+
+def public_user_email(user: User) -> str | None:
+    """Do not expose an internal SSO uniqueness placeholder as a real email."""
+    if user.email.endswith("@users.invalid"):
+        return None
+    return user.email
 
 
 __all__ = [
@@ -391,4 +487,5 @@ __all__ = [
     "IssuedSession",
     "LoginRateLimitExceededError",
     "LoginRateLimiter",
+    "public_user_email",
 ]

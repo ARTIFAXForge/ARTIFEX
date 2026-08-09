@@ -48,6 +48,44 @@ class AuditLogRepository:
         self._session.add(audit_log)
         return audit_log
 
+    def record_auth_event(
+        self,
+        *,
+        action: str,
+        result: str,
+        auth_method: str,
+        user_id: str | None,
+        provider: str | None,
+        request_id: str | None,
+        client_ip: str | None,
+        user_agent: str | None,
+        error_code: str | None,
+    ) -> AuditLog:
+        after_data: dict[str, Any] = {
+            "result": result,
+            "auth_method": auth_method,
+        }
+        if provider is not None:
+            after_data["provider"] = provider
+        if client_ip is not None:
+            after_data["client_ip"] = client_ip
+        if user_agent is not None:
+            after_data["user_agent"] = user_agent
+        if error_code is not None:
+            after_data["error_code"] = error_code
+        audit_log = AuditLog(
+            actor_type="user" if user_id is not None else None,
+            actor_id=user_id,
+            action=action,
+            resource_type="authentication",
+            resource_id=user_id or provider or auth_method,
+            before_data=None,
+            after_data=after_data,
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
     def record_bulk_review_status_change(
         self,
         *,

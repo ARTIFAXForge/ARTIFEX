@@ -15,6 +15,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from artifex.models.base import Base
@@ -46,6 +47,9 @@ class User(Base):
         String(320), nullable=False, unique=True
     )
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_via: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="password"
+    )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="active", server_default="active"
     )
@@ -63,8 +67,33 @@ class User(Base):
 class AuthIdentity(Base):
     __tablename__ = "auth_identities"
     __table_args__ = (
-        UniqueConstraint(
-            "provider", "subject", name="uq_auth_identities_provider_subject"
+        CheckConstraint(
+            "(provider = 'local' AND provider_app_id IS NULL "
+            "AND provider_user_id IS NULL) OR "
+            "(provider <> 'local' AND provider_app_id IS NOT NULL "
+            "AND provider_user_id IS NOT NULL)",
+            name="ck_auth_identities_provider_fields",
+        ),
+        Index(
+            "uq_auth_identities_local_subject",
+            "provider",
+            "subject",
+            unique=True,
+            postgresql_where=text("provider = 'local'"),
+        ),
+        Index(
+            "uq_auth_identities_external_subject",
+            "provider",
+            "provider_app_id",
+            "provider_user_id",
+            unique=True,
+            postgresql_where=text("provider <> 'local'"),
+        ),
+        Index(
+            "uq_auth_identities_user_provider",
+            "user_id",
+            "provider",
+            unique=True,
         ),
     )
 
@@ -74,11 +103,66 @@ class AuthIdentity(Base):
     )
     provider: Mapped[str] = mapped_column(String(100), nullable=False)
     subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    provider_app_id: Mapped[str | None] = mapped_column(String(200))
+    provider_user_id: Mapped[str | None] = mapped_column(String(500))
+    provider_union_id: Mapped[str | None] = mapped_column(String(500))
+    tenant_id: Mapped[str | None] = mapped_column(String(500))
     email_at_link: Mapped[str | None] = mapped_column(String(320))
+    email_verified: Mapped[bool | None] = mapped_column(Boolean)
+    phone: Mapped[str | None] = mapped_column(String(100))
+    phone_verified: Mapped[bool | None] = mapped_column(Boolean)
+    display_name: Mapped[str | None] = mapped_column(String(200))
+    avatar_url: Mapped[str | None] = mapped_column(Text)
+    raw_profile: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SSOOAuthState(Base):
+    __tablename__ = "sso_oauth_states"
+    __table_args__ = (
+        CheckConstraint(
+            "operation IN ('login', 'bind')",
+            name="ck_sso_oauth_states_operation",
+        ),
+        CheckConstraint(
+            "(operation = 'login' AND user_id IS NULL) OR "
+            "(operation = 'bind' AND user_id IS NOT NULL)",
+            name="ck_sso_oauth_states_operation_user",
+        ),
+        Index(
+            "uq_sso_oauth_states_provider_code",
+            "provider",
+            "authorization_code_hash",
+            unique=True,
+            postgresql_where=text("authorization_code_hash IS NOT NULL"),
+        ),
+    )
+
+    state_id: Mapped[str] = mapped_column(String, primary_key=True)
+    state_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    operation: Mapped[str] = mapped_column(String(20), nullable=False)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    redirect_target: Mapped[str | None] = mapped_column(Text)
+    authorization_code_hash: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class LocalPasswordCredential(Base):
@@ -284,7 +368,9 @@ class WorkspaceInvitation(Base):
     invited_by_user_id: Mapped[str] = mapped_column(
         ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
     )
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -329,6 +415,7 @@ __all__ = [
     "LocalPasswordCredential",
     "Organization",
     "OrganizationMembership",
+    "SSOOAuthState",
     "User",
     "WORKSPACE_ROLES",
     "Workspace",

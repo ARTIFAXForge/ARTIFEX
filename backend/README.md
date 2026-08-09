@@ -466,8 +466,9 @@ owner 时，应用才会创建一次性 owner 账号，并把邮箱、随机密�
 `GET /api/v1/auth/me`、退出和 `POST /api/v1/auth/bootstrap/complete`。完成初始化后
 必须换成正式邮箱、密码和名称，凭证文件会被删除。
 
-浏览器登录使用 HttpOnly 会话 Cookie；登录响应中的 `csrf_token` 必须通过
-`X-CSRF-Token` 回传给非只读请求。业务接口还必须通过 `X-Workspace-ID` 明确数据
+浏览器登录使用 HttpOnly 会话 Cookie；登录响应中的 `csrf_token`（SSO 重定向流程也会
+写入可由同源前端读取的 `artifex_csrf` Cookie）必须通过 `X-CSRF-Token` 回传给非只读
+请求。业务接口还必须通过 `X-Workspace-ID` 明确数据
 边界。API Key 使用 `Authorization: Bearer <token>`，仅绑定一个 Workspace，不需要
 CSRF，且不能访问账号管理接口。明文邀请 token 和 API Key 都只返回一次，数据库只
 保存 SHA-256 摘要；本地密码使用 Argon2id 保存。
@@ -511,9 +512,43 @@ Workspace；因此首次创建 Organization 前应先运行
 | 审计日志 | ✓ | ✓ |  |  |  |  |
 | API Key | ✓ | ✓ |  |  |  |  |
 
-`AuthIdentity(provider, subject)`、`IdentityProvider` 协议和
-`IdentityProviderRegistry` 是 OIDC、SAML 等 SSO 的扩展边界。未来接入 SSO 时复用
-现有 User、会话、Workspace 成员和 RBAC，不需要修改业务接口的鉴权方式。
+登录方式由后端白名单统一控制，未配置时只启用现有的邮箱加密码登录：
+
+```env
+ARTIFEX_AUTH_ENABLED_METHODS=password
+```
+
+例如同时启用密码、飞书、钉钉和微信开放平台网站扫码登录：
+
+```env
+ARTIFEX_AUTH_ENABLED_METHODS=password,feishu,dingtalk,wechat
+```
+
+启用 SSO provider 时必须同时填写对应 App ID/App Key、Secret 和 Redirect URI；未知、
+空白或缺少凭据的配置会让应用在 Settings 初始化时失败。`GET /api/v1/auth/methods`
+公开返回当前可展示的按钮；密码登录、SSO 授权和绑定入口仍会在服务层再次校验白名单。
+禁用 provider 不删除既有绑定，已登录用户仍可查询或在保留其他可用方式的前提下解绑。
+全新数据库仍需先启用 `password` 完成一次性 owner 初始化；owner 主动绑定可用 SSO 后，
+才可以安全地从白名单移除 `password`。若首次 owner 尚未生成却禁用密码，启动会明确失败，
+不会生成一个无法使用的初始凭据。
+
+第三方登录和账号绑定使用以下接口：
+
+```text
+GET    /api/v1/auth/sso/{provider}/authorize
+GET    /api/v1/auth/sso/{provider}/callback
+POST   /api/v1/users/me/sso-identities/{provider}/authorize
+GET    /api/v1/users/me/sso-identities
+DELETE /api/v1/users/me/sso-identities/{provider}
+```
+
+OAuth state 只以 SHA-256 摘要保存在 PostgreSQL，包含服务端确定的 `login`/`bind`
+操作、绑定用户和允许的跳转目标，并且短期、一次性消费。授权入口同时设置只发往对应
+provider 回调路径的短期 HttpOnly state Cookie；回调必须通过常量时间比对，防止把其他
+浏览器发起的登录或绑定 state 用于当前会话。首次 SSO 登录会创建正常
+`User` 和 scoped `AuthIdentity`，但不会创建本地密码；第三方邮箱和手机号只作为可选
+资料保存，绝不据此静默合并已有账号。`wechat` 专指微信开放平台网站应用，企业微信
+应使用独立的 `wecom` provider 和身份作用域。
 
 ## 健康检查
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
+import re
 import secrets
 
 from cryptography.exceptions import InvalidKey
@@ -10,6 +11,10 @@ from email_validator import EmailNotValidError, validate_email
 
 PASSWORD_MIN_LENGTH = 15
 PASSWORD_MAX_LENGTH = 128
+_ARGON2ID_HASH_PATTERN = re.compile(
+    r"^\$argon2id\$v=19\$m=\d+,t=\d+,p=\d+\$"
+    r"[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$"
+)
 
 
 class InvalidEmailError(ValueError):
@@ -64,6 +69,11 @@ class PasswordHasher:
         except (InvalidKey, ValueError):
             return False
         return True
+
+    @staticmethod
+    def is_usable_hash(password_hash: str) -> bool:
+        """Reject missing, placeholder, or malformed local password state."""
+        return _ARGON2ID_HASH_PATTERN.fullmatch(password_hash) is not None
 
     @staticmethod
     def _kdf(salt: bytes) -> Argon2id:

@@ -12,6 +12,8 @@ import tempfile
 
 from sqlalchemy import text
 
+from artifex.core.auth_error_codes import AuthErrorCode
+from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.settings import Settings
 from artifex.identity.security import (
     PasswordHasher,
@@ -94,10 +96,14 @@ class OwnerBootstrapService:
         session_factory: AsyncSessionFactory,
         password_hasher: PasswordHasher,
         settings: Settings,
+        method_policy: AuthMethodPolicy | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._password_hasher = password_hasher
         self._settings = settings
+        self._method_policy = method_policy or AuthMethodPolicy(
+            settings.enabled_auth_methods
+        )
 
     async def ensure_initial_owner(self) -> BootstrapCredentials | None:
         credentials_path = self._settings.auth_bootstrap_credentials_path
@@ -138,6 +144,13 @@ class OwnerBootstrapService:
                         organization.initial_owner_generated_at = now
                         await repository.flush()
                         return None
+
+                    if not self._method_policy.is_enabled(AuthMethod.PASSWORD):
+                        raise RuntimeError(
+                            f"{AuthErrorCode.AUTH_METHOD_CONFIGURATION_INVALID.value}: "
+                            "首次 owner 尚未生成时必须启用 password；完成初始化并绑定其他"
+                            "登录方式后可以禁用"
+                        )
 
                     expires_at = now + timedelta(
                         seconds=self._settings.auth_bootstrap_credential_ttl_seconds

@@ -41,9 +41,19 @@ database/postgres/
 ## 账号与 Workspace 隔离
 
 `users`、`auth_identities`、`local_password_credentials` 和 `auth_sessions`
-保存全局账号与会话；`organizations`、`workspaces`、成员表、邀请和 API Key 保存
-租户成员关系。`auth_login_throttles` 只保存账号/IP 的 SHA-256 bucket key、尝试窗口和
-锁定时间，使所有后端实例共享登录限流状态，不保存原始邮箱或 IP。
+保存全局账号与会话；飞书、钉钉和微信身份直接扩展 `auth_identities`，没有创建平行
+用户表。外部身份以 `(provider, provider_app_id, provider_user_id)` 唯一，同一用户对
+同一 provider 只允许一个绑定，数据库唯一约束是并发绑定的最终防线。微信
+`provider_user_id` 使用当前开放平台网站应用下的 `openid`，可选 `unionid` 另存，不能
+用昵称、邮箱或手机号替代。当前部署配置对每个 provider 只允许一个应用，因此用户侧
+采用 `(user_id, provider)` 唯一约束；身份侧仍保留 `provider_app_id`，以后支持多应用时
+可以在不混淆应用作用域的前提下把用户侧约束扩展为 `(user_id, provider, provider_app_id)`。
+
+`sso_oauth_states` 保存短期 OAuth 上下文。表中只有 state 和授权码的 SHA-256 摘要、
+provider、`login`/`bind` 操作、可信绑定用户、服务端配置的跳转目标和消费时间；不保存
+access token、refresh token 或明文授权码。`organizations`、`workspaces`、成员表、邀请
+和 API Key 保存租户成员关系。`auth_login_throttles` 只保存账号/IP 的 SHA-256 bucket
+key、尝试窗口和锁定时间，使所有后端实例共享登录限流状态，不保存原始邮箱或 IP。
 
 业务表统一带非空 `workspace_id` 并引用 `workspaces`。请求在授权完成后把 Workspace
 写入 SQLAlchemy Session；任何未设置 scope 的业务 ORM 读写都会 fail-closed。只有

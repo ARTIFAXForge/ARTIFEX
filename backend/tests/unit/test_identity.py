@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
+from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.settings import Settings
 from artifex.identity.access import (
     AccessRequirement,
@@ -259,6 +260,48 @@ def test_bootstrap_flushes_owner_records_in_foreign_key_order(
         ),
         ("flush", ()),
     ]
+
+
+def test_fresh_install_rejects_disabling_password_before_owner_exists() -> None:
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_workspace_owner = AsyncMock(return_value=None)
+    session = MagicMock()
+    session.execute = AsyncMock()
+    transaction = MagicMock()
+    transaction.__aenter__ = AsyncMock(return_value=None)
+    transaction.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    service = OwnerBootstrapService(
+        session_factory,
+        PasswordHasher(),
+        _settings(),
+        AuthMethodPolicy((AuthMethod.WECHAT,)),
+    )
+
+    with patch(
+        "artifex.identity.bootstrap.IdentityRepository",
+        return_value=repository,
+    ), pytest.raises(RuntimeError, match="AUTH_METHOD_CONFIGURATION_INVALID"):
+        asyncio.run(service.ensure_initial_owner())
+
+    repository.add.assert_not_called()
 
 
 def test_bootstrap_does_not_reprint_or_invalidate_on_restart(tmp_path: Path) -> None:
