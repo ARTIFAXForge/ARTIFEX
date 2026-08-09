@@ -1,7 +1,7 @@
 """create matching, recommendations and learning path tables
 
-Revision ID: 20260809_0026
-Revises: 20260808_0025
+Revision ID: 20260809_0027
+Revises: 20260809_0026
 Create Date: 2026-08-09
 """
 
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 
-revision: str = "20260809_0026"
-down_revision: str | Sequence[str] | None = "20260808_0025"
+revision: str = "20260809_0027"
+down_revision: str | Sequence[str] | None = "20260809_0026"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
