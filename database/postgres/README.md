@@ -677,14 +677,20 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 | `payload` | `jsonb` |
 | `status` | `varchar(20)` |
 | `retry_count` | `integer` |
+| `locked_by` | `varchar(200)` |
+| `locked_until` | `timestamptz` |
+| `attempt_count` | `integer` |
 | `available_at` | `timestamptz` |
 | `processed_at` | `timestamptz` |
 | `last_error` | `text` |
 | `created_at` | `timestamptz` |
 
-该表已由 `20260719_0007` 创建。`status` 只允许 `pending`、`processed` 和
-`failed`，`retry_count` 不能为负数。`(status, available_at)` 的部分索引只覆盖
-`pending` 事件；`(aggregate_type, aggregate_id, created_at)` 用于按业务对象排障。
+该表由 `20260719_0007` 创建，并由 `20260809_0026` 增加图同步 lease。
+`status` 只允许 `pending`、`processed` 和 `failed`，`retry_count`、`attempt_count`
+不能为负数，`locked_by` 与 `locked_until` 必须同时为空或同时有值。pending 部分
+索引按 `status + locked_until + available_at + created_at` 支撑到期重领；aggregate
+索引按 `workspace_id + aggregate_type + aggregate_id + status + created_at + event_id`
+支撑同一业务对象的稳定顺序检查。
 升级 migration 时，会为数据库中每个岗位最新的已发布版本补一条
 `job.published` 事件，防止启用同步后遗漏历史数据。
 
@@ -700,11 +706,18 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 标记 outbox event 已处理
 ```
 
-Worker 使用 `FOR UPDATE SKIP LOCKED` 领取事件，并在持有该行锁的 PostgreSQL
-事务中读取权威快照。Neo4j 幂等写成功后，Worker 才把事件标记为 `processed` 并
-提交 PostgreSQL。若进程死在 Neo4j 提交后、PostgreSQL 提交前，行锁会随事务回滚，
-事件仍为 `pending`，下一次执行会安全重放。可重试错误使用指数退避；达到上限后
-进入 `failed` 并保留 `last_error`，可通过修复依赖后全量重建恢复图谱。
+GraphSyncWorker 使用 `FOR UPDATE SKIP LOCKED` 在短事务中领取事件、写入
+`locked_by`、`locked_until` 和递增的 `attempt_count`，提交后才读取 PostgreSQL
+权威快照并调用 Neo4j。读取投影也是独立短 Session，Neo4j 网络等待期间不保留
+PostgreSQL 事务或行锁。完成、失败、续租和取消清理都必须重新锁定事件，并同时
+匹配 `locked_by + attempt_count`；租约丢失的旧 Worker 没有落账权限。
+
+领取查询不会越过同一 Workspace、同一 `aggregate_type + aggregate_id` 下更早的
+`pending` 事件；稳定顺序为 `created_at + event_id`。`job.published` 与
+`job.archived` 都使用 `job` aggregate，技能事件使用 `skill` aggregate。不同
+aggregate 仍可由多个进程并行。若进程死在 Neo4j 提交后、PostgreSQL 落账前，租约
+到期后事件会被安全重放；可重试错误使用指数退避，达到上限后进入 `failed` 并保留
+`last_error`。
 
 ### `graph_snapshots`
 
@@ -750,7 +763,7 @@ CREATE INDEX idx_skills_category_status
     ON skills (category, status);
 
 CREATE INDEX idx_outbox_events_pending
-    ON outbox_events (status, available_at)
+    ON outbox_events (status, locked_until, available_at, created_at)
     WHERE status = 'pending';
 
 CREATE INDEX ix_graph_snapshots_field_created_at
@@ -779,7 +792,8 @@ CREATE INDEX ix_graph_snapshots_field_created_at
     `20260720_0009` 创建）
 14. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 15. `audit_logs`（已由 `20260720_0009` 创建）
-16. `outbox_events`（已由 `20260719_0007` 创建）
+16. `outbox_events`（由 `20260719_0007` 创建，`20260809_0026` 增加图同步 lease
+    与 aggregate 顺序索引）
 17. `graph_snapshots`（已由 `20260727_0014` 创建）
 18. 简历域表（由 `20260803_0019` 创建基础表，`20260804_0020` 增强技能关系，
     `20260805_0021` 增加新技能审核队列，`20260805_0022` 增加解析审核策略）：

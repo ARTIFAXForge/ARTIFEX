@@ -35,6 +35,10 @@ EXTRACTION_ENV_KEYS = (
     "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS",
     "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
 )
+GRAPH_SYNC_ENV_KEYS = (
+    "ARTIFEX_GRAPH_SYNC_LEASE_SECONDS",
+    "ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS",
+)
 POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_HOST",
     "ARTIFEX_POSTGRES_PORT",
@@ -86,6 +90,11 @@ def clear_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def clear_extraction_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in EXTRACTION_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def clear_graph_sync_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in GRAPH_SYNC_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
 
@@ -162,6 +171,7 @@ def test_settings_read_namespaced_llm_environment(
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
     clear_extraction_environment(monkeypatch)
+    clear_graph_sync_environment(monkeypatch)
     clear_qdrant_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
@@ -178,6 +188,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
+    assert settings.embedded_workers_enabled is True
     assert settings.auth_mode == "required"
     assert settings.auth_dev_workspace_id == "ws_default"
     assert settings.auth_dev_organization_id == "org_default"
@@ -204,6 +215,8 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.skill_resolution_llm_max_output_tokens == 4096
     assert settings.skill_resolution_llm_max_continuation_pages == 16
     assert settings.graph_sync_poll_interval_seconds == 1.0
+    assert settings.graph_sync_lease_seconds == 300.0
+    assert settings.graph_sync_lease_renew_interval_seconds == 60.0
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
     assert settings.graph_sync_retry_max_seconds == 300.0
@@ -285,6 +298,24 @@ def test_settings_reject_lease_renewal_not_shorter_than_lease() -> None:
         )
 
 
+def test_settings_reject_graph_sync_renewal_not_shorter_than_lease() -> None:
+    with pytest.raises(ValidationError, match="graph_sync_lease"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            graph_sync_lease_seconds=30,
+            graph_sync_lease_renew_interval_seconds=30,
+        )
+
+
 def test_settings_reject_database_concurrency_above_pool_capacity() -> None:
     with pytest.raises(ValidationError, match="连接池总容量"):
         Settings(
@@ -355,6 +386,7 @@ def test_settings_read_runtime_environment(
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_ENV", "production")
+    monkeypatch.setenv("ARTIFEX_EMBEDDED_WORKERS_ENABLED", "false")
 
     settings = Settings(
         _env_file=None,
@@ -364,6 +396,35 @@ def test_settings_read_runtime_environment(
     )
 
     assert settings.environment == "production"
+    assert settings.embedded_workers_enabled is False
+
+
+def test_settings_disable_embedded_workers_by_default_outside_development(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.delenv("ARTIFEX_EMBEDDED_WORKERS_ENABLED", raising=False)
+
+    production = Settings(
+        _env_file=None,
+        environment="production",
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+    dedicated_worker = Settings(
+        _env_file=None,
+        environment="production",
+        embedded_workers_enabled=True,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert production.embedded_workers_enabled is False
+    assert dedicated_worker.embedded_workers_enabled is True
 
 
 @pytest.mark.parametrize("environment", ["production", "prod", "test"])

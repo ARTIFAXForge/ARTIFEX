@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
+from artifex.core.settings import Settings
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity.bootstrap import (
     BootstrapCredentials,
@@ -201,11 +202,14 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     owner_bootstrap.ensure_initial_owner = AsyncMock(
         return_value=bootstrap_credentials
     )
+    runtime_settings = MagicMock(spec=Settings)
+    runtime_settings.embedded_workers_enabled = True
     container = MagicMock()
     container.get = AsyncMock(
         side_effect=[
             health_service,
             owner_bootstrap,
+            runtime_settings,
             import_worker,
             skill_resolution_worker,
             graph_sync_worker,
@@ -244,6 +248,55 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     graph_sync_worker.stop.assert_called_once_with()
     resume_worker.run.assert_awaited_once_with()
     resume_worker.stop.assert_called_once_with()
+    container.close.assert_awaited_once_with()
+    complete.assert_awaited_once_with()
+
+
+def test_lifespan_can_run_as_api_only_without_resolving_workers() -> None:
+    health_service = MagicMock(spec=HealthCheckService)
+    health_service.check_dependencies = AsyncMock(
+        return_value={
+            "status": "ok",
+            "dependencies": {
+                "postgres": {"status": "ok", "latency_ms": 1},
+                "neo4j": {"status": "ok", "latency_ms": 1},
+                "vector_store": {
+                    "status": "ok",
+                    "latency_ms": 1,
+                    "collections": 0,
+                    "transport": "http",
+                },
+                "llm": {"status": "ok", "latency_ms": 1},
+            },
+        }
+    )
+    owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
+    owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=None)
+    runtime_settings = MagicMock(spec=Settings)
+    runtime_settings.embedded_workers_enabled = False
+    container = MagicMock()
+    container.get = AsyncMock(
+        side_effect=[health_service, owner_bootstrap, runtime_settings]
+    )
+    container.close = AsyncMock()
+    app = MagicMock()
+    app.state.dishka_container = container
+
+    async def run_lifespan() -> None:
+        async with lifespan(app):
+            await asyncio.sleep(0)
+
+    with patch(
+        "artifex.main.logger.complete",
+        new_callable=AsyncMock,
+    ) as complete:
+        asyncio.run(run_lifespan())
+
+    assert [call.args[0] for call in container.get.await_args_list] == [
+        HealthCheckService,
+        OwnerBootstrapService,
+        Settings,
+    ]
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
 

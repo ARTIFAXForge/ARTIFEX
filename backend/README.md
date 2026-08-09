@@ -219,6 +219,7 @@ Alibaba/Qwen 兼容 profile。Qwen 的结构化抽取走提示式 JSON 输出，
 
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
+| `ARTIFEX_EMBEDDED_WORKERS_ENABLED` | 当前进程是否内嵌启动全部后台 Worker | 开发环境 `true`，其他环境 `false` |
 | `ARTIFEX_EXTRACTION_TASK_CONCURRENCY` | 同时处于调度流程中的岗位明细上限 | `200` |
 | `ARTIFEX_LLM_CONCURRENCY` | 实际远程 LLM 请求上限 | `50` |
 | `ARTIFEX_DB_OPERATION_CONCURRENCY` | 短生命周期 PostgreSQL 操作上限 | `10` |
@@ -233,6 +234,11 @@ Session 幂等保存”三个阶段。任务调度、LLM 请求和数据库操�
 应使用上表中的新名称。数据库操作并发不能大于
 `ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW`；建议不超过常驻池大小，
 为 HTTP 请求和其他后台操作保留溢出连接。
+
+水平扩容 API 时，不应让每个副本都按进程级上限启动 LLM Worker。非开发环境未配置
+该变量时默认按 API-only 启动；保留一个单副本、显式配置为 `true` 的 Worker-bearing
+进程即可，否则 `ARTIFEX_LLM_CONCURRENCY` 会按进程数相乘。开发环境仍默认内嵌，
+保持本地单进程使用方式不变。
 
 任务与明细都使用 `locked_by`、`locked_until` 和 `attempt_count` 标识租约。长调用
 通过独立短事务续租；Worker 崩溃后，其他实例只能领取已过期租约。结果保存会校验
@@ -288,6 +294,8 @@ profile 后重新校验 review 指纹和合并簇。
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
 | `ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS` | 没有待处理 Outbox 事件时的轮询间隔 | `1` |
+| `ARTIFEX_GRAPH_SYNC_LEASE_SECONDS` | 单次图同步领取的租约时长 | `300` |
+| `ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS` | 图同步租约续期间隔，必须小于租约时长 | `60` |
 | `ARTIFEX_GRAPH_SYNC_MAX_RETRIES` | 单个事件进入 `failed` 前的最大尝试次数 | `10` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS` | 指数退避的初始秒数 | `2` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
@@ -295,7 +303,11 @@ profile 后重新校验 review 指纹和合并簇。
 应用启动时会同时启动导入 Worker、技能解析 Worker 和图同步 Worker。岗位发布请求只在同一个
 PostgreSQL 事务中更新岗位并写入 `outbox_events`；图同步 Worker 随后执行幂等
 Neo4j 投影。它不是请求内的跨库两次提交，因此 Neo4j 暂时不可用时不会回滚已经
-成功发布的 PostgreSQL 事实数据。
+成功发布的 PostgreSQL 事实数据。图同步会在短 PostgreSQL 事务内写入
+`locked_by`、`locked_until` 和 `attempt_count` 后释放行锁，再读取权威快照并调用
+Neo4j；等待网络调用时不持有 PostgreSQL Session 或事务。多个进程可以竞争不同
+aggregate，但同一 Workspace 内同一 aggregate 的后续 `pending` 事件必须等待更早
+事件结束，岗位发布和归档统一使用 `job` aggregate，避免跨版本乱序覆盖。
 
 ### Neo4j 配置
 

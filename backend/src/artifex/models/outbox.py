@@ -48,17 +48,30 @@ class OutboxEvent(WorkspaceScoped, Base):
             "retry_count >= 0",
             name="ck_outbox_events_retry_count",
         ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_outbox_events_attempt_count",
+        ),
+        CheckConstraint(
+            "(locked_by IS NULL) = (locked_until IS NULL)",
+            name="ck_outbox_events_lease_pair",
+        ),
         Index(
             "ix_outbox_events_pending",
             "status",
+            "locked_until",
             "available_at",
+            "created_at",
             postgresql_where=text("status = 'pending'"),
         ),
         Index(
             "ix_outbox_events_aggregate",
+            "workspace_id",
             "aggregate_type",
             "aggregate_id",
+            "status",
             "created_at",
+            "event_id",
         ),
     )
 
@@ -78,6 +91,14 @@ class OutboxEvent(WorkspaceScoped, Base):
         server_default=OutboxStatus.PENDING.value,
     )
     retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    locked_by: Mapped[str | None] = mapped_column(String(200))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
         default=0,

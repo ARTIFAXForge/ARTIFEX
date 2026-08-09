@@ -49,6 +49,7 @@ class Settings(BaseSettings):
         default="development",
         validation_alias="ARTIFEX_ENV",
     )
+    embedded_workers_enabled: bool | None = None
 
     llm_base_url: str
     llm_api_key: SecretStr
@@ -118,6 +119,8 @@ class Settings(BaseSettings):
         le=256,
     )
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    graph_sync_lease_seconds: float = Field(default=300.0, gt=0)
+    graph_sync_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
     graph_sync_max_retries: int = Field(default=10, ge=1)
     graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)
     graph_sync_retry_max_seconds: float = Field(default=300.0, gt=0)
@@ -179,6 +182,14 @@ class Settings(BaseSettings):
                 "extraction_lease_renew_interval_seconds 必须小于 "
                 "extraction_lease_seconds"
             )
+        if (
+            self.graph_sync_lease_renew_interval_seconds
+            >= self.graph_sync_lease_seconds
+        ):
+            raise ValueError(
+                "graph_sync_lease_renew_interval_seconds 必须小于 "
+                "graph_sync_lease_seconds"
+            )
         pool_capacity = self.postgres_pool_size + self.postgres_max_overflow
         if pool_capacity < 2:
             raise ValueError(
@@ -188,7 +199,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 "db_operation_concurrency 不能大于 PostgreSQL 连接池总容量"
             )
-        production = self.environment.lower() in {"production", "prod"}
+        normalized_environment = self.environment.lower()
+        production = normalized_environment in {"production", "prod"}
+        if self.embedded_workers_enabled is None:
+            self.embedded_workers_enabled = normalized_environment == "development"
         if (
             self.auth_mode == "dev_auto_login"
             and self.environment.lower() != "development"

@@ -229,7 +229,10 @@ def test_job_version_runs_the_review_publish_archive_lifecycle() -> None:
         job_id="job_001",
         published_job_version_id="jv_001",
     )
-    outbox_repository.enqueue_job_published.assert_called_once_with("jv_001")
+    outbox_repository.enqueue_job_published.assert_called_once_with(
+        job_id="job_001",
+        job_version_id="jv_001",
+    )
     outbox_repository.enqueue_job_archived.assert_called_once_with(
         job_id="job_001",
         job_version_id="jv_001",

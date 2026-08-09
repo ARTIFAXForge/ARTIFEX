@@ -29,6 +29,7 @@ from artifex.core.middleware import (
     RequestIdMiddleware,
     RequestLoggingMiddleware,
 )
+from artifex.core.settings import Settings
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     BootstrapCredentialsLogHandler,
@@ -136,30 +137,34 @@ async def lifespan(
                 "in degraded mode"
             )
 
-        import_worker = await container.get(ImportWorker)
-        skill_resolution_worker = await container.get(SkillResolutionWorker)
-        graph_sync_worker = await container.get(GraphSyncWorker)
-        resume_worker = await container.get(ResumeWorker)
-        worker_tasks.extend(
-            (
-                asyncio.create_task(
-                    import_worker.run(),
-                    name="artifex-import-worker",
-                ),
-                asyncio.create_task(
-                    skill_resolution_worker.run(),
-                    name="artifex-skill-resolution-worker",
-                ),
-                asyncio.create_task(
-                    graph_sync_worker.run(),
-                    name="artifex-graph-sync-worker",
-                ),
-                asyncio.create_task(
-                    resume_worker.run(),
-                    name="artifex-resume-worker",
-                ),
+        settings = await container.get(Settings)
+        if settings.embedded_workers_enabled:
+            import_worker = await container.get(ImportWorker)
+            skill_resolution_worker = await container.get(SkillResolutionWorker)
+            graph_sync_worker = await container.get(GraphSyncWorker)
+            resume_worker = await container.get(ResumeWorker)
+            worker_tasks.extend(
+                (
+                    asyncio.create_task(
+                        import_worker.run(),
+                        name="artifex-import-worker",
+                    ),
+                    asyncio.create_task(
+                        skill_resolution_worker.run(),
+                        name="artifex-skill-resolution-worker",
+                    ),
+                    asyncio.create_task(
+                        graph_sync_worker.run(),
+                        name="artifex-graph-sync-worker",
+                    ),
+                    asyncio.create_task(
+                        resume_worker.run(),
+                        name="artifex-resume-worker",
+                    ),
+                )
             )
-        )
+        else:
+            logger.info("Embedded background workers are disabled for this process")
         yield
 
     finally:
