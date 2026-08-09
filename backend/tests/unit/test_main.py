@@ -122,6 +122,7 @@ def test_auth_methods_endpoint_defaults_to_password_only() -> None:
     client = TestClient(create_app())
 
     response = client.get("/api/v1/auth/methods")
+    removed = client.get("/api/v1/auth/providers")
 
     assert response.status_code == 200
     assert response.json()["data"] == {
@@ -133,6 +134,8 @@ def test_auth_methods_endpoint_defaults_to_password_only() -> None:
             }
         ]
     }
+    assert removed.status_code == 404
+    assert removed.json()["error"]["code"] == "HTTP_404"
 
 
 def test_auth_methods_endpoint_uses_configured_sso_order(monkeypatch) -> None:
@@ -169,6 +172,18 @@ def test_auth_methods_endpoint_uses_configured_sso_order(monkeypatch) -> None:
         "dingtalk",
         "wechat",
     ]
+
+
+def test_auth_providers_endpoint_is_removed() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/auth/providers")
+
+    assert response.status_code == 404
+    assert response.json()["error"] == {
+        "code": "HTTP_404",
+        "message": "Not Found",
+    }
 
 
 def test_sso_identity_management_endpoints_require_login() -> None:
@@ -425,7 +440,6 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/auth/logout",
         "/api/v1/auth/me",
         "/api/v1/auth/methods",
-        "/api/v1/auth/providers",
         "/api/v1/auth/sso/{provider}/authorize",
         "/api/v1/auth/sso/{provider}/callback",
         "/api/v1/data-sources",
