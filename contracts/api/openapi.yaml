@@ -3467,6 +3467,50 @@ components:
             additionalProperties: true
         status:
           $ref: "#/components/schemas/TaskStatus"
+        credibility_score:
+          type: number
+          description: "简历信度分数（0~1），基于声明具体性、技术深度、关键词覆盖和红牌惩罚四维加权计算"
+          example: 0.82
+        credibility_details:
+          type: object
+          description: "信度评估各维度得分"
+          properties:
+            claim_specificity:
+              type: number
+              description: "声明具体性（有无量化+方法论+基线）"
+            tech_depth:
+              type: number
+              description: "技术深度（Level 0~3）"
+            keyword_usage:
+              type: number
+              description: "关键词覆盖率（列出的技能 vs 实际使用）"
+            red_flag_penalty:
+              type: number
+              description: "红牌惩罚（夸大信号惩罚因子）"
+        red_flags:
+          type: array
+          description: "检测到的夸大/造假信号"
+          items:
+            type: string
+        interview_questions:
+          type: array
+          description: "基于信息缺口分析的面试追问建议"
+          items:
+            type: object
+            properties:
+              question:
+                type: string
+                description: "应在面试中追问的问题"
+              brief_answer:
+                type: string
+                description: "简要标准答案/期望回答方向"
+              priority:
+                type: string
+                enum: [high, medium, low]
+                description: "问题优先级"
+              reason:
+                type: string
+                description: "为什么问这个问题（信息缺口说明）"
 
     CreateRecommendationRequest:
       type: object
