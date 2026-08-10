@@ -18,12 +18,14 @@ from artifex.api.routers.resume_skill_reviews import (
     router as resume_skill_reviews_router,
 )
 from artifex.api.routers.skills import router as skills_router
+from artifex.api.routers.sso import router as sso_router
 from artifex.api.routers.workspaces import router as workspaces_router
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(health_router)
 api_router.include_router(auth_router)
+api_router.include_router(sso_router)
 api_router.include_router(workspaces_router)
 api_router.include_router(data_sources_router)
 api_router.include_router(fields_router)

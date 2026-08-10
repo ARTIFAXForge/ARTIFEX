@@ -81,6 +81,13 @@ def test_openapi_internal_references_exist() -> None:
     assert not missing, sorted(set(missing))
 
 
+def test_auth_providers_contract_is_removed() -> None:
+    document = load_openapi_document()
+
+    assert "/auth/providers" not in document["paths"]
+    assert "IdentityProviderResponse" not in document["components"]["schemas"]
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 

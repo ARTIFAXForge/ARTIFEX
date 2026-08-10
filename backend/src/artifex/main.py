@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 from starlette.exceptions import HTTPException
 
+from artifex.api.errors import ApiException
 from artifex.api.router import api_router
 from artifex.api.responses import api_error
 from artifex.core.health import (
@@ -208,6 +209,25 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(RequestIdMiddleware)
+
+    @app.exception_handler(ApiException)
+    async def api_exception_handler(
+        request: Request,
+        exception: ApiException,
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        headers = dict(exception.headers or {})
+        if request_id:
+            headers.setdefault("X-Request-ID", request_id)
+        return JSONResponse(
+            status_code=exception.status_code,
+            content=api_error(
+                exception.code,
+                exception.message,
+                request_id=request_id,
+            ),
+            headers=headers,
+        )
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(

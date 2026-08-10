@@ -1,6 +1,38 @@
 import os
 
+import pytest
+
+
+_REQUIRED_TEST_SETTINGS = {
+    "ARTIFEX_ENV": "development",
+    "ARTIFEX_LLM_BASE_URL": "http://example.invalid/v1",
+    "ARTIFEX_LLM_API_KEY": "unit-test",
+    "ARTIFEX_LLM_MODEL": "unit-test",
+    "ARTIFEX_NEO4J_USER": "unit_test",
+    "ARTIFEX_NEO4J_PASSWORD": "unit-test",
+    "ARTIFEX_NEO4J_DB": "unit_test",
+    "ARTIFEX_POSTGRES_USER": "unit_test",
+    "ARTIFEX_POSTGRES_PASSWORD": "unit-test",
+    "ARTIFEX_POSTGRES_DB": "unit_test",
+}
+_AUTH_TEST_SETTINGS = {
+    "ARTIFEX_AUTH_MODE": "required",
+    "ARTIFEX_AUTH_DEV_WORKSPACE_ID": "ws_default",
+    "ARTIFEX_AUTH_DEV_ORGANIZATION_ID": "org_default",
+    "ARTIFEX_AUTH_ENABLED_METHODS": "password",
+}
+
 
 # Importing artifex.main configures logging at collection time. Keep test runs
 # from writing application logs into the repository runtime directory.
 os.environ["ARTIFEX_LOG_FILE_ENABLED"] = "false"
+
+
+@pytest.fixture(autouse=True)
+def provide_required_test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests independent from the developer's git-ignored .env file."""
+    for name, value in _REQUIRED_TEST_SETTINGS.items():
+        if name not in os.environ:
+            monkeypatch.setenv(name, value)
+    for name, value in _AUTH_TEST_SETTINGS.items():
+        monkeypatch.setenv(name, value)

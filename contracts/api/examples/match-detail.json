@@ -35,7 +35,29 @@
         "reason": "候选项目经历中包含图谱查询能力"
       }
     ],
-    "status": "succeeded"
+    "status": "succeeded",
+    "credibility_score": 0.82,
+    "credibility_details": {
+      "claim_specificity": 0.85,
+      "tech_depth": 0.78,
+      "keyword_usage": 0.90,
+      "red_flag_penalty": 0.95
+    },
+    "red_flags": [],
+    "interview_questions": [
+      {
+        "question": "简历中提到'预测准确率提升至 92%'，具体用了什么方法？XGBoost 的参数调优过程是怎样的？",
+        "brief_answer": "期望回答：能说出 XGBoost 的主要调参策略（learning_rate, max_depth, n_estimators），使用交叉验证避免过拟合",
+        "priority": "high",
+        "reason": "有量化成果（92%）但缺少详细的调参方法论描述"
+      },
+      {
+        "question": "A/B 测试的样本量是怎么确定的？用了什么检验方法来评估显著性？",
+        "brief_answer": "期望回答：功效分析（power analysis）确定最小样本量，使用 t 检验或卡方检验，显著性水平 α=0.05",
+        "priority": "medium",
+        "reason": "简历提到 A/B 测试经验，需验证统计知识深度"
+      }
+    ]
   },
   "error": null,
   "meta": {

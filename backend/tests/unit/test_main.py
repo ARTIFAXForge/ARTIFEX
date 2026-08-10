@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import Response
 from fastapi.testclient import TestClient
 
+from artifex.api.errors import ApiException
 from artifex.api.routers.health import dependency_health_check
 from artifex.core.health import HealthCheckService
+from artifex.core.logging import redact_log_message
 from artifex.core.settings import Settings
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity.bootstrap import (
@@ -23,6 +25,21 @@ from artifex.main import create_app, lifespan
 
 
 REQUEST_ID_PATTERN = re.compile(r"^req_[0-9a-f]{32}$")
+
+
+def test_oauth_query_credentials_are_redacted_from_logs() -> None:
+    message = (
+        "GET /callback?state=state-secret&code=authorization-code "
+        "https://api.weixin.qq.com/token?secret=app-secret&access_token=token"
+    )
+
+    redacted = redact_log_message(message)
+
+    assert "state-secret" not in redacted
+    assert "authorization-code" not in redacted
+    assert "app-secret" not in redacted
+    assert "access_token=token" not in redacted
+    assert redacted.count("<redacted>") == 4
 
 
 def assert_response_meta(meta: object) -> None:
@@ -101,6 +118,90 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
     service.check_dependencies.assert_awaited_once_with()
 
 
+def test_auth_methods_endpoint_defaults_to_password_only() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/auth/methods")
+    removed = client.get("/api/v1/auth/providers")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "methods": [
+            {
+                "id": "password",
+                "type": "local",
+                "display_name": "密码登录",
+            }
+        ]
+    }
+    assert removed.status_code == 404
+    assert removed.json()["error"]["code"] == "HTTP_404"
+
+
+def test_auth_methods_endpoint_uses_configured_sso_order(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "ARTIFEX_AUTH_ENABLED_METHODS",
+        "password,feishu,dingtalk,wechat",
+    )
+    monkeypatch.setenv("ARTIFEX_FEISHU_APP_ID", "feishu-app")
+    monkeypatch.setenv("ARTIFEX_FEISHU_APP_SECRET", "feishu-secret")
+    monkeypatch.setenv(
+        "ARTIFEX_FEISHU_REDIRECT_URI",
+        "https://api.example.com/feishu/callback",
+    )
+    monkeypatch.setenv("ARTIFEX_DINGTALK_APP_KEY", "dingtalk-key")
+    monkeypatch.setenv("ARTIFEX_DINGTALK_APP_SECRET", "dingtalk-secret")
+    monkeypatch.setenv(
+        "ARTIFEX_DINGTALK_REDIRECT_URI",
+        "https://api.example.com/dingtalk/callback",
+    )
+    monkeypatch.setenv("ARTIFEX_WECHAT_APP_ID", "wechat-app")
+    monkeypatch.setenv("ARTIFEX_WECHAT_APP_SECRET", "wechat-secret")
+    monkeypatch.setenv(
+        "ARTIFEX_WECHAT_REDIRECT_URI",
+        "https://api.example.com/wechat/callback",
+    )
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/auth/methods")
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["data"]["methods"]] == [
+        "password",
+        "feishu",
+        "dingtalk",
+        "wechat",
+    ]
+
+
+def test_auth_providers_endpoint_is_removed() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/auth/providers")
+
+    assert response.status_code == 404
+    assert response.json()["error"] == {
+        "code": "HTTP_404",
+        "message": "Not Found",
+    }
+
+
+def test_sso_identity_management_endpoints_require_login() -> None:
+    client = TestClient(create_app())
+
+    responses = [
+        client.post("/api/v1/users/me/sso-identities/feishu/authorize"),
+        client.get("/api/v1/users/me/sso-identities"),
+        client.delete("/api/v1/users/me/sso-identities/feishu"),
+    ]
+
+    assert [response.status_code for response in responses] == [401, 401, 401]
+    assert all(
+        response.json()["error"]["code"] == "HTTP_401"
+        for response in responses
+    )
+
+
 def test_dependency_health_endpoint_returns_503_when_unhealthy() -> None:
     service = MagicMock(spec=HealthCheckService)
     service.check_dependencies = AsyncMock(
@@ -146,6 +247,30 @@ def test_unknown_route_uses_common_error_envelope_and_request_id() -> None:
             "timestamp": response.json()["meta"]["timestamp"],
         },
     }
+
+
+def test_auth_business_error_uses_common_error_envelope() -> None:
+    app = create_app()
+
+    @app.get("/__test/auth-disabled")
+    async def auth_disabled() -> None:
+        raise ApiException(
+            status_code=403,
+            code="AUTH_METHOD_DISABLED",
+            message="登录方式当前未启用",
+        )
+
+    response = TestClient(app).get(
+        "/__test/auth-disabled",
+        headers={"X-Request-ID": "auth_error_request"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"] == {
+        "code": "AUTH_METHOD_DISABLED",
+        "message": "登录方式当前未启用",
+    }
+    assert response.json()["meta"]["request_id"] == "auth_error_request"
 
 
 def test_unhandled_error_preserves_request_id_in_header_and_body() -> None:
@@ -314,7 +439,9 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/auth/login",
         "/api/v1/auth/logout",
         "/api/v1/auth/me",
-        "/api/v1/auth/providers",
+        "/api/v1/auth/methods",
+        "/api/v1/auth/sso/{provider}/authorize",
+        "/api/v1/auth/sso/{provider}/callback",
         "/api/v1/data-sources",
         "/api/v1/fields",
         "/api/v1/fields/{code}",
@@ -348,6 +475,9 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/review-items/{resource_type}/{resource_id}/transitions",
         "/api/v1/skills",
         "/api/v1/skills/merge",
+        "/api/v1/users/me/sso-identities",
+        "/api/v1/users/me/sso-identities/{provider}",
+        "/api/v1/users/me/sso-identities/{provider}/authorize",
         "/api/v1/workspaces/{workspace_id}",
         "/api/v1/workspaces/{workspace_id}/api-keys",
         "/api/v1/workspaces/{workspace_id}/api-keys/{api_key_id}",
@@ -360,3 +490,17 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "get"
     ]["responses"]
     assert set(dependency_responses) == {"200", "503"}
+
+
+def test_sso_callback_contract_takes_operation_and_user_only_from_state() -> None:
+    schema = create_app().openapi()
+    callback = schema["paths"]["/api/v1/auth/sso/{provider}/callback"]["get"]
+    parameter_names = {parameter["name"] for parameter in callback["parameters"]}
+
+    assert parameter_names == {"provider", "state", "code", "authCode", "error"}
+    assert "operation" not in parameter_names
+    assert "user_id" not in parameter_names
+    bind = schema["paths"][
+        "/api/v1/users/me/sso-identities/{provider}/authorize"
+    ]["post"]
+    assert bind["security"] == [{"SessionCookie": []}]

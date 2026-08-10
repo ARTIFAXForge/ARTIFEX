@@ -11,7 +11,7 @@ tags:
   - name: health
     description: 服务健康检查
   - name: authentication
-    description: 邮箱登录、会话、首次 owner 初始化和身份提供方扩展
+    description: 可配置登录方式、会话、第三方 SSO 和首次 owner 初始化
   - name: organizations
     description: Organization、Workspace、成员和 API Key 管理
   - name: data-sources
@@ -88,19 +88,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/DependencyHealthResponse"
 
-  /auth/providers:
+  /auth/methods:
     get:
       tags: [authentication]
-      summary: 查询可用身份提供方
-      operationId: listIdentityProviders
+      summary: 查询当前启用的登录方式
+      operationId: listAuthMethods
       security: []
       responses:
         "200":
-          description: 身份提供方列表
+          description: 当前启用且配置有效的登录方式
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/IdentityProviderResponse"
+                $ref: "#/components/schemas/AuthMethodsResponse"
 
   /auth/login:
     post:
@@ -123,8 +123,96 @@ paths:
                 $ref: "#/components/schemas/SessionResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+  /auth/sso/{provider}/authorize:
+    get:
+      tags: [authentication]
+      summary: 发起第三方 SSO 登录
+      operationId: authorizeSSOLogin
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SSOProvider"
+      responses:
+        "200":
+          description: 第三方授权地址和一次性 state 的过期时间
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSOAuthorizationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /auth/sso/{provider}/callback:
+    get:
+      tags: [authentication]
+      summary: 完成第三方 SSO 登录或绑定回调
+      operationId: completeSSOCallback
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SSOProvider"
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 1000
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4000
+        - name: authCode
+          in: query
+          required: false
+          description: 钉钉回调使用的授权码参数名
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4000
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 500
+      responses:
+        "303":
+          description: 配置成功或错误跳转地址时重定向到服务端白名单目标
+        "200":
+          description: SSO 登录或绑定完成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSOCallbackResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: OAuth state 已过期
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: 第三方令牌或用户信息接口失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /auth/logout:
     post:
@@ -183,6 +271,8 @@ paths:
                 $ref: "#/components/schemas/SessionResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
 
@@ -207,12 +297,79 @@ paths:
                 $ref: "#/components/schemas/SessionResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "410":
           description: 邀请无效或已过期
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /users/me/sso-identities/{provider}/authorize:
+    post:
+      tags: [authentication]
+      summary: 为当前已认证账号发起第三方身份绑定
+      operationId: authorizeSSOBinding
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/SSOProvider"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 第三方绑定授权地址
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSOAuthorizationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /users/me/sso-identities:
+    get:
+      tags: [authentication]
+      summary: 查询当前账号的第三方身份绑定
+      operationId: listMySSOIdentities
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 所有受支持 provider 的启用和绑定状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSOIdentitiesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /users/me/sso-identities/{provider}:
+    delete:
+      tags: [authentication]
+      summary: 解绑当前账号自己的第三方身份
+      operationId: unbindMySSOIdentity
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/SSOProvider"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 幂等解绑结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSOUnbindResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /organizations:
     get:
@@ -1690,6 +1847,13 @@ components:
       description: 非 Workspace 路径型业务接口必须明确指定的数据隔离边界
 
   parameters:
+    SSOProvider:
+      name: provider
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [feishu, dingtalk, wechat]
     WorkspaceId:
       name: workspace_id
       in: path
@@ -1985,8 +2149,9 @@ components:
         user_id:
           type: string
         email:
-          type: string
+          type: [string, "null"]
           format: email
+          description: SSO 账号尚未设置真实本地邮箱时为 null
         display_name:
           type: string
         csrf_token:
@@ -2006,20 +2171,158 @@ components:
             data:
               $ref: "#/components/schemas/SessionData"
 
-    IdentityProviderResponse:
+    AuthMethodItem:
+      type: object
+      additionalProperties: false
+      required: [id, type, display_name]
+      properties:
+        id:
+          type: string
+          enum: [password, feishu, dingtalk, wechat]
+        type:
+          type: string
+          enum: [local, sso]
+        display_name:
+          type: string
+
+    AuthMethodsResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
         - type: object
           properties:
             data:
               type: object
-              required: [providers, sso_extension_supported]
+              additionalProperties: false
+              required: [methods]
               properties:
-                providers:
+                methods:
                   type: array
                   items:
-                    type: string
-                sso_extension_supported:
+                    $ref: "#/components/schemas/AuthMethodItem"
+
+    SSOAuthorizationData:
+      type: object
+      additionalProperties: false
+      required: [provider, operation, authorization_url, expires_at]
+      properties:
+        provider:
+          type: string
+          enum: [feishu, dingtalk, wechat]
+        operation:
+          type: string
+          enum: [login, bind]
+        authorization_url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time
+
+    SSOAuthorizationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SSOAuthorizationData"
+
+    SSOCallbackData:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+        - operation
+        - account_created
+        - identity_created
+        - redirect_target
+        - session
+      properties:
+        provider:
+          type: string
+          enum: [feishu, dingtalk, wechat]
+        operation:
+          type: string
+          enum: [login, bind]
+        account_created:
+          type: boolean
+        identity_created:
+          type: boolean
+        redirect_target:
+          type: [string, "null"]
+          format: uri
+        session:
+          oneOf:
+            - $ref: "#/components/schemas/SessionData"
+            - type: "null"
+
+    SSOCallbackResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SSOCallbackData"
+
+    SSOIdentitySummary:
+      type: object
+      additionalProperties: false
+      required: [display_name, bound_at]
+      properties:
+        display_name:
+          type: [string, "null"]
+          description: 已脱敏的第三方显示名称
+        bound_at:
+          type: string
+          format: date-time
+
+    SSOIdentityItem:
+      type: object
+      additionalProperties: false
+      required: [provider, display_name, enabled, bound, identity]
+      properties:
+        provider:
+          type: string
+          enum: [feishu, dingtalk, wechat]
+        display_name:
+          type: string
+        enabled:
+          type: boolean
+        bound:
+          type: boolean
+        identity:
+          oneOf:
+            - $ref: "#/components/schemas/SSOIdentitySummary"
+            - type: "null"
+
+    SSOIdentitiesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              additionalProperties: false
+              required: [identities]
+              properties:
+                identities:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/SSOIdentityItem"
+
+    SSOUnbindResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              additionalProperties: false
+              required: [provider, removed]
+              properties:
+                provider:
+                  type: string
+                  enum: [feishu, dingtalk, wechat]
+                removed:
                   type: boolean
 
     WorkspaceAccessItem:
@@ -2050,8 +2353,9 @@ components:
                 user_id:
                   type: string
                 email:
-                  type: string
+                  type: [string, "null"]
                   format: email
+                  description: SSO 账号尚未设置真实本地邮箱时为 null
                 display_name:
                   type: string
                 bootstrap_restricted:
@@ -3467,6 +3771,50 @@ components:
             additionalProperties: true
         status:
           $ref: "#/components/schemas/TaskStatus"
+        credibility_score:
+          type: number
+          description: "简历信度分数（0~1），基于声明具体性、技术深度、关键词覆盖和红牌惩罚四维加权计算"
+          example: 0.82
+        credibility_details:
+          type: object
+          description: "信度评估各维度得分"
+          properties:
+            claim_specificity:
+              type: number
+              description: "声明具体性（有无量化+方法论+基线）"
+            tech_depth:
+              type: number
+              description: "技术深度（Level 0~3）"
+            keyword_usage:
+              type: number
+              description: "关键词覆盖率（列出的技能 vs 实际使用）"
+            red_flag_penalty:
+              type: number
+              description: "红牌惩罚（夸大信号惩罚因子）"
+        red_flags:
+          type: array
+          description: "检测到的夸大/造假信号"
+          items:
+            type: string
+        interview_questions:
+          type: array
+          description: "基于信息缺口分析的面试追问建议"
+          items:
+            type: object
+            properties:
+              question:
+                type: string
+                description: "应在面试中追问的问题"
+              brief_answer:
+                type: string
+                description: "简要标准答案/期望回答方向"
+              priority:
+                type: string
+                enum: [high, medium, low]
+                description: "问题优先级"
+              reason:
+                type: string
+                description: "为什么问这个问题（信息缺口说明）"
 
     CreateRecommendationRequest:
       type: object
