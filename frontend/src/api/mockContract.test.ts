@@ -145,13 +145,16 @@ async function reservePort(): Promise<number> {
   return address.port
 }
 
-async function startPreviewServer(): Promise<{
+async function startPreviewServer(
+  envOverrides: Record<string, string> = {},
+): Promise<{
   baseUrl: string
   child: ChildProcess
 }> {
   const port = await reservePort()
   const child = spawn(process.execPath, ['mocks/server.mjs', String(port)], {
     cwd: process.cwd(),
+    env: { ...process.env, ...envOverrides },
     stdio: 'ignore',
   })
   const baseUrl = `http://127.0.0.1:${port}/api/v1`
@@ -400,6 +403,51 @@ test('preview login returns Retry-After on the sixth failed attempt', async (con
   assert.equal(limited.response.status, 429)
   assert.equal(limited.response.headers.get('retry-after'), '900')
   assert.equal(limited.payload.error?.code, 'HTTP_429')
+})
+
+test('preview login keeps the lockout after the failure window expires', async (context) => {
+  const loginWindowMs = 2_000
+  const loginLockoutMs = 6_000
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_LOGIN_WINDOW_MS: String(loginWindowMs),
+    ARTIFEX_PREVIEW_LOGIN_LOCKOUT_MS: String(loginLockoutMs),
+  })
+  context.after(() => child.kill())
+
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    const failed = await request<unknown>(baseUrl, '/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'window-expired@example.com',
+        password: `wrong-password-${attempt}`,
+      }),
+    })
+    assert.equal(failed.response.status, attempt === 6 ? 429 : 401)
+  }
+
+  await delay(loginWindowMs + 100)
+  const afterFailureWindow = await request<unknown>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'window-expired@example.com',
+      password: 'wrong-password-during-lockout',
+    }),
+  })
+  assert.equal(afterFailureWindow.response.status, 429)
+  assert.equal(afterFailureWindow.payload.error?.code, 'HTTP_429')
+
+  const retryAfterSeconds = Number(afterFailureWindow.response.headers.get('retry-after'))
+  assert.ok(Number.isInteger(retryAfterSeconds) && retryAfterSeconds > 0)
+  await delay(retryAfterSeconds * 1_000 + 50)
+
+  const afterLockout = await request<unknown>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'window-expired@example.com',
+      password: 'wrong-password-after-lockout',
+    }),
+  })
+  assert.equal(afterLockout.response.status, 401)
 })
 
 test('preview successful logins do not exhaust the shared IP failure bucket', async (context) => {

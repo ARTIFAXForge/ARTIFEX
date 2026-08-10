@@ -375,15 +375,15 @@ function authorizeBusinessRequest(request, method) {
 
 function reserveLoginBucket(buckets, key, threshold, timestamp) {
   const current = buckets.get(key)
+
+  if (current?.locked_until > timestamp) {
+    return { state: current, limited: true }
+  }
+
   const state =
     !current || timestamp - current.window_started_at >= loginWindowMs
       ? { attempts: 0, window_started_at: timestamp, locked_until: 0 }
       : current
-
-  if (state.locked_until > timestamp) {
-    buckets.set(key, state)
-    return { state, limited: true }
-  }
 
   state.attempts += 1
   if (state.attempts > threshold) {

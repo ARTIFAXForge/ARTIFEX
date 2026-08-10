@@ -41,6 +41,15 @@ function stop(exitCode = 0) {
   process.exitCode = exitCode
 }
 
+mock.once('error', (error) => {
+  console.error('Failed to start the mock API process:', error)
+  stop(1)
+})
+vite.once('error', (error) => {
+  console.error('Failed to start the Vite process:', error)
+  stop(1)
+})
+
 mock.once('exit', (code) => {
   if (!isStopping) stop(code ?? 1)
 })
