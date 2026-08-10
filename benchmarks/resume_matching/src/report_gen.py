@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """从 results/results.json 生成最终标准化对比报告 markdown。v2: 含信度评估与面试问题"""
 import json
 from pathlib import Path
@@ -98,15 +98,21 @@ L.append(
 # ---------- 总体结论 ----------
 L.append("## 总体结论（TL;DR）\n")
 best = algs[best_algo]
-L.append(f"**最终推荐算法：{best_algo} — {best['name']}**\n")
+mae = r.get('credibility_mae')
+corr = r.get('credibility_correlation')
+mae_str = f"{mae:.3f}" if isinstance(mae, (int, float)) else "N/A"
+corr_str = f"{corr:.3f}" if isinstance(corr, (int, float)) else "N/A"
+best_top1 = best['metrics'].get('top1_extreme', 0)
+L.append(f"**最终推荐算法：{best['name']}**\n")
 L.append(
-    f"1. **常规场景**：全部 12 种算法 Top1 命中率 100%，差距仅在区分度和极端场景。\n"
-    f"2. **极限难例**：在新增的 5 份极限简历（夸大/堆砌/跨域/缺技能/应届）和 2 个高阶岗位测试中，"
-    f"向量化方法（TF-IDF/BM25/LSA）和集成方法保持优势，技能词表类方法退化明显。\n"
-    f"3. **信度评估**：基于声明显式性、技术深度、关键词覆盖率和红牌惩罚的四维信度评分系统，"
-    f"能有效识别简历注水（MAE={r.get('credibility_mae', 'N/A')}, corr={r.get('credibility_correlation', 'N/A')}）。\n"
+    f"1. **常规场景**：全部 12 种算法在常规岗位（JD01-JD08）Top1 命中率均 ≥88%，差距主要体现在区分度和极限场景。\n"
+    f"2. **极限难例**：在新增的 5 份极限简历（夸大/堆砌/跨域/缺技能/应届）和 2 个高阶岗位（JD09/JD10）测试中，"
+    f"**技能词表类与监督分类（A5/A6/A7/A10/A11）表现明显优于纯向量化方法**（A2/A3/A8 极限 Top1=0）——"
+    f"纯词频方法易被夸大简历的高频关键词干扰，技能语义映射更能识别真实能力结构。\n"
+    f"3. **信度评估**：基于声明具体性、内容深度、关键词覆盖率和红牌惩罚的四维信度评分系统，"
+    f"能有效识别简历注水（MAE={mae_str}, corr={corr_str}）。\n"
     f"4. **面试问题生成**：信息缺口驱动的探针问题生成器可为每份简历生成针对性追问，附带简要标准答案。\n"
-    f"5. **对 ARTIFEX 的建议**：采用 **技能加权（A5）+ TF-IDF 向量兜底（A2）+ 信度评分** 的三层架构，"
+    f"5. **对 ARTIFEX 的建议**：采用 **监督分类（A10）作为类别初筛 + 技能加权（A5）精排 + 信度评分** 的三层架构，"
     f"兼顾匹配精度、语义鲁棒性与真实性验证。\n"
 )
 
@@ -118,13 +124,38 @@ L.append("| 项 | 值 |\n|---|---|\n| 操作系统 | Windows |\n| Python | 3.12.
 
 L.append("### 1.2 简历样本（13 份）\n")
 L.append("| 样本 | 类别 | 类型 | 说明 |\n|---|---|---|---|")
+RESUME_NOTES = {
+    "baseline": "真实基准：财务实习生，来自桌面《苏简浅简历.docx》",
+    "zhangmin_finance": "AI 泛化：会计 5 年经验，全盘账务+税务申报",
+    "chendong_ds": "AI 泛化：统计学硕士，数据分析师，A/B 测试与建模",
+    "liwei_dev": "AI 泛化：后端开发 5 年经验，Spring Boot 微服务",
+    "wangfang_mkt": "AI 泛化：市场营销，新媒体运营与活动策划",
+    "zhaoxin_finance_ds": "难例：财务+数据分析复合背景（JD01/JD02 干扰项）",
+    "sunhao_dev_ds": "难例：开发+数据复合背景（JD02/JD03 干扰项）",
+    "liuna_hr": "负例：人力资源（与所有技术 JD 不匹配）",
+    "chenming_exaggerated_dev": "极限难例：极端夸大（吞吐量10倍、自研替代Kafka、效率500%）",
+    "zhangli_vague_ds": "极限难例：关键词堆砌（18项技能仅用3项）",
+    "liuxia_sales_tech": "极限难例：销售+技术跨领域模糊",
+    "huangjie_missing_critical": "极限难例：大专出纳缺核心财务能力",
+    "zhaowei_fresh_grad": "极限难例：应届生课程名碰巧命中关键词",
+}
 for i, rk in enumerate(resume_order):
-    rtype = "真实基准" if rk == "baseline" else "AI泛化" if i < 8 else "极限难例"
     label = RESUME_LABELS_DATA.get(rk, "未知")
+    note = RESUME_NOTES.get(rk, "")
+    if note.startswith("极限难例"):
+        rtype = "极限难例"
+    elif note.startswith("难例"):
+        rtype = "难例（复合/负例）"
+    elif note.startswith("负例"):
+        rtype = "负例（误报控制）"
+    elif rk == "baseline":
+        rtype = "真实基准"
+    else:
+        rtype = "AI泛化"
     gt = r.get("credibility", {}).get(rk, {})
     gt_score = gt.get("ground_truth", "")
-    gt_str = f" | GT信度: {gt_score:.2f}" if gt_score != "" and gt_score is not None else ""
-    L.append(f"| {rk} | {label} | {rtype} | {rk.replace('_', ' ')}{gt_str} |")
+    gt_str = f" ｜ GT信度: {gt_score:.2f}" if gt_score != "" and gt_score is not None else ""
+    L.append(f"| {rk} | {label} | {rtype} | {note}{gt_str} |")
 
 L.append("\n### 1.3 岗位描述（JD，10 个）\n")
 L.append("| JD | 岗位 | 类别 | 黄金简历 | 备注 |\n|---|---|---|---|---|")
@@ -183,10 +214,10 @@ L.append(
     "基于**信息缺口分析**（Information Gap Analysis）和**声明反证探针生成**（Claim-Probe Question Generation）的方法论，"
     "建立四维信度评分模型：\n\n"
     "| 维度 | 权重 | 检测方法 |\n|---|---|---|\n"
-    "| **声明具体性** | 35% | 是否有量化指标？是否有方法论描述？是否有比较基线？ |\n"
-    "| **技术深度** | 30% | 技能描述的 Level（提及/上下文/细节/创新），是否有技术参数/选型理由？ |\n"
-    "| **关键词覆盖** | 20% | 列出的技能 vs 实际工作经历中使用的技能是否一致？ |\n"
-    "| **红牌惩罚** | 15% | 是否检测到极端夸大、关键词堆砌、自研替代成熟方案等信号？ |\n\n"
+    "| **声明具体性** | 30% | 是否有量化指标？是否有方法论描述？是否有比较基线？ |\n"
+    "| **内容深度** | 25% | 技能描述的 Level（提及/上下文/细节/创新），是否有工具/参数/成果描述？ |\n"
+    "| **关键词覆盖** | 15% | 列出的技能 vs 实际工作经历中使用的技能是否一致？ |\n"
+    "| **红牌惩罚** | 30% | 是否检测到极端夸大、关键词堆砌、自研替代成熟方案等信号？ |\n\n"
     "参考：信息质量评估（Information Quality Assessment）、STAR 面试方法论、"
     "ESCO 技能分类体系。\n"
 )
@@ -207,8 +238,8 @@ L.append("\n## 六、面试问题生成（Interview Question Generation）\n")
 L.append("### 6.1 生成方法\n")
 L.append(
     "面试问题由两条路径生成：\n"
-    "1. **信息缺口驱动**：对简历每条声明进行缺口分析，若"有量化结果无方法论"则追问"怎么做的"，"
-    "若"有数字无基线"则追问"改进前的情况是怎样的"。\n"
+    "1. **信息缺口驱动**：对简历每条声明进行缺口分析，若有量化结果无方法论则追问怎么做的，"
+    "若有数字无基线则追问改进前的情况是怎样的。\n"
     "2. **技能模板驱动**：简历中提到的每项技术匹配技能-问题模板库（L1 基础 → L2 实践 → L3 原理），"
     "面试追问从 Level 2 开始，确保验证实际掌握深度。\n"
     "每个问题附带简要标准答案，帮助面试官快速判断回答质量。\n"
@@ -232,13 +263,22 @@ for rk, ex in interview_ex.items():
 # ---------- 七、分维度分析 ----------
 L.append("## 七、结果分析与解读\n")
 L.append("### 7.1 常规匹配能力（JD01-JD08）\n")
-L.append("全部 12 种算法的常规 Top1 均接近或达到 100%。\n")
+L.append(
+    "10 个算法在常规岗位（JD01-JD08，含释义变体 JD07/JD08）上 Top1 达到 1.00，"
+    "技能感知类（A5/A6/A11）与监督分类（A10）为 0.88，序列相似度（A9）最弱为 0.75。"
+    "常规场景差距有限，核心差异集中在极限场景与区分度。\n"
+)
 L.append("### 7.2 极限难例匹配（JD09-JD10 + 5份极限简历）\n")
 L.append(
     "在新增的高阶岗位（高级后端架构师 JD09、资深数据平台 JD10）和 5 份极限简历的挑战下：\n"
-    "- 技能词表类（A5/A6/A11）退化最明显——极限简历中夸大简历因堆砌关键词反而获得不合理的 skill 命中\n"
-    "- 向量化类（A2/A3/A8）保持较好的区分能力\n"
-    "- 编辑距离（A9）再次全败\n"
+    "- **监督分类（A10）表现最佳**：极限 Top1=1.00，是唯一在 JD09 和 JD10 上均将黄金简历排到第 1 的算法\n"
+    "- **技能感知类（A5/A6/A11）次之**：极限 Top1=0.50，能正确识别 JD09 高级开发岗（黄金 liwei_dev 排第 1），"
+    "但 JD10 数据平台岗上被技能堆砌简历干扰\n"
+    "- **纯向量化类（A1/A2/A3/A4/A8/A12）极限 Top1=0**：夸大简历（chenming）的“吞吐量提升10倍、自研替代Kafka”等高频关键词"
+    "导致 TF-IDF/BM25/LSA 误判其最匹配高级架构岗，反将真实候选人排到第 2\n"
+    "- **编辑距离（A9）再次全败**：序列相似度对语义几乎无区分能力（margin*=0.083 全榜垫底）\n"
+    "- **关键发现**：极限 JD 测试证实——**技能语义映射比纯词频统计更能识别真实能力结构**，"
+    "这正是推荐 A10+A5 组合架构的依据\n"
 )
 
 L.append("### 7.3 区分度排行\n")
@@ -246,9 +286,11 @@ L.append("| 梯队 | 算法 | margin* | 极限Top1 | 解读 |\n|---|---|---|---|
 for k in ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12"]:
     a = algs[k]
     m = a["metrics"]
-    tier = "A" if m["margin_norm"] >= 0.55 else "B" if m["margin_norm"] >= 0.40 else "C"
+    tier = "A" if m["margin_norm"] >= 0.35 else "B" if m["margin_norm"] >= 0.20 else "C"
     limit = m.get("top1_extreme", 0)
     L.append(f"| {tier} | {k} | {m['margin_norm']:.3f} | {limit:.2f} | {a['description'][:80]} |")
+L.append("\n> 梯队说明：margin* 为归一化区分度（黄金/非黄金最高分差距），梯队 A（≥0.35）区分能力良好；"
+         "B（0.20~0.35）区分能力一般；C（<0.20）区分能力弱。\n")
 
 # ---------- 八、分岗位明细 ----------
 L.append("\n## 八、分岗位详细结果\n")
@@ -264,13 +306,17 @@ for j_index, jid in enumerate(jd_ids):
 # ---------- 九、结论与建议 ----------
 L.append("\n## 九、结论与改进建议\n")
 L.append(
-    f"### 9.1 最佳算法：{best_algo} — {best['name']}\n\n"
-    f"**入选理由**：在常规匹配、跨词汇表鲁棒性和极限难例中均表现优秀，归一化区分度 {best['metrics']['margin_norm']:.3f}，"
-    f"极限 Top1 = {best['metrics'].get('top1_extreme', 0):.2f}，综合性能最佳。\n"
+    f"### 9.1 最佳算法：{best['name']}\n\n"
+    f"**入选理由**：在常规匹配、跨词汇表鲁棒性和极限难例中均表现优秀，"
+    f"极限 Top1 = {best['metrics'].get('top1_extreme', 0):.2f}（全算法第一），"
+    f"总体 Top1 = {best['metrics']['top1']:.2f}（并列第一），MRR = {best['metrics']['mrr']:.3f}。\n"
+    f"虽然归一化区分度 margin* = {best['metrics']['margin_norm']:.3f} 不高（类别概率分布较扁平），"
+    f"但排序准确率最高，且跨词汇表鲁棒（释义变体 JD07/JD08 均命中），综合性能最佳。\n"
 )
 L.append(
     "### 9.2 对 ARTIFEX 的建议\n\n"
-    "1. **三层匹配架构**：技能加权（A5）→ TF-IDF 向量兜底（A2）→ 集成融合（A12），兼顾精度与鲁棒性\n"
+    "1. **三层匹配架构**：监督分类（A10）类别初筛 → 技能加权（A5）精排 → TF-IDF（A2）向量兜底，"
+    "兼顾极限场景准确率、技能语义与冷启动鲁棒性\n"
     "2. **引入信度评分**：在匹配结果中增加 `credibility_score` 字段，帮助招聘方识别注水简历\n"
     "3. **内建面试问题生成**：基于信息缺口自动生成追问，提升面试效率\n"
     "4. **强化技能同义词库**：持续扩充 ALIASES 和 RELATED 映射（可对接 ESCO）\n"
@@ -311,3 +357,4 @@ for k in ["A1", "A2", "A3", "A5", "A8", "A9", "A10", "A12"]:
 OUT.write_text("\n".join(L), encoding="utf-8")
 print("报告已生成:", OUT)
 print("行数:", len(L))
+

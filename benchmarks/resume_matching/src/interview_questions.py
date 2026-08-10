@@ -287,24 +287,37 @@ def _check_keyword_stuffing(resume_text: str, skill_claims: list[str]) -> list[s
     return red_flags
 
 
-def _check_tech_depth(text: str) -> float:
-    """评估技术深度信号"""
+def _check_content_depth(text: str) -> float:
+    """评估内容深度信号（领域无关）"""
     depth_score = 0.0
-    # Level 1: 有项目经历
-    if "工作经历" in text or "项目经历" in text:
+    # Level 1: 有工作/项目经历
+    if "工作经历" in text or "项目经历" in text or "实习经历" in text:
+        depth_score += 0.15
+    # Level 2: 有行动描述（做了什么 + 怎么做的）
+    if re.search(r'(?:基于|使用|通过|协助|负责|主导|参与).*(?:实现|构建|搭建|开发|优化|编制|完成|处理|整理|审核|分析|设计|撰写)', text):
+        depth_score += 0.15
+    # Level 3: 有具体工具/软件/方法论提及
+    if re.search(r'(?:用友|金蝶|excel|word|powerpoint|u8|k3|sap|crm|erp|oa|记账|凭证|报表|申报|审计|结账)', text, re.IGNORECASE):
+        depth_score += 0.1
+    if re.search(r'(?:python|java|sql|redis|docker|kafka|spring|tableau|power\s*bi|hadoop|spark)', text, re.IGNORECASE):
+        depth_score += 0.1
+    # Level 4: 有量化成果（领域无关的数字检测）
+    metric_count = len(re.findall(r'(\d+(?:\.\d+)?\s*[%％倍秒毫秒万千百]?\s*(?:以上|左右|约|超过|级)?)', text))
+    if metric_count >= 5:
         depth_score += 0.2
-    # Level 2: 有技术细节描述
-    if re.search(r'(?:基于|使用|通过).*(?:实现|构建|搭建|开发|优化)', text):
-        depth_score += 0.2
-    if re.search(r'(?:从.*降至|从.*提升|参数|配置|调优|索引|缓存|分片)', text):
-        depth_score += 0.2
-    # Level 3: 有量化成果且能追溯
-    metric_count = len(re.findall(r'(\d+(?:\.\d+)?\s*[%％倍秒毫秒万])', text))
-    if metric_count >= 3:
-        depth_score += 0.2
-    # Level 4: 有方法论+问题解决过程
-    if re.search(r'(?:通过.*解决|优化.*方案|设计.*架构)', text):
-        depth_score += 0.2
+    elif metric_count >= 3:
+        depth_score += 0.15
+    elif metric_count >= 1:
+        depth_score += 0.1
+    # Level 5: 有结果/成果描述
+    if re.search(r'(?:降低|提升|提高|增长|增加|完成|达成|实现|节省|缩短).*?(?:\d|%|％)', text):
+        depth_score += 0.15
+    # Level 6: 有具体时间/周期/数量描述
+    if re.search(r'(?:20\d{2}\.|年|月|季度|年度|每日|每月)', text):
+        depth_score += 0.1
+    # Level 7: 有证书/资质
+    if re.search(r'(?:初级|中级|高级|会计|职称|英语[四六]级|计算机[二三四]级|cpa|cfa|pmp)', text):
+        depth_score += 0.05
     return min(depth_score, 1.0)
 
 
@@ -329,8 +342,8 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
     red_flags = _check_exaggeration(resume_text)
     red_flags += _check_keyword_stuffing(resume_text, detected_skills)
     
-    # 4. 技术深度评估
-    tech_depth = _check_tech_depth(resume_text)
+    # 4. 内容深度评估
+    content_depth = _check_content_depth(resume_text)
     
     # 5. 声明具体性综合评分
     if claims:
@@ -340,19 +353,21 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
     
     # 6. 关键词覆盖率评分（技能列表 vs 实际使用）
     if detected_skills:
-        keyword_usage = 1.0 - (len(red_flags) * 0.2)  # 每个 red flag 扣 0.2
-        keyword_usage = max(keyword_usage, 0.0)
+        # 检测技能关键词与实际使用的匹配度
+        work_experience_text = resume_text.split("专业技能")[0] if "专业技能" in resume_text else resume_text
+        used_count = sum(1 for s in detected_skills if s.lower() in work_experience_text.lower())
+        keyword_usage = used_count / len(detected_skills) if detected_skills else 0.5
     else:
-        keyword_usage = 0.5
+        keyword_usage = 1.0  # 没有技术关键词不扣分（非技术岗位正常）
     
     # 7. 综合信度评分（加权）
-    # 声明具体性 35% + 技术深度 30% + 关键词覆盖 20% + 红牌惩罚 15%
-    red_flag_penalty = 1.0 - min(len(red_flags) * 0.15, 0.6)
+    # 声明具体性 30% + 内容深度 25% + 关键词覆盖 15% + 红牌惩罚 30%
+    red_flag_penalty = 1.0 - min(len(red_flags) * 0.12, 0.7)
     overall_score = (
-        0.35 * specificity_avg +
-        0.30 * tech_depth +
-        0.20 * keyword_usage +
-        0.15 * red_flag_penalty
+        0.30 * specificity_avg +
+        0.25 * content_depth +
+        0.15 * keyword_usage +
+        0.30 * red_flag_penalty
     )
     overall_score = max(min(overall_score, 1.0), 0.0)
     
@@ -442,7 +457,7 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
         red_flags=red_flags,
         dimension_scores={
             "claim_specificity": round(specificity_avg, 3),
-            "tech_depth": round(tech_depth, 3),
+            "content_depth": round(content_depth, 3),
             "keyword_usage": round(keyword_usage, 3),
             "red_flag_penalty": round(red_flag_penalty, 3),
         },

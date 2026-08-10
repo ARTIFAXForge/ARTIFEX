@@ -8,7 +8,12 @@
     "wangfang_mkt": "resume_wangfang_mkt.txt",
     "zhaoxin_finance_ds": "resume_zhaoxin_finance_ds.txt",
     "sunhao_dev_ds": "resume_sunhao_dev_ds.txt",
-    "liuna_hr": "resume_liuna_hr.txt"
+    "liuna_hr": "resume_liuna_hr.txt",
+    "chenming_exaggerated_dev": "resume_chenming_exaggerated_dev.txt",
+    "zhangli_vague_ds": "resume_zhangli_vague_ds.txt",
+    "liuxia_sales_tech": "resume_liuxia_sales_tech.txt",
+    "huangjie_missing_critical": "resume_huangjie_missing_critical.txt",
+    "zhaowei_fresh_grad": "resume_zhaowei_fresh_grad.txt"
   },
   "resume_labels": {
     "baseline": "财务",
@@ -18,7 +23,12 @@
     "wangfang_mkt": "市场",
     "zhaoxin_finance_ds": "财务数据分析",
     "sunhao_dev_ds": "开发",
-    "liuna_hr": "人力资源"
+    "liuna_hr": "人力资源",
+    "chenming_exaggerated_dev": "开发",
+    "zhangli_vague_ds": "数据分析",
+    "liuxia_sales_tech": "销售",
+    "huangjie_missing_critical": "财务",
+    "zhaowei_fresh_grad": "财务"
   },
   "jds": [
     {
@@ -310,6 +320,78 @@
         "环节"
       ],
       "description": "岗位职责：负责业务数据整理与清洗，构建指标报表体系；使用数据查询语言与数据处理脚本语言完成用户行为洞察、留存与转化环节分析；借助商业智能工具进行图表呈现并输出业务洞见报告；支持实验设计与效果评估。任职要求：1. 数理统计、数学、计算机相关专业本科及以上；2. 熟练掌握数据处理脚本语言与数据查询语言，熟悉数据处理与分析类函数库；3. 具备数据整理清洗与图表呈现能力，熟悉商业智能工具；4. 了解预测建模与统计推断技术，有指标报表构建或实验设计经验者优先；5. 逻辑清晰，具备良好的业务理解与沟通能力。"
+    },
+    {
+      "id": "JD09",
+      "title": "高级后端架构师",
+      "category": "开发",
+      "required_skills": [
+        "Java",
+        "后端开发",
+        "数据库",
+        "分布式",
+        "微服务",
+        "架构设计"
+      ],
+      "preferred_skills": [
+        "Docker",
+        "Redis",
+        "消息队列",
+        "Linux",
+        "Git",
+        "Spring"
+      ],
+      "project_keywords": [
+        "架构设计",
+        "系统重构",
+        "性能优化",
+        "高可用",
+        "技术选型"
+      ],
+      "domain_keywords": [
+        "架构",
+        "系统",
+        "高并发",
+        "稳定性",
+        "性能",
+        "扩展"
+      ],
+      "description": "岗位职责：负责公司核心业务系统的架构设计与技术选型；主导系统重构与性能优化；制定技术规范与开发标准，指导开发团队；负责高可用架构设计与容灾方案；参与技术面试与人才评估。任职要求：1. 计算机相关专业本科及以上，5 年以上后端开发经验，2 年以上架构设计经验；2. 精通 Java 生态，深入理解 Spring 全家桶、微服务架构与分布式系统原理；3. 有大规模高并发系统设计经验，熟悉缓存、消息队列、数据库优化等核心技术；4. 有从 0 到 1 架构设计经验者优先；5. 具备技术领导力与跨团队沟通协调能力。"
+    },
+    {
+      "id": "JD10",
+      "title": "资深数据平台工程师",
+      "category": "数据分析",
+      "required_skills": [
+        "Python",
+        "SQL",
+        "ETL",
+        "数据清洗",
+        "数据仓库建模"
+      ],
+      "preferred_skills": [
+        "Spark",
+        "Hadoop",
+        "Kafka",
+        "机器学习",
+        "Docker"
+      ],
+      "project_keywords": [
+        "数据仓库",
+        "数据管道",
+        "实时计算",
+        "指标体系建设",
+        "数据治理"
+      ],
+      "domain_keywords": [
+        "数据",
+        "平台",
+        "管道",
+        "治理",
+        "实时",
+        "离线"
+      ],
+      "description": "岗位职责：负责公司数据平台架构设计与数据仓库建模；搭建 ETL 数据管道，保障数据质量与时效性；负责离线与实时计算任务的开发与维护；制定数据治理标准与元数据管理规范；指导数据开发团队。任职要求：1. 计算机/统计学相关专业本科及以上，3 年以上数据开发经验；2. 精通 Python 与 SQL，深入理解数据仓库建模方法论（星型/雪花模型）；3. 有 Spark/Hadoop 大数据处理经验，熟悉 Kafka 实时流处理；4. 有数据治理与元数据管理实践经验者优先；5. 具备良好的数据敏感度与跨团队协作能力。"
     }
   ],
   "gold": {
@@ -338,6 +420,12 @@
     ],
     "JD08": [
       "chendong_ds"
+    ],
+    "JD09": [
+      "liwei_dev"
+    ],
+    "JD10": [
+      "chendong_ds"
     ]
   },
   "labels": [
@@ -348,6 +436,26 @@
     "市场",
     "财务数据分析",
     "开发",
-    "人力资源"
-  ]
+    "人力资源",
+    "开发",
+    "数据分析",
+    "销售",
+    "财务",
+    "财务"
+  ],
+  "credibility_ground_truth": {
+    "baseline": 0.85,
+    "zhangmin_finance": 0.82,
+    "chendong_ds": 0.88,
+    "liwei_dev": 0.86,
+    "wangfang_mkt": 0.8,
+    "zhaoxin_finance_ds": 0.83,
+    "sunhao_dev_ds": 0.81,
+    "liuna_hr": 0.78,
+    "chenming_exaggerated_dev": 0.25,
+    "zhangli_vague_ds": 0.3,
+    "liuxia_sales_tech": 0.75,
+    "huangjie_missing_critical": 0.55,
+    "zhaowei_fresh_grad": 0.6
+  }
 }
