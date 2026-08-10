@@ -1,4 +1,8 @@
-import { useEffect, useRef } from 'react'
+import {
+  useEffect,
+  useRef,
+  type RefObject,
+} from 'react'
 
 const focusableSelector = [
   'button:not([disabled])',
@@ -7,18 +11,28 @@ const focusableSelector = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
-export function useNavigationDialog<T extends HTMLElement>(
+export function useNavigationDialog<
+  T extends HTMLElement,
+  R extends HTMLElement = HTMLElement,
+>(
   onClose: () => void,
   focusOnOpen = true,
+  enabled = true,
+  returnFocusRef?: RefObject<R | null>,
 ) {
   const panelRef = useRef<HTMLElement>(null)
   const initialFocusRef = useRef<T>(null)
 
   useEffect(() => {
+    if (!enabled) {
+      return
+    }
+
     const previouslyFocused =
-      document.activeElement instanceof HTMLElement
+      returnFocusRef?.current ??
+      (document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null
+        : null)
     const originalOverflow = document.body.style.overflow
     const originalPaddingRight = document.body.style.paddingRight
     const scrollbarWidth =
@@ -87,7 +101,7 @@ export function useNavigationDialog<T extends HTMLElement>(
       document.body.style.paddingRight = originalPaddingRight
       previouslyFocused?.focus()
     }
-  }, [focusOnOpen, onClose])
+  }, [enabled, focusOnOpen, onClose, returnFocusRef])
 
   return { initialFocusRef, panelRef }
 }

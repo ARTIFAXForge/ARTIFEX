@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
+import { Layers3, Plus, RefreshCw } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
+import {
+  ResourceEmpty,
+  ResourceFeedback,
+  ResourcePageHeader,
+  ResourcePagination,
+} from '../../components/workspace/ResourceWorkspace'
 import {
   getOccupationFields,
   type OccupationField,
@@ -115,50 +122,46 @@ export function OccupationFieldsPage() {
 
   return (
     <section
-      className="workspace-page occupation-fields-page"
+      className="resource-page occupation-fields-page"
       aria-labelledby="occupation-fields-heading"
     >
-      <header className="workspace-page__header occupation-fields-page__header">
-        <div>
-          <p>数据治理</p>
-          <h2 id="occupation-fields-heading">领域字典</h2>
-          <p>
-            维护岗位抽取与图谱使用的全局领域代码及审核状态。
-          </p>
-        </div>
-        <button
-          className="occupation-fields-page__create"
-          type="button"
-          onClick={() => {
-            setFeedback(null)
-            setEditor({ mode: 'create' })
-          }}
-        >
-          新建领域
-        </button>
-      </header>
+      <ResourcePageHeader
+        icon={Layers3}
+        headingId="occupation-fields-heading"
+        eyebrow="Knowledge taxonomy"
+        title="领域字典"
+        description="用稳定代码组织岗位知识边界；编辑显示信息，生命周期状态交由统一审核。"
+        actions={
+          <button
+            className="rw-button rw-button--primary"
+            type="button"
+            onClick={() => {
+              setFeedback(null)
+              setEditor({ mode: 'create' })
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />新建领域
+          </button>
+        }
+      />
 
       {feedback && (
-        <div className="occupation-field-feedback" role="status">
-          <span>{feedback}</span>
-          <button type="button" onClick={() => setFeedback(null)}>
-            关闭
-          </button>
-        </div>
+        <ResourceFeedback
+          tone="success"
+          title="领域信息已保存"
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setFeedback(null)}>关闭</button>}
+        >
+          {feedback}
+        </ResourceFeedback>
       )}
 
-      <div className="workspace-panel workspace-toolbar occupation-field-filter">
-        <div className="workspace-toolbar__lead">
-          <div>
-            <strong>筛选条件</strong>
-            <small>按领域生命周期快速定位</small>
-          </div>
+      <div className="rw-commandbar">
+        <div className="rw-commandbar__lead">
+          <strong>分类地图</strong>
+          <span>按治理阶段查看当前领域边界</span>
         </div>
-
-        <div className="workspace-toolbar__control">
-          <label htmlFor="occupation-field-status-filter">
-            领域状态
-          </label>
+        <label className="rw-control" htmlFor="occupation-field-status-filter">
+          <span>生命周期</span>
           <select
             id="occupation-field-status-filter"
             value={statusFilter}
@@ -177,141 +180,83 @@ export function OccupationFieldsPage() {
               </option>
             ))}
           </select>
-        </div>
-
+        </label>
         <button
-          className="occupation-field-filter__refresh"
+          className="rw-button rw-button--quiet"
           type="button"
           onClick={reloadFields}
         >
-          刷新列表
+          <RefreshCw size={15} aria-hidden="true" />刷新
         </button>
       </div>
 
       {state.status === 'loading' && (
-        <p role="status">正在加载领域字典……</p>
+        <ResourceFeedback tone="loading">正在读取领域字典……</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
-        <div className="occupation-field-error">
-          <p role="alert">无法加载领域字典：{state.message}</p>
-          <button type="button" onClick={reloadFields}>
-            重新加载
-          </button>
-        </div>
+        <ResourceFeedback
+          tone="error"
+          title="领域字典不可用"
+          action={<button className="rw-button" type="button" onClick={reloadFields}>重新加载</button>}
+        >
+          {state.message}
+        </ResourceFeedback>
       )}
 
       {state.status === 'success' &&
         (state.data.items.length === 0 ? (
-          <div className="workspace-panel workspace-empty-state">
-            <h3>当前状态下暂无领域</h3>
-            <p>调整状态筛选，查看其他生命周期中的领域。</p>
-          </div>
+          <ResourceEmpty
+            title="当前阶段没有领域"
+            description="切换生命周期，或新建一个领域草稿。"
+            action={<button className="rw-button rw-button--primary" type="button" onClick={() => setEditor({ mode: 'create' })}><Plus size={16} aria-hidden="true" />新建领域</button>}
+          />
         ) : (
-          <div className="workspace-panel resource-table-panel">
-            <div className="resource-table-panel__header">
-              <div>
-                <h3>领域列表</h3>
-                <p>领域代码是岗位归类与图谱引用的稳定标识</p>
-              </div>
-              <span className="resource-table-panel__count">
-                共 {state.data.total} 个领域
-              </span>
-            </div>
+          <div className="rw-card-grid rw-field-grid">
+            {state.data.items.map((field) => {
+              const statusMeta = getOccupationFieldStatusMeta(field.status)
 
-            <div className="resource-table-shell">
-              <table className="resource-table occupation-field-table">
-                <thead>
-                  <tr>
-                    <th scope="col">领域</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">领域说明</th>
-                    <th scope="col">生效范围</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.data.items.map((field) => {
-                    const statusMeta = getOccupationFieldStatusMeta(
-                      field.status,
-                    )
-
-                    return (
-                      <tr key={field.code}>
-                        <td data-label="领域">
-                          <div className="resource-table__primary">
-                            <strong>{field.display_name}</strong>
-                            <code>{field.code}</code>
-                          </div>
-                        </td>
-                        <td data-label="状态">
-                          <span
-                            className={
-                              'occupation-field-status ' +
-                              `occupation-field-status--${statusMeta.tone}`
-                            }
-                          >
-                            {statusMeta.label}
-                          </span>
-                        </td>
-                        <td data-label="领域说明">
-                          <span className="occupation-field-table__description">
-                            {field.description ?? '—'}
-                          </span>
-                        </td>
-                        <td data-label="生效范围">
-                          <span className="occupation-field-table__scope">
-                            {statusMeta.scope}
-                          </span>
-                        </td>
-                        <td data-label="操作">
-                          <button
-                            className="resource-table__action"
-                            type="button"
-                            onClick={() => {
-                              setSelectedFieldCode(field.code)
-                            }}
-                          >
-                            查看详情
-                            <span aria-hidden="true">›</span>
-                          </button>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+              return (
+                <article className="rw-field-card" key={field.code}>
+                  <div className="rw-field-card__top">
+                    <div className="rw-field-card__identity">
+                      <strong>{field.display_name}</strong>
+                      <code>{field.code}</code>
+                    </div>
+                    <span className={`rw-pill rw-pill--${field.status}`}>{statusMeta.label}</span>
+                  </div>
+                  <p className="rw-field-card__description">{field.description ?? '尚未补充领域说明。'}</p>
+                  <div className="rw-field-card__meta">
+                    <span>生效范围</span>
+                    <strong>{statusMeta.scope}</strong>
+                  </div>
+                  <footer className="rw-field-card__footer">
+                    <span>稳定代码不可编辑</span>
+                    <button className="rw-button rw-button--quiet" type="button" onClick={() => setSelectedFieldCode(field.code)}>
+                      打开领域
+                    </button>
+                  </footer>
+                </article>
+              )
+            })}
           </div>
         ))}
 
       {state.status === 'success' && state.data.total > 0 && (
-        <nav
-          className="occupation-field-pagination"
-          aria-label="领域分页"
-        >
-          <button
-            type="button"
-            disabled={page === 1}
-            onClick={() => {
-              setState({ status: 'loading' })
-              setPage((currentPage) => Math.max(1, currentPage - 1))
-            }}
-          >
-            上一页
-          </button>
-          <span>第 {state.data.page} 页</span>
-          <button
-            type="button"
-            disabled={!state.data.has_next}
-            onClick={() => {
-              setState({ status: 'loading' })
-              setPage((currentPage) => currentPage + 1)
-            }}
-          >
-            下一页
-          </button>
-        </nav>
+        <ResourcePagination
+          page={state.data.page}
+          total={state.data.total}
+          hasNext={state.data.has_next}
+          label="领域分页"
+          onPrevious={() => {
+            setState({ status: 'loading' })
+            setPage((currentPage) => Math.max(1, currentPage - 1))
+          }}
+          onNext={() => {
+            setState({ status: 'loading' })
+            setPage((currentPage) => currentPage + 1)
+          }}
+        />
       )}
 
       {selectedFieldCode && (

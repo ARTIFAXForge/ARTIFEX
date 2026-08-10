@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react'
+import {
+  ArrowUpRight,
+  Database,
+  Plus,
+  RefreshCw,
+} from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
+import {
+  ResourceDrawer,
+  ResourceEmpty,
+  ResourceFeedback,
+  ResourcePageHeader,
+  ResourcePagination,
+} from '../../components/workspace/ResourceWorkspace'
 import { CreateDataSourceForm } from './CreateDataSourceForm'
 import {
   getDataSources,
@@ -80,12 +93,16 @@ export function DataSourcesPage({
 
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [feedback, setFeedback] = useState<string | null>(null)
 
   const [state, setState] = useState<DataSourcesState>({
     status: 'loading',
   })
 
-  function handleCreated() {
+  function handleCreated(dataSource: DataSource) {
+    setIsCreateOpen(false)
+    setFeedback(`数据源“${dataSource.name}”已登记，可继续进入导入管理。`)
     setPage(1)
     setRequestVersion(
       (currentVersion) => currentVersion + 1,
@@ -124,224 +141,196 @@ export function DataSourcesPage({
 
   return (
     <section
-      className="workspace-page data-sources-page"
+      className="resource-page data-sources-page"
       aria-labelledby="data-sources-heading"
     >
-      <header className="workspace-page__header">
-        <p>数据接入</p>
-        <h2 id="data-sources-heading">数据源</h2>
-        <p>
-          先建立数据源，再从列表进入对应数据源的岗位导入管理。
-        </p>
-      </header>
-
-      <div className="workspace-panel workspace-toolbar data-source-filter">
-        <div className="workspace-toolbar__lead data-source-filter__intro">
-          <div>
-            <strong>筛选条件</strong>
-            <small>按来源类型快速定位</small>
-          </div>
-        </div>
-        <div className="workspace-toolbar__control">
-          <label htmlFor="data-source-type-filter">
-            数据源类型
-          </label>
-          <select
-            id="data-source-type-filter"
-            value={sourceTypeFilter}
-            onChange={(event) => {
-              setPage(1)
-              setSourceTypeFilter(
-                event.target.value as SourceType | '',
-              )
+      <ResourcePageHeader
+        icon={Database}
+        headingId="data-sources-heading"
+        eyebrow="Data registry"
+        title="数据源"
+        description="把来源身份、可信度与授权信息收进同一目录，再从具体来源启动岗位导入。"
+        actions={
+          <button
+            className="rw-button rw-button--primary"
+            type="button"
+            onClick={() => {
+              setFeedback(null)
+              setIsCreateOpen(true)
             }}
           >
-            <option value="">全部类型</option>
+            <Plus size={16} aria-hidden="true" />
+            登记数据源
+          </button>
+        }
+      />
 
-            {sourceTypeOrder.map((sourceType) => (
-              <option key={sourceType} value={sourceType}>
-                {sourceTypeLabels[sourceType]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      {feedback && (
+        <ResourceFeedback
+          tone="success"
+          title="登记完成"
+          action={
+            <button
+              className="rw-button rw-button--quiet"
+              type="button"
+              onClick={() => setFeedback(null)}
+            >
+              关闭
+            </button>
+          }
+        >
+          {feedback}
+        </ResourceFeedback>
+      )}
 
       {state.status === 'loading' && (
-        <p>正在加载数据源……</p>
+        <ResourceFeedback tone="loading">正在读取数据源目录……</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
-        <div className="data-source-error">
-          <p role="alert">
-            无法加载数据源：{state.message}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => {
-              setState({ status: 'loading' })
-              setRequestVersion(
-                (currentVersion) => currentVersion + 1,
-              )
-            }}
-          >
-            重新加载
-          </button>
-        </div>
+        <ResourceFeedback
+          tone="error"
+          title="数据源目录不可用"
+          action={
+            <button
+              className="rw-button"
+              type="button"
+              onClick={() => {
+                setState({ status: 'loading' })
+                setRequestVersion((currentVersion) => currentVersion + 1)
+              }}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              重新加载
+            </button>
+          }
+        >
+          {state.message}
+        </ResourceFeedback>
       )}
 
       {state.status === 'success' && (
         <>
-          <CreateDataSourceForm
-            onCreated={handleCreated}
-          />
-
           {state.data.items.length === 0 ? (
-            <div className="workspace-panel workspace-empty-state">
-              <h3>当前类型下暂无数据源</h3>
-              <p>调整筛选条件，或使用上方表单新增数据源。</p>
-            </div>
+            <ResourceEmpty
+              title="当前视图没有数据源"
+              description="调整来源类型，或登记一个新的真实来源。"
+              action={
+                <button
+                  className="rw-button rw-button--primary"
+                  type="button"
+                  onClick={() => setIsCreateOpen(true)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  登记数据源
+                </button>
+              }
+            />
           ) : (
-            <>
-              <div className="workspace-panel resource-table-panel">
-                <div className="resource-table-panel__header">
-                  <div>
-                    <h3>数据源列表</h3>
-                    <p>统一查看来源身份、状态和导入入口</p>
-                  </div>
-                  <span className="resource-table-panel__count">
-                    共 {state.data.total} 个数据源
-                  </span>
+            <div className="rw-collection rw-directory">
+              <div className="rw-collection__titlebar">
+                <div>
+                  <h2>已登记来源</h2>
+                  <p>每一行都是可追踪的导入边界</p>
                 </div>
+                <div className="rw-directory__tools">
+                  <label className="rw-control rw-control--inline" htmlFor="data-source-type-filter">
+                    <span>来源类型</span>
+                    <select
+                      id="data-source-type-filter"
+                      value={sourceTypeFilter}
+                      onChange={(event) => {
+                        setPage(1)
+                        setSourceTypeFilter(
+                          event.target.value as SourceType | '',
+                        )
+                      }}
+                    >
+                      <option value="">全部类型</option>
 
-                <div className="resource-table-shell">
-                  <table className="resource-table data-source-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">数据源</th>
-                        <th scope="col">类型</th>
-                        <th scope="col">可信度</th>
-                        <th scope="col">状态</th>
-                        <th scope="col">来源地址</th>
-                        <th scope="col">授权信息</th>
-                        <th scope="col">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {state.data.items.map((source) => (
-                        <tr key={source.source_id}>
-                          <td data-label="数据源">
-                            <div className="resource-table__primary">
-                              <strong>{source.name}</strong>
-                              <code>{source.source_id}</code>
-                              <span>
-                                {source.description ?? '暂无描述'}
-                              </span>
-                            </div>
-                          </td>
-                          <td data-label="类型">
-                            {sourceTypeLabels[source.source_type]}
-                          </td>
-                          <td data-label="可信度">
-                            <span
-                              className={
-                                'trust-level-tag ' +
-                                `trust-level-tag--${source.trust_level}`
-                              }
-                            >
-                              {trustLevelLabels[source.trust_level]}
-                            </span>
-                          </td>
-                          <td data-label="状态">
-                            <span
-                              className={
-                                'data-source-status ' +
-                                `data-source-status--${source.status}`
-                              }
-                            >
-                              {statusLabels[source.status]}
-                            </span>
-                          </td>
-                          <td data-label="来源地址">
-                            {source.base_url ? (
-                              <a
-                                className="resource-table__link"
-                                href={source.base_url}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {source.base_url}
-                                <span aria-hidden="true">↗</span>
-                              </a>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td data-label="授权信息">
-                            {source.license ?? '—'}
-                          </td>
-                          <td data-label="操作">
-                            <button
-                              className="resource-table__action"
-                              type="button"
-                              disabled={source.status !== 'active'}
-                              title={
-                                source.status === 'active'
-                                  ? '进入该数据源的导入管理'
-                                  : '数据源已停用，无法创建导入任务'
-                              }
-                              onClick={() => {
-                                onManageImports(source)
-                              }}
-                            >
-                              {source.status === 'active'
-                                ? '管理导入'
-                                : '已停用'}
-                              <span aria-hidden="true">›</span>
-                            </button>
-                          </td>
-                        </tr>
+                      {sourceTypeOrder.map((sourceType) => (
+                        <option key={sourceType} value={sourceType}>
+                          {sourceTypeLabels[sourceType]}
+                        </option>
                       ))}
-                    </tbody>
-                  </table>
+                    </select>
+                  </label>
+                  <span className="rw-count">{state.data.total} 个来源</span>
                 </div>
               </div>
-            </>
+              <div className="rw-directory__head" aria-hidden="true">
+                <span>来源</span><span>类型</span><span>可信度</span>
+                <span>状态</span><span>地址 / 授权</span><span>下一步</span>
+              </div>
+              {state.data.items.map((source) => (
+                <article className="rw-source-row" key={source.source_id}>
+                  <div className="rw-source-row__identity">
+                    <strong>{source.name}</strong>
+                    <code>{source.source_id}</code>
+                    <p>{source.description ?? '尚未补充来源说明'}</p>
+                  </div>
+                  <span>{sourceTypeLabels[source.source_type]}</span>
+                  <span className={`rw-pill rw-pill--${source.trust_level}`}>
+                    {trustLevelLabels[source.trust_level]}可信
+                  </span>
+                  <span className={`rw-pill rw-pill--${source.status}`}>
+                    {statusLabels[source.status]}
+                  </span>
+                  <div>
+                    {source.base_url ? (
+                      <a
+                        className="rw-source-row__link"
+                        href={source.base_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={source.base_url}
+                      >
+                        {source.base_url} <ArrowUpRight size={12} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <span>无外部地址</span>
+                    )}
+                    <small>{source.license ?? '授权信息未填写'}</small>
+                  </div>
+                  <button
+                    className="rw-button"
+                    type="button"
+                    disabled={source.status !== 'active'}
+                    title={
+                      source.status === 'active'
+                        ? '进入该数据源的导入管理'
+                        : '数据源已停用，无法创建导入任务'
+                    }
+                    onClick={() => onManageImports(source)}
+                  >
+                    {source.status === 'active' ? '进入导入' : '已停用'}
+                  </button>
+                </article>
+              ))}
+            </div>
           )}
           {state.data.total > 0 && (
-            <nav
-              className="data-source-pagination"
-              aria-label="数据源分页"
-            >
-              <button
-                type="button"
-                disabled={page === 1}
-                onClick={() => {
-                  setPage((currentPage) =>
-                    Math.max(1, currentPage - 1),
-                  )
-                }}
-              >
-                上一页
-              </button>
-
-              <span>第 {state.data.page} 页</span>
-
-              <button
-                type="button"
-                disabled={!state.data.has_next}
-                onClick={() => {
-                  setPage(
-                    (currentPage) => currentPage + 1,
-                  )
-                }}
-              >
-                下一页
-              </button>
-            </nav>
+            <ResourcePagination
+              page={state.data.page}
+              total={state.data.total}
+              hasNext={state.data.has_next}
+              label="数据源分页"
+              onPrevious={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
+              onNext={() => setPage((currentPage) => currentPage + 1)}
+            />
           )}
         </>
+      )}
+
+      {isCreateOpen && (
+        <ResourceDrawer
+          eyebrow="New source"
+          title="登记数据源"
+          description="只保存真实来源信息；创建后即可作为岗位导入的父级资源。"
+          onClose={() => setIsCreateOpen(false)}
+        >
+          <CreateDataSourceForm onCreated={handleCreated} />
+        </ResourceDrawer>
       )}
     </section>
   )

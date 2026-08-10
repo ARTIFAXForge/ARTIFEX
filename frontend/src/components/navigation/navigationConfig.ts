@@ -3,9 +3,13 @@ import type { NavigationIconName } from './NavigationIcon'
 export type WorkspaceSection =
   | 'dashboard'
   | 'data-sources'
-  | 'fields'
   | 'imports'
+  | 'jobs'
+  | 'fields'
+  | 'skills'
+  | 'graphs'
   | 'reviews'
+  | 'audit'
 
 export type NavigationItem = {
   id: string
@@ -23,30 +27,38 @@ export type NavigationGroup = {
 }
 
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
-  dashboard: 'Dashboard',
+  dashboard: '任务工作台',
   'data-sources': '数据源',
+  imports: '导入运行',
+  jobs: '岗位库',
   fields: '领域字典',
-  imports: '任务中心',
-  reviews: '审核中心',
+  skills: '技能库',
+  graphs: '能力图谱',
+  reviews: '审核队列',
+  audit: '审计记录',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
-  dashboard: '运营概览',
-  'data-sources': '数据管理',
-  fields: '数据管理',
-  imports: '任务监控',
-  reviews: '任务监控',
+  dashboard: '工作区',
+  'data-sources': '数据与导入',
+  imports: '数据与导入',
+  jobs: '岗位知识',
+  fields: '岗位知识',
+  skills: '岗位知识',
+  graphs: '岗位知识',
+  reviews: '治理',
+  audit: '治理',
 }
 
 export const navigationGroups: NavigationGroup[] = [
   {
-    id: 'overview',
-    label: '运营概览',
+    id: 'workspace',
+    label: '工作区',
     items: [
       {
         id: 'dashboard',
-        label: 'Dashboard',
-        description: '查看岗位、技能与导入质量概览',
+        label: '任务工作台',
+        description: '从真实数据、运行或知识对象进入工作流',
         icon: 'dashboard',
         status: 'available',
         section: 'dashboard',
@@ -54,105 +66,84 @@ export const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
-    id: 'data-management',
-    label: '数据管理',
+    id: 'data-and-imports',
+    label: '数据与导入',
     items: [
       {
         id: 'data-sources',
         label: '数据源',
-        description: '维护岗位数据来源与信任等级',
+        description: '维护岗位数据来源、许可与信任等级',
         icon: 'database',
         status: 'available',
         section: 'data-sources',
       },
       {
+        id: 'imports',
+        label: '导入运行',
+        description: '查看导入进度、条目错误并执行重试',
+        icon: 'imports',
+        status: 'available',
+        section: 'imports',
+      },
+    ],
+  },
+  {
+    id: 'knowledge',
+    label: '岗位知识',
+    items: [
+      {
+        id: 'jobs',
+        label: '岗位库',
+        description: '查看、创建并更新岗位版本',
+        icon: 'insights',
+        status: 'available',
+        section: 'jobs',
+      },
+      {
         id: 'fields',
         label: '领域字典',
-        description: '查看岗位领域代码与发布状态',
+        description: '维护岗位领域代码与发布状态',
         icon: 'dictionary',
         status: 'available',
         section: 'fields',
       },
       {
-        id: 'data-quality',
-        label: '数据清洗与质量',
-        description: '查看清洗、重复与质量证据',
+        id: 'skills',
+        label: '技能库',
+        description: '管理技能、别名与合并关系',
         icon: 'quality',
-        status: 'planned',
+        status: 'available',
+        section: 'skills',
+      },
+      {
+        id: 'graphs',
+        label: '能力图谱',
+        description: '读取岗位和领域图谱并治理快照',
+        icon: 'graph',
+        status: 'available',
+        section: 'graphs',
       },
     ],
   },
   {
-    id: 'task-monitoring',
-    label: '任务监控',
+    id: 'governance',
+    label: '治理',
     items: [
       {
-        id: 'imports',
-        label: '任务中心',
-        description: '跨数据源查看岗位 JD 导入任务',
-        icon: 'imports',
-        status: 'available',
-        section: 'imports',
-      },
-      {
         id: 'reviews',
-        label: '审核中心',
-        description: '统一查看岗位、技能与领域审核队列',
+        label: '审核队列',
+        description: '查看真实审核状态与服务端允许动作',
         icon: 'review',
         status: 'available',
         section: 'reviews',
       },
-    ],
-  },
-  {
-    id: 'job-insights',
-    label: '岗位洞察',
-    items: [
       {
-        id: 'job-evolution',
-        label: '岗位发现与演化',
-        description: '追踪岗位版本、变化和新岗位',
-        icon: 'insights',
-        status: 'planned',
-      },
-    ],
-  },
-  {
-    id: 'capability-graph',
-    label: '能力图谱',
-    items: [
-      {
-        id: 'capability-graph',
-        label: '能力图谱',
-        description: '查看技能节点、关系与来源证据',
-        icon: 'graph',
-        status: 'planned',
-      },
-    ],
-  },
-  {
-    id: 'talent-services',
-    label: '人岗服务',
-    items: [
-      {
-        id: 'resume-matching',
-        label: '简历与匹配',
-        description: '分析匹配结果、差距与学习路径',
-        icon: 'matching',
-        status: 'planned',
-      },
-    ],
-  },
-  {
-    id: 'quality-evaluation',
-    label: '质量评估',
-    items: [
-      {
-        id: 'evaluation',
-        label: '评测',
-        description: '管理指标、测试集与失败样本',
-        icon: 'evaluation',
-        status: 'planned',
+        id: 'audit',
+        label: '审计记录',
+        description: '按资源追踪变更前后数据与请求编号',
+        icon: 'history',
+        status: 'available',
+        section: 'audit',
       },
     ],
   },

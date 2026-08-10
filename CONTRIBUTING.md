@@ -5,6 +5,8 @@
 1. 禁止直接向 `main` 分支提交代码。
 2. 每个功能、问题或任务都应创建独立分支。
 3. 提交前确保代码可以正常运行，并对自己的代码负责。
+4. 所有新增 UI、交互、AI 编排对象和前后端接口设计，必须先对照 [`frontend/DESIGN_SYSTEM.md`](./frontend/DESIGN_SYSTEM.md) v2.0；正式接口仍以 `contracts/api/openapi.yaml` 为准。
+5. ARTIFEX 主界面后续设计与实现必须先读取 [`docs/UI_MIGRATION_TRACKER.md`](./docs/UI_MIGRATION_TRACKER.md) 中的 `ARTIFEX-WORKBENCH-BASELINE-V1` 冻结基线；除非用户明确要求解冻或更换基线，不得自行改变主界面结构、视觉样式、AI 第一入口或真实资源归属。
 
 ## 分支规范
 
