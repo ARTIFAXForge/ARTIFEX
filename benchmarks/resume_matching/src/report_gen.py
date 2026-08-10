@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-BASE = Path(r"C:\Users\asd\Desktop\ARTIFEX\benchmarks\resume_matching")
+BASE = Path(__file__).resolve().parents[1]
 RESULTS = BASE / "results"
 OUT = RESULTS / "RESUME_MATCHING_ALGORITHM_BENCHMARK.md"
 
@@ -17,7 +17,6 @@ interview_ex = r.get("interview_examples", {})
 best_algo = r.get("best_algorithm", "A2")
 
 JD_TITLE = {jd["id"]: jd["title"] for jd in jds}
-JD_CAT = {jd["id"]: jd["category"] for jd in jds}
 RESUME_LABELS_DATA = idx.get("resume_labels", {})
 
 # 算法 -> 来源链接

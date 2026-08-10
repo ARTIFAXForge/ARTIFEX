@@ -1,6 +1,6 @@
 {
   "algorithm": "A10-Production",
-  "description": "基于 classified_records.jsonl 16,935 条真实 JD 训练的多类别朴素贝叶斯分类器",
+  "description": "基于 classified_records.jsonl 16,935 条真实 JD 训练的 LinearSVC 多类别分类器",
   "training": {
     "jd_samples": 16935,
     "resume_augment_samples": 62,
@@ -72,7 +72,7 @@
       "software_testing": 76,
       "legal_compliance": 74
     },
-    "cv_accuracy": 0.7631352300849731
+    "cv_accuracy": 0.7630175657200216
   },
   "evaluation": {
     "n_resumes": 13,
@@ -185,164 +185,164 @@
     "overall": {
       "top1": 0.6923,
       "mrr": 0.7888,
-      "margin_star": 0.0844
+      "margin_star": 0.0841
     },
     "score_matrix": [
       [
-        0.336624,
-        0.023482,
-        0.024495,
-        0.022606,
-        0.030461,
-        0.02248,
-        0.334232,
-        0.023489,
-        0.023429,
-        0.02243
+        0.336607,
+        0.023497,
+        0.024466,
+        0.022566,
+        0.030438,
+        0.022462,
+        0.33411,
+        0.023455,
+        0.023316,
+        0.022539
       ],
       [
-        0.33734,
-        0.022202,
-        0.023059,
-        0.023107,
-        0.029336,
-        0.023388,
-        0.334319,
-        0.02247,
-        0.023262,
-        0.023084
+        0.337443,
+        0.022207,
+        0.023011,
+        0.023111,
+        0.029323,
+        0.023401,
+        0.334301,
+        0.022427,
+        0.023343,
+        0.023114
       ],
       [
-        0.023213,
-        0.330429,
-        0.025212,
-        0.023424,
-        0.331579,
-        0.021288,
-        0.022932,
-        0.328731,
-        0.022722,
-        0.329559
+        0.023222,
+        0.330548,
+        0.025324,
+        0.023433,
+        0.331783,
+        0.02125,
+        0.022938,
+        0.328929,
+        0.022689,
+        0.329751
       ],
       [
-        0.022011,
-        0.022382,
-        0.330541,
-        0.021939,
-        0.023073,
-        0.021813,
-        0.021086,
-        0.023601,
-        0.328683,
-        0.024118
+        0.021951,
+        0.022453,
+        0.330673,
+        0.021932,
+        0.023006,
+        0.02174,
+        0.020976,
+        0.023659,
+        0.329505,
+        0.024251
       ],
       [
-        0.023427,
-        0.020714,
-        0.021696,
-        0.026512,
-        0.020506,
-        0.022156,
-        0.023377,
-        0.021305,
-        0.022569,
-        0.021524
+        0.023426,
+        0.020723,
+        0.021665,
+        0.02643,
+        0.020499,
+        0.022163,
+        0.023372,
+        0.021271,
+        0.022505,
+        0.021522
       ],
       [
-        0.028654,
-        0.331777,
-        0.025327,
-        0.021653,
-        0.337662,
-        0.020193,
-        0.026649,
-        0.328654,
-        0.024136,
-        0.332057
+        0.028734,
+        0.331834,
+        0.025284,
+        0.021717,
+        0.337858,
+        0.020168,
+        0.026696,
+        0.328805,
+        0.024165,
+        0.332184
       ],
       [
-        0.021793,
-        0.328703,
-        0.030259,
-        0.022332,
-        0.330142,
-        0.021689,
-        0.020678,
-        0.327901,
-        0.027674,
-        0.330275
+        0.021757,
+        0.32876,
+        0.030402,
+        0.022317,
+        0.33015,
+        0.021618,
+        0.020626,
+        0.328031,
+        0.028263,
+        0.330481
       ],
       [
-        0.02445,
-        0.021177,
-        0.023412,
-        0.021949,
-        0.021276,
-        0.334391,
-        0.023572,
-        0.021177,
-        0.024247,
-        0.022489
+        0.024464,
+        0.021148,
+        0.023367,
+        0.02196,
+        0.021226,
+        0.334162,
+        0.023581,
+        0.02112,
+        0.024377,
+        0.022437
       ],
       [
-        0.02203,
-        0.022757,
-        0.327581,
-        0.021412,
-        0.023883,
-        0.021002,
-        0.021347,
-        0.023207,
-        0.327191,
-        0.02327
+        0.022013,
+        0.022733,
+        0.327996,
+        0.021362,
+        0.023887,
+        0.020925,
+        0.021209,
+        0.023201,
+        0.327982,
+        0.023431
       ],
       [
-        0.019575,
-        0.334592,
-        0.02794,
-        0.021532,
-        0.335078,
-        0.02072,
-        0.019545,
-        0.331744,
-        0.024194,
-        0.335596
+        0.019519,
+        0.334438,
+        0.027917,
+        0.021627,
+        0.334987,
+        0.020709,
+        0.019538,
+        0.33179,
+        0.0243,
+        0.335545
       ],
       [
-        0.02074,
-        0.023608,
-        0.022698,
-        0.02168,
-        0.023358,
-        0.020517,
-        0.020373,
-        0.023257,
-        0.023226,
-        0.022617
+        0.020695,
+        0.023614,
+        0.022716,
+        0.021641,
+        0.023361,
+        0.020531,
+        0.020347,
+        0.023303,
+        0.023211,
+        0.022629
       ],
       [
-        0.333259,
-        0.021141,
-        0.024794,
-        0.022297,
-        0.026707,
-        0.022168,
-        0.331425,
-        0.02232,
-        0.024855,
-        0.019885
+        0.333334,
+        0.02112,
+        0.024832,
+        0.022281,
+        0.026633,
+        0.022247,
+        0.331382,
+        0.022281,
+        0.025033,
+        0.019903
       ],
       [
-        0.334799,
-        0.025234,
-        0.025241,
-        0.023135,
-        0.031823,
-        0.023657,
-        0.332114,
-        0.025775,
-        0.024436,
-        0.025139
+        0.334996,
+        0.025269,
+        0.025232,
+        0.023165,
+        0.031876,
+        0.023637,
+        0.332174,
+        0.025837,
+        0.024566,
+        0.025207
       ]
     ],
     "score_matrix_keys": [
@@ -373,84 +373,130 @@
       "JD10"
     ]
   },
+  "ensemble": {
+    "pure_a5": {
+      "regular_top1": 0.875,
+      "extreme_top1": 0.6,
+      "overall_top1": 0.7692,
+      "overall_mrr": 0.8547
+    },
+    "pure_a10": {
+      "regular_top1": 0.75,
+      "extreme_top1": 0.6,
+      "overall_top1": 0.6923,
+      "overall_mrr": 0.7888
+    },
+    "a10_gate_a5": {
+      "regular_top1": 0.875,
+      "extreme_top1": 0.8,
+      "overall_top1": 0.8462,
+      "overall_mrr": 0.8932
+    }
+  },
   "resume_category_prediction": [
     {
       "resume": "baseline",
       "declared_label": "财务",
       "predicted_class": "finance_accounting",
-      "confidence": 0.1677
+      "predicted_label": "财务",
+      "is_correct": true,
+      "confidence": 0.1667
     },
     {
       "resume": "zhangmin_finance",
       "declared_label": "财务",
       "predicted_class": "finance_accounting",
-      "confidence": 0.1611
+      "predicted_label": "财务",
+      "is_correct": true,
+      "confidence": 0.1609
     },
     {
       "resume": "chendong_ds",
       "declared_label": "数据分析",
       "predicted_class": "data_analytics",
-      "confidence": 0.1082
+      "predicted_label": "数据分析",
+      "is_correct": true,
+      "confidence": 0.1099
     },
     {
       "resume": "liwei_dev",
       "declared_label": "开发",
       "predicted_class": "software_development",
-      "confidence": 0.1207
+      "predicted_label": "开发",
+      "is_correct": true,
+      "confidence": 0.1218
     },
     {
       "resume": "wangfang_mkt",
       "declared_label": "市场",
       "predicted_class": "marketing",
-      "confidence": 0.076
+      "predicted_label": "市场",
+      "is_correct": true,
+      "confidence": 0.0757
     },
     {
       "resume": "zhaoxin_finance_ds",
       "declared_label": "财务数据分析",
       "predicted_class": "data_analytics",
-      "confidence": 0.1239
+      "predicted_label": "数据分析",
+      "is_correct": false,
+      "confidence": 0.1248
     },
     {
       "resume": "sunhao_dev_ds",
       "declared_label": "开发",
       "predicted_class": "data_analytics",
-      "confidence": 0.1081
+      "predicted_label": "数据分析",
+      "is_correct": false,
+      "confidence": 0.1098
     },
     {
       "resume": "liuna_hr",
       "declared_label": "人力资源",
       "predicted_class": "human_resources",
+      "predicted_label": "人力资源",
+      "is_correct": true,
       "confidence": 0.1361
     },
     {
       "resume": "chenming_exaggerated_dev",
       "declared_label": "开发",
       "predicted_class": "software_development",
-      "confidence": 0.0827
+      "predicted_label": "开发",
+      "is_correct": true,
+      "confidence": 0.0871
     },
     {
       "resume": "zhangli_vague_ds",
       "declared_label": "数据分析",
       "predicted_class": "data_analytics",
-      "confidence": 0.1709
+      "predicted_label": "数据分析",
+      "is_correct": true,
+      "confidence": 0.1699
     },
     {
       "resume": "liuxia_sales_tech",
       "declared_label": "销售",
       "predicted_class": "sales_business_development",
+      "predicted_label": "销售",
+      "is_correct": true,
       "confidence": 0.0633
     },
     {
       "resume": "huangjie_missing_critical",
       "declared_label": "财务",
       "predicted_class": "finance_accounting",
-      "confidence": 0.134
+      "predicted_label": "财务",
+      "is_correct": true,
+      "confidence": 0.1339
     },
     {
       "resume": "zhaowei_fresh_grad",
       "declared_label": "财务",
       "predicted_class": "finance_accounting",
-      "confidence": 0.1409
+      "predicted_label": "财务",
+      "is_correct": true,
+      "confidence": 0.1418
     }
   ]
 }

@@ -1,10 +1,13 @@
 """提取 苏简浅简历.docx 的文本内容到 data/baseline_resume.txt"""
+import os
 from pathlib import Path
 
 from docx import Document
 
-SRC = Path(r"C:\Users\asd\Desktop\苏简浅简历.docx")
-OUT = Path(r"C:\Users\asd\Desktop\ARTIFEX\benchmarks\resume_matching\data\baseline_resume.txt")
+BASE = Path(__file__).resolve().parents[1]
+OUT = BASE / "data" / "baseline_resume.txt"
+# 源 docx 为仓库外的本地文件，可用环境变量 ARTIFEX_BASELINE_DOCX 指定路径
+SRC = Path(os.environ.get("ARTIFEX_BASELINE_DOCX", r"C:\Users\asd\Desktop\苏简浅简历.docx"))
 
 doc = Document(SRC)
 lines = []

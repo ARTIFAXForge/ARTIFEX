@@ -1,19 +1,18 @@
 """A10 监督分类训练与评测流水线。
 从 classified_records.jsonl 抽取 JD 训练数据，从基准简历生成评估集，
-训练朴素贝叶斯分类器后在 13 简历 × 10 JD 上评测。
+训练 LinearSVC 分类器后在 13 简历 × 10 JD 上评测。
 """
 from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import statistics as st
 from collections import Counter
 from pathlib import Path
 
 import jieba
-
-# 临时：跳过 sklearn 以先完成数据准备
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.model_selection import StratifiedKFold, cross_val_score
@@ -23,10 +22,17 @@ from sklearn.svm import LinearSVC
 random.seed(42)
 np.random.seed(42)
 
-BASE = Path(r"C:\Users\asd\Desktop\ARTIFEX\benchmarks\resume_matching")
+BASE = Path(__file__).resolve().parents[1]
+# 训练数据源：classified_records.jsonl，可用环境变量 ARTIFEX_CLASSIFIED_RECORDS 覆盖
+CLASSIFIED_SOURCE = Path(
+    os.environ.get(
+        "ARTIFEX_CLASSIFIED_RECORDS",
+        # 默认从基准数据目录读取；可用环境变量指向任意位置的 classified_records.jsonl
+        str(BASE / "data" / "classified_records.jsonl"),
+    )
+)
 DATA_DIR = BASE / "data"
 RESULTS_DIR = BASE / "results"
-CLASSIFIED_SOURCE = Path(r"C:\Users\asd\Desktop\classified_records.jsonl")
 
 # ── 分词 ──────────────────────────────────────────────────────
 def tokenize(text: str) -> list[str]:
@@ -258,7 +264,7 @@ NAMES = [
     "于晴", "董峰", "袁露", "邓辉", "许梅", "沈刚",
 ]
 
-LANG_MAP = {"Python/Go", "Java/Kotlin", "Node.js/TypeScript", "C#/.NET", "Rust"}
+LANG_MAP = ["Python/Go", "Java/Kotlin", "Node.js/TypeScript", "C#/.NET", "Rust"]
 
 synthetic_resumes: dict[str, str] = {}
 synthetic_labels: dict[str, str] = {}
@@ -423,6 +429,8 @@ FIELD_TO_BM_LABEL: dict[str, str] = {
     "data_analytics": "数据分析",
     "software_development": "开发",
     "marketing": "市场",
+    "human_resources": "人力资源",
+    "sales_business_development": "销售",
 }
 
 def field_to_bm_label(field: str) -> str:
@@ -437,11 +445,7 @@ def compute_score(p_r, p_j, r_idx, j_idx):
 
 score_matrix: list[list[float]] = []
 
-# ── 加载 gold 映射 ──
-gold_map = idx.get("gold", {})
-# gold 格式: {"简历key": [最佳JD ID列表]}
-
-# 或手动定义
+# ── 加载 gold 映射（gold 格式: {"简历key": [最佳JD ID列表]}）──
 GOLD_MAP: dict[str, list[str]] = {
     "baseline": ["JD01"],
     "zhangmin_finance": ["JD01"],
@@ -571,36 +575,73 @@ print("\n  --- 简历类别预测 ---")
 for i, rkey in enumerate(resume_keys_list):
     pred_class = classes[np.argmax(resume_probs[i])]
     pred_conf = float(np.max(resume_probs[i]))
+    # 将分类器输出的英文 field 映射为基准中文标签后再比较
+    pred_label = field_to_bm_label(pred_class)
     label = resume_labels_raw.get(rkey, extreme_labels.get(rkey, "?"))
-    m = "✓" if pred_class == label else "✗"
-    print(f"  {m} {rkey:25s} 声明={label:8s} 预测={pred_class:25s} conf={pred_conf:.3f}")
+    m = "✓" if pred_label == label else "✗"
+    print(f"  {m} {rkey:25s} 声明={label:8s} 预测={pred_label:20s} ({pred_class}) conf={pred_conf:.3f}")
 
 
 # ════════════════════════════════════════════════════════════════
 # STEP 5: 输出结果
 # ════════════════════════════════════════════════════════════════
 
-# ── 与基线 benchmark 的指标映射 ──
-def compute_full_score_matrix(jds, resume_texts, resume_keys):
-    """计算完整的分数矩阵，同时计算类别。"""
-    all_texts = resume_texts + [jd["description"] for jd in jds]
-    all_vec = vectorizer.transform(all_texts)
-    r_probs = np.array([_pseudo_proba(clf, all_vec[i]) for i in range(len(resume_texts))])
-    j_probs = np.array([_pseudo_proba(clf, all_vec[i]) for i in range(len(resume_texts), len(all_texts))])
-    matrix = []
-    for i in range(len(resume_texts)):
-        row = []
-        for j in range(len(jds)):
-            s = compute_score(r_probs[i], j_probs[j], i, j)
-            row.append(s)
-        matrix.append(row)
-    return matrix
+# ── 集成评测：A10 类别门控 + A5 精排（读取原基准 A5 分数矩阵）──
+def _evaluate_matrix(matrix: list[list[float]]) -> dict:
+    reg = {"t1": [], "mrr": []}
+    ext = {"t1": [], "mrr": []}
+    for i, rkey in enumerate(resume_keys_list):
+        gold_idxs = [jd_id_to_idx[g] for g in GOLD_MAP.get(rkey, []) if g in jd_id_to_idx]
+        scores = matrix[i]
+        ranked = sorted(enumerate(scores), key=lambda x: x[1], reverse=True)
+        ridx = [r[0] for r in ranked]
+        t1 = 1.0 if ridx[0] in gold_idxs else 0.0
+        mrr = 0.0
+        for rank, gi in enumerate(ridx, 1):
+            if gi in gold_idxs:
+                mrr = 1.0 / rank
+                break
+        target = ext if rkey in extreme_keys else reg
+        target["t1"].append(t1)
+        target["mrr"].append(mrr)
+    return {
+        "regular_top1": round(sum(reg["t1"]) / max(len(reg["t1"]), 1), 4),
+        "extreme_top1": round(sum(ext["t1"]) / max(len(ext["t1"]), 1), 4),
+        "overall_top1": round((sum(reg["t1"]) + sum(ext["t1"])) / len(resume_keys_list), 4),
+        "overall_mrr": round((sum(reg["mrr"]) + sum(ext["mrr"])) / len(resume_keys_list), 4),
+    }
 
-full_matrix = compute_full_score_matrix(jds, resume_texts_input, resume_keys_list)
+# A5 分数矩阵（来自原 benchmark results.json，resume/jd 顺序与当前一致）
+_old_results_path = BASE / "results" / "results.json"
+if _old_results_path.exists():
+    with open(_old_results_path, encoding="utf-8") as _f:
+        _old = json.load(_f)
+    a5_matrix = np.array(_old["algorithms"]["A5"]["score_matrix"], dtype=float)
+    a10_matrix = np.array(score_matrix, dtype=float)
+    # 门控：A10 分数低于阈值的候选降权
+    GATE = 0.15
+    gate_matrix = a5_matrix.copy()
+    for _i in range(gate_matrix.shape[0]):
+        for _j in range(gate_matrix.shape[1]):
+            if a10_matrix[_i][_j] < GATE:
+                gate_matrix[_i][_j] *= 0.3
+    ensemble_metrics = {
+        "pure_a5": _evaluate_matrix(a5_matrix.tolist()),
+        "pure_a10": _evaluate_matrix(a10_matrix.tolist()),
+        "a10_gate_a5": _evaluate_matrix(gate_matrix.tolist()),
+    }
+    print()
+    print("--- 集成评测 ---")
+    for _k, _v in ensemble_metrics.items():
+        print(f"  {_k:14s} {_v}")
+else:
+    ensemble_metrics = None
+    print("  跳过集成评测：未找到 results/results.json")
+
 
 output = {
     "algorithm": "A10-Production",
-    "description": "基于 classified_records.jsonl 16,935 条真实 JD 训练的多类别朴素贝叶斯分类器",
+    "description": "基于 classified_records.jsonl 16,935 条真实 JD 训练的 LinearSVC 多类别分类器",
     "training": {
         "jd_samples": len(jd_texts),
         "resume_augment_samples": len(resume_train_texts),
@@ -634,11 +675,15 @@ output = {
         "score_matrix_keys": resume_keys_list,
         "score_matrix_jds": [jd["id"] for jd in jds],
     },
+    "ensemble": ensemble_metrics,
     "resume_category_prediction": [
         {
             "resume": rkey,
             "declared_label": extreme_labels.get(rkey, resume_labels_raw.get(rkey, "?")),
             "predicted_class": str(classes[np.argmax(resume_probs[i])]),
+            "predicted_label": field_to_bm_label(str(classes[np.argmax(resume_probs[i])])),
+            "is_correct": field_to_bm_label(str(classes[np.argmax(resume_probs[i])]))
+            == extreme_labels.get(rkey, resume_labels_raw.get(rkey, "?")),
             "confidence": round(float(np.max(resume_probs[i])), 4),
         }
         for i, rkey in enumerate(resume_keys_list)
