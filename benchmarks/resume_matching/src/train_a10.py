@@ -4,13 +4,11 @@
 """
 from __future__ import annotations
 
-import io
 import json
 import math
 import random
 import statistics as st
-import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 import jieba
@@ -18,9 +16,9 @@ import jieba
 # 临时：跳过 sklearn 以先完成数据准备
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import make_pipeline
+from sklearn.svm import LinearSVC
 
 random.seed(42)
 np.random.seed(42)
@@ -58,7 +56,7 @@ dataset_weights = {
 field_counts: Counter[str] = Counter()
 total_read = 0
 
-with io.open(CLASSIFIED_SOURCE, encoding="utf-8") as f:
+with open(CLASSIFIED_SOURCE, encoding="utf-8") as f:
     for line in f:
         total_read += 1
         r = json.loads(line)
@@ -336,7 +334,7 @@ vectorizer = TfidfVectorizer(
     ngram_range=(1, 2), max_features=8000,
     sublinear_tf=True,
 )
-clf = MultinomialNB(alpha=0.3)
+clf = LinearSVC(class_weight="balanced", max_iter=2000)
 
 X_vec = vectorizer.fit_transform(X_train)
 
@@ -354,11 +352,11 @@ cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 try:
     pipe_cv = make_pipeline(
         TfidfVectorizer(tokenizer=tokenize, token_pattern=None, ngram_range=(1, 1), max_features=5000),
-        MultinomialNB(alpha=0.3),
+        LinearSVC(class_weight="balanced", max_iter=2000),
     )
     scores = cross_val_score(pipe_cv, X_train, y_train, cv=cv, scoring="accuracy")
     print(f"  5-fold CV 准确率: {scores.mean():.4f} (+/- {scores.std() * 2:.4f})")
-except Exception as e:
+except ValueError as e:
     print(f"  CV 跳过 (类别不均): {e}")
 
 # ════════════════════════════════════════════════════════════════
@@ -404,10 +402,18 @@ print(f"  评测矩阵: {n_resumes} 简历 × {n_jds} JD")
 all_texts = resume_texts_input + [jd["description"] for jd in jds]
 all_vec = vectorizer.transform(all_texts)
 
+def _pseudo_proba(clf, x):
+    dec = clf.decision_function(x).ravel()
+    lo, hi = dec.min(), dec.max()
+    if hi - lo < 1e-9:
+        return np.full(len(clf.classes_), 1.0 / len(clf.classes_))
+    soft = (dec - lo) / (hi - lo)
+    return soft / soft.sum()
+
 # 简历类别预测
-resume_probs = clf.predict_proba(all_vec[:n_resumes])
+resume_probs = np.array([_pseudo_proba(clf, all_vec[i]) for i in range(n_resumes)])
 # JD 类别预测
-jd_probs = clf.predict_proba(all_vec[n_resumes:])
+jd_probs = np.array([_pseudo_proba(clf, all_vec[i]) for i in range(n_resumes, len(all_texts))])
 
 classes = clf.classes_
 
@@ -579,8 +585,8 @@ def compute_full_score_matrix(jds, resume_texts, resume_keys):
     """计算完整的分数矩阵，同时计算类别。"""
     all_texts = resume_texts + [jd["description"] for jd in jds]
     all_vec = vectorizer.transform(all_texts)
-    r_probs = clf.predict_proba(all_vec[: len(resume_texts)])
-    j_probs = clf.predict_proba(all_vec[len(resume_texts):])
+    r_probs = np.array([_pseudo_proba(clf, all_vec[i]) for i in range(len(resume_texts))])
+    j_probs = np.array([_pseudo_proba(clf, all_vec[i]) for i in range(len(resume_texts), len(all_texts))])
     matrix = []
     for i in range(len(resume_texts)):
         row = []
@@ -599,7 +605,7 @@ output = {
         "jd_samples": len(jd_texts),
         "resume_augment_samples": len(resume_train_texts),
         "total_samples": len(X_train),
-        "num_classes": int(len(classes)),
+        "num_classes": len(classes),
         "classes": sorted(classes),
         "class_distribution": dict(final_counts.most_common()),
         "cv_accuracy": float(scores.mean()) if "scores" in dir() else None,
