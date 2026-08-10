@@ -35,7 +35,8 @@ export function parseJobSkillInputs(
       throw new Error(`${label}第 ${index + 1} 项必须是对象`)
     }
     const candidate = item as Partial<JobSkillInput>
-    const skillId = candidate.skill_id?.trim()
+    const skillId =
+      typeof candidate.skill_id === 'string' ? candidate.skill_id.trim() : ''
     if (!skillId) throw new Error(`${label}第 ${index + 1} 项缺少 skill_id`)
     if (seen.has(skillId)) throw new Error(`${label}包含重复的 skill_id：${skillId}`)
     if (!isUnitInterval(candidate.weight)) {

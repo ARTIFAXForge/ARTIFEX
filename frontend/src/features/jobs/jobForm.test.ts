@@ -30,6 +30,26 @@ describe('job skill relation form', () => {
     )
   })
 
+  it('rejects non-string skill identifiers without throwing a type error', () => {
+    for (const skillId of [42, true]) {
+      assert.throws(
+        () =>
+          parseJobSkillInputs(
+            JSON.stringify([
+              {
+                skill_id: skillId,
+                weight: 0.8,
+                confidence: 0.9,
+                evidence_ids: ['ev_1'],
+              },
+            ]),
+            '必需技能',
+          ),
+        /缺少 skill_id/,
+      )
+    }
+  })
+
   it('serializes runtime skill data without display-only names', () => {
     assert.equal(
       serializeJobSkillInputs([
