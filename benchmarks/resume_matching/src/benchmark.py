@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """简历-岗位匹配算法基准运行器 v2
 
 新增：
@@ -13,7 +12,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-
 from algorithms import (
     BM25Matcher,
     CharNgramMatcher,
@@ -21,16 +19,16 @@ from algorithms import (
     ContentCFMatcher,
     EnsembleMatcher,
     JaccardMatcher,
-    LSAMatcher,
     LevenshteinMatcher,
+    LSAMatcher,
     SkillCoverageMatcher,
     SkillWeightedMatcher,
     SynonymCoverageMatcher,
     TfidfCosineMatcher,
-    resume_texts_cache,
     build_skill_dict,
+    resume_texts_cache,
 )
-from interview_questions import generate_questions, CredibilityReport
+from interview_questions import generate_questions
 
 BASE = Path(__file__).resolve().parents[1]
 DATA = BASE / "data"

@@ -1,5 +1,4 @@
-﻿# -*- coding: utf-8 -*-
-"""从 results/results.json 生成最终标准化对比报告 markdown。v2: 含信度评估与面试问题"""
+﻿"""从 results/results.json 生成最终标准化对比报告 markdown。v2: 含信度评估与面试问题"""
 import json
 from pathlib import Path
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """简历信度评估与面试问题生成模块
 
 基于信息缺口分析（Information Gap Analysis）和声明-反证探针生成方法：
@@ -17,8 +16,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
-
 
 # ════════════════════════════════════════════════════════════════════
 # 数据结构
@@ -378,7 +375,6 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
     for claim in claims:
         if not claim.gaps:
             continue
-        priority = "high" if claim.has_metric and not claim.has_method else "medium"
         for gap in claim.gaps:
             if "量化结果但未描述实现方法" in gap:
                 q = InterviewQuestion(

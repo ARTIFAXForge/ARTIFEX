@@ -1,6 +1,7 @@
 """提取 苏简浅简历.docx 的文本内容到 data/baseline_resume.txt"""
-from docx import Document
 from pathlib import Path
+
+from docx import Document
 
 SRC = Path(r"C:\Users\asd\Desktop\苏简浅简历.docx")
 OUT = Path(r"C:\Users\asd\Desktop\ARTIFEX\benchmarks\resume_matching\data\baseline_resume.txt")

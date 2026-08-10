@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """简历-岗位匹配算法实现库（基准测试用）
 
 共 12 种算法实现，每种对应一个真实的开源项目或学术论文来源，见 README 对照表。
@@ -8,7 +7,6 @@ from __future__ import annotations
 
 import difflib
 import re
-import time
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -24,11 +22,10 @@ from sklearn.pipeline import make_pipeline
 # 通用工具
 # ---------------------------------------------------------------------------
 
-STOPWORDS = set(
-    "的 了 和 与 及 在 是 我 你 他 她 我们 你们 他们 一个 这个 那个 相关 负责 进行 通过 对于 作为 工作 岗位 任职 要求 "
-    "职责 岗位职责 任职要求 以上 以下 优先 具有 具备 熟悉 掌握 了解 有 等 以及 或 并 而 从 到 中 上 下 能力 经验 项目 完成 "
-    "参与 使用 基于 能够 配合 协助 负责 公司 数据".split()
-)
+STOPWORDS = {
+"的", "了", "和", "与", "及", "在", "是", "我", "你", "他", "她", "我们", "你们", "他们", "一个", "这个", "那个", "相关", "负责", "进行", "通过", "对于", "作为", "工作", "岗位", "任职", "要求", "职责", "岗位职责", "任职要求", "以上", "以下", "优先", "具有", "具备", "熟悉", "掌握", "了解", "有", "等", "以及", "或", "并", "而", "从", "到", "中", "上", "下", "能力", "经验", "项目", "完成", "参与", "使用", "基于", "能够", "配合", "协助", "公司", "数据",
+}
+
 
 
 def tokenize(text: str) -> list[str]:
@@ -57,7 +54,7 @@ def char_ngrams(text: str, n_min: int = 2, n_max: int = 3) -> list[str]:
 
 
 # 技能词典与同义词（与 data_gen.py 保持一致，避免循环依赖，此处内联）
-from pathlib import Path  # noqa: E402
+from pathlib import Path
 
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
@@ -199,11 +196,11 @@ class BaseMatcher(ABC):
         self.jds = jds
 
     @abstractmethod
-    def fit(self, resume_texts: list[str]) -> None:  # noqa: D102
+    def fit(self, resume_texts: list[str]) -> None:
         ...
 
     @abstractmethod
-    def score(self, resume_idx: int, jd_idx: int) -> float:  # noqa: D102
+    def score(self, resume_idx: int, jd_idx: int) -> float:
         ...
 
     def scores_matrix(self, resume_texts: list[str], jd_texts: list[str]) -> np.ndarray:
