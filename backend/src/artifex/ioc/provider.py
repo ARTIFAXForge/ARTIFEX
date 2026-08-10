@@ -448,9 +448,8 @@ class AppProvider(Provider):
         self,
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
-        session: AsyncSession,
     ) -> RecommendationService:
-        return RecommendationService(matching_repository, matching_service, session)
+        return RecommendationService(matching_repository, matching_service)
 
     @provide(scope=Scope.REQUEST)
     def provide_skill_service(

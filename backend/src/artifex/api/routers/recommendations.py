@@ -36,6 +36,51 @@ validation_error_response = {
 }
 
 
+def _to_recommendation(result: object) -> Recommendation:
+    return Recommendation(
+        recommendation_id=result.recommendation_id,
+        match_id=result.match_id,
+        target_job_id=result.target_job_id,
+        overall_score=result.overall_score,
+        summary=result.summary,
+        items=[
+            RecommendationItem(
+                item_id=item.item_id,
+                skill_id=item.skill_id,
+                title=item.title,
+                priority=item.priority,
+                reason=item.reason,
+                evidence_ids=item.evidence_ids,
+                suggested_actions=item.suggested_actions,
+            )
+            for item in result.items
+        ],
+        created_at=result.created_at,
+    )
+
+
+def _to_learning_path(result: object) -> LearningPath:
+    return LearningPath(
+        learning_path_id=result.learning_path_id,
+        match_id=result.match_id,
+        target_job_id=result.target_job_id,
+        total_hours=result.total_hours,
+        expected_duration=result.expected_duration,
+        steps=[
+            LearningPathStep(
+                order=step.order,
+                title=step.title,
+                target_skills=step.target_skills,
+                estimated_weeks=step.estimated_weeks,
+                deliverable=step.deliverable,
+                resources=step.resources,
+            )
+            for step in result.steps
+        ],
+        created_at=result.created_at,
+    )
+
+
 @router.post(
     "/recommendations",
     operation_id="createRecommendation",
@@ -69,27 +114,7 @@ async def create_recommendation(
             content=api_error("MATCH_NOT_FOUND", "匹配记录不存在或未完成"),
         )
 
-    data = Recommendation(
-        recommendation_id=result.recommendation_id,
-        match_id=result.match_id,
-        target_job_id=result.target_job_id,
-        overall_score=result.overall_score,
-        summary=result.summary,
-        items=[
-            RecommendationItem(
-                item_id=item.item_id,
-                skill_id=item.skill_id,
-                title=item.title,
-                priority=item.priority,
-                reason=item.reason,
-                evidence_ids=item.evidence_ids,
-                suggested_actions=item.suggested_actions,
-            )
-            for item in result.items
-        ],
-        created_at=result.created_at,
-    )
-    return api_success(data.model_dump(mode="json"))
+    return api_success(_to_recommendation(result).model_dump(mode="json"))
 
 
 @router.get(
@@ -177,26 +202,7 @@ async def create_learning_path(
             content=api_error("MATCH_NOT_FOUND", "匹配记录不存在或未完成"),
         )
 
-    data = LearningPath(
-        learning_path_id=result.learning_path_id,
-        match_id=result.match_id,
-        target_job_id=result.target_job_id,
-        total_hours=result.total_hours,
-        expected_duration=result.expected_duration,
-        steps=[
-            LearningPathStep(
-                order=step.order,
-                title=step.title,
-                target_skills=step.target_skills,
-                estimated_weeks=step.estimated_weeks,
-                deliverable=step.deliverable,
-                resources=step.resources,
-            )
-            for step in result.steps
-        ],
-        created_at=result.created_at,
-    )
-    return api_success(data.model_dump(mode="json"))
+    return api_success(_to_learning_path(result).model_dump(mode="json"))
 
 
 @router.get(

@@ -1,7 +1,7 @@
 """create matching, recommendations and learning path tables
 
-Revision ID: 20260809_0027
-Revises: 20260809_0026
+Revision ID: 20260809_0028
+Revises: 20260809_0027
 Create Date: 2026-08-09
 """
 
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 
-revision: str = "20260809_0027"
-down_revision: str | Sequence[str] | None = "20260809_0026"
+revision: str = "20260809_0028"
+down_revision: str | Sequence[str] | None = "20260809_0027"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -139,6 +139,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("estimated_weeks", sa.Integer(), nullable=False),
+        sa.Column("weekly_hours", sa.Integer(), nullable=False, server_default="10"),
         sa.Column("deliverable", sa.Text(), nullable=False),
         sa.Column("resources", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column(

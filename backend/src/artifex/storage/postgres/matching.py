@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import dataclass
 
@@ -46,14 +46,8 @@ class MatchingRepository:
     def add_match_result(self, match: MatchResult) -> None:
         self._session.add(match)
 
-    def add_recommendation(self, recommendation_id: str, workspace_id: str, match_id: str) -> None:
-        pass
-
     def add_recommendation_items(self, items: list[RecommendationItem]) -> None:
         self._session.add_all(items)
-
-    def add_learning_path(self, learning_path_id: str, workspace_id: str, match_id: str) -> None:
-        pass
 
     def add_learning_path_steps(self, steps: list[LearningPathStep]) -> None:
         self._session.add_all(steps)

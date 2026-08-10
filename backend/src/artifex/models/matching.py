@@ -43,11 +43,17 @@ class RecommendationPriority(StrEnum):
     LOW = "low"
 
 
+_MATCH_STATUS_VALUES = ", ".join(repr(value) for value in MatchStatus)
+_RECOMMENDATION_PRIORITY_VALUES = ", ".join(
+    repr(value) for value in RecommendationPriority
+)
+
+
 class MatchResult(WorkspaceScoped, Base):
     __tablename__ = "match_results"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'running', 'succeeded', 'failed')",
+            f"status IN ({_MATCH_STATUS_VALUES})",
             name="ck_match_results_status",
         ),
         CheckConstraint(
@@ -67,7 +73,9 @@ class MatchResult(WorkspaceScoped, Base):
         String(64), ForeignKey("resumes.resume_id", ondelete="SET NULL"), nullable=True
     )
     candidate_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=MatchStatus.PENDING.value
+    )
     overall_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
     dimension_scores: Mapped[dict[str, float] | None] = mapped_column(JSONB, nullable=True)
     matched_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
@@ -93,7 +101,7 @@ class RecommendationItem(WorkspaceScoped, Base):
     __tablename__ = "recommendation_items"
     __table_args__ = (
         CheckConstraint(
-            "priority IN ('high', 'medium', 'low')",
+            f"priority IN ({_RECOMMENDATION_PRIORITY_VALUES})",
             name="ck_recommendation_items_priority",
         ),
         CheckConstraint(
@@ -146,6 +154,7 @@ class LearningPathStep(WorkspaceScoped, Base):
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     target_skills: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     estimated_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
+    weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     deliverable: Mapped[str] = mapped_column(Text, nullable=False)
     resources: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

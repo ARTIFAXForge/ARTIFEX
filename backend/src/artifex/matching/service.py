@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -222,15 +222,11 @@ class MatchingService:
             await self._matching_repository.flush()
             raise
 
-    async def get_match(self, match_id: str) -> MatchDetailResult:
-        record = await self._matching_repository.get_match_by_id(match_id)
-        if record is None:
-            raise MatchNotFoundError(match_id)
-        return self._build_detail_result(record)
-
     async def get_match_detail(self, query: GetMatchDetailQuery) -> MatchDetailResult | None:
-        record = await self._matching_repository.get_match_by_id(query.match_id)
-        if record is None or record.workspace_id != query.workspace.workspace_id:
+        record = await self._matching_repository.get_match_by_id(
+            query.match_id, workspace_id=query.workspace.workspace_id
+        )
+        if record is None:
             return None
         return self._build_detail_result(record)
 
@@ -292,13 +288,21 @@ class MatchingService:
         overall_score = float(record.overall_score or 0)
         match_level = self._get_match_level(overall_score)
 
+        raw_scores = record.dimension_scores or {}
+        dimension_scores = {
+            "required_skills": raw_scores.get("required_skills", 0.0),
+            "preferred_skills": raw_scores.get("preferred_skills", 0.0),
+            "project_experience": raw_scores.get("project_experience", 0.0),
+            "domain_experience": raw_scores.get("domain_experience", 0.0),
+        }
+
         return MatchDetailResult(
             match_id=record.match_id,
             target_job_id=record.target_job_id,
             resume_id=record.resume_id,
             candidate_name=record.candidate_name,
             overall_score=overall_score,
-            dimension_scores=record.dimension_scores or {},
+            dimension_scores=dimension_scores,
             matched_skills=matched_skills,
             missing_skills=missing_skills,
             advantage_skills=advantage_skills,
@@ -398,11 +402,15 @@ class MatchingService:
                     }
 
         all_job_skill_ids = set(jvs.skill_id for jvs in required_job_skills + preferred_job_skills)
-        for skill_id, skill_info in resume_skill_map.items():
-            if skill_id not in all_job_skill_ids:
-                skill = await self._job_repository.get_skill_by_id(skill_id)
-                if skill is not None:
-                    resume_skill_names[skill_id] = skill.name
+        extra_skill_ids = [
+            skill_id
+            for skill_id in resume_skill_map
+            if skill_id not in all_job_skill_ids
+        ]
+        if extra_skill_ids:
+            extra_skills = await self._job_repository.get_skills_by_ids(extra_skill_ids)
+            for skill in extra_skills:
+                resume_skill_names[skill.skill_id] = skill.name
 
         required_score, required_matched, required_missing = self._score_skill_group(
             required_job_skills, resume_skill_map
@@ -444,7 +452,7 @@ class MatchingService:
                 )
 
         match_level = self._get_match_level(overall_score)
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
 
         return MatchDetailResult(
             match_id=match_id,

@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.api.schemas.matching import DimensionScores
+from artifex.identity.permissions import WorkspaceRole
+from artifex.identity.types import WorkspaceContext
+from artifex.matching.service import (
+    CandidateSkillInput,
+    CreateMatchCommand,
+    GetMatchDetailQuery,
+    MatchDetailResult,
+    MatchingService,
+)
+from artifex.models.enums import RequirementType
+from artifex.models.job import JobVersion, JobVersionSkill
+from artifex.models.matching import (
+    LearningPathStep,
+    MatchResult,
+    MatchStatus,
+)
+from artifex.models.skill import Skill
+from artifex.recommendation.service import (
+    GetLearningPathQuery,
+    RecommendationService,
+)
+from artifex.storage.postgres.jobs import JobDetailRow, JobRepository
+from artifex.storage.postgres.matching import LearningPathRow, MatchingRepository
+from artifex.storage.postgres.resumes import ResumeRepository
+
+
+NOW = datetime(2026, 8, 9, 10, 0, tzinfo=UTC)
+
+
+def make_workspace(workspace_id: str = "ws_a") -> WorkspaceContext:
+    return WorkspaceContext(
+        workspace_id=workspace_id,
+        organization_id="org_1",
+        role=WorkspaceRole.OWNER,
+        reviewer_can_run_agent=True,
+    )
+
+
+def make_match_record(**overrides) -> MatchResult:
+    record = MatchResult(
+        match_id="match_1",
+        workspace_id="ws_a",
+        target_job_id="job_1",
+        resume_id=None,
+        candidate_name="张三",
+        status=MatchStatus.FAILED.value,
+        overall_score=None,
+        dimension_scores=None,
+        matched_skills=None,
+        missing_skills=None,
+        advantage_skills=None,
+    )
+    record.created_at = NOW
+    record.updated_at = NOW
+    for key, value in overrides.items():
+        setattr(record, key, value)
+    return record
+
+
+def make_match_detail_result() -> MatchDetailResult:
+    return MatchDetailResult(
+        match_id="match_1",
+        target_job_id="job_1",
+        resume_id=None,
+        candidate_name="张三",
+        overall_score=0.8,
+        dimension_scores={
+            "required_skills": 0.9,
+            "preferred_skills": 0.8,
+            "project_experience": 0.88,
+            "domain_experience": 0.87,
+        },
+        matched_skills=[],
+        missing_skills=[],
+        advantage_skills=[],
+        status=MatchStatus.SUCCEEDED.value,
+        match_level="excellent",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+
+def test_get_match_detail_scopes_query_by_workspace() -> None:
+    repo = MagicMock(spec=MatchingRepository)
+    repo.get_match_by_id = AsyncMock(return_value=None)
+    service = MatchingService(repo, MagicMock(), MagicMock(), MagicMock())
+
+    result = asyncio.run(
+        service.get_match_detail(
+            GetMatchDetailQuery(workspace=make_workspace("ws_b"), match_id="match_1")
+        )
+    )
+
+    assert result is None
+    repo.get_match_by_id.assert_awaited_once_with("match_1", workspace_id="ws_b")
+
+
+def test_get_match_detail_defaults_empty_dimension_scores() -> None:
+    repo = MagicMock(spec=MatchingRepository)
+    repo.get_match_by_id = AsyncMock(return_value=make_match_record())
+    service = MatchingService(repo, MagicMock(), MagicMock(), MagicMock())
+
+    result = asyncio.run(
+        service.get_match_detail(
+            GetMatchDetailQuery(workspace=make_workspace(), match_id="match_1")
+        )
+    )
+
+    assert result is not None
+    assert result.dimension_scores == {
+        "required_skills": 0.0,
+        "preferred_skills": 0.0,
+        "project_experience": 0.0,
+        "domain_experience": 0.0,
+    }
+    # 构造响应模型不再因维度缺失而抛出校验异常（原 500 问题）
+    response = DimensionScores(**result.dimension_scores)
+    assert response.required_skills == 0.0
+
+
+def test_create_match_batches_extra_skill_name_lookup() -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = [
+        JobVersionSkill(
+            job_version_id="jv_1",
+            skill_id="skill_python",
+            requirement_type=RequirementType.REQUIRED.value,
+            weight=Decimal("1.0"),
+            confidence=Decimal("0.9"),
+            evidences=[],
+        )
+    ]
+
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    job_repo.get_skills_by_ids = AsyncMock(
+        return_value=[Skill(skill_id="skill_extra", name="额外技能", normalized_name="额外技能")]
+    )
+
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    session = MagicMock(spec=AsyncSession)
+    session.refresh = AsyncMock()
+
+    service = MatchingService(match_repo, job_repo, MagicMock(spec=ResumeRepository), session)
+    command = CreateMatchCommand(
+        workspace=make_workspace(),
+        target_job_id="job_1",
+        candidate_skills=[CandidateSkillInput(skill_id="skill_extra", skill_name="额外技能")],
+    )
+
+    result = asyncio.run(service.create_match(command))
+
+    assert result.status == MatchStatus.SUCCEEDED.value
+    job_repo.get_skills_by_ids.assert_awaited_once_with(["skill_extra"])
+    job_repo.get_skill_by_id.assert_not_awaited()
+
+
+def test_get_learning_path_uses_persisted_weekly_hours() -> None:
+    step = LearningPathStep(
+        learning_path_step_id="step_1",
+        learning_path_id="path_1",
+        match_id="match_1",
+        step_order=1,
+        title="掌握核心技能",
+        target_skills=["skill_python"],
+        estimated_weeks=3,
+        weekly_hours=20,
+        deliverable="完成综合 Demo",
+    )
+    row = LearningPathRow(
+        learning_path_id="path_1",
+        match_id="match_1",
+        target_job_id="job_1",
+        steps=[step],
+    )
+
+    repo = MagicMock(spec=MatchingRepository)
+    repo.get_learning_path_by_id = AsyncMock(return_value=row)
+    matching_service = MagicMock(spec=MatchingService)
+    matching_service.get_match_detail = AsyncMock(return_value=make_match_detail_result())
+
+    service = RecommendationService(repo, matching_service)
+    result = asyncio.run(
+        service.get_learning_path(
+            GetLearningPathQuery(workspace=make_workspace(), learning_path_id="path_1")
+        )
+    )
+
+    assert result is not None
+    assert result.total_hours == 60
+    assert result.expected_duration == "约3周（每周20小时）"

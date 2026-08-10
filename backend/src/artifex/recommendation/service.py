@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
-
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.matching.service import (
     GetMatchDetailQuery,
@@ -95,24 +93,14 @@ class GetLearningPathQuery:
     learning_path_id: str
 
 
-class RecommendationNotFoundError(LookupError):
-    pass
-
-
-class LearningPathNotFoundError(LookupError):
-    pass
-
-
 class RecommendationService:
     def __init__(
         self,
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
-        session: AsyncSession,
     ) -> None:
         self._matching_repository = matching_repository
         self._matching_service = matching_service
-        self._session = session
 
     async def create_recommendations(
         self, command: CreateRecommendationCommand
@@ -126,12 +114,6 @@ class RecommendationService:
         recommendation_id = f"rec_{uuid4().hex[:12]}"
         items: list[RecommendationItemResult] = []
         db_items: list[RecommendationItem] = []
-
-        self._matching_repository.add_recommendation(
-            recommendation_id=recommendation_id,
-            workspace_id=command.workspace.workspace_id,
-            match_id=command.match_id,
-        )
 
         missing_skills_sorted = sorted(
             match_result.missing_skills,
@@ -180,7 +162,7 @@ class RecommendationService:
         high_count = sum(1 for i in items if i.priority == "high")
         summary = f"根据匹配分析，您与岗位匹配度为{match_result.overall_score:.0%}，建议优先补齐{high_count}项核心技能。"
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         return RecommendationResult(
             recommendation_id=recommendation_id,
             match_id=command.match_id,
@@ -244,12 +226,6 @@ class RecommendationService:
         steps: list[LearningPathStepResult] = []
         db_steps: list[LearningPathStep] = []
 
-        self._matching_repository.add_learning_path(
-            learning_path_id=learning_path_id,
-            workspace_id=command.workspace.workspace_id,
-            match_id=command.match_id,
-        )
-
         missing_skills_sorted = sorted(
             match_result.missing_skills,
             key=lambda s: s.importance,
@@ -285,6 +261,7 @@ class RecommendationService:
                     title=step_title,
                     target_skills=skill_names,
                     estimated_weeks=weeks,
+                    weekly_hours=weekly_hours,
                     deliverable=deliverable,
                     resources=resources,
                 )
@@ -293,7 +270,7 @@ class RecommendationService:
         self._matching_repository.add_learning_path_steps(db_steps)
         await self._matching_repository.flush()
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         return LearningPathResult(
             learning_path_id=learning_path_id,
             match_id=command.match_id,
@@ -331,7 +308,7 @@ class RecommendationService:
         ]
 
         total_weeks = sum(s.estimated_weeks for s in steps)
-        weekly_hours = 10
+        weekly_hours = row.steps[0].weekly_hours or 10
         total_hours = total_weeks * weekly_hours
 
         return LearningPathResult(
@@ -437,11 +414,9 @@ __all__ = [
     "CreateRecommendationCommand",
     "GetLearningPathQuery",
     "GetRecommendationQuery",
-    "LearningPathNotFoundError",
     "LearningPathResult",
     "LearningPathStepResult",
     "RecommendationItemResult",
-    "RecommendationNotFoundError",
     "RecommendationResult",
     "RecommendationService",
 ]

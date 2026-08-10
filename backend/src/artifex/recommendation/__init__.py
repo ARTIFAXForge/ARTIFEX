@@ -5,11 +5,9 @@ from artifex.recommendation.service import (
     CreateRecommendationCommand,
     GetLearningPathQuery,
     GetRecommendationQuery,
-    LearningPathNotFoundError,
     LearningPathResult,
     LearningPathStepResult,
     RecommendationItemResult,
-    RecommendationNotFoundError,
     RecommendationResult,
     RecommendationService,
 )
@@ -19,11 +17,9 @@ __all__ = [
     "CreateRecommendationCommand",
     "GetLearningPathQuery",
     "GetRecommendationQuery",
-    "LearningPathNotFoundError",
     "LearningPathResult",
     "LearningPathStepResult",
     "RecommendationItemResult",
-    "RecommendationNotFoundError",
     "RecommendationResult",
     "RecommendationService",
 ]
