@@ -49,9 +49,62 @@ type AuthContext = {
   workspaceId: string
 }
 
+type ReviewItemData = {
+  resource_type: 'job_version' | 'skill' | 'occupation_field'
+  resource_id: string
+  status: string
+  allowed_actions: string[]
+}
+
+type ReviewItemPageData = {
+  items: ReviewItemData[]
+}
+
+type ReviewTransitionData = {
+  resource_type: ReviewItemData['resource_type']
+  resource_id: string
+  action: string
+  from_status: string
+  status: string
+  allowed_actions: string[]
+  audit_id: string
+}
+
+type AuditItemData = {
+  audit_id: string
+  actor_type: string
+  actor_id: string | null
+  action: string
+  resource_type: string
+  resource_id: string
+  before_data: Record<string, unknown> | null
+  after_data: Record<string, unknown> | null
+  request_id: string | null
+  created_at: string
+}
+
+type AuditLogPageData = {
+  items: AuditItemData[]
+}
+
 const previewOwner = {
   email: 'owner@example.com',
   password: 'preview-owner-password',
+}
+
+const previewReviewer = {
+  email: 'reviewer@example.com',
+  password: 'preview-reviewer-password',
+}
+
+const previewDataManager = {
+  email: 'data-manager@example.com',
+  password: 'preview-data-manager-password',
+}
+
+const previewUnassigned = {
+  email: 'unassigned@example.com',
+  password: 'preview-unassigned-password',
 }
 
 async function reservePort(): Promise<number> {
@@ -196,12 +249,26 @@ test('preview auth uses a real cookie, restores the session, scopes workspaces a
   assert.equal(wrongKnown.payload.error?.message, '邮箱或密码错误')
   assert.equal(wrongUnknown.payload.error?.message, wrongKnown.payload.error?.message)
 
+  const invalidEmail = await request<unknown>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'not-an-email', password: 'password' }),
+  })
+  const extraField = await request<unknown>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ ...previewOwner, actor_id: 'spoofed' }),
+  })
+  assert.equal(invalidEmail.response.status, 400)
+  assert.equal(invalidEmail.payload.error?.code, 'VALIDATION_ERROR')
+  assert.equal(extraField.response.status, 400)
+  assert.equal(extraField.payload.error?.code, 'VALIDATION_ERROR')
+
   const login = await loginPreview(baseUrl)
   const setCookie = login.response.headers.get('set-cookie') ?? ''
   assert.match(setCookie, /^artifex_session=[^;]+;/)
   assert.match(setCookie, /Path=\/api\/v1/i)
   assert.match(setCookie, /HttpOnly/i)
   assert.match(setCookie, /SameSite=Lax/i)
+  assert.match(setCookie, /Expires=/i)
   assert.equal(login.data.requires_bootstrap_completion, false)
 
   const recovered = await request<CurrentUserData>(baseUrl, '/auth/me', {
@@ -308,6 +375,42 @@ test('preview login returns Retry-After on the sixth failed attempt', async (con
   assert.equal(limited.payload.error?.code, 'HTTP_429')
 })
 
+test('preview keeps an authenticated account without workspaces able to restore and log out', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const login = await request<SessionData>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(previewUnassigned),
+  })
+  assert.equal(login.response.status, 200)
+  assert.equal(login.payload.data.email, previewUnassigned.email)
+  assert.equal(login.payload.data.requires_bootstrap_completion, false)
+
+  const cookie = responseCookie(login.response)
+  const me = await request<CurrentUserData>(baseUrl, '/auth/me', {
+    headers: { Cookie: cookie },
+  })
+  assert.equal(me.response.status, 200)
+  assert.equal(me.payload.data.email, previewUnassigned.email)
+  assert.deepEqual(me.payload.data.workspaces, [])
+
+  const logout = await fetch(`${baseUrl}/auth/logout`, {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'X-CSRF-Token': login.payload.data.csrf_token,
+    },
+  })
+  assert.equal(logout.status, 204)
+  assert.match(logout.headers.get('set-cookie') ?? '', /Max-Age=0/i)
+
+  const afterLogout = await request<unknown>(baseUrl, '/auth/me', {
+    headers: { Cookie: cookie },
+  })
+  assert.equal(afterLogout.response.status, 401)
+})
+
 test('preview bootstrap replaces the restricted session and refreshes current user data', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())
@@ -385,6 +488,208 @@ test('preview bootstrap replaces the restricted session and refreshes current us
     },
   })
   assert.equal(business.response.status, 200)
+})
+
+test('preview review transitions inject identity, enforce action permissions and preserve conflicts', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+  const dataManager = await loginPreview(baseUrl, previewDataManager)
+  const queue = await businessRequest<ReviewItemPageData>(
+    baseUrl,
+    '/review-items',
+    owner.auth,
+  )
+  const item = queue.payload.data.items[0]
+  assert.ok(item)
+  assert.equal(item.status, 'needs_review')
+
+  const spoofedActor = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'approve',
+        expected_status: 'needs_review',
+        actor_id: 'usr_spoofed',
+      }),
+    },
+  )
+  assert.equal(spoofedActor.response.status, 400)
+  assert.equal(spoofedActor.payload.error?.code, 'VALIDATION_ERROR')
+
+  const managerCannotReview = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    dataManager.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'approve',
+        expected_status: 'needs_review',
+      }),
+    },
+  )
+  assert.equal(managerCannotReview.response.status, 403)
+  assert.equal(managerCannotReview.payload.error?.code, 'HTTP_403')
+
+  const reviewerCannotEdit = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    reviewer.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'withdraw',
+        expected_status: 'needs_review',
+      }),
+    },
+  )
+  assert.equal(reviewerCannotEdit.response.status, 403)
+  assert.equal(reviewerCannotEdit.payload.error?.code, 'HTTP_403')
+
+  const missingNote = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    reviewer.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'reject',
+        expected_status: 'needs_review',
+      }),
+    },
+  )
+  assert.equal(missingNote.response.status, 400)
+  assert.equal(missingNote.payload.error?.code, 'REVIEW_NOTE_REQUIRED')
+
+  const approved = await businessRequest<ReviewTransitionData>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    reviewer.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'approve',
+        expected_status: 'needs_review',
+        note: '证据完整，审核通过',
+      }),
+    },
+  )
+  assert.equal(approved.response.status, 200)
+  assert.deepEqual(approved.payload.data, {
+    resource_type: item.resource_type,
+    resource_id: item.resource_id,
+    action: 'approve',
+    from_status: 'needs_review',
+    status: 'approved',
+    allowed_actions: ['publish', 'withdraw'],
+    audit_id: approved.payload.data.audit_id,
+  })
+
+  const stale = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'publish',
+        expected_status: 'needs_review',
+      }),
+    },
+  )
+  assert.equal(stale.response.status, 409)
+  assert.equal(stale.payload.error?.code, 'REVIEW_STATUS_CONFLICT')
+
+  const reviewerStillCannotEdit = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    reviewer.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'withdraw',
+        expected_status: 'approved',
+      }),
+    },
+  )
+  assert.equal(reviewerStillCannotEdit.response.status, 403)
+
+  const withdrawn = await businessRequest<ReviewTransitionData>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    dataManager.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'withdraw',
+        expected_status: 'approved',
+      }),
+    },
+  )
+  assert.equal(withdrawn.response.status, 200)
+  assert.equal(withdrawn.payload.data.status, 'draft')
+  assert.deepEqual(withdrawn.payload.data.allowed_actions, ['submit'])
+
+  const audit = await businessRequest<AuditLogPageData>(
+    baseUrl,
+    `/audit-logs?resource_type=${item.resource_type}&resource_id=${encodeURIComponent(item.resource_id)}`,
+    owner.auth,
+  )
+  assert.equal(audit.response.status, 200)
+  const transitionAudit = audit.payload.data.items.find(
+    (entry) => entry.audit_id === withdrawn.payload.data.audit_id,
+  )
+  assert.deepEqual(transitionAudit, {
+    audit_id: withdrawn.payload.data.audit_id,
+    actor_id: 'usr_preview_data_manager',
+    action: 'review.withdraw',
+    resource_type: item.resource_type,
+    resource_id: item.resource_id,
+    before_data: { status: 'approved' },
+    after_data: { status: 'draft' },
+    request_id: null,
+    actor_type: 'user',
+    created_at: transitionAudit?.created_at,
+  })
+
+  const invalidTransition = await businessRequest<unknown>(
+    baseUrl,
+    `/review-items/${item.resource_type}/${item.resource_id}/transitions`,
+    reviewer.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'approve',
+        expected_status: 'draft',
+      }),
+    },
+  )
+  assert.equal(invalidTransition.response.status, 409)
+  assert.equal(
+    invalidTransition.payload.error?.code,
+    'REVIEW_TRANSITION_CONFLICT',
+  )
+
+  const missing = await businessRequest<unknown>(
+    baseUrl,
+    '/review-items/skill/missing/transitions',
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'submit',
+        expected_status: 'draft',
+      }),
+    },
+  )
+  assert.equal(missing.response.status, 404)
+  assert.equal(missing.payload.error?.code, 'REVIEW_ITEM_NOT_FOUND')
 })
 
 test('preview API keeps write, list, detail and child-item state aligned', async (context) => {

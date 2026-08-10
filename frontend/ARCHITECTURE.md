@@ -1,6 +1,6 @@
 # ARTIFEX 前端架构与功能实现约定
 
-> 文档状态：`v1.1`，已对齐 AI 原生工作台规范 v2.0。
+> 文档状态：`v1.2`，已对齐 AI 原生工作台规范 v2.0、Cookie Session 身份与统一审核写流程。
 >
 > 适用范围：`frontend/` 下的页面、业务功能、API 封装、样式与测试。
 >
@@ -34,7 +34,7 @@
 4. 本地 Mock；
 5. 现有前端类型和页面。
 
-共享 Mock 独有的接口或字段不能被当成正式能力。`cancel` 等功能只有进入正式契约并确认真实后端行为后才能实现。批量 JD 已由正式契约的 `items` 数组和仓库后端支持，前端只负责解析、校验和提交用户明确提供的岗位数据，不从非结构化文件推断字段。`rerun`、`retry-failed` 和条目明细已经进入正式契约、仓库后端与前端；前端必须保留终态守卫、确认提示、冲突反馈和新任务跳转。
+共享 Mock 独有的接口或字段不能被当成正式能力。Mock 只证明预览适配器的请求形状和内存状态流转，不证明真实 FastAPI 中间件、Cookie/CSRF 属性、数据库事务、权限策略或第三方 SSO。`cancel` 等功能只有进入正式契约并确认真实后端行为后才能实现。批量 JD 已由正式契约的 `items` 数组和仓库后端支持，前端只负责解析、校验和提交用户明确提供的岗位数据，不从非结构化文件推断字段。`rerun`、`retry-failed` 和条目明细已经进入正式契约、仓库后端与前端；前端必须保留终态守卫、确认提示、冲突反馈和新任务跳转。
 
 ### 2.3 视觉层与业务层分离
 
@@ -82,6 +82,14 @@ frontend/src/
 │     ├─ recentNavigation.ts
 │     └─ useNavigationDialog.ts
 ├─ features/
+│  ├─ auth/
+│  │  ├─ api.ts
+│  │  ├─ authContext.ts
+│  │  ├─ authState.ts
+│  │  ├─ authValidation.ts
+│  │  ├─ AuthProvider.tsx
+│  │  ├─ LoginPage.tsx
+│  │  └─ UserMenu.tsx
 │  ├─ task-workbench/
 │  │  ├─ TaskWorkbenchPage.css
 │  │  └─ TaskWorkbenchPage.tsx
@@ -113,6 +121,7 @@ frontend/src/
 │  │  └─ taskActions.ts
 │  └─ reviews/
 │     ├─ api.ts
+│     ├─ reviewActions.ts
 │     ├─ reviewPresentation.ts
 │     ├─ ReviewCenterPage.css
 │     └─ ReviewCenterPage.tsx
@@ -125,6 +134,7 @@ frontend/src/
 | 文件或目录 | 当前职责 | 不应承担 |
 | --- | --- | --- |
 | `api/client.ts` | 统一基础 URL、请求、响应信封和 API 错误 | 业务字段翻译、页面提示、组件状态 |
+| `features/auth/` | 恢复 Cookie Session、维护 CSRF/工作区请求上下文、密码与 SSO 登录、Owner 初始化、工作区切换、退出和登录表单校验 | 保存服务端会话凭据、伪造用户/工作区、在客户端生成审核操作者身份 |
 | `components/navigation/navigationConfig.ts` | 统一维护模块分组、可用状态、标签和当前页面映射 | 页面渲染、业务 API、访问历史存储 |
 | `components/navigation/recentNavigation.ts` | 在当前浏览器本地保存带时间戳的有限条最近访问记录、隐藏偏好，并负责旧版本迁移和清空 | 跨设备同步、用户鉴权、页面跳转 |
 | `components/navigation/NavigationIcon.tsx` | 为应用框架和导航窗格提供 ARTIFEX 原创线性图标 | 复制第三方品牌资产、承载导航状态 |
@@ -153,9 +163,10 @@ frontend/src/
 | `polling.ts` | 定义活动状态、4 秒起步退避和连续失败暂停规则 | 发起网络请求、持有 React 状态 |
 | `taskActions.ts` | 定义 rerun 与 retry-failed 的终态和失败条目守卫 | 发起网络请求、显示确认界面 |
 | `health/api.ts` | 封装基础健康与依赖健康接口 | 推断未返回的服务状态 |
-| `reviews/api.ts` | 封装统一审核队列 GET 请求及六态、资源类型、动作类型 | transition 请求、身份推断或页面状态 |
+| `reviews/api.ts` | 封装统一审核队列查询与 transition 请求，以及六态、资源类型、动作和结果类型 | 身份推断、角色策略或页面状态；请求体不得出现 `actor_id` |
+| `reviews/reviewActions.ts` | 取服务端 `allowed_actions` 与当前工作区角色的交集，校验说明必填，构造不含操作者身份的 transition 请求，并应用服务端返回的新状态 | 代替服务端最终权限校验、生成 `actor_id` 或发起网络请求 |
 | `reviews/reviewPresentation.ts` | 集中维护审核状态、资源类型和动作中文映射及未知值降级 | 网络请求、权限判断或状态迁移 |
-| `ReviewCenterPage.tsx` | 编排审核队列的资源类型/六态筛选、分页、加载、空态、错误和只读动作展示 | 在身份来源未确认时发送 transition、伪造动作或充当资源详情页 |
+| `ReviewCenterPage.tsx` | 编排审核队列筛选、分页、详情和受约束的 transition；提供二次确认、驳回/归档说明、403/404/409 反馈、状态刷新与提交防重 | 提交 `actor_id`、绕过 `allowed_actions`/角色守卫、代替服务端权限校验或充当资源详情页 |
 | `jobs/` | 岗位列表、开放领域筛选、可恢复详情、草稿创建与版本更新 | 伪造 Evidence 正文、实现静态契约中的规划操作 |
 | `skills/` | 技能列表、创建、合并确认及迁移统计 | 技能详情/编辑接口、绕过合并冲突 |
 | `graphs/` | 适配运行时岗位/领域投影、快照构建与内联 JSON 导出 | 假设静态通用 nodes/edges 或下载 URL 契约 |
@@ -178,7 +189,7 @@ frontend/src/
 | 岗位库 | 岗位知识 → 岗位库 | 列表筛选、草稿创建、版本更新、技能/证据 ID 查看 | `/app/resources/jobs/:jobId` 可刷新恢复 | 4 个真实操作已接入 |
 | 技能库 | 岗位知识 → 技能库 | 筛选、创建、合并及迁移统计 | 合并使用二阶段确认 | 3 个真实操作已接入 |
 | 能力图谱 | 岗位知识 → 能力图谱 | 岗位/领域投影、快照构建与 JSON 导出 | 页面按真实运行时形状，不伪造静态 Graph | 4 个真实操作已接入 |
-| 审核队列 | 治理 → 审核队列 | 岗位版本、技能、领域的资源类型/六态筛选、分页和 `allowed_actions` 展示 | 身份来源确认后再接入 transition | GET 纵向切片已实现 |
+| 审核队列 | 治理 → 审核队列 | 岗位版本、技能、领域的资源类型/六态筛选、分页和 `allowed_actions` 展示 | Cookie Session 下按 `allowed_actions` 与角色开放 transition；驳回/归档说明必填，动作使用确认对话框 | 读取与写入纵向切片已实现 |
 | 审计记录 | 治理 → 审计记录 | 按资源定位请求、操作者和前后数据 | 只读展开 | GET 已接入 |
 | 健康检查 | 暂无可见入口 | 仅保留请求封装 | 待产品确认 | 部分实现 |
 | 数据清洗与质量 | 规划：数据管理 | 清洗结果、重复与质量证据 | 待真实接口 | 未实现 |
@@ -319,21 +330,21 @@ git diff --check
 
 ## 8. 当前前后端协同基线
 
-截至 2026-08-07 当前工作区：
+截至 2026-08-10 当前工作区：
 
-- 仓库后端真实注册健康、数据源、领域、导入任务、岗位、技能、图谱、统一审核和审计共 22 条唯一路径、28 个 HTTP 操作；
-- 正式 OpenAPI 共 39 条路径、46 个操作，另有 18 个规划操作尚未落真实后端；
-- 前端封装全部 28 个真实操作，为其中 26 个提供可见交互或状态；依赖健康查询作为预留状态能力，审核 transition 因可信 `actor_id` 缺失保持只读；
+- 仓库后端已经注册身份与工作区、健康、数据源、领域、导入任务、岗位、技能、图谱、统一审核和审计等当前前端所需能力；是否可用按具体 Router、请求模型和测试逐项确认，不在文档中固化易过期的路径或操作总数；
+- 正式 OpenAPI 同时包含已实现与规划能力；前端只为当前 FastAPI 已注册且经过核对的能力提供入口，不以静态契约中的总量推断运行时完成度；
+- Cookie Session、CSRF 和工作区请求上下文已经接入；审核 transition 请求不含 `actor_id`，后端从认证 `principal` 注入身份，前端按 `allowed_actions` 与角色开放动作；
 - 任务工作台只通过 `GET /health` 显示服务可用性，不在首页聚合业务指标；
-- 数据源创建/列表、领域四个 CRUD、审核队列 GET、导入任务创建/列表/详情/条目/重跑/失败重试及依赖健康已具备正式请求链路；
+- 数据源创建/列表、领域 CRUD、审核队列读取/迁移、导入任务创建/列表/详情/条目/重跑/失败重试及依赖健康已具备正式请求链路；
 - 仓库后端已经在应用生命周期中启动 Import Worker，并实现清洗、抽取、任务进度与失败记录；部署环境中的实际状态推进仍需联调确认；
 - 确定性清洗、岗位抽取和技能关系写入已经接入 Import Worker；
 - `result` 字段在仓库后端与共享 Mock 之间结构不同；
 - `result_id` 由共享 Mock 返回，仓库后端尚未生成；
 - 导入任务条目明细、`rerun` 和 `retry-failed` 已进入正式契约、仓库后端和前端；共享 Mock 与真实部署仍需稳定样本联调；
-- 共享服务已提供岗位、技能、导入任务、领域和审核数据；2026-07-23 通过 Vite 代理只读实测审核队列含 21 条记录、三种资源类型和六态样本，未发送 transition 请求；
-- 岗位、技能、图谱和审计的 12 个真实操作均已有前端页面；新岗位发现、演化、简历、匹配、推荐、学习路径和评测的 18 个操作仍为规划能力。
-- 后端尚无 Workspace、Session、Message、通用 Run/Event、Artifact、运行时 Approval、附件、身份或权限 API；不能把当前 ImportTask 和业务审核包装成完整 AI 助手。
+- 本地预览服务提供岗位、技能、导入任务、领域、审核和身份数据，但它只证明预览流程，不证明真实 FastAPI 权限、事务、第三方 SSO 或部署行为；
+- 岗位、技能、图谱和审计的当前后端能力均已有前端页面；新岗位发现、演化、简历、匹配、推荐、学习路径和评测仍需逐项核对运行时实现，不以固定数量描述；
+- 后端已有 Workspace 和身份权限 API，但尚无 Agent Session、Message、通用 Run/Event、Artifact、运行时 Approval 或附件契约；不能把 Cookie Session、ImportTask 和业务审核包装成完整 AI 助手。
 
 当上述状态变化时，先更新 OpenAPI和本节，再实现依赖该变化的页面。
 
@@ -341,7 +352,7 @@ git diff --check
 
 1. 联调确认部署环境中的 Worker、状态流转、进度、轮询间隔和终止条件；
 2. 统一 `result`、`result_id`、时间、message、required/nullable 和错误响应；
-3. 明确统一审核 `actor_id` 的正式来源，并准备 note-required、404、409 的稳定无污染 transition 样本；
+3. 使用真实 Cookie Session 和多角色账号验证审核 transition 的 `allowed_actions`、服务端 `actor_id` 注入、驳回/归档说明、403、404、409、审计记录和重复提交防护；
 4. 将现有核心纯逻辑测试扩展到 React 组件、请求竞态和端到端链路，并接入覆盖率门禁；
 5. 将当前 History API 路由补充 React 组件/E2E 回归，确认真实部署的 404 fallback；
 6. 收敛 Graph 静态 OpenAPI 与运行时 Router/Service 的请求响应形状；

@@ -7,6 +7,7 @@ import {
   AUTH_SSO_REDIRECT_MAX_AGE_MS,
   AUTH_WORKSPACE_STORAGE_KEY,
   buildLoginHref,
+  clearSSOCallbackParameters,
   clearSessionMetadata,
   consumePendingSSORedirect,
   getSSOLoginFeedback,
@@ -158,6 +159,21 @@ describe('auth redirect helpers', () => {
     assert.equal(getSSOLoginFeedback('?provider=wechat'), null)
   })
 
+  it('clears one-time SSO callback parameters and preserves other state', () => {
+    assert.equal(
+      clearSSOCallbackParameters(
+        '?redirect=%2Fapp%2Freviews&sso_result=error&operation=login&provider=wechat&error=INVALID_SSO_STATE&source=notification',
+      ),
+      '?redirect=%2Fapp%2Freviews&source=notification',
+    )
+    assert.equal(
+      clearSSOCallbackParameters(
+        '?sso_result=success&operation=login&provider=feishu',
+      ),
+      '',
+    )
+  })
+
   it('accepts only matching HTTP authorization results', () => {
     const authorization = {
       provider: 'wechat' as const,
@@ -180,6 +196,21 @@ describe('auth redirect helpers', () => {
     assert.throws(() =>
       resolveSSOAuthorizationUrl(
         { ...authorization, authorization_url: 'javascript:alert(1)' },
+        'wechat',
+      ),
+    )
+    assert.throws(() =>
+      resolveSSOAuthorizationUrl(
+        { ...authorization, authorization_url: 'https://evil.test/login' },
+        'wechat',
+      ),
+    )
+    assert.throws(() =>
+      resolveSSOAuthorizationUrl(
+        {
+          ...authorization,
+          authorization_url: 'http://open.weixin.qq.com/connect/qrconnect',
+        },
         'wechat',
       ),
     )

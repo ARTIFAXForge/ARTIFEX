@@ -33,6 +33,19 @@ const ssoErrorMessages: Record<string, string> = {
   UNSUPPORTED_SSO_PROVIDER: '当前不支持该第三方登录方式。',
 }
 
+const ssoAuthorizationHosts: Record<SSOProvider, string> = {
+  feishu: 'accounts.feishu.cn',
+  dingtalk: 'login.dingtalk.com',
+  wechat: 'open.weixin.qq.com',
+}
+
+const ssoCallbackParameters = [
+  'sso_result',
+  'operation',
+  'provider',
+  'error',
+] as const
+
 export function resolveSafeAppRedirect(
   search: string,
   origin = 'http://localhost',
@@ -182,6 +195,16 @@ export function getSSOLoginFeedback(search: string): SSOLoginFeedback | null {
   return null
 }
 
+export function clearSSOCallbackParameters(search: string): string {
+  const parameters = new URLSearchParams(search)
+  for (const parameter of ssoCallbackParameters) {
+    parameters.delete(parameter)
+  }
+
+  const nextSearch = parameters.toString()
+  return nextSearch ? `?${nextSearch}` : ''
+}
+
 export function resolveSSOAuthorizationUrl(
   authorization: SSOAuthorizationData,
   expectedProvider: SSOProvider,
@@ -195,7 +218,10 @@ export function resolveSSOAuthorizationUrl(
   }
 
   const target = new URL(authorization.authorization_url, origin)
-  if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+  if (
+    target.protocol !== 'https:' ||
+    target.hostname !== ssoAuthorizationHosts[expectedProvider]
+  ) {
     throw new Error('身份服务返回了不安全的第三方登录地址。')
   }
 

@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, Clock3, PanelRightOpen, Plus, Search } from 'lucide-react'
+import {
+  Building2,
+  ChevronDown,
+  Clock3,
+  PanelRightOpen,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react'
 import { formatVersionTimestamp } from './buildInfo'
 import { GlobalNavigationPanel } from './components/navigation/GlobalNavigationPanel'
 import { NavigationIcon } from './components/navigation/NavigationIcon'
@@ -604,9 +612,21 @@ function NoWorkspacePage() {
     isLogoutPending,
     switchWorkspace,
     logout,
+    retry,
   } = useAuth()
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
   if (!user) return <AuthLoadingPage />
+
+  async function refreshWorkspaceAccess() {
+    if (isRefreshing) return
+    setIsRefreshing(true)
+    try {
+      await retry()
+    } finally {
+      setIsRefreshing(false)
+    }
+  }
 
   return (
     <div className="app-shell app-shell--workbench">
@@ -626,10 +646,28 @@ function NoWorkspacePage() {
         </div>
       </header>
       <main className="auth-empty-workspace">
-        <div>
-          <p>WORKSPACE ACCESS</p>
-          <h1>暂无可访问的 Workspace</h1>
-          <span>账号已通过服务器验证，但当前没有 Workspace 权限。请联系组织管理员。</span>
+        <div className="auth-empty-workspace__content">
+          <span className="auth-empty-workspace__icon" aria-hidden="true">
+            <Building2 size={24} strokeWidth={1.7} />
+          </span>
+          <p className="auth-empty-workspace__eyebrow">工作区权限</p>
+          <h1>账号已登录，暂未加入工作区</h1>
+          <p className="auth-empty-workspace__description">
+            请联系组织管理员发送邀请或分配工作区权限。权限更新后，可在这里重新检查，无需再次登录。
+          </p>
+          <button
+            className="auth-empty-workspace__refresh"
+            type="button"
+            disabled={isRefreshing}
+            onClick={() => void refreshWorkspaceAccess()}
+          >
+            <RefreshCw
+              className={isRefreshing ? 'auth-empty-workspace__spinner' : undefined}
+              size={16}
+              aria-hidden="true"
+            />
+            {isRefreshing ? '正在检查…' : '重新检查权限'}
+          </button>
         </div>
       </main>
     </div>

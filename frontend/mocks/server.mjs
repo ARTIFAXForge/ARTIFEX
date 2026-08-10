@@ -60,6 +60,40 @@ const reviews = [...reviewExample.data.items]
 const audits = [...auditExample.data.items]
 const graphSnapshots = new Map()
 
+const reviewTransitions = {
+  draft: { submit: 'needs_review' },
+  needs_review: {
+    approve: 'approved',
+    reject: 'rejected',
+    withdraw: 'draft',
+  },
+  approved: { publish: 'published', withdraw: 'draft' },
+  rejected: { submit: 'needs_review' },
+  published: { archive: 'archived' },
+  archived: {},
+}
+const reviewActions = new Set([
+  'submit',
+  'approve',
+  'reject',
+  'withdraw',
+  'publish',
+  'archive',
+])
+const reviewStatuses = new Set(Object.keys(reviewTransitions))
+const reviewRequestFields = new Set(['action', 'expected_status', 'note'])
+const reviewRoles = new Set(['owner', 'admin', 'reviewer'])
+const reviewEditRoles = new Set(['owner', 'admin', 'data_manager'])
+const loginRequestFields = new Set(['email', 'password'])
+const bootstrapRequestFields = new Set([
+  'email',
+  'password',
+  'display_name',
+  'organization_name',
+  'workspace_name',
+])
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u
+
 let sequence = 1
 function nextId(prefix) {
   sequence += 1
@@ -125,6 +159,52 @@ addPreviewUser({
   ],
 })
 
+addPreviewUser({
+  user_id: 'usr_preview_reviewer',
+  email: 'reviewer@example.com',
+  password: 'preview-reviewer-password',
+  display_name: '预览审核员',
+  bootstrap: false,
+  bootstrap_consumed: false,
+  workspaces: [
+    {
+      organization_id: 'org_preview',
+      organization_name: 'ARTIFEX Preview',
+      workspace_id: 'ws_preview_primary',
+      workspace_name: '岗位研究',
+      role: 'reviewer',
+    },
+  ],
+})
+
+addPreviewUser({
+  user_id: 'usr_preview_data_manager',
+  email: 'data-manager@example.com',
+  password: 'preview-data-manager-password',
+  display_name: '预览数据管理员',
+  bootstrap: false,
+  bootstrap_consumed: false,
+  workspaces: [
+    {
+      organization_id: 'org_preview',
+      organization_name: 'ARTIFEX Preview',
+      workspace_id: 'ws_preview_primary',
+      workspace_name: '岗位研究',
+      role: 'data_manager',
+    },
+  ],
+})
+
+addPreviewUser({
+  user_id: 'usr_preview_unassigned',
+  email: 'unassigned@example.com',
+  password: 'preview-unassigned-password',
+  display_name: '待分配用户',
+  bootstrap: false,
+  bootstrap_consumed: false,
+  workspaces: [],
+})
+
 function parseCookies(request) {
   return Object.fromEntries(
     String(request.headers.cookie ?? '')
@@ -140,12 +220,12 @@ function parseCookies(request) {
   )
 }
 
-function sessionCookie(token) {
-  return `${sessionCookieName}=${token}; Path=/api/v1; HttpOnly; SameSite=Lax`
+function sessionCookie(token, expiresAt) {
+  return `${sessionCookieName}=${token}; Path=/api/v1; HttpOnly; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}`
 }
 
-function csrfCookie(token) {
-  return `${csrfCookieName}=${token}; Path=/; SameSite=Lax`
+function csrfCookie(token, expiresAt) {
+  return `${csrfCookieName}=${token}; Path=/; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}`
 }
 
 function expiredSessionCookie() {
@@ -186,7 +266,13 @@ function currentSession(request) {
   const token = parseCookies(request)[sessionCookieName]
   const session = token ? sessions.get(token) : null
   const user = session ? usersById.get(session.user_id) : null
-  if (!session || session.revoked || !user) {
+  if (
+    !session ||
+    session.revoked ||
+    Date.parse(session.expires_at) <= Date.now() ||
+    !user
+  ) {
+    if (session) session.revoked = true
     return fail(401, 'HTTP_401', '需要登录', 'req_preview_unauthorized')
   }
   return { session, user }
@@ -257,6 +343,17 @@ function findById(items, key, value) {
   return items.find((item) => item[key] === value)
 }
 
+function canRunReviewTransition(role, action) {
+  return (action === 'approve' || action === 'reject'
+    ? reviewRoles
+    : reviewEditRoles
+  ).has(role)
+}
+
+function reviewAllowedActions(status) {
+  return Object.keys(reviewTransitions[status] ?? {})
+}
+
 function graphJob(jobId) {
   const job = jobs.find((item) => item.job_id === jobId)
   if (!job) return null
@@ -295,7 +392,18 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   }
 
   if (method === 'POST' && parts.join('/') === 'auth/login') {
-    if (typeof body.email !== 'string' || typeof body.password !== 'string' || !body.email || !body.password) {
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((field) => !loginRequestFields.has(field)) ||
+      typeof body.email !== 'string' ||
+      body.email.length > 254 ||
+      !emailPattern.test(body.email.trim()) ||
+      typeof body.password !== 'string' ||
+      body.password.length < 1 ||
+      body.password.length > 128
+    ) {
       return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_login_validation')
     }
     const email = body.email.trim().toLowerCase()
@@ -313,8 +421,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       body: ok(sessionData(session, user), 'req_preview_login'),
       headers: {
         'Set-Cookie': [
-          sessionCookie(session.token),
-          csrfCookie(session.csrf_token),
+          sessionCookie(session.token, session.expires_at),
+          csrfCookie(session.csrf_token, session.expires_at),
         ],
       },
     }
@@ -357,8 +465,20 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (!identity.session.bootstrap_restricted) {
       return fail(409, 'HTTP_409', 'owner 账号已经完成初始化', 'req_preview_bootstrap_conflict')
     }
-    const requiredFields = ['email', 'password', 'display_name', 'organization_name', 'workspace_name']
-    if (requiredFields.some((field) => typeof body[field] !== 'string' || !body[field].trim())) {
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((field) => !bootstrapRequestFields.has(field)) ||
+      [...bootstrapRequestFields].some(
+        (field) => typeof body[field] !== 'string' || !body[field].trim(),
+      ) ||
+      body.email.length > 254 ||
+      !emailPattern.test(body.email.trim()) ||
+      [body.display_name, body.organization_name, body.workspace_name].some(
+        (value) => value.trim().length > 200,
+      )
+    ) {
       return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_bootstrap_validation')
     }
     if (body.password.length < 15 || body.password.length > 128) {
@@ -387,8 +507,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       body: ok(sessionData(session, identity.user), 'req_preview_bootstrap_complete'),
       headers: {
         'Set-Cookie': [
-          sessionCookie(session.token),
-          csrfCookie(session.csrf_token),
+          sessionCookie(session.token, session.expires_at),
+          csrfCookie(session.csrf_token, session.expires_at),
         ],
       },
     }
@@ -574,17 +694,56 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_reviews') }
     }
     if (method === 'POST' && parts[1] && parts[3] === 'transitions') {
+      if (
+        body === null ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).some((field) => !reviewRequestFields.has(field)) ||
+        !reviewActions.has(body.action) ||
+        !reviewStatuses.has(body.expected_status) ||
+        (
+          body.note !== undefined &&
+          body.note !== null &&
+          (typeof body.note !== 'string' || !body.note.trim())
+        )
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      if (!canRunReviewTransition(access.workspace.role, body.action)) {
+        return fail(403, 'HTTP_403', '当前角色不能执行该审核状态迁移')
+      }
       const item = reviews.find((entry) => entry.resource_type === parts[1] && entry.resource_id === parts[2])
       if (!item) return fail(404, 'REVIEW_ITEM_NOT_FOUND', '审核资源不存在')
-      if (!body.actor_id || !body.action || !body.expected_status) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
-      if (body.expected_status !== item.status || !item.allowed_actions.includes(body.action)) return fail(409, 'REVIEW_STATE_CONFLICT', '审核状态已变化或迁移不合法')
-      if (['reject', 'archive'].includes(body.action) && !body.note?.trim()) return fail(400, 'VALIDATION_ERROR', '驳回或归档必须填写说明')
+      if (body.expected_status !== item.status) {
+        return fail(409, 'REVIEW_STATUS_CONFLICT', '审核资源状态已变化')
+      }
+      const targetStatus = reviewTransitions[item.status]?.[body.action]
+      if (!targetStatus) {
+        return fail(409, 'REVIEW_TRANSITION_CONFLICT', '当前状态不允许执行该审核动作')
+      }
+      if (['reject', 'archive'].includes(body.action) && body.note == null) {
+        return fail(400, 'REVIEW_NOTE_REQUIRED', '该审核动作必须填写说明')
+      }
       const from = item.status
-      const nextStatus = { submit: 'needs_review', approve: 'approved', reject: 'rejected', withdraw: 'draft', publish: 'published', archive: 'archived' }
-      const nextActions = { draft: ['submit'], needs_review: ['approve', 'reject', 'withdraw'], approved: ['publish', 'archive'], rejected: ['submit', 'archive'], published: ['archive'], archived: [] }
-      item.status = nextStatus[body.action]
-      item.allowed_actions = nextActions[item.status]
-      return { status: 200, body: ok({ resource_type: item.resource_type, resource_id: item.resource_id, action: body.action, from_status: from, status: item.status, allowed_actions: item.allowed_actions, audit_id: nextId('audit') }, 'req_preview_review_transition') }
+      item.status = targetStatus
+      item.allowed_actions = reviewAllowedActions(item.status)
+      const auditId = nextId('audit')
+      audits.unshift({
+        audit_id: auditId,
+        actor_type: 'user',
+        actor_id: access.user.user_id,
+        action: `review.${body.action}`,
+        resource_type: item.resource_type,
+        resource_id: item.resource_id,
+        before_data: { status: from },
+        after_data: {
+          status: item.status,
+          ...(body.note ? { note: body.note.trim() } : {}),
+        },
+        request_id: null,
+        created_at: now(),
+      })
+      return { status: 200, body: ok({ resource_type: item.resource_type, resource_id: item.resource_id, action: body.action, from_status: from, status: item.status, allowed_actions: item.allowed_actions, audit_id: auditId }, 'req_preview_review_transition') }
     }
   }
 

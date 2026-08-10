@@ -1,11 +1,15 @@
 import {
+  BellRing,
   CirclePlay,
   Eye,
   EyeOff,
+  Feather,
   LoaderCircle,
   LockKeyhole,
   Mail,
+  MessageCircleMore,
   RefreshCw,
+  type LucideIcon,
 } from 'lucide-react'
 import {
   useEffect,
@@ -22,11 +26,22 @@ import {
 } from './api'
 import { useAuth } from './authContext'
 import {
+  clearSSOCallbackParameters,
   getSSOLoginFeedback,
   resolveSafeAppRedirect,
   resolveSSOAuthorizationUrl,
   writePendingSSORedirect,
 } from './authState'
+import {
+  AUTH_EMAIL_MAX_LENGTH,
+  AUTH_NAME_MAX_LENGTH,
+  AUTH_PASSWORD_MAX_LENGTH,
+  hasValidationErrors,
+  validateBootstrapInput,
+  validateLoginInput,
+  type BootstrapField,
+  type LoginField,
+} from './authValidation'
 import './LoginPage.css'
 
 type FormError = {
@@ -41,18 +56,10 @@ type LoginScaffoldProps = {
   variant?: 'default' | 'bootstrap' | 'status'
 }
 
-const ssoMethodVisuals: Record<SSOProvider, { iconSrc: string }> = {
-  wechat: {
-    iconSrc: 'https://cdn.simpleicons.org/wechat/07C160',
-  },
-  feishu: {
-    iconSrc:
-      'https://p1-hera.feishucdn.com/tos-cn-i-jbbdkfciu3/84a9f036fe2b44f99b899fff4beeb963~tplv-jbbdkfciu3-image:100:100.image',
-  },
-  dingtalk: {
-    iconSrc:
-      'https://img.alicdn.com/imgextra/i3/O1CN017PqYP51OX3bSJGxQY_!!6000000001714-2-tps-200-200.png',
-  },
+const ssoMethodIcons: Record<SSOProvider, LucideIcon> = {
+  wechat: MessageCircleMore,
+  feishu: Feather,
+  dingtalk: BellRing,
 }
 
 function getSessionStorage() {
@@ -211,17 +218,14 @@ function SSOLoginMethods({
         provider,
         window.location.origin,
       )
-      const searchParameters = new URLSearchParams(window.location.search)
-      if (searchParameters.has('redirect')) {
-        writePendingSSORedirect(
-          getSessionStorage(),
-          resolveSafeAppRedirect(
-            window.location.search,
-            window.location.origin,
-          ),
+      writePendingSSORedirect(
+        getSessionStorage(),
+        resolveSafeAppRedirect(
+          window.location.search,
           window.location.origin,
-        )
-      }
+        ),
+        window.location.origin,
+      )
       window.location.assign(authorizationUrl)
     } catch (requestError) {
       setError(describeSSORequestError(requestError))
@@ -238,7 +242,7 @@ function SSOLoginMethods({
       >
         {methods.map((method) => {
           const isPending = method.id === pendingProvider
-          const visual = ssoMethodVisuals[method.id]
+          const ProviderIcon = ssoMethodIcons[method.id]
 
           return (
             <button
@@ -255,14 +259,7 @@ function SSOLoginMethods({
                 {isPending ? (
                   <LoaderCircle className="login-spinner" />
                 ) : (
-                  <img
-                    src={visual.iconSrc}
-                    alt=""
-                    width="24"
-                    height="24"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                  />
+                  <ProviderIcon size={21} strokeWidth={1.8} />
                 )}
               </span>
               <span>
@@ -291,17 +288,44 @@ function SSOLoginMethods({
 function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
   const { login } = useAuth()
   const errorId = useId()
+  const emailErrorId = useId()
+  const passwordErrorId = useId()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<string | null>(null)
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0)
+  const [submitAttempted, setSubmitAttempted] = useState(false)
+  const [touchedFields, setTouchedFields] = useState<
+    Partial<Record<LoginField, boolean>>
+  >({})
   const ssoMethods = methods.filter(isSSOMethod)
   const passwordEnabled = methods.some(
     (method) => method.id === 'password' && method.type === 'local',
   )
-  const callbackFeedback = getSSOLoginFeedback(window.location.search)
+  const [callbackFeedback] = useState(() =>
+    getSSOLoginFeedback(window.location.search),
+  )
+  const validationErrors = validateLoginInput({ email, password })
+  const emailError =
+    submitAttempted || touchedFields.email
+      ? validationErrors.email
+      : undefined
+  const passwordError =
+    submitAttempted || touchedFields.password
+      ? validationErrors.password
+      : undefined
+
+  useEffect(() => {
+    const nextSearch = clearSSOCallbackParameters(window.location.search)
+    if (nextSearch === window.location.search) return
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+    )
+  }, [])
 
   useEffect(() => {
     if (retryAfterSeconds <= 0) return
@@ -315,13 +339,22 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
     event.preventDefault()
     if (isSubmitting || retryAfterSeconds > 0) return
 
-    setError(null)
+    setSubmitAttempted(true)
+    if (hasValidationErrors(validationErrors)) {
+      const form = event.currentTarget
+      window.requestAnimationFrame(() =>
+        form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      )
+      return
+    }
+
+    setRequestError(null)
     setIsSubmitting(true)
     try {
       await login({ email: email.trim(), password })
     } catch (requestError) {
       const describedError = describeRequestError(requestError)
-      setError(describedError.message)
+      setRequestError(describedError.message)
       setRetryAfterSeconds(describedError.retryAfterSeconds ?? 0)
     } finally {
       setIsSubmitting(false)
@@ -341,7 +374,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
       {ssoMethods.length > 0 && passwordEnabled && (
         <div className="login-divider" aria-hidden="true">
           <span />
-          <small>OR</small>
+          <small>或</small>
           <span />
         </div>
       )}
@@ -350,56 +383,68 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
         <form className="login-email-form" onSubmit={handleSubmit} noValidate>
           <div className="login-field-group">
             <label htmlFor="login-email">
-              Email <span aria-hidden="true">*</span>
+              邮箱 <span aria-hidden="true">*</span>
             </label>
-            <div className="login-input-shell">
+            <div
+              className={`login-input-shell${emailError ? ' is-invalid' : ''}`}
+            >
               <Mail aria-hidden="true" size={18} strokeWidth={1.8} />
               <input
                 id="login-email"
                 name="email"
                 type="email"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  setRequestError(null)
+                }}
+                onBlur={() =>
+                  setTouchedFields((fields) => ({ ...fields, email: true }))
+                }
                 autoComplete="email"
                 inputMode="email"
                 spellCheck={false}
-                placeholder="hello@company.com"
+                placeholder="name@company.com"
                 required
+                maxLength={AUTH_EMAIL_MAX_LENGTH}
                 autoFocus
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? errorId : undefined}
+                aria-invalid={emailError ? true : undefined}
+                aria-describedby={emailError ? emailErrorId : undefined}
               />
             </div>
+            {emailError && (
+              <small id={emailErrorId} className="login-field-error">
+                {emailError}
+              </small>
+            )}
           </div>
 
           <div className="login-field-group">
-            <div className="login-password-label">
-              <label htmlFor="login-password">
-                Password <span aria-hidden="true">*</span>
-              </label>
-              <button
-                className="login-forgot-password"
-                type="button"
-                disabled
-                title="密码找回接口暂未接入"
-              >
-                Forgot password?
-              </button>
-            </div>
-            <div className="login-input-shell login-input-shell--password">
+            <label htmlFor="login-password">
+              密码 <span aria-hidden="true">*</span>
+            </label>
+            <div
+              className={`login-input-shell login-input-shell--password${passwordError ? ' is-invalid' : ''}`}
+            >
               <LockKeyhole aria-hidden="true" size={18} strokeWidth={1.8} />
               <input
                 id="login-password"
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  setRequestError(null)
+                }}
+                onBlur={() =>
+                  setTouchedFields((fields) => ({ ...fields, password: true }))
+                }
                 autoComplete="current-password"
-                placeholder="Enter password"
+                placeholder="输入密码"
                 required
-                maxLength={128}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? errorId : undefined}
+                maxLength={AUTH_PASSWORD_MAX_LENGTH}
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? passwordErrorId : undefined}
               />
               <button
                 className="login-password-visibility"
@@ -415,21 +460,28 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
                 )}
               </button>
             </div>
+            {passwordError && (
+              <small id={passwordErrorId} className="login-field-error">
+                {passwordError}
+              </small>
+            )}
           </div>
 
-          {error && (
-            <p id={errorId} className="login-form__error" role="alert">
-              {error}
-              {retryAfterSeconds > 0 && ` ${retryAfterSeconds} 秒后可重试。`}
-            </p>
+          {requestError && (
+            <div className="login-form__error" role="alert">
+              <p id={errorId}>{requestError}</p>
+              {retryAfterSeconds > 0 && (
+                <span role="status" aria-live="polite">
+                  {retryAfterSeconds} 秒后可重试。
+                </span>
+              )}
+            </div>
           )}
 
           <button
             className="login-email-submit"
             type="submit"
-            disabled={
-              isSubmitting || retryAfterSeconds > 0 || !email || !password
-            }
+            disabled={isSubmitting || retryAfterSeconds > 0}
           >
             {isSubmitting && (
               <LoaderCircle className="login-spinner" aria-hidden="true" />
@@ -438,18 +490,9 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
               ? '正在验证…'
               : retryAfterSeconds > 0
                 ? `${retryAfterSeconds} 秒后重试`
-                : 'Sign in'}
+                : '登录'}
           </button>
         </form>
-      )}
-
-      {passwordEnabled && (
-        <p className="login-register-prompt">
-          还没有账号？
-          <button type="button" disabled title="注册接口暂未接入">
-            注册
-          </button>
-        </p>
       )}
     </>
   )
@@ -457,7 +500,13 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
 
 function BootstrapForm() {
   const { bootstrapSession, completeBootstrap, user } = useAuth()
-  const errorId = useId()
+  const requestErrorId = useId()
+  const emailErrorId = useId()
+  const displayNameErrorId = useId()
+  const organizationErrorId = useId()
+  const workspaceErrorId = useId()
+  const passwordErrorId = useId()
+  const passwordConfirmationErrorId = useId()
   const passwordHintId = useId()
   const [email, setEmail] = useState(bootstrapSession?.email ?? user?.email ?? '')
   const [displayName, setDisplayName] = useState(
@@ -469,17 +518,45 @@ function BootstrapForm() {
   const [passwordConfirmation, setPasswordConfirmation] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<string | null>(null)
+  const [submitAttempted, setSubmitAttempted] = useState(false)
+  const [touchedFields, setTouchedFields] = useState<
+    Partial<Record<BootstrapField, boolean>>
+  >({})
+  const validationInput = {
+    email,
+    display_name: displayName,
+    organization_name: organizationName,
+    workspace_name: workspaceName,
+    password,
+    passwordConfirmation,
+  }
+  const validationErrors = validateBootstrapInput(validationInput)
+
+  function visibleFieldError(field: BootstrapField) {
+    return submitAttempted || touchedFields[field]
+      ? validationErrors[field]
+      : undefined
+  }
+
+  function markTouched(field: BootstrapField) {
+    setTouchedFields((fields) => ({ ...fields, [field]: true }))
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (isSubmitting) return
-    if (password !== passwordConfirmation) {
-      setError('两次输入的密码不一致。')
+
+    setSubmitAttempted(true)
+    if (hasValidationErrors(validationErrors)) {
+      const form = event.currentTarget
+      window.requestAnimationFrame(() =>
+        form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      )
       return
     }
 
-    setError(null)
+    setRequestError(null)
     setIsSubmitting(true)
     try {
       await completeBootstrap({
@@ -490,7 +567,7 @@ function BootstrapForm() {
         workspace_name: workspaceName.trim(),
       })
     } catch (requestError) {
-      setError(describeRequestError(requestError).message)
+      setRequestError(describeRequestError(requestError).message)
     } finally {
       setIsSubmitting(false)
     }
@@ -500,72 +577,151 @@ function BootstrapForm() {
     <form
       className="login-email-form login-email-form--bootstrap"
       onSubmit={handleSubmit}
+      noValidate
     >
       <div className="login-bootstrap-grid">
         <div className="login-field-group">
           <label htmlFor="bootstrap-email">
-            Owner 邮箱 <span aria-hidden="true">*</span>
+            首位所有者邮箱 <span aria-hidden="true">*</span>
           </label>
-          <div className="login-input-shell">
+          <div
+            className={`login-input-shell${visibleFieldError('email') ? ' is-invalid' : ''}`}
+          >
             <Mail aria-hidden="true" size={18} strokeWidth={1.8} />
             <input
               id="bootstrap-email"
               name="email"
               type="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value)
+                setRequestError(null)
+              }}
+              onBlur={() => markTouched('email')}
               autoComplete="email"
+              inputMode="email"
+              spellCheck={false}
+              maxLength={AUTH_EMAIL_MAX_LENGTH}
               required
               autoFocus
+              aria-invalid={visibleFieldError('email') ? true : undefined}
+              aria-describedby={
+                visibleFieldError('email') ? emailErrorId : undefined
+              }
             />
           </div>
+          {visibleFieldError('email') && (
+            <small id={emailErrorId} className="login-field-error">
+              {visibleFieldError('email')}
+            </small>
+          )}
         </div>
 
         <div className="login-field-group">
           <label htmlFor="bootstrap-display-name">
             显示名称 <span aria-hidden="true">*</span>
           </label>
-          <div className="login-input-shell login-input-shell--plain">
+          <div
+            className={`login-input-shell login-input-shell--plain${visibleFieldError('display_name') ? ' is-invalid' : ''}`}
+          >
             <input
               id="bootstrap-display-name"
               name="displayName"
               value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
+              onChange={(event) => {
+                setDisplayName(event.target.value)
+                setRequestError(null)
+              }}
+              onBlur={() => markTouched('display_name')}
               autoComplete="name"
+              maxLength={AUTH_NAME_MAX_LENGTH}
               required
+              aria-invalid={
+                visibleFieldError('display_name') ? true : undefined
+              }
+              aria-describedby={
+                visibleFieldError('display_name')
+                  ? displayNameErrorId
+                  : undefined
+              }
             />
           </div>
+          {visibleFieldError('display_name') && (
+            <small id={displayNameErrorId} className="login-field-error">
+              {visibleFieldError('display_name')}
+            </small>
+          )}
         </div>
 
         <div className="login-field-group">
           <label htmlFor="bootstrap-organization">
-            Organization 名称 <span aria-hidden="true">*</span>
+            组织名称 <span aria-hidden="true">*</span>
           </label>
-          <div className="login-input-shell login-input-shell--plain">
+          <div
+            className={`login-input-shell login-input-shell--plain${visibleFieldError('organization_name') ? ' is-invalid' : ''}`}
+          >
             <input
               id="bootstrap-organization"
               name="organizationName"
               value={organizationName}
-              onChange={(event) => setOrganizationName(event.target.value)}
+              onChange={(event) => {
+                setOrganizationName(event.target.value)
+                setRequestError(null)
+              }}
+              onBlur={() => markTouched('organization_name')}
               autoComplete="organization"
+              maxLength={AUTH_NAME_MAX_LENGTH}
               required
+              aria-invalid={
+                visibleFieldError('organization_name') ? true : undefined
+              }
+              aria-describedby={
+                visibleFieldError('organization_name')
+                  ? organizationErrorId
+                  : undefined
+              }
             />
           </div>
+          {visibleFieldError('organization_name') && (
+            <small id={organizationErrorId} className="login-field-error">
+              {visibleFieldError('organization_name')}
+            </small>
+          )}
         </div>
 
         <div className="login-field-group">
           <label htmlFor="bootstrap-workspace">
-            Workspace 名称 <span aria-hidden="true">*</span>
+            工作区名称 <span aria-hidden="true">*</span>
           </label>
-          <div className="login-input-shell login-input-shell--plain">
+          <div
+            className={`login-input-shell login-input-shell--plain${visibleFieldError('workspace_name') ? ' is-invalid' : ''}`}
+          >
             <input
               id="bootstrap-workspace"
               name="workspaceName"
               value={workspaceName}
-              onChange={(event) => setWorkspaceName(event.target.value)}
+              onChange={(event) => {
+                setWorkspaceName(event.target.value)
+                setRequestError(null)
+              }}
+              onBlur={() => markTouched('workspace_name')}
+              maxLength={AUTH_NAME_MAX_LENGTH}
               required
+              aria-invalid={
+                visibleFieldError('workspace_name') ? true : undefined
+              }
+              aria-describedby={
+                visibleFieldError('workspace_name')
+                  ? workspaceErrorId
+                  : undefined
+              }
             />
           </div>
+          {visibleFieldError('workspace_name') && (
+            <small id={workspaceErrorId} className="login-field-error">
+              {visibleFieldError('workspace_name')}
+            </small>
+          )}
         </div>
       </div>
 
@@ -573,19 +729,30 @@ function BootstrapForm() {
         <label htmlFor="bootstrap-password">
           设置密码 <span aria-hidden="true">*</span>
         </label>
-        <div className="login-input-shell login-input-shell--password">
+        <div
+          className={`login-input-shell login-input-shell--password${visibleFieldError('password') ? ' is-invalid' : ''}`}
+        >
           <LockKeyhole aria-hidden="true" size={18} strokeWidth={1.8} />
           <input
             id="bootstrap-password"
             name="password"
             type={showPassword ? 'text' : 'password'}
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              setRequestError(null)
+            }}
+            onBlur={() => markTouched('password')}
             autoComplete="new-password"
             minLength={15}
-            maxLength={128}
+            maxLength={AUTH_PASSWORD_MAX_LENGTH}
             required
-            aria-describedby={passwordHintId}
+            aria-invalid={visibleFieldError('password') ? true : undefined}
+            aria-describedby={
+              visibleFieldError('password')
+                ? `${passwordHintId} ${passwordErrorId}`
+                : passwordHintId
+            }
           />
           <button
             className="login-password-visibility"
@@ -602,32 +769,57 @@ function BootstrapForm() {
           </button>
         </div>
         <small id={passwordHintId}>至少 15 个字符。</small>
+        {visibleFieldError('password') && (
+          <small id={passwordErrorId} className="login-field-error">
+            {visibleFieldError('password')}
+          </small>
+        )}
       </div>
 
       <div className="login-field-group">
         <label htmlFor="bootstrap-password-confirmation">
           确认密码 <span aria-hidden="true">*</span>
         </label>
-        <div className="login-input-shell login-input-shell--plain">
+        <div
+          className={`login-input-shell login-input-shell--plain${visibleFieldError('passwordConfirmation') ? ' is-invalid' : ''}`}
+        >
           <input
             id="bootstrap-password-confirmation"
             name="passwordConfirmation"
             type={showPassword ? 'text' : 'password'}
             value={passwordConfirmation}
-            onChange={(event) => setPasswordConfirmation(event.target.value)}
+            onChange={(event) => {
+              setPasswordConfirmation(event.target.value)
+              setRequestError(null)
+            }}
+            onBlur={() => markTouched('passwordConfirmation')}
             autoComplete="new-password"
             minLength={15}
-            maxLength={128}
+            maxLength={AUTH_PASSWORD_MAX_LENGTH}
             required
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
+            aria-invalid={
+              visibleFieldError('passwordConfirmation') ? true : undefined
+            }
+            aria-describedby={
+              visibleFieldError('passwordConfirmation')
+                ? passwordConfirmationErrorId
+                : undefined
+            }
           />
         </div>
+        {visibleFieldError('passwordConfirmation') && (
+          <small
+            id={passwordConfirmationErrorId}
+            className="login-field-error"
+          >
+            {visibleFieldError('passwordConfirmation')}
+          </small>
+        )}
       </div>
 
-      {error && (
-        <p id={errorId} className="login-form__error" role="alert">
-          {error}
+      {requestError && (
+        <p id={requestErrorId} className="login-form__error" role="alert">
+          {requestError}
         </p>
       )}
 
@@ -676,8 +868,8 @@ export function LoginPage() {
       heading={isBootstrap ? '完成首次初始化' : '登录'}
       description={
         isBootstrap
-          ? '创建首个 Owner、Organization 与 Workspace。'
-          : '选择当前已启用的登录方式继续。'
+          ? '创建首位所有者、组织与工作区。'
+          : '使用组织已启用的方式进入工作台。'
       }
       variant={isBootstrap ? 'bootstrap' : 'default'}
     >

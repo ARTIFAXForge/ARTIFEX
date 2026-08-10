@@ -287,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         (workspace) => workspace.workspace_id === workspaceId,
       )
       if (!nextWorkspace) {
-        throw new Error('当前账号无权访问该 Workspace。')
+        throw new Error('当前账号无权访问该工作区。')
       }
       if (nextWorkspace.workspace_id === currentWorkspaceRef.current?.workspace_id) {
         return

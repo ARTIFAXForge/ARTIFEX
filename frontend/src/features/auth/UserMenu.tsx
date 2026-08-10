@@ -121,7 +121,7 @@ export function UserMenu({
       await onSwitchWorkspace(workspaceId)
       closeAndRestoreFocus()
     } catch {
-      setActionError('无法切换 Workspace，请稍后重试。')
+      setActionError('无法切换工作区，请稍后重试。')
     }
   }
 
@@ -155,7 +155,7 @@ export function UserMenu({
         ref={triggerRef}
         className="auth-user-menu__trigger"
         type="button"
-        aria-label={`账号菜单：${displayName}，当前 Workspace：${currentWorkspace?.workspace_name ?? '未选择'}`}
+        aria-label={`账号菜单：${displayName}，当前工作区：${currentWorkspace?.workspace_name ?? '未选择'}`}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={popoverId}
@@ -173,7 +173,7 @@ export function UserMenu({
         </span>
         <span className="auth-user-menu__trigger-copy">
           <strong>{displayName}</strong>
-          <small>{currentWorkspace?.workspace_name ?? '未选择 Workspace'}</small>
+          <small>{currentWorkspace?.workspace_name ?? '未选择工作区'}</small>
         </span>
         <ChevronDown
           className="auth-user-menu__chevron"
@@ -205,11 +205,11 @@ export function UserMenu({
 
           <dl className="auth-user-menu__summary">
             <div>
-              <dt>Organization</dt>
+              <dt>组织</dt>
               <dd>
                 <Building2 aria-hidden="true" size={14} strokeWidth={1.7} />
                 <span>
-                  {currentWorkspace?.organization_name ?? '暂无可访问的 Organization'}
+                  {currentWorkspace?.organization_name ?? '暂无可访问的组织'}
                 </span>
               </dd>
             </div>
@@ -227,7 +227,7 @@ export function UserMenu({
             className="auth-user-menu__workspaces"
             aria-labelledby={workspaceHeadingId}
           >
-            <h3 id={workspaceHeadingId}>Workspace</h3>
+            <h3 id={workspaceHeadingId}>工作区</h3>
             {user.workspaces.length > 0 ? (
               <div className="auth-user-menu__workspace-list">
                 {user.workspaces.map((workspace) => {
@@ -241,7 +241,7 @@ export function UserMenu({
                       key={workspace.workspace_id}
                       className={`auth-user-menu__workspace${isCurrent ? ' is-current' : ''}`}
                       type="button"
-                      aria-label={`${workspace.workspace_name}，${workspace.organization_name}，角色：${getRoleLabel(workspace.role)}${isCurrent ? '，当前 Workspace' : ''}`}
+                      aria-label={`${workspace.workspace_name}，${workspace.organization_name}，角色：${getRoleLabel(workspace.role)}${isCurrent ? '，当前工作区' : ''}`}
                       aria-pressed={isCurrent}
                       disabled={isCurrent || isActionPending}
                       onClick={() => {
@@ -270,7 +270,7 @@ export function UserMenu({
               </div>
             ) : (
               <p className="auth-user-menu__workspace-empty">
-                当前账号暂无可访问的 Workspace。
+                当前账号暂无可访问的工作区。
               </p>
             )}
           </section>

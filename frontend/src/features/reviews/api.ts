@@ -50,7 +50,6 @@ export type GetReviewItemsOptions = {
 export type ReviewTransitionInput = {
   action: ReviewAction
   expected_status: ReviewStatus
-  actor_id: string
   note?: string
 }
 
@@ -86,10 +85,6 @@ export function getReviewItems(
   )
 }
 
-/**
- * Runtime transition access is intentionally kept separate from the read-only
- * review UI until a trusted authenticated actor_id is available.
- */
 export function transitionReviewItem(
   resourceType: ReviewResourceType,
   resourceId: string,

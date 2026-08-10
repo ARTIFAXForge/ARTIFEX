@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
@@ -15,6 +16,7 @@ import {
   Filter,
   GitBranch,
   Layers3,
+  LoaderCircle,
   LockKeyhole,
   RefreshCw,
   Search,
@@ -30,12 +32,15 @@ import {
 import { getOccupationFieldStatusMeta } from '../fields/fieldStatus'
 import {
   getReviewItems,
+  transitionReviewItem,
+  type ReviewAction,
   type ReviewItem,
   type ReviewItemPage,
   type ReviewResourceType,
   type ReviewStatus,
 } from './api'
 import {
+  getReviewActionLabel,
   getReviewResourceTypeMeta,
   getReviewStatusMeta,
   reviewResourceTypeOrder,
@@ -57,6 +62,13 @@ import {
   type ReviewCenterLocation,
   type ReviewCenterView,
 } from './reviewRequests'
+import {
+  applyReviewTransitionResult,
+  applyReviewTransitionToPage,
+  buildReviewTransitionInput,
+  getAvailableReviewActions,
+  reviewActionRequiresNote,
+} from './reviewActions'
 import './ReviewCenterPage.css'
 
 type ReviewCenterState =
@@ -80,6 +92,110 @@ type ReviewOccupationFieldState =
   | OccupationFieldDetailLoadState
 
 type ReviewFilterSection = 'status' | 'resource'
+
+type PendingReviewTransition = {
+  action: ReviewAction
+  item: ReviewItem
+}
+
+type ReviewTransitionFeedback = {
+  message: string
+  tone: 'error' | 'success'
+}
+
+type ReviewTransitionFailure = {
+  field: 'form' | 'note'
+  message: string
+  shouldRefresh: boolean
+}
+
+const reviewActionConfirmationCopy: Record<
+  ReviewAction,
+  { description: string; tone: 'danger' | 'primary' | 'secondary' }
+> = {
+  submit: {
+    description: '提交后，资源将进入待审核状态。',
+    tone: 'primary',
+  },
+  approve: {
+    description: '通过后，资源将进入待发布状态。',
+    tone: 'primary',
+  },
+  reject: {
+    description: '驳回后，资源需要根据说明修改并重新提交。',
+    tone: 'danger',
+  },
+  withdraw: {
+    description: '撤回后，资源将回到草稿状态。',
+    tone: 'secondary',
+  },
+  publish: {
+    description: '发布后，资源将成为当前可用版本。',
+    tone: 'primary',
+  },
+  archive: {
+    description: '归档后，资源将不再作为当前可用版本。',
+    tone: 'danger',
+  },
+}
+
+function getReviewTransitionFailure(error: unknown): ReviewTransitionFailure {
+  if (error instanceof ApiRequestError) {
+    if (error.status === 403) {
+      return {
+        field: 'form',
+        message: '当前角色没有执行此操作的权限，可能是工作区权限已经变化。',
+        shouldRefresh: false,
+      }
+    }
+    if (error.status === 404) {
+      return {
+        field: 'form',
+        message: '该审核资源已不存在，队列正在刷新。',
+        shouldRefresh: true,
+      }
+    }
+    if (error.status === 400 && error.code === 'REVIEW_NOTE_REQUIRED') {
+      return {
+        field: 'note',
+        message: '此操作必须填写说明。',
+        shouldRefresh: false,
+      }
+    }
+    if (error.status === 409) {
+      return {
+        field: 'form',
+        message: '资源状态已经变化，本次操作未执行，队列正在刷新。',
+        shouldRefresh: true,
+      }
+    }
+    if (error.status === 0) {
+      return {
+        field: 'form',
+        message: '无法连接审核服务，请检查网络后重试。',
+        shouldRefresh: false,
+      }
+    }
+    if (error.status >= 500) {
+      return {
+        field: 'form',
+        message: '审核服务暂时不可用，请稍后重试。',
+        shouldRefresh: false,
+      }
+    }
+    return {
+      field: 'form',
+      message: error.message,
+      shouldRefresh: false,
+    }
+  }
+
+  return {
+    field: 'form',
+    message: error instanceof Error ? error.message : '操作失败，请稍后重试。',
+    shouldRefresh: false,
+  }
+}
 
 const queueViewTabs: ReadonlyArray<{
   value: ReviewCenterView
@@ -338,6 +454,20 @@ export function ReviewCenterPage() {
   const [auditState, setAuditState] = useState<ReviewAuditState>({
     status: 'idle',
   })
+  const [selectedItemOverride, setSelectedItemOverride] =
+    useState<ReviewItem | null>(null)
+  const [pendingTransition, setPendingTransition] =
+    useState<PendingReviewTransition | null>(null)
+  const [transitionNote, setTransitionNote] = useState('')
+  const [transitionFieldError, setTransitionFieldError] = useState<string | null>(
+    null,
+  )
+  const [transitionFormError, setTransitionFormError] = useState<string | null>(
+    null,
+  )
+  const [transitionFeedback, setTransitionFeedback] =
+    useState<ReviewTransitionFeedback | null>(null)
+  const [isTransitionSubmitting, setIsTransitionSubmitting] = useState(false)
   const selectedTriggerRef = useRef<HTMLButtonElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const detailScrollRef = useRef<HTMLDivElement | null>(null)
@@ -346,6 +476,12 @@ export function ReviewCenterPage() {
   const filterButtonRef = useRef<HTMLButtonElement | null>(null)
   const filterMenuRef = useRef<HTMLDivElement | null>(null)
   const filterSubmenuCloseTimerRef = useRef<number | null>(null)
+  const transitionDialogRef = useRef<HTMLDialogElement | null>(null)
+  const transitionNoteRef = useRef<HTMLTextAreaElement | null>(null)
+  const transitionConfirmRef = useRef<HTMLButtonElement | null>(null)
+  const transitionFeedbackRef = useRef<HTMLDivElement | null>(null)
+  const transitionTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const transitionControllerRef = useRef<AbortController | null>(null)
   const reviewPageCacheRef = useRef(new Map<string, ReviewItemPage>())
   const occupationFieldLoaderRef = useRef(createOccupationFieldDetailLoader())
   const queueViewRefs = useRef<
@@ -381,6 +517,8 @@ export function ReviewCenterPage() {
           : null
 
       setSelectedKey(nextSelectedKey)
+      setSelectedItemOverride(null)
+      setTransitionFeedback(null)
       setActiveDetailTab(location.detailTab)
       setIsDetailOpen(Boolean(nextSelectedKey))
       setIsFilterMenuOpen(false)
@@ -446,6 +584,31 @@ export function ReviewCenterPage() {
       if (filterSubmenuCloseTimerRef.current !== null) {
         window.clearTimeout(filterSubmenuCloseTimerRef.current)
       }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!pendingTransition) return
+
+    const dialog = transitionDialogRef.current
+    if (dialog && !dialog.open) {
+      dialog.showModal()
+    }
+    const frame = window.requestAnimationFrame(() => {
+      if (reviewActionRequiresNote(pendingTransition.action)) {
+        transitionNoteRef.current?.focus()
+      } else {
+        transitionConfirmRef.current?.focus()
+      }
+    })
+
+    return () => window.cancelAnimationFrame(frame)
+  }, [pendingTransition])
+
+  useEffect(
+    () => () => {
+      transitionControllerRef.current?.abort()
     },
     [],
   )
@@ -528,12 +691,16 @@ export function ReviewCenterPage() {
     if (selectedKey) {
       return (
         visibleItems.find((item) => getReviewItemKey(item) === selectedKey) ??
+        (selectedItemOverride &&
+        getReviewItemKey(selectedItemOverride) === selectedKey
+          ? selectedItemOverride
+          : null) ??
         null
       )
     }
 
     return visibleItems[0] ?? null
-  }, [selectedKey, visibleItems])
+  }, [selectedItemOverride, selectedKey, visibleItems])
 
   const visibleSelectedKey = selectedItem
     ? getReviewItemKey(selectedItem)
@@ -736,6 +903,8 @@ export function ReviewCenterPage() {
     setSearchValue('')
     setPage(1)
     setSelectedKey(null)
+    setSelectedItemOverride(null)
+    setTransitionFeedback(null)
     setActiveDetailTab('summary')
     setAuditState({ status: 'idle' })
 
@@ -764,6 +933,8 @@ export function ReviewCenterPage() {
     setPage(1)
     setResourceTypeFilter(value)
     setSelectedKey(null)
+    setSelectedItemOverride(null)
+    setTransitionFeedback(null)
     setActiveDetailTab('summary')
     setIsDetailOpen(false)
     writeReviewCenterLocation(
@@ -793,6 +964,8 @@ export function ReviewCenterPage() {
       setPage(1)
       setStatusFilter(value)
       setSelectedKey(null)
+      setSelectedItemOverride(null)
+      setTransitionFeedback(null)
       setActiveDetailTab('summary')
       setIsDetailOpen(false)
       writeReviewCenterLocation(
@@ -812,6 +985,8 @@ export function ReviewCenterPage() {
     setPage(1)
     setStatusFilter(value)
     setSelectedKey(null)
+    setSelectedItemOverride(null)
+    setTransitionFeedback(null)
     setActiveDetailTab('summary')
     setIsDetailOpen(false)
     writeReviewCenterLocation(
@@ -827,6 +1002,8 @@ export function ReviewCenterPage() {
   function updateSearchValue(value: string) {
     setSearchValue(value)
     setSelectedKey(null)
+    setSelectedItemOverride(null)
+    setTransitionFeedback(null)
     setActiveDetailTab('summary')
     setIsDetailOpen(false)
     writeReviewCenterLocation(
@@ -845,6 +1022,8 @@ export function ReviewCenterPage() {
   ) {
     selectedTriggerRef.current = event.currentTarget
     setSelectedKey(getReviewItemKey(item))
+    setSelectedItemOverride(null)
+    setTransitionFeedback(null)
     setActiveDetailTab('summary')
     setIsDetailOpen(true)
     writeReviewCenterLocation({
@@ -895,6 +1074,137 @@ export function ReviewCenterPage() {
       requestKey: getReviewItemKey(selectedItem),
     })
     setOccupationFieldRequestVersion((version) => version + 1)
+  }
+
+  function openReviewTransition(
+    item: ReviewItem,
+    action: ReviewAction,
+    trigger: HTMLButtonElement,
+  ) {
+    if (
+      isTransitionSubmitting ||
+      !getAvailableReviewActions(item, currentWorkspace?.role).includes(action)
+    ) {
+      return
+    }
+
+    transitionTriggerRef.current = trigger
+    setTransitionNote('')
+    setTransitionFieldError(null)
+    setTransitionFormError(null)
+    setTransitionFeedback(null)
+    setPendingTransition({ action, item })
+  }
+
+  function closeReviewTransition(options: {
+    force?: boolean
+    restoreFocus?: boolean
+  } = {}) {
+    if (isTransitionSubmitting && !options.force) return
+
+    if (transitionDialogRef.current?.open) {
+      transitionDialogRef.current.close()
+    }
+    setPendingTransition(null)
+    setTransitionNote('')
+    setTransitionFieldError(null)
+    setTransitionFormError(null)
+
+    if (options.restoreFocus !== false) {
+      window.requestAnimationFrame(() => transitionTriggerRef.current?.focus())
+    }
+  }
+
+  function refreshReviewQueueAfterTransition() {
+    reviewPageCacheRef.current.clear()
+    setRequestVersion((version) => version + 1)
+  }
+
+  async function handleReviewTransitionSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+    if (!pendingTransition || isTransitionSubmitting) return
+
+    const validation = buildReviewTransitionInput(
+      pendingTransition.item,
+      currentWorkspace?.role,
+      pendingTransition.action,
+      transitionNote,
+    )
+    if (!validation.ok) {
+      if (validation.field === 'note') {
+        setTransitionFieldError(validation.message)
+        transitionNoteRef.current?.focus()
+      } else {
+        setTransitionFormError(validation.message)
+      }
+      return
+    }
+
+    setTransitionFieldError(null)
+    setTransitionFormError(null)
+    setIsTransitionSubmitting(true)
+    transitionControllerRef.current?.abort()
+    const controller = new AbortController()
+    transitionControllerRef.current = controller
+
+    try {
+      const result = await transitionReviewItem(
+        pendingTransition.item.resource_type,
+        pendingTransition.item.resource_id,
+        validation.input,
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+
+      const updatedItem = applyReviewTransitionResult(
+        pendingTransition.item,
+        result,
+      )
+      setSelectedItemOverride(updatedItem)
+      setSelectedKey(getReviewItemKey(updatedItem))
+      setState((currentState) =>
+        currentState.status === 'success'
+          ? {
+              ...currentState,
+              data: applyReviewTransitionToPage(currentState.data, result),
+            }
+          : currentState,
+      )
+      refreshReviewQueueAfterTransition()
+      setAuditRequestVersion((version) => version + 1)
+      setTransitionFeedback({
+        tone: 'success',
+        message: `${getReviewActionLabel(result.action)}已完成，当前状态为${getReviewStatusMeta(result.status).label}。`,
+      })
+      closeReviewTransition({ force: true, restoreFocus: false })
+      window.requestAnimationFrame(() => transitionFeedbackRef.current?.focus())
+    } catch (error: unknown) {
+      if (controller.signal.aborted) return
+
+      const failure = getReviewTransitionFailure(error)
+      if (failure.field === 'note') {
+        setTransitionFieldError(failure.message)
+        window.requestAnimationFrame(() => transitionNoteRef.current?.focus())
+        return
+      }
+      if (failure.shouldRefresh) {
+        setSelectedItemOverride(null)
+        setTransitionFeedback({ tone: 'error', message: failure.message })
+        refreshReviewQueueAfterTransition()
+        setAuditRequestVersion((version) => version + 1)
+        closeReviewTransition({ force: true, restoreFocus: false })
+        window.requestAnimationFrame(() => transitionFeedbackRef.current?.focus())
+        return
+      }
+      setTransitionFormError(failure.message)
+    } finally {
+      if (transitionControllerRef.current === controller) {
+        transitionControllerRef.current = null
+        setIsTransitionSubmitting(false)
+      }
+    }
   }
 
   function handleQueueViewKeyDown(
@@ -958,6 +1268,8 @@ export function ReviewCenterPage() {
     setState({ status: 'loading' })
     setIsDetailOpen(false)
     setSelectedKey(null)
+    setSelectedItemOverride(null)
+    setTransitionFeedback(null)
     setActiveDetailTab('summary')
     setPage((currentPage) =>
       direction === 'previous' ? Math.max(1, currentPage - 1) : currentPage + 1,
@@ -976,6 +1288,23 @@ export function ReviewCenterPage() {
   const selectedStatusMeta = selectedItem
     ? getReviewStatusMeta(selectedItem.status)
     : null
+  const availableReviewActions = selectedItem
+    ? getAvailableReviewActions(selectedItem, currentWorkspace?.role)
+    : []
+  const hasRoleRestrictedActions = Boolean(
+    selectedItem &&
+      selectedItem.allowed_actions.length > 0 &&
+      availableReviewActions.length === 0,
+  )
+  const pendingActionLabel = pendingTransition
+    ? getReviewActionLabel(pendingTransition.action)
+    : ''
+  const pendingActionCopy = pendingTransition
+    ? reviewActionConfirmationCopy[pendingTransition.action]
+    : null
+  const pendingActionRequiresNote = pendingTransition
+    ? reviewActionRequiresNote(pendingTransition.action)
+    : false
   const currentOccupationFieldRequestKey =
     selectedItem?.resource_type === 'occupation_field'
       ? getReviewItemKey(selectedItem)
@@ -1429,6 +1758,28 @@ export function ReviewCenterPage() {
           </div>
         </header>
 
+        <div className="review-transition-feedback-slot" aria-live="polite">
+          {transitionFeedback && (
+            <div
+              ref={transitionFeedbackRef}
+              className={`review-transition-feedback review-transition-feedback--${transitionFeedback.tone}`}
+              role={transitionFeedback.tone === 'error' ? 'alert' : 'status'}
+              tabIndex={-1}
+            >
+              <span>{transitionFeedback.message}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTransitionFeedback(null)
+                  detailHeadingRef.current?.focus()
+                }}
+              >
+                关闭
+              </button>
+            </div>
+          )}
+        </div>
+
         {isMineView ? (
           <div ref={detailScrollRef} className="review-detail__scroll">
             <header className="review-detail__hero review-detail__hero--mine">
@@ -1481,6 +1832,41 @@ export function ReviewCenterPage() {
                   </dd>
                 </div>
               </dl>
+              {availableReviewActions.length > 0 && (
+                <section
+                  className="review-detail__actions"
+                  aria-label="可用审核操作"
+                >
+                  <span>下一步操作</span>
+                  <div>
+                    {availableReviewActions.map((action) => {
+                      const actionCopy = reviewActionConfirmationCopy[action]
+                      return (
+                        <button
+                          key={action}
+                          className={`review-transition-trigger review-transition-trigger--${actionCopy.tone}`}
+                          type="button"
+                          disabled={isTransitionSubmitting}
+                          onClick={(event) =>
+                            openReviewTransition(
+                              selectedItem,
+                              action,
+                              event.currentTarget,
+                            )
+                          }
+                        >
+                          {getReviewActionLabel(action)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
+              {hasRoleRestrictedActions && (
+                <p className="review-detail__actions-restricted">
+                  当前角色可以查看此记录，但不能执行当前状态下的审核操作。
+                </p>
+              )}
             </header>
 
             {activeToolbarTab === 'summary' && (
@@ -1644,6 +2030,114 @@ export function ReviewCenterPage() {
           </div>
         )}
       </article>
+
+      <dialog
+        ref={transitionDialogRef}
+        className="review-transition-dialog"
+        aria-labelledby="review-transition-dialog-heading"
+        aria-describedby="review-transition-dialog-description"
+        onCancel={(event) => {
+          event.preventDefault()
+          closeReviewTransition()
+        }}
+      >
+        {pendingTransition && pendingActionCopy && (
+          <form
+            className="review-transition-dialog__form"
+            onSubmit={handleReviewTransitionSubmit}
+            aria-busy={isTransitionSubmitting || undefined}
+            noValidate
+          >
+            <header>
+              <p>审核状态变更</p>
+              <h2 id="review-transition-dialog-heading">
+                确认{pendingActionLabel}
+              </h2>
+            </header>
+
+            <div className="review-transition-dialog__body">
+              <p id="review-transition-dialog-description">
+                {pendingActionCopy.description}
+              </p>
+              <dl>
+                <div>
+                  <dt>资源</dt>
+                  <dd>{pendingTransition.item.title}</dd>
+                </div>
+                <div>
+                  <dt>当前状态</dt>
+                  <dd>{getReviewStatusMeta(pendingTransition.item.status).label}</dd>
+                </div>
+              </dl>
+
+              {pendingActionRequiresNote && (
+                <label className="review-transition-dialog__note">
+                  <span>
+                    {pendingTransition.action === 'reject'
+                      ? '驳回说明'
+                      : '归档说明'}
+                    <small>必填</small>
+                  </span>
+                  <textarea
+                    ref={transitionNoteRef}
+                    value={transitionNote}
+                    rows={4}
+                    required
+                    placeholder={
+                      pendingTransition.action === 'reject'
+                        ? '说明需要补充或修正的内容'
+                        : '说明本次归档原因'
+                    }
+                    aria-invalid={transitionFieldError ? true : undefined}
+                    aria-describedby={
+                      transitionFieldError
+                        ? 'review-transition-note-error'
+                        : undefined
+                    }
+                    disabled={isTransitionSubmitting}
+                    onChange={(event) => {
+                      setTransitionNote(event.target.value)
+                      if (transitionFieldError) setTransitionFieldError(null)
+                    }}
+                  />
+                  {transitionFieldError && (
+                    <small id="review-transition-note-error" role="alert">
+                      {transitionFieldError}
+                    </small>
+                  )}
+                </label>
+              )}
+
+              {transitionFormError && (
+                <p className="review-transition-dialog__error" role="alert">
+                  {transitionFormError}
+                </p>
+              )}
+            </div>
+
+            <footer>
+              <button
+                type="button"
+                disabled={isTransitionSubmitting}
+                onClick={() => closeReviewTransition()}
+              >
+                取消
+              </button>
+              <button
+                ref={transitionConfirmRef}
+                className={`review-transition-dialog__confirm review-transition-dialog__confirm--${pendingActionCopy.tone}`}
+                type="submit"
+                disabled={isTransitionSubmitting}
+              >
+                {isTransitionSubmitting && (
+                  <LoaderCircle className="review-transition-spinner" aria-hidden="true" />
+                )}
+                {isTransitionSubmitting ? '正在提交' : `确认${pendingActionLabel}`}
+              </button>
+            </footer>
+          </form>
+        )}
+      </dialog>
     </section>
   )
 }
