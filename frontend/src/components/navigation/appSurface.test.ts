@@ -44,3 +44,36 @@ describe('workspace transition feedback', () => {
     assert.doesNotMatch(resourceWorkspaceStyles, /@keyframes\s+workspace-content-sheen/)
   })
 })
+
+describe('resource workspace presentation safeguards', () => {
+  it('keeps responsive run metrics on the canonical rendered class', () => {
+    const metricRules = [
+      ...resourceWorkspaceStyles.matchAll(/\.rw-run-metrics\s*\{([^}]*)\}/g),
+    ]
+
+    assert.equal(metricRules.length, 3)
+    assert.match(metricRules[1][1], /grid-column\s*:\s*1\s*\/\s*-1/)
+    assert.match(metricRules[2][1], /grid-column\s*:\s*auto/)
+    assert.doesNotMatch(resourceWorkspaceStyles, /\.rw-run-card__metrics\s*\{/)
+  })
+
+  it('keeps solid focus outlines when color-mix is unsupported', () => {
+    const interactiveFocusRule = resourceWorkspaceStyles.match(
+      /\.resource-page :is\(button, input, select, textarea, summary, a\):focus-visible,\s*\.rw-drawer :is\(button, input, select, textarea, summary, a\):focus-visible\s*\{([^}]*)\}/,
+    )
+    const fieldFocusRule = resourceWorkspaceStyles.match(
+      /\.resource-page :is\(input, select, textarea\):focus,\s*\.rw-drawer :is\(input, select, textarea\):focus\s*\{([^}]*)\}/,
+    )
+
+    assert.ok(interactiveFocusRule)
+    assert.ok(fieldFocusRule)
+    assert.match(
+      interactiveFocusRule[1],
+      /outline\s*:\s*2px solid var\(--rw-accent\);\s*outline\s*:\s*2px solid color-mix/,
+    )
+    assert.match(
+      fieldFocusRule[1],
+      /outline\s*:\s*3px solid var\(--rw-accent-soft\);\s*outline\s*:\s*3px solid color-mix/,
+    )
+  })
+})

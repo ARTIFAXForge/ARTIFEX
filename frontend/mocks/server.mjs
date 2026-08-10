@@ -426,14 +426,28 @@ function reserveLoginAttempt(request, email) {
 }
 
 function releaseSuccessfulLogin(reservation) {
-  loginFailuresByAccount.delete(reservation.accountKey)
   const ipState = loginFailuresByIp.get(reservation.ipKey)
+  const timestamp = Date.now()
+
+  // reserveLoginAttempt rejects active or newly-created IP locks before
+  // credentials are checked. Keep that lock intact if this invariant is ever
+  // violated instead of allowing a successful account to clear a shared lock.
+  if (ipState?.locked_until > timestamp) return
+
+  loginFailuresByAccount.delete(reservation.accountKey)
   if (!ipState) return
-  ipState.attempts = Math.max(0, ipState.attempts - 1)
-  if (ipState.attempts === 0 && ipState.locked_until <= Date.now()) {
+
+  // Undo only this request's optimistic IP reservation. Failures from other
+  // accounts on the same address must continue to count toward the shared cap.
+  const attempts = Math.max(0, ipState.attempts - 1)
+  if (attempts === 0) {
     loginFailuresByIp.delete(reservation.ipKey)
   } else {
-    loginFailuresByIp.set(reservation.ipKey, ipState)
+    loginFailuresByIp.set(reservation.ipKey, {
+      ...ipState,
+      attempts,
+      locked_until: 0,
+    })
   }
 }
 

@@ -463,6 +463,54 @@ test('preview successful logins do not exhaust the shared IP failure bucket', as
   }
 })
 
+test('preview successful login preserves shared IP failures and an active lock blocks valid credentials', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  for (let attempt = 1; attempt <= 29; attempt += 1) {
+    const failed = await request<unknown>(baseUrl, '/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: `shared-ip-failure-${attempt}@example.com`,
+        password: `wrong-password-${attempt}`,
+      }),
+    })
+    assert.equal(failed.response.status, 401, `shared IP failure ${attempt}`)
+  }
+
+  const successful = await request<SessionData>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(previewOwner),
+  })
+  assert.equal(successful.response.status, 200)
+
+  const thresholdFailure = await request<unknown>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'shared-ip-threshold@example.com',
+      password: 'wrong-password-at-threshold',
+    }),
+  })
+  assert.equal(thresholdFailure.response.status, 401)
+
+  const lockingFailure = await request<unknown>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'shared-ip-locking@example.com',
+      password: 'wrong-password-that-locks',
+    }),
+  })
+  assert.equal(lockingFailure.response.status, 429)
+  assert.equal(lockingFailure.payload.error?.code, 'HTTP_429')
+
+  const validDuringLock = await request<SessionData>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(previewOwner),
+  })
+  assert.equal(validDuringLock.response.status, 429)
+  assert.equal(validDuringLock.payload.error?.code, 'HTTP_429')
+})
+
 test('preview exposes safe SSO authorization metadata and account binding state', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())

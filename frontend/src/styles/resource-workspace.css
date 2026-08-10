@@ -477,6 +477,7 @@
 
 .resource-page :is(button, input, select, textarea, summary, a):focus-visible,
 .rw-drawer :is(button, input, select, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--rw-accent);
   outline: 2px solid color-mix(in srgb, var(--rw-accent) 75%, white);
   outline-offset: 2px;
 }
@@ -558,6 +559,7 @@
 .resource-page :is(input, select, textarea):focus,
 .rw-drawer :is(input, select, textarea):focus {
   border-color: var(--rw-accent);
+  outline: 3px solid var(--rw-accent-soft);
   outline: 3px solid color-mix(in srgb, var(--rw-accent-soft) 72%, transparent);
 }
 
@@ -1580,7 +1582,7 @@
     grid-template-columns: minmax(190px, 1fr) minmax(190px, 1fr) auto;
   }
 
-  .rw-run-card__metrics {
+  .rw-run-metrics {
     grid-column: 1 / -1;
   }
 
@@ -1865,7 +1867,7 @@
     padding: 16px;
   }
 
-  .rw-run-card__metrics {
+  .rw-run-metrics {
     grid-column: auto;
   }
 
