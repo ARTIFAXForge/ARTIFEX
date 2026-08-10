@@ -192,6 +192,14 @@ class Settings(BaseSettings):
     qdrant_api_key: SecretStr | None = None
     qdrant_timeout_seconds: float = Field(default=10.0, gt=0)
 
+    # OpenAI-compatible embedding service (for example SiliconFlow/Qwen).
+    embedding_enabled: bool = False
+    embedding_base_url: str = "https://api.siliconflow.cn/v1"
+    embedding_api_key: SecretStr | None = None
+    embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    embedding_dimension: int = Field(default=1024, ge=1)
+    embedding_timeout_seconds: float = Field(default=30.0, gt=0)
+
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_user: str
