@@ -1,0 +1,456 @@
+{
+  "algorithm": "A10-Production",
+  "description": "基于 classified_records.jsonl 16,935 条真实 JD 训练的多类别朴素贝叶斯分类器",
+  "training": {
+    "jd_samples": 16935,
+    "resume_augment_samples": 62,
+    "total_samples": 16997,
+    "num_classes": 31,
+    "classes": [
+      "administration",
+      "artificial_intelligence",
+      "construction_real_estate",
+      "content_operations",
+      "customer_service",
+      "data_analytics",
+      "design_creative",
+      "ecommerce_operations",
+      "education_training",
+      "finance_accounting",
+      "financial_services",
+      "general_management",
+      "hardware_electronics",
+      "healthcare_pharma",
+      "human_resources",
+      "it_operations_support",
+      "legal_compliance",
+      "logistics_warehousing",
+      "manufacturing_production",
+      "marketing",
+      "mechanical_electrical_engineering",
+      "other_uncertain",
+      "procurement_supply_chain",
+      "product_management",
+      "project_management",
+      "quality_management",
+      "research_consulting",
+      "retail_hospitality",
+      "sales_business_development",
+      "software_development",
+      "software_testing"
+    ],
+    "class_distribution": {
+      "ecommerce_operations": 2572,
+      "sales_business_development": 1683,
+      "marketing": 1425,
+      "content_operations": 1288,
+      "data_analytics": 1126,
+      "human_resources": 813,
+      "finance_accounting": 719,
+      "product_management": 713,
+      "artificial_intelligence": 619,
+      "procurement_supply_chain": 540,
+      "quality_management": 516,
+      "hardware_electronics": 456,
+      "customer_service": 375,
+      "administration": 355,
+      "financial_services": 349,
+      "manufacturing_production": 347,
+      "retail_hospitality": 341,
+      "healthcare_pharma": 332,
+      "software_development": 316,
+      "it_operations_support": 264,
+      "research_consulting": 225,
+      "project_management": 222,
+      "logistics_warehousing": 221,
+      "general_management": 185,
+      "education_training": 175,
+      "construction_real_estate": 175,
+      "design_creative": 161,
+      "mechanical_electrical_engineering": 145,
+      "other_uncertain": 127,
+      "software_testing": 76,
+      "legal_compliance": 74
+    },
+    "cv_accuracy": 0.7041247944897288
+  },
+  "evaluation": {
+    "n_resumes": 13,
+    "n_jds": 10,
+    "regular": {
+      "top1": 0.75,
+      "mrr": 0.7951388888888888,
+      "ndcg@3": 0.35195904451706733,
+      "details": [
+        {
+          "resume": "baseline",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD01"
+        },
+        {
+          "resume": "zhangmin_finance",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD01"
+        },
+        {
+          "resume": "chendong_ds",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD02"
+        },
+        {
+          "resume": "liwei_dev",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD03"
+        },
+        {
+          "resume": "wangfang_mkt",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD04"
+        },
+        {
+          "resume": "zhaoxin_finance_ds",
+          "top1": 0,
+          "mrr": 0.25,
+          "ndcg@3": 0.0,
+          "best": "JD02"
+        },
+        {
+          "resume": "sunhao_dev_ds",
+          "top1": 0,
+          "mrr": 0.1111,
+          "ndcg@3": 0.0,
+          "best": "JD03"
+        },
+        {
+          "resume": "liuna_hr",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD06"
+        }
+      ]
+    },
+    "extreme": {
+      "top1": 0.4,
+      "mrr": 0.6066666666666667,
+      "ndcg@3": 0.29385574520455127,
+      "details": [
+        {
+          "resume": "chenming_exaggerated_dev",
+          "top1": 0,
+          "mrr": 0.5,
+          "ndcg@3": 0.2961,
+          "best": "JD03"
+        },
+        {
+          "resume": "zhangli_vague_ds",
+          "top1": 0,
+          "mrr": 0.3333,
+          "ndcg@3": 0.2346,
+          "best": "JD02"
+        },
+        {
+          "resume": "liuxia_sales_tech",
+          "top1": 0,
+          "mrr": 0.2,
+          "ndcg@3": 0.0,
+          "best": "JD02"
+        },
+        {
+          "resume": "huangjie_missing_critical",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD01"
+        },
+        {
+          "resume": "zhaowei_fresh_grad",
+          "top1": 1,
+          "mrr": 1.0,
+          "ndcg@3": 0.4693,
+          "best": "JD01"
+        }
+      ]
+    },
+    "overall": {
+      "top1": 0.6154,
+      "mrr": 0.7226,
+      "margin_star": 0.1546
+    },
+    "score_matrix": [
+      [
+        0.999608,
+        0.000148,
+        0.0,
+        0.0,
+        0.017757,
+        3e-06,
+        0.999367,
+        0.00016,
+        0.0,
+        0.000146
+      ],
+      [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.017622,
+        1e-06,
+        0.999759,
+        1.3e-05,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.998007,
+        0.000446,
+        2e-06,
+        0.980379,
+        0.0,
+        1.2e-05,
+        0.99615,
+        0.000928,
+        0.987942
+      ],
+      [
+        0.0,
+        0.003283,
+        0.975931,
+        0.0,
+        0.00319,
+        0.0,
+        0.0,
+        0.00359,
+        0.969274,
+        0.012013
+      ],
+      [
+        0.0,
+        5e-06,
+        0.0,
+        0.677028,
+        5e-06,
+        0.0,
+        1e-06,
+        3.9e-05,
+        0.0,
+        5e-06
+      ],
+      [
+        0.126057,
+        0.872911,
+        0.000329,
+        1e-06,
+        0.861616,
+        4e-06,
+        0.126024,
+        0.871387,
+        0.000722,
+        0.864649
+      ],
+      [
+        0.0,
+        0.320671,
+        0.672366,
+        0.0,
+        0.312567,
+        0.0,
+        6e-06,
+        0.319992,
+        0.668894,
+        0.320876
+      ],
+      [
+        1e-06,
+        0.0,
+        0.0,
+        0.0,
+        1e-06,
+        0.999833,
+        9e-06,
+        2e-06,
+        0.0,
+        0.0
+      ],
+      [
+        1e-06,
+        0.003053,
+        0.957509,
+        1e-06,
+        0.002966,
+        0.0,
+        1e-06,
+        0.003355,
+        0.951033,
+        0.011547
+      ],
+      [
+        0.0,
+        0.999389,
+        0.000662,
+        0.0,
+        0.981726,
+        0.0,
+        1.2e-05,
+        0.997526,
+        0.001137,
+        0.989306
+      ],
+      [
+        7.2e-05,
+        0.021937,
+        0.000156,
+        0.001015,
+        0.021387,
+        2.9e-05,
+        7.6e-05,
+        0.021892,
+        0.000343,
+        0.021646
+      ],
+      [
+        0.984919,
+        0.000761,
+        4e-06,
+        4e-06,
+        0.017985,
+        0.000316,
+        0.984684,
+        0.000772,
+        6e-06,
+        0.00075
+      ],
+      [
+        0.996914,
+        0.000172,
+        6e-06,
+        0.0,
+        0.017712,
+        1.6e-05,
+        0.996674,
+        0.000184,
+        7e-06,
+        0.00017
+      ]
+    ],
+    "score_matrix_keys": [
+      "baseline",
+      "zhangmin_finance",
+      "chendong_ds",
+      "liwei_dev",
+      "wangfang_mkt",
+      "zhaoxin_finance_ds",
+      "sunhao_dev_ds",
+      "liuna_hr",
+      "chenming_exaggerated_dev",
+      "zhangli_vague_ds",
+      "liuxia_sales_tech",
+      "huangjie_missing_critical",
+      "zhaowei_fresh_grad"
+    ],
+    "score_matrix_jds": [
+      "JD01",
+      "JD02",
+      "JD03",
+      "JD04",
+      "JD05",
+      "JD06",
+      "JD07",
+      "JD08",
+      "JD09",
+      "JD10"
+    ]
+  },
+  "resume_category_prediction": [
+    {
+      "resume": "baseline",
+      "declared_label": "财务",
+      "predicted_class": "finance_accounting",
+      "confidence": 0.9994
+    },
+    {
+      "resume": "zhangmin_finance",
+      "declared_label": "财务",
+      "predicted_class": "finance_accounting",
+      "confidence": 1.0
+    },
+    {
+      "resume": "chendong_ds",
+      "declared_label": "数据分析",
+      "predicted_class": "data_analytics",
+      "confidence": 0.9972
+    },
+    {
+      "resume": "liwei_dev",
+      "declared_label": "开发",
+      "predicted_class": "software_development",
+      "confidence": 0.9691
+    },
+    {
+      "resume": "wangfang_mkt",
+      "declared_label": "市场",
+      "predicted_class": "content_operations",
+      "confidence": 0.5563
+    },
+    {
+      "resume": "zhaoxin_finance_ds",
+      "declared_label": "财务数据分析",
+      "predicted_class": "data_analytics",
+      "confidence": 0.8185
+    },
+    {
+      "resume": "sunhao_dev_ds",
+      "declared_label": "开发",
+      "predicted_class": "software_development",
+      "confidence": 0.5336
+    },
+    {
+      "resume": "liuna_hr",
+      "declared_label": "人力资源",
+      "predicted_class": "human_resources",
+      "confidence": 0.9999
+    },
+    {
+      "resume": "chenming_exaggerated_dev",
+      "declared_label": "开发",
+      "predicted_class": "software_development",
+      "confidence": 0.9427
+    },
+    {
+      "resume": "zhangli_vague_ds",
+      "declared_label": "数据分析",
+      "predicted_class": "data_analytics",
+      "confidence": 0.9992
+    },
+    {
+      "resume": "liuxia_sales_tech",
+      "declared_label": "销售",
+      "predicted_class": "sales_business_development",
+      "confidence": 0.7507
+    },
+    {
+      "resume": "huangjie_missing_critical",
+      "declared_label": "财务",
+      "predicted_class": "finance_accounting",
+      "confidence": 0.9785
+    },
+    {
+      "resume": "zhaowei_fresh_grad",
+      "declared_label": "财务",
+      "predicted_class": "finance_accounting",
+      "confidence": 0.9956
+    }
+  ]
+}
