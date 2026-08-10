@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ChevronDown, Clock3, PanelRightOpen, Plus, Search } from 'lucide-react'
 import { formatVersionTimestamp } from './buildInfo'
 import { GlobalNavigationPanel } from './components/navigation/GlobalNavigationPanel'
 import { NavigationIcon } from './components/navigation/NavigationIcon'
 import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
-import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
+import { getAppSurface } from './components/navigation/appSurface'
 import {
+  navigationGroups,
   workspaceSectionLabels,
   type WorkspaceSection,
 } from './components/navigation/navigationConfig'
@@ -16,193 +18,238 @@ import {
   writeRecentNavigationEntries,
   writeRecentNavigationHidden,
 } from './components/navigation/recentNavigation'
-import { DashboardPage } from './features/dashboard/DashboardPage'
+import {
+  getWorkspaceRouteHref,
+  getWorkspaceRoute,
+  type WorkspaceRoute,
+} from './components/navigation/workspaceLocation'
+import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
+import { AuditLogsPage } from './features/audit/AuditLogsPage'
+import { AuthProvider } from './features/auth/AuthProvider'
+import { useAuth } from './features/auth/authContext'
+import {
+  buildLoginHref,
+  consumePendingSSORedirect,
+  isSuccessfulSSOLogin,
+  resolveSafeAppRedirect,
+} from './features/auth/authState'
+import type { CurrentUser, WorkspaceAccessItem } from './features/auth/api'
+import { AuthLoadingPage, LoginPage } from './features/auth/LoginPage'
+import { UserMenu } from './features/auth/UserMenu'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
+import { SourceImportsRoute } from './features/data-sources/SourceImportsRoute'
 import type { DataSource } from './features/data-sources/api'
 import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
+import { GraphsPage } from './features/graphs/GraphsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
+import { getImportTasks, type ImportTaskSummary } from './features/imports/api'
+import { JobsPage } from './features/jobs/JobsPage'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
+import { SkillsPage } from './features/skills'
+import { TaskWorkbenchPage } from './features/task-workbench/TaskWorkbenchPage'
 import './App.css'
+import './workbench-theme.css'
+import './styles/resource-workspace.css'
 
 type NavigationPanel = 'global' | 'recent'
-type NavigationOpenMode = 'hover' | 'manual' | null
 
-const navigationHoverOpenDelay = 220
-const navigationHoverCloseDelay = 180
 const versionTimestamp = import.meta.env.VITE_ARTIFEX_VERSION_TIME as string
 const versionTimestampLabel =
   import.meta.env.VITE_ARTIFEX_VERSION_TIME_SOURCE === 'commit'
     ? '提交时间'
     : '构建时间'
 
-function App() {
-  const [activeSection, setActiveSection] =
-    useState<WorkspaceSection>('dashboard')
-  const [isMobileNavigationOpen, setIsMobileNavigationOpen] =
-    useState(false)
-  const [isGlobalNavigationOpen, setIsGlobalNavigationOpen] =
-    useState(false)
-  const [isRecentNavigationOpen, setIsRecentNavigationOpen] =
-    useState(false)
-  const [navigationOpenMode, setNavigationOpenMode] =
-    useState<NavigationOpenMode>(null)
-  const [managedImportSource, setManagedImportSource] =
-    useState<DataSource | null>(null)
+const recentImportStatusLabels: Record<ImportTaskSummary['status'], string> = {
+  pending: '等待处理',
+  running: '处理中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+}
+
+function getRecentImportTitle(task: ImportTaskSummary) {
+  const message = task.message?.trim()
+  return message && message.length <= 56 ? message : '岗位 JD 导入'
+}
+
+function getRecentImportMeta(task: ImportTaskSummary) {
+  const total = task.accepted_count + task.rejected_count
+  const progress = total > 0 ? `${task.processed_count}/${total} 条` : '等待数据'
+  return `岗位 JD 导入 · ${recentImportStatusLabels[task.status]} · ${progress}`
+}
+
+type WorkbenchAppProps = {
+  user: CurrentUser
+  currentWorkspace: WorkspaceAccessItem
+  switchingWorkspaceId: string | null
+  isLogoutPending: boolean
+  onSwitchWorkspace: (workspaceId: string) => Promise<void>
+  onLogout: () => Promise<void>
+}
+
+function WorkbenchApp({
+  user,
+  currentWorkspace,
+  switchingWorkspaceId,
+  isLogoutPending,
+  onSwitchWorkspace,
+  onLogout,
+}: WorkbenchAppProps) {
+  const initialRoute = getWorkspaceRoute(
+    window.location.pathname,
+    window.location.search,
+  )
+  const [route, setRoute] = useState<WorkspaceRoute>(initialRoute)
+  const [knownSource, setKnownSource] = useState<DataSource | null>(null)
+  const [recentImports, setRecentImports] = useState<ImportTaskSummary[]>([])
+  const [collapsedRailSections, setCollapsedRailSections] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [isContentTransitioning, setIsContentTransitioning] = useState(false)
+  const [isGlobalNavigationOpen, setIsGlobalNavigationOpen] = useState(false)
+  const [isRecentNavigationOpen, setIsRecentNavigationOpen] = useState(false)
   const [recentEntries, setRecentEntries] = useState(() =>
-    addRecentNavigationEntry(
-      readRecentNavigationEntries(),
-      'dashboard',
-    ),
+    addRecentNavigationEntry(readRecentNavigationEntries(), initialRoute.section),
   )
   const [isRecentNavigationHidden, setIsRecentNavigationHidden] =
     useState(readRecentNavigationHidden)
-  const navigationHoverOpenTimerRef = useRef<number | null>(null)
-  const navigationHoverCloseTimerRef = useRef<number | null>(null)
+  const navigationToggleRef = useRef<HTMLButtonElement>(null)
+  const workspaceContentRef = useRef<HTMLElement>(null)
+  const transitionTimerRef = useRef<number | null>(null)
+  const activeSection = route.section
+  const isNavigationOpen = isGlobalNavigationOpen || isRecentNavigationOpen
 
-  const cancelNavigationHoverOpen = useCallback(() => {
-    if (navigationHoverOpenTimerRef.current !== null) {
-      window.clearTimeout(navigationHoverOpenTimerRef.current)
-      navigationHoverOpenTimerRef.current = null
+  const closeGlobalNavigation = useCallback(() => setIsGlobalNavigationOpen(false), [])
+  const closeRecentNavigation = useCallback(() => setIsRecentNavigationOpen(false), [])
+  const startContentTransition = useCallback(() => {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current)
+    }
+    setIsContentTransitioning(true)
+    transitionTimerRef.current = window.setTimeout(() => {
+      transitionTimerRef.current = null
+      setIsContentTransitioning(false)
+    }, 120)
+  }, [])
+
+  useEffect(() => {
+    function handleHistoryNavigation() {
+      const nextRoute = getWorkspaceRoute(
+        window.location.pathname,
+        window.location.search,
+      )
+      const normalizedRoute = nextRoute.isNotFound
+        ? { section: 'dashboard' as const }
+        : nextRoute
+      startContentTransition()
+      setRoute(normalizedRoute)
+      setKnownSource(null)
+      setIsGlobalNavigationOpen(false)
+      setIsRecentNavigationOpen(false)
+      setRecentEntries((currentEntries) => {
+        const nextEntries = addRecentNavigationEntry(
+          currentEntries,
+          normalizedRoute.section,
+        )
+        writeRecentNavigationEntries(nextEntries)
+        return nextEntries
+      })
+      window.requestAnimationFrame(() => workspaceContentRef.current?.focus())
+    }
+
+    window.addEventListener('popstate', handleHistoryNavigation)
+    return () => window.removeEventListener('popstate', handleHistoryNavigation)
+  }, [startContentTransition])
+
+  useEffect(() => {
+    const canonicalHref = `${getWorkspaceRouteHref(route, window.location.search)}${window.location.hash}`
+    const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
+
+    if (canonicalHref !== currentHref) {
+      window.history.replaceState(window.history.state, '', canonicalHref)
+    }
+  }, [route])
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current)
+      }
     }
   }, [])
 
-  const cancelNavigationHoverClose = useCallback(() => {
-    if (navigationHoverCloseTimerRef.current !== null) {
-      window.clearTimeout(navigationHoverCloseTimerRef.current)
-      navigationHoverCloseTimerRef.current = null
-    }
+  useEffect(() => {
+    const controller = new AbortController()
+    void getImportTasks({ page: 1, pageSize: 3, signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setRecentImports(data.items)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRecentImports([])
+      })
+    return () => controller.abort()
   }, [])
 
-  const closeGlobalNavigation = useCallback(() => {
-    cancelNavigationHoverOpen()
-    cancelNavigationHoverClose()
+  function toggleRailSection(sectionId: string) {
+    setCollapsedRailSections((currentSections) => {
+      const nextSections = new Set(currentSections)
+
+      if (nextSections.has(sectionId)) {
+        nextSections.delete(sectionId)
+      } else {
+        nextSections.add(sectionId)
+      }
+
+      return nextSections
+    })
+  }
+
+  function commitRoute(nextRoute: WorkspaceRoute) {
+    const nextHref = getWorkspaceRouteHref(nextRoute)
+    const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
+
+    if (nextHref !== currentHref) {
+      window.history.pushState(window.history.state, '', nextHref)
+    }
+
+    startContentTransition()
+    setRoute(nextRoute)
+    setRecentEntries((currentEntries) => {
+      const nextEntries = addRecentNavigationEntry(
+        currentEntries,
+        nextRoute.section,
+      )
+      writeRecentNavigationEntries(nextEntries)
+      return nextEntries
+    })
     setIsGlobalNavigationOpen(false)
-    setNavigationOpenMode(null)
-  }, [cancelNavigationHoverClose, cancelNavigationHoverOpen])
-
-  const closeRecentNavigation = useCallback(() => {
-    cancelNavigationHoverOpen()
-    cancelNavigationHoverClose()
     setIsRecentNavigationOpen(false)
-    setNavigationOpenMode(null)
-  }, [cancelNavigationHoverClose, cancelNavigationHoverOpen])
-
-  const openNavigationPanel = useCallback(
-    (panel: NavigationPanel, mode: Exclude<NavigationOpenMode, null>) => {
-      cancelNavigationHoverOpen()
-      cancelNavigationHoverClose()
-      setIsMobileNavigationOpen(false)
-      setIsGlobalNavigationOpen(panel === 'global')
-      setIsRecentNavigationOpen(panel === 'recent')
-      setNavigationOpenMode(mode)
-    },
-    [cancelNavigationHoverClose, cancelNavigationHoverOpen],
-  )
-
-  const openNavigationPanelOnHover = useCallback(
-    (panel: NavigationPanel) => {
-      if (
-        !window.matchMedia(
-          '(min-width: 761px) and (hover: hover) and (pointer: fine)',
-        ).matches
-      ) {
-        return
-      }
-
-      cancelNavigationHoverClose()
-      cancelNavigationHoverOpen()
-      navigationHoverOpenTimerRef.current = window.setTimeout(() => {
-        navigationHoverOpenTimerRef.current = null
-        openNavigationPanel(panel, 'hover')
-      }, navigationHoverOpenDelay)
-    },
-    [
-      cancelNavigationHoverClose,
-      cancelNavigationHoverOpen,
-      openNavigationPanel,
-    ],
-  )
-
-  const scheduleNavigationHoverClose = useCallback(
-    (panel: NavigationPanel) => {
-      cancelNavigationHoverOpen()
-
-      if (navigationOpenMode !== 'hover') {
-        return
-      }
-
-      cancelNavigationHoverClose()
-      navigationHoverCloseTimerRef.current = window.setTimeout(() => {
-        if (panel === 'global') {
-          setIsGlobalNavigationOpen(false)
-        } else {
-          setIsRecentNavigationOpen(false)
-        }
-
-        setNavigationOpenMode(null)
-        navigationHoverCloseTimerRef.current = null
-      }, navigationHoverCloseDelay)
-    },
-    [
-      cancelNavigationHoverClose,
-      cancelNavigationHoverOpen,
-      navigationOpenMode,
-    ],
-  )
-
-  useEffect(
-    () => () => {
-      cancelNavigationHoverOpen()
-      cancelNavigationHoverClose()
-    },
-    [cancelNavigationHoverClose, cancelNavigationHoverOpen],
-  )
+    window.requestAnimationFrame(() => workspaceContentRef.current?.focus())
+  }
 
   function selectSection(section: WorkspaceSection) {
-    const nextRecentEntries = addRecentNavigationEntry(
-      recentEntries,
-      section,
-    )
-
-    setActiveSection(section)
-    setManagedImportSource(null)
-    setRecentEntries(nextRecentEntries)
-    writeRecentNavigationEntries(nextRecentEntries)
-    cancelNavigationHoverOpen()
-    cancelNavigationHoverClose()
-    setIsMobileNavigationOpen(false)
-    setIsGlobalNavigationOpen(false)
-    setIsRecentNavigationOpen(false)
-    setNavigationOpenMode(null)
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    setKnownSource(null)
+    commitRoute({ section })
   }
 
   function openSourceImports(source: DataSource) {
-    if (source.status !== 'active') {
-      return
-    }
+    if (source.status !== 'active') return
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    setKnownSource(source)
+    commitRoute({ section: 'data-sources', sourceId: source.source_id })
+  }
 
-    const nextRecentEntries = addRecentNavigationEntry(
-      recentEntries,
-      'data-sources',
-    )
-
-    setActiveSection('data-sources')
-    setManagedImportSource(source)
-    setRecentEntries(nextRecentEntries)
-    writeRecentNavigationEntries(nextRecentEntries)
-    cancelNavigationHoverOpen()
-    cancelNavigationHoverClose()
-    setIsMobileNavigationOpen(false)
-    setIsGlobalNavigationOpen(false)
-    setIsRecentNavigationOpen(false)
-    setNavigationOpenMode(null)
+  function openNavigationPanel(panel: NavigationPanel) {
+    setIsGlobalNavigationOpen(panel === 'global')
+    setIsRecentNavigationOpen(panel === 'recent')
   }
 
   const toggleRecentNavigationHidden = useCallback(() => {
     setIsRecentNavigationHidden((isHidden) => {
-      const nextHiddenState = !isHidden
-      writeRecentNavigationHidden(nextHiddenState)
-      return nextHiddenState
+      const next = !isHidden
+      writeRecentNavigationHidden(next)
+      return next
     })
   }, [])
 
@@ -212,263 +259,151 @@ function App() {
   }, [])
 
   function renderWorkspaceContent() {
-    switch (activeSection) {
+    switch (route.section) {
       case 'dashboard':
         return (
-          <DashboardPage
-            onOpenImports={() => {
-              selectSection('imports')
-            }}
+          <TaskWorkbenchPage
+            embedded
+            onNavigate={selectSection}
+            onOpenImportTask={(taskId) =>
+              commitRoute({ section: 'imports', importTaskId: taskId })
+            }
           />
         )
       case 'data-sources':
-        if (managedImportSource) {
-          return (
-            <ImportsPage
-              key={managedImportSource.source_id}
-              source={managedImportSource}
-              onBackToDataSources={() => {
-                setManagedImportSource(null)
-              }}
-            />
-          )
-        }
-
-        return <DataSourcesPage onManageImports={openSourceImports} />
-      case 'fields':
-        return <OccupationFieldsPage />
-      case 'reviews':
-        return <ReviewCenterPage />
+        return route.sourceId ? (
+          <SourceImportsRoute
+            sourceId={route.sourceId}
+            knownSource={knownSource}
+            initialTaskId={route.importTaskId}
+            onBack={() => selectSection('data-sources')}
+            onTaskSelected={(taskId) =>
+              commitRoute({
+                section: 'data-sources',
+                sourceId: route.sourceId,
+                importTaskId: taskId,
+              })
+            }
+            onTaskClosed={() =>
+              commitRoute({ section: 'data-sources', sourceId: route.sourceId })
+            }
+          />
+        ) : (
+          <DataSourcesPage onManageImports={openSourceImports} />
+        )
       case 'imports':
         return (
           <ImportsPage
-            key="global-import-center"
-            onOpenDataSources={() => {
-              selectSection('data-sources')
-            }}
+            initialTaskId={route.importTaskId}
+            onOpenDataSources={() => selectSection('data-sources')}
+            onTaskSelected={(taskId) =>
+              commitRoute({ section: 'imports', importTaskId: taskId })
+            }
+            onTaskClosed={() =>
+              commitRoute({ section: 'imports' })
+            }
           />
         )
+      case 'jobs':
+        return (
+          <JobsPage
+            initialJobId={route.jobId}
+            onJobSelected={(jobId) =>
+              commitRoute({ section: 'jobs', jobId })
+            }
+            onJobClosed={() =>
+              commitRoute({ section: 'jobs' })
+            }
+          />
+        )
+      case 'fields':
+        return <OccupationFieldsPage />
+      case 'skills':
+        return <SkillsPage />
+      case 'graphs':
+        return <GraphsPage />
+      case 'reviews':
+        return <ReviewCenterPage />
+      case 'audit':
+        return <AuditLogsPage />
     }
   }
 
   return (
-    <div className="app-shell">
-      <a className="skip-link" href="#workspace-content">
+    <div className="app-shell app-shell--workbench">
+      <a className="skip-link" href="#workspace-content" aria-hidden={isNavigationOpen || undefined} tabIndex={isNavigationOpen ? -1 : undefined}>
         跳至主要内容
       </a>
 
       <header className="app-topbar">
-        <div className="app-brand">
-          <span className="app-brand__mark" aria-hidden="true">
-            A
-          </span>
-          <span className="app-brand__name">ARTIFEX</span>
-          <span className="app-brand__divider" aria-hidden="true" />
-          <span className="app-brand__product">
-            岗位能力图谱工作台
-          </span>
+        <div className="app-topbar__primary">
+          <button
+            ref={navigationToggleRef}
+            className="app-navigation-toggle"
+            type="button"
+            aria-label={isNavigationOpen ? '关闭功能导航' : '打开功能导航'}
+            aria-haspopup="dialog"
+            aria-expanded={isNavigationOpen}
+            aria-controls={isRecentNavigationOpen ? 'recent-navigation-panel' : 'global-navigation-panel'}
+            onClick={() => {
+              if (isNavigationOpen) {
+                setIsGlobalNavigationOpen(false)
+                setIsRecentNavigationOpen(false)
+              } else {
+                openNavigationPanel('global')
+              }
+            }}
+          >
+            <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+          </button>
+          <a className="app-brand app-brand__home" href="/app" aria-label="返回任务工作台">
+            <span className="app-brand__mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
+            <span className="app-brand__name">ARTIFEX</span>
+            <span className="app-brand__divider" aria-hidden="true" />
+            <span className="app-brand__product">岗位研究工作区</span>
+          </a>
         </div>
-
         <div className="app-topbar__meta">
-          <span className="service-indicator">
-            <span aria-hidden="true" />
-            前端开发工作区
-          </span>
+          <button
+            className="task-workbench__inspector-trigger"
+            type="button"
+            disabled
+            title="选择真实对象后才会开放检查器"
+            aria-label="检查器：尚未选择真实对象"
+          >
+            <PanelRightOpen aria-hidden="true" size={15} strokeWidth={1.8} />
+            <span>检查器</span>
+          </button>
+          <span className="service-indicator"><span aria-hidden="true" />真实资源工作台</span>
+          <UserMenu
+            user={user}
+            currentWorkspace={currentWorkspace}
+            switchingWorkspaceId={switchingWorkspaceId}
+            isLogoutPending={isLogoutPending}
+            onSwitchWorkspace={onSwitchWorkspace}
+            onLogout={onLogout}
+          />
         </div>
-
-        <button
-          className="mobile-navigation-toggle"
-          type="button"
-          aria-label={
-            isMobileNavigationOpen ? '关闭导航' : '打开导航'
-          }
-          aria-expanded={isMobileNavigationOpen}
-          onClick={() => {
-            setIsMobileNavigationOpen((isOpen) => !isOpen)
-          }}
-        >
-          <span />
-          <span />
-          <span />
-        </button>
       </header>
 
       <div className="app-shell__body">
-        <aside
-          className={
-            'app-sidebar' +
-            (isMobileNavigationOpen
-              ? ' app-sidebar--mobile-open'
-              : '')
-          }
-        >
-          <div className="app-sidebar__heading">
-            <span>控制台</span>
-            <strong>岗位能力工作台</strong>
-          </div>
-
-          <nav className="workspace-nav" aria-label="工作台模块">
-            <button
-              className="global-navigation-trigger"
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={isGlobalNavigationOpen}
-              onMouseEnter={() => {
-                openNavigationPanelOnHover('global')
-              }}
-              onMouseLeave={() => {
-                scheduleNavigationHoverClose('global')
-              }}
-              onClick={() => {
-                openNavigationPanel('global', 'manual')
-              }}
-            >
-              <NavigationIcon name="all" />
-              <span>全部功能</span>
-              <i aria-hidden="true">›</i>
-            </button>
-            <button
-              className="recent-navigation-trigger"
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={isRecentNavigationOpen}
-              onMouseEnter={() => {
-                openNavigationPanelOnHover('recent')
-              }}
-              onMouseLeave={() => {
-                scheduleNavigationHoverClose('recent')
-              }}
-              onClick={() => {
-                openNavigationPanel('recent', 'manual')
-              }}
-            >
-              <NavigationIcon name="history" />
-              <span>最近访问</span>
-              <small>
-                {isRecentNavigationHidden
-                  ? '已隐藏'
-                  : recentEntries.length}
-              </small>
-              <i aria-hidden="true">›</i>
-            </button>
-            <button
-              className="workspace-nav__overview"
-              type="button"
-              aria-pressed={activeSection === 'dashboard'}
-              aria-current={
-                activeSection === 'dashboard' ? 'page' : undefined
-              }
-              onClick={() => {
-                selectSection('dashboard')
-              }}
-            >
-              <NavigationIcon name="dashboard" />
-              <span>Dashboard</span>
-            </button>
-            <p>数据管理</p>
-            <button
-              type="button"
-              aria-pressed={activeSection === 'data-sources'}
-              aria-current={
-                activeSection === 'data-sources' ? 'page' : undefined
-              }
-              onClick={() => {
-                selectSection('data-sources')
-              }}
-            >
-              <NavigationIcon name="database" />
-              <span>数据源</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={activeSection === 'fields'}
-              aria-current={
-                activeSection === 'fields' ? 'page' : undefined
-              }
-              onClick={() => {
-                selectSection('fields')
-              }}
-            >
-              <NavigationIcon name="dictionary" />
-              <span>领域字典</span>
-            </button>
-            <p>任务监控</p>
-            <button
-              type="button"
-              aria-pressed={activeSection === 'imports'}
-              aria-current={
-                activeSection === 'imports' ? 'page' : undefined
-              }
-              onClick={() => {
-                selectSection('imports')
-              }}
-            >
-              <NavigationIcon name="imports" />
-              <span>任务中心</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={activeSection === 'reviews'}
-              aria-current={
-                activeSection === 'reviews' ? 'page' : undefined
-              }
-              onClick={() => {
-                selectSection('reviews')
-              }}
-            >
-              <NavigationIcon name="review" />
-              <span>审核中心</span>
-            </button>
-          </nav>
-
-          <div
-            className="app-sidebar__user"
-            aria-label="用户区域：身份服务待接入"
-          >
-            <span className="app-sidebar__user-avatar">
-              <UserAvatarIcon />
-            </span>
-            <span className="app-sidebar__user-identity">
-              <strong>当前用户</strong>
-              <small>身份服务待接入</small>
-            </span>
-          </div>
-
-          <div className="app-sidebar__footer">
-            <span aria-hidden="true">◆</span>
-            <span className="app-sidebar__version">
-              <small>{versionTimestampLabel}</small>
-              <time
-                dateTime={versionTimestamp}
-                title={versionTimestamp}
-              >
-                {formatVersionTimestamp(versionTimestamp)}
-              </time>
-            </span>
-          </div>
-        </aside>
-
-        {isMobileNavigationOpen && (
-          <button
-            className="mobile-navigation-backdrop"
-            type="button"
-            aria-label="关闭导航"
-            onClick={() => {
-              setIsMobileNavigationOpen(false)
-            }}
-          />
-        )}
-
         {isGlobalNavigationOpen && (
           <GlobalNavigationPanel
             activeSection={activeSection}
-            focusOnOpen={navigationOpenMode !== 'hover'}
-            onHoverEnter={cancelNavigationHoverClose}
-            onHoverLeave={() => {
-              scheduleNavigationHoverClose('global')
-            }}
             onClose={closeGlobalNavigation}
+            onOpenRecent={() => openNavigationPanel('recent')}
             onSelectSection={selectSection}
+            railFooter={
+              <div className="global-navigation-panel__rail-footer">
+                <div className="app-sidebar__user" aria-label={`当前用户：${user.display_name || user.email || 'ARTIFEX 用户'}`}>
+                  <span className="app-sidebar__user-avatar"><UserAvatarIcon /></span>
+                  <span className="app-sidebar__user-identity"><strong>{user.display_name || user.email || 'ARTIFEX 用户'}</strong><small>{currentWorkspace.workspace_name}</small></span>
+                </div>
+                <div className="app-sidebar__footer"><span aria-hidden="true">◆</span><span className="app-sidebar__version"><small>{versionTimestampLabel}</small><time dateTime={versionTimestamp} title={versionTimestamp}>{formatVersionTimestamp(versionTimestamp)}</time></span></div>
+              </div>
+            }
+            recentCountLabel={isRecentNavigationHidden ? '已隐藏' : String(recentEntries.length)}
+            returnFocusRef={navigationToggleRef}
           />
         )}
 
@@ -476,59 +411,281 @@ function App() {
           <RecentNavigationPanel
             activeSection={activeSection}
             entries={recentEntries}
-            focusOnOpen={navigationOpenMode !== 'hover'}
             isHidden={isRecentNavigationHidden}
             onClear={clearRecentNavigation}
             onClose={closeRecentNavigation}
-            onHoverEnter={cancelNavigationHoverClose}
-            onHoverLeave={() => {
-              scheduleNavigationHoverClose('recent')
-            }}
             onSelectSection={selectSection}
             onToggleHidden={toggleRecentNavigationHidden}
+            returnFocusRef={navigationToggleRef}
           />
         )}
 
-        <main id="workspace-content" className="workspace-content">
-          <nav className="workspace-breadcrumb" aria-label="面包屑">
-            {activeSection === 'dashboard' ? (
-              <span>工作台</span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  selectSection('dashboard')
-                }}
-              >
-                工作台
+        <aside className="workspace-resource-rail" aria-label="工作台主导航" aria-hidden={isNavigationOpen || undefined} inert={isNavigationOpen || undefined}>
+          <div className="workspace-resource-rail__identity">
+            <span className="task-workbench__workspace-mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
+            <span><strong>{currentWorkspace.workspace_name}</strong><small>{currentWorkspace.organization_name}</small></span>
+            <div className="workspace-resource-rail__tools" aria-label="工作区工具">
+              <button className="workspace-resource-rail__tool" type="button" disabled title="命令搜索暂未接入">
+                <Search aria-hidden="true" size={15} />
               </button>
-            )}
-            <span aria-hidden="true">/</span>
-            {activeSection === 'data-sources' &&
-            managedImportSource ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    selectSection('data-sources')
-                  }}
-                >
-                  {workspaceSectionLabels[activeSection]}
-                </button>
-                <span aria-hidden="true">/</span>
-                <strong title={managedImportSource.name}>
-                  {managedImportSource.name}
-                </strong>
-              </>
-            ) : (
-              <strong>{workspaceSectionLabels[activeSection]}</strong>
-            )}
-          </nav>
+              <button className="workspace-resource-rail__tool" type="button" disabled title="Agent 任务接口尚未提供">
+                <Plus aria-hidden="true" size={16} />
+              </button>
+            </div>
+          </div>
+          <button className="workspace-resource-rail__new-task" type="button" disabled title="服务端 Session / Run 尚未提供">
+            <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
+            发起岗位任务
+          </button>
+          <nav>
+            {navigationGroups.map((group) => {
+              const contentId = `workspace-resource-rail-group-${group.id}`
+              const isExpanded = !collapsedRailSections.has(group.id)
 
+              return (
+                <section key={group.id}>
+                  <h2>
+                    <button
+                      className="workspace-resource-rail__group-toggle"
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-controls={contentId}
+                      onClick={() => toggleRailSection(group.id)}
+                    >
+                      <span>{group.label}</span>
+                      <ChevronDown aria-hidden="true" size={15} />
+                    </button>
+                  </h2>
+                  <div
+                    id={contentId}
+                    className="workspace-resource-rail__group-items"
+                    hidden={!isExpanded}
+                  >
+                    {group.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`workspace-resource-rail__nav-item${item.section === activeSection ? ' is-active' : ''}`}
+                        aria-current={item.section === activeSection ? 'page' : undefined}
+                        disabled={item.status !== 'available' || !item.section}
+                        onClick={() => item.section && selectSection(item.section)}
+                      >
+                        <NavigationIcon name={item.icon} />
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )
+            })}
+          </nav>
+          <section className="workspace-resource-rail__recent" aria-label="最近导入">
+            <h2>
+              <button
+                className="workspace-resource-rail__group-toggle"
+                type="button"
+                aria-expanded={!collapsedRailSections.has('recent-imports')}
+                aria-controls="workspace-resource-rail-recent-imports"
+                onClick={() => toggleRailSection('recent-imports')}
+              >
+                <span>最近导入</span>
+                <ChevronDown aria-hidden="true" size={15} />
+              </button>
+            </h2>
+            <div
+              id="workspace-resource-rail-recent-imports"
+              className="workspace-resource-rail__recent-list"
+              hidden={collapsedRailSections.has('recent-imports')}
+            >
+              {recentImports.map((task) => (
+                <button
+                  key={task.task_id}
+                  type="button"
+                  title={task.task_id}
+                  onClick={() => commitRoute({ section: 'imports', importTaskId: task.task_id })}
+                >
+                  <Clock3 aria-hidden="true" size={15} />
+                  <span>
+                    <strong>{getRecentImportTitle(task)}</strong>
+                    <small>{getRecentImportMeta(task)}</small>
+                  </span>
+                </button>
+              ))}
+              {recentImports.length === 0 && (
+                <p className="workspace-resource-rail__recent-empty">暂无导入运行</p>
+              )}
+            </div>
+          </section>
+          <p>页面只呈现当前后端已实现的真实能力。</p>
+        </aside>
+
+        <main
+          ref={workspaceContentRef}
+          id="workspace-content"
+          className={`workspace-content workspace-content--with-rail${activeSection === 'dashboard' ? ' workspace-content--dashboard' : ''}${activeSection === 'reviews' ? ' workspace-content--reviews' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          aria-hidden={isNavigationOpen || undefined}
+          inert={isNavigationOpen || undefined}
+          aria-busy={isContentTransitioning || undefined}
+          tabIndex={-1}
+        >
+          {activeSection !== 'dashboard' && activeSection !== 'reviews' && (
+            <nav className="workspace-breadcrumb" aria-label="面包屑">
+              <button type="button" onClick={() => selectSection('dashboard')}>任务工作台</button>
+              <span aria-hidden="true">/</span>
+              <strong>{workspaceSectionLabels[activeSection]}</strong>
+              {route.sourceId && <><span aria-hidden="true">/</span><code>{route.sourceId}</code></>}
+              {route.importTaskId && <><span aria-hidden="true">/</span><code>{route.importTaskId}</code></>}
+              {route.jobId && <><span aria-hidden="true">/</span><code>{route.jobId}</code></>}
+            </nav>
+          )}
           {renderWorkspaceContent()}
+          {isContentTransitioning && (
+            <div className="workspace-content-loading" role="status" aria-label="正在加载内容">
+              <div className="workspace-content-loading__column" aria-hidden="true">
+                <span className="workspace-content-loading__line workspace-content-loading__line--eyebrow" />
+                <span className="workspace-content-loading__line workspace-content-loading__line--title" />
+                <span className="workspace-content-loading__line workspace-content-loading__line--copy" />
+                <div className="workspace-content-loading__rows">
+                  <span /><span /><span /><span /><span />
+                </div>
+              </div>
+              <span className="workspace-content-loading__spinner" aria-hidden="true" />
+            </div>
+          )}
         </main>
       </div>
     </div>
+  )
+}
+
+function replaceLocation(href: string) {
+  window.history.replaceState(window.history.state, '', href)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+function getBrowserSessionStorage() {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+function LoginRoute() {
+  const { status } = useAuth()
+
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    const redirectTarget = isSuccessfulSSOLogin(window.location.search)
+      ? consumePendingSSORedirect(
+          getBrowserSessionStorage(),
+          window.location.origin,
+        ) ??
+        resolveSafeAppRedirect(
+          window.location.search,
+          window.location.origin,
+        )
+      : resolveSafeAppRedirect(
+          window.location.search,
+          window.location.origin,
+        )
+    replaceLocation(redirectTarget)
+  }, [status])
+
+  if (status === 'authenticated') return <AuthLoadingPage />
+  return <LoginPage />
+}
+
+function NoWorkspacePage() {
+  const {
+    user,
+    currentWorkspace,
+    switchingWorkspaceId,
+    isLogoutPending,
+    switchWorkspace,
+    logout,
+  } = useAuth()
+
+  if (!user) return <AuthLoadingPage />
+
+  return (
+    <div className="app-shell app-shell--workbench">
+      <header className="app-topbar">
+        <a className="app-brand app-brand__home" href="/" aria-label="返回 ARTIFEX 首页">
+          <span className="app-brand__name">ARTIFEX</span>
+        </a>
+        <div className="app-topbar__meta">
+          <UserMenu
+            user={user}
+            currentWorkspace={currentWorkspace}
+            switchingWorkspaceId={switchingWorkspaceId}
+            isLogoutPending={isLogoutPending}
+            onSwitchWorkspace={switchWorkspace}
+            onLogout={logout}
+          />
+        </div>
+      </header>
+      <main className="auth-empty-workspace">
+        <div>
+          <p>WORKSPACE ACCESS</p>
+          <h1>暂无可访问的 Workspace</h1>
+          <span>账号已通过服务器验证，但当前没有 Workspace 权限。请联系组织管理员。</span>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function WorkbenchRoute() {
+  const auth = useAuth()
+
+  useEffect(() => {
+    if (
+      auth.status !== 'unauthenticated' &&
+      auth.status !== 'bootstrap-required' &&
+      auth.status !== 'unavailable'
+    ) {
+      return
+    }
+
+    const destination = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    replaceLocation(buildLoginHref(destination))
+  }, [auth.status])
+
+  if (auth.status !== 'authenticated' || !auth.user) {
+    return <AuthLoadingPage />
+  }
+  if (!auth.currentWorkspace) return <NoWorkspacePage />
+
+  return (
+    <WorkbenchApp
+      key={`${auth.currentWorkspace.workspace_id}:${auth.contextVersion}`}
+      user={auth.user}
+      currentWorkspace={auth.currentWorkspace}
+      switchingWorkspaceId={auth.switchingWorkspaceId}
+      isLogoutPending={auth.isLogoutPending}
+      onSwitchWorkspace={auth.switchWorkspace}
+      onLogout={auth.logout}
+    />
+  )
+}
+
+function App() {
+  const [pathname, setPathname] = useState(() => window.location.pathname)
+
+  useEffect(() => {
+    function handleHistoryNavigation() {
+      setPathname(window.location.pathname)
+    }
+    window.addEventListener('popstate', handleHistoryNavigation)
+    return () => window.removeEventListener('popstate', handleHistoryNavigation)
+  }, [])
+
+  const surface = getAppSurface(pathname)
+  return (
+    <AuthProvider>
+      {surface === 'workbench' ? <WorkbenchRoute /> : <LoginRoute />}
+    </AuthProvider>
   )
 }
 

@@ -1,4 +1,5 @@
 import { apiRequest } from '../../api/client.ts'
+import { buildReviewTransitionPath } from './reviewRequests.ts'
 
 export type ReviewStatus =
   | 'draft'
@@ -46,6 +47,23 @@ export type GetReviewItemsOptions = {
   signal?: AbortSignal
 }
 
+export type ReviewTransitionInput = {
+  action: ReviewAction
+  expected_status: ReviewStatus
+  actor_id: string
+  note?: string
+}
+
+export type ReviewTransitionResult = {
+  resource_type: ReviewResourceType
+  resource_id: string
+  action: ReviewAction
+  from_status: ReviewStatus
+  status: ReviewStatus
+  allowed_actions: ReviewAction[]
+  audit_id: string
+}
+
 export function getReviewItems(
   options: GetReviewItemsOptions = {},
 ): Promise<ReviewItemPage> {
@@ -65,5 +83,25 @@ export function getReviewItems(
   return apiRequest<ReviewItemPage>(
     `/review-items?${query.toString()}`,
     { signal: options.signal },
+  )
+}
+
+/**
+ * Runtime transition access is intentionally kept separate from the read-only
+ * review UI until a trusted authenticated actor_id is available.
+ */
+export function transitionReviewItem(
+  resourceType: ReviewResourceType,
+  resourceId: string,
+  input: ReviewTransitionInput,
+  signal?: AbortSignal,
+): Promise<ReviewTransitionResult> {
+  return apiRequest<ReviewTransitionResult>(
+    buildReviewTransitionPath(resourceType, resourceId),
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal,
+    },
   )
 }

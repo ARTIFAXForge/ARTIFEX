@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 import { NavigationIcon } from './NavigationIcon'
 import {
   navigationItemBySection,
@@ -11,14 +17,12 @@ import { useNavigationDialog } from './useNavigationDialog'
 type RecentNavigationPanelProps = {
   activeSection: WorkspaceSection
   entries: RecentNavigationEntry[]
-  focusOnOpen: boolean
   isHidden: boolean
   onClear: () => void
   onClose: () => void
-  onHoverEnter: () => void
-  onHoverLeave: () => void
   onSelectSection: (section: WorkspaceSection) => void
   onToggleHidden: () => void
+  returnFocusRef: RefObject<HTMLButtonElement | null>
 }
 
 type RecentNavigationGroup = {
@@ -92,19 +96,22 @@ function formatVisitTime(timestamp: number): string {
 export function RecentNavigationPanel({
   activeSection,
   entries,
-  focusOnOpen,
   isHidden,
   onClear,
   onClose,
-  onHoverEnter,
-  onHoverLeave,
   onSelectSection,
   onToggleHidden,
+  returnFocusRef,
 }: RecentNavigationPanelProps) {
   const [isActionsOpen, setIsActionsOpen] = useState(false)
   const actionsRef = useRef<HTMLDivElement>(null)
   const { initialFocusRef: closeRef, panelRef } =
-    useNavigationDialog<HTMLButtonElement>(onClose, focusOnOpen)
+    useNavigationDialog<HTMLButtonElement, HTMLButtonElement>(
+      onClose,
+      true,
+      true,
+      returnFocusRef,
+    )
   const groups = useMemo(() => createRecentGroups(entries), [entries])
 
   useEffect(() => {
@@ -130,20 +137,18 @@ export function RecentNavigationPanel({
 
   return (
     <div className="recent-navigation-layer">
-      <button
+      <div
         className="recent-navigation-backdrop"
-        type="button"
-        aria-label="关闭最近访问"
+        aria-hidden="true"
         onClick={onClose}
       />
       <section
+        id="recent-navigation-panel"
         className="recent-navigation-panel"
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="recent-navigation-title"
-        onMouseEnter={onHoverEnter}
-        onMouseLeave={onHoverLeave}
       >
         <header className="recent-navigation-panel__header">
           <div>
@@ -168,8 +173,8 @@ export function RecentNavigationPanel({
                 className="recent-navigation-actions__trigger"
                 type="button"
                 aria-label="最近访问设置"
-                aria-haspopup="menu"
                 aria-expanded={isActionsOpen}
+                aria-controls="recent-navigation-actions"
                 onClick={() => {
                   setIsActionsOpen((isOpen) => !isOpen)
                 }}
@@ -178,13 +183,13 @@ export function RecentNavigationPanel({
               </button>
               {isActionsOpen && (
                 <div
+                  id="recent-navigation-actions"
                   className="recent-navigation-actions__menu"
-                  role="menu"
+                  role="group"
                   aria-label="最近访问设置"
                 >
                   <button
                     type="button"
-                    role="menuitem"
                     onClick={() => {
                       onToggleHidden()
                       setIsActionsOpen(false)
@@ -199,7 +204,6 @@ export function RecentNavigationPanel({
                   </button>
                   <button
                     type="button"
-                    role="menuitem"
                     disabled={entries.length === 0}
                     onClick={() => {
                       onClear()
@@ -232,7 +236,7 @@ export function RecentNavigationPanel({
               <NavigationIcon name="history" />
             </span>
             <strong>暂无访问记录</strong>
-            <p>进入 Dashboard、数据源或导入任务后将在这里显示。</p>
+            <p>进入任务工作台、数据源或导入任务后将在这里显示。</p>
           </div>
         ) : (
           <div className="recent-navigation-groups">

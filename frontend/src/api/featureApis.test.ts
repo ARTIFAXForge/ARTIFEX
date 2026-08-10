@@ -2,10 +2,6 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import {
-  getDashboardJobs,
-  getDashboardSkills,
-} from '../features/dashboard/api.ts'
-import {
   createDataSource,
   getAllDataSources,
   getDataSources,
@@ -76,24 +72,12 @@ async function captureRequest(
 
 describe('feature API read routes', () => {
   it('maps filters and encoded identifiers to the backend contract', async () => {
-    const controller = new AbortController()
     const cases: Array<{
       name: string
       action: () => Promise<unknown>
       url: string
       signal?: AbortSignal
     }> = [
-      {
-        name: 'dashboard jobs',
-        action: () => getDashboardJobs(controller.signal),
-        url: '/api/v1/jobs?page=1&page_size=5',
-        signal: controller.signal,
-      },
-      {
-        name: 'dashboard skills',
-        action: () => getDashboardSkills(),
-        url: '/api/v1/skills?page=1&page_size=5',
-      },
       {
         name: 'data sources',
         action: () => getDataSources({

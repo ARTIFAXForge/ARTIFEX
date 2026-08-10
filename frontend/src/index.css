@@ -1,23 +1,33 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-art: 'Noto Serif SC', 'Songti SC', STSong, serif;
+}
+
 :root {
-  --artifex-brand: #0052d9;
-  --artifex-brand-hover: #366ef4;
-  --artifex-brand-active: #003cab;
-  --artifex-brand-light: #f2f3ff;
-  --artifex-text-primary: #181818;
-  --artifex-text-secondary: #5e5e5e;
-  --artifex-text-placeholder: #a6a6a6;
-  --artifex-text-disabled: #bbbbbb;
-  --artifex-bg-page: #f3f3f3;
-  --artifex-bg-container: #ffffff;
-  --artifex-bg-subtle: #f7f8fa;
-  --artifex-border: #dcdcdc;
-  --artifex-divider: #e7e7e7;
-  --artifex-success: #2ba471;
-  --artifex-warning: #e37318;
-  --artifex-error: #d54941;
-  --artifex-info: #0052d9;
-  --artifex-font-sans: system-ui, -apple-system, BlinkMacSystemFont,
-    'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --artifex-brand: #8f5546;
+  --artifex-brand-hover: #78483b;
+  --artifex-brand-active: #663d33;
+  --artifex-brand-light: #f4e5de;
+  --artifex-text-primary: #171a18;
+  --artifex-text-secondary: #4c5550;
+  --artifex-text-placeholder: #606963;
+  --artifex-text-disabled: #858c87;
+  --artifex-bg-page: #fbfaf6;
+  --artifex-bg-container: #fffefa;
+  --artifex-bg-subtle: #edece1;
+  --artifex-border: #ccd1cc;
+  --artifex-divider: #dfe2dd;
+  --artifex-success: #3f735b;
+  --artifex-warning: #9a641e;
+  --artifex-error: #a53d49;
+  --artifex-info: #55646e;
+  --artifex-font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
   --artifex-font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono',
     monospace;
 
@@ -38,15 +48,16 @@
 }
 
 html {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100%;
   background: var(--artifex-bg-page);
 }
 
 body {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100vh;
   margin: 0;
+  color: var(--artifex-text-primary);
   background: var(--artifex-bg-page);
 }
 
@@ -64,11 +75,16 @@ select {
 
 a {
   color: var(--artifex-brand);
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
 }
 
 a:hover {
   color: var(--artifex-brand-hover);
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--artifex-brand);
+  outline-offset: 3px;
 }
 
 h1,
@@ -80,17 +96,28 @@ p {
 }
 
 code {
-  color: #304156;
+  color: var(--artifex-text-secondary);
   font-family: var(--artifex-font-mono);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 
 ::selection {
-  color: #ffffff;
+  color: #fffdf9;
   background: var(--artifex-brand);
 }
 
 #root {
   min-height: 100vh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

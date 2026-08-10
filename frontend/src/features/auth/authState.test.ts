@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
+import type { CurrentUser } from './api.ts'
+import {
+  AUTH_CSRF_STORAGE_KEY,
+  AUTH_SSO_REDIRECT_MAX_AGE_MS,
+  AUTH_WORKSPACE_STORAGE_KEY,
+  buildLoginHref,
+  clearSessionMetadata,
+  consumePendingSSORedirect,
+  getSSOLoginFeedback,
+  isSuccessfulSSOLogin,
+  readCookieValue,
+  readSessionMetadata,
+  resolveSafeAppRedirect,
+  resolveSSOAuthorizationUrl,
+  selectAccessibleWorkspace,
+  writeCsrfToken,
+  writePendingSSORedirect,
+  writeWorkspacePreference,
+} from './authState.ts'
+
+function memoryStorage() {
+  const values = new Map<string, string>()
+  return {
+    getItem(key: string) {
+      return values.get(key) ?? null
+    },
+    setItem(key: string, value: string) {
+      values.set(key, value)
+    },
+    removeItem(key: string) {
+      values.delete(key)
+    },
+  }
+}
+
+const user: CurrentUser = {
+  user_id: 'user_1',
+  email: 'owner@example.com',
+  display_name: 'Owner',
+  bootstrap_restricted: false,
+  workspaces: [
+    {
+      organization_id: 'org_1',
+      organization_name: 'ARTIFEX',
+      workspace_id: 'ws_1',
+      workspace_name: '岗位研究',
+      role: 'owner',
+    },
+    {
+      organization_id: 'org_1',
+      organization_name: 'ARTIFEX',
+      workspace_id: 'ws_2',
+      workspace_name: '技能治理',
+      role: 'reviewer',
+    },
+  ],
+}
+
+describe('auth redirect helpers', () => {
+  it('keeps an internal workbench destination including query and hash', () => {
+    assert.equal(
+      resolveSafeAppRedirect(
+        '?redirect=%2Fapp%2Freviews%3Freview_id%3Dreview_1%23detail',
+        'https://artifex.test',
+      ),
+      '/app/reviews?review_id=review_1#detail',
+    )
+  })
+
+  it('rejects external, protocol-relative and backslash redirects', () => {
+    for (const redirect of [
+      'https://evil.test/app',
+      '//evil.test/app',
+      '/\\evil.test/app',
+      '/not-the-workbench',
+    ]) {
+      assert.equal(
+        resolveSafeAppRedirect(
+          `?redirect=${encodeURIComponent(redirect)}`,
+          'https://artifex.test',
+        ),
+        '/app',
+      )
+    }
+  })
+
+  it('encodes the protected destination on the login URL', () => {
+    assert.equal(
+      buildLoginHref('/app/resources/jobs?status=draft'),
+      '/login?redirect=%2Fapp%2Fresources%2Fjobs%3Fstatus%3Ddraft',
+    )
+  })
+
+  it('keeps a protected destination across a successful SSO round trip', () => {
+    const storage = memoryStorage()
+    writePendingSSORedirect(
+      storage,
+      '/app/reviews?review_id=review_1',
+      'https://artifex.test',
+      1_000,
+    )
+
+    assert.equal(
+      consumePendingSSORedirect(
+        storage,
+        'https://artifex.test',
+        2_000,
+      ),
+      '/app/reviews?review_id=review_1',
+    )
+    assert.equal(
+      consumePendingSSORedirect(
+        storage,
+        'https://artifex.test',
+        2_001,
+      ),
+      null,
+    )
+  })
+
+  it('rejects expired SSO redirects and recognizes only login success', () => {
+    const storage = memoryStorage()
+    writePendingSSORedirect(storage, '/app/jobs', 'https://artifex.test', 1_000)
+
+    assert.equal(
+      consumePendingSSORedirect(
+        storage,
+        'https://artifex.test',
+        1_000 + AUTH_SSO_REDIRECT_MAX_AGE_MS + 1,
+      ),
+      null,
+    )
+    assert.equal(
+      isSuccessfulSSOLogin(
+        '?sso_result=success&operation=login&provider=wechat',
+      ),
+      true,
+    )
+    assert.equal(
+      isSuccessfulSSOLogin('?sso_result=success&operation=bind'),
+      false,
+    )
+  })
+
+  it('maps callback codes to concise login feedback', () => {
+    assert.deepEqual(
+      getSSOLoginFeedback(
+        '?sso_result=error&error=EXPIRED_SSO_STATE',
+      ),
+      {
+        tone: 'error',
+        message: '第三方登录请求已过期，请重新发起。',
+      },
+    )
+    assert.equal(getSSOLoginFeedback('?provider=wechat'), null)
+  })
+
+  it('accepts only matching HTTP authorization results', () => {
+    const authorization = {
+      provider: 'wechat' as const,
+      operation: 'login' as const,
+      authorization_url: 'https://open.weixin.qq.com/connect/qrconnect',
+      expires_at: '2026-08-10T12:00:00Z',
+    }
+
+    assert.equal(
+      resolveSSOAuthorizationUrl(
+        authorization,
+        'wechat',
+        'https://artifex.test',
+      ),
+      authorization.authorization_url,
+    )
+    assert.throws(() =>
+      resolveSSOAuthorizationUrl(authorization, 'feishu'),
+    )
+    assert.throws(() =>
+      resolveSSOAuthorizationUrl(
+        { ...authorization, authorization_url: 'javascript:alert(1)' },
+        'wechat',
+      ),
+    )
+  })
+})
+
+describe('auth session metadata', () => {
+  it('reads the readable CSRF cookie written by an SSO callback', () => {
+    assert.equal(
+      readCookieValue(
+        'theme=warm; artifex_csrf=csrf%5Ffrom%5Fcallback; locale=zh-CN',
+        'artifex_csrf',
+      ),
+      'csrf_from_callback',
+    )
+    assert.equal(readCookieValue('theme=warm', 'artifex_csrf'), null)
+  })
+
+  it('validates a preferred workspace against /auth/me data', () => {
+    assert.equal(selectAccessibleWorkspace(user, 'ws_2')?.workspace_id, 'ws_2')
+    assert.equal(selectAccessibleWorkspace(user, 'ws_unknown')?.workspace_id, 'ws_1')
+    assert.equal(
+      selectAccessibleWorkspace({ ...user, workspaces: [] }, 'ws_1'),
+      null,
+    )
+  })
+
+  it('stores only CSRF and a workspace preference, then clears both', () => {
+    const storage = memoryStorage()
+    writeCsrfToken(storage, 'csrf_1')
+    writeWorkspacePreference(storage, 'ws_2')
+
+    assert.deepEqual(readSessionMetadata(storage), {
+      csrfToken: 'csrf_1',
+      workspaceId: 'ws_2',
+    })
+    assert.equal(storage.getItem(AUTH_CSRF_STORAGE_KEY), 'csrf_1')
+    assert.equal(storage.getItem(AUTH_WORKSPACE_STORAGE_KEY), 'ws_2')
+    assert.equal(storage.getItem('artifex_session'), null)
+
+    clearSessionMetadata(storage)
+    assert.deepEqual(readSessionMetadata(storage), {
+      csrfToken: null,
+      workspaceId: null,
+    })
+  })
+})

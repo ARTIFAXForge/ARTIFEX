@@ -1,6 +1,8 @@
 import {
   useMemo,
   useState,
+  type ReactNode,
+  type RefObject,
 } from 'react'
 import { NavigationIcon } from './NavigationIcon'
 import {
@@ -12,24 +14,31 @@ import { useNavigationDialog } from './useNavigationDialog'
 
 type GlobalNavigationPanelProps = {
   activeSection: WorkspaceSection
-  focusOnOpen: boolean
   onClose: () => void
-  onHoverEnter: () => void
-  onHoverLeave: () => void
+  onOpenRecent: () => void
   onSelectSection: (section: WorkspaceSection) => void
+  railFooter: ReactNode
+  recentCountLabel: string
+  returnFocusRef: RefObject<HTMLButtonElement | null>
 }
 
 export function GlobalNavigationPanel({
   activeSection,
-  focusOnOpen,
   onClose,
-  onHoverEnter,
-  onHoverLeave,
+  onOpenRecent,
   onSelectSection,
+  railFooter,
+  recentCountLabel,
+  returnFocusRef,
 }: GlobalNavigationPanelProps) {
   const [query, setQuery] = useState('')
   const { initialFocusRef: searchRef, panelRef } =
-    useNavigationDialog<HTMLInputElement>(onClose, focusOnOpen)
+    useNavigationDialog<HTMLInputElement, HTMLButtonElement>(
+      onClose,
+      true,
+      true,
+      returnFocusRef,
+    )
 
   const filteredGroups = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
@@ -60,20 +69,18 @@ export function GlobalNavigationPanel({
 
   return (
     <div className="global-navigation-layer">
-      <button
+      <div
         className="global-navigation-backdrop"
-        type="button"
-        aria-label="关闭全部功能导航"
+        aria-hidden="true"
         onClick={onClose}
       />
       <section
+        id="global-navigation-panel"
         className="global-navigation-panel"
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="global-navigation-title"
-        onMouseEnter={onHoverEnter}
-        onMouseLeave={onHoverLeave}
       >
         <aside className="global-navigation-panel__rail">
           <div className="global-navigation-panel__rail-heading">
@@ -86,17 +93,31 @@ export function GlobalNavigationPanel({
             </div>
           </div>
 
-          <div className="global-navigation-panel__rail-menu">
-            <div className="is-active">
+          <nav
+            className="global-navigation-panel__rail-menu"
+            aria-label="功能导航入口"
+          >
+            <button
+              className="is-active"
+              type="button"
+              aria-current="page"
+            >
               <NavigationIcon name="all" />
               <span>全部功能</span>
-              <i aria-hidden="true">›</i>
-            </div>
-          </div>
+            </button>
+            <button type="button" onClick={onOpenRecent}>
+              <NavigationIcon name="history" />
+              <span>最近访问</span>
+              <span className="global-navigation-panel__rail-trail">
+                <small>{recentCountLabel}</small>
+              </span>
+            </button>
+          </nav>
 
           <p>
             后续模块通过统一导航配置接入，不需要修改窗格结构。
           </p>
+          {railFooter}
         </aside>
 
         <div className="global-navigation-panel__content">

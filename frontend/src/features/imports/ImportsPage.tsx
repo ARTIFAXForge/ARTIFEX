@@ -5,7 +5,21 @@ import {
   useState,
   type FormEvent,
 } from 'react'
+import {
+  ArrowLeft,
+  Database,
+  Plus,
+  RefreshCw,
+  Workflow,
+} from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
+import {
+  ResourceDrawer,
+  ResourceEmpty,
+  ResourceFeedback,
+  ResourcePageHeader,
+  ResourcePagination,
+} from '../../components/workspace/ResourceWorkspace'
 import { getAllDataSources } from '../data-sources/api'
 import {
   buildDataSourceNameMap,
@@ -59,8 +73,11 @@ type ImportSource = {
 
 type ImportsPageProps = {
   source?: ImportSource
+  initialTaskId?: string
   onBackToDataSources?: () => void
   onOpenDataSources?: () => void
+  onTaskSelected?: (taskId: string) => void
+  onTaskClosed?: () => void
 }
 
 function getErrorMessage(error: unknown): string {
@@ -128,8 +145,11 @@ function getProgressPercent(progress: number): number {
 
 export function ImportsPage({
   source,
+  initialTaskId,
   onBackToDataSources,
   onOpenDataSources,
+  onTaskSelected,
+  onTaskClosed,
 }: ImportsPageProps) {
   const scopedSourceId = source?.source_id ?? ''
   const [statusFilter, setStatusFilter] =
@@ -144,14 +164,20 @@ export function ImportsPage({
     dataSourceCatalogRequestVersion,
     setDataSourceCatalogRequestVersion,
   ] = useState(0)
-  const [selectedTaskId, setSelectedTaskId] = useState<
+  const [localSelectedTaskId, setLocalSelectedTaskId] = useState<
     string | null
-  >(null)
+  >(initialTaskId ?? null)
+  const isTaskSelectionControlled =
+    onTaskSelected !== undefined && onTaskClosed !== undefined
+  const selectedTaskId = isTaskSelectionControlled
+    ? initialTaskId ?? null
+    : localSelectedTaskId
   const backgroundRequestRef = useRef(false)
   const [isBackgroundRefreshing, setIsBackgroundRefreshing] =
     useState(false)
   const [pollingFailureCount, setPollingFailureCount] = useState(0)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
+  const [isComposerOpen, setIsComposerOpen] = useState(false)
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
@@ -304,15 +330,35 @@ export function ImportsPage({
     }
   }, [hasActiveTasks, isBackgroundRefreshing, pollingFailureCount])
 
-  function reloadFirstPage() {
+  function startForegroundRequest() {
     backgroundRequestRef.current = false
     setIsBackgroundRefreshing(false)
     setPollingFailureCount(0)
     setState({ status: 'loading' })
+  }
+
+  function reloadFirstPage() {
+    startForegroundRequest()
     setPage(1)
     setRequestVersion(
       (currentVersion) => currentVersion + 1,
     )
+  }
+
+  function openTaskDetail(taskId: string) {
+    if (isTaskSelectionControlled) {
+      onTaskSelected?.(taskId)
+      return
+    }
+    setLocalSelectedTaskId(taskId)
+  }
+
+  function closeTaskDetail() {
+    if (isTaskSelectionControlled) {
+      onTaskClosed?.()
+      return
+    }
+    setLocalSelectedTaskId(null)
   }
 
   function reloadDataSourceCatalog() {
@@ -328,7 +374,7 @@ export function ImportsPage({
     event.preventDefault()
     const normalizedSourceId = sourceIdInput.trim()
 
-    setState({ status: 'loading' })
+    startForegroundRequest()
     setPage(1)
 
     if (normalizedSourceId === sourceIdFilter) {
@@ -342,7 +388,8 @@ export function ImportsPage({
   }
 
   function handleImportAccepted() {
-    setState({ status: 'loading' })
+    setIsComposerOpen(false)
+    startForegroundRequest()
     setStatusFilter('')
     setSourceIdInput(scopedSourceId)
     setSourceIdFilter(scopedSourceId)
@@ -353,134 +400,87 @@ export function ImportsPage({
   }
 
   return (
-    <section
-      className="workspace-page imports-page"
-      aria-labelledby="imports-heading"
-    >
-      {source ? (
-        <header className="workspace-page__header source-imports-header">
-          <div>
-            <p>数据接入</p>
-            <h2 id="imports-heading">{source.name}</h2>
-            <p>
-              在当前数据源下录入岗位，并查看其全部导入任务。
-            </p>
-          </div>
-          <div className="source-imports-header__tools">
-            <span className="source-imports-header__id">
-              <small>数据源 ID</small>
-              <code>{source.source_id}</code>
-            </span>
-            <span
-              className={
-                'data-source-status ' +
-                `data-source-status--${source.status}`
-              }
-            >
-              {source.status === 'active' ? '启用' : '停用'}
-            </span>
-            <button
-              type="button"
-              onClick={onBackToDataSources}
-            >
-              返回数据源
-            </button>
-          </div>
-        </header>
-      ) : (
-        <header className="workspace-page__header">
-          <p>任务监控</p>
-          <h2 id="imports-heading">任务中心</h2>
-          <p>
-            跨数据源跟踪岗位 JD 的接收、处理进度和异常情况。
-          </p>
-        </header>
-      )}
-
-      {source ? (
-        <ImportJobPostingsForm
-          key={source.source_id}
-          source={source}
-          onAccepted={handleImportAccepted}
-        />
-      ) : (
-        <section className="workspace-panel import-task-center-notice">
-          <div>
-            <strong>导入任务从数据源发起</strong>
-            <p>
-              选择目标数据源后再录入岗位，系统会自动锁定来源并关联任务。
-            </p>
-          </div>
-          <button type="button" onClick={onOpenDataSources}>
-            前往数据源
-          </button>
-        </section>
-      )}
-
-      <form
-        className={
-          'workspace-panel import-task-filters' +
-          (source ? ' import-task-filters--scoped' : '')
+    <section className="resource-page imports-page" aria-labelledby="imports-heading">
+      <ResourcePageHeader
+        icon={Workflow}
+        headingId="imports-heading"
+        eyebrow={source ? 'Source pipeline' : 'Run operations'}
+        title={source ? source.name : '导入运行'}
+        description={
+          source
+            ? '在当前来源边界内创建 JD 导入，并持续追踪每一次真实处理运行。'
+            : '跨来源观察岗位 JD 的接收、处理、失败与终态结果。'
         }
-        onSubmit={handleFilterSubmit}
-      >
-        <div className="workspace-toolbar__lead import-task-filters__heading">
-          <div>
-            <strong>任务筛选</strong>
-            <small>
-              {source
-                ? `当前范围：${source.name}`
-                : '按状态与数据源定位'}
-            </small>
-          </div>
+        context={source ? <><code>{source.source_id}</code> · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
+        actions={
+          source ? (
+            <>
+              <button className="rw-button" type="button" onClick={onBackToDataSources}>
+                <ArrowLeft size={15} aria-hidden="true" />返回来源
+              </button>
+              <button
+                className="rw-button rw-button--primary"
+                type="button"
+                disabled={source.status !== 'active'}
+                onClick={() => setIsComposerOpen(true)}
+              >
+                <Plus size={16} aria-hidden="true" />新建导入
+              </button>
+            </>
+          ) : (
+            <button className="rw-button rw-button--primary" type="button" onClick={onOpenDataSources}>
+              <Database size={16} aria-hidden="true" />选择数据源
+            </button>
+          )
+        }
+      />
+
+      {!source && (
+        <ResourceFeedback
+          tone="notice"
+          title="导入必须从具体数据源发起"
+          action={<button className="rw-button" type="button" onClick={onOpenDataSources}>打开来源目录</button>}
+        >
+          创建时系统会锁定来源编号；这里专注于监控跨来源运行，不提供自由创建入口。
+        </ResourceFeedback>
+      )}
+
+      <form className="rw-commandbar" onSubmit={handleFilterSubmit}>
+        <div className="rw-commandbar__lead">
+          <strong>运行视图</strong>
+          <span>{source ? `限定为 ${source.name}` : '按状态与来源编号精确定位'}</span>
         </div>
-        <div className="import-task-filters__field">
-          <label htmlFor="import-task-status-filter">
-            任务状态
-          </label>
+        <label className="rw-control" htmlFor="import-task-status-filter">
+          <span>运行状态</span>
           <select
             id="import-task-status-filter"
             value={statusFilter}
             onChange={(event) => {
-              setState({ status: 'loading' })
+              startForegroundRequest()
               setPage(1)
-              setStatusFilter(
-                event.target.value as TaskStatus | '',
-              )
+              setStatusFilter(event.target.value as TaskStatus | '')
             }}
           >
             <option value="">全部状态</option>
             {taskStatusOrder.map((taskStatus) => (
-              <option key={taskStatus} value={taskStatus}>
-                {taskStatusLabels[taskStatus]}
-              </option>
+              <option key={taskStatus} value={taskStatus}>{taskStatusLabels[taskStatus]}</option>
             ))}
           </select>
-        </div>
-
+        </label>
         {!source && (
-          <div className="import-task-filters__field">
-            <label htmlFor="import-task-source-filter">
-              数据源 ID
-            </label>
+          <label className="rw-control rw-control--wide" htmlFor="import-task-source-filter">
+            <span>数据源编号</span>
             <input
               id="import-task-source-filter"
               value={sourceIdInput}
-              onChange={(event) => {
-                setSourceIdInput(event.target.value)
-              }}
+              onChange={(event) => setSourceIdInput(event.target.value)}
               placeholder="例如 src_job_board_001"
             />
-          </div>
+          </label>
         )}
-
-        <button type="submit">应用筛选</button>
-      </form>
-
-      {!source && sourceIdFilter ? (
-        <p className="import-task-filter-summary">
-          当前数据源：<code>{sourceIdFilter}</code>
+        {!source && sourceIdFilter && (
           <button
+            className="rw-button rw-button--quiet"
             type="button"
             onClick={() => {
               setSourceIdInput('')
@@ -488,241 +488,149 @@ export function ImportsPage({
               reloadFirstPage()
             }}
           >
-            清除
+            清除来源
           </button>
-        </p>
-      ) : null}
+        )}
+        <button className="rw-button" type="submit">应用视图</button>
+      </form>
 
       {!source && dataSourceCatalog.status === 'error' && (
-        <div className="import-task-catalog-warning" role="alert">
-          <div>
-            <strong>数据源名称加载失败</strong>
-            <p>
-              {dataSourceCatalog.message}。任务列表仍可正常查看，重试成功后会自动替换占位提示。
-            </p>
-          </div>
-          <button type="button" onClick={reloadDataSourceCatalog}>
-            重试名称加载
-          </button>
-        </div>
+        <ResourceFeedback
+          tone="error"
+          title="来源名称暂不可用"
+          action={<button className="rw-button" type="button" onClick={reloadDataSourceCatalog}>重试目录</button>}
+        >
+          {dataSourceCatalog.message}。运行数据仍按来源编号正常展示。
+        </ResourceFeedback>
       )}
 
       {state.status === 'loading' && (
-        <p role="status">正在加载导入任务……</p>
+        <ResourceFeedback tone="loading">正在读取导入运行……</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
-        <div className="import-task-error">
-          <p role="alert">
-            无法加载导入任务：{state.message}
-          </p>
-          <button
-            type="button"
-            onClick={reloadFirstPage}
-          >
-            重新加载
-          </button>
-        </div>
+        <ResourceFeedback
+          tone="error"
+          title="导入运行不可用"
+          action={
+            <button className="rw-button" type="button" onClick={reloadFirstPage}>
+              <RefreshCw size={15} aria-hidden="true" />重新加载
+            </button>
+          }
+        >
+          {state.message}
+        </ResourceFeedback>
       )}
 
       {state.status === 'success' && (
         <>
           {hasActiveTasks && (
-            <div className="import-task-polling-status" role="status">
-              <span>
-                {isBackgroundRefreshing
-                  ? '正在自动刷新活动任务……'
-                  : !canContinueTaskPolling(pollingFailureCount)
-                    ? '自动刷新已暂停，请手动重试'
-                    : pollingFailureCount > 0
-                      ? `自动刷新失败 ${pollingFailureCount} 次，正在退避重试`
-                      : `活动任务自动刷新中${
-                          lastRefreshedAt
-                            ? ` · 最近更新 ${lastRefreshedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
-                            : ''
-                        }`}
-              </span>
-              <button type="button" onClick={reloadFirstPage}>立即刷新</button>
-            </div>
+            <ResourceFeedback
+              tone="notice"
+              title={isBackgroundRefreshing ? '正在同步活动运行' : '活动运行自动同步中'}
+              action={<button className="rw-button rw-button--quiet" type="button" onClick={reloadFirstPage}>立即刷新</button>}
+            >
+              {!canContinueTaskPolling(pollingFailureCount)
+                ? '连续失败后已暂停自动刷新，请手动重试。'
+                : pollingFailureCount > 0
+                  ? `自动刷新失败 ${pollingFailureCount} 次，已进入退避重试。`
+                  : lastRefreshedAt
+                    ? `最近更新 ${lastRefreshedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                    : '仅 pending / running 状态会触发自动刷新。'}
+            </ResourceFeedback>
           )}
+
           {state.data.items.length === 0 ? (
-            <div className="import-task-empty">
-              <h3>暂无符合条件的导入任务</h3>
-              <p>
-                {source
-                  ? '使用上方单条录入或批量导入创建任务，或调整状态筛选。'
-                  : '请从数据源列表进入“管理导入”创建任务，或调整当前筛选条件。'}
-              </p>
-            </div>
+            <ResourceEmpty
+              title="当前视图没有导入运行"
+              description={source ? '创建一次真实导入，或调整运行状态。' : '从数据源发起导入，或调整当前筛选条件。'}
+              action={source && source.status === 'active' ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsComposerOpen(true)}><Plus size={16} aria-hidden="true" />新建导入</button> : undefined}
+            />
           ) : (
-            <>
-              <div className="workspace-panel resource-table-panel">
-                <div className="resource-table-panel__header">
-                  <div>
-                    <h3>任务列表</h3>
-                    <p>跟踪接收、处理进度与结果统计</p>
-                  </div>
-                  <span className="resource-table-panel__count">
-                    {state.data.total} 项
-                  </span>
-                </div>
+            <div className="rw-run-list" aria-label="导入运行列表">
+              {state.data.items.map((task) => {
+                const progressPercent = getProgressPercent(task.progress)
+                const sourceName = resolveDataSourceName(dataSourceNames, task.source_id)
+                const resolvedSourceName = sourceName ?? (
+                  dataSourceCatalog.status === 'loading'
+                    ? '来源名称加载中'
+                    : dataSourceCatalog.status === 'error'
+                      ? '来源目录不可用'
+                      : task.source_id
+                )
 
-                <div className="resource-table-shell">
-                  <table className="resource-table import-task-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">任务</th>
-                        <th scope="col">数据源</th>
-                        <th scope="col">状态</th>
-                        <th scope="col">处理进度</th>
-                        <th scope="col">处理统计</th>
-                        <th scope="col">更新时间</th>
-                        <th scope="col">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {state.data.items.map((task) => {
-                        const progressPercent =
-                          getProgressPercent(task.progress)
-                        const sourceName = resolveDataSourceName(
-                          dataSourceNames,
-                          task.source_id,
-                        )
-
-                        return (
-                          <tr key={task.task_id}>
-                            <td data-label="任务">
-                              <div className="resource-table__primary">
-                                <strong>岗位 JD 导入</strong>
-                                <span>
-                                  {task.message ??
-                                    '任务暂时没有补充说明'}
-                                </span>
-                              </div>
-                            </td>
-                            <td data-label="数据源">
-                              <span>
-                                {sourceName ??
-                                  (dataSourceCatalog.status === 'loading'
-                                    ? '名称加载中…'
-                                    : dataSourceCatalog.status === 'error'
-                                      ? '目录加载失败'
-                                      : '名称暂不可用')}
-                              </span>
-                            </td>
-                            <td data-label="状态">
-                              <span
-                                className={
-                                  'import-task-status ' +
-                                  `import-task-status--${task.status}`
-                                }
-                              >
-                                {taskStatusLabels[task.status]}
-                              </span>
-                            </td>
-                            <td data-label="处理进度">
-                              <div className="import-task-progress">
-                                <div>
-                                  <span>进度</span>
-                                  <strong>{progressPercent}%</strong>
-                                </div>
-                                <progress
-                                  value={progressPercent}
-                                  max={100}
-                                >
-                                  {progressPercent}%
-                                </progress>
-                              </div>
-                            </td>
-                            <td data-label="处理统计">
-                              <dl className="import-task-metrics">
-                                <div>
-                                  <dt>接收</dt>
-                                  <dd>{task.accepted_count}</dd>
-                                </div>
-                                <div>
-                                  <dt>处理</dt>
-                                  <dd>{task.processed_count}</dd>
-                                </div>
-                                <div>
-                                  <dt>拒绝</dt>
-                                  <dd>{task.rejected_count}</dd>
-                                </div>
-                                <div>
-                                  <dt>失败</dt>
-                                  <dd>{task.failed_count}</dd>
-                                </div>
-                              </dl>
-                            </td>
-                            <td data-label="更新时间">
-                              {formatDateTime(task.updated_at)}
-                            </td>
-                            <td data-label="操作">
-                              <button
-                                className="resource-table__action"
-                                type="button"
-                                onClick={() => {
-                                  setSelectedTaskId(task.task_id)
-                                }}
-                              >
-                                查看详情
-                              </button>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </>
+                return (
+                  <article className="rw-run-card" key={task.task_id}>
+                    <div className="rw-run-card__identity">
+                      <strong>岗位 JD 导入</strong>
+                      <code title={task.task_id}>{task.task_id}</code>
+                      <small>{resolvedSourceName} · {formatDateTime(task.updated_at)}</small>
+                    </div>
+                    <div className="rw-run-card__state">
+                      <span className={`rw-pill rw-pill--${task.status}`}>{taskStatusLabels[task.status]}</span>
+                      <div className="rw-run-card__progress">
+                        <progress value={progressPercent} max={100}>{progressPercent}%</progress>
+                        <strong>{progressPercent}%</strong>
+                      </div>
+                    </div>
+                    <dl className="rw-run-metrics rw-run-card__metrics">
+                      <div><dt>接收</dt><dd>{task.accepted_count}</dd></div>
+                      <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
+                      <div><dt>拒绝</dt><dd>{task.rejected_count}</dd></div>
+                      <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
+                    </dl>
+                    <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
+                      查看运行
+                    </button>
+                  </article>
+                )
+              })}
+            </div>
           )}
 
           {state.data.total > 0 && (
-            <nav
-              className="import-task-pagination"
-              aria-label="导入任务分页"
-            >
-              <button
-                type="button"
-                disabled={page === 1}
-                onClick={() => {
-                  setState({ status: 'loading' })
-                  setPage((currentPage) =>
-                    Math.max(1, currentPage - 1),
-                  )
-                }}
-              >
-                上一页
-              </button>
-              <span>第 {state.data.page} 页</span>
-              <button
-                type="button"
-                disabled={!state.data.has_next}
-                onClick={() => {
-                  setState({ status: 'loading' })
-                  setPage(
-                    (currentPage) => currentPage + 1,
-                  )
-                }}
-              >
-                下一页
-              </button>
-            </nav>
+            <ResourcePagination
+              page={state.data.page}
+              total={state.data.total}
+              hasNext={state.data.has_next}
+              label="导入运行分页"
+              onPrevious={() => {
+                startForegroundRequest()
+                setPage((currentPage) => Math.max(1, currentPage - 1))
+              }}
+              onNext={() => {
+                startForegroundRequest()
+                setPage((currentPage) => currentPage + 1)
+              }}
+            />
           )}
         </>
+      )}
+
+      {source && isComposerOpen && (
+        <ResourceDrawer
+          eyebrow="New import"
+          title="创建 JD 导入"
+          description={`来源已锁定为 ${source.name}，提交后会生成新的导入任务。`}
+          onClose={() => setIsComposerOpen(false)}
+          className="rw-drawer--import"
+        >
+          <ImportJobPostingsForm
+            key={source.source_id}
+            source={source}
+            onAccepted={handleImportAccepted}
+          />
+        </ResourceDrawer>
       )}
 
       {selectedTaskId && (
         <ImportTaskDetail
           key={selectedTaskId}
           taskId={selectedTaskId}
-          onClose={() => {
-            setSelectedTaskId(null)
-          }}
+          onClose={closeTaskDetail}
           onTaskCreated={(task) => {
             reloadFirstPage()
-            setSelectedTaskId(task.task_id)
+            openTaskDetail(task.task_id)
           }}
         />
       )}

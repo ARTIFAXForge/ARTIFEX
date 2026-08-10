@@ -1,6 +1,6 @@
 # ARTIFEX Frontend
 
-ARTIFEX 前端是岗位能力图谱工作台的 Web 界面。当前工作区已经完成 Dashboard、数据源管理、领域字典管理，以及 JD 导入任务的创建、列表和详情纵向切片，为后续岗位发现、能力演化、图谱展示和人岗匹配建立统一的 API 与页面基础。
+ARTIFEX 前端是岗位能力图谱工作台的 Web 界面。当前 `/app` 默认进入 AI 原生任务工作台，数据源、导入运行、岗位、领域、技能、图谱、审核与审计均使用同一暖中性工作台壳，并通过可刷新、可分享的路径访问。Agent Session / Run 尚无后端契约，因此输入入口保留但保持禁用。
 
 ## 技术栈
 
@@ -11,9 +11,9 @@ ARTIFEX 前端是岗位能力图谱工作台的 Web 界面。当前工作区已�
 
 ## UI 设计与开发规范
 
-ARTIFEX 前端统一采用腾讯云控制台式的信息架构和企业管理后台视觉规范。新增页面、现有页面重构、组件抽取、术语命名和响应式验收均应先阅读并遵守 [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md)。功能归属、目录边界、依赖方向和实现步骤统一遵守 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
+ARTIFEX 以 AI 原生任务工作台作为登录后的默认产品结构。首页遵守冻结基线；八类非首页资源页按用户任务独立设计为目录、运行流、知识索引、分类图、技能图册、治理队列、审计时间线和图谱工作区，不继承远端旧前端的布局。新增 UI、交互、AI 编排对象、拟议接口、组件抽取、术语和响应式验收均应先阅读并遵守 [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) v2.0。功能归属、目录边界、依赖方向和实现步骤统一遵守 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
 
-两份规范结合团队提供的腾讯云控制台参考图和 Feature-based 协作要求：借鉴腾讯云控制台与 TDesign 的层级、密度和设计令牌方法，但不复制腾讯云商标、品牌资产或与 ARTIFEX 无关的业务模块；每项功能必须有明确职责、页面位置、接口来源和实现路径，便于开发者与 AI 协作工具共同维护。
+规范借鉴 Claude 的项目 / 对话 / 独立成果分层与 OpenCode 的计划 / 执行 / 工具透明性，但不复制第三方品牌或模型名。AI 会话只负责组织任务；数据源、证据、岗位、技能、审核、图谱和评测仍以真实领域 API 为事实来源。
 
 ## 环境要求
 
@@ -56,54 +56,28 @@ npm.cmd run dev
 
 修改 `ARTIFEX_API_PROXY_TARGET` 后需要重启 Vite。
 
-## 使用 Mock Backend
+## 使用本地预览 API
 
-真实后端未启动时，可以使用仓库内的 Mock Backend 验证数据源页面。这个本地备用 Mock 目前只实现以下接口：
-
-- `GET /api/v1/data-sources`
-- `POST /api/v1/data-sources`
-
-第一个 PowerShell 终端：
+真实后端未启动时，可用一个命令同时启动 Vite 和契约形状的本地预览 API：
 
 ```powershell
 cd frontend
-node .\mocks\server.mjs
+npm.cmd run dev:mock
 ```
 
-正常启动后会显示：
+默认前端地址为 `http://127.0.0.1:5173`，预览 API 为 `http://127.0.0.1:4010`。预览服务覆盖真实 FastAPI 当前注册的 28 个操作，写入、列表、详情和子资源共用内存状态；前端测试会验证数据源创建、导入任务列表/详情/条目、失败重试资格、健康依赖和图谱快照标签的一致性。
 
-```text
-ARTIFEX Mock API running at http://127.0.0.1:4010
-```
+如需分开启动，可在两个终端分别运行 `npm.cmd run mock:api` 与设置了 `ARTIFEX_API_PROXY_TARGET` 的 `npm.cmd run dev`。端口占用时可设置 `ARTIFEX_PREVIEW_PORT` 和 `ARTIFEX_FRONTEND_PORT`。
 
-第二个 PowerShell 终端：
-
-```powershell
-cd frontend
-$env:ARTIFEX_API_PROXY_TARGET = "http://127.0.0.1:4010"
-npm.cmd run dev
-```
-
-`http://127.0.0.1:4010/` 不是前端页面，直接访问根路径返回 `MOCK_ROUTE_NOT_FOUND` 属于正常行为。前端页面应使用 Vite 输出的 `Local` 地址。
-
-Mock 数据保存在内存中，停止或重启 Mock 进程后，通过表单创建的数据会被清除。
-
-Mock Backend 和 Vite 开发服务器必须在两个终端中同时保持运行。需要停止服务时，在对应终端按 `Ctrl+C`。
-
-Dashboard、JD 导入、导入任务列表和任务详情需要连接共享 Mock 或真实后端。取得服务根地址后，可以在启动 Vite 的终端中设置：
-
-```powershell
-$env:ARTIFEX_API_PROXY_TARGET = "http://<shared-mock-host>:<port>"
-npm.cmd run dev
-```
-
-代理目标填写服务根地址即可，不要在末尾添加 `/api/v1`；前端 API Client 会统一添加该前缀。共享 Mock 由团队成员维护，接口格式仍应以 `contracts/api/openapi.yaml` 为准。
+预览数据保存在内存中，进程重启后会恢复契约示例。它用于前端联调，不代表 Worker、数据库、LLM 或图数据库已经在本地执行真实算法。代理目标只填写服务根地址，不要附加 `/api/v1`。
 
 ## 环境变量
 
 | 变量 | 用途 | 默认值 |
 | --- | --- | --- |
 | `ARTIFEX_API_PROXY_TARGET` | Vite 开发代理目标 | `http://127.0.0.1:8000` |
+| `ARTIFEX_PREVIEW_PORT` | `dev:mock` 的预览 API 端口 | `4010` |
+| `ARTIFEX_FRONTEND_PORT` | `dev:mock` 的 Vite 端口 | `5173` |
 | `VITE_API_BASE_URL` | 覆盖浏览器端 API 基础地址 | `/api/v1` |
 
 本地开发通常保留 `VITE_API_BASE_URL` 默认值，通过 `ARTIFEX_API_PROXY_TARGET` 在真实后端与 Mock Backend 之间切换。
@@ -141,7 +115,7 @@ npm.cmd run test:coverage
 npm.cmd run build
 ```
 
-提交前至少运行 ESLint、TypeScript 类型检查和核心纯逻辑测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试已覆盖统一 API Client 与各 feature 的请求路径、参数和写入负载，但尚未覆盖 React 组件和端到端链路，这些部分仍需本地联调或 E2E 验证。
+提交前至少运行 ESLint、TypeScript 类型检查和测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试覆盖统一 API Client、各 feature 的请求路径、参数和写入负载、核心纯逻辑，以及本地预览 API 的跨资源状态一致性；React 组件级和真实部署 E2E 仍需继续补充。
 
 ## 开发与 Pull Request 规范
 
@@ -161,7 +135,7 @@ frontend/
 ├── src/
 │   ├── api/                       # 统一 API Client
 │   ├── features/
-│   │   ├── dashboard/             # 岗位、技能、导入质量与依赖健康概览
+│   │   ├── task-workbench/        # 默认任务入口、真实资源导航与检查器
 │   │   ├── data-sources/          # 数据源 API、页面和创建表单
 │   │   ├── fields/                # 领域字典 API、列表、表单、状态与详情操作
 │   │   ├── health/                # 健康检查 API
@@ -179,14 +153,19 @@ frontend/
 
 | 模块 | 前端状态 | 后端与契约状态 |
 | --- | --- | --- |
-| Dashboard | 已实现岗位/技能总量、终态任务 JD 条目成功率、处理构成、异常任务、五种状态分布、最近任务、接口与依赖服务状态和局部失败降级 | `GET /jobs`、`GET /skills`、`GET /imports` 与 `GET /health/dependencies` 均已有仓库后端真实路由 |
+| 任务工作台 | 已实现九项真实资源导航、服务状态和 `GET /imports` 最近导入；没有真实对象时检查器不开放，Agent 发送与上下文选择保持禁用 | `GET /health` 与 `GET /imports` 已接入；Session / Run / Artifact 等 Agent 契约尚未实现 |
+| 应用路由与壳 | `/app`、资源列表、数据源导入、导入详情和岗位详情使用可恢复路径；旧 `?section=` 自动兼容到规范路径；桌面资源页使用 56px 顶栏、固定 252px 左栏和暖中性视觉 | 不依赖新增路由库；规划接口不生成空壳页面 |
 | 数据源 | 已实现列表、筛选、创建、分页、错误重试和“管理导入”入口；停用数据源不允许进入创建流程 | 已有真实 GET/POST API；停用状态仍需后端执行最终校验 |
 | 领域字典 | 已实现列表、六态筛选、分页、详情、新建草稿，以及仅允许 `draft`/`rejected` 的编辑；生命周期按钮暂不展示 | 仓库后端和 OpenAPI 仅提供 4 个 fields CRUD 操作；提交、审核、发布和归档统一由 review 接口处理，前端需先确认 `actor_id` 来源再接入 |
 | 审核中心 | 已实现独立只读队列、资源类型/六态筛选、分页、错误重试和 `allowed_actions` 展示 | `GET /review-items` 已接入并完成真实只读联调；transition 等待 `actor_id` 来源和无污染样本 |
-| 健康检查 | 已封装服务健康和依赖健康两个接口；Dashboard 展示依赖服务状态，基础健康接口保留为请求能力 | 仓库后端已有服务健康和依赖健康两个 API |
+| 健康检查 | 已封装服务健康和依赖健康两个接口；任务工作台只展示基础服务状态 | 仓库后端已有服务健康和依赖健康两个 API |
 | JD 导入任务 | 已实现数据源专属的单条/批量导入、创建前校验预览、按源任务列表、条目明细、终态重跑/失败条目重试、确认与冲突反馈；列表和详情只对活动任务条件轮询 | 仓库后端已有任务创建、列表、详情、条目明细、重跑和失败条目重试 6 个操作，并在生命周期中启动 Import Worker；部署环境中的真实状态推进仍需联调确认 |
+| 岗位库 | 已实现列表筛选、分页、可恢复详情、新建草稿和版本更新；技能仅显示后端返回的关系与证据 ID | 4 个岗位操作已接入；`field` 使用领域字典开放代码；运行时详情没有静态契约中的顶层 Evidence 正文 |
+| 技能库 | 已实现列表筛选、分页、创建和带二次确认的技能合并，并展示全部迁移统计 | 3 个技能操作已接入，处理 400/404/409 |
+| 能力图谱 | 已实现岗位/领域真实投影视图、快照创建、重建确认，以及运行时 JSON 导出与浏览器下载 | 4 个图谱操作已接入；运行时路径、参数和专用 Schema 已与静态 OpenAPI 收敛 |
+| 审计记录 | 已实现按资源类型/ID 筛选、分页、请求 ID 及 before/after 数据展开 | `GET /audit-logs` 已接入 |
 | 数据清洗与抽取 | 尚未实现独立交互界面 | 确定性清洗、岗位抽取、进度与失败记录已经接入 Import Worker |
-| 岗位发现、演化与图谱 | 尚未实现 | 岗位/领域图谱查询和图谱快照构建/导出已有 4 个真实路由；岗位发现与演化仍仅有 OpenAPI 和 Mock 示例 |
+| 岗位发现与演化 | 不显示为可用页面 | 相关 7 个操作仍仅存在于静态 OpenAPI，真实后端未注册 |
 | 简历、匹配与推荐 | 尚未实现 | 当前主要是 OpenAPI、JSON Schema 和 Mock 示例 |
 | 评测 | 尚未实现 | 当前主要是 OpenAPI 和 Mock 示例 |
 
@@ -194,12 +173,12 @@ frontend/
 
 ### 前后端接口对齐快照
 
-以当前仓库代码为准，FastAPI 实际注册 22 条唯一路径、28 个 HTTP 操作；前端封装 17 个有效操作，并为其中 16 个提供可见页面交互或 Dashboard 概览。
+前端只把已实现接口接入可见页面。任务工作台当前直接使用基础健康接口；数据源、领域、审核和导入操作继续由各自 feature 封装。旧 Dashboard 删除后，不再为岗位和技能总量保留仅用于指标卡的请求封装。
 
 | 接口 | 前端 | 仓库后端 | 当前结论 |
 | --- | --- | --- | --- |
-| `GET /health` | 已封装，未展示 | 已实现 | 请求字段匹配，缺少可见健康页 |
-| `GET /health/dependencies` | 已用于 Dashboard | 已实现 | 读取 `status + dependencies` 嵌套结构，展示依赖状态和延迟；允许读取后端 503 中的成功响应信封 |
+| `GET /health` | 已用于任务工作台 | 已实现 | 请求字段匹配，只显示服务可用性 |
+| `GET /health/dependencies` | 已封装，当前未展示 | 已实现 | 后续运营概况可读取 `status + dependencies`，但不能在主界面堆叠服务卡片 |
 | `GET /data-sources` | 已实现页面 | 已实现 | 分页和 `source_type` 筛选匹配 |
 | `POST /data-sources` | 已实现表单 | 已实现 | 字段、枚举和主要长度限制匹配 |
 | `GET /fields` | 已实现页面 | 已实现 | 支持分页和 `draft`、`needs_review`、`approved`、`rejected`、`published`、`archived` 六种状态筛选 |
@@ -207,19 +186,19 @@ frontend/
 | `GET /fields/{code}` | 已实现详情 | 已实现 | 展示稳定代码、名称、说明和六态状态，不提供不存在的领域专用发布/归档操作 |
 | `PATCH /fields/{code}` | 已实现编辑抽屉 | 已实现 | 仅 `draft`/`rejected` 可编辑；领域代码只读，空说明提交为 `null`，被拒绝项编辑后回到 `draft` |
 | `GET /review-items` | 已实现页面 | 已实现 | 独立审核中心支持资源类型、六态筛选、分页和后端 `allowed_actions` 只读展示 |
-| `POST /review-items/{resource_type}/{resource_id}/transitions` | 未封装 | 已实现 | 统一生命周期迁移；请求必须携带 `action`、`expected_status`、`actor_id`，`note` 按动作可选或必填 |
-| `GET /jobs` | 已用于 Dashboard | 已实现 | 分页结构和 Dashboard 读取总量的方式匹配 |
-| `POST /jobs` | 未封装 | 已实现 | 创建人工岗位草稿版本 |
-| `GET /jobs/{job_id}` | 未封装 | 已实现 | 返回当前岗位版本、技能和 Evidence |
-| `PATCH /jobs/{job_id}` | 未封装 | 已实现 | 基于已有岗位创建新草稿版本 |
-| `GET /skills` | 已用于 Dashboard | 已实现 | Dashboard 只读取分页总量，不承担技能管理 |
-| `POST /skills` | 未封装 | 已实现 | 创建技能草稿及别名 |
-| `POST /skills/merge` | 未封装 | 已实现 | 原子合并技能、别名、岗位关系和 Evidence |
-| `GET /graphs/jobs/{job_id}` | 未封装 | 已实现 | 查询已投影岗位图谱 |
-| `GET /graphs/fields/{field}` | 未封装 | 已实现 | 查询领域全景图谱 |
-| `POST /graphs/snapshots` | 未封装 | 已实现 | 构建并持久化图谱快照 |
-| `GET /graphs/snapshots/{snapshot_id}/export` | 未封装 | 已实现 | 导出快照节点、边与统计 |
-| `GET /audit-logs` | 未封装 | 已实现 | 查询统一审核和技能合并审计 |
+| `POST /review-items/{resource_type}/{resource_id}/transitions` | 已封装，界面未启用 | 已实现 | 统一生命周期迁移；类型与路径已对齐，请求必须携带 `action`、`expected_status`、`actor_id`，可信身份来源确认前只读页面不会调用 |
+| `GET /jobs` | 已实现页面 | 已实现 | 支持关键词、开放领域代码、层级、状态和分页；`status` 已同步到静态契约 |
+| `POST /jobs` | 已实现表单 | 已实现 | 创建人工岗位草稿，领域代码来自开放字典 |
+| `GET /jobs/{job_id}` | 已实现可恢复详情 | 已实现 | 展示岗位版本、技能和证据 ID；不伪造当前缺失的 Evidence 正文 |
+| `PATCH /jobs/{job_id}` | 已实现版本更新 | 已实现 | 必填变更原因；只提交运行时允许的定义、职责和场景字段 |
+| `GET /skills` | 已实现页面 | 已实现 | 支持关键词、类别、状态和分页 |
+| `POST /skills` | 已实现表单 | 已实现 | 创建技能草稿及别名 |
+| `POST /skills/merge` | 已实现确认流程 | 已实现 | 二次确认后原子合并并展示迁移统计 |
+| `GET /graphs/jobs/{job_id}` | 已实现页面 | 已实现 | 按运行时 `{job,field,skills,evidences}` 投影展示 |
+| `GET /graphs/fields/{field}` | 已实现页面 | 已实现 | 按运行时 `{field,jobs,skill_edges,evidences_by_job}` 投影展示 |
+| `POST /graphs/snapshots` | 已实现页面 | 已实现 | 发送 `{rebuild,label}`；重建需要二次确认 |
+| `GET /graphs/snapshots/{snapshot_id}/export` | 已实现页面 | 已实现 | 接收内联 JSON，由浏览器生成下载文件，不假设下载 URL |
+| `GET /audit-logs` | 已实现页面 | 已实现 | 按资源类型和资源 ID 筛选并展开前后数据 |
 | `GET /imports` | 已实现页面 | 已实现 | 全局任务中心支持分页、状态和数据源筛选；专属导入页自动锁定 `source_id` |
 | `POST /imports/job-postings` | 已实现单条与批量 JD 表单 | 已实现 | 表单从数据源列表进入并锁定 `source_id`；批量模式复用正式 `items` 数组，支持 JSON 文本或文件、提交前字段校验和预览 |
 | `GET /imports/{task_id}` | 已实现页面内详情 | 已实现 | 基础字段和结构化 `result` 匹配；`result_id` 尚未由仓库后端填充 |
@@ -227,28 +206,22 @@ frontend/
 | `POST /imports/{task_id}/rerun` | 已实现终态任务操作 | 已实现 | 提供二次确认、409 冲突反馈和新任务跳转 |
 | `POST /imports/{task_id}/retry-failed` | 已实现失败条目重试 | 已实现 | 只对具有失败条目的终态任务启用，并提供二次确认和新任务跳转 |
 
-仓库 OpenAPI 当前定义 46 个操作。按“已有有效请求封装”计算，前端覆盖 17/46，约 37.0%；按“已有可见页面交互或概览”计算，覆盖 16/46，约 34.8%。相对仓库真实后端操作，封装覆盖 17/28，约 60.7%，可见交互覆盖 16/28，约 57.1%。这些比例只描述接口覆盖，不代表视觉质量、算法效果或比赛验收完成度。
+仓库静态 OpenAPI 当前定义 46 个操作，真实 FastAPI 注册 28 个操作。前端已封装 28/28 个真实操作（100%），为 26/28 个提供可见交互或状态（92.9%）；暂不开放的写操作是需要可信 `actor_id` 的审核 transition，依赖健康接口已有封装但不单独制作运维仪表盘。相对静态 OpenAPI，封装覆盖 28/46（60.9%）；其余 18 个规划操作不会被制作成假页面。
 
-### 已知契约与实现差异
+### 仍需确认的契约边界
 
-- `Task` 契约没有把 `created_at`、`updated_at` 列为必填，但仓库后端和前端详情目前都依赖这两个字段。
-- `DataSource` 的 `base_url`、`license`、`description`，以及任务的 `message`，仓库后端可能返回 `null`；当前 OpenAPI 对这些字段的 nullable 描述不完整。
-- OpenAPI 定义了可选 `result_id`，共享 Mock 已返回该字段，但仓库后端详情路由目前只返回 `result`，没有生成或填充 `result_id`。
-- 仓库后端已实现数据源重复 `409`、导入任务的 `400/404/409` 等错误响应，当前规范 OpenAPI 没有完整列出所有这些响应。
-- 前端 API 类型目前是手写 TypeScript 类型，API Client 只处理统一响应信封，没有运行时 schema 校验；契约变化需要人工同步。
-- 共享 Mock 暴露完整 OpenAPI 路径用于契约联调，其中不少接口仍是模拟行为，不能据此认定仓库后端或业务算法已经完成。
-- Dashboard 的岗位总量已对接仓库后端 `GET /jobs`；真实部署仍需确认权限、默认排序和大数据量分页表现。
-- fields 生命周期不是领域专用接口：旧的 `/fields/{code}/publish` 与 `/fields/{code}/archive` 不在 OpenAPI 和运行时路由中，后端测试也明确禁止注册；生命周期统一使用 review 队列与 transition 接口。
-- 2026-07-23 通过 Vite 代理只读实测 `GET /fields`、`GET /review-items` 与 `GET /audit-logs` 均成功；审核队列含 6 条 `occupation_field` 的 `published` 样本并返回 `allowed_actions=[archive]`。未向共享服务发送写请求。
+- OpenAPI 定义 nullable `result_id`，但仓库后端详情路由当前未生成或填充该值；`result` 的长期稳定 Schema 仍需后端确认。
+- 审核 transition 要求可信 `actor_id`；认证上下文未接入前，页面只读展示 `allowed_actions`，不会构造临时身份。
+- 前端 API 类型目前是手写 TypeScript 类型，API Client 只处理统一响应信封，没有运行时 Schema 校验；契约变化仍需同步类型。
+- 静态 OpenAPI 的 46 个操作中有 18 个尚未进入真实 FastAPI；预览 API 只覆盖运行时 28 个操作，不把规划接口伪装成已实现能力。
+- 预览服务模拟接口状态和资源关系，不代表数据库、Worker、LLM、Neo4j 或 Qdrant 算法已运行；真实部署仍需验证权限、默认排序、大数据分页和异步状态推进。
 
 ## 当前前端功能
 
 - 统一 API 响应处理和错误类型
-- Dashboard、数据源、领域字典、任务中心与审核中心之间的工作台模块导航
-- 岗位总量、技能总量、最近最多 100 条任务的 JD 条目成功率和异常任务统计
-- Dashboard 已接收 JD 的成功/失败/待处理构成、五种任务状态分布、最近任务质量明细和三个接口的独立服务状态
-- Dashboard 展示数据库、图数据库、向量存储等依赖服务的正常、降级或异常状态和延迟
-- JD 条目成功率按已完成或失败任务计算：`(accepted_count - failed_count) / accepted_count`，活动和取消任务不进入分母
+- 任务工作台与数据源、导入运行、岗位库、领域字典、技能库、能力图谱、审核中心、审计记录之间的统一模块导航
+- 默认任务输入、最近任务诚实空态、真实资源入口和按需检查器
+- 基础服务可用性显示；不在主界面聚合岗位、技能或导入质量指标
 - 数据源列表、类型筛选以及每条数据源的“管理导入”入口
 - 数据源创建表单
 - 数据源分页与分页 Mock
@@ -264,25 +237,27 @@ frontend/
 - 任务编号、五种任务状态、进度、结果编号、时间、说明和结构化结果展示
 - 任务条目状态筛选、分页、失败原因、终态重跑和失败条目重试；操作具有确认、冲突反馈和新任务跳转
 - 列表与详情仅在存在 `pending`/`running` 时按 4 秒起步条件轮询，页面隐藏暂停，连续失败退避并可手动恢复
-- 使用 Node 原生测试运行器覆盖成功率、汇总、批量解析、编号生成、任务操作守卫和轮询策略
+- 岗位的列表、筛选、详情深链、创建与版本更新，并支持携带真实证据 ID 的必需/优选技能关系
+- 技能的列表、筛选、创建与合并；合并候选遵守后端状态前置条件
+- 岗位/领域图谱查询、快照创建与浏览器 JSON 导出，以及审计日志精确筛选
+- 规范 URL、旧 `?section=` 兼容、浏览器前进后退和详情关闭语义
+- 使用 Node 原生测试运行器覆盖路由、API 查询、表单校验、批量解析、任务操作守卫和轮询策略
 - 加载、空数据、错误和重新加载状态
 - 桌面端与移动端响应式布局
 
 ## 当前限制
 
 - 数据源页面只负责登记和管理来源元数据，尚未执行爬取、清洗、交叉验证或数据质量评估
-- 当前自动化覆盖核心纯逻辑和轮询策略，尚未补齐 React 组件、请求竞态和端到端测试
-- 当前只实现页面内的轻量模块导航，尚未建立 URL 路由、深层链接和浏览器历史导航
-- 当前数据源创建和 JD 导入表单仍位于主页面；后续是否迁移到抽屉应作为独立视觉步骤处理，不与接口功能混改
+- 当前自动化覆盖核心纯逻辑、轮询策略和预览 API 状态一致性，尚未补齐 React 组件、请求竞态和真实部署端到端测试
 - 仓库后端已有 Import Worker，但部署环境中的 `pending → running → succeeded/failed` 实际推进仍需联调确认
-- 共享 Mock 尚未保证条目明细、重跑、失败条目重试和五种状态样本全部可稳定复现，完整操作链仍需真实后端联调
-- 尚未实现岗位、图谱、简历、匹配和评测页面
-- 仓库内本地 Mock 只覆盖数据源 GET/POST，且数据仅保存在内存中；imports 功能需要共享 Mock 或真实后端
-- 共享 Mock 用于按契约联调和模拟状态，不代表对应业务能力已经由真实后端完整实现
+- 本地预览 API 已保证新建任务的列表、详情、条目与重试资格一致；五种异步状态和 Worker 时序仍需真实后端联调
+- 审核 transition 写操作等待可信 `actor_id` 来源确认；当前页面按后端 `allowed_actions` 保持只读
+- Agent Session / Run / Event / Artifact、简历、匹配、推荐路径和评测仍是未落地契约，不制作假页面
+- 本地预览 API 数据仅保存在内存中，用于按契约联调和模拟状态，不代表对应业务算法已经由真实后端完整执行
 
 ## 比赛验收目标
 
-以下指标来自比赛要求，是项目最终验收目标，不是当前版本已经达到的结果：
+仓库当前未包含官方赛事原文。以下指标是团队交接中转述的临时验收基线，不是官方完整评分细则，也不是当前版本已经达到的结果；正式材料到位后必须逐条复核：
 
 - 形成“多源数据采集 → 新岗位发现与既有岗位更新 → 能力图谱 → 简历解析 → 人岗匹配与差距分析”的完整闭环
 - 支持技能点级岗位全景图谱、岗位人工优化和动态更新
@@ -294,13 +269,11 @@ frontend/
 ## 后续开发顺序
 
 1. 补齐 React 组件、请求竞态和端到端测试；纯逻辑测试、ESLint 和生产构建已经接入 PR 门禁。
-2. 由后端修正规范 OpenAPI 的 nullable、必填字段和错误响应，并确认 `result`、`result_id`、部署状态流转及列表/详情一致性。
+2. 确认 `result`、`result_id`、部署状态流转及真实服务的列表/详情一致性；运行时路径/参数与静态 OpenAPI 由契约测试持续锁定。
 3. 确认 `actor_id` 的正式来源，并使用六态、note-required、404 与 409 的稳定无污染样本，为现有独立审核中心补齐 transitions 写操作。
 4. 在真实后端和稳定五状态样本上联调条件轮询、条目明细、重跑和失败条目重试。
-5. 引入正式 URL 路由和可恢复的深层链接。
-6. 为现有岗位、技能、审核和图谱后端路由补齐前端管理界面，再实现新岗位发现与既有岗位演化。
-7. 在现有图谱查询基础上实现技能点级可视化，再开发简历解析、人岗匹配和学习路径。
-8. 实现评测数据集、指标结果和失败样本页面。
+5. 在现有图谱查询基础上实现技能点级可视化，再开发简历解析、人岗匹配和学习路径。
+6. 实现评测数据集、指标结果和失败样本页面。
 
 ## API 契约
 
