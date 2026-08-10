@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiRequestError } from '../../api/client'
+import { ApiRequestError, apiRequest } from '../../api/client'
 import {
   getAuthMethods,
   getCurrentUser,
   loginWithPassword,
+  logoutCurrentSession,
   type AuthMethods,
   type CurrentUser,
   type SessionData,
@@ -21,12 +22,23 @@ vi.mock('./api', async () => {
     getAuthMethods: vi.fn(),
     getCurrentUser: vi.fn(),
     loginWithPassword: vi.fn(),
+    logoutCurrentSession: vi.fn(),
   }
 })
 
 const mockedGetAuthMethods = vi.mocked(getAuthMethods)
 const mockedGetCurrentUser = vi.mocked(getCurrentUser)
 const mockedLoginWithPassword = vi.mocked(loginWithPassword)
+const mockedLogoutCurrentSession = vi.mocked(logoutCurrentSession)
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve
+  })
+
+  return { promise, resolve }
+}
 
 const passwordMethods: AuthMethods = {
   methods: [
@@ -92,6 +104,9 @@ function AuthProbe() {
       <button type="button" onClick={login}>
         Sign in through context
       </button>
+      <button type="button" onClick={() => void auth.logout()}>
+        Sign out through context
+      </button>
     </>
   )
 }
@@ -145,6 +160,87 @@ describe('AuthProvider session restoration', () => {
     await expectStatus('unavailable')
     expect(screen.getByLabelText('Unavailable reason')).toHaveTextContent(
       'csrf-missing',
+    )
+    expect(screen.getByLabelText('Current user')).toHaveTextContent('none')
+  })
+
+  it('does not restore an authenticated user after another request returns 401', async () => {
+    const authMethodsResult = createDeferred<AuthMethods>()
+    const currentUserResult = createDeferred<CurrentUser>()
+    let restoreSignal: AbortSignal | undefined
+    mockedGetAuthMethods.mockImplementation((signal) => {
+      restoreSignal = signal
+      return authMethodsResult.promise
+    })
+    mockedGetCurrentUser.mockReturnValue(currentUserResult.promise)
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          data: null,
+          error: { code: 'AUTH_REQUIRED', message: 'Authentication required' },
+          meta: { request_id: 'req_401', timestamp: '2026-08-11T00:00:00Z' },
+        }),
+        {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ),
+    ) as typeof fetch
+
+    try {
+      renderProvider()
+      await waitFor(() => expect(restoreSignal).toBeDefined())
+
+      await expect(apiRequest('/jobs')).rejects.toBeInstanceOf(ApiRequestError)
+      await expectStatus('unauthenticated')
+      expect(restoreSignal?.aborted).toBe(true)
+
+      await act(async () => {
+        authMethodsResult.resolve(passwordMethods)
+        currentUserResult.resolve(currentUser)
+        await Promise.all([authMethodsResult.promise, currentUserResult.promise])
+      })
+
+      expect(screen.getByLabelText('Authentication status')).toHaveTextContent(
+        'unauthenticated',
+      )
+      expect(screen.getByLabelText('Current user')).toHaveTextContent('none')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('does not restore an authenticated user after logout completes', async () => {
+    const authMethodsResult = createDeferred<AuthMethods>()
+    const currentUserResult = createDeferred<CurrentUser>()
+    let restoreSignal: AbortSignal | undefined
+    mockedGetAuthMethods.mockImplementation((signal) => {
+      restoreSignal = signal
+      return authMethodsResult.promise
+    })
+    mockedGetCurrentUser.mockReturnValue(currentUserResult.promise)
+    mockedLogoutCurrentSession.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+
+    renderProvider()
+    await waitFor(() => expect(restoreSignal).toBeDefined())
+
+    await user.click(
+      screen.getByRole('button', { name: 'Sign out through context' }),
+    )
+    await expectStatus('unauthenticated')
+    expect(restoreSignal?.aborted).toBe(true)
+
+    await act(async () => {
+      authMethodsResult.resolve(passwordMethods)
+      currentUserResult.resolve(currentUser)
+      await Promise.all([authMethodsResult.promise, currentUserResult.promise])
+    })
+
+    expect(screen.getByLabelText('Authentication status')).toHaveTextContent(
+      'unauthenticated',
     )
     expect(screen.getByLabelText('Current user')).toHaveTextContent('none')
   })

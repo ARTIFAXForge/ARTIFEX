@@ -158,6 +158,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const clearAuthenticatedState = useCallback(() => {
+    restoreControllerRef.current?.abort()
+    restoreControllerRef.current = null
     clearSessionMetadata(storage)
     applyRequestContext(null, null)
     setUser(null)

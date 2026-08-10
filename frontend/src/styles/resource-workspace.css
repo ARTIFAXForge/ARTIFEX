@@ -1702,29 +1702,12 @@
 
 .workspace-content--with-rail > .resource-page,
 .workspace-content--with-rail > .task-workbench--embedded {
-  transition: filter 180ms ease, opacity 180ms ease;
+  transition: opacity 120ms ease-out;
 }
 
 .workspace-content--with-rail.is-transitioning > .resource-page,
 .workspace-content--with-rail.is-transitioning > .task-workbench--embedded {
-  filter: blur(2px);
-  opacity: 0.68;
-}
-
-.workspace-content--with-rail.is-transitioning::after {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(105deg, transparent 28%, rgba(255, 253, 249, 0.42) 48%, transparent 68%);
-  background-size: 220% 100%;
-  content: '';
-  animation: workspace-content-sheen 180ms ease-out both;
-}
-
-@keyframes workspace-content-sheen {
-  from { background-position: 120% 0; opacity: 0; }
-  to { background-position: -20% 0; opacity: 1; }
+  opacity: 0.94;
 }
 
 @media (max-width: 767px) {
@@ -1737,159 +1720,21 @@
   }
 }
 
-/* Navigation between already-rendered workspace views stays quiet. The
- * individual pages own their real loading states; no generic overlay is
- * shown during a local section switch. */
-.workspace-content-loading {
-  display: none !important;
-}
-
-.workspace-content--with-rail.is-transitioning::after {
-  display: none !important;
-}
-
-/* Codex-style navigation loading: a quiet skeleton in the work surface,
- * with the fixed rail and topbar left completely untouched. */
-.workspace-content--with-rail.is-transitioning > .resource-page,
-.workspace-content--with-rail.is-transitioning > .task-workbench--embedded {
-  filter: none !important;
-  opacity: 0.94 !important;
-}
-
-.workspace-content--with-rail.is-transitioning::after {
-  display: none !important;
-}
-
-.workspace-content-loading {
-  display: none !important;
-}
-
+/* Local section changes are synchronous. Keep their visual feedback quiet
+ * while leaving the live status in the accessibility tree; individual pages
+ * continue to own their real loading and error states. */
 .workspace-content-loading {
   position: absolute;
-  z-index: 4;
-  top: clamp(74px, 10vh, 96px);
-  right: clamp(28px, 3vw, 46px);
-  left: clamp(28px, 3vw, 46px);
-  min-height: 370px;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
   pointer-events: none;
-}
-
-.workspace-content-loading__column {
-  width: min(620px, 68%);
-  display: grid;
-  align-content: start;
-  gap: 10px;
-}
-
-.workspace-content-loading__line,
-.workspace-content-loading__rows span {
-  display: block;
-  border-radius: 6px;
-  background: #e9dfd8;
-  animation: workspace-loading-pulse 1.2s ease-in-out infinite alternate;
-}
-
-.workspace-content-loading__line--eyebrow {
-  width: 92px;
-  height: 9px;
-}
-
-.workspace-content-loading__line--title {
-  width: min(250px, 62%);
-  height: 28px;
-  margin-top: 2px;
-  border-radius: 8px;
-}
-
-.workspace-content-loading__line--copy {
-  width: min(420px, 86%);
-  height: 10px;
-}
-
-.workspace-content-loading__rows {
-  display: grid;
-  gap: 12px;
-  margin-top: 30px;
-}
-
-.workspace-content-loading__rows span {
-  width: min(470px, 100%);
-  height: 38px;
-}
-
-.workspace-content-loading__rows span:nth-child(2) { width: 78%; }
-.workspace-content-loading__rows span:nth-child(3) { width: 88%; }
-.workspace-content-loading__rows span:nth-child(4) { width: 64%; }
-.workspace-content-loading__rows span:nth-child(5) { width: 82%; }
-
-.workspace-content-loading__spinner {
-  position: absolute;
-  top: 132px;
-  left: min(680px, 74%);
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--artifex-divider);
-  border-top-color: var(--artifex-brand);
-  border-radius: 50%;
-  animation: workspace-loading-spin 760ms linear infinite;
-}
-
-.workspace-content--dashboard > .workspace-content-loading {
-  top: clamp(170px, 30vh, 260px);
-  right: auto;
-  left: 50%;
-  width: min(800px, calc(100% - 64px));
-  min-height: 300px;
-  transform: translateX(-50%);
-}
-
-.workspace-content--dashboard .workspace-content-loading__column {
-  width: min(680px, 100%);
-  margin: 0 auto;
-}
-
-.workspace-content--dashboard .workspace-content-loading__spinner {
-  top: 138px;
-  right: 8px;
-  left: auto;
-}
-
-@keyframes workspace-loading-pulse {
-  from { opacity: 0.68; }
-  to { opacity: 1; }
-}
-
-@keyframes workspace-loading-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (max-width: 767px) {
-  .workspace-content-loading {
-    top: 72px;
-    right: 18px;
-    left: 18px;
-    min-height: 320px;
-  }
-
-  .workspace-content-loading__column {
-    width: 100%;
-  }
-
-  .workspace-content-loading__spinner {
-    top: 132px;
-    right: 0;
-    left: auto;
-  }
-
-  .workspace-content--dashboard > .workspace-content-loading {
-    top: 142px;
-    width: calc(100% - 32px);
-  }
-
-  .workspace-content--dashboard .workspace-content-loading__spinner {
-    top: 138px;
-    right: 0;
-  }
 }
 
 @media (max-width: 767px) {
@@ -2272,6 +2117,11 @@
   .rw-field-card,
   .rw-skill-card,
   .rw-review-card {
+    transition: none;
+  }
+
+  .workspace-content--with-rail > .resource-page,
+  .workspace-content--with-rail > .task-workbench--embedded {
     transition: none;
   }
 }
@@ -2992,33 +2842,6 @@
   width: min(800px, 100%);
   margin: 0 auto;
   padding: clamp(170px, 31vh, 275px) 32px 110px;
-}
-
-.workspace-content--with-rail > .resource-page,
-.workspace-content--with-rail > .task-workbench--embedded {
-  transition: filter 180ms ease, opacity 180ms ease;
-}
-
-.workspace-content--with-rail.is-transitioning > .resource-page,
-.workspace-content--with-rail.is-transitioning > .task-workbench--embedded {
-  filter: blur(2px);
-  opacity: 0.68;
-}
-
-.workspace-content--with-rail.is-transitioning::after {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(105deg, transparent 28%, rgba(255, 253, 249, 0.42) 48%, transparent 68%);
-  background-size: 220% 100%;
-  content: '';
-  animation: workspace-content-sheen 180ms ease-out both;
-}
-
-@keyframes workspace-content-sheen {
-  from { background-position: 120% 0; opacity: 0; }
-  to { background-position: -20% 0; opacity: 1; }
 }
 
 @media (max-width: 767px) {
