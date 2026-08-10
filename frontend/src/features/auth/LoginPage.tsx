@@ -1,15 +1,11 @@
 import {
-  BellRing,
   CirclePlay,
   Eye,
   EyeOff,
-  Feather,
   LoaderCircle,
   LockKeyhole,
   Mail,
-  MessageCircleMore,
   RefreshCw,
-  type LucideIcon,
 } from 'lucide-react'
 import {
   useEffect,
@@ -18,6 +14,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
+import dingtalkIcon from '../../assets/icons/auth-dingtalk.svg'
+import feishuIcon from '../../assets/icons/auth-feishu.svg'
+import wechatIcon from '../../assets/icons/auth-wechat.svg'
 import { ApiRequestError } from '../../api/client'
 import {
   authorizeSSOLogin,
@@ -27,7 +26,9 @@ import {
 import { useAuth } from './authContext'
 import {
   clearSSOCallbackParameters,
+  consumePendingSSORedirect,
   getSSOLoginFeedback,
+  isSuccessfulSSOLogin,
   resolveSafeAppRedirect,
   resolveSSOAuthorizationUrl,
   writePendingSSORedirect,
@@ -56,10 +57,10 @@ type LoginScaffoldProps = {
   variant?: 'default' | 'bootstrap' | 'status'
 }
 
-const ssoMethodIcons: Record<SSOProvider, LucideIcon> = {
-  wechat: MessageCircleMore,
-  feishu: Feather,
-  dingtalk: BellRing,
+const ssoMethodVisuals: Record<SSOProvider, { iconSrc: string }> = {
+  wechat: { iconSrc: wechatIcon },
+  feishu: { iconSrc: feishuIcon },
+  dingtalk: { iconSrc: dingtalkIcon },
 }
 
 function getSessionStorage() {
@@ -242,7 +243,7 @@ function SSOLoginMethods({
       >
         {methods.map((method) => {
           const isPending = method.id === pendingProvider
-          const ProviderIcon = ssoMethodIcons[method.id]
+          const visual = ssoMethodVisuals[method.id]
 
           return (
             <button
@@ -259,7 +260,13 @@ function SSOLoginMethods({
                 {isPending ? (
                   <LoaderCircle className="login-spinner" />
                 ) : (
-                  <ProviderIcon size={21} strokeWidth={1.8} />
+                  <img
+                    src={visual.iconSrc}
+                    alt=""
+                    width="24"
+                    height="24"
+                    decoding="async"
+                  />
                 )}
               </span>
               <span>
@@ -304,9 +311,6 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
   const passwordEnabled = methods.some(
     (method) => method.id === 'password' && method.type === 'local',
   )
-  const [callbackFeedback] = useState(() =>
-    getSSOLoginFeedback(window.location.search),
-  )
   const validationErrors = validateLoginInput({ email, password })
   const emailError =
     submitAttempted || touchedFields.email
@@ -316,16 +320,6 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
     submitAttempted || touchedFields.password
       ? validationErrors.password
       : undefined
-
-  useEffect(() => {
-    const nextSearch = clearSSOCallbackParameters(window.location.search)
-    if (nextSearch === window.location.search) return
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${nextSearch}${window.location.hash}`,
-    )
-  }, [])
 
   useEffect(() => {
     if (retryAfterSeconds <= 0) return
@@ -363,12 +357,6 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
 
   return (
     <>
-      {callbackFeedback && (
-        <p className="login-form__error login-sso-feedback" role="alert">
-          {callbackFeedback.message}
-        </p>
-      )}
-
       {ssoMethods.length > 0 && <SSOLoginMethods methods={ssoMethods} />}
 
       {ssoMethods.length > 0 && passwordEnabled && (
@@ -847,8 +835,40 @@ export function AuthLoadingPage() {
 }
 
 export function LoginPage() {
-  const { authMethods, status, unavailable, retry } = useAuth()
+  const {
+    authMethods,
+    status,
+    unavailable,
+    retry,
+    restartAuthentication,
+  } = useAuth()
   const [isRetrying, setIsRetrying] = useState(false)
+  const [isRestarting, setIsRestarting] = useState(false)
+  const [callbackFeedback] = useState(() =>
+    getSSOLoginFeedback(window.location.search),
+  )
+
+  useEffect(() => {
+    if (status === 'checking') return
+
+    const currentSearch = window.location.search
+    const preservedRedirect = isSuccessfulSSOLogin(currentSearch)
+      ? consumePendingSSORedirect(
+          getSessionStorage(),
+          window.location.origin,
+        ) ?? resolveSafeAppRedirect(currentSearch, window.location.origin)
+      : null
+    const nextSearch = clearSSOCallbackParameters(
+      currentSearch,
+      preservedRedirect,
+    )
+    if (nextSearch === currentSearch) return
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+    )
+  }, [status])
 
   async function handleRetry() {
     setIsRetrying(true)
@@ -859,9 +879,22 @@ export function LoginPage() {
     }
   }
 
+  async function handleRestartAuthentication() {
+    setIsRestarting(true)
+    try {
+      await restartAuthentication()
+    } finally {
+      setIsRestarting(false)
+    }
+  }
+
   if (status === 'checking') return <AuthLoadingPage />
 
   const isBootstrap = status === 'bootstrap-required'
+  const canRestartAuthentication =
+    unavailable?.reason === 'session-recovery' ||
+    unavailable?.reason === 'csrf-missing'
+  const isRecoveryPending = isRetrying || isRestarting
 
   return (
     <LoginScaffold
@@ -873,26 +906,66 @@ export function LoginPage() {
       }
       variant={isBootstrap ? 'bootstrap' : 'default'}
     >
+      {callbackFeedback && !isBootstrap && (
+        <p className="login-form__error login-sso-feedback" role="alert">
+          {callbackFeedback.message}
+        </p>
+      )}
+
       {status === 'unavailable' ? (
         <div className="login-unavailable" role="status">
           <strong>暂时无法登录</strong>
           <p>{unavailable?.message}</p>
-          <button type="button" onClick={handleRetry} disabled={isRetrying}>
-            <RefreshCw
-              className={isRetrying ? 'login-spinner' : undefined}
-              aria-hidden="true"
-            />
-            {isRetrying ? '正在重试…' : '重新检查'}
-          </button>
+          <div className="login-unavailable__actions">
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={isRecoveryPending}
+            >
+              <RefreshCw
+                className={isRetrying ? 'login-spinner' : undefined}
+                aria-hidden="true"
+              />
+              {isRetrying ? '正在重试…' : '重新检查'}
+            </button>
+            {canRestartAuthentication && (
+              <button
+                type="button"
+                onClick={handleRestartAuthentication}
+                disabled={isRecoveryPending}
+              >
+                {isRestarting ? '正在返回…' : '返回重新登录'}
+              </button>
+            )}
+          </div>
         </div>
       ) : isBootstrap ? (
         <BootstrapForm />
-      ) : authMethods ? (
+      ) : authMethods?.methods.length ? (
         <LoginForm methods={authMethods.methods} />
       ) : (
         <div className="login-unavailable" role="status">
-          <strong>登录方式尚未就绪</strong>
-          <p>正在等待身份服务返回可用的登录方式。</p>
+          <strong>
+            {authMethods ? '当前环境未启用登录方式' : '登录方式尚未就绪'}
+          </strong>
+          <p>
+            {authMethods
+              ? '请联系系统管理员启用至少一种登录方式。'
+              : '正在等待身份服务返回可用的登录方式。'}
+          </p>
+          <div className="login-unavailable__actions">
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={isRetrying}
+            >
+              <RefreshCw
+                className={isRetrying ? 'login-spinner' : undefined}
+                aria-hidden="true"
+              />
+              {isRetrying ? '正在重试…' : '重新检查'}
+            </button>
+          </div>
         </div>
       )}
     </LoginScaffold>

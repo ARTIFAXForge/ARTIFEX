@@ -8,10 +8,12 @@ ARTIFEX 前端是岗位能力图谱工作台的 Web 界面。未认证用户先�
 - TypeScript 6
 - Vite 8
 - ESLint 10
+- Vitest + React Testing Library
+- Playwright
 
 ## UI 设计与开发规范
 
-ARTIFEX 以 AI 原生任务工作台作为登录后的默认产品结构。首页遵守冻结基线；八类非首页资源页按用户任务独立设计为目录、运行流、知识索引、分类图、技能图册、治理队列、审计时间线和图谱工作区，不继承远端旧前端的布局。新增 UI、交互、AI 编排对象、拟议接口、组件抽取、术语和响应式验收均应先阅读并遵守 [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) v2.0。功能归属、目录边界、依赖方向和实现步骤统一遵守 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
+ARTIFEX 以 AI 原生任务工作台作为登录后的默认产品结构。首页遵守冻结基线；八类非首页资源页按用户任务独立设计为目录、运行流、知识索引、分类图、技能图册、治理队列、审计时间线和图谱工作区，不继承远端旧前端的布局。新增 UI、交互、AI 编排对象、拟议接口、组件抽取、术语和响应式验收均应先阅读并遵守 [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) v2.2。功能归属、目录边界、依赖方向和实现步骤统一遵守 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
 
 规范借鉴 Claude 的项目 / 对话 / 独立成果分层与 OpenCode 的计划 / 执行 / 工具透明性，但不复制第三方品牌或模型名。AI 会话只负责组织任务；数据源、证据、岗位、技能、审核、图谱和评测仍以真实领域 API 为事实来源。
 
@@ -65,7 +67,7 @@ cd frontend
 npm.cmd run dev:mock
 ```
 
-默认前端地址为 `http://127.0.0.1:5173`，预览 API 为 `http://127.0.0.1:4010`。预览服务覆盖前端当前使用的身份、工作区和业务请求形状，写入、列表、详情和子资源共用内存状态；前端测试会验证登录会话、工作区隔离、数据源创建、导入任务列表/详情/条目、失败重试资格、审核迁移、健康依赖和图谱快照标签的一致性。
+默认前端地址为 `http://127.0.0.1:5173`，预览 API 为 `http://127.0.0.1:4010`。预览服务覆盖前端当前使用的身份、工作区和业务请求形状，写入、列表、详情和子资源共用内存状态；前端测试会验证登录会话、邀请接受、无工作区账号创建首个组织、第三方身份绑定/解绑、会话与 CSRF 恢复分支、工作区隔离、数据源创建、导入任务列表/详情/条目、失败重试资格、审核迁移、健康依赖和图谱快照标签的一致性。
 
 如需分开启动，可在两个终端分别运行 `npm.cmd run mock:api` 与设置了 `ARTIFEX_API_PROXY_TARGET` 的 `npm.cmd run dev`。端口占用时可设置 `ARTIFEX_PREVIEW_PORT` 和 `ARTIFEX_FRONTEND_PORT`。
 
@@ -102,10 +104,23 @@ npm.cmd run lint
 npx.cmd tsc --noEmit
 ```
 
-运行核心纯逻辑测试与覆盖率：
+运行全部 Node 纯逻辑/Mock 契约测试和 React 组件测试：
 
 ```powershell
 npm.cmd test
+```
+
+按层单独运行：
+
+```powershell
+npm.cmd run test:unit
+npm.cmd run test:components
+npm.cmd run test:e2e
+```
+
+当前覆盖率命令只统计 Node 原生测试范围：
+
+```powershell
 npm.cmd run test:coverage
 ```
 
@@ -115,7 +130,7 @@ npm.cmd run test:coverage
 npm.cmd run build
 ```
 
-提交前至少运行 ESLint、TypeScript 类型检查和测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试覆盖统一 API Client、各 feature 的请求路径、参数和写入负载、核心纯逻辑，以及本地预览 API 的跨资源状态一致性；React 组件级和真实部署 E2E 仍需继续补充。
+提交前至少运行 ESLint、TypeScript 类型检查和测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试覆盖统一 API Client、各 feature 的请求路径、参数和写入负载、核心纯逻辑、本地预览 API 的跨资源状态一致性，以及认证关键组件；Playwright 用于本地预览浏览器闭环。组件覆盖仍需继续扩展，真实部署 E2E 必须连接真实 FastAPI、PostgreSQL 与第三方身份提供方后单独执行，不能以本地预览结果代替。
 
 ## 开发与 Pull Request 规范
 
@@ -135,6 +150,7 @@ frontend/
 ├── src/
 │   ├── api/                       # 统一 API Client
 │   ├── features/
+│   │   ├── auth/                  # 登录、邀请、组织初始化、工作区与账号安全
 │   │   ├── task-workbench/        # 默认任务入口、真实资源导航与检查器
 │   │   ├── data-sources/          # 数据源 API、页面和创建表单
 │   │   ├── fields/                # 领域字典 API、列表、表单、状态与详情操作
@@ -155,7 +171,7 @@ frontend/
 | --- | --- | --- |
 | 任务工作台 | 已实现九项真实资源导航、服务状态和 `GET /imports` 最近导入；没有真实对象时检查器不开放，Agent 发送与上下文选择保持禁用 | `GET /health` 与 `GET /imports` 已接入；Session / Run / Artifact 等 Agent 契约尚未实现 |
 | 应用路由与壳 | `/app`、资源列表、数据源导入、导入详情和岗位详情使用可恢复路径；旧 `?section=` 自动兼容到规范路径；桌面资源页使用 56px 顶栏、固定 252px 左栏和暖中性视觉 | 不依赖新增路由库；规划接口不生成空壳页面 |
-| 身份与登录 | 已接入 Cookie Session 恢复、密码登录、Owner 首次初始化、工作区选择、退出和后端返回的 SSO 方式；登录页保持米黄浅色双栏、浅色媒体占位、绿色主按钮、中文文案和逐字段校验，不展示没有接口的注册或找回密码入口 | 身份由真实后端会话建立；本地预览仅证明前端流程，不能替代 Cookie 安全属性和第三方 SSO 联调 |
+| 身份与登录 | 已接入 Cookie Session 恢复、密码登录、Owner 首次初始化、邀请接受、无工作区账号自助创建首个组织/工作区、工作区选择、退出、第三方登录入口与账号 SSO 绑定/解绑；新会话签发后会单独恢复 `/auth/me`，缺失 CSRF 或恢复失败时提供重新检查与重新登录，不把会话恢复错误误报为密码错误。登录页继续保持米黄浅色双栏、浅色媒体占位、绿色主按钮、中文文案和逐字段校验 | 对应 Router/Schema 已存在于仓库后端；本地预览只证明前端请求与界面分支，不能替代真实 Cookie/CSRF 属性、PostgreSQL 事务、邀请投递和第三方 SSO 联调 |
 | 数据源 | 已实现列表、筛选、创建、分页、错误重试和“管理导入”入口；停用数据源不允许进入创建流程 | 已有真实 GET/POST API；停用状态仍需后端执行最终校验 |
 | 领域字典 | 已实现列表、六态筛选、分页、详情、新建草稿，以及仅允许 `draft`/`rejected` 的编辑；生命周期动作统一从审核中心执行 | 仓库后端和 OpenAPI 仅提供 fields CRUD；提交、审核、发布和归档统一由 review 接口处理 |
 | 审核中心 | 已实现独立队列、资源类型/六态筛选、分页、错误重试，以及按 `allowed_actions` 和当前工作区角色共同约束的 transition；驳回/归档说明必填，并处理权限变化、资源不存在、状态冲突和重复提交 | Cookie Session 身份已接入；后端从 `principal` 注入 `actor_id`，客户端请求只包含动作、预期状态和可选说明 |
@@ -178,6 +194,11 @@ frontend/
 
 | 接口 | 前端 | 仓库后端 | 当前结论 |
 | --- | --- | --- | --- |
+| `POST /auth/invitations/accept` | 已实现 `/accept-invitation` 页面 | 已实现 | HTML 启动脚本在应用请求前把一次性 token 捕获到内存并清理地址栏；支持已登录/未登录账号，校验名称、密码和确认密码并处理 400/401/403/409/410；真实 token 签发、投递、过期和事务一致性仍以后端为准 |
+| `POST /organizations` | 已用于已登录但无工作区的自助初始化页 | 已实现 | 提交 `organization_name + workspace_name`，成功后重新读取当前用户与工作区；真实权限、唯一性和并发冲突由后端最终校验 |
+| `GET /users/me/sso-identities` | 已实现账号安全面板 | 已实现 | 展示服务端返回的 provider 启用与绑定状态，不用本地状态推断账号事实 |
+| `POST /users/me/sso-identities/{provider}/authorize` | 已实现绑定入口 | 已实现 | 仅接受 provider 对应官方 HTTPS 主机、`operation=bind` 且未过期的授权地址；真实 provider 凭据、回调和 Cookie 建立需部署联调 |
+| `DELETE /users/me/sso-identities/{provider}` | 已实现解绑确认与反馈 | 已实现 | 处理最后一种登录方式不可解绑的 409；服务端仍负责身份归属、并发和最终安全校验 |
 | `GET /health` | 已用于任务工作台 | 已实现 | 请求字段匹配，只显示服务可用性 |
 | `GET /health/dependencies` | 已封装，当前未展示 | 已实现 | 后续运营概况可读取 `status + dependencies`，但不能在主界面堆叠服务卡片 |
 | `GET /data-sources` | 已实现页面 | 已实现 | 分页和 `source_type` 筛选匹配 |
@@ -221,7 +242,7 @@ frontend/
 
 - 统一 API 响应处理和错误类型
 - 任务工作台与数据源、导入运行、岗位库、领域字典、技能库、能力图谱、审核中心、审计记录之间的统一模块导航
-- Cookie Session 登录、Owner 首次初始化、工作区选择、退出与后端声明的 SSO 登录方式；登录页使用米黄浅色双栏、浅色媒体占位、绿色主按钮和中文表单校验
+- Cookie Session 登录、Owner 首次初始化、邀请接受、无工作区账号创建首个组织/工作区、工作区选择、退出与后端声明的 SSO 登录方式；账号安全面板支持查询、绑定和解绑第三方身份；登录页始终使用米黄浅色双栏、浅色媒体占位、绿色主按钮和中文表单校验
 - 默认任务输入、最近任务诚实空态、真实资源入口和按需检查器
 - 基础服务可用性显示；不在主界面聚合岗位、技能或导入质量指标
 - 数据源列表、类型筛选以及每条数据源的“管理导入”入口
@@ -243,14 +264,15 @@ frontend/
 - 技能的列表、筛选、创建与合并；合并候选遵守后端状态前置条件
 - 岗位/领域图谱查询、快照创建与浏览器 JSON 导出，以及审计日志精确筛选
 - 规范 URL、旧 `?section=` 兼容、浏览器前进后退和详情关闭语义
-- 使用 Node 原生测试运行器覆盖路由、API 查询、表单校验、批量解析、任务操作守卫和轮询策略
+- 使用 Node 原生测试运行器覆盖路由、API 查询、表单校验、批量解析、任务操作守卫、轮询策略和 Mock 契约；使用 Vitest + React Testing Library 覆盖认证组件，使用 Playwright 验证本地预览浏览器闭环
 - 加载、空数据、错误和重新加载状态
 - 桌面端与移动端响应式布局
 
 ## 当前限制
 
 - 数据源页面只负责登记和管理来源元数据，尚未执行爬取、清洗、交叉验证或数据质量评估
-- 当前自动化覆盖核心纯逻辑、轮询策略和预览 API 状态一致性，尚未补齐 React 组件、请求竞态和真实部署端到端测试
+- 当前自动化已建立 Node、Vitest/React Testing Library 与 Playwright 三层入口；认证组件和本地预览闭环已有首批覆盖，但其余 React 组件、请求竞态和真实部署端到端测试仍需继续补齐
+- 邀请接受、自助创建组织和 SSO 身份管理的 Mock 结果不代表真实 FastAPI/数据库事务、邮件或其他邀请投递方式、第三方 OAuth 回调及账号合并策略已经通过部署验收
 - 仓库后端已有 Import Worker，但部署环境中的 `pending → running → succeeded/failed` 实际推进仍需联调确认
 - 本地预览 API 已保证新建任务的列表、详情、条目与重试资格一致；五种异步状态和 Worker 时序仍需真实后端联调
 - 审核 transition 已使用 Cookie Session 身份；真实部署仍需验证各角色权限、审计操作者、会话失效和并发状态冲突，Mock 结果不能替代这些证据
@@ -270,7 +292,7 @@ frontend/
 
 ## 后续开发顺序
 
-1. 补齐 React 组件、请求竞态和端到端测试；纯逻辑测试、ESLint 和生产构建已经接入 PR 门禁。
+1. 扩展 React 组件和请求竞态覆盖，并在同源 HTTPS 的真实部署完成邀请、无工作区初始化、会话/CSRF 恢复和第三方 SSO 登录/绑定/解绑 E2E；本地 Playwright 预览不能替代该证据。
 2. 确认 `result`、`result_id`、部署状态流转及真实服务的列表/详情一致性；运行时路径/参数与静态 OpenAPI 由契约测试持续锁定。
 3. 使用真实 Cookie Session 和多角色账号联调审核 transition，验证 `allowed_actions`、角色权限、驳回/归档说明、403、404、409、审计操作者与重复提交防护。
 4. 在真实后端和稳定五状态样本上联调条件轮询、条目明细、重跑和失败条目重试。

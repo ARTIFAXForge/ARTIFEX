@@ -1,4 +1,5 @@
 import type {
+  AuthMethods,
   CurrentUser,
   SSOAuthorizationData,
   SSOProvider,
@@ -19,6 +20,12 @@ export type SSOLoginFeedback = {
   message: string
   tone: 'error'
 }
+
+export type AuthRestoreDecision =
+  | { type: 'authenticated'; user: CurrentUser }
+  | { type: 'unauthenticated' }
+  | { type: 'not-enabled' }
+  | { type: 'unavailable'; error: unknown; clearSession: boolean }
 
 const ssoErrorMessages: Record<string, string> = {
   AUTH_METHOD_DISABLED: '该登录方式当前未启用，请刷新后选择其他方式。',
@@ -45,6 +52,46 @@ const ssoCallbackParameters = [
   'provider',
   'error',
 ] as const
+
+function hasStatusCode(error: unknown, status: number): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    error.status === status
+  )
+}
+
+export function resolveAuthRestoreDecision(
+  authMethodsResult: PromiseSettledResult<AuthMethods>,
+  currentUserResult: PromiseSettledResult<CurrentUser>,
+): AuthRestoreDecision {
+  if (currentUserResult.status === 'fulfilled') {
+    return { type: 'authenticated', user: currentUserResult.value }
+  }
+
+  if (!hasStatusCode(currentUserResult.reason, 401)) {
+    return {
+      type: 'unavailable',
+      error: currentUserResult.reason,
+      clearSession: false,
+    }
+  }
+
+  if (authMethodsResult.status === 'rejected') {
+    return {
+      type: 'unavailable',
+      error: authMethodsResult.reason,
+      clearSession: true,
+    }
+  }
+
+  if (authMethodsResult.value.methods.length === 0) {
+    return { type: 'not-enabled' }
+  }
+
+  return { type: 'unauthenticated' }
+}
 
 export function resolveSafeAppRedirect(
   search: string,
@@ -195,10 +242,16 @@ export function getSSOLoginFeedback(search: string): SSOLoginFeedback | null {
   return null
 }
 
-export function clearSSOCallbackParameters(search: string): string {
+export function clearSSOCallbackParameters(
+  search: string,
+  preservedRedirect?: string | null,
+): string {
   const parameters = new URLSearchParams(search)
   for (const parameter of ssoCallbackParameters) {
     parameters.delete(parameter)
+  }
+  if (preservedRedirect) {
+    parameters.set('redirect', preservedRedirect)
   }
 
   const nextSearch = parameters.toString()
@@ -209,6 +262,7 @@ export function resolveSSOAuthorizationUrl(
   authorization: SSOAuthorizationData,
   expectedProvider: SSOProvider,
   origin = 'http://localhost',
+  now = Date.now(),
 ): string {
   if (
     authorization.provider !== expectedProvider ||
@@ -217,15 +271,30 @@ export function resolveSSOAuthorizationUrl(
     throw new Error('身份服务返回了不匹配的第三方登录信息。')
   }
 
+  const expiresAt = Date.parse(authorization.expires_at)
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) {
+    throw new Error('第三方登录请求已经过期，请重新发起。')
+  }
+
   const target = new URL(authorization.authorization_url, origin)
   if (
     target.protocol !== 'https:' ||
-    target.hostname !== ssoAuthorizationHosts[expectedProvider]
+    target.hostname !== ssoAuthorizationHosts[expectedProvider] ||
+    (target.port !== '' && target.port !== '443') ||
+    target.username !== '' ||
+    target.password !== ''
   ) {
     throw new Error('身份服务返回了不安全的第三方登录地址。')
   }
 
   return target.href
+}
+
+export function normalizeCsrfToken(
+  token: string | null | undefined,
+): string | null {
+  const normalizedToken = token?.trim()
+  return normalizedToken || null
 }
 
 export function selectAccessibleWorkspace(

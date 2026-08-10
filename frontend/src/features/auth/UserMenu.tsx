@@ -9,11 +9,18 @@ import {
   Building2,
   Check,
   ChevronDown,
+  KeyRound,
   LoaderCircle,
   LogOut,
 } from 'lucide-react'
 
-import type { CurrentUser, WorkspaceAccessItem } from './api'
+import type { CurrentUser, SSOProvider, WorkspaceAccessItem } from './api'
+import { AccountSecurityPanel } from './AccountSecurityPanel'
+import {
+  consumeSSOBindingCallback,
+  type AccountStorage,
+  type SSOBindingFeedback,
+} from './accountApi'
 import './UserMenu.css'
 
 export type UserMenuProps = {
@@ -49,6 +56,14 @@ function getUserInitial(user: CurrentUser) {
   return initial?.toLocaleUpperCase('zh-CN') ?? '用'
 }
 
+function getSessionStorage(): AccountStorage | null {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
 export function UserMenu({
   user,
   currentWorkspace,
@@ -58,6 +73,11 @@ export function UserMenu({
   onLogout,
 }: UserMenuProps) {
   const [isOpen, setIsOpen] = useState(false)
+  const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
+  const [bindingFeedback, setBindingFeedback] =
+    useState<SSOBindingFeedback | null>(null)
+  const [bindingVerificationProvider, setBindingVerificationProvider] =
+    useState<SSOProvider | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -67,6 +87,34 @@ export function UserMenu({
   const workspaceHeadingId = useId()
   const displayName = getDisplayName(user)
   const isActionPending = switchingWorkspaceId !== null || isLogoutPending
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const callback = consumeSSOBindingCallback(
+        window.location.search,
+        getSessionStorage(),
+      )
+      if (!callback) return
+
+      setBindingFeedback(callback.feedback)
+      setBindingVerificationProvider(callback.verificationProvider)
+      setIsOpen(false)
+      setIsSecurityPanelOpen(true)
+
+      try {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${callback.nextSearch}${window.location.hash}`,
+        )
+      } catch {
+        // Callback parameters contain no credentials. If History is unavailable,
+        // the consumed sessionStorage marker still prevents replaying an error.
+      }
+    })
+
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
 
   const closeAndRestoreFocus = useCallback(() => {
     setIsOpen(false)
@@ -283,6 +331,22 @@ export function UserMenu({
 
           <footer className="auth-user-menu__footer">
             <button
+              className="auth-user-menu__security"
+              type="button"
+              aria-haspopup="dialog"
+              disabled={isActionPending}
+              onClick={() => {
+                setIsOpen(false)
+                setActionError(null)
+                setBindingFeedback(null)
+                setBindingVerificationProvider(null)
+                setIsSecurityPanelOpen(true)
+              }}
+            >
+              <KeyRound aria-hidden="true" size={16} strokeWidth={1.8} />
+              <span>账号与登录方式</span>
+            </button>
+            <button
               className="auth-user-menu__logout"
               type="button"
               disabled={isActionPending}
@@ -303,6 +367,19 @@ export function UserMenu({
             </button>
           </footer>
         </div>
+      )}
+
+      {isSecurityPanelOpen && (
+        <AccountSecurityPanel
+          callbackFeedback={bindingFeedback}
+          callbackVerificationProvider={bindingVerificationProvider}
+          onClose={() => {
+            setIsSecurityPanelOpen(false)
+            setBindingFeedback(null)
+            setBindingVerificationProvider(null)
+            window.requestAnimationFrame(() => triggerRef.current?.focus())
+          }}
+        />
       )}
     </div>
   )

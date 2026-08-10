@@ -1,6 +1,6 @@
 # ARTIFEX 前端架构与功能实现约定
 
-> 文档状态：`v1.2`，已对齐 AI 原生工作台规范 v2.0、Cookie Session 身份与统一审核写流程。
+> 文档状态：`v1.3`，已对齐 AI 原生工作台规范 v2.2、Cookie Session 身份闭环与统一审核写流程。
 >
 > 适用范围：`frontend/` 下的页面、业务功能、API 封装、样式与测试。
 >
@@ -84,10 +84,15 @@ frontend/src/
 ├─ features/
 │  ├─ auth/
 │  │  ├─ api.ts
+│  │  ├─ accountApi.ts
 │  │  ├─ authContext.ts
 │  │  ├─ authState.ts
 │  │  ├─ authValidation.ts
+│  │  ├─ invitationValidation.ts
 │  │  ├─ AuthProvider.tsx
+│  │  ├─ AccountSecurityPanel.tsx
+│  │  ├─ CreateOrganizationForm.tsx
+│  │  ├─ InvitationAcceptPage.tsx
 │  │  ├─ LoginPage.tsx
 │  │  └─ UserMenu.tsx
 │  ├─ task-workbench/
@@ -134,7 +139,12 @@ frontend/src/
 | 文件或目录 | 当前职责 | 不应承担 |
 | --- | --- | --- |
 | `api/client.ts` | 统一基础 URL、请求、响应信封和 API 错误 | 业务字段翻译、页面提示、组件状态 |
-| `features/auth/` | 恢复 Cookie Session、维护 CSRF/工作区请求上下文、密码与 SSO 登录、Owner 初始化、工作区切换、退出和登录表单校验 | 保存服务端会话凭据、伪造用户/工作区、在客户端生成审核操作者身份 |
+| `features/auth/` | 恢复 Cookie Session、维护 CSRF/工作区请求上下文、密码与 SSO 登录、Owner 初始化、邀请接受、无工作区账号创建首个组织、工作区切换、账号 SSO 身份管理、退出和认证表单校验 | 保存服务端会话凭据、伪造用户/工作区、在客户端生成审核操作者身份，或把本地回调状态当成第三方身份事实 |
+| `auth/AuthProvider.tsx` | 将登录、Owner 初始化与邀请接受返回的新会话统一接入 `/auth/me` 恢复；将认证方式发现与有效会话恢复解耦；在 CSRF 缺失或会话恢复失败时阻止业务写入并提供重新检查/重新登录 | 将新会话恢复失败误报为凭据错误、在缺失 CSRF 时保留可写的伪认证状态 |
+| `auth/InvitationAcceptPage.tsx` | 使用 HTML 启动脚本在应用请求前捕获并清理 `/accept-invitation` 一次性 token，支持已登录/未登录账号，完成显示名称、密码和确认密码校验、错误映射与提交防重 | 持久化或回显 token、负责邀请签发/投递、替代后端的一次性与过期校验 |
+| `auth/CreateOrganizationForm.tsx` | 为已认证但没有工作区的账号创建首个组织与工作区，成功后触发当前用户恢复 | 代替后端决定创建资格、唯一性、角色或事务边界 |
+| `auth/AccountSecurityPanel.tsx` | 读取服务端 SSO 身份状态，发起受校验的绑定跳转，确认解绑；成功回调还需再次读取身份列表确认 `bound=true` 后才反馈成功 | 持有 provider 凭据、在本地决定身份归属、绕过“最后一种登录方式”后端守卫 |
+| `auth/accountApi.ts` | 封装组织创建和 SSO 身份查询/绑定/解绑，校验 provider 官方 HTTPS 授权地址、操作类型与过期时间，并将短期绑定回调路由提示保存在 `sessionStorage` | 把 `sessionStorage` 当作认证凭据、接受任意授权主机或替代后端 state/nonce 校验 |
 | `components/navigation/navigationConfig.ts` | 统一维护模块分组、可用状态、标签和当前页面映射 | 页面渲染、业务 API、访问历史存储 |
 | `components/navigation/recentNavigation.ts` | 在当前浏览器本地保存带时间戳的有限条最近访问记录、隐藏偏好，并负责旧版本迁移和清空 | 跨设备同步、用户鉴权、页面跳转 |
 | `components/navigation/NavigationIcon.tsx` | 为应用框架和导航窗格提供 ARTIFEX 原创线性图标 | 复制第三方品牌资产、承载导航状态 |
@@ -182,6 +192,7 @@ frontend/src/
 
 | 功能 | 导航位置 | 主页面职责 | 详情/编辑方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
+| 身份入口 | `/login`、`/accept-invitation`；登录后无工作区时进入初始化页 | 登录/恢复、Owner 初始化、邀请接受、首个组织创建、工作区选择和退出 | 用户菜单打开“账号与登录方式”面板，管理 SSO 绑定/解绑 | 前端闭环已实现；真实部署 Cookie、邀请投递与第三方 SSO E2E 待验证 |
 | AI 工作台 | `/app` 根入口 | 新建任务、选择真实上下文、进入真实资源与按需检查器 | Session 契约上线前不开放假发送、假会话或假运行 | 页面结构已实现，编排后端未实现 |
 | 数据源 | 数据与导入 → 数据源 | 类型筛选、创建、列表、分页，以及进入单个数据源的导入管理 | `/app/resources/data-sources/:sourceId/imports` 可刷新恢复 | 已实现 |
 | 领域字典 | 数据管理 → 领域字典 | 六态筛选、列表、分页、详情、新建草稿和 `draft`/`rejected` 编辑 | 详情/表单使用原生 `dialog` + 右侧抽屉；生命周期动作转到审核中心 | 四个 CRUD 已对齐 |
@@ -277,10 +288,13 @@ frontend/src/
 ### 步骤 6：质量门禁与 Git 范围
 
 ```powershell
+npm.cmd test
 npm.cmd run lint
 npx.cmd tsc --noEmit
 git diff --check
 ```
+
+认证浏览器闭环在本地预览环境使用 `npm.cmd run test:e2e`；这类 Playwright 结果只证明前端与 Mock 适配，不属于真实 FastAPI、PostgreSQL 或第三方 SSO 的部署证据。
 
 只有明确授权后才执行生产 build。暂存必须列出准确文件路径，不使用 `git add .`，并排除本地素材、构建产物和无关文件。
 
@@ -335,6 +349,7 @@ git diff --check
 - 仓库后端已经注册身份与工作区、健康、数据源、领域、导入任务、岗位、技能、图谱、统一审核和审计等当前前端所需能力；是否可用按具体 Router、请求模型和测试逐项确认，不在文档中固化易过期的路径或操作总数；
 - 正式 OpenAPI 同时包含已实现与规划能力；前端只为当前 FastAPI 已注册且经过核对的能力提供入口，不以静态契约中的总量推断运行时完成度；
 - Cookie Session、CSRF 和工作区请求上下文已经接入；审核 transition 请求不含 `actor_id`，后端从认证 `principal` 注入身份，前端按 `allowed_actions` 与角色开放动作；
+- 邀请接受、无工作区账号创建首个组织、当前账号 SSO 身份查询/绑定/解绑已接入仓库现有 Router；前端对一次性 token、授权地址、回调清理、会话恢复和缺失 CSRF 提供客户端守卫，但真实事务和身份安全仍以后端为准；
 - 任务工作台只通过 `GET /health` 显示服务可用性，不在首页聚合业务指标；
 - 数据源创建/列表、领域 CRUD、审核队列读取/迁移、导入任务创建/列表/详情/条目/重跑/失败重试及依赖健康已具备正式请求链路；
 - 仓库后端已经在应用生命周期中启动 Import Worker，并实现清洗、抽取、任务进度与失败记录；部署环境中的实际状态推进仍需联调确认；
@@ -342,7 +357,7 @@ git diff --check
 - `result` 字段在仓库后端与共享 Mock 之间结构不同；
 - `result_id` 由共享 Mock 返回，仓库后端尚未生成；
 - 导入任务条目明细、`rerun` 和 `retry-failed` 已进入正式契约、仓库后端和前端；共享 Mock 与真实部署仍需稳定样本联调；
-- 本地预览服务提供岗位、技能、导入任务、领域、审核和身份数据，但它只证明预览流程，不证明真实 FastAPI 权限、事务、第三方 SSO 或部署行为；
+- 本地预览服务提供岗位、技能、导入任务、领域、审核和身份数据，并覆盖邀请、组织初始化与 SSO 身份管理分支；它只证明预览流程，不证明真实 FastAPI 权限、事务、第三方 SSO 或部署行为；
 - 岗位、技能、图谱和审计的当前后端能力均已有前端页面；新岗位发现、演化、简历、匹配、推荐、学习路径和评测仍需逐项核对运行时实现，不以固定数量描述；
 - 后端已有 Workspace 和身份权限 API，但尚无 Agent Session、Message、通用 Run/Event、Artifact、运行时 Approval 或附件契约；不能把 Cookie Session、ImportTask 和业务审核包装成完整 AI 助手。
 
@@ -352,11 +367,12 @@ git diff --check
 
 1. 联调确认部署环境中的 Worker、状态流转、进度、轮询间隔和终止条件；
 2. 统一 `result`、`result_id`、时间、message、required/nullable 和错误响应；
-3. 使用真实 Cookie Session 和多角色账号验证审核 transition 的 `allowed_actions`、服务端 `actor_id` 注入、驳回/归档说明、403、404、409、审计记录和重复提交防护；
-4. 将现有核心纯逻辑测试扩展到 React 组件、请求竞态和端到端链路，并接入覆盖率门禁；
-5. 将当前 History API 路由补充 React 组件/E2E 回归，确认真实部署的 404 fallback；
-6. 收敛 Graph 静态 OpenAPI 与运行时 Router/Service 的请求响应形状；
-7. 评审 Session / Run / Event / Artifact / Approval 契约，按 OpenAPI → 后端 → 前端顺序落地；仅在真实后端注册后扩展岗位发现、演化、匹配和评测页面。
+3. 在同源 HTTPS 真实部署验证登录、邀请接受、无工作区组织初始化、会话/CSRF 恢复及账号 SSO 登录/绑定/解绑；确认 provider 凭据、回调目标、错误回退、邀请投递、SSO-only 邀请与账号合并策略；
+4. 使用真实 Cookie Session 和多角色账号验证审核 transition 的 `allowed_actions`、服务端 `actor_id` 注入、驳回/归档说明、403、404、409、审计记录和重复提交防护；
+5. 在现有 Node、Vitest/React Testing Library 和 Playwright 测试入口上继续补齐组件、请求竞态和真实部署端到端链路，并接入一致的覆盖率门禁；
+6. 将当前 History API 路由补充 React 组件/E2E 回归，确认真实部署的 404 fallback；
+7. 收敛静态 OpenAPI 与生成 OpenAPI/运行时 Router 的身份字段和 Graph 请求响应形状；
+8. 评审 Session / Run / Event / Artifact / Approval 契约，按 OpenAPI → 后端 → 前端顺序落地；仅在真实后端注册后扩展岗位发现、演化、匹配和评测页面。
 
 前端只允许对 `pending`/`running` 条件轮询，不得改写后端状态或终态进度；`rerun` 与 `retry-failed` 必须提供确认、冲突反馈和新任务跳转，`cancel` 在正式契约出现前不得实现。
 

@@ -34,6 +34,7 @@ import {
 import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import { AuditLogsPage } from './features/audit/AuditLogsPage'
 import { AuthProvider } from './features/auth/AuthProvider'
+import { isSSOBindingCallback } from './features/auth/accountApi'
 import { useAuth } from './features/auth/authContext'
 import {
   buildLoginHref,
@@ -43,6 +44,8 @@ import {
 } from './features/auth/authState'
 import type { CurrentUser, WorkspaceAccessItem } from './features/auth/api'
 import { AuthLoadingPage, LoginPage } from './features/auth/LoginPage'
+import { InvitationAcceptPage } from './features/auth/InvitationAcceptPage'
+import { CreateOrganizationForm } from './features/auth/CreateOrganizationForm'
 import { UserMenu } from './features/auth/UserMenu'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import { SourceImportsRoute } from './features/data-sources/SourceImportsRoute'
@@ -170,6 +173,14 @@ function WorkbenchApp({
   }, [startContentTransition])
 
   useEffect(() => {
+    if (
+      isSSOBindingCallback(
+        window.location.search,
+        getBrowserSessionStorage(),
+      )
+    ) {
+      return
+    }
     const canonicalHref = `${getWorkspaceRouteHref(route, window.location.search)}${window.location.hash}`
     const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
 
@@ -584,6 +595,17 @@ function LoginRoute() {
 
   useEffect(() => {
     if (status !== 'authenticated') return
+    if (
+      isSSOBindingCallback(
+        window.location.search,
+        getBrowserSessionStorage(),
+      )
+    ) {
+      replaceLocation(
+        `/app${window.location.search}${window.location.hash}`,
+      )
+      return
+    }
     const redirectTarget = isSuccessfulSSOLogin(window.location.search)
       ? consumePendingSSORedirect(
           getBrowserSessionStorage(),
@@ -602,6 +624,26 @@ function LoginRoute() {
 
   if (status === 'authenticated') return <AuthLoadingPage />
   return <LoginPage />
+}
+
+function InvitationRoute() {
+  const { status, unavailable } = useAuth()
+
+  if (status === 'checking') {
+    return <AuthLoadingPage />
+  }
+  if (
+    status === 'bootstrap-required' ||
+    (status === 'unavailable' &&
+      (unavailable?.reason === 'session-recovery' ||
+        unavailable?.reason === 'csrf-missing'))
+  ) {
+    return <LoginPage />
+  }
+
+  return (
+    <InvitationAcceptPage onAccepted={() => replaceLocation('/app')} />
+  )
 }
 
 function NoWorkspacePage() {
@@ -653,8 +695,14 @@ function NoWorkspacePage() {
           <p className="auth-empty-workspace__eyebrow">工作区权限</p>
           <h1>账号已登录，暂未加入工作区</h1>
           <p className="auth-empty-workspace__description">
-            请联系组织管理员发送邀请或分配工作区权限。权限更新后，可在这里重新检查，无需再次登录。
+            你可以创建一个新组织并成为首个工作区的所有者；如果应当加入已有组织，也可以等待管理员邀请或分配权限。
           </p>
+          <CreateOrganizationForm
+            onCreated={() => {
+              void retry()
+            }}
+          />
+          <p className="auth-empty-workspace__alternative">已有组织为你分配了权限？</p>
           <button
             className="auth-empty-workspace__refresh"
             type="button"
@@ -722,7 +770,13 @@ function App() {
   const surface = getAppSurface(pathname)
   return (
     <AuthProvider>
-      {surface === 'workbench' ? <WorkbenchRoute /> : <LoginRoute />}
+      {surface === 'workbench' ? (
+        <WorkbenchRoute />
+      ) : surface === 'invitation' ? (
+        <InvitationRoute />
+      ) : (
+        <LoginRoute />
+      )}
     </AuthProvider>
   )
 }

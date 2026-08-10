@@ -67,8 +67,17 @@ export type BootstrapCompleteInput = {
   workspace_name: string
 }
 
+export type InvitationAcceptInput = {
+  token: string
+  password: string
+  display_name: string
+}
+
 export function getAuthMethods(signal?: AbortSignal) {
-  return apiRequest<AuthMethods>('/auth/methods', { signal })
+  return apiRequest<AuthMethods>('/auth/methods', {
+    signal,
+    suppressUnauthorizedHandler: true,
+  })
 }
 
 export function authorizeSSOLogin(
@@ -105,6 +114,18 @@ export function completeOwnerBootstrap(
     method: 'POST',
     body: JSON.stringify(input),
     signal,
+  })
+}
+
+export function acceptWorkspaceInvitation(
+  input: InvitationAcceptInput,
+  signal?: AbortSignal,
+) {
+  return apiRequest<SessionData>('/auth/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+    suppressUnauthorizedHandler: true,
   })
 }
 

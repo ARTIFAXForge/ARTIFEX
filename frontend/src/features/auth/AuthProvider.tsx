@@ -12,6 +12,7 @@ import {
   setApiUnauthorizedHandler,
 } from '../../api/client'
 import {
+  acceptWorkspaceInvitation,
   completeOwnerBootstrap,
   getAuthMethods,
   getCurrentUser,
@@ -20,14 +21,17 @@ import {
   type AuthMethods,
   type BootstrapCompleteInput,
   type CurrentUser,
+  type InvitationAcceptInput,
   type LoginInput,
   type SessionData,
   type WorkspaceAccessItem,
 } from './api'
 import {
   clearSessionMetadata,
+  normalizeCsrfToken,
   readCookieValue,
   readSessionMetadata,
+  resolveAuthRestoreDecision,
   selectAccessibleWorkspace,
   writeCsrfToken,
   writeWorkspacePreference,
@@ -81,12 +85,50 @@ function getUnavailable(error: unknown): AuthUnavailable {
   }
 }
 
+function getIssuedSessionUnavailable(error: unknown): AuthUnavailable {
+  if (error instanceof ApiRequestError) {
+    if (error.status === 401) {
+      return {
+        reason: 'session-recovery',
+        message:
+          '身份服务已接受登录信息，但浏览器未能恢复新会话。请重新检查，或返回登录后重新登录。',
+      }
+    }
+    if (error.status === 0) {
+      return {
+        reason: 'session-recovery',
+        message:
+          '登录会话已经建立，但暂时无法读取账号信息。请检查网络后重新检查，请勿重复提交。',
+      }
+    }
+  }
+
+  return {
+    reason: 'session-recovery',
+    message:
+      '登录会话已经建立，但账号信息暂时无法恢复。请重新检查，请勿重复提交。',
+  }
+}
+
+const missingCsrfUnavailable: AuthUnavailable = {
+  reason: 'csrf-missing',
+  message:
+    '登录会话有效，但浏览器缺少安全校验信息，暂时不能执行写操作。请重新检查，或返回登录后重新登录。',
+}
+
+const noAuthMethodsUnavailable: AuthUnavailable = {
+  reason: 'not-enabled',
+  message: '当前运行环境没有启用任何登录方式，请联系系统管理员。',
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [storage] = useState<SessionMetadataStorage | null>(getSessionStorage)
   const [initialMetadata] = useState(() => readSessionMetadata(storage))
   const csrfTokenRef = useRef<string | null>(
-    readCookieValue(getDocumentCookies(), csrfCookieName) ??
-      initialMetadata.csrfToken,
+    normalizeCsrfToken(
+      readCookieValue(getDocumentCookies(), csrfCookieName) ??
+        initialMetadata.csrfToken,
+    ),
   )
   const currentWorkspaceRef = useRef<WorkspaceAccessItem | null>(null)
   const restoreControllerRef = useRef<AbortController | null>(null)
@@ -157,6 +199,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyRequestContext, storage],
   )
 
+  const adoptIssuedSession = useCallback(
+    async (session: SessionData) => {
+      const csrfToken = normalizeCsrfToken(session.csrf_token)
+
+      setUser(null)
+      setCurrentWorkspace(null)
+      setBootstrapSession(session)
+      setUnavailable(null)
+      applyRequestContext(csrfToken, null)
+
+      if (!csrfToken) {
+        setUnavailable(missingCsrfUnavailable)
+        setStatus('unavailable')
+        return
+      }
+
+      writeCsrfToken(storage, csrfToken)
+      if (session.requires_bootstrap_completion) {
+        setStatus('bootstrap-required')
+        return
+      }
+
+      setStatus('checking')
+      try {
+        const nextUser = await getCurrentUser()
+        hydrateAuthenticatedUser(nextUser)
+      } catch (error) {
+        setUnavailable(getIssuedSessionUnavailable(error))
+        setStatus('unavailable')
+      }
+    },
+    [applyRequestContext, hydrateAuthenticatedUser, storage],
+  )
+
   const restore = useCallback(
     async (externalSignal?: AbortSignal) => {
       restoreControllerRef.current?.abort()
@@ -169,13 +245,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setStatus('checking')
       setUnavailable(null)
-      const cookieCsrfToken = readCookieValue(
-        getDocumentCookies(),
-        csrfCookieName,
+      const cookieCsrfToken = normalizeCsrfToken(
+        readCookieValue(getDocumentCookies(), csrfCookieName),
       )
       if (cookieCsrfToken) {
         csrfTokenRef.current = cookieCsrfToken
         writeCsrfToken(storage, cookieCsrfToken)
+      } else {
+        csrfTokenRef.current = normalizeCsrfToken(csrfTokenRef.current)
       }
       setApiRequestContext({
         csrfToken: csrfTokenRef.current,
@@ -185,33 +262,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
 
       try {
-        const nextAuthMethods = await getAuthMethods(controller.signal)
+        const [authMethodsResult, currentUserResult] =
+          await Promise.allSettled([
+            getAuthMethods(controller.signal),
+            getCurrentUser(controller.signal),
+          ] as const)
         if (controller.signal.aborted) return
-        setAuthMethods(nextAuthMethods)
 
-        if (nextAuthMethods.methods.length === 0) {
-          setUser(null)
-          setCurrentWorkspace(null)
-          setUnavailable({
-            reason: 'not-enabled',
-            message: '当前运行环境没有启用任何登录方式，请联系系统管理员。',
-          })
+        if (authMethodsResult.status === 'fulfilled') {
+          setAuthMethods(authMethodsResult.value)
+        } else if (currentUserResult.status === 'rejected') {
+          setAuthMethods(null)
+        }
+
+        const decision = resolveAuthRestoreDecision(
+          authMethodsResult,
+          currentUserResult,
+        )
+        if (decision.type === 'authenticated') {
+          if (!normalizeCsrfToken(csrfTokenRef.current)) {
+            applyRequestContext(null, null)
+            setUser(null)
+            setBootstrapSession(null)
+            setCurrentWorkspace(null)
+            setUnavailable(missingCsrfUnavailable)
+            setStatus('unavailable')
+            return
+          }
+          hydrateAuthenticatedUser(decision.user)
+          return
+        }
+
+        if (decision.type === 'unauthenticated') {
+          clearAuthenticatedState()
+          return
+        }
+
+        if (decision.type === 'not-enabled') {
+          clearAuthenticatedState()
+          setUnavailable(noAuthMethodsUnavailable)
           setStatus('unavailable')
           return
         }
 
-        try {
-          const nextUser = await getCurrentUser(controller.signal)
-          if (!controller.signal.aborted) hydrateAuthenticatedUser(nextUser)
-        } catch (error) {
-          if (controller.signal.aborted) return
-          if (error instanceof ApiRequestError && error.status === 401) {
-            clearAuthenticatedState()
-            return
-          }
-          setUnavailable(getUnavailable(error))
-          setStatus('unavailable')
+        if (decision.clearSession) {
+          clearAuthenticatedState()
         }
+        setUnavailable(getUnavailable(decision.error))
+        setStatus('unavailable')
       } catch (error) {
         if (controller.signal.aborted) return
         setAuthMethods(null)
@@ -225,6 +323,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     [
+      applyRequestContext,
       clearAuthenticatedState,
       hydrateAuthenticatedUser,
       initialMetadata.workspaceId,
@@ -251,33 +350,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (input: LoginInput) => {
       const session = await loginWithPassword(input)
-      writeCsrfToken(storage, session.csrf_token)
-      applyRequestContext(session.csrf_token, null)
-      setBootstrapSession(session)
-      setUnavailable(null)
-
-      if (session.requires_bootstrap_completion) {
-        setUser(null)
-        setCurrentWorkspace(null)
-        setStatus('bootstrap-required')
-        return
-      }
-
-      const nextUser = await getCurrentUser()
-      hydrateAuthenticatedUser(nextUser)
+      await adoptIssuedSession(session)
     },
-    [applyRequestContext, hydrateAuthenticatedUser, storage],
+    [adoptIssuedSession],
   )
 
   const completeBootstrap = useCallback(
     async (input: BootstrapCompleteInput) => {
       const session = await completeOwnerBootstrap(input)
-      writeCsrfToken(storage, session.csrf_token)
-      applyRequestContext(session.csrf_token, null)
-      const nextUser = await getCurrentUser()
-      hydrateAuthenticatedUser(nextUser)
+      await adoptIssuedSession(session)
     },
-    [applyRequestContext, hydrateAuthenticatedUser, storage],
+    [adoptIssuedSession],
+  )
+
+  const acceptInvitation = useCallback(
+    async (input: InvitationAcceptInput) => {
+      const session = await acceptWorkspaceInvitation(input)
+      await adoptIssuedSession(session)
+    },
+    [adoptIssuedSession],
   )
 
   const switchWorkspace = useCallback(
@@ -325,6 +416,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await restore()
   }, [restore])
 
+  const restartAuthentication = useCallback(async () => {
+    restoreControllerRef.current?.abort()
+    clearAuthenticatedState()
+    setStatus('checking')
+
+    const controller = new AbortController()
+    restoreControllerRef.current = controller
+    try {
+      const nextAuthMethods = await getAuthMethods(controller.signal)
+      if (controller.signal.aborted) return
+      setAuthMethods(nextAuthMethods)
+      if (nextAuthMethods.methods.length === 0) {
+        setUnavailable(noAuthMethodsUnavailable)
+        setStatus('unavailable')
+        return
+      }
+      setStatus('unauthenticated')
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setAuthMethods(null)
+      setUnavailable(getUnavailable(error))
+      setStatus('unavailable')
+    } finally {
+      if (restoreControllerRef.current === controller) {
+        restoreControllerRef.current = null
+      }
+    }
+  }, [clearAuthenticatedState])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -338,6 +458,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLogoutPending,
       login,
       completeBootstrap,
+      acceptInvitation,
+      restartAuthentication,
       switchWorkspace,
       logout,
       retry,
@@ -354,6 +476,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLogoutPending,
       login,
       completeBootstrap,
+      acceptInvitation,
+      restartAuthentication,
       switchWorkspace,
       logout,
       retry,

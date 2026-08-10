@@ -37,10 +37,37 @@ type CurrentUserData = {
 
 type AuthMethodsData = {
   methods: Array<{
-    id: 'password'
-    type: 'local'
+    id: 'password' | 'feishu' | 'dingtalk' | 'wechat'
+    type: 'local' | 'sso'
     display_name: string
   }>
+}
+
+type OrganizationCreatedData = {
+  organization: {
+    organization_id: string
+    name: string
+    workspaces: Array<{
+      workspace_id: string
+      name: string
+      role: string | null
+    }>
+  }
+}
+
+type SSOAuthorizationData = {
+  provider: 'feishu' | 'dingtalk' | 'wechat'
+  operation: 'login' | 'bind'
+  authorization_url: string
+  expires_at: string
+}
+
+type SSOIdentityItem = {
+  provider: 'feishu' | 'dingtalk' | 'wechat'
+  display_name: string
+  enabled: boolean
+  bound: boolean
+  identity: { display_name: string | null; bound_at: string } | null
 }
 
 type AuthContext = {
@@ -225,7 +252,7 @@ test('preview auth uses a real cookie, restores the session, scopes workspaces a
   assert.equal(methods.response.status, 200)
   assert.deepEqual(
     methods.payload.data.methods.map((method) => method.id),
-    ['password'],
+    ['password', 'feishu', 'dingtalk', 'wechat'],
   )
 
   const removedProviders = await request<unknown>(baseUrl, '/auth/providers')
@@ -375,6 +402,89 @@ test('preview login returns Retry-After on the sixth failed attempt', async (con
   assert.equal(limited.payload.error?.code, 'HTTP_429')
 })
 
+test('preview successful logins do not exhaust the shared IP failure bucket', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  for (let attempt = 1; attempt <= 31; attempt += 1) {
+    const login = await request<SessionData>(baseUrl, '/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(previewOwner),
+    })
+    assert.equal(login.response.status, 200, `successful login ${attempt}`)
+  }
+})
+
+test('preview exposes safe SSO authorization metadata and account binding state', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const loginAuthorization = await request<SSOAuthorizationData>(
+    baseUrl,
+    '/auth/sso/wechat/authorize',
+  )
+  assert.equal(loginAuthorization.response.status, 200)
+  assert.equal(loginAuthorization.payload.data.operation, 'login')
+  assert.equal(
+    new URL(loginAuthorization.payload.data.authorization_url).hostname,
+    'open.weixin.qq.com',
+  )
+  assert.ok(Date.parse(loginAuthorization.payload.data.expires_at) > Date.now())
+
+  const login = await loginPreview(baseUrl)
+  const identities = await request<{ identities: SSOIdentityItem[] }>(
+    baseUrl,
+    '/users/me/sso-identities',
+    { headers: { Cookie: login.auth.cookie } },
+  )
+  assert.equal(identities.response.status, 200)
+  assert.equal(identities.payload.data.identities.length, 3)
+  assert.equal(
+    identities.payload.data.identities.find((item) => item.provider === 'feishu')
+      ?.bound,
+    true,
+  )
+
+  const missingCsrf = await request<unknown>(
+    baseUrl,
+    '/users/me/sso-identities/dingtalk/authorize',
+    { method: 'POST', headers: { Cookie: login.auth.cookie } },
+  )
+  assert.equal(missingCsrf.response.status, 403)
+
+  const binding = await request<SSOAuthorizationData>(
+    baseUrl,
+    '/users/me/sso-identities/dingtalk/authorize',
+    {
+      method: 'POST',
+      headers: {
+        Cookie: login.auth.cookie,
+        'X-CSRF-Token': login.auth.csrfToken,
+      },
+    },
+  )
+  assert.equal(binding.response.status, 200)
+  assert.equal(binding.payload.data.operation, 'bind')
+  assert.equal(
+    new URL(binding.payload.data.authorization_url).hostname,
+    'login.dingtalk.com',
+  )
+
+  const unbound = await request<{ provider: string; removed: boolean }>(
+    baseUrl,
+    '/users/me/sso-identities/feishu',
+    {
+      method: 'DELETE',
+      headers: {
+        Cookie: login.auth.cookie,
+        'X-CSRF-Token': login.auth.csrfToken,
+      },
+    },
+  )
+  assert.equal(unbound.response.status, 200)
+  assert.equal(unbound.payload.data.removed, true)
+})
+
 test('preview keeps an authenticated account without workspaces able to restore and log out', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())
@@ -409,6 +519,108 @@ test('preview keeps an authenticated account without workspaces able to restore 
     headers: { Cookie: cookie },
   })
   assert.equal(afterLogout.response.status, 401)
+})
+
+test('preview lets an authenticated account create its first organization without a workspace header', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const login = await request<SessionData>(baseUrl, '/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(previewUnassigned),
+  })
+  const cookie = responseCookie(login.response)
+  const created = await request<OrganizationCreatedData>(baseUrl, '/organizations', {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'X-CSRF-Token': login.payload.data.csrf_token,
+    },
+    body: JSON.stringify({
+      organization_name: '新组织',
+      workspace_name: '岗位研究',
+    }),
+  })
+  assert.equal(created.response.status, 201)
+  assert.equal(created.payload.data.organization.name, '新组织')
+  assert.equal(created.payload.data.organization.workspaces[0]?.role, 'owner')
+
+  const me = await request<CurrentUserData>(baseUrl, '/auth/me', {
+    headers: { Cookie: cookie },
+  })
+  assert.equal(me.response.status, 200)
+  assert.equal(me.payload.data.workspaces[0]?.organization_name, '新组织')
+  assert.equal(me.payload.data.workspaces[0]?.workspace_name, '岗位研究')
+})
+
+test('preview accepts a one-time workspace invitation and establishes a session', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const token = 'preview-invitation-token-0000000001'
+
+  const invalid = await request<unknown>(baseUrl, '/auth/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify({ token: 'short', password: 'short', display_name: '' }),
+  })
+  assert.equal(invalid.response.status, 400)
+
+  const accepted = await request<SessionData>(baseUrl, '/auth/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      password: 'preview-invited-password',
+      display_name: '受邀审核员',
+    }),
+  })
+  assert.equal(accepted.response.status, 200)
+  assert.equal(accepted.payload.data.email, 'invited.preview@example.com')
+
+  const me = await request<CurrentUserData>(baseUrl, '/auth/me', {
+    headers: { Cookie: responseCookie(accepted.response) },
+  })
+  assert.equal(me.response.status, 200)
+  assert.equal(me.payload.data.workspaces[0]?.role, 'reviewer')
+
+  const replay = await request<unknown>(baseUrl, '/auth/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      password: 'preview-invited-password',
+      display_name: '受邀审核员',
+    }),
+  })
+  assert.equal(replay.response.status, 410)
+})
+
+test('preview lets an already authenticated account accept another workspace invitation', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const login = await loginPreview(baseUrl, previewOwner)
+
+  const accepted = await request<SessionData>(baseUrl, '/auth/invitations/accept', {
+    method: 'POST',
+    headers: { Cookie: login.auth.cookie },
+    body: JSON.stringify({
+      token: 'preview-existing-owner-invitation-token-0001',
+      password: previewOwner.password,
+      display_name: '预览管理员',
+    }),
+  })
+  assert.equal(accepted.response.status, 200)
+  assert.equal(accepted.payload.data.email, previewOwner.email)
+
+  const me = await request<CurrentUserData>(baseUrl, '/auth/me', {
+    headers: { Cookie: responseCookie(accepted.response) },
+  })
+  assert.equal(me.response.status, 200)
+  assert.equal(
+    me.payload.data.workspaces.some(
+      (workspace) =>
+        workspace.workspace_id === 'ws_preview_invited' &&
+        workspace.role === 'analyst',
+    ),
+    true,
+  )
 })
 
 test('preview bootstrap replaces the restricted session and refreshes current user data', async (context) => {

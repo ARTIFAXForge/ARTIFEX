@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import type { CurrentUser } from './api.ts'
+import type { AuthMethods, CurrentUser } from './api.ts'
 import {
   AUTH_CSRF_STORAGE_KEY,
   AUTH_SSO_REDIRECT_MAX_AGE_MS,
@@ -12,8 +12,10 @@ import {
   consumePendingSSORedirect,
   getSSOLoginFeedback,
   isSuccessfulSSOLogin,
+  normalizeCsrfToken,
   readCookieValue,
   readSessionMetadata,
+  resolveAuthRestoreDecision,
   resolveSafeAppRedirect,
   resolveSSOAuthorizationUrl,
   selectAccessibleWorkspace,
@@ -169,8 +171,9 @@ describe('auth redirect helpers', () => {
     assert.equal(
       clearSSOCallbackParameters(
         '?sso_result=success&operation=login&provider=feishu',
+        '/app/reviews?status=needs_review',
       ),
-      '',
+      '?redirect=%2Fapp%2Freviews%3Fstatus%3Dneeds_review',
     )
   })
 
@@ -187,8 +190,29 @@ describe('auth redirect helpers', () => {
         authorization,
         'wechat',
         'https://artifex.test',
+        Date.parse('2026-08-10T11:59:00Z'),
       ),
       authorization.authorization_url,
+    )
+    assert.throws(
+      () =>
+        resolveSSOAuthorizationUrl(
+          authorization,
+          'wechat',
+          'https://artifex.test',
+          Date.parse('2026-08-10T12:00:00Z'),
+        ),
+      /已经过期/,
+    )
+    assert.throws(
+      () =>
+        resolveSSOAuthorizationUrl(
+          { ...authorization, expires_at: 'not-a-date' },
+          'wechat',
+          'https://artifex.test',
+          Date.parse('2026-08-10T11:59:00Z'),
+        ),
+      /已经过期/,
     )
     assert.throws(() =>
       resolveSSOAuthorizationUrl(authorization, 'feishu'),
@@ -214,10 +238,36 @@ describe('auth redirect helpers', () => {
         'wechat',
       ),
     )
+    assert.throws(() =>
+      resolveSSOAuthorizationUrl(
+        {
+          ...authorization,
+          authorization_url:
+            'https://user:secret@open.weixin.qq.com/connect/qrconnect',
+        },
+        'wechat',
+      ),
+    )
+    assert.throws(() =>
+      resolveSSOAuthorizationUrl(
+        {
+          ...authorization,
+          authorization_url:
+            'https://open.weixin.qq.com:8443/connect/qrconnect',
+        },
+        'wechat',
+      ),
+    )
   })
 })
 
 describe('auth session metadata', () => {
+  it('normalizes usable CSRF tokens and rejects empty values', () => {
+    assert.equal(normalizeCsrfToken('  csrf_1  '), 'csrf_1')
+    assert.equal(normalizeCsrfToken('   '), null)
+    assert.equal(normalizeCsrfToken(null), null)
+  })
+
   it('reads the readable CSRF cookie written by an SSO callback', () => {
     assert.equal(
       readCookieValue(
@@ -256,5 +306,80 @@ describe('auth session metadata', () => {
       csrfToken: null,
       workspaceId: null,
     })
+  })
+})
+
+describe('auth restore decisions', () => {
+  const passwordMethods: AuthMethods = {
+    methods: [{ id: 'password', type: 'local', display_name: '密码登录' }],
+  }
+  const fulfilledUser = {
+    status: 'fulfilled' as const,
+    value: user,
+  }
+
+  it('restores a valid session even when methods fail or are empty', () => {
+    assert.deepEqual(
+      resolveAuthRestoreDecision(
+        { status: 'rejected', reason: new Error('methods unavailable') },
+        fulfilledUser,
+      ),
+      { type: 'authenticated', user },
+    )
+    assert.deepEqual(
+      resolveAuthRestoreDecision(
+        { status: 'fulfilled', value: { methods: [] } },
+        fulfilledUser,
+      ),
+      { type: 'authenticated', user },
+    )
+  })
+
+  it('uses methods only after the server rejects the current session', () => {
+    const unauthorizedUser = {
+      status: 'rejected' as const,
+      reason: { status: 401 },
+    }
+
+    assert.deepEqual(
+      resolveAuthRestoreDecision(
+        { status: 'fulfilled', value: passwordMethods },
+        unauthorizedUser,
+      ),
+      { type: 'unauthenticated' },
+    )
+    assert.deepEqual(
+      resolveAuthRestoreDecision(
+        { status: 'fulfilled', value: { methods: [] } },
+        unauthorizedUser,
+      ),
+      { type: 'not-enabled' },
+    )
+    assert.deepEqual(
+      resolveAuthRestoreDecision(
+        { status: 'rejected', reason: new Error('methods unavailable') },
+        unauthorizedUser,
+      ),
+      {
+        type: 'unavailable',
+        error: new Error('methods unavailable'),
+        clearSession: true,
+      },
+    )
+  })
+
+  it('keeps non-401 session failures recoverable', () => {
+    const networkError = { status: 0 }
+    assert.deepEqual(
+      resolveAuthRestoreDecision(
+        { status: 'fulfilled', value: passwordMethods },
+        { status: 'rejected', reason: networkError },
+      ),
+      {
+        type: 'unavailable',
+        error: networkError,
+        clearSession: false,
+      },
+    )
   })
 })

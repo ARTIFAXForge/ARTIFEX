@@ -15,4 +15,9 @@ describe('application surface routing', () => {
     assert.equal(getAppSurface('/'), 'login')
     assert.equal(getAppSurface('/unknown'), 'login')
   })
+
+  it('keeps one-time invitation acceptance on its own public surface', () => {
+    assert.equal(getAppSurface('/accept-invitation'), 'invitation')
+    assert.equal(getAppSurface('/accept-invitation/extra'), 'login')
+  })
 })

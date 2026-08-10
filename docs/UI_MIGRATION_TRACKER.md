@@ -2,7 +2,7 @@
 
 更新时间：2026-08-10
 
-当前状态：**`ARTIFEX-WORKBENCH-BASELINE-V1` 已冻结并完成首轮前端初始交付。任务工作台的暖中性色、“完整资源左栏 + 中央 AI 第一入口 + 按需检查器”及后端真实流程映射，是后续设计与实现的唯一依据。数据源、导入、岗位、领域、技能、图谱、审核与审计已统一到同一工作台壳和规范路径；远端旧前端不再作为 UI 结构来源，外部成熟产品只用于校验通用交互原则。**
+当前状态：**`ARTIFEX-WORKBENCH-BASELINE-V1` 已冻结并完成首轮前端初始交付。任务工作台的暖中性色、“完整资源左栏 + 中央 AI 第一入口 + 按需检查器”及后端真实流程映射，是后续设计与实现的唯一依据。数据源、导入、岗位、领域、技能、图谱、审核与审计已统一到同一工作台壳和规范路径；登录、邀请接受、无 Workspace 初始化和账号 SSO 管理前端闭环已补齐，继续继承米黄浅色双栏与绿色主操作。远端旧前端不再作为 UI 结构来源，外部成熟产品只用于校验通用交互原则。**
 
 ## 0. 冻结基线：ARTIFEX-WORKBENCH-BASELINE-V1
 
@@ -26,7 +26,7 @@
 
 - 当前生产视觉锚点：`docs/ui-migration/current/TaskWorkbenchPage-current-1440x900.png`。
 - 响应式验收锚点：同一任务工作台的 `1280x720`、`768x1024`、`390x844` 截图；资源页继续以 `JobsPage-current-1440x900.png` 校验统一视觉语言。
-- 2026-08-10 登录入口锁定为远端原有的米黄浅色双栏、浅色媒体占位与绿色主按钮：中文文案、真实 Cookie Session 登录、客户端校验和错误反馈完整，无注册、找回密码等死入口；第三方 SSO 只在后端返回可用方式时展示。
+- 2026-08-10 身份入口锁定为远端原有的米黄浅色双栏、浅色媒体占位与绿色主按钮：登录与 `/accept-invitation` 共用这套浅色品牌语言，中文文案、Cookie Session 请求、客户端校验和错误反馈完整，无注册、找回密码等死入口；第三方 SSO 只在后端返回可用方式时展示。已认证但无 Workspace 的组织初始化页和账号安全面板继续使用浅暖中性层级。
 - 任务工作台和资源页继续采用当前浅暖中性色、克制边框、紧凑导航与大面积中央留白；登录页同样保持浅色主题，不使用深色媒体区、棕色主按钮，也不重新引入传统 Dashboard、深色顶栏或高饱和冷色装饰。
 - 首轮实现必须保留这些令牌与结构；资源页可提高信息密度，但不得重新引入冷色 Dashboard 或宣传型视觉。
 - 后续实现若与本节、后端真实接口或“尚未实现、不能伪造”清单冲突，应先停止并在本文件记录待确认项，不能静默偏离。
@@ -68,6 +68,7 @@
 | UI-008 | 冻结基线；ARTIFEX ImportTask | Session 未实现时不能显示假会话，但可展示真实导入运行 | 主界面 Recent imports | `GET /imports?page=1&page_size=3` | 左栏显示最多 3 条真实导入；失败时诚实降级 | 同左栏抽屉 | 本轮重截 |
 | UI-009 | Claude 的独立成果；后端图谱与审计链路 | 检查器应随选中对象显示事实，不应固定展示四个空标签 | `TaskInspector` | Context 对应数据源/JD/岗位/领域；Evidence 对应岗位 evidence；Runs 过渡映射 ImportTask；Artifacts 对应 GraphSnapshot；审计对应 AuditLog | 没有数据的标签隐藏；选中真实资源后按需打开 | 全屏检查器，错误和成果优先 | 待真实数据接入后补图 |
 | UI-010 | 冻结资源导航；ARTIFEX 真实接口边界 | 岗位研究人员需要直接看见可用事实资源 | 左侧 Rail、`navigationConfig` | 数据源、导入运行、岗位、领域、技能、图谱、审核、审计均已接入 | 左栏完整平铺任务工作台与 8 个真实资源入口 | `<960px` 左栏整体进入抽屉 | 本轮四视口验证 |
+| UI-011 | 冻结登录基线；仓库身份 Router/Schema | 让受邀成员、无 Workspace 用户和需要管理 SSO 的账号完成前端闭环，同时不改变主工作台视觉 | `LoginPage`、`InvitationAcceptPage`、`CreateOrganizationForm`、`AccountSecurityPanel` | `/auth/invitations/accept`、`/organizations`、`/users/me/sso-identities*`、`/auth/me` | 登录/邀请使用米黄浅色双栏与绿色主按钮；组织初始化和账号安全使用浅暖面板；错误和恢复动作就地反馈 | 非关键媒体占位隐藏，表单与面板保持单列、可滚动和完整触控目标 | Vitest/RTL 组件验证；Playwright 本地预览与真实部署 E2E 分开记录 |
 
 ## 4. 后端流程图驱动的主界面结论
 
@@ -112,6 +113,15 @@
 AI 入口的实现边界：前端不应从输入框直接串联所有领域 API。Agent 后端应接收任务意图、创建可审计 Run，并在服务端调用固定工具；现阶段没有 Session / Run / Event 接口，所以输入框必须保留但发送继续禁用。资源页仍可直接使用现有领域 API，作为客户完成真实流程的确定性路径。
 
 ## 5. 本阶段真实接口边界
+
+身份入口和账号管理当前调用：
+
+- `GET /auth/methods`、`GET /auth/me`、`POST /auth/login`、`POST /auth/logout` 与 Owner 初始化接口；认证方式发现与有效会话恢复在前端独立处理。
+- `POST /auth/invitations/accept`：`/accept-invitation` 在应用启动前把一次性 token 捕获到内存并清理地址栏，支持已登录/未登录账号，成功后恢复 Session/CSRF 与工作区。
+- `POST /organizations`：已登录但无 Workspace 的账号创建首个组织/工作区，成功后重新读取 `/auth/me`。
+- `GET /users/me/sso-identities`、`POST /users/me/sso-identities/{provider}/authorize`、`DELETE /users/me/sso-identities/{provider}`：账号安全面板查询、绑定和解绑第三方身份。
+
+这些接口已在仓库 Router/Schema 与前端请求层中出现，但“仓库已实现”不等于“部署已通过”。同源 HTTPS、Cookie/CSRF 属性、邀请 token 的数据库事务与投递、provider 凭据/回调、SSO-only 邀请和账号合并策略仍需真实环境证据。
 
 主界面当前只直接读取：
 
@@ -169,5 +179,6 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 5. 岗位领域改为开放代码并通过后端测试；Graph、岗位筛选与 nullable 字段的静态 OpenAPI 已和运行时契约收敛，并由自动化测试锁定。
 6. 八类非首页资源页已从用户任务重新规划为目录、运行流、知识索引、分类图、技能图册、治理队列、审计时间线与图谱工作区，不复用远端旧页面布局。
 7. 完成规范工作台路径、旧 `?section=` 兼容路径和未知路径回退的浏览器烟测；390px 资源页与表单抽屉无横向溢出，导航抽屉支持焦点进入、Escape 关闭与焦点归还。
+8. 补齐邀请接受、无 Workspace 组织初始化、认证会话/CSRF 恢复和账号 SSO 身份查询/绑定/解绑前端；接入 Node Mock 契约、Vitest/React Testing Library 与 Playwright 分层测试入口，且保持登录米黄浅色双栏、浅色媒体占位和绿色主操作不变。
 
-下一阶段只处理真实缺口：继续增加组件/E2E 与真实部署联调，验证 Cookie Session、多角色审核、principal 注入、`403/404/409` 与并发冲突；第三方 SSO 完成真实提供方端到端验证后再宣称可用；Agent 正式契约落地后再开放发送、会话、运行时间线和真实检查器。
+下一阶段只处理真实缺口：继续扩展组件与请求竞态覆盖，在同源 HTTPS 真实部署验证邀请、组织初始化、Cookie/CSRF、provider 凭据与回调、三家 SSO 登录/绑定/解绑、SSO-only 邀请和账号合并，并核对静态/生成 OpenAPI 漂移；同时验证多角色审核、principal 注入、`403/404/409` 与并发冲突。第三方 SSO 完成真实提供方端到端验证后再宣称可用；Agent 正式契约落地后再开放发送、会话、运行时间线和真实检查器。

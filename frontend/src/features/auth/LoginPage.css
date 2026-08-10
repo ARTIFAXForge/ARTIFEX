@@ -212,8 +212,22 @@
   justify-self: start;
 }
 
-.login-method__icon svg {
-  color: var(--login-accent);
+.login-method__icon img {
+  width: 23px;
+  height: 23px;
+  display: block;
+  object-fit: contain;
+}
+
+.login-method--feishu .login-method__icon img {
+  width: 25px;
+  height: 25px;
+}
+
+.login-method--dingtalk .login-method__icon img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 .login-divider {
@@ -478,6 +492,13 @@
 .login-unavailable button:disabled {
   cursor: wait;
   opacity: 0.62;
+}
+
+.login-unavailable__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 
 .auth-loading-status {

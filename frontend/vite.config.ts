@@ -43,6 +43,9 @@ export default defineConfig(({ mode }) => {
   const versionTimestamp = resolveVersionTimestamp(
     env.ARTIFEX_COMMIT_TIME,
   )
+  const securityHeaders = {
+    'Referrer-Policy': 'no-referrer',
+  }
 
   return {
     define: {
@@ -55,6 +58,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [react(), tailwindcss()],
     server: {
+      headers: securityHeaders,
       proxy: {
         '/api': {
           target:
@@ -63,6 +67,9 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
         },
       },
+    },
+    preview: {
+      headers: securityHeaders,
     },
   }
 })

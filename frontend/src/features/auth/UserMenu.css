@@ -225,6 +225,7 @@
 }
 
 .auth-user-menu__workspace:focus-visible,
+.auth-user-menu__security:focus-visible,
 .auth-user-menu__logout:focus-visible {
   outline: 2px solid var(--artifex-brand);
   outline-offset: 1px;
@@ -237,6 +238,7 @@
 }
 
 .auth-user-menu__workspace:disabled:not(.is-current),
+.auth-user-menu__security:disabled,
 .auth-user-menu__logout:disabled {
   cursor: wait;
   opacity: 0.62;
@@ -303,6 +305,7 @@
   border-top: 1px solid var(--artifex-divider);
 }
 
+.auth-user-menu__security,
 .auth-user-menu__logout {
   min-height: 38px;
   display: flex;
@@ -310,7 +313,6 @@
   gap: 8px;
   width: 100%;
   padding: 7px 9px;
-  color: var(--artifex-error);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -318,6 +320,21 @@
   font-size: 12px;
   font-weight: 600;
   text-align: left;
+}
+
+.auth-user-menu__security {
+  margin-bottom: 3px;
+  color: var(--artifex-text-secondary);
+}
+
+.auth-user-menu__security:hover:not(:disabled) {
+  color: var(--artifex-brand-active);
+  background: var(--artifex-brand-light);
+  border-color: var(--artifex-border);
+}
+
+.auth-user-menu__logout {
+  color: var(--artifex-error);
 }
 
 .auth-user-menu__logout:hover:not(:disabled) {
@@ -377,6 +394,7 @@
   }
 
   .auth-user-menu__workspace,
+  .auth-user-menu__security,
   .auth-user-menu__logout {
     min-height: 44px;
   }

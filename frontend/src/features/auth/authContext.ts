@@ -3,6 +3,7 @@ import type {
   AuthMethods,
   BootstrapCompleteInput,
   CurrentUser,
+  InvitationAcceptInput,
   LoginInput,
   SessionData,
   WorkspaceAccessItem,
@@ -20,6 +21,8 @@ export type AuthUnavailableReason =
   | 'not-enabled'
   | 'network'
   | 'service'
+  | 'session-recovery'
+  | 'csrf-missing'
 
 export type AuthUnavailable = {
   reason: AuthUnavailableReason
@@ -38,6 +41,8 @@ export type AuthContextValue = {
   isLogoutPending: boolean
   login: (input: LoginInput) => Promise<void>
   completeBootstrap: (input: BootstrapCompleteInput) => Promise<void>
+  acceptInvitation: (input: InvitationAcceptInput) => Promise<void>
+  restartAuthentication: () => Promise<void>
   switchWorkspace: (workspaceId: string) => Promise<void>
   logout: () => Promise<void>
   retry: () => Promise<void>

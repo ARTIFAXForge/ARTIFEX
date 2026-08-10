@@ -85,6 +85,8 @@ const reviewRequestFields = new Set(['action', 'expected_status', 'note'])
 const reviewRoles = new Set(['owner', 'admin', 'reviewer'])
 const reviewEditRoles = new Set(['owner', 'admin', 'data_manager'])
 const loginRequestFields = new Set(['email', 'password'])
+const invitationRequestFields = new Set(['token', 'password', 'display_name'])
+const organizationRequestFields = new Set(['organization_name', 'workspace_name'])
 const bootstrapRequestFields = new Set([
   'email',
   'password',
@@ -104,16 +106,74 @@ const sessionCookieName = 'artifex_session'
 const csrfCookieName = 'artifex_csrf'
 const previewAuthMethods = [
   { id: 'password', type: 'local', display_name: '密码登录' },
+  { id: 'feishu', type: 'sso', display_name: '飞书' },
+  { id: 'dingtalk', type: 'sso', display_name: '钉钉' },
+  { id: 'wechat', type: 'sso', display_name: '微信' },
 ]
+const previewSSOProviders = {
+  feishu: {
+    display_name: '飞书',
+    authorization_host: 'accounts.feishu.cn',
+  },
+  dingtalk: {
+    display_name: '钉钉',
+    authorization_host: 'login.dingtalk.com',
+  },
+  wechat: {
+    display_name: '微信',
+    authorization_host: 'open.weixin.qq.com',
+  },
+}
+const loginWindowMs = Number(process.env.ARTIFEX_PREVIEW_LOGIN_WINDOW_MS ?? 5 * 60 * 1000)
+const loginLockoutMs = Number(process.env.ARTIFEX_PREVIEW_LOGIN_LOCKOUT_MS ?? 15 * 60 * 1000)
 const loginFailuresByAccount = new Map()
 const loginFailuresByIp = new Map()
 const sessions = new Map()
 const usersById = new Map()
 const usersByEmail = new Map()
+const ssoIdentitiesByUser = new Map()
+const invitations = new Map([
+  [
+    'preview-invitation-token-0000000001',
+    {
+      email: 'invited.preview@example.com',
+      role: 'reviewer',
+      workspace: {
+        organization_id: 'org_preview',
+        organization_name: 'ARTIFEX Preview',
+        workspace_id: 'ws_preview_primary',
+        workspace_name: '岗位研究',
+      },
+      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      accepted: false,
+    },
+  ],
+  [
+    'preview-existing-owner-invitation-token-0001',
+    {
+      email: 'owner@example.com',
+      role: 'analyst',
+      workspace: {
+        organization_id: 'org_preview_invited',
+        organization_name: '邀请验收组织',
+        workspace_id: 'ws_preview_invited',
+        workspace_name: '邀请验证区',
+      },
+      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      accepted: false,
+    },
+  ],
+])
 
 function addPreviewUser(user) {
   usersById.set(user.user_id, user)
   if (user.email) usersByEmail.set(user.email.toLowerCase(), user)
+  ssoIdentitiesByUser.set(
+    user.user_id,
+    new Map(
+      user.sso_identities?.map((identity) => [identity.provider, identity]) ?? [],
+    ),
+  )
 }
 
 addPreviewUser({
@@ -137,6 +197,13 @@ addPreviewUser({
       workspace_id: 'ws_preview_sandbox',
       workspace_name: '验证沙箱',
       role: 'admin',
+    },
+  ],
+  sso_identities: [
+    {
+      provider: 'feishu',
+      display_name: '预览管理员',
+      bound_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
     },
   ],
 })
@@ -306,23 +373,68 @@ function authorizeBusinessRequest(request, method) {
   return { ...identity, workspace }
 }
 
+function reserveLoginBucket(buckets, key, threshold, timestamp) {
+  const current = buckets.get(key)
+  const state =
+    !current || timestamp - current.window_started_at >= loginWindowMs
+      ? { attempts: 0, window_started_at: timestamp, locked_until: 0 }
+      : current
+
+  if (state.locked_until > timestamp) {
+    buckets.set(key, state)
+    return { state, limited: true }
+  }
+
+  state.attempts += 1
+  if (state.attempts > threshold) {
+    state.locked_until = timestamp + loginLockoutMs
+  }
+  buckets.set(key, state)
+  return { state, limited: state.locked_until > timestamp }
+}
+
+function retryAfterSeconds(state, timestamp) {
+  return Math.max(1, Math.ceil((state.locked_until - timestamp) / 1000))
+}
+
 function reserveLoginAttempt(request, email) {
+  const timestamp = Date.now()
   const accountKey = email.toLowerCase()
   const ipKey = request.socket.remoteAddress ?? 'unknown'
-  const accountAttempts = (loginFailuresByAccount.get(accountKey) ?? 0) + 1
-  const ipAttempts = (loginFailuresByIp.get(ipKey) ?? 0) + 1
-  loginFailuresByAccount.set(accountKey, accountAttempts)
-  loginFailuresByIp.set(ipKey, ipAttempts)
-  if (accountAttempts > 5 || ipAttempts > 30) {
-    return fail(
-      429,
-      'HTTP_429',
-      '登录尝试过于频繁，请稍后重试',
-      'req_preview_login_limited',
-      { 'Retry-After': '900' },
-    )
+  const account = reserveLoginBucket(
+    loginFailuresByAccount,
+    accountKey,
+    5,
+    timestamp,
+  )
+  const ip = reserveLoginBucket(loginFailuresByIp, ipKey, 30, timestamp)
+  const limitedState = account.limited ? account.state : ip.limited ? ip.state : null
+
+  return {
+    accountKey,
+    ipKey,
+    error: limitedState
+      ? fail(
+          429,
+          'HTTP_429',
+          '登录尝试过于频繁，请稍后重试',
+          'req_preview_login_limited',
+          { 'Retry-After': String(retryAfterSeconds(limitedState, timestamp)) },
+        )
+      : null,
   }
-  return null
+}
+
+function releaseSuccessfulLogin(reservation) {
+  loginFailuresByAccount.delete(reservation.accountKey)
+  const ipState = loginFailuresByIp.get(reservation.ipKey)
+  if (!ipState) return
+  ipState.attempts = Math.max(0, ipState.attempts - 1)
+  if (ipState.attempts === 0 && ipState.locked_until <= Date.now()) {
+    loginFailuresByIp.delete(reservation.ipKey)
+  } else {
+    loginFailuresByIp.set(reservation.ipKey, ipState)
+  }
 }
 
 function pageData(items, requestUrl) {
@@ -352,6 +464,37 @@ function canRunReviewTransition(role, action) {
 
 function reviewAllowedActions(status) {
   return Object.keys(reviewTransitions[status] ?? {})
+}
+
+function ssoAuthorization(provider, operation) {
+  const configuration = previewSSOProviders[provider]
+  if (!configuration) return null
+  const state = nextId(`sso_${operation}_${provider}`)
+  return {
+    provider,
+    operation,
+    authorization_url: `https://${configuration.authorization_host}/oauth2/authorize?state=${encodeURIComponent(state)}`,
+    expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+  }
+}
+
+function ssoIdentityItems(user) {
+  const identities = ssoIdentitiesByUser.get(user.user_id) ?? new Map()
+  return Object.entries(previewSSOProviders).map(([provider, configuration]) => {
+    const identity = identities.get(provider)
+    return {
+      provider,
+      display_name: configuration.display_name,
+      enabled: true,
+      bound: Boolean(identity),
+      identity: identity
+        ? {
+            display_name: identity.display_name,
+            bound_at: identity.bound_at,
+          }
+        : null,
+    }
+  })
 }
 
 function graphJob(jobId) {
@@ -391,6 +534,19 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     return fail(404, 'HTTP_404', 'Not Found', 'req_preview_auth_providers_removed')
   }
 
+  if (
+    method === 'GET' &&
+    parts.length === 4 &&
+    parts[0] === 'auth' &&
+    parts[1] === 'sso' &&
+    parts[3] === 'authorize'
+  ) {
+    const authorization = ssoAuthorization(parts[2], 'login')
+    return authorization
+      ? { status: 200, body: ok(authorization, 'req_preview_sso_login') }
+      : fail(400, 'UNSUPPORTED_SSO_PROVIDER', '当前不支持该第三方登录方式', 'req_preview_sso_unsupported')
+  }
+
   if (method === 'POST' && parts.join('/') === 'auth/login') {
     if (
       body === null ||
@@ -407,13 +563,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_login_validation')
     }
     const email = body.email.trim().toLowerCase()
-    const limited = reserveLoginAttempt(request, email)
-    if (limited) return limited
+    const reservation = reserveLoginAttempt(request, email)
+    if (reservation.error) return reservation.error
     const user = usersByEmail.get(email)
     if (!user || user.password !== body.password || (user.bootstrap && user.bootstrap_consumed)) {
       return fail(401, 'HTTP_401', '邮箱或密码错误', 'req_preview_login_failed')
     }
-    loginFailuresByAccount.delete(email)
+    releaseSuccessfulLogin(reservation)
     if (user.bootstrap) user.bootstrap_consumed = true
     const session = issueSession(user)
     return {
@@ -511,6 +667,176 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           csrfCookie(session.csrf_token, session.expires_at),
         ],
       },
+    }
+  }
+
+  if (method === 'POST' && parts.join('/') === 'auth/invitations/accept') {
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((field) => !invitationRequestFields.has(field)) ||
+      [...invitationRequestFields].some((field) => typeof body[field] !== 'string') ||
+      body.token.length < 32 ||
+      body.token.length > 200 ||
+      body.password.length < 15 ||
+      body.password.length > 128 ||
+      !body.display_name.trim() ||
+      body.display_name.trim().length > 200
+    ) {
+      return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_invitation_validation')
+    }
+
+    const invitation = invitations.get(body.token)
+    if (
+      !invitation ||
+      invitation.accepted ||
+      Date.parse(invitation.expires_at) <= Date.now()
+    ) {
+      return fail(410, 'HTTP_410', '邀请无效或已过期', 'req_preview_invitation_gone')
+    }
+
+    let user = usersByEmail.get(invitation.email)
+    if (user && user.password !== body.password) {
+      return fail(401, 'HTTP_401', '已有账号密码错误', 'req_preview_invitation_credentials')
+    }
+    if (!user) {
+      user = {
+        user_id: nextId('usr'),
+        email: invitation.email,
+        password: body.password,
+        display_name: body.display_name.trim(),
+        bootstrap: false,
+        bootstrap_consumed: false,
+        workspaces: [],
+      }
+      addPreviewUser(user)
+    }
+    if (
+      !user.workspaces.some(
+        (workspace) => workspace.workspace_id === invitation.workspace.workspace_id,
+      )
+    ) {
+      user.workspaces.push({
+        ...invitation.workspace,
+        role: invitation.role,
+      })
+    }
+    invitation.accepted = true
+    const session = issueSession(user, false)
+    return {
+      status: 200,
+      body: ok(sessionData(session, user), 'req_preview_invitation_accepted'),
+      headers: {
+        'Set-Cookie': [
+          sessionCookie(session.token, session.expires_at),
+          csrfCookie(session.csrf_token, session.expires_at),
+        ],
+      },
+    }
+  }
+
+  if (method === 'POST' && parts.join('/') === 'organizations') {
+    const identity = currentSession(request)
+    if (identity.status) return identity
+    const csrfError = requireCsrf(request, identity.session)
+    if (csrfError) return csrfError
+    if (identity.session.bootstrap_restricted) {
+      return fail(403, 'HTTP_403', '首次登录必须先完成 owner 账号初始化', 'req_preview_organization_restricted')
+    }
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((field) => !organizationRequestFields.has(field)) ||
+      [...organizationRequestFields].some(
+        (field) =>
+          typeof body[field] !== 'string' ||
+          !body[field].trim() ||
+          body[field].trim().length > 200,
+      )
+    ) {
+      return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_organization_validation')
+    }
+
+    const organizationId = nextId('org')
+    const workspaceId = nextId('ws')
+    const organizationName = body.organization_name.trim()
+    const workspaceName = body.workspace_name.trim()
+    const workspaceAccess = {
+      organization_id: organizationId,
+      organization_name: organizationName,
+      workspace_id: workspaceId,
+      workspace_name: workspaceName,
+      role: 'owner',
+    }
+    identity.user.workspaces.push(workspaceAccess)
+    return {
+      status: 201,
+      body: ok(
+        {
+          organization: {
+            organization_id: organizationId,
+            name: organizationName,
+            slug: organizationName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || organizationId,
+            workspaces: [
+              {
+                workspace_id: workspaceId,
+                organization_id: organizationId,
+                name: workspaceName,
+                slug: workspaceName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || workspaceId,
+                reviewer_can_run_agent: false,
+                role: 'owner',
+              },
+            ],
+          },
+        },
+        'req_preview_organization_created',
+      ),
+    }
+  }
+
+  if (
+    parts[0] === 'users' &&
+    parts[1] === 'me' &&
+    parts[2] === 'sso-identities'
+  ) {
+    const identity = currentSession(request)
+    if (identity.status) return identity
+
+    if (method === 'GET' && parts.length === 3) {
+      return {
+        status: 200,
+        body: ok(
+          { identities: ssoIdentityItems(identity.user) },
+          'req_preview_sso_identities',
+        ),
+      }
+    }
+
+    const csrfError = requireCsrf(request, identity.session)
+    if (csrfError) return csrfError
+    const provider = parts[3]
+    if (!previewSSOProviders[provider]) {
+      return fail(400, 'UNSUPPORTED_SSO_PROVIDER', '当前不支持该第三方登录方式', 'req_preview_sso_unsupported')
+    }
+    const identities = ssoIdentitiesByUser.get(identity.user.user_id) ?? new Map()
+
+    if (method === 'POST' && parts[4] === 'authorize' && parts.length === 5) {
+      if (identities.has(provider)) {
+        return fail(409, 'SSO_PROVIDER_ALREADY_BOUND', '当前账号已经绑定该登录方式', 'req_preview_sso_already_bound')
+      }
+      const authorization = ssoAuthorization(provider, 'bind')
+      return { status: 200, body: ok(authorization, 'req_preview_sso_bind') }
+    }
+
+    if (method === 'DELETE' && parts.length === 4) {
+      const removed = identities.delete(provider)
+      ssoIdentitiesByUser.set(identity.user.user_id, identities)
+      return {
+        status: 200,
+        body: ok({ provider, removed }, 'req_preview_sso_unbind'),
+      }
     }
   }
 
