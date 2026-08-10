@@ -43,7 +43,7 @@ from artifex.identity.sso_providers import (
 )
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
-from artifex.llm import LLMCapacityLimiter, create_llm_model
+from artifex.llm import LLMCapacityLimiter, OpenAIEmbeddingProvider, create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
@@ -694,6 +694,27 @@ class AppProvider(Provider):
             yield manager
         finally:
             await manager.client.close()
+
+    @provide(scope=Scope.APP)
+    async def provide_embedding_provider(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[OpenAIEmbeddingProvider]:
+        provider = OpenAIEmbeddingProvider(
+            base_url=settings.embedding_base_url,
+            api_key=(
+                settings.embedding_api_key.get_secret_value()
+                if settings.embedding_api_key is not None
+                else None
+            ),
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            timeout_seconds=settings.embedding_timeout_seconds,
+        )
+        try:
+            yield provider
+        finally:
+            await provider.close()
 
     @provide(scope=Scope.APP)
     def provide_health_check_service(
