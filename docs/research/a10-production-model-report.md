@@ -185,7 +185,7 @@ cd ARTIFEX/benchmarks/resume_matching
 |---|---|
 | `src/train_a10.py` | 训练与评测流水线（LinearSVC，31 类模板生成，含集成评测） |
 | `results/results_a10_production.json` | 完整评测结果（分数矩阵、类别预测、CV 指标、集成评测） |
-| `results/A10_PRODUCTION_REPORT.md` | 本报告 |
+| `docs/research/a10-production-model-report.md` | 本报告（即本文档） |
 
 ---
 
