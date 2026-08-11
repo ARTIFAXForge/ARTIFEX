@@ -1,40 +1,55 @@
 from collections.abc import AsyncIterator
+from typing import cast
 
+import httpx2
 from dishka import Provider, Scope, provide
+from fastapi import Request
 from loguru import logger
 from neo4j import (
     AsyncDriver,
     AsyncSession as Neo4jAsyncSession,
     AsyncTransaction as Neo4jAsyncTransaction,
 )
+from pydantic import SecretStr
 from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from fastapi import Request
 
 from artifex.cleaning import (
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
 )
+from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     AuthService,
+    AuthAuditService,
     IdentityProviderRegistry,
     LoginRateLimiter,
     OwnerBootstrapService,
     RequestAuthorizer,
+    SSOProviderRegistry,
+    SSOService,
+    SSOStateService,
+)
+from artifex.identity.sso_providers import (
+    DingTalkSSOProvider,
+    FeishuSSOProvider,
+    SSOProvider,
+    WeChatSSOProvider,
 )
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
-from artifex.llm import LLMCapacityLimiter, create_llm_model
+from artifex.llm import LLMCapacityLimiter, OpenAIEmbeddingProvider, create_llm_model
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
@@ -44,6 +59,7 @@ from artifex.ontology.resume_skill_review import ResumeSkillReviewService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
+from artifex.recommendation import RecommendationService
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -61,6 +77,7 @@ from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
@@ -113,6 +130,69 @@ class AppProvider(Provider):
         return PasswordHasher()
 
     @provide(scope=Scope.APP)
+    def provide_auth_method_policy(self, settings: Settings) -> AuthMethodPolicy:
+        return AuthMethodPolicy(settings.enabled_auth_methods)
+
+    @provide(scope=Scope.APP)
+    async def provide_sso_http_client(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[httpx2.AsyncClient]:
+        async with httpx2.AsyncClient(
+            timeout=settings.sso_http_timeout_seconds,
+            follow_redirects=False,
+        ) as client:
+            yield client
+
+    @provide(scope=Scope.APP)
+    def provide_sso_provider_registry(
+        self,
+        settings: Settings,
+        policy: AuthMethodPolicy,
+        client: httpx2.AsyncClient,
+    ) -> SSOProviderRegistry:
+        providers: list[SSOProvider] = []
+        # Settings rejects an enabled provider with any missing value before
+        # the container can reach this provider factory.
+        if policy.is_enabled(AuthMethod.FEISHU):
+            providers.append(
+                FeishuSSOProvider(
+                    client,
+                    app_id=cast(str, settings.feishu_app_id),
+                    app_secret=cast(
+                        SecretStr,
+                        settings.feishu_app_secret,
+                    ).get_secret_value(),
+                    redirect_uri=cast(str, settings.feishu_redirect_uri),
+                )
+            )
+        if policy.is_enabled(AuthMethod.DINGTALK):
+            providers.append(
+                DingTalkSSOProvider(
+                    client,
+                    app_key=cast(str, settings.dingtalk_app_key),
+                    app_secret=cast(
+                        SecretStr,
+                        settings.dingtalk_app_secret,
+                    ).get_secret_value(),
+                    redirect_uri=cast(str, settings.dingtalk_redirect_uri),
+                )
+            )
+        if policy.is_enabled(AuthMethod.WECHAT):
+            providers.append(
+                WeChatSSOProvider(
+                    client,
+                    app_id=cast(str, settings.wechat_app_id),
+                    app_secret=cast(
+                        SecretStr,
+                        settings.wechat_app_secret,
+                    ).get_secret_value(),
+                    redirect_uri=cast(str, settings.wechat_redirect_uri),
+                )
+            )
+        return SSOProviderRegistry(tuple(providers))
+
+    @provide(scope=Scope.APP)
     def provide_identity_provider_registry(self) -> IdentityProviderRegistry:
         # OIDC/SAML adapters can be registered here without changing local login,
         # user linkage, session issuance, or authorization code.
@@ -142,8 +222,14 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
         password_hasher: PasswordHasher,
         settings: Settings,
+        method_policy: AuthMethodPolicy,
     ) -> OwnerBootstrapService:
-        return OwnerBootstrapService(session_factory, password_hasher, settings)
+        return OwnerBootstrapService(
+            session_factory,
+            password_hasher,
+            settings,
+            method_policy,
+        )
 
     @provide(scope=Scope.APP)
     def provide_login_rate_limiter(
@@ -152,6 +238,21 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> LoginRateLimiter:
         return LoginRateLimiter(session_factory, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_auth_audit_service(
+        self,
+        session_factory: AsyncSessionFactory,
+    ) -> AuthAuditService:
+        return AuthAuditService(session_factory)
+
+    @provide(scope=Scope.APP)
+    def provide_sso_state_service(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> SSOStateService:
+        return SSOStateService(session_factory, settings)
 
     @provide(scope=Scope.REQUEST)
     async def provide_postgres_session(
@@ -196,8 +297,39 @@ class AppProvider(Provider):
         repository: IdentityRepository,
         password_hasher: PasswordHasher,
         settings: Settings,
+        method_policy: AuthMethodPolicy,
+        audit_service: AuthAuditService,
     ) -> AuthService:
-        return AuthService(repository, password_hasher, settings)
+        return AuthService(
+            repository,
+            password_hasher,
+            settings,
+            method_policy,
+            audit_service,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_sso_service(
+        self,
+        repository: IdentityRepository,
+        state_service: SSOStateService,
+        provider_registry: SSOProviderRegistry,
+        method_policy: AuthMethodPolicy,
+        auth_service: AuthService,
+        password_hasher: PasswordHasher,
+        settings: Settings,
+        audit_service: AuthAuditService,
+    ) -> SSOService:
+        return SSOService(
+            repository,
+            state_service,
+            provider_registry,
+            method_policy,
+            auth_service,
+            password_hasher,
+            settings,
+            audit_service,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_workspace_service(
@@ -262,6 +394,13 @@ class AppProvider(Provider):
         return ResumeRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_matching_repository(
+        self,
+        session: AsyncSession,
+    ) -> MatchingRepository:
+        return MatchingRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
@@ -293,6 +432,24 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> JobService:
         return JobService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_matching_service(
+        self,
+        matching_repository: MatchingRepository,
+        job_repository: JobRepository,
+        resume_repository: ResumeRepository,
+        session: AsyncSession,
+    ) -> MatchingService:
+        return MatchingService(matching_repository, job_repository, resume_repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_recommendation_service(
+        self,
+        matching_repository: MatchingRepository,
+        matching_service: MatchingService,
+    ) -> RecommendationService:
+        return RecommendationService(matching_repository, matching_service)
 
     @provide(scope=Scope.REQUEST)
     def provide_skill_service(
@@ -537,6 +694,27 @@ class AppProvider(Provider):
             yield manager
         finally:
             await manager.client.close()
+
+    @provide(scope=Scope.APP)
+    async def provide_embedding_provider(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[OpenAIEmbeddingProvider]:
+        provider = OpenAIEmbeddingProvider(
+            base_url=settings.embedding_base_url,
+            api_key=(
+                settings.embedding_api_key.get_secret_value()
+                if settings.embedding_api_key is not None
+                else None
+            ),
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            timeout_seconds=settings.embedding_timeout_seconds,
+        )
+        try:
+            yield provider
+        finally:
+            await provider.close()
 
     @provide(scope=Scope.APP)
     def provide_health_check_service(

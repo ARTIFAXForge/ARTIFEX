@@ -1,0 +1,80 @@
+.login-content--invitation {
+  width: min(100%, 500px);
+}
+
+.invitation-form {
+  gap: 15px;
+}
+
+.invitation-invalid {
+  display: grid;
+  justify-items: center;
+  padding: 24px 18px;
+  color: var(--login-ink);
+  background: color-mix(in srgb, var(--login-field) 88%, var(--login-accent-soft));
+  border: 1px solid var(--login-line);
+  border-radius: 15px;
+  text-align: center;
+}
+
+.invitation-invalid strong {
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.invitation-invalid p {
+  max-width: 340px;
+  margin: 8px 0 18px;
+  color: var(--login-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.invitation-invalid a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 16px;
+  color: var(--login-accent);
+  background: var(--login-field);
+  border: 1px solid var(--login-line);
+  border-radius: 13px;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.invitation-invalid a:hover {
+  color: var(--login-accent-hover);
+  border-color: color-mix(in srgb, var(--login-accent) 34%, transparent);
+}
+
+.invitation-invalid a:focus-visible,
+.invitation-form__error:focus-visible {
+  outline: 2px solid var(--login-accent);
+  outline-offset: 3px;
+}
+
+.invitation-form__error {
+  scroll-margin-block: 24px;
+}
+
+@media (min-width: 961px) and (max-height: 760px) {
+  .login-content--invitation {
+    justify-content: flex-start;
+    overflow-y: auto;
+    padding-top: 8px;
+  }
+
+  .invitation-form {
+    gap: 10px;
+  }
+}
+
+@media (max-width: 600px) {
+  .login-content--invitation {
+    max-width: 440px;
+    justify-content: flex-start;
+  }
+}

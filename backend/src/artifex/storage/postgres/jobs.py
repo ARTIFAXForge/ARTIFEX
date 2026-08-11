@@ -160,6 +160,14 @@ class JobRepository:
             select(Skill).where(Skill.skill_id == skill_id)
         )
 
+    async def get_skills_by_ids(self, skill_ids: list[str]) -> list[Skill]:
+        if not skill_ids:
+            return []
+        result = await self._session.scalars(
+            select(Skill).where(Skill.skill_id.in_(skill_ids))
+        )
+        return list(result.all())
+
     async def check_skills_exist(self, skill_ids: list[str]) -> list[str]:
         if not skill_ids:
             return []

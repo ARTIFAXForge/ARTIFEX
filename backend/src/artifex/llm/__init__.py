@@ -1,4 +1,9 @@
 from artifex.llm.capacity import LLMCapacityLimiter
+from artifex.llm.embeddings import (
+    EmbeddingError,
+    EmbeddingProvider,
+    OpenAIEmbeddingProvider,
+)
 from artifex.llm.model import (
     LLMBackend,
     build_llm_model_settings,
@@ -10,6 +15,9 @@ from artifex.llm.model import (
 
 __all__ = [
     "LLMCapacityLimiter",
+    "EmbeddingError",
+    "EmbeddingProvider",
+    "OpenAIEmbeddingProvider",
     "LLMBackend",
     "build_llm_model_settings",
     "create_llm_model",

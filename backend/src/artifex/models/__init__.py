@@ -36,11 +36,20 @@ from artifex.models.identity import (
     LocalPasswordCredential,
     Organization,
     OrganizationMembership,
+    SSOOAuthState,
     User,
     Workspace,
     WorkspaceApiKey,
     WorkspaceInvitation,
     WorkspaceMembership,
+)
+from artifex.models.matching import (
+    LearningPathStep,
+    MatchResult,
+    MatchStatus,
+    RecommendationItem,
+    RecommendationPriority,
+    SkillMatchType,
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
@@ -95,10 +104,17 @@ __all__ = [
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
+    "LearningPathStep",
     "LocalPasswordCredential",
+    "MatchResult",
+    "MatchStatus",
     "Organization",
     "OrganizationMembership",
+    "SSOOAuthState",
     "RawJobPosting",
+    "RecommendationItem",
+    "RecommendationPriority",
+    "SkillMatchType",
     "TaskStatus",
     "User",
     "Workspace",

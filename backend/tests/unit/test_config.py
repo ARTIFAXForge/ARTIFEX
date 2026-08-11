@@ -66,9 +66,36 @@ QDRANT_ENV_KEYS = (
     "ARTIFEX_QDRANT_TIMEOUT_SECONDS",
 )
 AUTH_ENV_KEYS = (
+    "ARTIFEX_AUTH_SESSION_COOKIE_NAME",
+    "ARTIFEX_AUTH_CSRF_COOKIE_NAME",
     "ARTIFEX_AUTH_MODE",
     "ARTIFEX_AUTH_DEV_WORKSPACE_ID",
     "ARTIFEX_AUTH_DEV_ORGANIZATION_ID",
+    "ARTIFEX_AUTH_SESSION_TTL_SECONDS",
+    "ARTIFEX_AUTH_BOOTSTRAP_SESSION_TTL_SECONDS",
+    "ARTIFEX_AUTH_BOOTSTRAP_CREDENTIAL_TTL_SECONDS",
+    "ARTIFEX_AUTH_INVITATION_TTL_SECONDS",
+    "ARTIFEX_AUTH_LOGIN_WINDOW_SECONDS",
+    "ARTIFEX_AUTH_LOGIN_ACCOUNT_ATTEMPT_LIMIT",
+    "ARTIFEX_AUTH_LOGIN_IP_ATTEMPT_LIMIT",
+    "ARTIFEX_AUTH_LOGIN_LOCKOUT_SECONDS",
+    "ARTIFEX_AUTH_COOKIE_SECURE",
+    "ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH",
+    "ARTIFEX_AUTH_ENABLED_METHODS",
+    "ARTIFEX_FEISHU_APP_ID",
+    "ARTIFEX_FEISHU_APP_SECRET",
+    "ARTIFEX_FEISHU_REDIRECT_URI",
+    "ARTIFEX_DINGTALK_APP_KEY",
+    "ARTIFEX_DINGTALK_APP_SECRET",
+    "ARTIFEX_DINGTALK_REDIRECT_URI",
+    "ARTIFEX_WECHAT_APP_ID",
+    "ARTIFEX_WECHAT_APP_SECRET",
+    "ARTIFEX_WECHAT_REDIRECT_URI",
+    "ARTIFEX_SSO_STATE_TTL_SECONDS",
+    "ARTIFEX_SSO_HTTP_TIMEOUT_SECONDS",
+    "ARTIFEX_SSO_LOGIN_SUCCESS_REDIRECT_URI",
+    "ARTIFEX_SSO_BIND_SUCCESS_REDIRECT_URI",
+    "ARTIFEX_SSO_ERROR_REDIRECT_URI",
 )
 
 
@@ -448,6 +475,79 @@ def test_settings_reject_dev_auto_login_outside_development(
         )
 
 
+def test_settings_default_to_password_only() -> None:
+    settings = _settings_for_auth()
+
+    assert [method.value for method in settings.enabled_auth_methods] == ["password"]
+
+
+def test_settings_parse_all_configured_auth_methods() -> None:
+    settings = _settings_for_auth(
+        auth_enabled_methods="password,feishu,dingtalk,wechat",
+        feishu_app_id="cli_feishu",
+        feishu_app_secret="feishu-secret",
+        feishu_redirect_uri="https://api.example.com/auth/feishu/callback",
+        dingtalk_app_key="ding-app-key",
+        dingtalk_app_secret="dingtalk-secret",
+        dingtalk_redirect_uri="https://api.example.com/auth/dingtalk/callback",
+        wechat_app_id="wx-app-id",
+        wechat_app_secret="wechat-secret",
+        wechat_redirect_uri="https://api.example.com/auth/wechat/callback",
+    )
+
+    assert [method.value for method in settings.enabled_auth_methods] == [
+        "password",
+        "feishu",
+        "dingtalk",
+        "wechat",
+    ]
+
+
+def test_settings_reject_unknown_auth_method() -> None:
+    with pytest.raises(ValidationError, match="UNKNOWN_AUTH_METHOD"):
+        _settings_for_auth(auth_enabled_methods="password,magic")
+
+
+def test_settings_reject_empty_auth_methods() -> None:
+    with pytest.raises(ValidationError, match="NO_AUTH_METHOD_ENABLED"):
+        _settings_for_auth(auth_enabled_methods=" , ")
+
+
+def test_settings_reject_enabled_wechat_without_secret() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="ARTIFEX_WECHAT_APP_SECRET",
+    ):
+        _settings_for_auth(
+            auth_enabled_methods="wechat",
+            wechat_app_id="wx-app-id",
+            wechat_redirect_uri="https://api.example.com/auth/wechat/callback",
+        )
+
+
+def test_settings_reject_open_or_insecure_redirects() -> None:
+    with pytest.raises(ValidationError, match=r"绝对 HTTP\(S\) URL"):
+        _settings_for_auth(
+            sso_login_success_redirect_uri="//evil.example.com/callback",
+        )
+    with pytest.raises(ValidationError, match="必须使用 HTTPS"):
+        _settings_for_auth(
+            environment="production",
+            sso_login_success_redirect_uri="http://app.example.com/callback",
+        )
+
+
+def test_settings_require_distinct_session_and_csrf_cookie_names() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="AUTH_METHOD_CONFIGURATION_INVALID",
+    ):
+        _settings_for_auth(
+            auth_session_cookie_name="artifex_auth",
+            auth_csrf_cookie_name="artifex_auth",
+        )
+
+
 def test_settings_read_namespaced_postgres_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -595,3 +695,20 @@ def test_qdrant_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_QDRANT_HTTPS=" in example
     assert "ARTIFEX_QDRANT_API_KEY=" in example
     assert "ARTIFEX_QDRANT_TIMEOUT_SECONDS=" in example
+
+
+def _settings_for_auth(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "_env_file": None,
+        "llm_base_url": "https://llm.example.com/v1",
+        "llm_api_key": "secret-key",
+        "llm_model": "example-model",
+        "neo4j_user": "neo4j",
+        "neo4j_password": "neo4j-secret",
+        "neo4j_db": "neo4j",
+        "postgres_user": "artifex",
+        "postgres_password": "postgres-secret",
+        "postgres_db": "artifex",
+    }
+    values.update(overrides)
+    return Settings(**values)

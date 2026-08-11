@@ -5,6 +5,7 @@ from artifex.identity.access import (
     WorkspaceContext,
 )
 from artifex.identity.auth import AuthService, LoginRateLimiter
+from artifex.identity.auth_audit import AuthAuditService, AuthRequestContext
 from artifex.identity.bootstrap import (
     BootstrapCredentials,
     BootstrapCredentialsLogHandler,
@@ -12,10 +13,14 @@ from artifex.identity.bootstrap import (
 )
 from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.identity.providers import IdentityProviderRegistry
+from artifex.identity.sso import SSOService, SSOStateService
+from artifex.identity.sso_providers import SSOProviderRegistry
 
 __all__ = [
     "AccessRequirement",
     "AuthService",
+    "AuthAuditService",
+    "AuthRequestContext",
     "BootstrapCredentials",
     "BootstrapCredentialsLogHandler",
     "IdentityProviderRegistry",
@@ -24,6 +29,9 @@ __all__ = [
     "Permission",
     "Principal",
     "RequestAuthorizer",
+    "SSOProviderRegistry",
+    "SSOService",
+    "SSOStateService",
     "WorkspaceContext",
     "WorkspaceRole",
 ]

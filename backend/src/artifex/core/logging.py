@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -16,6 +17,16 @@ LOG_FORMAT = (
     "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
     "<level>{message}</level>"
 )
+
+_SENSITIVE_QUERY_PARAMETER = re.compile(
+    r"(?i)([?&](?:code|authCode|state|access_token|refresh_token|"
+    r"secret|client_secret|app_secret)=)[^&\s]*"
+)
+
+
+def redact_log_message(message: str) -> str:
+    """Remove OAuth credentials from access and HTTP client log messages."""
+    return _SENSITIVE_QUERY_PARAMETER.sub(r"\1<redacted>", message)
 
 
 class InterceptHandler(logging.Handler):
@@ -35,7 +46,8 @@ class InterceptHandler(logging.Handler):
             depth += 1
 
         logger.opt(depth=depth, exception=record.exc_info).log(
-            level, record.getMessage()
+            level,
+            redact_log_message(record.getMessage()),
         )
 
 
@@ -98,4 +110,4 @@ def configure_logging(settings: LoggingSettings | None = None) -> None:
     )
 
 
-__all__ = ["configure_logging"]
+__all__ = ["configure_logging", "redact_log_message"]

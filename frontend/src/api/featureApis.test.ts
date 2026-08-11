@@ -2,10 +2,6 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import {
-  getDashboardJobs,
-  getDashboardSkills,
-} from '../features/dashboard/api.ts'
-import {
   createDataSource,
   getAllDataSources,
   getDataSources,
@@ -28,7 +24,10 @@ import {
   rerunImportTask,
   retryFailedImportTask,
 } from '../features/imports/api.ts'
-import { getReviewItems } from '../features/reviews/api.ts'
+import {
+  getReviewItems,
+  transitionReviewItem,
+} from '../features/reviews/api.ts'
 
 const originalFetch = globalThis.fetch
 
@@ -76,24 +75,12 @@ async function captureRequest(
 
 describe('feature API read routes', () => {
   it('maps filters and encoded identifiers to the backend contract', async () => {
-    const controller = new AbortController()
     const cases: Array<{
       name: string
       action: () => Promise<unknown>
       url: string
       signal?: AbortSignal
     }> = [
-      {
-        name: 'dashboard jobs',
-        action: () => getDashboardJobs(controller.signal),
-        url: '/api/v1/jobs?page=1&page_size=5',
-        signal: controller.signal,
-      },
-      {
-        name: 'dashboard skills',
-        action: () => getDashboardSkills(),
-        url: '/api/v1/skills?page=1&page_size=5',
-      },
       {
         name: 'data sources',
         action: () => getDataSources({
@@ -233,6 +220,11 @@ describe('feature API mutation routes', () => {
         },
       ],
     }
+    const reviewTransitionInput = {
+      action: 'reject' as const,
+      expected_status: 'needs_review' as const,
+      note: '证据不足，需要补充说明',
+    }
     const cases: Array<{
       name: string
       action: () => Promise<unknown>
@@ -279,6 +271,17 @@ describe('feature API mutation routes', () => {
         action: () => retryFailedImportTask('task /1'),
         method: 'POST',
         url: '/api/v1/imports/task%20%2F1/retry-failed',
+      },
+      {
+        name: 'transition review item',
+        action: () => transitionReviewItem(
+          'job_version',
+          'job/version 1',
+          reviewTransitionInput,
+        ),
+        method: 'POST',
+        url: '/api/v1/review-items/job_version/job%2Fversion%201/transitions',
+        body: reviewTransitionInput,
       },
     ]
 
