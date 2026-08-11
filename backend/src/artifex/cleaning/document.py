@@ -23,6 +23,13 @@ _MARKITDOWN_DOCUMENT_MEDIA_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
+_DOCLING_DOCUMENT_MEDIA_TYPES = {
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/tiff",
+    "image/webp",
+}
 
 
 class UnsupportedDocumentTypeError(ValueError):
@@ -34,6 +41,8 @@ class DocumentDecodingError(ValueError):
 
 
 class DocumentMarkdownConverter(Protocol):
+    conversion_warning: str
+
     async def convert(
         self,
         *,
@@ -75,7 +84,9 @@ class DocumentCleaningService:
                 content_type=media_type,
             )
 
-        if media_type not in _MARKITDOWN_DOCUMENT_MEDIA_TYPES:
+        if media_type not in (
+            _MARKITDOWN_DOCUMENT_MEDIA_TYPES | _DOCLING_DOCUMENT_MEDIA_TYPES
+        ):
             raise UnsupportedDocumentTypeError(f"不支持的文件类型: {media_type}")
 
         markdown = await self._document_converter.convert(
@@ -88,10 +99,15 @@ class DocumentCleaningService:
             raw_text=markdown,
             content_type="text/markdown",
         )
-        return replace(
-            result,
-            warnings=(*result.warnings, "markitdown_conversion"),
+        warning_for = getattr(self._document_converter, "warning_for", None)
+        warning = (
+            warning_for(media_type)
+            if callable(warning_for)
+            else getattr(self._document_converter, "conversion_warning", None)
         )
+        if not isinstance(warning, str):
+            warning = "markitdown_conversion"
+        return replace(result, warnings=(*result.warnings, warning))
 
 
 def _resolve_media_type(

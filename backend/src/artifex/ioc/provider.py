@@ -11,9 +11,11 @@ from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.cleaning import (
+    DoclingDocumentConverter,
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
+    RoutedDocumentConverter,
 )
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
@@ -74,17 +76,29 @@ class AppProvider(Provider):
         return MarkItDownDocumentConverter()
 
     @provide(scope=Scope.APP)
+    def provide_docling_document_converter(self) -> DoclingDocumentConverter:
+        return DoclingDocumentConverter()
+
+    @provide(scope=Scope.APP)
+    def provide_document_converter(
+        self,
+        markitdown: MarkItDownDocumentConverter,
+        docling: DoclingDocumentConverter,
+    ) -> RoutedDocumentConverter:
+        return RoutedDocumentConverter(markitdown, docling)
+
+    @provide(scope=Scope.APP)
     def provide_document_cleaning_service(
         self,
         cleaner: JobPostingCleaner,
-        document_converter: MarkItDownDocumentConverter,
+        document_converter: RoutedDocumentConverter,
     ) -> DocumentCleaningService:
         return DocumentCleaningService(cleaner, document_converter)
 
     @provide(scope=Scope.APP)
     def provide_resume_cleaning_service(
         self,
-        document_converter: MarkItDownDocumentConverter,
+        document_converter: RoutedDocumentConverter,
     ) -> ResumeCleaningService:
         return ResumeCleaningService(document_converter)
 

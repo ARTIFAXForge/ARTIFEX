@@ -17,6 +17,12 @@ from artifex.cleaning.markitdown_document import (
     MarkItDownConversionError,
     MarkItDownDocumentConverter,
 )
+from artifex.cleaning.ocr_text import compact_ocr_markdown
+from artifex.cleaning.docling_document import (
+    DoclingConversionError,
+    DoclingDocumentConverter,
+    RoutedDocumentConverter,
+)
 from artifex.cleaning.resume import (
     EmptyResumeError,
     ResumeCleaningResult,
@@ -35,6 +41,10 @@ __all__ = [
     "JobPostingCleaner",
     "MarkItDownConversionError",
     "MarkItDownDocumentConverter",
+    "DoclingConversionError",
+    "DoclingDocumentConverter",
+    "RoutedDocumentConverter",
+    "compact_ocr_markdown",
     "SegmentKind",
     "UnsupportedDocumentTypeError",
     "EmptyResumeError",

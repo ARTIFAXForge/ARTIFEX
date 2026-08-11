@@ -392,6 +392,23 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     repository.flush.assert_awaited_once_with()
 
 
+def test_service_accepts_png_resume_for_ocr() -> None:
+    service, repository, _, _ = make_service()
+    content = b"\x89PNG\r\n\x1a\n" + b"png-payload"
+
+    result = asyncio.run(
+        service.create(
+            file_name="candidate.png",
+            declared_content_type="image/png",
+            content=content,
+        )
+    )
+
+    assert result.parse_status == "pending"
+    resume = repository.add_resume.call_args.args[0]
+    assert resume.detected_content_type == "image/png"
+
+
 def test_service_rejects_oversized_resume_before_storage_write() -> None:
     service, _, storage, _ = make_service()
 

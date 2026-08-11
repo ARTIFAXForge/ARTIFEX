@@ -15,6 +15,8 @@ class MarkItDownConversionError(RuntimeError):
 class MarkItDownDocumentConverter:
     """Convert an in-memory document to Markdown without model calls."""
 
+    conversion_warning = "markitdown_conversion"
+
     async def convert(
         self,
         *,

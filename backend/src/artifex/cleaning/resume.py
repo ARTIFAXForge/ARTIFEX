@@ -7,15 +7,18 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from artifex.cleaning.document import DocumentDecodingError
-from artifex.cleaning.markitdown_document import MarkItDownDocumentConverter
+from artifex.cleaning.document import DocumentDecodingError, DocumentMarkdownConverter
 
 
-RESUME_PARSER_VERSION = "resume-cleaner/1.1.0"
+RESUME_PARSER_VERSION = "resume-cleaner/1.2.0"
 RESUME_CLEANING_SCHEMA_VERSION = "1.1.0"
 _BINARY_MEDIA_TYPES = {
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "image/jpeg",
+    "image/png",
+    "image/tiff",
+    "image/webp",
 }
 _TEXT_MEDIA_TYPES = {"text/plain", "text/markdown"}
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n+")
@@ -75,14 +78,14 @@ class ResumeCleaningResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal["1.1.0"] = RESUME_CLEANING_SCHEMA_VERSION
-    parser_version: Literal["resume-cleaner/1.1.0"] = RESUME_PARSER_VERSION
+    parser_version: Literal["resume-cleaner/1.2.0"] = RESUME_PARSER_VERSION
     content_hash: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
     segments: Annotated[list[ResumeSegment], Field(min_length=1)]
     warnings: list[str]
 
 
 class ResumeCleaningService:
-    def __init__(self, converter: MarkItDownDocumentConverter) -> None:
+    def __init__(self, converter: DocumentMarkdownConverter) -> None:
         self._converter = converter
 
     async def clean(
@@ -104,7 +107,13 @@ class ResumeCleaningService:
                 media_type=media_type,
                 filename=filename,
             )
-            warnings = ["markitdown_conversion"]
+            warning_for = getattr(self._converter, "warning_for", None)
+            warning = (
+                warning_for(media_type)
+                if callable(warning_for)
+                else getattr(self._converter, "conversion_warning", None)
+            )
+            warnings = [warning if isinstance(warning, str) else "document_conversion"]
         else:
             raise ValueError(f"不支持的简历类型: {media_type}")
 

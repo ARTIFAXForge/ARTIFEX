@@ -10,6 +10,7 @@ from artifex.cleaning import (
     JobPostingCleaner,
     MarkItDownConversionError,
     MarkItDownDocumentConverter,
+    RoutedDocumentConverter,
     UnsupportedDocumentTypeError,
 )
 
@@ -111,8 +112,9 @@ def test_unknown_document_type_is_rejected() -> None:
     document_converter.convert.assert_not_awaited()
 
 
-def test_image_is_rejected_without_explicit_ocr_support() -> None:
+def test_image_converter_errors_are_propagated() -> None:
     service, document_converter = make_service()
+    document_converter.convert.side_effect = UnsupportedDocumentTypeError
 
     with pytest.raises(UnsupportedDocumentTypeError):
         asyncio.run(
@@ -123,7 +125,7 @@ def test_image_is_rejected_without_explicit_ocr_support() -> None:
             )
         )
 
-    document_converter.convert.assert_not_awaited()
+    document_converter.convert.assert_awaited_once()
 
 
 def test_invalid_utf8_text_is_rejected() -> None:
@@ -139,6 +141,50 @@ def test_invalid_utf8_text_is_rejected() -> None:
         )
 
     document_converter.convert.assert_not_awaited()
+
+
+def test_document_router_uses_docling_for_pdf_and_images() -> None:
+    markitdown = MagicMock()
+    markitdown.conversion_warning = "markitdown_conversion"
+    markitdown.convert = AsyncMock(return_value="office")
+    docling = MagicMock()
+    docling.conversion_warning = "docling_conversion"
+    docling.convert = AsyncMock(return_value="ocr")
+    router = RoutedDocumentConverter(markitdown, docling)
+
+    pdf_result = asyncio.run(
+        router.convert(
+            content=b"pdf",
+            media_type="application/pdf",
+            filename="scan.pdf",
+        )
+    )
+    image_result = asyncio.run(
+        router.convert(
+            content=b"image",
+            media_type="image/png",
+            filename="resume.png",
+        )
+    )
+    office_result = asyncio.run(
+        router.convert(
+            content=b"docx",
+            media_type=(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ),
+            filename="resume.docx",
+        )
+    )
+
+    assert (pdf_result, image_result, office_result) == ("ocr", "ocr", "office")
+    assert router.warning_for("application/pdf") == "docling_conversion"
+    assert router.warning_for("image/png") == "docling_conversion"
+    assert (
+        router.warning_for(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        == "markitdown_conversion"
+    )
 
 
 def test_markitdown_extracts_text_from_real_pdf_bytes() -> None:

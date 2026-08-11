@@ -238,13 +238,28 @@ def _detect_content_type(content: bytes, file_name: str) -> str:
             if extension != ".docx":
                 raise UnsupportedResumeTypeError("文件扩展名与 DOCX 内容不一致")
             return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    image_signatures = {
+        ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
+        ".jpeg": (b"\xff\xd8\xff", "image/jpeg"),
+        ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
+        ".tif": (b"II*\x00", "image/tiff"),
+        ".tiff": (b"II*\x00", "image/tiff"),
+        ".webp": (b"RIFF", "image/webp"),
+    }
+    if extension in image_signatures:
+        signature, media_type = image_signatures[extension]
+        if not content.startswith(signature) or (
+            media_type == "image/webp" and content[8:12] != b"WEBP"
+        ):
+            raise UnsupportedResumeTypeError("文件扩展名与图片内容不一致")
+        return media_type
     if extension in {".txt", ".md"}:
         try:
             content.decode("utf-8-sig")
         except UnicodeDecodeError as error:
             raise InvalidResumeFileError("文本简历必须使用 UTF-8 编码") from error
         return "text/markdown" if extension == ".md" else "text/plain"
-    raise UnsupportedResumeTypeError("仅支持 PDF、DOCX、TXT 和 Markdown 简历")
+    raise UnsupportedResumeTypeError("仅支持 PDF、DOCX、TXT、Markdown 和图片简历")
 
 
 __all__ = [

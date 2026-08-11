@@ -43,7 +43,7 @@ Repository，不维护第二套映射规则。
 
 `job-extraction.schema.json` 是 LLM 抽取阶段的中间契约，只包含可由源文本支持的结论和 evidence segment 引用。`job_id`、`skill_id` 和岗位版本号由下游确定性流程生成，不属于模型输出。
 
-`job-cleaning.schema.json` 是清洗阶段的中间契约。TXT、Markdown 和 HTML 由轻量文本组件处理；PDF、DOCX、XLS/XLSX 和 PPTX 通过 MarkItDown 在本地转换为 Markdown，不调用远程模型，也不加载本地大语言模型。所有输入随后统一执行 Unicode、空白和列表符号归一化、重复片段移除，并为标题及正文片段生成稳定的 `seg_*` 标识。文档转换结果会写入 `markitdown_conversion` 警告，方便下游审核和评估。扫描版 PDF 和图片简历需要额外 OCR 能力，当前不会把仅含图片元数据的结果当作正文。
+`job-cleaning.schema.json` 是清洗阶段的中间契约。TXT、Markdown 和 HTML 由轻量文本组件处理；DOCX、XLS/XLSX 和 PPTX 通过 MarkItDown 在本地转换为 Markdown；PDF 和图片通过 Docling 的 RapidOCR pipeline 转换为 Markdown。两者都不调用远程模型。所有输入随后统一执行 Unicode、空白和列表符号归一化、重复片段移除，并为标题及正文片段生成稳定的 `seg_*` 标识。文档转换结果会分别写入 `markitdown_conversion` 或 `docling_conversion` 警告，方便下游审核和评估。
 
 面向 API 的 mock 或 fixture 输出，也应和 `contracts/api/openapi.yaml`、`contracts/api/examples/` 保持一致。
 
