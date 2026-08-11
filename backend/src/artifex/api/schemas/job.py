@@ -4,7 +4,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from artifex.api.schemas.data_source import ApiMeta
-from artifex.models.enums import JobField, JobLevel, ReviewStatus, SkillCategory
+from artifex.api.schemas.field import FieldCode
+from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -16,7 +17,7 @@ class JobSummary(BaseModel):
     job_id: str
     job_name: str
     normalized_name: str
-    field: JobField
+    field: FieldCode
     level: JobLevel
     status: ReviewStatus
     confidence: float = Field(ge=0, le=1)
@@ -55,7 +56,7 @@ class JobDetail(BaseModel):
     job_version_id: str
     job_name: str
     normalized_name: str
-    field: JobField
+    field: FieldCode
     level: JobLevel
     status: ReviewStatus
     version: int = Field(ge=1)
@@ -98,7 +99,7 @@ class CreateJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_name: NonEmptyString
-    field: JobField
+    field: FieldCode
     level: JobLevel | None = None
     definition: NonEmptyString
     required_skills: list[JobSkillInput] = []

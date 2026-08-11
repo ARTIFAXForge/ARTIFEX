@@ -28,6 +28,7 @@ type WorkspaceAccess = {
 }
 
 type CurrentUserData = {
+  auth_kind: 'session' | 'development'
   user_id: string
   email: string | null
   display_name: string
@@ -305,6 +306,7 @@ test('preview auth uses a real cookie, restores the session, scopes workspaces a
     headers: { Cookie: login.auth.cookie },
   })
   assert.equal(recovered.response.status, 200)
+  assert.equal(recovered.payload.data.auth_kind, 'session')
   assert.equal(recovered.payload.data.email, previewOwner.email)
   assert.equal(recovered.payload.data.workspaces.length, 2)
 

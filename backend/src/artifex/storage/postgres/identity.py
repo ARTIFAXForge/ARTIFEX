@@ -70,6 +70,9 @@ class IdentityRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
+    async def rollback(self) -> None:
+        await self._session.rollback()
+
     async def delete(self, instance: object) -> None:
         await self._session.delete(instance)
 

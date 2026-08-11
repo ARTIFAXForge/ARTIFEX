@@ -8,7 +8,7 @@ from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.models.enums import JobField, JobLevel, RequirementType, ReviewStatus
+from artifex.models.enums import JobLevel, RequirementType, ReviewStatus
 from artifex.models.job import (
     Job,
     JobResponsibility,
@@ -79,7 +79,7 @@ class JobDetailResult:
 @dataclass(frozen=True, slots=True)
 class CreateJobCommand:
     job_name: str
-    field: JobField
+    field: str
     level: JobLevel | None
     definition: str
     required_skills: list[JobSkillInput]
@@ -173,7 +173,7 @@ class JobService:
         page: int,
         page_size: int,
         keyword: str | None = None,
-        field: JobField | None = None,
+        field: str | None = None,
         level: JobLevel | None = None,
         status: ReviewStatus | None = None,
     ) -> JobPageResult:
@@ -247,7 +247,7 @@ class JobService:
         self,
         *,
         job_name: str,
-        field: JobField,
+        field: str,
         level: JobLevel | None = None,
         definition: str,
         required_skills: list[dict],
@@ -274,7 +274,7 @@ class JobService:
             job_id=job_id,
             identity_type="concept",
             normalized_name=normalized_name,
-            field=field.value,
+            field=field,
             level=level_value,
             status=ReviewStatus.DRAFT.value,
             current_version=1,

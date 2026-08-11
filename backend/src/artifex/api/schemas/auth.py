@@ -151,6 +151,7 @@ class WorkspaceAccessItem(BaseModel):
 
 
 class CurrentUserData(BaseModel):
+    auth_kind: Literal["session", "development"]
     user_id: str
     email: EmailStr | None
     display_name: str

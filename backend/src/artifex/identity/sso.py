@@ -481,10 +481,15 @@ class SSOService:
                 created_via=normalized.provider.value,
             )
             identity = _new_identity(user_id, normalized)
-            self._repository.add(user, identity)
             try:
+                # These mapped models do not expose ORM relationships, so
+                # flush the parent row before its foreign-key dependent identity.
+                self._repository.add(user)
+                await self._repository.flush()
+                self._repository.add(identity)
                 await self._repository.flush()
             except IntegrityError as error:
+                await self._repository.rollback()
                 raise SSOIdentityConflictError("第三方身份并发创建冲突") from error
             account_created = True
         else:
@@ -576,6 +581,7 @@ class SSOService:
         try:
             await self._repository.flush()
         except IntegrityError as error:
+            await self._repository.rollback()
             raise SSOIdentityConflictError("第三方身份并发绑定冲突") from error
         return SSOCallbackResult(
             provider=normalized.provider,

@@ -173,19 +173,43 @@ async def logout(
     operation_id="getCurrentUser",
     response_model=CurrentUserResponse,
 )
-@require_access(bootstrap_allowed=True)
+@require_access(bootstrap_allowed=True, allow_development=True)
 async def get_current_user(
     request: Request,
     repository: FromDishka[IdentityRepository],
     workspace_service: FromDishka[WorkspaceService],
+    settings: FromDishka[Settings],
 ) -> dict[str, object]:
+    """Return a real session user or the constrained local development identity."""
+
     principal: Principal = request.state.principal
+    if principal.auth_kind == "development":
+        return api_success(
+            {
+                "auth_kind": "development",
+                "user_id": principal.actor_id,
+                "email": None,
+                "display_name": "本地开发者",
+                "bootstrap_restricted": False,
+                "workspaces": [
+                    {
+                        "organization_id": settings.auth_dev_organization_id,
+                        "organization_name": settings.auth_dev_organization_id,
+                        "workspace_id": settings.auth_dev_workspace_id,
+                        "workspace_name": settings.auth_dev_workspace_id,
+                        "role": "owner",
+                    }
+                ],
+            }
+        )
+
     user = await repository.get_user(principal.user_id or "")
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在")
     workspaces = await workspace_service.list_for_user(user.user_id)
     return api_success(
         {
+            "auth_kind": "session",
             "user_id": user.user_id,
             "email": public_user_email(user),
             "display_name": user.display_name,

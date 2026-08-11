@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
+from artifex.api.schemas.field import FieldCode
 from artifex.api.schemas.job import (
     CreateJobRequest,
     JobDetail,
@@ -19,7 +20,7 @@ from artifex.api.schemas.job import (
     JobSummary,
     UpdateJobRequest,
 )
-from artifex.models.enums import JobField, JobLevel, ReviewStatus
+from artifex.models.enums import JobLevel, ReviewStatus
 from artifex.identity.permissions import Permission
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
@@ -58,7 +59,7 @@ async def list_jobs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     keyword: str | None = Query(default=None),
-    field: JobField | None = Query(default=None),
+    field: FieldCode | None = Query(default=None),
     level: JobLevel | None = Query(default=None),
     status_filter: ReviewStatus | None = Query(default=None, alias="status"),
 ) -> dict[str, object]:

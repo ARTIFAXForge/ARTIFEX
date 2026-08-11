@@ -189,7 +189,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         storage,
         nextWorkspace?.workspace_id ?? null,
       )
-      applyRequestContext(csrfTokenRef.current, nextWorkspace)
+      applyRequestContext(
+        nextUser.auth_kind === 'development' ? null : csrfTokenRef.current,
+        nextWorkspace,
+      )
       setUnavailable(null)
       setContextVersion((version) => version + 1)
       setStatus(
@@ -282,7 +285,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           currentUserResult,
         )
         if (decision.type === 'authenticated') {
-          if (!normalizeCsrfToken(csrfTokenRef.current)) {
+          if (
+            decision.user.auth_kind !== 'development' &&
+            !normalizeCsrfToken(csrfTokenRef.current)
+          ) {
             applyRequestContext(null, null)
             setUser(null)
             setBootstrapSession(null)

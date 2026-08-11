@@ -25,6 +25,7 @@ def require_access(
     bootstrap_allowed: bool = False,
     any_permission: bool = False,
     allow_api_key: bool = False,
+    allow_development: bool = False,
 ) -> Callable[[Endpoint], Endpoint]:
     requirement = AccessRequirement(
         permissions=frozenset(permissions),
@@ -32,6 +33,7 @@ def require_access(
         bootstrap_allowed=bootstrap_allowed,
         any_permission=any_permission,
         allow_api_key=allow_api_key,
+        allow_development=allow_development,
     )
 
     def decorator(endpoint: Endpoint) -> Endpoint:

@@ -174,6 +174,40 @@ def test_auth_methods_endpoint_uses_configured_sso_order(monkeypatch) -> None:
     ]
 
 
+def test_local_dev_auto_login_exposes_frontend_identity_only(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("ARTIFEX_ENV", "development")
+    monkeypatch.setenv("ARTIFEX_AUTH_MODE", "dev_auto_login")
+    monkeypatch.setenv("ARTIFEX_AUTH_DEV_WORKSPACE_ID", "ws_default")
+    monkeypatch.setenv("ARTIFEX_AUTH_DEV_ORGANIZATION_ID", "org_default")
+    client = TestClient(
+        create_app(),
+        client=("127.0.0.1", 50000),
+    )
+
+    response = client.get("/api/v1/auth/me")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "auth_kind": "development",
+        "user_id": "dev:local",
+        "email": None,
+        "display_name": "本地开发者",
+        "bootstrap_restricted": False,
+        "workspaces": [
+            {
+                "organization_id": "org_default",
+                "organization_name": "org_default",
+                "workspace_id": "ws_default",
+                "workspace_name": "ws_default",
+                "role": "owner",
+            }
+        ],
+    }
+    assert client.get("/api/v1/users/me/sso-identities").status_code == 401
+
+
 def test_auth_providers_endpoint_is_removed() -> None:
     client = TestClient(create_app())
 
