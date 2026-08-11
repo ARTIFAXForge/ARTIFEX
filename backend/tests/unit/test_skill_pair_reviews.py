@@ -11,6 +11,7 @@ from sqlalchemy.dialects import postgresql
 from artifex.models import Base, SkillPairReviewRecord
 from artifex.ontology.skill_resolver import SkillPairReview, SkillRelation
 from artifex.storage.postgres.skill_pair_reviews import SkillPairReviewRepository
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 class ScalarRows:
@@ -83,10 +84,12 @@ def test_skill_pair_review_table_is_registered_with_safe_constraints() -> None:
         "model_name",
         "prompt_version",
         "created_at",
+        "workspace_id",
     }
     constraints = {constraint.name: constraint for constraint in table.constraints}
     unique = constraints["uq_skill_pair_reviews_input_policy_fingerprint"]
     assert tuple(column.name for column in unique.columns) == (
+        "workspace_id",
         "input_fingerprint",
         "policy_fingerprint",
     )
@@ -101,6 +104,7 @@ def test_skill_pair_review_table_is_registered_with_safe_constraints() -> None:
 
 def test_repository_loads_only_requested_policy_and_rebuilds_domain_reviews() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     session.scalars = AsyncMock(
         return_value=ScalarRows(
             [
@@ -142,6 +146,7 @@ def test_repository_loads_only_requested_policy_and_rebuilds_domain_reviews() ->
 
 def test_repository_saves_all_review_fields_with_postgres_do_nothing_upsert() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     session.execute = AsyncMock()
     reviews = (
         make_review("input_b", policy_fingerprint="policy_v1"),
@@ -169,6 +174,7 @@ def test_repository_saves_all_review_fields_with_postgres_do_nothing_upsert() ->
     ) in sql
     parameter_values = set(compiled.params.values())
     assert {"input_a", "input_b", "policy_v1"} <= parameter_values
+    assert "ws_default" in parameter_values
     assert {"EXACT", "RELATED"} <= parameter_values
     assert Decimal("0.97") in parameter_values
     assert "same_entity_alias" in parameter_values
@@ -180,6 +186,7 @@ def test_repository_saves_all_review_fields_with_postgres_do_nothing_upsert() ->
 
 def test_repository_rejects_review_from_another_policy_before_writing() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     session.execute = AsyncMock()
 
     with pytest.raises(ValueError, match="policy_fingerprint"):
@@ -195,6 +202,7 @@ def test_repository_rejects_review_from_another_policy_before_writing() -> None:
 
 def test_repository_skips_database_for_empty_load_and_save() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     session.scalars = AsyncMock()
     session.execute = AsyncMock()
     repository = SkillPairReviewRepository(session)
@@ -209,6 +217,7 @@ def test_repository_skips_database_for_empty_load_and_save() -> None:
 
 def test_repository_chunks_large_fingerprint_lookups() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     session.scalars = AsyncMock(
         side_effect=(ScalarRows([]), ScalarRows([])),
     )

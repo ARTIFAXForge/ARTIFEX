@@ -1,0 +1,491 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from math import ceil
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.core.auth_methods import (
+    AuthMethod,
+    AuthMethodDisabledError,
+    AuthMethodPolicy,
+    parse_auth_methods,
+)
+from artifex.core.settings import Settings
+from artifex.identity.auth_audit import AuthAuditService, AuthRequestContext
+from artifex.identity.security import (
+    InvalidEmailError,
+    PasswordHasher,
+    hash_secret,
+    new_identifier,
+    new_secret,
+    new_slug,
+    normalize_email,
+)
+from artifex.models.identity import (
+    AuthIdentity,
+    AuthSession,
+    LocalPasswordCredential,
+    OrganizationMembership,
+    User,
+    WorkspaceMembership,
+)
+from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.identity import (
+    IdentityRepository,
+    LoginThrottleRepository,
+)
+
+
+class InvalidCredentialsError(ValueError):
+    pass
+
+
+class AccountConflictError(ValueError):
+    pass
+
+
+class BootstrapCompletionError(ValueError):
+    pass
+
+
+class InvitationError(ValueError):
+    pass
+
+
+class LoginRateLimitExceededError(RuntimeError):
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("登录尝试过于频繁，请稍后重试")
+        self.retry_after_seconds = retry_after_seconds
+
+
+LoginThrottleRepositoryFactory = Callable[
+    [AsyncSession], LoginThrottleRepository
+]
+
+
+class LoginRateLimiter:
+    """Reserve login capacity in PostgreSQL so all app instances share limits."""
+
+    def __init__(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+        *,
+        repository_factory: LoginThrottleRepositoryFactory = (
+            LoginThrottleRepository
+        ),
+    ) -> None:
+        self._session_factory = session_factory
+        self._account_limit = settings.auth_login_account_attempt_limit
+        self._ip_limit = settings.auth_login_ip_attempt_limit
+        self._window = timedelta(seconds=settings.auth_login_window_seconds)
+        self._lockout = timedelta(seconds=settings.auth_login_lockout_seconds)
+        self._repository_factory = repository_factory
+
+    async def reserve(self, *, email: str, client_ip: str) -> None:
+        account_key = self._account_key(email)
+        ip_key = hash_secret(f"ip:{client_ip.strip().lower() or 'unknown'}")
+        now = datetime.now(UTC)
+        async with self._session_factory() as session:
+            async with session.begin():
+                blocked_until = await self._repository_factory(
+                    session
+                ).reserve_attempt(
+                    account_key=account_key,
+                    ip_key=ip_key,
+                    account_limit=self._account_limit,
+                    ip_limit=self._ip_limit,
+                    now=now,
+                    window=self._window,
+                    lockout=self._lockout,
+                )
+        if blocked_until is not None:
+            raise LoginRateLimitExceededError(
+                max(1, ceil((blocked_until - now).total_seconds()))
+            )
+
+    async def clear_account(self, email: str) -> None:
+        async with self._session_factory() as session:
+            async with session.begin():
+                await self._repository_factory(session).clear_account(
+                    self._account_key(email)
+                )
+
+    @staticmethod
+    def _account_key(email: str) -> str:
+        try:
+            normalized = normalize_email(email)
+        except InvalidEmailError:
+            normalized = "invalid@example.invalid"
+        return hash_secret(f"account:{normalized}")
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedSession:
+    session_token: str
+    csrf_token: str
+    session_id: str
+    user_id: str
+    email: str | None
+    display_name: str
+    expires_at: datetime
+    bootstrap_restricted: bool
+
+
+class AuthService:
+    def __init__(
+        self,
+        repository: IdentityRepository,
+        password_hasher: PasswordHasher,
+        settings: Settings,
+        method_policy: AuthMethodPolicy | None = None,
+        audit_service: AuthAuditService | None = None,
+    ) -> None:
+        self._repository = repository
+        self._password_hasher = password_hasher
+        self._settings = settings
+        self._dummy_password_hash = password_hasher.dummy_hash
+        self._method_policy = method_policy or AuthMethodPolicy(
+            parse_auth_methods(getattr(settings, "auth_enabled_methods", "password"))
+        )
+        self._audit_service = audit_service
+
+    async def login(
+        self,
+        email: str,
+        password: str,
+        *,
+        context: AuthRequestContext | None = None,
+    ) -> IssuedSession:
+        await self.require_password_login_enabled(context=context)
+
+        try:
+            email_normalized = normalize_email(email)
+        except InvalidEmailError:
+            email_normalized = "invalid@example.invalid"
+        record = await self._repository.get_local_login(
+            email_normalized,
+            for_update=True,
+        )
+        password_hash = (
+            record.credential.password_hash
+            if record is not None
+            else self._dummy_password_hash
+        )
+        password_valid = self._password_hasher.verify(password, password_hash)
+        now = datetime.now(UTC)
+        if record is None or not password_valid or record.user.status != "active":
+            await self._audit_login(
+                result="failure",
+                user_id=record.user.user_id if record is not None else None,
+                error_code="INVALID_CREDENTIALS",
+                context=context,
+            )
+            raise InvalidCredentialsError("邮箱或密码错误")
+
+        credential = record.credential
+        if credential.bootstrap:
+            if (
+                credential.bootstrap_consumed_at is not None
+                or credential.bootstrap_expires_at is None
+                or credential.bootstrap_expires_at <= now
+            ):
+                await self._audit_login(
+                    result="failure",
+                    user_id=record.user.user_id,
+                    error_code="INVALID_CREDENTIALS",
+                    context=context,
+                )
+                raise InvalidCredentialsError("初始 owner 凭证已失效")
+            credential.bootstrap_consumed_at = now
+
+        record.identity.last_login_at = now
+        issued = self._issue_session(
+            record.user,
+            bootstrap_restricted=credential.bootstrap,
+            now=now,
+        )
+        await self._audit_login(
+            result="success",
+            user_id=record.user.user_id,
+            context=context,
+        )
+        return issued
+
+    async def require_password_login_enabled(
+        self,
+        *,
+        context: AuthRequestContext | None = None,
+    ) -> None:
+        try:
+            self._method_policy.require_enabled(AuthMethod.PASSWORD)
+        except AuthMethodDisabledError:
+            await self._audit_login(
+                result="rejected",
+                error_code="AUTH_METHOD_DISABLED",
+                context=context,
+            )
+            raise
+
+    async def logout(self, session_id: str) -> None:
+        session = await self._repository.get_session(session_id, for_update=True)
+        if session is not None and session.revoked_at is None:
+            session.revoked_at = datetime.now(UTC)
+
+    async def complete_bootstrap(
+        self,
+        *,
+        session_id: str,
+        email: str,
+        password: str,
+        display_name: str,
+        organization_name: str,
+        workspace_name: str,
+    ) -> IssuedSession:
+        self._method_policy.require_enabled(AuthMethod.PASSWORD)
+        now = datetime.now(UTC)
+        session = await self._repository.get_session(session_id, for_update=True)
+        if (
+            session is None
+            or session.revoked_at is not None
+            or session.expires_at <= now
+            or not session.bootstrap_restricted
+        ):
+            raise BootstrapCompletionError("首次登录会话无效或已过期")
+
+        record = await self._repository.get_local_login_by_user_id(
+            session.user_id,
+            for_update=True,
+        )
+        if record is None or not record.credential.bootstrap:
+            raise BootstrapCompletionError("当前账号不是待初始化 owner")
+
+        email_normalized = normalize_email(email)
+        existing = await self._repository.get_user_by_email(email_normalized)
+        if existing is not None and existing.user_id != record.user.user_id:
+            raise AccountConflictError("该邮箱已被使用")
+
+        display_name = display_name.strip()
+        organization_name = organization_name.strip()
+        workspace_name = workspace_name.strip()
+        if not display_name or not organization_name or not workspace_name:
+            raise BootstrapCompletionError("名称不能为空")
+
+        record.user.email = email_normalized
+        record.user.email_normalized = email_normalized
+        record.user.display_name = display_name
+        record.identity.subject = email_normalized
+        record.identity.email_at_link = email_normalized
+        record.credential.password_hash = self._password_hasher.hash(password)
+        record.credential.bootstrap = False
+        record.credential.bootstrap_expires_at = None
+        record.credential.password_changed_at = now
+
+        workspaces = await self._repository.list_user_workspaces(record.user.user_id)
+        owner_workspace = next(
+            (item for item in workspaces if item.role == "owner"),
+            None,
+        )
+        if owner_workspace is None:
+            raise BootstrapCompletionError("初始 owner Workspace 不存在")
+        owner_workspace.organization.name = organization_name
+        owner_workspace.organization.slug = new_slug("org")
+        owner_workspace.workspace.name = workspace_name
+        owner_workspace.workspace.slug = new_slug("workspace")
+
+        session.revoked_at = now
+        issued = self._issue_session(
+            record.user,
+            bootstrap_restricted=False,
+            now=now,
+        )
+        with suppress(OSError):
+            self._settings.auth_bootstrap_credentials_path.unlink(missing_ok=True)
+        return issued
+
+    async def accept_invitation(
+        self,
+        *,
+        token: str,
+        password: str,
+        display_name: str,
+    ) -> IssuedSession:
+        self._method_policy.require_enabled(AuthMethod.PASSWORD)
+        now = datetime.now(UTC)
+        invitation = await self._repository.get_invitation_by_token_hash(
+            hash_secret(token),
+            for_update=True,
+        )
+        if (
+            invitation is None
+            or invitation.accepted_at is not None
+            or invitation.expires_at <= now
+        ):
+            raise InvitationError("邀请无效或已过期")
+        workspace = await self._repository.get_workspace(invitation.workspace_id)
+        if workspace is None:
+            raise InvitationError("邀请所属 Workspace 不存在")
+
+        await self._repository.lock_email_identity(invitation.email_normalized)
+        user = await self._repository.get_user_by_email(
+            invitation.email_normalized,
+            for_update=True,
+        )
+        if user is None:
+            user_id = new_identifier("usr")
+            identity_id = new_identifier("idn")
+            user = User(
+                user_id=user_id,
+                email=invitation.email_normalized,
+                email_normalized=invitation.email_normalized,
+                display_name=display_name.strip() or invitation.email_normalized,
+            )
+            identity = AuthIdentity(
+                identity_id=identity_id,
+                user_id=user_id,
+                provider="local",
+                subject=invitation.email_normalized,
+                email_at_link=invitation.email_normalized,
+                last_login_at=now,
+            )
+            credential = LocalPasswordCredential(
+                identity_id=identity_id,
+                password_hash=self._password_hasher.hash(password),
+                password_changed_at=now,
+            )
+            self._repository.add(user, identity, credential)
+        else:
+            record = await self._repository.get_local_login_by_user_id(
+                user.user_id,
+                for_update=True,
+            )
+            if (
+                record is None
+                or record.credential.bootstrap
+                or not self._password_hasher.verify(
+                    password, record.credential.password_hash
+                )
+                or user.status != "active"
+            ):
+                raise InvalidCredentialsError("已有账号密码错误")
+            record.identity.last_login_at = now
+
+        membership = await self._repository.get_membership(
+            invitation.workspace_id,
+            user.user_id,
+            for_update=True,
+        )
+        if membership is None:
+            self._repository.add(
+                WorkspaceMembership(
+                    workspace_id=invitation.workspace_id,
+                    user_id=user.user_id,
+                    role=invitation.role,
+                )
+            )
+        organization_membership = await self._repository.get_organization_membership(
+            workspace.organization_id,
+            user.user_id,
+        )
+        if organization_membership is None:
+            self._repository.add(
+                OrganizationMembership(
+                    organization_id=workspace.organization_id,
+                    user_id=user.user_id,
+                )
+            )
+        invitation.accepted_at = now
+        return self._issue_session(user, bootstrap_restricted=False, now=now)
+
+    def _issue_session(
+        self,
+        user: User,
+        *,
+        bootstrap_restricted: bool,
+        now: datetime,
+    ) -> IssuedSession:
+        raw_token = new_secret(32)
+        csrf_token = new_secret(32)
+        ttl_seconds = (
+            self._settings.auth_bootstrap_session_ttl_seconds
+            if bootstrap_restricted
+            else self._settings.auth_session_ttl_seconds
+        )
+        expires_at = now + timedelta(seconds=ttl_seconds)
+        session = AuthSession(
+            session_id=new_identifier("ses"),
+            user_id=user.user_id,
+            token_hash=hash_secret(raw_token),
+            csrf_token_hash=hash_secret(csrf_token),
+            bootstrap_restricted=bootstrap_restricted,
+            expires_at=expires_at,
+            last_seen_at=now,
+        )
+        self._repository.add(session)
+        return IssuedSession(
+            session_token=raw_token,
+            csrf_token=csrf_token,
+            session_id=session.session_id,
+            user_id=user.user_id,
+            email=public_user_email(user),
+            display_name=user.display_name,
+            expires_at=expires_at,
+            bootstrap_restricted=bootstrap_restricted,
+        )
+
+    def issue_session_for_user(
+        self,
+        user: User,
+        *,
+        now: datetime | None = None,
+    ) -> IssuedSession:
+        if user.status != "active":
+            raise InvalidCredentialsError("账号不可用")
+        return self._issue_session(
+            user,
+            bootstrap_restricted=False,
+            now=now or datetime.now(UTC),
+        )
+
+    async def _audit_login(
+        self,
+        *,
+        result: str,
+        user_id: str | None = None,
+        error_code: str | None = None,
+        context: AuthRequestContext | None = None,
+    ) -> None:
+        if self._audit_service is None:
+            return
+        await self._audit_service.record(
+            action=f"auth.password.login.{result}",
+            result=result,
+            auth_method=AuthMethod.PASSWORD.value,
+            user_id=user_id,
+            error_code=error_code,
+            context=context,
+        )
+
+
+def public_user_email(user: User) -> str | None:
+    """Do not expose an internal SSO uniqueness placeholder as a real email."""
+    if user.email.endswith("@users.invalid"):
+        return None
+    return user.email
+
+
+__all__ = [
+    "AccountConflictError",
+    "AuthService",
+    "BootstrapCompletionError",
+    "InvalidCredentialsError",
+    "InvitationError",
+    "IssuedSession",
+    "LoginRateLimitExceededError",
+    "LoginRateLimiter",
+    "public_user_email",
+]

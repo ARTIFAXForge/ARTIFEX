@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
 type VersionTimestamp = {
   source: 'build' | 'commit'
@@ -42,6 +43,9 @@ export default defineConfig(({ mode }) => {
   const versionTimestamp = resolveVersionTimestamp(
     env.ARTIFEX_COMMIT_TIME,
   )
+  const securityHeaders = {
+    'Referrer-Policy': 'no-referrer',
+  }
 
   return {
     define: {
@@ -52,8 +56,9 @@ export default defineConfig(({ mode }) => {
         versionTimestamp.source,
       ),
     },
-    plugins: [react()],
+    plugins: [react(), tailwindcss()],
     server: {
+      headers: securityHeaders,
       proxy: {
         '/api': {
           target:
@@ -62,6 +67,9 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
         },
       },
+    },
+    preview: {
+      headers: securityHeaders,
     },
   }
 })

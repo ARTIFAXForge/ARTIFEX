@@ -1,0 +1,551 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.models.identity import (
+    AuthIdentity,
+    AuthLoginThrottle,
+    AuthSession,
+    LocalPasswordCredential,
+    Organization,
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceApiKey,
+    WorkspaceInvitation,
+    WorkspaceMembership,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class LocalLoginRecord:
+    user: User
+    identity: AuthIdentity
+    credential: LocalPasswordCredential
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRecord:
+    session: AuthSession
+    user: User
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceAccessRecord:
+    workspace: Workspace
+    membership: WorkspaceMembership
+
+
+@dataclass(frozen=True, slots=True)
+class ApiKeyRecord:
+    api_key: WorkspaceApiKey
+    workspace: Workspace
+
+
+@dataclass(frozen=True, slots=True)
+class OrganizationWorkspaceRow:
+    organization: Organization
+    workspace: Workspace
+    role: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceMemberRow:
+    membership: WorkspaceMembership
+    user: User
+
+
+class IdentityRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    def add(self, *instances: object) -> None:
+        self._session.add_all(instances)
+
+    async def flush(self) -> None:
+        await self._session.flush()
+
+    async def delete(self, instance: object) -> None:
+        await self._session.delete(instance)
+
+    async def get_user(self, user_id: str, *, for_update: bool = False) -> User | None:
+        statement = select(User).where(User.user_id == user_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_user_by_email(
+        self,
+        email_normalized: str,
+        *,
+        for_update: bool = False,
+    ) -> User | None:
+        statement = select(User).where(User.email_normalized == email_normalized)
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def lock_email_identity(self, email_normalized: str) -> None:
+        await self._session.execute(
+            text(
+                "SELECT pg_advisory_xact_lock(hashtextextended(:email_normalized, 0))"
+            ),
+            {"email_normalized": email_normalized},
+        )
+
+    async def lock_external_identity(
+        self,
+        *,
+        provider: str,
+        provider_app_id: str,
+        provider_user_id: str,
+    ) -> None:
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:identity_key, 0))"),
+            {"identity_key": (f"sso:{provider}:{provider_app_id}:{provider_user_id}")},
+        )
+
+    async def lock_user_provider(self, *, user_id: str, provider: str) -> None:
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:binding_key, 0))"),
+            {"binding_key": f"sso-binding:{user_id}:{provider}"},
+        )
+
+    async def get_external_identity(
+        self,
+        *,
+        provider: str,
+        provider_app_id: str,
+        provider_user_id: str,
+        for_update: bool = False,
+    ) -> AuthIdentity | None:
+        statement = select(AuthIdentity).where(
+            AuthIdentity.provider == provider,
+            AuthIdentity.provider_app_id == provider_app_id,
+            AuthIdentity.provider_user_id == provider_user_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_external_identity_for_user_provider(
+        self,
+        *,
+        user_id: str,
+        provider: str,
+        for_update: bool = False,
+    ) -> AuthIdentity | None:
+        statement = select(AuthIdentity).where(
+            AuthIdentity.user_id == user_id,
+            AuthIdentity.provider == provider,
+            AuthIdentity.provider != "local",
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def list_external_identities(
+        self,
+        user_id: str,
+    ) -> tuple[AuthIdentity, ...]:
+        rows = await self._session.scalars(
+            select(AuthIdentity)
+            .where(
+                AuthIdentity.user_id == user_id,
+                AuthIdentity.provider != "local",
+            )
+            .order_by(AuthIdentity.provider)
+        )
+        return tuple(rows)
+
+    async def get_local_login(
+        self,
+        email_normalized: str,
+        *,
+        for_update: bool = False,
+    ) -> LocalLoginRecord | None:
+        statement = (
+            select(User, AuthIdentity, LocalPasswordCredential)
+            .join(AuthIdentity, AuthIdentity.user_id == User.user_id)
+            .join(
+                LocalPasswordCredential,
+                LocalPasswordCredential.identity_id == AuthIdentity.identity_id,
+            )
+            .where(
+                User.email_normalized == email_normalized,
+                AuthIdentity.provider == "local",
+            )
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        row = (await self._session.execute(statement)).one_or_none()
+        if row is None:
+            return None
+        return LocalLoginRecord(row[0], row[1], row[2])
+
+    async def get_local_login_by_user_id(
+        self,
+        user_id: str,
+        *,
+        for_update: bool = False,
+    ) -> LocalLoginRecord | None:
+        statement = (
+            select(User, AuthIdentity, LocalPasswordCredential)
+            .join(AuthIdentity, AuthIdentity.user_id == User.user_id)
+            .join(
+                LocalPasswordCredential,
+                LocalPasswordCredential.identity_id == AuthIdentity.identity_id,
+            )
+            .where(User.user_id == user_id, AuthIdentity.provider == "local")
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        row = (await self._session.execute(statement)).one_or_none()
+        if row is None:
+            return None
+        return LocalLoginRecord(row[0], row[1], row[2])
+
+    async def get_session_by_token_hash(
+        self,
+        token_hash: str,
+        *,
+        for_update: bool = False,
+    ) -> SessionRecord | None:
+        statement = (
+            select(AuthSession, User)
+            .join(User, User.user_id == AuthSession.user_id)
+            .where(AuthSession.token_hash == token_hash)
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        row = (await self._session.execute(statement)).one_or_none()
+        if row is None:
+            return None
+        return SessionRecord(row[0], row[1])
+
+    async def get_session(
+        self,
+        session_id: str,
+        *,
+        for_update: bool = False,
+    ) -> AuthSession | None:
+        statement = select(AuthSession).where(AuthSession.session_id == session_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_workspace_access(
+        self,
+        workspace_id: str,
+        user_id: str,
+    ) -> WorkspaceAccessRecord | None:
+        statement = (
+            select(Workspace, WorkspaceMembership)
+            .join(
+                WorkspaceMembership,
+                WorkspaceMembership.workspace_id == Workspace.workspace_id,
+            )
+            .where(
+                Workspace.workspace_id == workspace_id,
+                Workspace.deleted_at.is_(None),
+                WorkspaceMembership.user_id == user_id,
+            )
+        )
+        row = (await self._session.execute(statement)).one_or_none()
+        if row is None:
+            return None
+        return WorkspaceAccessRecord(row[0], row[1])
+
+    async def get_workspace(
+        self,
+        workspace_id: str,
+        *,
+        for_update: bool = False,
+        include_deleted: bool = False,
+    ) -> Workspace | None:
+        statement = select(Workspace).where(Workspace.workspace_id == workspace_id)
+        if not include_deleted:
+            statement = statement.where(Workspace.deleted_at.is_(None))
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_organization(
+        self,
+        organization_id: str,
+        *,
+        for_update: bool = False,
+    ) -> Organization | None:
+        statement = select(Organization).where(
+            Organization.organization_id == organization_id
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    def set_workspace_scope(self, workspace_id: str) -> None:
+        from artifex.storage.postgres.workspace_scope import set_workspace_scope
+
+        set_workspace_scope(self._session, workspace_id)
+
+    async def get_membership(
+        self,
+        workspace_id: str,
+        user_id: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceMembership | None:
+        statement = select(WorkspaceMembership).where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.user_id == user_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_workspace_owner(
+        self,
+        workspace_id: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceMembership | None:
+        statement = select(WorkspaceMembership).where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.role == "owner",
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_organization_membership(
+        self,
+        organization_id: str,
+        user_id: str,
+    ) -> OrganizationMembership | None:
+        return await self._session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.user_id == user_id,
+            )
+        )
+
+    async def get_api_key_by_token_hash(
+        self,
+        token_hash: str,
+    ) -> ApiKeyRecord | None:
+        statement = (
+            select(WorkspaceApiKey, Workspace)
+            .join(Workspace, Workspace.workspace_id == WorkspaceApiKey.workspace_id)
+            .where(WorkspaceApiKey.token_hash == token_hash)
+        )
+        row = (await self._session.execute(statement)).one_or_none()
+        if row is None:
+            return None
+        return ApiKeyRecord(row[0], row[1])
+
+    async def list_user_workspaces(
+        self,
+        user_id: str,
+    ) -> tuple[OrganizationWorkspaceRow, ...]:
+        statement = (
+            select(Organization, Workspace, WorkspaceMembership.role)
+            .join(Workspace, Workspace.organization_id == Organization.organization_id)
+            .join(
+                WorkspaceMembership,
+                WorkspaceMembership.workspace_id == Workspace.workspace_id,
+            )
+            .where(
+                WorkspaceMembership.user_id == user_id,
+                Workspace.deleted_at.is_(None),
+            )
+            .order_by(Organization.name, Workspace.name)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return tuple(OrganizationWorkspaceRow(*row) for row in rows)
+
+    async def list_workspace_members(
+        self,
+        workspace_id: str,
+    ) -> tuple[WorkspaceMemberRow, ...]:
+        statement = (
+            select(WorkspaceMembership, User)
+            .join(User, User.user_id == WorkspaceMembership.user_id)
+            .where(WorkspaceMembership.workspace_id == workspace_id)
+            .order_by(User.email_normalized)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return tuple(WorkspaceMemberRow(*row) for row in rows)
+
+    async def get_invitation_by_token_hash(
+        self,
+        token_hash: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceInvitation | None:
+        statement = select(WorkspaceInvitation).where(
+            WorkspaceInvitation.token_hash == token_hash
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def list_api_keys(
+        self,
+        workspace_id: str,
+    ) -> tuple[WorkspaceApiKey, ...]:
+        result = await self._session.scalars(
+            select(WorkspaceApiKey)
+            .where(WorkspaceApiKey.workspace_id == workspace_id)
+            .order_by(WorkspaceApiKey.created_at.desc())
+        )
+        return tuple(result)
+
+    async def get_api_key(
+        self,
+        workspace_id: str,
+        api_key_id: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceApiKey | None:
+        statement = select(WorkspaceApiKey).where(
+            WorkspaceApiKey.workspace_id == workspace_id,
+            WorkspaceApiKey.api_key_id == api_key_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def upsert_invitation(
+        self,
+        *,
+        invitation_id: str,
+        workspace_id: str,
+        email_normalized: str,
+        role: str,
+        token_hash: str,
+        invited_by_user_id: str,
+        expires_at: datetime,
+    ) -> WorkspaceInvitation:
+        statement = (
+            insert(WorkspaceInvitation)
+            .values(
+                invitation_id=invitation_id,
+                workspace_id=workspace_id,
+                email_normalized=email_normalized,
+                role=role,
+                token_hash=token_hash,
+                invited_by_user_id=invited_by_user_id,
+                expires_at=expires_at,
+                accepted_at=None,
+            )
+            .on_conflict_do_update(
+                constraint="uq_workspace_invitations_workspace_email",
+                set_={
+                    "role": role,
+                    "token_hash": token_hash,
+                    "invited_by_user_id": invited_by_user_id,
+                    "expires_at": expires_at,
+                    "accepted_at": None,
+                    "created_at": func.now(),
+                },
+            )
+            .returning(WorkspaceInvitation)
+        )
+        invitation = await self._session.scalar(statement)
+        if invitation is None:
+            raise RuntimeError("Workspace invitation upsert did not return a row")
+        return invitation
+
+
+class LoginThrottleRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def reserve_attempt(
+        self,
+        *,
+        account_key: str,
+        ip_key: str,
+        account_limit: int,
+        ip_limit: int,
+        now: datetime,
+        window: timedelta,
+        lockout: timedelta,
+    ) -> datetime | None:
+        limits = {
+            account_key: account_limit,
+            ip_key: ip_limit,
+        }
+        await self._session.execute(
+            insert(AuthLoginThrottle)
+            .values(
+                [
+                    {
+                        "throttle_key": key,
+                        "attempt_count": 0,
+                        "window_started_at": now,
+                    }
+                    for key in sorted(limits)
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=[AuthLoginThrottle.throttle_key])
+        )
+        rows = tuple(
+            await self._session.scalars(
+                select(AuthLoginThrottle)
+                .where(AuthLoginThrottle.throttle_key.in_(limits))
+                .order_by(AuthLoginThrottle.throttle_key)
+                .with_for_update()
+            )
+        )
+        if len(rows) != len(limits):
+            raise RuntimeError("登录限流状态初始化失败")
+
+        active_blocks: list[datetime] = []
+        for row in rows:
+            if row.blocked_until is not None and row.blocked_until > now:
+                active_blocks.append(row.blocked_until)
+                continue
+            if row.blocked_until is not None or row.window_started_at + window <= now:
+                row.attempt_count = 0
+                row.window_started_at = now
+                row.blocked_until = None
+                row.updated_at = now
+        if active_blocks:
+            return max(active_blocks)
+
+        blocked_until: datetime | None = None
+        for row in rows:
+            row.attempt_count += 1
+            row.updated_at = now
+            if row.attempt_count > limits[row.throttle_key]:
+                row.blocked_until = now + lockout
+                blocked_until = max(
+                    blocked_until or row.blocked_until,
+                    row.blocked_until,
+                )
+        return blocked_until
+
+    async def clear_account(self, account_key: str) -> None:
+        await self._session.execute(
+            delete(AuthLoginThrottle).where(
+                AuthLoginThrottle.throttle_key == account_key
+            )
+        )
+
+
+__all__ = [
+    "ApiKeyRecord",
+    "IdentityRepository",
+    "LoginThrottleRepository",
+    "LocalLoginRecord",
+    "OrganizationWorkspaceRow",
+    "SessionRecord",
+    "WorkspaceAccessRecord",
+    "WorkspaceMemberRow",
+]

@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import (
     ErrorResponse,
@@ -29,12 +30,13 @@ from artifex.ingestion.import_service import (
     SourceNotFoundError,
 )
 from artifex.models.import_task import ImportItemStatus, TaskStatus
+from artifex.identity.permissions import Permission
 
 
 router = APIRouter(
     prefix="/imports",
     tags=["data-sources"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 error_responses = {
@@ -54,6 +56,7 @@ error_responses = {
     response_model=ImportTaskListResponse,
     responses={status.HTTP_400_BAD_REQUEST: error_responses[status.HTTP_400_BAD_REQUEST]},
 )
+@require_workspace(Permission.DATA_READ)
 async def list_import_tasks(
     service: FromDishka[ImportService],
     page: int = Query(default=1, ge=1),
@@ -93,6 +96,7 @@ async def list_import_tasks(
         },
     },
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def import_job_postings(
     payload: ImportJobPostingsRequest,
     service: FromDishka[ImportService],
@@ -147,6 +151,7 @@ async def import_job_postings(
         },
     },
 )
+@require_workspace(Permission.DATA_READ)
 async def list_import_task_items(
     task_id: str,
     service: FromDishka[ImportService],
@@ -196,6 +201,7 @@ async def list_import_task_items(
         },
     },
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def rerun_import_task(
     task_id: str,
     service: FromDishka[ImportService],
@@ -243,6 +249,7 @@ async def rerun_import_task(
         },
     },
 )
+@require_workspace(Permission.DATA_MANAGE)
 async def retry_failed_import_task(
     task_id: str,
     service: FromDishka[ImportService],
@@ -285,6 +292,7 @@ async def retry_failed_import_task(
         }
     },
 )
+@require_workspace(Permission.DATA_READ)
 async def get_import_task(
     task_id: str,
     service: FromDishka[ImportService],

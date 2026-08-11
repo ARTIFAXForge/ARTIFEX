@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 from starlette.exceptions import HTTPException
 
+from artifex.api.errors import ApiException
 from artifex.api.router import api_router
 from artifex.api.responses import api_error
 from artifex.core.health import (
@@ -28,7 +30,12 @@ from artifex.core.middleware import (
     RequestIdMiddleware,
     RequestLoggingMiddleware,
 )
+from artifex.core.settings import Settings
 from artifex.graph.sync_worker import GraphSyncWorker
+from artifex.identity import (
+    BootstrapCredentialsLogHandler,
+    OwnerBootstrapService,
+)
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
@@ -47,6 +54,7 @@ async def lifespan(
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
     resume_worker: ResumeWorker | None = None
+    bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
     worker_tasks: list[asyncio.Task[None]] = []
 
     try:
@@ -88,6 +96,17 @@ async def lifespan(
                 "PostgreSQL is unavailable"
             )
 
+        owner_bootstrap = await container.get(OwnerBootstrapService)
+        bootstrap_credentials = await owner_bootstrap.ensure_initial_owner()
+        if bootstrap_credentials is not None:
+            # configure_logging() makes Uvicorn records propagate through the root
+            # interceptor. Appending this handler guarantees the normal startup
+            # line is written before the credentials for the same log record.
+            bootstrap_credentials_handler = BootstrapCredentialsLogHandler(
+                bootstrap_credentials
+            )
+            logging.getLogger().addHandler(bootstrap_credentials_handler)
+
         neo4j_status = report[
             "dependencies"
         ]["neo4j"]
@@ -119,33 +138,40 @@ async def lifespan(
                 "in degraded mode"
             )
 
-        import_worker = await container.get(ImportWorker)
-        skill_resolution_worker = await container.get(SkillResolutionWorker)
-        graph_sync_worker = await container.get(GraphSyncWorker)
-        resume_worker = await container.get(ResumeWorker)
-        worker_tasks.extend(
-            (
-                asyncio.create_task(
-                    import_worker.run(),
-                    name="artifex-import-worker",
-                ),
-                asyncio.create_task(
-                    skill_resolution_worker.run(),
-                    name="artifex-skill-resolution-worker",
-                ),
-                asyncio.create_task(
-                    graph_sync_worker.run(),
-                    name="artifex-graph-sync-worker",
-                ),
-                asyncio.create_task(
-                    resume_worker.run(),
-                    name="artifex-resume-worker",
-                ),
+        settings = await container.get(Settings)
+        if settings.embedded_workers_enabled:
+            import_worker = await container.get(ImportWorker)
+            skill_resolution_worker = await container.get(SkillResolutionWorker)
+            graph_sync_worker = await container.get(GraphSyncWorker)
+            resume_worker = await container.get(ResumeWorker)
+            worker_tasks.extend(
+                (
+                    asyncio.create_task(
+                        import_worker.run(),
+                        name="artifex-import-worker",
+                    ),
+                    asyncio.create_task(
+                        skill_resolution_worker.run(),
+                        name="artifex-skill-resolution-worker",
+                    ),
+                    asyncio.create_task(
+                        graph_sync_worker.run(),
+                        name="artifex-graph-sync-worker",
+                    ),
+                    asyncio.create_task(
+                        resume_worker.run(),
+                        name="artifex-resume-worker",
+                    ),
+                )
             )
-        )
+        else:
+            logger.info("Embedded background workers are disabled for this process")
         yield
 
     finally:
+        if bootstrap_credentials_handler is not None:
+            logging.getLogger().removeHandler(bootstrap_credentials_handler)
+            bootstrap_credentials_handler.close()
         if import_worker is not None:
             import_worker.stop()
         if skill_resolution_worker is not None:
@@ -183,6 +209,25 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(RequestIdMiddleware)
+
+    @app.exception_handler(ApiException)
+    async def api_exception_handler(
+        request: Request,
+        exception: ApiException,
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        headers = dict(exception.headers or {})
+        if request_id:
+            headers.setdefault("X-Request-ID", request_id)
+        return JSONResponse(
+            status_code=exception.status_code,
+            content=api_error(
+                exception.code,
+                exception.message,
+                request_id=request_id,
+            ),
+            headers=headers,
+        )
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(
@@ -261,11 +306,33 @@ def create_app() -> FastAPI:
 
     def openapi_with_contract_validation_errors() -> dict[str, object]:
         schema = default_openapi()
+        components = schema.setdefault("components", {})
+        security_schemes = components.setdefault("securitySchemes", {})
+        security_schemes.update(
+            {
+                "SessionCookie": {
+                    "type": "apiKey",
+                    "in": "cookie",
+                    "name": "artifex_session",
+                    "description": "浏览器登录后签发的 HttpOnly 服务端会话 Cookie",
+                },
+                "ApiKeyBearer": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "bearerFormat": "ARTIFEX API Key",
+                },
+                "WorkspaceHeader": {
+                    "type": "apiKey",
+                    "in": "header",
+                    "name": "X-Workspace-ID",
+                },
+            }
+        )
         for path in schema.get("paths", {}).values():
             for operation in path.values():
                 if isinstance(operation, dict):
                     operation.get("responses", {}).pop("422", None)
-        schemas = schema.get("components", {}).get("schemas", {})
+        schemas = components.get("schemas", {})
         schemas.pop("HTTPValidationError", None)
         schemas.pop("ValidationError", None)
         return schema

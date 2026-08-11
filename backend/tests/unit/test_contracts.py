@@ -81,6 +81,36 @@ def test_openapi_internal_references_exist() -> None:
     assert not missing, sorted(set(missing))
 
 
+def test_auth_providers_contract_is_removed() -> None:
+    document = load_openapi_document()
+
+    assert "/auth/providers" not in document["paths"]
+    assert "IdentityProviderResponse" not in document["components"]["schemas"]
+
+
+def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
+    paths = load_openapi_document()["paths"]
+
+    assert paths["/resumes/{resume_id}"]["delete"]["operationId"] == "deleteResume"
+    assert set(paths["/resumes/{resume_id}"]["delete"]["responses"]) == {
+        "204",
+        "404",
+    }
+    assert "delete" not in paths["/resume-skill-candidates/{candidate_id}/reject"]
+
+
+def test_created_api_key_schema_allows_its_one_time_token() -> None:
+    schemas = load_openapi_schemas()
+    created = schemas["ApiKeyCreatedData"]
+
+    assert created["additionalProperties"] is False
+    assert "allOf" not in created
+    assert set(created["required"]) == set(schemas["ApiKeyData"]["required"]) | {
+        "token"
+    }
+    assert "token" in created["properties"]
+
+
 def test_dependency_health_example_matches_nested_contract() -> None:
     example = load_json(API_EXAMPLES / "dependency-health.json")
     data = example["data"]
@@ -146,11 +176,41 @@ def test_api_example_data_matches_data_schema(
 
 
 ENUM_CASES = [
-    ("job_level", "job.schema.json", ("properties", "level", "enum"), "JobLevel", ("enum",)),
-    ("job_status", "job.schema.json", ("properties", "status", "enum"), "ReviewStatus", ("enum",)),
-    ("skill_category", "skill.schema.json", ("properties", "category", "enum"), "SkillCategory", ("enum",)),
-    ("skill_status", "skill.schema.json", ("properties", "status", "enum"), "ReviewStatus", ("enum",)),
-    ("resume_parse_status", "resume.schema.json", ("properties", "parse_status", "enum"), "TaskStatus", ("enum",)),
+    (
+        "job_level",
+        "job.schema.json",
+        ("properties", "level", "enum"),
+        "JobLevel",
+        ("enum",),
+    ),
+    (
+        "job_status",
+        "job.schema.json",
+        ("properties", "status", "enum"),
+        "ReviewStatus",
+        ("enum",),
+    ),
+    (
+        "skill_category",
+        "skill.schema.json",
+        ("properties", "category", "enum"),
+        "SkillCategory",
+        ("enum",),
+    ),
+    (
+        "skill_status",
+        "skill.schema.json",
+        ("properties", "status", "enum"),
+        "ReviewStatus",
+        ("enum",),
+    ),
+    (
+        "resume_parse_status",
+        "resume.schema.json",
+        ("properties", "parse_status", "enum"),
+        "TaskStatus",
+        ("enum",),
+    ),
     (
         "graph_node_type",
         "graph.schema.json",
@@ -182,7 +242,9 @@ def test_shared_enums_match_openapi(
     data_schema = load_json(DATA_CONTRACTS / schema_name)
     openapi_schema = load_openapi_schemas()[openapi_schema_name]
 
-    assert nested_value(data_schema, data_path) == nested_value(openapi_schema, openapi_path), case_name
+    assert nested_value(data_schema, data_path) == nested_value(
+        openapi_schema, openapi_path
+    ), case_name
 
 
 def test_job_extraction_fixture_matches_intermediate_schema() -> None:
@@ -218,16 +280,15 @@ def test_job_extraction_enums_match_openapi(
     extraction_schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
     openapi_schema = load_openapi_schemas()[openapi_schema_name]
 
-    assert extraction_schema["properties"][property_name]["enum"] == openapi_schema[
-        "enum"
-    ]
+    assert (
+        extraction_schema["properties"][property_name]["enum"] == openapi_schema["enum"]
+    )
 
 
 def test_dynamic_field_code_shape_matches_all_contracts() -> None:
     openapi_field = load_openapi_schemas()["Field"]
     expected = {
-        key: openapi_field[key]
-        for key in ("type", "pattern", "minLength", "maxLength")
+        key: openapi_field[key] for key in ("type", "pattern", "minLength", "maxLength")
     }
     for schema_name in (
         "job.schema.json",
@@ -245,9 +306,10 @@ def test_job_extraction_skill_category_matches_openapi() -> None:
     extraction_schema = load_json(DATA_CONTRACTS / "job-extraction.schema.json")
     openapi_schema = load_openapi_schemas()["SkillCategory"]
 
-    assert extraction_schema["$defs"]["extracted_skill"]["properties"]["category"][
-        "enum"
-    ] == openapi_schema["enum"]
+    assert (
+        extraction_schema["$defs"]["extracted_skill"]["properties"]["category"]["enum"]
+        == openapi_schema["enum"]
+    )
 
 
 def test_skill_category_is_the_flat_universal_taxonomy() -> None:
@@ -391,6 +453,14 @@ OPENAPI_EXAMPLE_CASES = [
     ("MergeSkillsResponse", "skill-merge-response.json"),
     ("ReviewItemListResponse", "review-item-list.json"),
     ("ReviewTransitionResponse", "review-transition-response.json"),
+    (
+        "ResumeSkillCandidateListResponse",
+        "resume-skill-candidate-list.json",
+    ),
+    (
+        "ResumeSkillCandidateResponse",
+        "resume-skill-candidate-review-response.json",
+    ),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
 ]

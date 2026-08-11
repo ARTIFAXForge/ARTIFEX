@@ -21,7 +21,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 
-from artifex.cleaning.resume import ResumeCleaningResult
+from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection
 from artifex.core.settings import Settings
 from artifex.llm.model import build_llm_model_settings
 from artifex.llm.prompts.resume_extraction import (
@@ -29,15 +29,18 @@ from artifex.llm.prompts.resume_extraction import (
     RESUME_EXTRACTION_PROMPT_VERSION,
     render_resume_extraction_prompt,
 )
+from artifex.models.enums import SkillCategory
 from artifex.ontology.resume_skill import (
     ResumeSkillCandidate,
+    calculate_discovered_skill_confidence,
     calculate_resume_skill_confidence,
+    normalize_resume_skill_name,
     resolution_status_for_confidence,
 )
 
 
 RESUME_SCHEMA_VERSION = "1.0.0"
-RESUME_EXTRACTOR_VERSION = "llm-resume-candidate-confirmer/2.0.0"
+RESUME_EXTRACTOR_VERSION = "llm-resume-skill-discovery/2.1.0"
 Confidence = Annotated[float, Field(ge=0, le=1)]
 EvidenceSegmentId = Annotated[str, StringConstraints(pattern=r"^seg_[a-f0-9]{16}$")]
 MentionStatus = Literal[
@@ -83,12 +86,41 @@ class ResumeSkillDecision(_StrictModel):
         return self
 
 
+class ResumeDiscoveredSkill(_StrictModel):
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    category: SkillCategory | None = None
+    mention_status: Literal["mastered", "used", "familiar"]
+    level: Annotated[str | None, StringConstraints(max_length=30)] = None
+    experience_months: Annotated[int | None, Field(ge=0)] = None
+    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+
+    @field_validator("evidence_segment_ids")
+    @classmethod
+    def unique_evidence(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("evidence_segment_ids 不能重复")
+        return values
+
+    @model_validator(mode="after")
+    def validate_evidence(self, info: ValidationInfo) -> ResumeDiscoveredSkill:
+        context = info.context if isinstance(info.context, dict) else {}
+        valid_ids = context.get("evidence_segment_ids")
+        if valid_ids is not None and not set(self.evidence_segment_ids) <= set(
+            valid_ids
+        ):
+            raise ValueError("新技能引用了简历清洗结果之外的证据段")
+        return self
+
+
 class ResumeLLMExtractionResult(_StrictModel):
     schema_version: Literal["1.0.0"]
     education: list[dict[str, Any]]
     work_experiences: list[dict[str, Any]]
     project_experiences: list[dict[str, Any]]
     skill_decisions: list[ResumeSkillDecision]
+    discovered_skills: list[ResumeDiscoveredSkill]
     warnings: list[Annotated[str, StringConstraints(min_length=1)]]
 
     @model_validator(mode="after")
@@ -102,6 +134,17 @@ class ResumeLLMExtractionResult(_StrictModel):
         candidates = context.get("skill_candidates")
         if candidates is not None and set(ids) != set(candidates):
             raise ValueError("LLM 必须逐一判断全部候选技能，且不能增加候选")
+        normalized_discovered = [
+            normalize_resume_skill_name(skill.name) for skill in self.discovered_skills
+        ]
+        if len(normalized_discovered) != len(set(normalized_discovered)):
+            raise ValueError("discovered_skills 不能包含重复技能")
+        candidate_names = {
+            normalize_resume_skill_name(candidate.skill_name)
+            for candidate in (candidates or {}).values()
+        }
+        if candidate_names.intersection(normalized_discovered):
+            raise ValueError("discovered_skills 不能重复已有候选技能")
         return self
 
 
@@ -116,7 +159,10 @@ class ResumeExtractedSkill(_StrictModel):
     confidence: Confidence
     evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
     resolution_status: Literal["resolved", "needs_review", "unresolved", "ambiguous"]
-    resolution_method: Literal["exact_name", "alias", "normalized_name", "fuzzy"]
+    resolution_method: (
+        Literal["exact_name", "alias", "normalized_name", "fuzzy", "manual_review"]
+        | None
+    )
 
 
 class ResumeExtractionResult(_StrictModel):
@@ -225,7 +271,14 @@ class ResumeExtractor:
         raw_response = ModelMessagesTypeAdapter.dump_python(
             [run.response], mode="json"
         )[0]
-        result = _fuse_extraction(run.output, candidate_map)
+        result = _fuse_extraction(
+            run.output,
+            candidate_map,
+            {
+                segment.segment_id: segment.section
+                for segment in cleaning_result.segments
+            },
+        )
         return ResumeExtractionOutcome(
             result=result,
             raw_response=raw_response,
@@ -238,6 +291,7 @@ class ResumeExtractor:
 def _fuse_extraction(
     output: ResumeLLMExtractionResult,
     candidates: dict[str, ResumeSkillCandidate],
+    section_by_segment_id: dict[str, ResumeSection],
 ) -> ResumeExtractionResult:
     total_months = calculate_experience_months(output.work_experiences)
     skills: list[ResumeExtractedSkill] = []
@@ -274,10 +328,38 @@ def _fuse_extraction(
                 resolution_method=candidate.match_method,
             )
         )
+    for discovered in output.discovered_skills:
+        confidence = calculate_discovered_skill_confidence(
+            mention_status=discovered.mention_status,
+            evidence_segment_ids=discovered.evidence_segment_ids,
+            section_by_segment_id=section_by_segment_id,
+            level=discovered.level,
+        )
+        rule_months = calculate_experience_months(
+            output.work_experiences,
+            evidence_segment_ids=set(discovered.evidence_segment_ids),
+        )
+        skills.append(
+            ResumeExtractedSkill(
+                resume_skill_id=None,
+                name=discovered.name,
+                category=(
+                    discovered.category.value
+                    if discovered.category is not None
+                    else None
+                ),
+                level=discovered.level,
+                experience_months=rule_months or discovered.experience_months,
+                confidence=confidence,
+                evidence_segment_ids=discovered.evidence_segment_ids,
+                resolution_status="needs_review",
+                resolution_method=None,
+            )
+        )
     overall = (
         round(sum(skill.confidence for skill in skills) / len(skills), 4)
         if skills
-        else 1.0
+        else 0.0
     )
     return ResumeExtractionResult(
         schema_version=RESUME_SCHEMA_VERSION,
@@ -354,9 +436,17 @@ def build_resume_extraction_fingerprint(
     prompt_version: str,
     schema_version: str,
     extractor_version: str,
+    skill_review_mode: str,
 ) -> str:
     value = "\x1f".join(
-        (content_hash, model_name, prompt_version, schema_version, extractor_version)
+        (
+            content_hash,
+            model_name,
+            prompt_version,
+            schema_version,
+            extractor_version,
+            skill_review_mode,
+        )
     )
     return sha256(value.encode("utf-8")).hexdigest()
 
@@ -364,6 +454,7 @@ def build_resume_extraction_fingerprint(
 __all__ = [
     "RESUME_EXTRACTOR_VERSION",
     "RESUME_SCHEMA_VERSION",
+    "ResumeDiscoveredSkill",
     "ResumeExtractedSkill",
     "ResumeExtractionError",
     "ResumeExtractionOutcome",

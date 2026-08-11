@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import timedelta
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+import os
+import socket
 from typing import Any
+from uuid import uuid4
 
 from loguru import logger
 from neo4j import AsyncTransaction
@@ -11,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
-from artifex.models.outbox import OutboxEvent, OutboxEventType
+from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.models.outbox import OutboxEventType
 from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.neo4j.graph import Neo4jGraphRepository
 from artifex.storage.postgres import AsyncSessionFactory
@@ -20,7 +25,11 @@ from artifex.storage.postgres.graph_projection import (
     GraphProjectionNotPublishedError,
     GraphProjectionRepository,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
 
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
@@ -58,16 +67,24 @@ class GraphSyncWorker:
         graph_repository_factory: Neo4jGraphRepositoryFactory = (
             Neo4jGraphRepository
         ),
+        worker_id: str | None = None,
     ) -> None:
         self._postgres_session_factory = postgres_session_factory
         self._neo4j_session_factory = neo4j_session_factory
         self._poll_interval = settings.graph_sync_poll_interval_seconds
+        self._lease_duration = timedelta(seconds=settings.graph_sync_lease_seconds)
+        self._lease_renew_interval = (
+            settings.graph_sync_lease_renew_interval_seconds
+        )
         self._max_retries = settings.graph_sync_max_retries
         self._retry_base = settings.graph_sync_retry_base_seconds
         self._retry_max = settings.graph_sync_retry_max_seconds
         self._outbox_repository_factory = outbox_repository_factory
         self._projection_repository_factory = projection_repository_factory
         self._graph_repository_factory = graph_repository_factory
+        self._worker_id = worker_id or (
+            f"{socket.gethostname()}:{os.getpid()}:graph:{uuid4().hex[:8]}"
+        )
         self._stop_event = asyncio.Event()
 
     async def run(self) -> None:
@@ -91,85 +108,117 @@ class GraphSyncWorker:
         self._stop_event.set()
 
     async def run_once(self) -> bool:
-        async with self._postgres_session_factory() as session:
-            outbox_repository = self._outbox_repository_factory(session)
-            event = await outbox_repository.claim_next_event(
-                event_types=_GRAPH_SYNC_EVENT_TYPES
+        claim = await self._claim_next_event()
+        if claim is None:
+            return False
+        if claim.reclaimed:
+            logger.warning(
+                "Graph sync event lease reclaimed: event_id={}, worker_id={}, "
+                "attempt_count={}",
+                claim.event_id,
+                self._worker_id,
+                claim.attempt_count,
             )
-            if event is None:
-                return False
 
-            try:
-                await self._process_event(event, session)
-            except asyncio.CancelledError:
-                await session.rollback()
-                raise
-            except Exception as error:
-                retry_delay = self._retry_delay(event.retry_count)
-                max_retries = (
-                    1
-                    if isinstance(
-                        error,
-                        (
-                            NonRetryableGraphSyncError,
-                            GraphProjectionNotFoundError,
-                            GraphProjectionNotPublishedError,
-                        ),
-                    )
-                    else self._max_retries
-                )
-                outbox_repository.mark_retry_or_failed(
-                    event,
-                    error=error,
-                    max_retries=max_retries,
-                    retry_delay=retry_delay,
-                )
-                await session.commit()
+        heartbeat = asyncio.create_task(
+            self._maintain_event_lease(claim),
+            name=f"artifex-graph-sync-lease-{claim.event_id}",
+        )
+        try:
+            await self._process_event(claim)
+        except asyncio.CancelledError:
+            await _cancel_background_task(heartbeat)
+            await self._shield_cleanup(self._release_claim(claim))
+            raise
+        except Exception as error:
+            await _cancel_background_task(heartbeat)
+            finalized = await self._record_failure(claim, error)
+            if finalized is None:
                 logger.warning(
-                    "Graph sync event failed: event_id={}, event_type={}, "
-                    "retry_count={}, status={}, error={}",
-                    event.event_id,
-                    event.event_type,
-                    event.retry_count,
-                    event.status,
+                    "Graph sync failure ignored after lease ownership changed: "
+                    "event_id={}, worker_id={}, attempt_count={}, error={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
                     error,
                 )
             else:
-                outbox_repository.mark_processed(event)
-                await session.commit()
+                retry_count, event_status = finalized
+                logger.warning(
+                    "Graph sync event failed: event_id={}, event_type={}, "
+                    "retry_count={}, status={}, error={}",
+                    claim.event_id,
+                    claim.event_type,
+                    retry_count,
+                    event_status,
+                    error,
+                )
+        else:
+            await _cancel_background_task(heartbeat)
+            processed = await self._mark_processed(claim)
+            if processed:
                 logger.info(
                     "Graph sync event processed: event_id={}, event_type={}",
-                    event.event_id,
-                    event.event_type,
+                    claim.event_id,
+                    claim.event_type,
                 )
-            return True
+            else:
+                logger.warning(
+                    "Graph sync success not recorded after lease ownership changed: "
+                    "event_id={}, worker_id={}, attempt_count={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+        return True
+
+    async def _claim_next_event(self) -> OutboxEventClaim | None:
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope_bypass(session)
+            outbox_repository = self._outbox_repository_factory(session)
+            try:
+                claim = await outbox_repository.claim_next_event_with_lease(
+                    event_types=_GRAPH_SYNC_EVENT_TYPES,
+                    worker_id=self._worker_id,
+                    lease_duration=self._lease_duration,
+                    now=datetime.now(UTC),
+                    enforce_aggregate_order=True,
+                )
+                if claim is None:
+                    await session.rollback()
+                    return None
+                await session.commit()
+                return claim
+            except BaseException:
+                await session.rollback()
+                raise
 
     async def _process_event(
         self,
-        event: OutboxEvent,
-        postgres_session: AsyncSession,
+        event: OutboxEventClaim,
     ) -> None:
-        projection_repository = self._projection_repository_factory(
-            postgres_session
-        )
+        workspace_id = event.workspace_id or DEFAULT_WORKSPACE_ID
         if event.event_type == OutboxEventType.JOB_PUBLISHED.value:
+            job_id = _required_string(event.payload, "job_id")
             job_version_id = _required_string(
                 event.payload,
                 "job_version_id",
             )
             if (
-                event.aggregate_type != "job_version"
-                or event.aggregate_id != job_version_id
+                event.aggregate_type != "job"
+                or event.aggregate_id != job_id
             ):
                 raise NonRetryableGraphSyncError(
                     "job.published event aggregate does not match its payload"
                 )
-            projection = (
-                await projection_repository.get_published_job_projection(
-                    job_version_id
-                )
+            projection = await self._load_published_job_projection(
+                job_version_id,
+                workspace_id=workspace_id,
             )
-            await self._replace_job_projections((projection,))
+            await self._replace_job_projections(
+                (projection,),
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.JOB_ARCHIVED.value:
@@ -179,7 +228,10 @@ class GraphSyncWorker:
                 raise NonRetryableGraphSyncError(
                     "job.archived event aggregate does not match its payload"
                 )
-            await self._delete_job_projection(job_id)
+            await self._delete_job_projection(
+                job_id,
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.SKILL_PUBLISHED.value:
@@ -191,11 +243,14 @@ class GraphSyncWorker:
                 raise NonRetryableGraphSyncError(
                     "skill.published event aggregate does not match its payload"
                 )
-            projections = await self._published_skill_projections(
-                projection_repository,
+            projections = await self._load_published_skill_projections(
                 skill_id,
+                workspace_id=workspace_id,
             )
-            await self._replace_job_projections(projections)
+            await self._replace_job_projections(
+                projections,
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.SKILL_ARCHIVED.value:
@@ -207,11 +262,14 @@ class GraphSyncWorker:
                 raise NonRetryableGraphSyncError(
                     "skill.archived event aggregate does not match its payload"
                 )
-            projections = await self._published_skill_projections(
-                projection_repository,
+            projections = await self._load_published_skill_projections(
                 skill_id,
+                workspace_id=workspace_id,
             )
-            await self._replace_job_projections(projections)
+            await self._replace_job_projections(
+                projections,
+                workspace_id=workspace_id,
+            )
             return
 
         if event.event_type == OutboxEventType.SKILL_MERGED.value:
@@ -231,13 +289,14 @@ class GraphSyncWorker:
                 raise NonRetryableGraphSyncError(
                     "skill.merged event aggregate does not match its payload"
                 )
-            projections = await self._published_skill_projections(
-                projection_repository,
+            projections = await self._load_published_skill_projections(
                 target_skill_id,
+                workspace_id=workspace_id,
             )
             await self._replace_job_projections(
                 projections,
                 merged_skill_ids=merged_skill_ids,
+                workspace_id=workspace_id,
             )
             return
 
@@ -245,41 +304,207 @@ class GraphSyncWorker:
             f"Unsupported graph sync event type: {event.event_type}"
         )
 
-    @staticmethod
-    async def _published_skill_projections(
-        repository: GraphProjectionRepository,
+    async def _load_published_job_projection(
+        self,
+        job_version_id: str,
+        *,
+        workspace_id: str,
+    ) -> JobGraphProjection:
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope(session, workspace_id)
+            try:
+                return await self._projection_repository_factory(
+                    session
+                ).get_published_job_projection(job_version_id)
+            finally:
+                await session.rollback()
+
+    async def _load_published_skill_projections(
+        self,
         skill_id: str,
+        *,
+        workspace_id: str,
     ) -> tuple[JobGraphProjection, ...]:
-        version_ids = await repository.list_published_job_version_ids_for_skill(
-            skill_id
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope(session, workspace_id)
+            try:
+                repository = self._projection_repository_factory(session)
+                version_ids = (
+                    await repository.list_published_job_version_ids_for_skill(
+                        skill_id
+                    )
+                )
+                projections: list[JobGraphProjection] = []
+                for version_id in version_ids:
+                    projections.append(
+                        await repository.get_published_job_projection(version_id)
+                    )
+                return tuple(projections)
+            finally:
+                await session.rollback()
+
+    async def _mark_processed(self, claim: OutboxEventClaim) -> bool:
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            repository = self._outbox_repository_factory(session)
+            try:
+                event = await repository.lock_active_claim(
+                    event_id=claim.event_id,
+                    worker_id=self._worker_id,
+                    attempt_count=claim.attempt_count,
+                    now=datetime.now(UTC),
+                )
+                if event is None:
+                    await session.rollback()
+                    return False
+                repository.mark_processed(event)
+                await session.commit()
+                return True
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _record_failure(
+        self,
+        claim: OutboxEventClaim,
+        error: BaseException,
+    ) -> tuple[int, str] | None:
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            repository = self._outbox_repository_factory(session)
+            try:
+                event = await repository.lock_active_claim(
+                    event_id=claim.event_id,
+                    worker_id=self._worker_id,
+                    attempt_count=claim.attempt_count,
+                    now=datetime.now(UTC),
+                )
+                if event is None:
+                    await session.rollback()
+                    return None
+                max_retries = (
+                    1
+                    if isinstance(
+                        error,
+                        (
+                            NonRetryableGraphSyncError,
+                            GraphProjectionNotFoundError,
+                            GraphProjectionNotPublishedError,
+                        ),
+                    )
+                    else self._max_retries
+                )
+                repository.mark_retry_or_failed(
+                    event,
+                    error=error,
+                    max_retries=max_retries,
+                    retry_delay=self._retry_delay(event.retry_count),
+                )
+                result = (event.retry_count, event.status)
+                await session.commit()
+                return result
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _release_claim(self, claim: OutboxEventClaim) -> None:
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            repository = self._outbox_repository_factory(session)
+            try:
+                released = await repository.release_claim(
+                    event_id=claim.event_id,
+                    worker_id=self._worker_id,
+                    attempt_count=claim.attempt_count,
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+        logger.info(
+            "Graph sync cancellation cleanup: event_id={}, worker_id={}, "
+            "attempt_count={}, released={}",
+            claim.event_id,
+            self._worker_id,
+            claim.attempt_count,
+            released,
         )
-        projections: list[JobGraphProjection] = []
-        for version_id in version_ids:
-            projections.append(
-                await repository.get_published_job_projection(version_id)
-            )
-        return tuple(projections)
+
+    async def _maintain_event_lease(self, claim: OutboxEventClaim) -> None:
+        while True:
+            await asyncio.sleep(self._lease_renew_interval)
+            try:
+                async with self._postgres_session_factory() as session:
+                    set_workspace_scope(session, claim.workspace_id)
+                    repository = self._outbox_repository_factory(session)
+                    now = datetime.now(UTC)
+                    renewed = await repository.renew_claim(
+                        event_id=claim.event_id,
+                        worker_id=self._worker_id,
+                        attempt_count=claim.attempt_count,
+                        now=now,
+                        locked_until=now + self._lease_duration,
+                    )
+                    await session.commit()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.error(
+                    "Graph sync lease renewal failed: event_id={}, worker_id={}, "
+                    "attempt_count={}, error_type={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                    type(error).__name__,
+                )
+                continue
+            if not renewed:
+                logger.warning(
+                    "Graph sync lease ownership lost: event_id={}, worker_id={}, "
+                    "attempt_count={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return
+
+    @staticmethod
+    async def _shield_cleanup(cleanup: Any) -> None:
+        with suppress(TimeoutError):
+            await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
 
     async def _replace_job_projections(
         self,
         projections: tuple[JobGraphProjection, ...],
         *,
         merged_skill_ids: list[str] | None = None,
+        workspace_id: str,
     ) -> None:
         async def write(transaction: AsyncTransaction) -> None:
             graph_repository = self._graph_repository_factory(transaction)
             for projection in projections:
                 await graph_repository.replace_job_projection(projection)
             if merged_skill_ids:
-                await graph_repository.delete_merged_skills(merged_skill_ids)
+                await graph_repository.delete_merged_skills(
+                    merged_skill_ids,
+                    workspace_id=workspace_id,
+                )
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
 
-    async def _delete_job_projection(self, job_id: str) -> None:
+    async def _delete_job_projection(
+        self,
+        job_id: str,
+        *,
+        workspace_id: str,
+    ) -> None:
         async def write(transaction: AsyncTransaction) -> None:
             graph_repository = self._graph_repository_factory(transaction)
-            await graph_repository.delete_job_projection(job_id)
+            await graph_repository.delete_job_projection(
+                job_id,
+                workspace_id=workspace_id,
+            )
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
@@ -319,6 +544,12 @@ def _required_string_list(payload: dict[str, Any], key: str) -> list[str]:
             f"Graph sync event payload requires unique non-empty strings in {key}"
         )
     return value
+
+
+async def _cancel_background_task(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 __all__ = ["GraphSyncWorker", "NonRetryableGraphSyncError"]

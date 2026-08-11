@@ -31,6 +31,7 @@ from artifex.evaluation.dataset_io import load_json_records, write_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.extraction import JobPostingExtractor
 from artifex.llm import create_llm_model
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.ontology import FieldCatalogEntry
 from artifex.storage.postgres import (
     create_postgres_engine,
@@ -49,6 +50,11 @@ def parse_args() -> argparse.Namespace:
     source.add_argument("--input-json", type=Path)
     source.add_argument("--source", choices=("database",))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--workspace-id",
+        default=DEFAULT_WORKSPACE_ID,
+        help=f"读取指定 Workspace 的数据，默认 {DEFAULT_WORKSPACE_ID}",
+    )
     parser.add_argument("--limit", type=int)
     parser.add_argument("--concurrency", type=int, default=5)
     parser.add_argument("--requests-per-minute", type=float)
@@ -91,7 +97,10 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
 
     settings = Settings()
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=args.workspace_id,
+    )
     model, client = create_llm_model(settings)
     try:
         async with session_factory() as session:

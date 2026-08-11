@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -18,10 +19,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
-class Job(Base):
+class Job(WorkspaceScoped, Base):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
@@ -44,12 +46,20 @@ class Job(Base):
         Index("ix_jobs_normalized_name", "normalized_name"),
         Index(
             "uq_jobs_concept_normalized_name",
+            "workspace_id",
             "normalized_name",
             unique=True,
             postgresql_where=text("identity_type = 'concept'"),
         ),
         Index("ix_jobs_status_updated_at", "status", "updated_at"),
         Index("idx_jobs_field_level_status", "field", "level", "status"),
+        ForeignKeyConstraint(
+            ["workspace_id", "field"],
+            ["occupation_fields.workspace_id", "occupation_fields.code"],
+            name="fk_jobs_workspace_field_occupation_fields",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -62,11 +72,6 @@ class Job(Base):
     normalized_name: Mapped[str] = mapped_column(String(300), nullable=False)
     field: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey(
-            "occupation_fields.code",
-            ondelete="RESTRICT",
-            onupdate="RESTRICT",
-        ),
         nullable=False,
     )
     level: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -90,7 +95,7 @@ class Job(Base):
     )
 
 
-class JobVersion(Base):
+class JobVersion(WorkspaceScoped, Base):
     __tablename__ = "job_versions"
     __table_args__ = (
         UniqueConstraint("job_id", "version", name="uq_job_versions_job_version"),
@@ -149,7 +154,7 @@ class JobVersion(Base):
     )
 
 
-class JobVersionSource(Base):
+class JobVersionSource(WorkspaceScoped, Base):
     __tablename__ = "job_version_sources"
     __table_args__ = (
         CheckConstraint(
@@ -177,7 +182,7 @@ class JobVersionSource(Base):
     job_version: Mapped[JobVersion] = relationship(back_populates="sources")
 
 
-class JobResponsibility(Base):
+class JobResponsibility(WorkspaceScoped, Base):
     __tablename__ = "job_responsibilities"
     __table_args__ = (
         CheckConstraint(
@@ -208,7 +213,7 @@ class JobResponsibility(Base):
     job_version: Mapped[JobVersion] = relationship(back_populates="responsibilities")
 
 
-class JobScenario(Base):
+class JobScenario(WorkspaceScoped, Base):
     __tablename__ = "job_scenarios"
     __table_args__ = (
         Index(
@@ -232,7 +237,7 @@ class JobScenario(Base):
     job_version: Mapped[JobVersion] = relationship(back_populates="scenarios")
 
 
-class JobVersionSkill(Base):
+class JobVersionSkill(WorkspaceScoped, Base):
     __tablename__ = "job_version_skills"
     __table_args__ = (
         UniqueConstraint(
@@ -283,7 +288,7 @@ class JobVersionSkill(Base):
     )
 
 
-class JobSkillEvidence(Base):
+class JobSkillEvidence(WorkspaceScoped, Base):
     __tablename__ = "job_skill_evidences"
     __table_args__ = (Index("ix_job_skill_evidences_evidence_id", "evidence_id"),)
 

@@ -17,6 +17,8 @@ from artifex.storage.postgres.graph_snapshots import (
     GraphSnapshotNotFoundError,
     GraphSnapshotRepository,
 )
+from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,15 +51,20 @@ class GraphService:
         self,
         postgres_session_factory: AsyncSessionFactory,
         neo4j_session_factory: Neo4jSessionFactory,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
     ) -> None:
         self._postgres_session_factory = postgres_session_factory
         self._neo4j_session_factory = neo4j_session_factory
+        self._workspace_id = workspace_id
 
     async def get_job_graph(self, job_id: str) -> dict[str, Any]:
         async with self._neo4j_session_factory() as session:
             repository = Neo4jGraphRepository(await session.begin_transaction())
             try:
-                graph = await repository.read_job_graph(job_id)
+                graph = await repository.read_job_graph(
+                    job_id,
+                    workspace_id=self._workspace_id,
+                )
             except JobGraphNotFoundError:
                 raise
             return graph
@@ -66,7 +73,10 @@ class GraphService:
         async with self._neo4j_session_factory() as session:
             repository = Neo4jGraphRepository(await session.begin_transaction())
             try:
-                graph = await repository.read_field_graph(field_code)
+                graph = await repository.read_field_graph(
+                    field_code,
+                    workspace_id=self._workspace_id,
+                )
             except FieldGraphNotFoundError:
                 raise
             return graph
@@ -85,6 +95,7 @@ class GraphService:
             rebuilder = GraphRebuilder(
                 self._postgres_session_factory,
                 self._neo4j_session_factory,
+                workspace_id=self._workspace_id,
             )
             await rebuilder.rebuild(replace=True)
 
@@ -92,7 +103,9 @@ class GraphService:
             repository = Neo4jGraphRepository(
                 await neo4j_session.begin_transaction()
             )
-            graph_data = await repository.read_full_graph()
+            graph_data = await repository.read_full_graph(
+                workspace_id=self._workspace_id
+            )
 
         stats = graph_data["stats"]
         edge_count = len(graph_data["edges"])
@@ -114,6 +127,7 @@ class GraphService:
         )
 
         async with self._postgres_session_factory() as pg_session:
+            set_workspace_scope(pg_session, self._workspace_id)
             pg_repository = GraphSnapshotRepository(pg_session)
             await pg_repository.create(snapshot)
             await pg_session.commit()
@@ -132,6 +146,7 @@ class GraphService:
 
     async def export_snapshot(self, snapshot_id: str) -> SnapshotExport:
         async with self._postgres_session_factory() as pg_session:
+            set_workspace_scope(pg_session, self._workspace_id)
             repository = GraphSnapshotRepository(pg_session)
             snapshot = await repository.get(snapshot_id)
             payload = snapshot.payload or {}

@@ -102,10 +102,11 @@ def test_graph_repository_uses_checked_in_idempotent_query_and_parameters() -> N
 
     query, parameters = transaction.calls[0]
     assert "MERGE (job:Job" in query
-    assert "MERGE (field:Field {code: $job.field})" in query
+    assert "MERGE (field:Field {workspace_id: $workspace_id, code: $job.field})" in query
     assert "MERGE (skill:Skill" in query
     assert "MERGE (evidence:Evidence" in query
     assert parameters["job"]["job_id"] == "job_001"
+    assert parameters["workspace_id"] == "ws_default"
     assert parameters["skills"][0]["evidence_ids"] == ["ev_001"]
     assert transaction.results[0].consumed is True
 
@@ -121,9 +122,18 @@ def test_graph_repository_can_delete_job_and_skills_and_clear_graph() -> None:
 
     asyncio.run(exercise())
 
-    assert transaction.calls[0][1] == {"job_id": "job_001"}
-    assert transaction.calls[1][1] == {"skill_ids": ["skill_old"]}
-    assert transaction.calls[2][1] == {"migration_label": "ArtifexMigration"}
+    assert transaction.calls[0][1] == {
+        "job_id": "job_001",
+        "workspace_id": "ws_default",
+    }
+    assert transaction.calls[1][1] == {
+        "skill_ids": ["skill_old"],
+        "workspace_id": "ws_default",
+    }
+    assert transaction.calls[2][1] == {
+        "migration_label": "ArtifexMigration",
+        "workspace_id": "ws_default",
+    }
 
 
 def test_query_loader_rejects_path_traversal_and_empty_queries(tmp_path: Path) -> None:

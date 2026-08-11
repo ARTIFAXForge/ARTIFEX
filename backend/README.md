@@ -131,6 +131,19 @@ ARTIFEX_POSTGRES_POOL_SIZE=10
 ARTIFEX_POSTGRES_MAX_OVERFLOW=5
 ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS=30
 ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS=1800
+
+# Authentication and first-run owner bootstrap
+ARTIFEX_AUTH_SESSION_COOKIE_NAME=artifex_session
+ARTIFEX_AUTH_SESSION_TTL_SECONDS=43200
+ARTIFEX_AUTH_BOOTSTRAP_SESSION_TTL_SECONDS=900
+ARTIFEX_AUTH_BOOTSTRAP_CREDENTIAL_TTL_SECONDS=7200
+ARTIFEX_AUTH_INVITATION_TTL_SECONDS=604800
+ARTIFEX_AUTH_LOGIN_WINDOW_SECONDS=300
+ARTIFEX_AUTH_LOGIN_ACCOUNT_ATTEMPT_LIMIT=5
+ARTIFEX_AUTH_LOGIN_IP_ATTEMPT_LIMIT=30
+ARTIFEX_AUTH_LOGIN_LOCKOUT_SECONDS=900
+ARTIFEX_AUTH_COOKIE_SECURE=false
+ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 ```
 
 ### LLM 配置
@@ -206,6 +219,7 @@ Alibaba/Qwen 兼容 profile。Qwen 的结构化抽取走提示式 JSON 输出，
 
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
+| `ARTIFEX_EMBEDDED_WORKERS_ENABLED` | 当前进程是否内嵌启动全部后台 Worker | 开发环境 `true`，其他环境 `false` |
 | `ARTIFEX_EXTRACTION_TASK_CONCURRENCY` | 同时处于调度流程中的岗位明细上限 | `200` |
 | `ARTIFEX_LLM_CONCURRENCY` | 实际远程 LLM 请求上限 | `50` |
 | `ARTIFEX_DB_OPERATION_CONCURRENCY` | 短生命周期 PostgreSQL 操作上限 | `10` |
@@ -220,6 +234,11 @@ Session 幂等保存”三个阶段。任务调度、LLM 请求和数据库操�
 应使用上表中的新名称。数据库操作并发不能大于
 `ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW`；建议不超过常驻池大小，
 为 HTTP 请求和其他后台操作保留溢出连接。
+
+水平扩容 API 时，不应让每个副本都按进程级上限启动 LLM Worker。非开发环境未配置
+该变量时默认按 API-only 启动；保留一个单副本、显式配置为 `true` 的 Worker-bearing
+进程即可，否则 `ARTIFEX_LLM_CONCURRENCY` 会按进程数相乘。开发环境仍默认内嵌，
+保持本地单进程使用方式不变。
 
 任务与明细都使用 `locked_by`、`locked_until` 和 `attempt_count` 标识租约。长调用
 通过独立短事务续租；Worker 崩溃后，其他实例只能领取已过期租约。结果保存会校验
@@ -275,6 +294,8 @@ profile 后重新校验 review 指纹和合并簇。
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
 | `ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS` | 没有待处理 Outbox 事件时的轮询间隔 | `1` |
+| `ARTIFEX_GRAPH_SYNC_LEASE_SECONDS` | 单次图同步领取的租约时长 | `300` |
+| `ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS` | 图同步租约续期间隔，必须小于租约时长 | `60` |
 | `ARTIFEX_GRAPH_SYNC_MAX_RETRIES` | 单个事件进入 `failed` 前的最大尝试次数 | `10` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS` | 指数退避的初始秒数 | `2` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
@@ -282,7 +303,11 @@ profile 后重新校验 review 指纹和合并簇。
 应用启动时会同时启动导入 Worker、技能解析 Worker 和图同步 Worker。岗位发布请求只在同一个
 PostgreSQL 事务中更新岗位并写入 `outbox_events`；图同步 Worker 随后执行幂等
 Neo4j 投影。它不是请求内的跨库两次提交，因此 Neo4j 暂时不可用时不会回滚已经
-成功发布的 PostgreSQL 事实数据。
+成功发布的 PostgreSQL 事实数据。图同步会在短 PostgreSQL 事务内写入
+`locked_by`、`locked_until` 和 `attempt_count` 后释放行锁，再读取权威快照并调用
+Neo4j；等待网络调用时不持有 PostgreSQL Session 或事务。多个进程可以竞争不同
+aggregate，但同一 Workspace 内同一 aggregate 的后续 `pending` 事件必须等待更早
+事件结束，岗位发布和归档统一使用 `job` aggregate，避免跨版本乱序覆盖。
 
 ### Neo4j 配置
 
@@ -427,6 +452,104 @@ http://127.0.0.1:8000
 * `app` 表示该模块中的 FastAPI 应用实例
 * `--reload` 表示检测到代码变化后自动重启服务，仅建议在开发环境使用
 
+## 账号、Workspace 与权限
+
+首次启动前必须先执行 PostgreSQL 和 Neo4j 迁移；迁移会创建默认 Organization 和
+Workspace。当默认 Organization 尚未记录初始 owner、且默认 Workspace 也没有
+owner 时，应用才会创建一次性 owner 账号，并把邮箱、随机密码和失效时间同时输出到
+控制台与
+`runtime/bootstrap/owner-credentials.json`。目录权限为 `0700`，文件权限为
+`0600`。控制台凭证仅在 owner 创建成功的第一次启动时输出一次，并紧跟在 Uvicorn
+的 `Application startup complete.` 之后；后续重启不会再次输出。未使用的凭证在
+后端重启后仍保持有效、不会重新生成或重新计算失效时间；它只会在首次成功登录后或
+生成两小时后失效。首次登录只能访问
+`GET /api/v1/auth/me`、退出和 `POST /api/v1/auth/bootstrap/complete`。完成初始化后
+必须换成正式邮箱、密码和名称，凭证文件会被删除。
+
+浏览器登录使用 HttpOnly 会话 Cookie；登录响应中的 `csrf_token`（SSO 重定向流程也会
+写入可由同源前端读取的 `artifex_csrf` Cookie）必须通过 `X-CSRF-Token` 回传给非只读
+请求。业务接口还必须通过 `X-Workspace-ID` 明确数据
+边界。API Key 使用 `Authorization: Bearer <token>`，仅绑定一个 Workspace，不需要
+CSRF，且不能访问账号管理接口。明文邀请 token 和 API Key 都只返回一次，数据库只
+保存 SHA-256 摘要；本地密码使用 Argon2id 保存。
+
+严格本机开发时，可以显式设置 `ARTIFEX_AUTH_MODE=dev_auto_login`。该模式仅在
+`ARTIFEX_ENV=development` 且请求来自 `127.0.0.1` 或 `::1` 时生效：未携带会话
+Cookie 或 API Key 的 Workspace 业务请求会直接使用配置的开发 Workspace 和 owner
+权限，不需要发送 `Authorization`、`X-CSRF-Token` 或 `X-Workspace-ID`。实现使用
+内存快路径，不查询会话、API Key、成员或 Workspace 表；账号、成员、API Key 和
+其他不允许 API Key 的管理接口仍要求真实登录。可以通过以下配置选择固定数据边界：
+
+```env
+ARTIFEX_AUTH_MODE=dev_auto_login
+ARTIFEX_AUTH_DEV_WORKSPACE_ID=ws_default
+ARTIFEX_AUTH_DEV_ORGANIZATION_ID=org_default
+```
+
+若请求显式携带凭证，后端始终验证该凭证，验证失败不会降级为开发身份。任何非
+`development` 环境启用此模式都会在配置加载时失败。共享开发环境仍应保持
+`ARTIFEX_AUTH_MODE=required` 并使用 Workspace API Key。
+
+登录入口使用 PostgreSQL 共享限流状态：默认 5 分钟窗口内每个账号允许 5 次尝试、
+每个来源 IP 允许 30 次尝试，超限后锁定 15 分钟并返回 `429` 与 `Retry-After`。
+以上四个阈值可通过对应的 `ARTIFEX_AUTH_LOGIN_*` 环境变量调整。创建新的
+Organization 时，后端会在同一事务中把 `ws_default` 的已发布岗位领域复制到首个
+Workspace；因此首次创建 Organization 前应先运行
+`uv run python tools/seed_occupation_fields.py` 初始化默认目录。
+
+| 权限组 | owner | admin | data_manager | reviewer | analyst | viewer |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Workspace 查看 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Workspace 配置 | ✓ | ✓ |  |  |  |  |
+| 删除/转让 Workspace | ✓ |  |  |  |  |  |
+| 成员管理 | ✓ | ✓ |  |  |  |  |
+| 数据源与导入 | ✓ | ✓ | ✓ | 只读 | 只读 | 只读 |
+| 岗位/技能编辑 | ✓ | ✓ | ✓ | 审核 | 只读 | 只读 |
+| 知识库/图谱重建 | ✓ | ✓ | ✓ |  |  |  |
+| 分析/匹配/评测运行 | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| Agent 运行 | ✓ | ✓ | ✓ | Workspace 可选 | ✓ |  |
+| Agent 配置 | ✓ | ✓ |  |  |  |  |
+| 审计日志 | ✓ | ✓ |  |  |  |  |
+| API Key | ✓ | ✓ |  |  |  |  |
+
+登录方式由后端白名单统一控制，未配置时只启用现有的邮箱加密码登录：
+
+```env
+ARTIFEX_AUTH_ENABLED_METHODS=password
+```
+
+例如同时启用密码、飞书、钉钉和微信开放平台网站扫码登录：
+
+```env
+ARTIFEX_AUTH_ENABLED_METHODS=password,feishu,dingtalk,wechat
+```
+
+启用 SSO provider 时必须同时填写对应 App ID/App Key、Secret 和 Redirect URI；未知、
+空白或缺少凭据的配置会让应用在 Settings 初始化时失败。`GET /api/v1/auth/methods`
+公开返回当前可展示的按钮；密码登录、SSO 授权和绑定入口仍会在服务层再次校验白名单。
+禁用 provider 不删除既有绑定，已登录用户仍可查询或在保留其他可用方式的前提下解绑。
+全新数据库仍需先启用 `password` 完成一次性 owner 初始化；owner 主动绑定可用 SSO 后，
+才可以安全地从白名单移除 `password`。若首次 owner 尚未生成却禁用密码，启动会明确失败，
+不会生成一个无法使用的初始凭据。
+
+第三方登录和账号绑定使用以下接口：
+
+```text
+GET    /api/v1/auth/sso/{provider}/authorize
+GET    /api/v1/auth/sso/{provider}/callback
+POST   /api/v1/users/me/sso-identities/{provider}/authorize
+GET    /api/v1/users/me/sso-identities
+DELETE /api/v1/users/me/sso-identities/{provider}
+```
+
+OAuth state 只以 SHA-256 摘要保存在 PostgreSQL，包含服务端确定的 `login`/`bind`
+操作、绑定用户和允许的跳转目标，并且短期、一次性消费。授权入口同时设置只发往对应
+provider 回调路径的短期 HttpOnly state Cookie；回调必须通过常量时间比对，防止把其他
+浏览器发起的登录或绑定 state 用于当前会话。首次 SSO 登录会创建正常
+`User` 和 scoped `AuthIdentity`，但不会创建本地密码；第三方邮箱和手机号只作为可选
+资料保存，绝不据此静默合并已有账号。`wechat` 专指微信开放平台网站应用，企业微信
+应使用独立的 `wecom` provider 和身份作用域。
+
 ## 健康检查
 
 启动完成后，可以访问健康检查接口：
@@ -473,7 +596,7 @@ http://127.0.0.1:8000/openapi.json
 
 ### 动态领域字典
 
-领域是独立的全局字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
+领域是独立的 Workspace 字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
 初始为 `draft`，再通过统一审核接口依次执行 `submit`、`approve` 和 `publish`。
 下一个岗位导入任务会自动读取全部 `published` 领域并将其作为本次 LLM 抽取的
 允许集合，无需重启服务。发布后可通过同一接口执行 `archive`；归档领域不再进入
@@ -539,8 +662,8 @@ uv run python tools/clear_graph.py
 过期请求返回 `409`。完整主线为
 `draft -> needs_review -> approved -> published -> archived`；审核也可进入
 `rejected`，被拒绝资源允许重新提交。`reject` 和
-`archive` 必须提供 `note`，每次成功迁移都会写入 `audit_logs`。当前项目尚未接入
-用户鉴权，因此暂由请求传入 `actor_id`；接入认证后应改为服务端身份注入。
+`archive` 必须提供 `note`，每次成功迁移都会写入 `audit_logs`。审计主体由服务端
+从当前会话或 API Key 注入，客户端不能伪造 `actor_id`。
 
 岗位审核使用详情接口返回的 `job_version_id`，且除归档当前生效发布版本外，只允许
 迁移岗位最新版本。发布状态、审计记录和 `job.published` Outbox 事件在同一个

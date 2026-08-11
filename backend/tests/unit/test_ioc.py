@@ -17,6 +17,7 @@ from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
 from artifex.llm import LLMCapacityLimiter
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
+from artifex.ontology.resume_skill_review import ResumeSkillReviewService
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 
@@ -119,21 +120,24 @@ def test_container_provides_workers_and_extractor(
         ResumeWorker,
         ResumeExtractor,
         ResumeCleaningService,
+        ResumeSkillReviewService,
     ]:
         container = create_container()
         try:
-            return (
-                await container.get(ImportWorker),
-                await container.get(SkillResolutionWorker),
-                await container.get(GraphSyncWorker),
-                await container.get(JobPostingExtractor),
-                await container.get(SkillAbstainReviewer),
-                await container.get(LLMCapacityLimiter),
-                await container.get(SkillResolutionRunLock),
-                await container.get(ResumeWorker),
-                await container.get(ResumeExtractor),
-                await container.get(ResumeCleaningService),
-            )
+            async with container() as request_container:
+                return (
+                    await container.get(ImportWorker),
+                    await container.get(SkillResolutionWorker),
+                    await container.get(GraphSyncWorker),
+                    await container.get(JobPostingExtractor),
+                    await container.get(SkillAbstainReviewer),
+                    await container.get(LLMCapacityLimiter),
+                    await container.get(SkillResolutionRunLock),
+                    await container.get(ResumeWorker),
+                    await container.get(ResumeExtractor),
+                    await container.get(ResumeCleaningService),
+                    await request_container.get(ResumeSkillReviewService),
+                )
         finally:
             await container.close()
 
@@ -148,6 +152,7 @@ def test_container_provides_workers_and_extractor(
         resume_worker,
         resume_extractor,
         resume_cleaner,
+        resume_skill_review_service,
     ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
@@ -164,3 +169,4 @@ def test_container_provides_workers_and_extractor(
     assert isinstance(resume_worker, ResumeWorker)
     assert isinstance(resume_extractor, ResumeExtractor)
     assert isinstance(resume_cleaner, ResumeCleaningService)
+    assert isinstance(resume_skill_review_service, ResumeSkillReviewService)

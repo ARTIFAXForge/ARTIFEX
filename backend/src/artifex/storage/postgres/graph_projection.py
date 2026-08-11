@@ -12,6 +12,7 @@ from artifex.graph.projection import (
     JobGraphProjection,
 )
 from artifex.models.data_source import DataSource
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.enums import ReviewStatus
 from artifex.models.extraction import Evidence
 from artifex.models.import_task import RawJobPosting
@@ -97,6 +98,7 @@ class GraphProjectionRepository:
         job_row = (
             await self._session.execute(
                 select(
+                    Job.workspace_id.label("workspace_id"),
                     Job.job_id.label("job_id"),
                     Job.normalized_name.label("normalized_name"),
                     Job.field.label("field"),
@@ -214,6 +216,9 @@ class GraphProjectionRepository:
                 )
 
         return JobGraphProjection(
+            workspace_id=str(
+                job_row.get("workspace_id") or DEFAULT_WORKSPACE_ID
+            ),
             job_id=str(job_row["job_id"]),
             job_version_id=str(job_row["job_version_id"]),
             version=int(job_row["version"]),

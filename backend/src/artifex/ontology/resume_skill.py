@@ -180,6 +180,38 @@ def calculate_resume_skill_confidence(
     return round(min(max(confidence, 0.0), 1.0), 4)
 
 
+def calculate_discovered_skill_confidence(
+    *,
+    mention_status: str,
+    evidence_segment_ids: list[str],
+    section_by_segment_id: dict[str, ResumeSection],
+    level: str | None,
+) -> float:
+    """Score an open-world mention without treating it as a catalog match."""
+    context_score = {
+        "mastered": 1.0,
+        "used": 0.95,
+        "familiar": 0.78,
+    }.get(mention_status, 0.0)
+    section_score = max(
+        (
+            _SECTION_SCORE[section_by_segment_id[segment_id]]
+            for segment_id in evidence_segment_ids
+            if segment_id in section_by_segment_id
+        ),
+        default=0.0,
+    )
+    evidence_score = min(len(set(evidence_segment_ids)) / 2, 1.0)
+    level_score = 1.0 if level else 0.70
+    confidence = (
+        0.50 * context_score
+        + 0.30 * section_score
+        + 0.15 * evidence_score
+        + 0.05 * level_score
+    )
+    return round(min(max(confidence, 0.0), 1.0), 4)
+
+
 def resolution_status_for_confidence(confidence: float, *, mention_status: str) -> str:
     if mention_status in {"negated", "planned"} or confidence < 0.70:
         return "unresolved"
@@ -244,6 +276,7 @@ __all__ = [
     "ResumeSkillCandidate",
     "ResumeSkillCatalogEntry",
     "ResumeSkillRelationEntry",
+    "calculate_discovered_skill_confidence",
     "calculate_resume_skill_confidence",
     "normalize_resume_skill_name",
     "recall_resume_skill_candidates",

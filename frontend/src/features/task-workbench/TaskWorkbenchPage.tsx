@@ -1,0 +1,394 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import {
+  ArrowUp,
+  BookOpen,
+  CheckSquare,
+  ChevronDown,
+  Clock3,
+  Database,
+  Download,
+  FileText,
+  Network,
+  PanelLeft,
+  PanelRightOpen,
+  Plus,
+  Search,
+  WandSparkles,
+  Workflow,
+  X,
+} from 'lucide-react'
+import type { WorkspaceSection } from '../../components/navigation/navigationConfig'
+import { getHealth } from '../health/api'
+import { getImportTasks, type ImportTaskSummary } from '../imports/api'
+import './TaskWorkbenchPage.css'
+
+type TaskWorkbenchPageProps = {
+  onNavigate: (section: WorkspaceSection) => void
+  onOpenImportTask?: (taskId: string) => void
+  embedded?: boolean
+}
+
+type RailGroup = 'workspace' | 'recent' | 'data' | 'knowledge' | 'governance'
+type ServiceState = 'checking' | 'ready' | 'unavailable'
+type RecentImportsState =
+  | { status: 'loading' }
+  | { status: 'success'; items: ImportTaskSummary[] }
+  | { status: 'error' }
+
+type ResourceItem = {
+  section: WorkspaceSection
+  label: string
+  icon: LucideIcon
+  badge?: string
+}
+
+const isDesktopPreview =
+  new URLSearchParams(window.location.search).get('layout') === 'desktop'
+
+const dataItems: ResourceItem[] = [
+  { section: 'data-sources', label: '数据源', icon: Database, badge: 'JD' },
+  { section: 'imports', label: '导入运行', icon: Download },
+]
+
+const knowledgeItems: ResourceItem[] = [
+  { section: 'jobs', label: '岗位库', icon: FileText },
+  { section: 'fields', label: '领域字典', icon: BookOpen },
+  { section: 'skills', label: '技能库', icon: WandSparkles },
+  { section: 'graphs', label: '能力图谱', icon: Network },
+]
+
+const governanceItems: ResourceItem[] = [
+  { section: 'reviews', label: '审核队列', icon: CheckSquare },
+  { section: 'audit', label: '审计记录', icon: Clock3 },
+]
+
+const taskStatusLabels: Record<ImportTaskSummary['status'], string> = {
+  pending: '等待处理',
+  running: '处理中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+}
+
+function getImportTaskTitle(task: ImportTaskSummary) {
+  const message = task.message?.trim()
+  return message && message.length <= 56 ? message : '岗位 JD 导入'
+}
+
+function getImportTaskMeta(task: ImportTaskSummary) {
+  const total = task.accepted_count + task.rejected_count
+  const progress = total > 0 ? `${task.processed_count}/${total} 条` : '等待数据'
+  return `岗位 JD 导入 · ${taskStatusLabels[task.status]} · ${progress}`
+}
+
+function RailSection({
+  id,
+  label,
+  isOpen,
+  onToggle,
+  children,
+}: {
+  id: RailGroup
+  label: string
+  isOpen: boolean
+  onToggle: (id: RailGroup) => void
+  children: ReactNode
+}) {
+  return (
+    <section className={`task-workbench__rail-section${id === 'recent' ? ' task-workbench__rail-section--recent' : ''}`}>
+      <button
+        className="task-workbench__section-toggle"
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={`task-workbench-${id}`}
+        onClick={() => onToggle(id)}
+      >
+        <span>{label}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={isOpen ? '' : 'is-collapsed'}
+          size={14}
+          strokeWidth={1.7}
+        />
+      </button>
+      {isOpen && (
+        <div id={`task-workbench-${id}`} className="task-workbench__section-content">
+          {children}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function ResourceLinks({
+  items,
+  onNavigate,
+}: {
+  items: ResourceItem[]
+  onNavigate: (section: WorkspaceSection) => void
+}) {
+  return items.map(({ section, label, icon: Icon, badge }) => (
+    <button
+      className={`task-workbench__nav-link task-workbench__nav-link--${section}`}
+      key={section}
+      type="button"
+      onClick={() => onNavigate(section)}
+    >
+      <span className="task-workbench__nav-icon" aria-hidden="true">
+        {badge ? (
+          <span className="task-workbench__resource-badge">{badge}</span>
+        ) : (
+          <Icon size={16} strokeWidth={1.65} />
+        )}
+      </span>
+      {label}
+    </button>
+  ))
+}
+
+export function TaskWorkbenchPage({
+  onNavigate,
+  onOpenImportTask,
+  embedded = false,
+}: TaskWorkbenchPageProps) {
+  const [isRailOpen, setIsRailOpen] = useState(false)
+  const [isCompactLayout, setIsCompactLayout] = useState(() =>
+    window.matchMedia('(max-width: 959px)').matches,
+  )
+  const [openGroups, setOpenGroups] = useState<Record<RailGroup, boolean>>({
+    workspace: true,
+    recent: true,
+    data: true,
+    knowledge: true,
+    governance: true,
+  })
+  const [serviceState, setServiceState] = useState<ServiceState>('checking')
+  const [recentImports, setRecentImports] = useState<RecentImportsState>({
+    status: 'loading',
+  })
+  const mobileMenuRef = useRef<HTMLButtonElement>(null)
+  const railRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 959px)')
+    const handleChange = () => {
+      setIsCompactLayout(media.matches)
+      if (!media.matches) setIsRailOpen(false)
+    }
+    media.addEventListener('change', handleChange)
+    return () => media.removeEventListener('change', handleChange)
+  }, [])
+
+  useEffect(() => {
+    if (!isCompactLayout || !isRailOpen) return
+
+    const rail = railRef.current
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const getFocusable = () =>
+      Array.from(
+        rail?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [],
+      )
+    window.requestAnimationFrame(() => getFocusable()[0]?.focus())
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setIsRailOpen(false)
+        window.requestAnimationFrame(() => mobileMenuRef.current?.focus())
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusable = getFocusable()
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isCompactLayout, isRailOpen])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void getHealth(controller.signal)
+      .then(() => {
+        if (!controller.signal.aborted) setServiceState('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setServiceState('unavailable')
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void getImportTasks({ page: 1, pageSize: 3, signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setRecentImports({ status: 'success', items: data.items })
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRecentImports({ status: 'error' })
+      })
+    return () => controller.abort()
+  }, [])
+
+  function toggleGroup(id: RailGroup) {
+    setOpenGroups((current) => ({ ...current, [id]: !current[id] }))
+  }
+
+  function handleNavigate(section: WorkspaceSection) {
+    setIsRailOpen(false)
+    onNavigate(section)
+  }
+
+  const serviceLabel =
+    serviceState === 'ready'
+      ? '服务在线'
+      : serviceState === 'unavailable'
+        ? '服务不可用'
+        : '检查服务状态'
+
+  const workbenchClassName = [
+    'task-workbench',
+    isDesktopPreview ? 'task-workbench--desktop-preview' : '',
+    embedded ? 'task-workbench--embedded' : '',
+  ].filter(Boolean).join(' ')
+  const MainElement = embedded ? 'div' : 'main'
+
+  return (
+    <div className={workbenchClassName}>
+      <a className="skip-link" href="#task-workbench-main">跳至主要内容</a>
+      <header className="task-workbench__topbar">
+        <div className="task-workbench__topbar-left">
+          <button
+            ref={mobileMenuRef}
+            className="task-workbench__mobile-menu"
+            type="button"
+            aria-label={isRailOpen ? '关闭工作区导航' : '打开工作区导航'}
+            aria-expanded={isRailOpen}
+            onClick={() => {
+              if (isRailOpen) {
+                setIsRailOpen(false)
+                window.requestAnimationFrame(() => mobileMenuRef.current?.focus())
+              } else {
+                setIsRailOpen(true)
+              }
+            }}
+          >
+            {isRailOpen ? <X size={18} /> : <PanelLeft size={18} />}
+          </button>
+          <span className="task-workbench__brand">ARTIFEX</span>
+          <span className="task-workbench__workspace-context">岗位研究工作区</span>
+          <span
+            className={`task-workbench__service task-workbench__service--${serviceState}`}
+            role="status"
+            title={serviceState === 'unavailable' ? '健康接口暂不可用' : '状态来自 GET /health'}
+          >
+            <span aria-hidden="true" />
+            {serviceLabel}
+          </span>
+        </div>
+
+        <button
+          className="task-workbench__inspector-trigger"
+          type="button"
+          disabled
+          title="选择真实对象后才会开放检查器"
+          aria-label="检查器：尚未选择真实对象"
+        >
+          <PanelRightOpen aria-hidden="true" size={15} strokeWidth={1.8} />
+          <span>检查器</span>
+        </button>
+      </header>
+
+      <div className="task-workbench__body">
+        <aside
+          ref={railRef}
+          className={`task-workbench__rail${isRailOpen ? ' is-open' : ''}`}
+          aria-label="项目与资源导航"
+          aria-hidden={isCompactLayout && !isRailOpen ? true : undefined}
+          inert={isCompactLayout && !isRailOpen ? true : undefined}
+        >
+          <div className="task-workbench__rail-head">
+            <div className="task-workbench__workspace-switcher">
+              <span className="task-workbench__workspace-mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
+              <span className="task-workbench__workspace-name">岗位研究</span>
+            </div>
+            <div className="task-workbench__rail-tools" aria-label="暂不可用的工作区工具">
+              <button className="task-workbench__rail-tool" type="button" disabled title="命令搜索待契约接入"><Search aria-hidden="true" size={15} /></button>
+              <button className="task-workbench__rail-tool" type="button" disabled title="Agent 任务接口尚未提供"><Plus aria-hidden="true" size={16} /></button>
+            </div>
+          </div>
+
+          <button className="task-workbench__new-task" type="button" disabled title="服务端 Session / Run 尚未提供">
+            <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
+            发起岗位任务
+          </button>
+
+          <nav className="task-workbench__rail-nav" aria-label="工作区资源">
+            <RailSection id="workspace" label="工作区" isOpen={openGroups.workspace} onToggle={toggleGroup}>
+              <button className="task-workbench__nav-link task-workbench__nav-link--dashboard is-active" type="button" onClick={() => handleNavigate('dashboard')}>
+                <span className="task-workbench__nav-icon task-workbench__nav-icon--sparkles" aria-hidden="true"><Workflow size={16} strokeWidth={1.7} /></span>
+                任务工作台
+              </button>
+            </RailSection>
+
+            <RailSection id="data" label="数据与导入" isOpen={openGroups.data} onToggle={toggleGroup}><ResourceLinks items={dataItems} onNavigate={handleNavigate} /></RailSection>
+            <RailSection id="knowledge" label="岗位知识" isOpen={openGroups.knowledge} onToggle={toggleGroup}><ResourceLinks items={knowledgeItems} onNavigate={handleNavigate} /></RailSection>
+            <RailSection id="governance" label="治理" isOpen={openGroups.governance} onToggle={toggleGroup}><ResourceLinks items={governanceItems} onNavigate={handleNavigate} /></RailSection>
+
+            <RailSection id="recent" label="最近导入" isOpen={openGroups.recent} onToggle={toggleGroup}>
+              {recentImports.status === 'loading' && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>正在读取…</span></div>}
+              {recentImports.status === 'error' && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>暂时无法读取</span></div>}
+              {recentImports.status === 'success' && recentImports.items.length === 0 && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>暂无导入运行</span></div>}
+              {recentImports.status === 'success' && recentImports.items.map((task) => (
+                <button key={task.task_id} className="task-workbench__nav-link task-workbench__recent-import" type="button" title={task.task_id} onClick={() => { setIsRailOpen(false); onOpenImportTask?.(task.task_id) }}>
+                  <Clock3 aria-hidden="true" size={15} />
+                  <span><strong>{getImportTaskTitle(task)}</strong><small>{getImportTaskMeta(task)}</small></span>
+                </button>
+              ))}
+            </RailSection>
+          </nav>
+        </aside>
+
+        {isRailOpen && <button className="task-workbench__rail-backdrop" type="button" aria-label="关闭工作区导航" onClick={() => { setIsRailOpen(false); window.requestAnimationFrame(() => mobileMenuRef.current?.focus()) }} />}
+
+        <MainElement
+          id="task-workbench-main"
+          className="task-workbench__main"
+          aria-labelledby="task-workbench-title"
+          aria-hidden={isCompactLayout && isRailOpen ? true : undefined}
+          inert={isCompactLayout && isRailOpen ? true : undefined}
+        >
+          <div className="task-workbench__reading-column">
+            <h1 id="task-workbench-title">想先处理哪项任务？</h1>
+            <section className="task-workbench__composer" aria-label="岗位任务输入（待接入）">
+              <label className="task-workbench__sr-only" htmlFor="task-workbench-input">任务描述</label>
+              <textarea id="task-workbench-input" disabled placeholder="先选择数据源、导入记录或岗位作为真实上下文；Agent Session / Run 接口接入后可在这里发起任务。" rows={2} />
+              <div className="task-workbench__composer-bottom">
+                <button className="task-workbench__context-button" type="button" disabled title="真实上下文选择器待资源引用契约接入"><Plus aria-hidden="true" size={14} />添加真实上下文</button>
+                <button className="task-workbench__send-button" type="button" disabled title="服务端 Session / Run 尚未提供" aria-label="任务服务待接入，暂不可发送"><ArrowUp aria-hidden="true" size={17} /></button>
+              </div>
+            </section>
+            <p className="task-workbench__composer-note">当前仅开放真实资源与治理流程；不会生成伪会话、伪运行或伪成果。</p>
+          </div>
+        </MainElement>
+      </div>
+    </div>
+  )
+}

@@ -4,6 +4,7 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,6 +15,8 @@ from artifex.api.routers.reviews import transition_review_item
 from artifex.api.schemas.review import ReviewTransitionRequest
 from artifex.core.middleware import request_id_var
 from artifex.main import create_app
+from artifex.identity.permissions import WorkspaceRole
+from artifex.identity.types import Principal, WorkspaceContext
 from artifex.models.audit import AuditLog
 from artifex.models.enums import (
     ReviewAction,
@@ -226,7 +229,10 @@ def test_job_version_runs_the_review_publish_archive_lifecycle() -> None:
         job_id="job_001",
         published_job_version_id="jv_001",
     )
-    outbox_repository.enqueue_job_published.assert_called_once_with("jv_001")
+    outbox_repository.enqueue_job_published.assert_called_once_with(
+        job_id="job_001",
+        job_version_id="jv_001",
+    )
     outbox_repository.enqueue_job_archived.assert_called_once_with(
         job_id="job_001",
         job_version_id="jv_001",
@@ -481,8 +487,22 @@ def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
     payload = ReviewTransitionRequest(
         action=ReviewAction.APPROVE,
         expected_status=ReviewStatus.NEEDS_REVIEW,
-        actor_id="reviewer@example.com",
         note="审核通过",
+    )
+    request = SimpleNamespace(
+        state=SimpleNamespace(
+            principal=Principal(
+                auth_kind="session",
+                actor_id="reviewer@example.com",
+                user_id="reviewer@example.com",
+            ),
+            workspace_context=WorkspaceContext(
+                workspace_id="ws_default",
+                organization_id="org_default",
+                role=WorkspaceRole.REVIEWER,
+                reviewer_can_run_agent=False,
+            ),
+        )
     )
 
     token = request_id_var.set("req_review_transition_001")
@@ -492,6 +512,7 @@ def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
                 ReviewResourceType.SKILL,
                 "skill_python",
                 payload,
+                request,  # type: ignore[arg-type]
                 service,
             )
         )
@@ -509,6 +530,7 @@ def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
     }
     command = service.transition.await_args.args[0]
     assert command.request_id == "req_review_transition_001"
+    assert command.actor_id == "reviewer@example.com"
 
     service.transition = AsyncMock(
         side_effect=ReviewItemNotFoundError("missing")
@@ -518,6 +540,7 @@ def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
             ReviewResourceType.SKILL,
             "missing",
             payload,
+            request,  # type: ignore[arg-type]
             service,
         )
     )

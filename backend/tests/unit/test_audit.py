@@ -24,10 +24,40 @@ def test_audit_log_table_is_registered_in_metadata() -> None:
         "after_data",
         "request_id",
         "created_at",
+        "workspace_id",
     }
     assert table.columns.actor_type.nullable is True
     assert table.columns.actor_id.nullable is True
     assert table.columns.action.nullable is False
+
+
+def test_auth_audit_event_reuses_shared_store_with_sanitized_metadata() -> None:
+    session = MagicMock()
+
+    audit_log = AuditLogRepository(session).record_auth_event(
+        action="auth.sso.login.success",
+        result="success",
+        auth_method="wechat",
+        user_id="usr_1",
+        provider="wechat",
+        request_id="req_1",
+        client_ip="127.0.0.1",
+        user_agent="test-agent",
+        error_code=None,
+    )
+
+    assert audit_log.actor_type == "user"
+    assert audit_log.actor_id == "usr_1"
+    assert audit_log.resource_type == "authentication"
+    assert audit_log.after_data == {
+        "result": "success",
+        "auth_method": "wechat",
+        "provider": "wechat",
+        "client_ip": "127.0.0.1",
+        "user_agent": "test-agent",
+    }
+    assert "token" not in audit_log.after_data
+    session.add.assert_called_once_with(audit_log)
 
 
 def test_repository_records_skill_merge_reason_and_stats_without_committing() -> None:

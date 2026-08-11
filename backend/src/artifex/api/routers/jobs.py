@@ -1,9 +1,10 @@
 from typing import Any
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
+from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.job import (
@@ -19,6 +20,7 @@ from artifex.api.schemas.job import (
     UpdateJobRequest,
 )
 from artifex.models.enums import JobField, JobLevel, ReviewStatus
+from artifex.identity.permissions import Permission
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
@@ -32,7 +34,7 @@ from artifex.ontology.job_service import (
 router = APIRouter(
     prefix="/jobs",
     tags=["jobs"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 
@@ -50,6 +52,7 @@ validation_error_response = {
     response_model=JobListResponse,
     responses=validation_error_response,
 )
+@require_workspace(Permission.CATALOG_READ)
 async def list_jobs(
     service: FromDishka[JobService],
     page: int = Query(default=1, ge=1),
@@ -107,6 +110,7 @@ async def list_jobs(
         },
     },
 )
+@require_workspace(Permission.CATALOG_EDIT)
 async def create_job(
     payload: CreateJobRequest,
     service: FromDishka[JobService],
@@ -165,6 +169,7 @@ async def create_job(
         },
     },
 )
+@require_workspace(Permission.CATALOG_READ)
 async def get_job(
     job_id: str,
     service: FromDishka[JobService],
@@ -235,6 +240,7 @@ async def get_job(
         },
     },
 )
+@require_workspace(Permission.CATALOG_EDIT)
 async def update_job(
     job_id: str,
     payload: UpdateJobRequest,

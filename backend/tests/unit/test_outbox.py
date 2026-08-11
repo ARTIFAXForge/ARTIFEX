@@ -13,12 +13,14 @@ def make_event(*, retry_count: int = 0) -> OutboxEvent:
     return OutboxEvent(
         event_id="evt_001",
         event_type="job.published",
-        aggregate_type="job_version",
-        aggregate_id="jobv_001",
-        payload={"job_version_id": "jobv_001"},
+        aggregate_type="job",
+        aggregate_id="job_001",
+        payload={"job_id": "job_001", "job_version_id": "jobv_001"},
         status=OutboxStatus.PENDING.value,
         retry_count=retry_count,
         available_at=datetime(2026, 7, 19, tzinfo=UTC),
+        created_at=datetime(2026, 7, 19, tzinfo=UTC),
+        workspace_id="ws_default",
     )
 
 
@@ -33,14 +35,19 @@ def test_outbox_table_is_registered_with_retry_and_pending_index() -> None:
         "payload",
         "status",
         "retry_count",
+        "locked_by",
+        "locked_until",
+        "attempt_count",
         "available_at",
         "processed_at",
         "last_error",
         "created_at",
+        "workspace_id",
     }
     assert {index.name for index in table.indexes} == {
         "ix_outbox_events_aggregate",
         "ix_outbox_events_pending",
+        "ix_outbox_events_workspace_id",
     }
 
 
@@ -48,12 +55,18 @@ def test_repository_enqueues_job_event_without_committing() -> None:
     session = MagicMock()
     repository = OutboxRepository(session)
 
-    event = repository.enqueue_job_published("jobv_001")
+    event = repository.enqueue_job_published(
+        job_id="job_001",
+        job_version_id="jobv_001",
+    )
 
     assert event.event_type == "job.published"
-    assert event.aggregate_type == "job_version"
-    assert event.aggregate_id == "jobv_001"
-    assert event.payload == {"job_version_id": "jobv_001"}
+    assert event.aggregate_type == "job"
+    assert event.aggregate_id == "job_001"
+    assert event.payload == {
+        "job_id": "job_001",
+        "job_version_id": "jobv_001",
+    }
     assert event.available_at is not None
     session.add.assert_called_once_with(event)
     session.commit.assert_not_called()
@@ -173,6 +186,102 @@ def test_repository_filters_claim_by_event_types() -> None:
     assert "outbox_events.event_type IN ('job.published', 'skill.merged')" in compiled
 
 
+def test_repository_claims_detached_lease_with_aggregate_order_guard() -> None:
+    session = MagicMock()
+    event = make_event()
+    session.scalar = AsyncMock(return_value=event)
+    session.flush = AsyncMock()
+    now = datetime(2026, 7, 19, 12, tzinfo=UTC)
+
+    claim = asyncio.run(
+        OutboxRepository(session).claim_next_event_with_lease(
+            event_types=(
+                OutboxEventType.JOB_PUBLISHED,
+                OutboxEventType.JOB_ARCHIVED,
+            ),
+            worker_id="graph-worker-1",
+            lease_duration=timedelta(minutes=5),
+            now=now,
+            enforce_aggregate_order=True,
+        )
+    )
+
+    assert claim is not None
+    assert claim.event_id == "evt_001"
+    assert claim.attempt_count == 1
+    assert claim.reclaimed is False
+    assert claim.payload is not event.payload
+    assert event.locked_by == "graph-worker-1"
+    assert event.locked_until == now + timedelta(minutes=5)
+    assert event.attempt_count == 1
+    session.flush.assert_awaited_once_with()
+    statement = session.scalar.await_args.args[0]
+    assert statement._for_update_arg is not None
+    assert statement._for_update_arg.skip_locked is True
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "outbox_events.locked_until IS NULL" in compiled
+    assert "outbox_events.locked_until <=" in compiled
+    assert "NOT (EXISTS" in compiled
+    assert "outbox_events_1.workspace_id = outbox_events.workspace_id" in compiled
+    assert "outbox_events_1.aggregate_type = outbox_events.aggregate_type" in compiled
+    assert "outbox_events_1.aggregate_id = outbox_events.aggregate_id" in compiled
+    assert "outbox_events_1.status = 'pending'" in compiled
+    assert "outbox_events_1.created_at < outbox_events.created_at" in compiled
+
+
+def test_repository_renews_locks_and_releases_only_exact_claim() -> None:
+    event = make_event()
+    event.locked_by = "graph-worker-1"
+    event.locked_until = datetime(2026, 7, 19, 12, 5, tzinfo=UTC)
+    event.attempt_count = 2
+    session = MagicMock()
+    update_result = MagicMock(rowcount=1)
+    session.execute = AsyncMock(return_value=update_result)
+    session.scalar = AsyncMock(return_value=event)
+    repository = OutboxRepository(session)
+    now = datetime(2026, 7, 19, 12, tzinfo=UTC)
+
+    renewed = asyncio.run(
+        repository.renew_claim(
+            event_id=event.event_id,
+            worker_id="graph-worker-1",
+            attempt_count=2,
+            now=now,
+            locked_until=now + timedelta(minutes=5),
+        )
+    )
+    locked = asyncio.run(
+        repository.lock_active_claim(
+            event_id=event.event_id,
+            worker_id="graph-worker-1",
+            attempt_count=2,
+            now=now,
+        )
+    )
+    released = asyncio.run(
+        repository.release_claim(
+            event_id=event.event_id,
+            worker_id="graph-worker-1",
+            attempt_count=2,
+        )
+    )
+
+    assert renewed is True
+    assert locked is event
+    assert released is True
+    assert event.locked_by is None
+    assert event.locked_until is None
+    renew_statement = session.execute.await_args.args[0]
+    compiled_renew = str(
+        renew_statement.compile(compile_kwargs={"literal_binds": True})
+    )
+    assert "outbox_events.locked_by = 'graph-worker-1'" in compiled_renew
+    assert "outbox_events.attempt_count = 2" in compiled_renew
+    for call in session.scalar.await_args_list:
+        statement = call.args[0]
+        assert statement._for_update_arg is not None
+
+
 def test_repository_claims_filtered_event_batch_with_skip_locked() -> None:
     session = MagicMock()
     first = make_event()
@@ -257,14 +366,20 @@ def test_repository_does_not_query_when_refetch_ids_are_empty() -> None:
 def test_repository_marks_success_and_exponential_retry_state() -> None:
     event = make_event()
     processed_at = datetime(2026, 7, 19, 12, tzinfo=UTC)
+    event.locked_by = "graph-worker-1"
+    event.locked_until = processed_at + timedelta(minutes=5)
 
     OutboxRepository.mark_processed(event, now=processed_at)
 
     assert event.status == "processed"
     assert event.processed_at == processed_at
     assert event.last_error is None
+    assert event.locked_by is None
+    assert event.locked_until is None
 
     event = make_event()
+    event.locked_by = "graph-worker-1"
+    event.locked_until = processed_at + timedelta(minutes=5)
     OutboxRepository.mark_retry_or_failed(
         event,
         error=ConnectionError("neo4j unavailable"),
@@ -276,6 +391,8 @@ def test_repository_marks_success_and_exponential_retry_state() -> None:
     assert event.retry_count == 1
     assert event.available_at == processed_at + timedelta(seconds=4)
     assert event.last_error == "ConnectionError: neo4j unavailable"
+    assert event.locked_by is None
+    assert event.locked_until is None
 
     event.processed_at = processed_at
     event.last_error = "old error"

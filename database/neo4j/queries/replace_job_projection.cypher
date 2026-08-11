@@ -1,4 +1,4 @@
-MERGE (job:Job {job_id: $job.job_id})
+MERGE (job:Job {workspace_id: $workspace_id, job_id: $job.job_id})
 SET job.job_version_id = $job.job_version_id,
     job.version = $job.version,
     job.normalized_name = $job.normalized_name,
@@ -25,7 +25,8 @@ CALL (job) {
 }
 CALL (old_evidence_ids) {
     UNWIND old_evidence_ids AS old_evidence_id
-    MATCH (:Evidence {evidence_id: old_evidence_id})-[:FROM_SOURCE]->(old_source:Source)
+    MATCH (:Evidence {workspace_id: $workspace_id, evidence_id: old_evidence_id})
+          -[:FROM_SOURCE]->(old_source:Source {workspace_id: $workspace_id})
     RETURN collect(DISTINCT old_source.source_id) AS old_source_ids
 }
 CALL (job) {
@@ -33,7 +34,7 @@ CALL (job) {
     DELETE old_relationship
     RETURN count(*) AS removed_relationship_count
 }
-MERGE (field:Field {code: $job.field})
+MERGE (field:Field {workspace_id: $workspace_id, code: $job.field})
 MERGE (job)-[field_relationship:BELONGS_TO_FIELD]->(field)
 SET field_relationship.job_version_id = $job.job_version_id
 WITH job,
@@ -44,7 +45,10 @@ WITH job,
      removed_relationship_count
 CALL (job) {
     UNWIND $skills AS skill_data
-    MERGE (skill:Skill {skill_id: skill_data.skill_id})
+    MERGE (skill:Skill {
+        workspace_id: $workspace_id,
+        skill_id: skill_data.skill_id
+    })
     SET skill.name = skill_data.name,
         skill.normalized_name = skill_data.normalized_name,
         skill.category = skill_data.category,
@@ -72,7 +76,10 @@ CALL (job) {
 CALL (job) {
     UNWIND $skills AS skill_data
     UNWIND skill_data.evidences AS evidence_data
-    MERGE (evidence:Evidence {evidence_id: evidence_data.evidence_id})
+    MERGE (evidence:Evidence {
+        workspace_id: $workspace_id,
+        evidence_id: evidence_data.evidence_id
+    })
     SET evidence.segment_id = evidence_data.segment_id,
         evidence.text_span = evidence_data.text_span,
         evidence.source_text = evidence_data.source_text,
@@ -80,7 +87,10 @@ CALL (job) {
         evidence.confidence = evidence_data.confidence,
         evidence.extractor_version = evidence_data.extractor_version,
         evidence.projected_at = datetime()
-    MERGE (source:Source {source_id: evidence_data.source.source_id})
+    MERGE (source:Source {
+        workspace_id: $workspace_id,
+        source_id: evidence_data.source.source_id
+    })
     SET source.name = evidence_data.source.name,
         source.source_type = evidence_data.source.source_type,
         source.trust_level = evidence_data.source.trust_level,
@@ -102,7 +112,10 @@ CALL (job) {
 }
 CALL (old_evidence_ids) {
     UNWIND old_evidence_ids AS old_evidence_id
-    MATCH (old_evidence:Evidence {evidence_id: old_evidence_id})
+    MATCH (old_evidence:Evidence {
+        workspace_id: $workspace_id,
+        evidence_id: old_evidence_id
+    })
     WHERE NOT EXISTS {
         MATCH (:Job)-[:SUPPORTED_BY]->(old_evidence)
     }
@@ -111,21 +124,30 @@ CALL (old_evidence_ids) {
 }
 CALL (old_skill_ids) {
     UNWIND old_skill_ids AS old_skill_id
-    MATCH (old_skill:Skill {skill_id: old_skill_id})
+    MATCH (old_skill:Skill {
+        workspace_id: $workspace_id,
+        skill_id: old_skill_id
+    })
     WHERE NOT (old_skill)--()
     DELETE old_skill
     RETURN count(*) AS removed_skill_count
 }
 CALL (old_field_codes) {
     UNWIND old_field_codes AS old_field_code
-    MATCH (old_field:Field {code: old_field_code})
+    MATCH (old_field:Field {
+        workspace_id: $workspace_id,
+        code: old_field_code
+    })
     WHERE NOT (old_field)--()
     DELETE old_field
     RETURN count(*) AS removed_field_count
 }
 CALL (old_source_ids) {
     UNWIND old_source_ids AS old_source_id
-    MATCH (old_source:Source {source_id: old_source_id})
+    MATCH (old_source:Source {
+        workspace_id: $workspace_id,
+        source_id: old_source_id
+    })
     WHERE NOT (old_source)--()
     DELETE old_source
     RETURN count(*) AS removed_source_count

@@ -202,7 +202,7 @@ def test_create_endpoint_rejects_duplicate_data_source() -> None:
     assert json.loads(result.body)["error"]["code"] == "DATA_SOURCE_ALREADY_EXISTS"
 
 
-def test_invalid_create_request_uses_contract_error_envelope() -> None:
+def test_unauthenticated_create_is_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
     response = client.post(
@@ -214,23 +214,45 @@ def test_invalid_create_request_uses_contract_error_envelope() -> None:
         },
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 401
     body = response.json()
     assert body["success"] is False
     assert body["data"] is None
-    assert body["error"]["code"] == "VALIDATION_ERROR"
-    fields = {detail["field"] for detail in body["error"]["details"]}
-    assert fields == {"name", "source_type"}
+    assert body["error"]["code"] == "HTTP_401"
 
 
-def test_invalid_list_pagination_uses_contract_error_envelope() -> None:
+def test_local_dev_auto_login_reaches_request_validation_without_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARTIFEX_ENV", "development")
+    monkeypatch.setenv("ARTIFEX_AUTH_MODE", "dev_auto_login")
+    monkeypatch.setenv("ARTIFEX_AUTH_DEV_WORKSPACE_ID", "ws_default")
+    monkeypatch.setenv("ARTIFEX_AUTH_DEV_ORGANIZATION_ID", "org_default")
+    client = TestClient(
+        create_app(),
+        client=("127.0.0.1", 50000),
+    )
+
+    response = client.post(
+        "/api/v1/data-sources",
+        json={
+            "name": "",
+            "source_type": "unknown",
+            "trust_level": "medium",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_unauthenticated_list_is_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
     response = client.get("/api/v1/data-sources?page=0&page_size=101")
 
-    assert response.status_code == 400
-    fields = {detail["field"] for detail in response.json()["error"]["details"]}
-    assert fields == {"page", "page_size"}
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "HTTP_401"
 
 
 def test_openapi_declares_data_source_response_models() -> None:

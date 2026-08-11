@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 from artifex.models.raw_job_posting import RawJobPosting as RawJobPosting
 
@@ -42,7 +43,7 @@ class ImportItemStatus(StrEnum):
     FAILED = "failed"
 
 
-class ImportTask(Base):
+class ImportTask(WorkspaceScoped, Base):
     __tablename__ = "import_tasks"
     __table_args__ = (
         CheckConstraint(
@@ -115,7 +116,7 @@ class ImportTask(Base):
     )
 
 
-class CleanedJobPosting(Base):
+class CleanedJobPosting(WorkspaceScoped, Base):
     __tablename__ = "cleaned_job_postings"
     __table_args__ = (
         UniqueConstraint("raw_posting_id", name="uq_cleaned_job_postings_raw_posting"),
@@ -127,6 +128,7 @@ class CleanedJobPosting(Base):
         ),
         Index(
             "uq_cleaned_job_postings_canonical_content_hash",
+            "workspace_id",
             "content_hash",
             unique=True,
             postgresql_where=text("canonical_raw_posting_id IS NULL"),
@@ -157,7 +159,7 @@ class CleanedJobPosting(Base):
     )
 
 
-class ImportTaskItem(Base):
+class ImportTaskItem(WorkspaceScoped, Base):
     __tablename__ = "import_task_items"
     __table_args__ = (
         UniqueConstraint(

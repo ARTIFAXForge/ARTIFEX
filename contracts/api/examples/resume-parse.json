@@ -4,6 +4,7 @@
     "resume_id": "resume_001",
     "file_name": "resume.pdf",
     "parse_status": "succeeded",
+    "skill_review_mode": "manual",
     "candidate_profile": {
       "schema_version": "1.0.0",
       "education": [

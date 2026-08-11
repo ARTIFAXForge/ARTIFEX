@@ -1,0 +1,1367 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+import json
+import logging
+from pathlib import Path
+import stat
+from unittest.mock import AsyncMock, MagicMock, call, patch
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
+from artifex.core.settings import Settings
+from artifex.identity.access import (
+    AccessRequirement,
+    RequestAuthorizer,
+    WorkspaceSource,
+)
+from artifex.api.schemas.auth import LoginRequest
+from artifex.api.schemas.workspace import (
+    ChangeMemberRoleRequest,
+    CreateApiKeyRequest,
+)
+from artifex.identity.auth import (
+    AuthService,
+    InvalidCredentialsError,
+    LoginRateLimitExceededError,
+    LoginRateLimiter,
+)
+from artifex.identity.bootstrap import (
+    BootstrapCredentials,
+    BootstrapCredentialsLogHandler,
+    OwnerBootstrapService,
+)
+from artifex.identity.permissions import Permission, WorkspaceRole, role_has_permission
+from artifex.identity.security import (
+    InvalidPasswordError,
+    PasswordHasher,
+    hash_secret,
+    normalize_email,
+    validate_password,
+)
+from artifex.identity.types import Principal
+from artifex.identity.workspaces import WorkspaceConflictError, WorkspaceService
+from artifex.main import create_app
+from artifex.models.base import Base
+from artifex.models.data_source import DataSource
+from artifex.models.identity import (
+    AuthIdentity,
+    AuthLoginThrottle,
+    AuthSession,
+    LocalPasswordCredential,
+    Organization,
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceInvitation,
+    WorkspaceMembership,
+)
+from artifex.storage.postgres.identity import (
+    IdentityRepository,
+    LoginThrottleRepository,
+    LocalLoginRecord,
+    SessionRecord,
+    WorkspaceAccessRecord,
+)
+from artifex.storage.postgres.workspace_scope import (
+    WorkspaceScopeViolation,
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
+
+
+EXPECTED_PERMISSIONS = {
+    WorkspaceRole.OWNER: set(Permission),
+    WorkspaceRole.ADMIN: set(Permission)
+    - {Permission.WORKSPACE_DELETE, Permission.WORKSPACE_TRANSFER},
+    WorkspaceRole.DATA_MANAGER: {
+        Permission.WORKSPACE_READ,
+        Permission.DATA_READ,
+        Permission.DATA_MANAGE,
+        Permission.CATALOG_READ,
+        Permission.CATALOG_EDIT,
+        Permission.KNOWLEDGE_REBUILD,
+        Permission.ANALYSIS_RUN,
+        Permission.AGENT_RUN,
+    },
+    WorkspaceRole.REVIEWER: {
+        Permission.WORKSPACE_READ,
+        Permission.DATA_READ,
+        Permission.CATALOG_READ,
+        Permission.CATALOG_REVIEW,
+        Permission.ANALYSIS_RUN,
+    },
+    WorkspaceRole.ANALYST: {
+        Permission.WORKSPACE_READ,
+        Permission.DATA_READ,
+        Permission.CATALOG_READ,
+        Permission.ANALYSIS_RUN,
+        Permission.AGENT_RUN,
+    },
+    WorkspaceRole.VIEWER: {
+        Permission.WORKSPACE_READ,
+        Permission.DATA_READ,
+        Permission.CATALOG_READ,
+    },
+}
+
+
+@pytest.mark.parametrize("role", list(WorkspaceRole))
+def test_permission_matrix_matches_product_roles(role: WorkspaceRole) -> None:
+    actual = {
+        permission
+        for permission in Permission
+        if role_has_permission(role, permission)
+    }
+
+    assert actual == EXPECTED_PERMISSIONS[role]
+
+
+def test_identity_throttle_and_invitation_constraints_are_registered() -> None:
+    assert "auth_login_throttles" in Base.metadata.tables
+    invitation_table = Base.metadata.tables["workspace_invitations"]
+    unique_constraints = {
+        constraint.name
+        for constraint in invitation_table.constraints
+        if constraint.name is not None
+    }
+    assert "uq_workspace_invitations_workspace_email" in unique_constraints
+
+
+def test_reviewer_agent_permission_is_workspace_configurable() -> None:
+    assert not role_has_permission(WorkspaceRole.REVIEWER, Permission.AGENT_RUN)
+    assert role_has_permission(
+        WorkspaceRole.REVIEWER,
+        Permission.AGENT_RUN,
+        reviewer_can_run_agent=True,
+    )
+
+
+def test_passwords_use_argon2id_and_email_is_normalized() -> None:
+    hasher = PasswordHasher()
+    password = "a-secure-password"
+
+    encoded = hasher.hash(password)
+
+    assert encoded.startswith("$argon2id$")
+    assert password not in encoded
+    assert hasher.verify(password, encoded)
+    assert not hasher.verify("not-the-password", encoded)
+    assert normalize_email(" User@Example.COM ") == "user@example.com"
+    with pytest.raises(InvalidPasswordError):
+        validate_password("too-short")
+
+
+def test_bootstrap_credentials_file_has_private_permissions(tmp_path: Path) -> None:
+    path = tmp_path / "private" / "owner-credentials.json"
+    expires_at = datetime.now(UTC) + timedelta(hours=2)
+
+    OwnerBootstrapService._write_credentials(
+        path,
+        email="owner@example.com",
+        password="a-secure-password",
+        expires_at=expires_at,
+    )
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload == {
+        "email": "owner@example.com",
+        "password": "a-secure-password",
+        "expires_at": expires_at.isoformat(),
+        "one_time": True,
+        "next_step": "POST /api/v1/auth/bootstrap/complete",
+    }
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_bootstrap_flushes_owner_records_in_foreign_key_order(
+    tmp_path: Path,
+) -> None:
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_workspace_owner = AsyncMock(return_value=None)
+    events: list[tuple[str, tuple[type[object], ...]]] = []
+
+    def record_add(*instances: object) -> None:
+        events.append(("add", tuple(type(instance) for instance in instances)))
+
+    async def record_flush() -> None:
+        events.append(("flush", ()))
+
+    repository.add.side_effect = record_add
+    repository.flush.side_effect = record_flush
+
+    session = MagicMock()
+    session.execute = AsyncMock()
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction_context
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    settings = _settings().model_copy(
+        update={
+            "auth_bootstrap_credential_ttl_seconds": 2 * 60 * 60,
+            "auth_bootstrap_credentials_path": (
+                tmp_path / "bootstrap" / "owner-credentials.json"
+            ),
+        }
+    )
+    service = OwnerBootstrapService(
+        session_factory,
+        PasswordHasher(),
+        settings,
+    )
+
+    with patch(
+        "artifex.identity.bootstrap.IdentityRepository",
+        return_value=repository,
+    ):
+        credentials = asyncio.run(service.ensure_initial_owner())
+
+    assert credentials is not None
+    assert credentials.path == settings.auth_bootstrap_credentials_path
+    assert organization.initial_owner_generated_at is not None
+    assert events == [
+        ("add", (User,)),
+        ("flush", ()),
+        ("add", (AuthIdentity,)),
+        ("flush", ()),
+        (
+            "add",
+            (
+                LocalPasswordCredential,
+                OrganizationMembership,
+                WorkspaceMembership,
+            ),
+        ),
+        ("flush", ()),
+    ]
+
+
+def test_fresh_install_rejects_disabling_password_before_owner_exists() -> None:
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_workspace_owner = AsyncMock(return_value=None)
+    session = MagicMock()
+    session.execute = AsyncMock()
+    transaction = MagicMock()
+    transaction.__aenter__ = AsyncMock(return_value=None)
+    transaction.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    service = OwnerBootstrapService(
+        session_factory,
+        PasswordHasher(),
+        _settings(),
+        AuthMethodPolicy((AuthMethod.WECHAT,)),
+    )
+
+    with patch(
+        "artifex.identity.bootstrap.IdentityRepository",
+        return_value=repository,
+    ), pytest.raises(RuntimeError, match="AUTH_METHOD_CONFIGURATION_INVALID"):
+        asyncio.run(service.ensure_initial_owner())
+
+    repository.add.assert_not_called()
+
+
+def test_bootstrap_does_not_reprint_or_invalidate_on_restart(tmp_path: Path) -> None:
+    email = "owner@example.com"
+    password = "owner-bootstrap-password"
+    expires_at = datetime.now(UTC) + timedelta(hours=2)
+    generated_at = datetime.now(UTC) - timedelta(minutes=5)
+    path = tmp_path / "bootstrap" / "owner-credentials.json"
+    OwnerBootstrapService._write_credentials(
+        path,
+        email=email,
+        password=password,
+        expires_at=expires_at,
+    )
+    original_file = path.read_bytes()
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+        initial_owner_generated_at=generated_at,
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_workspace_owner = AsyncMock(return_value=None)
+    session = MagicMock()
+    session.execute = AsyncMock()
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction_context
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    settings = _settings().model_copy(
+        update={"auth_bootstrap_credentials_path": path}
+    )
+
+    with patch(
+        "artifex.identity.bootstrap.IdentityRepository",
+        return_value=repository,
+    ):
+        before_restart = asyncio.run(
+            OwnerBootstrapService(
+                session_factory,
+                PasswordHasher(),
+                settings,
+            ).ensure_initial_owner()
+        )
+        after_restart = asyncio.run(
+            OwnerBootstrapService(
+                session_factory,
+                PasswordHasher(),
+                settings,
+            ).ensure_initial_owner()
+        )
+
+    assert before_restart is None
+    assert after_restart is None
+    assert path.read_bytes() == original_file
+    assert organization.initial_owner_generated_at == generated_at
+    repository.get_workspace_owner.assert_not_awaited()
+    assert repository.add.call_count == 0
+
+
+def test_bootstrap_marks_existing_workspace_owner_without_printing() -> None:
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    owner = WorkspaceMembership(
+        workspace_id=workspace.workspace_id,
+        user_id="usr_existing_owner",
+        role="owner",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_workspace_owner = AsyncMock(return_value=owner)
+    session = MagicMock()
+    session.execute = AsyncMock()
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction_context
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+
+    with patch(
+        "artifex.identity.bootstrap.IdentityRepository",
+        return_value=repository,
+    ):
+        credentials = asyncio.run(
+            OwnerBootstrapService(
+                session_factory,
+                PasswordHasher(),
+                _settings(),
+            ).ensure_initial_owner()
+        )
+
+    assert credentials is None
+    assert organization.initial_owner_generated_at is not None
+    repository.flush.assert_awaited_once_with()
+    assert repository.add.call_count == 0
+
+
+def test_bootstrap_credentials_print_after_uvicorn_startup_log() -> None:
+    credentials = BootstrapCredentials(
+        path=Path("owner-credentials.json"),
+        email="owner@example.com",
+        password="owner-bootstrap-password",
+        expires_at=datetime.now(UTC) + timedelta(hours=2),
+    )
+    events: list[str] = []
+
+    class CaptureHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            events.append(record.getMessage())
+
+    root_logger = logging.getLogger()
+    capture_handler = CaptureHandler()
+    credentials_handler = BootstrapCredentialsLogHandler(
+        credentials,
+        printer=lambda value: events.append(f"credentials:{value.email}"),
+    )
+    root_logger.addHandler(capture_handler)
+    root_logger.addHandler(credentials_handler)
+    try:
+        root_logger.handle(
+            logging.LogRecord(
+                name="uvicorn.error",
+                level=logging.INFO,
+                pathname=__file__,
+                lineno=0,
+                msg="Application startup complete.",
+                args=(),
+                exc_info=None,
+            )
+        )
+        root_logger.handle(
+            logging.LogRecord(
+                name="uvicorn.error",
+                level=logging.INFO,
+                pathname=__file__,
+                lineno=0,
+                msg="Application startup complete.",
+                args=(),
+                exc_info=None,
+            )
+        )
+    finally:
+        root_logger.removeHandler(credentials_handler)
+        credentials_handler.close()
+        root_logger.removeHandler(capture_handler)
+        capture_handler.close()
+
+    assert events == [
+        "Application startup complete.",
+        "credentials:owner@example.com",
+        "Application startup complete.",
+    ]
+
+
+def test_bootstrap_owner_password_can_create_only_one_session() -> None:
+    hasher = PasswordHasher()
+    password = "owner-bootstrap-password"
+    user = User(
+        user_id="usr_owner",
+        email="owner@example.com",
+        email_normalized="owner@example.com",
+        display_name="Initial Owner",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_owner",
+        user_id=user.user_id,
+        provider="local",
+        subject=user.email,
+    )
+    credential = LocalPasswordCredential(
+        identity_id=identity.identity_id,
+        password_hash=hasher.hash(password),
+        bootstrap=True,
+        bootstrap_expires_at=datetime.now(UTC) + timedelta(hours=2),
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_local_login.return_value = LocalLoginRecord(
+        user,
+        identity,
+        credential,
+    )
+    service = AuthService(repository, hasher, _settings())
+
+    issued = asyncio.run(service.login(user.email, password))
+
+    assert issued.bootstrap_restricted is True
+    assert credential.bootstrap_consumed_at is not None
+    assert repository.add.call_count == 1
+    with pytest.raises(InvalidCredentialsError, match="已失效"):
+        asyncio.run(service.login(user.email, password))
+    assert repository.add.call_count == 1
+
+
+def test_bootstrap_owner_password_expires_two_hours_after_generation() -> None:
+    hasher = PasswordHasher()
+    password = "owner-bootstrap-password"
+    user = User(
+        user_id="usr_owner",
+        email="owner@example.com",
+        email_normalized="owner@example.com",
+        display_name="Initial Owner",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_owner",
+        user_id=user.user_id,
+        provider="local",
+        subject=user.email,
+    )
+    credential = LocalPasswordCredential(
+        identity_id=identity.identity_id,
+        password_hash=hasher.hash(password),
+        bootstrap=True,
+        bootstrap_expires_at=datetime.now(UTC) - timedelta(microseconds=1),
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_local_login.return_value = LocalLoginRecord(
+        user,
+        identity,
+        credential,
+    )
+    service = AuthService(repository, hasher, _settings())
+
+    with pytest.raises(InvalidCredentialsError, match="已失效"):
+        asyncio.run(service.login(user.email, password))
+
+    assert credential.bootstrap_consumed_at is None
+    assert repository.add.call_count == 0
+
+
+def test_login_rate_limiter_uses_shared_account_and_ip_buckets() -> None:
+    repository = MagicMock(spec=LoginThrottleRepository)
+    repository.reserve_attempt = AsyncMock(return_value=None)
+    repository.clear_account = AsyncMock()
+    session = MagicMock()
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction_context
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    limiter = LoginRateLimiter(
+        session_factory,
+        _settings(),
+        repository_factory=lambda _session: repository,
+    )
+
+    asyncio.run(
+        limiter.reserve(email="User@Example.COM", client_ip="127.0.0.1")
+    )
+    asyncio.run(limiter.clear_account("User@Example.COM"))
+
+    reserve = repository.reserve_attempt.await_args.kwargs
+    assert reserve["account_limit"] == 5
+    assert reserve["ip_limit"] == 30
+    assert reserve["window"] == timedelta(minutes=5)
+    assert reserve["lockout"] == timedelta(minutes=15)
+    assert len(reserve["account_key"]) == 64
+    assert len(reserve["ip_key"]) == 64
+    repository.clear_account.assert_awaited_once_with(reserve["account_key"])
+
+
+def test_login_rate_limiter_returns_retry_after_when_bucket_is_blocked() -> None:
+    repository = MagicMock(spec=LoginThrottleRepository)
+
+    async def blocked(**kwargs: object) -> datetime:
+        now = kwargs["now"]
+        assert isinstance(now, datetime)
+        return now + timedelta(seconds=61)
+
+    repository.reserve_attempt = AsyncMock(side_effect=blocked)
+    session = MagicMock()
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction_context
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    limiter = LoginRateLimiter(
+        MagicMock(return_value=session_context),
+        _settings(),
+        repository_factory=lambda _session: repository,
+    )
+
+    with pytest.raises(LoginRateLimitExceededError) as error:
+        asyncio.run(
+            limiter.reserve(email="user@example.com", client_ip="127.0.0.1")
+        )
+
+    assert error.value.retry_after_seconds == 61
+
+
+def test_login_throttle_repository_blocks_the_sixth_account_attempt() -> None:
+    started_at = datetime.now(UTC)
+    account = AuthLoginThrottle(
+        throttle_key="account",
+        attempt_count=0,
+        window_started_at=started_at,
+    )
+    source_ip = AuthLoginThrottle(
+        throttle_key="ip",
+        attempt_count=0,
+        window_started_at=started_at,
+    )
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(return_value=[account, source_ip])
+    repository = LoginThrottleRepository(session)
+    kwargs = {
+        "account_key": "account",
+        "ip_key": "ip",
+        "account_limit": 5,
+        "ip_limit": 30,
+        "window": timedelta(minutes=5),
+        "lockout": timedelta(minutes=15),
+    }
+
+    for offset in range(5):
+        blocked_until = asyncio.run(
+            repository.reserve_attempt(
+                **kwargs,
+                now=started_at + timedelta(seconds=offset),
+            )
+        )
+        assert blocked_until is None
+
+    sixth_at = started_at + timedelta(seconds=5)
+    blocked_until = asyncio.run(
+        repository.reserve_attempt(**kwargs, now=sixth_at)
+    )
+
+    assert blocked_until == sixth_at + timedelta(minutes=15)
+    assert account.attempt_count == 6
+    assert source_ip.attempt_count == 6
+
+    retry = asyncio.run(
+        repository.reserve_attempt(
+            **kwargs,
+            now=sixth_at + timedelta(seconds=1),
+        )
+    )
+    assert retry == blocked_until
+    assert account.attempt_count == 6
+
+    after_lockout = blocked_until + timedelta(seconds=1)
+    assert (
+        asyncio.run(
+            repository.reserve_attempt(**kwargs, now=after_lockout)
+        )
+        is None
+    )
+    assert account.attempt_count == 1
+    assert source_ip.attempt_count == 1
+
+
+def test_identity_request_models_reject_extra_fields_and_forbidden_roles() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        LoginRequest(
+            email="user@example.com",
+            password="password",
+            ignored=True,
+        )
+    with pytest.raises(ValidationError):
+        ChangeMemberRoleRequest(role="owner")
+    with pytest.raises(ValidationError):
+        CreateApiKeyRequest(name="automation", role="admin")
+
+
+def test_cookie_session_requires_csrf_for_state_changing_requests() -> None:
+    now = datetime.now(UTC)
+    user = User(
+        user_id="usr_1",
+        email="user@example.com",
+        email_normalized="user@example.com",
+        display_name="User",
+        status="active",
+    )
+    session = AuthSession(
+        session_id="ses_1",
+        user_id=user.user_id,
+        token_hash=hash_secret("raw-session"),
+        csrf_token_hash=hash_secret("csrf-token"),
+        expires_at=now + timedelta(hours=1),
+        last_seen_at=now,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session_by_token_hash.return_value = SessionRecord(session, user)
+    authorizer = RequestAuthorizer(repository, _settings())
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(method="POST", cookie="artifex_session=raw-session"),
+                AccessRequirement(),
+            )
+        )
+    assert error.value.status_code == 403
+
+    principal, workspace = asyncio.run(
+        authorizer.authorize(
+            _request(
+                method="POST",
+                cookie="artifex_session=raw-session",
+                csrf_token="csrf-token",
+            ),
+            AccessRequirement(),
+        )
+    )
+    assert principal.user_id == user.user_id
+    assert principal.auth_kind == "session"
+    assert workspace is None
+
+
+def test_dev_auto_login_uses_zero_query_workspace_fast_path() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    principal, workspace = asyncio.run(
+        authorizer.authorize(
+            _request(method="GET", cookie=""),
+            AccessRequirement(
+                permissions=frozenset({Permission.AUDIT_READ}),
+                workspace_source=WorkspaceSource.HEADER,
+                allow_api_key=True,
+            ),
+        )
+    )
+
+    assert principal == Principal(
+        auth_kind="development",
+        actor_id="dev:local",
+    )
+    assert principal.audit_actor_type == "development"
+    assert workspace is not None
+    assert workspace.workspace_id == "ws_default"
+    assert workspace.organization_id == "org_default"
+    assert workspace.role is WorkspaceRole.OWNER
+    assert repository.mock_calls == [call.set_workspace_scope("ws_default")]
+
+
+def test_dev_auto_login_never_replaces_invalid_credentials() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_api_key_by_token_hash = AsyncMock(return_value=None)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(
+                    method="GET",
+                    cookie="",
+                    authorization="Bearer invalid-api-key",
+                ),
+                AccessRequirement(
+                    workspace_source=WorkspaceSource.HEADER,
+                    allow_api_key=True,
+                ),
+            )
+        )
+
+    assert error.value.status_code == 401
+    repository.get_api_key_by_token_hash.assert_awaited_once()
+    repository.set_workspace_scope.assert_not_called()
+
+
+def test_dev_auto_login_rejects_non_loopback_requests() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(
+                    method="GET",
+                    cookie="",
+                    client_host="192.0.2.10",
+                ),
+                AccessRequirement(
+                    workspace_source=WorkspaceSource.HEADER,
+                    allow_api_key=True,
+                ),
+            )
+        )
+
+    assert error.value.status_code == 401
+    assert repository.mock_calls == []
+
+
+def test_dev_auto_login_rejects_other_workspaces_without_querying() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    with pytest.raises(HTTPException, match="配置的 Workspace") as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(
+                    method="GET",
+                    cookie="",
+                    workspace_id="ws_other",
+                ),
+                AccessRequirement(
+                    workspace_source=WorkspaceSource.HEADER,
+                    allow_api_key=True,
+                ),
+            )
+        )
+
+    assert error.value.status_code == 403
+    assert repository.mock_calls == []
+
+
+def test_dev_auto_login_does_not_open_account_management() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(method="GET", cookie=""),
+                AccessRequirement(),
+            )
+        )
+
+    assert error.value.status_code == 401
+    assert repository.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    ("cookie", "authorization", "expected_status"),
+    [
+        ("artifex_session=raw-session", "Bearer api-token", 400),
+        ("", None, 401),
+        ("", "Basic api-token", 401),
+        ("", "Bearer", 401),
+    ],
+)
+def test_request_authorizer_rejects_ambiguous_or_malformed_credentials(
+    cookie: str,
+    authorization: str | None,
+    expected_status: int,
+) -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(repository, _settings())
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(
+                    method="GET",
+                    cookie=cookie,
+                    authorization=authorization,
+                ),
+                AccessRequirement(),
+            )
+        )
+
+    assert error.value.status_code == expected_status
+    if expected_status == 401:
+        assert error.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.parametrize("session_state", ["missing", "revoked", "expired", "inactive"])
+def test_request_authorizer_rejects_invalid_session_states(
+    session_state: str,
+) -> None:
+    now = datetime.now(UTC)
+    user = User(
+        user_id="usr_1",
+        email="user@example.com",
+        email_normalized="user@example.com",
+        display_name="User",
+        status="inactive" if session_state == "inactive" else "active",
+    )
+    session = AuthSession(
+        session_id="ses_1",
+        user_id=user.user_id,
+        token_hash=hash_secret("raw-session"),
+        csrf_token_hash=hash_secret("csrf-token"),
+        expires_at=(
+            now - timedelta(seconds=1)
+            if session_state == "expired"
+            else now + timedelta(hours=1)
+        ),
+        revoked_at=now if session_state == "revoked" else None,
+        last_seen_at=now,
+    )
+    record = None if session_state == "missing" else SessionRecord(session, user)
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session_by_token_hash = AsyncMock(return_value=record)
+    authorizer = RequestAuthorizer(repository, _settings())
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(method="GET", cookie="artifex_session=raw-session"),
+                AccessRequirement(),
+            )
+        )
+
+    assert error.value.status_code == 401
+    assert error.value.headers == {"WWW-Authenticate": "Bearer"}
+    repository.get_session_by_token_hash.assert_awaited_once_with(
+        hash_secret("raw-session")
+    )
+
+
+@pytest.mark.parametrize(
+    ("any_permission", "expected_status"),
+    [(True, None), (False, 403)],
+)
+def test_request_authorizer_enforces_all_or_any_workspace_permissions(
+    any_permission: bool,
+    expected_status: int | None,
+) -> None:
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id="org_1",
+        name="One",
+        slug="one",
+    )
+    membership = WorkspaceMembership(
+        workspace_id=workspace.workspace_id,
+        user_id="usr_1",
+        role="viewer",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace_access = AsyncMock(
+        return_value=WorkspaceAccessRecord(workspace, membership)
+    )
+    authorizer = RequestAuthorizer(repository, _settings())
+    authorizer._authenticate = AsyncMock(  # type: ignore[method-assign]
+        return_value=(
+            Principal(
+                auth_kind="session",
+                actor_id="usr_1",
+                user_id="usr_1",
+                session_id="ses_1",
+            ),
+            None,
+        )
+    )
+    request = _request(method="GET", cookie="", workspace_id="ws_1")
+    requirement = AccessRequirement(
+        permissions=frozenset({Permission.DATA_READ, Permission.DATA_MANAGE}),
+        workspace_source=WorkspaceSource.HEADER,
+        any_permission=any_permission,
+    )
+
+    if expected_status is not None:
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(authorizer.authorize(request, requirement))
+        assert error.value.status_code == expected_status
+        repository.set_workspace_scope.assert_not_called()
+        return
+
+    principal, context = asyncio.run(authorizer.authorize(request, requirement))
+
+    assert principal.user_id == "usr_1"
+    assert context is not None
+    assert context.workspace_id == "ws_1"
+    assert context.role is WorkspaceRole.VIEWER
+    assert request.state.principal is principal
+    assert request.state.workspace_context is context
+    repository.set_workspace_scope.assert_called_once_with("ws_1")
+
+
+def test_request_authorizer_rejects_cross_workspace_api_key() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(repository, _settings())
+    authorizer._authenticate = AsyncMock(  # type: ignore[method-assign]
+        return_value=(
+            Principal(
+                auth_kind="api_key",
+                actor_id="api_key:key_1",
+                api_key_id="key_1",
+            ),
+            "ws_allowed",
+        )
+    )
+
+    with pytest.raises(HTTPException, match="不属于当前 Workspace") as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(method="GET", cookie="", workspace_id="ws_other"),
+                AccessRequirement(
+                    workspace_source=WorkspaceSource.HEADER,
+                    allow_api_key=True,
+                ),
+            )
+        )
+
+    assert error.value.status_code == 403
+    repository.get_api_key.assert_not_called()
+    repository.set_workspace_scope.assert_not_called()
+
+
+def test_request_authorizer_requires_explicit_bootstrap_route_opt_in() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(repository, _settings())
+    principal = Principal(
+        auth_kind="session",
+        actor_id="usr_owner",
+        user_id="usr_owner",
+        session_id="ses_bootstrap",
+        bootstrap_restricted=True,
+    )
+    authorizer._authenticate = AsyncMock(  # type: ignore[method-assign]
+        return_value=(principal, None)
+    )
+    request = _request(method="POST", cookie="")
+
+    with pytest.raises(HTTPException, match="首次登录") as error:
+        asyncio.run(authorizer.authorize(request, AccessRequirement()))
+    assert error.value.status_code == 403
+
+    returned_principal, workspace = asyncio.run(
+        authorizer.authorize(
+            request,
+            AccessRequirement(bootstrap_allowed=True),
+        )
+    )
+    assert returned_principal is principal
+    assert workspace is None
+
+
+def test_account_management_requirement_rejects_api_keys_before_workspace_access(
+) -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(repository, _settings())
+    authorizer._authenticate = AsyncMock(  # type: ignore[method-assign]
+        return_value=(
+            Principal(
+                auth_kind="api_key",
+                actor_id="api_key:key_1",
+                api_key_id="key_1",
+            ),
+            "ws_1",
+        )
+    )
+
+    with pytest.raises(HTTPException, match="API Key") as error:
+        asyncio.run(
+            authorizer.authorize(
+                _request(method="GET", cookie=""),
+                AccessRequirement(
+                    workspace_source=WorkspaceSource.PATH,
+                    allow_api_key=False,
+                ),
+            )
+        )
+
+    assert error.value.status_code == 403
+    repository.get_workspace.assert_not_called()
+
+
+def test_workspace_scope_filters_reads_and_rejects_cross_scope_writes() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(
+        engine,
+        tables=[
+            Organization.__table__,
+            Workspace.__table__,
+            DataSource.__table__,
+        ],
+    )
+    with Session(engine) as session:
+        set_workspace_scope_bypass(session)
+        session.add(Organization(organization_id="org_1", name="Org", slug="org"))
+        session.add_all(
+            [
+                Workspace(
+                    workspace_id="ws_1",
+                    organization_id="org_1",
+                    name="One",
+                    slug="one",
+                ),
+                Workspace(
+                    workspace_id="ws_2",
+                    organization_id="org_1",
+                    name="Two",
+                    slug="two",
+                ),
+                _data_source("source_1", "ws_1"),
+                _data_source("source_2", "ws_2"),
+            ]
+        )
+        session.commit()
+
+    with Session(engine) as session:
+        set_workspace_scope(session, "ws_1")
+        rows = tuple(session.scalars(select(DataSource)))
+        assert [row.source_id for row in rows] == ["source_1"]
+        assert session.get(DataSource, "source_2") is None
+        created = _data_source("source_3", "ws_2")
+        session.add(created)
+        session.flush()
+        assert created.workspace_id == "ws_1"
+
+    with Session(engine) as session:
+        with pytest.raises(WorkspaceScopeViolation, match="显式设置"):
+            tuple(session.scalars(select(DataSource)))
+        set_workspace_scope_bypass(session)
+        foreign = session.get(DataSource, "source_2")
+        assert foreign is not None
+        set_workspace_scope(session, "ws_1")
+        foreign.description = "cross-workspace mutation"
+        with pytest.raises(WorkspaceScopeViolation):
+            session.flush()
+
+
+def test_new_organization_clones_published_default_field_catalog() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    field_repository = MagicMock()
+    field_repository.clone_published_catalog = AsyncMock(return_value=31)
+    service = WorkspaceService(repository, field_repository, _settings())
+
+    result = asyncio.run(
+        service.create_organization(
+            user_id="usr_owner",
+            organization_name="Example Org",
+            workspace_name="Production",
+        )
+    )
+
+    field_repository.clone_published_catalog.assert_awaited_once_with(
+        source_workspace_id="ws_default",
+        target_workspace_id=result.workspace.workspace_id,
+    )
+    repository.flush.assert_awaited_once_with()
+
+
+def test_new_organization_fails_when_default_field_catalog_is_missing() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    field_repository = MagicMock()
+    field_repository.clone_published_catalog = AsyncMock(return_value=0)
+    service = WorkspaceService(repository, field_repository, _settings())
+
+    with pytest.raises(WorkspaceConflictError, match="领域目录"):
+        asyncio.run(
+            service.create_organization(
+                user_id="usr_owner",
+                organization_name="Example Org",
+                workspace_name="Production",
+            )
+        )
+
+
+def test_workspace_invitation_is_reissued_with_atomic_database_upsert() -> None:
+    invitation = WorkspaceInvitation(
+        invitation_id="inv_existing",
+        workspace_id="ws_1",
+        email_normalized="member@example.com",
+        role="reviewer",
+        token_hash="old-token-hash",
+        invited_by_user_id="usr_owner",
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_user_by_email = AsyncMock(return_value=None)
+    repository.upsert_invitation = AsyncMock(return_value=invitation)
+    field_repository = MagicMock()
+    service = WorkspaceService(repository, field_repository, _settings())
+
+    result = asyncio.run(
+        service.invite_member(
+            "ws_1",
+            email="Member@Example.COM",
+            role=WorkspaceRole.REVIEWER,
+            invited_by_user_id="usr_owner",
+        )
+    )
+
+    assert result.invitation is invitation
+    upsert = repository.upsert_invitation.await_args.kwargs
+    assert upsert["workspace_id"] == "ws_1"
+    assert upsert["email_normalized"] == "member@example.com"
+    assert upsert["role"] == "reviewer"
+    assert upsert["token_hash"] == hash_secret(result.token)
+
+
+def test_accept_invitation_locks_normalized_email_before_account_lookup() -> None:
+    invitation = WorkspaceInvitation(
+        invitation_id="inv_1",
+        workspace_id="ws_1",
+        email_normalized="member@example.com",
+        role="reviewer",
+        token_hash=hash_secret("invitation-token"),
+        invited_by_user_id="usr_owner",
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id="org_1",
+        name="One",
+        slug="one",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_invitation_by_token_hash = AsyncMock(return_value=invitation)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.lock_email_identity = AsyncMock()
+    repository.get_user_by_email = AsyncMock(return_value=None)
+    repository.get_membership = AsyncMock(return_value=None)
+    repository.get_organization_membership = AsyncMock(return_value=None)
+    service = AuthService(repository, PasswordHasher(), _settings())
+
+    asyncio.run(
+        service.accept_invitation(
+            token="invitation-token",
+            password="a-secure-password",
+            display_name="Member",
+        )
+    )
+
+    repository.lock_email_identity.assert_awaited_once_with(
+        "member@example.com"
+    )
+    assert invitation.accepted_at is not None
+
+
+def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
+    schema = create_app().openapi()
+    security_schemes = schema["components"]["securitySchemes"]
+
+    assert security_schemes["SessionCookie"] == {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "artifex_session",
+        "description": "浏览器登录后签发的 HttpOnly 服务端会话 Cookie",
+    }
+    assert security_schemes["ApiKeyBearer"]["scheme"] == "bearer"
+    assert security_schemes["WorkspaceHeader"]["name"] == "X-Workspace-ID"
+    assert schema["paths"]["/api/v1/auth/login"]["post"].get("security") is None
+    assert "429" in schema["paths"]["/api/v1/auth/login"]["post"]["responses"]
+    assert schema["paths"]["/api/v1/auth/me"]["get"]["security"] == [
+        {"SessionCookie": []}
+    ]
+    assert schema["paths"]["/api/v1/data-sources"]["get"]["security"] == [
+        {"SessionCookie": [], "WorkspaceHeader": []},
+        {"ApiKeyBearer": [], "WorkspaceHeader": []},
+    ]
+    assert schema["paths"]["/api/v1/workspaces/{workspace_id}"]["patch"][
+        "security"
+    ] == [{"SessionCookie": []}]
+    assert schema["components"]["schemas"]["LoginRequest"][
+        "additionalProperties"
+    ] is False
+    assert schema["components"]["schemas"]["AssignableWorkspaceRole"][
+        "enum"
+    ] == ["admin", "data_manager", "reviewer", "analyst", "viewer"]
+    assert schema["components"]["schemas"]["ApiKeyRole"]["enum"] == [
+        "data_manager",
+        "reviewer",
+        "analyst",
+        "viewer",
+    ]
+    assert "actor_id" not in schema["components"]["schemas"][
+        "ReviewTransitionRequest"
+    ]["properties"]
+
+
+def _settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "auth_mode": "required",
+        "auth_dev_workspace_id": "ws_default",
+        "auth_dev_organization_id": "org_default",
+        "auth_session_cookie_name": "artifex_session",
+        "auth_session_ttl_seconds": 12 * 60 * 60,
+        "auth_bootstrap_session_ttl_seconds": 15 * 60,
+        "auth_invitation_ttl_seconds": 7 * 24 * 60 * 60,
+    }
+    values.update(overrides)
+    return Settings.model_construct(**values)
+
+
+def _request(
+    *,
+    method: str,
+    cookie: str,
+    csrf_token: str | None = None,
+    authorization: str | None = None,
+    workspace_id: str | None = None,
+    path_workspace_id: str | None = None,
+    client_host: str = "127.0.0.1",
+) -> Request:
+    headers: list[tuple[bytes, bytes]] = []
+    if cookie:
+        headers.append((b"cookie", cookie.encode("ascii")))
+    if csrf_token is not None:
+        headers.append((b"x-csrf-token", csrf_token.encode("ascii")))
+    if authorization is not None:
+        headers.append((b"authorization", authorization.encode("ascii")))
+    if workspace_id is not None:
+        headers.append((b"x-workspace-id", workspace_id.encode("ascii")))
+    return Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": "/api/v1/auth/logout",
+            "headers": headers,
+            "client": (client_host, 50000),
+            "path_params": (
+                {"workspace_id": path_workspace_id}
+                if path_workspace_id is not None
+                else {}
+            ),
+        }
+    )
+
+
+def _data_source(source_id: str, workspace_id: str) -> DataSource:
+    return DataSource(
+        source_id=source_id,
+        workspace_id=workspace_id,
+        name=source_id,
+        source_type="manual",
+        trust_level="medium",
+    )

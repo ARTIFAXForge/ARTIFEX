@@ -1,8 +1,11 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from artifex.models.enums import ReviewStatus
 from artifex.models.occupation_field import OccupationField
+from artifex.storage.postgres.workspace_scope import SKIP_WORKSPACE_SCOPE
 
 
 class OccupationFieldRepository:
@@ -16,7 +19,9 @@ class OccupationFieldRepository:
         await self._session.flush()
 
     async def get(self, code: str) -> OccupationField | None:
-        return await self._session.get(OccupationField, code)
+        return await self._session.scalar(
+            select(OccupationField).where(OccupationField.code == code)
+        )
 
     async def get_for_update(self, code: str) -> OccupationField | None:
         return await self._session.scalar(
@@ -55,6 +60,48 @@ class OccupationFieldRepository:
             .order_by(OccupationField.code)
         )
         return tuple(result.all())
+
+    async def clone_published_catalog(
+        self,
+        *,
+        source_workspace_id: str,
+        target_workspace_id: str,
+    ) -> int:
+        """Clone the published catalog for a newly created workspace."""
+
+        source_field = aliased(OccupationField, name="source_field")
+        statement = (
+            insert(OccupationField)
+            .from_select(
+                [
+                    OccupationField.workspace_id,
+                    OccupationField.code,
+                    OccupationField.display_name,
+                    OccupationField.description,
+                    OccupationField.status,
+                ],
+                select(
+                    literal(target_workspace_id),
+                    source_field.code,
+                    source_field.display_name,
+                    source_field.description,
+                    source_field.status,
+                ).where(
+                    source_field.workspace_id == source_workspace_id,
+                    source_field.status == ReviewStatus.PUBLISHED.value,
+                ),
+            )
+            .on_conflict_do_nothing(
+                index_elements=[
+                    OccupationField.workspace_id,
+                    OccupationField.code,
+                ]
+            )
+            .returning(OccupationField.code)
+            .execution_options(**{SKIP_WORKSPACE_SCOPE: True})
+        )
+        result = await self._session.scalars(statement)
+        return len(tuple(result))
 
 
 __all__ = ["OccupationFieldRepository"]

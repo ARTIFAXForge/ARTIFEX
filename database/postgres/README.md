@@ -38,6 +38,33 @@ database/postgres/
 | 关系层 | 岗位、技能、来源和证据关系 | `job_version_sources`、`job_version_skills`、`job_skill_evidences` |
 | 支撑层 | 审计与可靠同步 | `audit_logs`、`outbox_events` |
 
+## 账号与 Workspace 隔离
+
+`users`、`auth_identities`、`local_password_credentials` 和 `auth_sessions`
+保存全局账号与会话；飞书、钉钉和微信身份直接扩展 `auth_identities`，没有创建平行
+用户表。外部身份以 `(provider, provider_app_id, provider_user_id)` 唯一，同一用户对
+同一 provider 只允许一个绑定，数据库唯一约束是并发绑定的最终防线。微信
+`provider_user_id` 使用当前开放平台网站应用下的 `openid`，可选 `unionid` 另存，不能
+用昵称、邮箱或手机号替代。当前部署配置对每个 provider 只允许一个应用，因此用户侧
+采用 `(user_id, provider)` 唯一约束；身份侧仍保留 `provider_app_id`，以后支持多应用时
+可以在不混淆应用作用域的前提下把用户侧约束扩展为 `(user_id, provider, provider_app_id)`。
+
+`sso_oauth_states` 保存短期 OAuth 上下文。表中只有 state 和授权码的 SHA-256 摘要、
+provider、`login`/`bind` 操作、可信绑定用户、服务端配置的跳转目标和消费时间；不保存
+access token、refresh token 或明文授权码。`organizations`、`workspaces`、成员表、邀请
+和 API Key 保存租户成员关系。`auth_login_throttles` 只保存账号/IP 的 SHA-256 bucket
+key、尝试窗口和锁定时间，使所有后端实例共享登录限流状态，不保存原始邮箱或 IP。
+
+业务表统一带非空 `workspace_id` 并引用 `workspaces`。请求在授权完成后把 Workspace
+写入 SQLAlchemy Session；任何未设置 scope 的业务 ORM 读写都会 fail-closed。只有
+Worker 跨 Workspace 领取任务和新 Workspace 克隆默认领域目录等受控操作可以使用
+显式特权旁路。运维 CLI 必须指定或明确采用 `ws_default`，不能依赖无 scope 查询。
+
+Workspace 邀请以 `(workspace_id, email_normalized)` 为唯一槽位，重新邀请会原子替换
+token、角色和过期时间；接受邀请前按规范化邮箱获取事务级 advisory lock，避免并发
+邀请在不同 Workspace 中重复创建 User。创建 Organization 时会把 `ws_default` 的
+已发布 `occupation_fields` 克隆到首个 Workspace，因此默认领域目录必须先完成 seed。
+
 ## 实体关系
 
 ```mermaid
@@ -155,7 +182,7 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 `cleaning_result` 必须先通过 `contracts/data/job-cleaning.schema.json` 校验。抽取器
 只能引用其中实际存在的 `segment_id`，不得生成新的 segment ID。
 
-`content_hash` 相同的 canonical 行全局只能有一条：数据库通过部分唯一索引限制
+`content_hash` 相同的 canonical 行在同一 Workspace 只能有一条：数据库通过部分唯一索引限制
 `canonical_raw_posting_id IS NULL` 的记录。重复内容保留自己的原始来源与清洗结果，
 将 `canonical_raw_posting_id` 指向 canonical 行，并在后续处理时复用其已成功的抽取结果。
 
@@ -259,7 +286,7 @@ Worker 使用 `FOR UPDATE SKIP LOCKED` 在短事务内领取父任务和明细�
 | `created_at` | `timestamptz` | 创建时间 |
 | `finished_at` | `timestamptz` | 完成时间，可空 |
 
-相同 `extraction_fingerprint` 的成功运行全局只能有一条。Worker 在领取阶段先查询
+相同 `extraction_fingerprint` 的成功运行在同一 Workspace 只能有一条。Worker 在领取阶段先查询
 可复用的成功运行，但不会持锁调用 LLM。LLM 返回后，新的短保存事务才获取 fingerprint
 的事务级 advisory lock，并再次查询成功运行：命中时复用已有岗位版本并仅追加来源
 关联，未命中时在同一短事务内写入抽取结果。部分唯一索引继续防止异常恢复或其他写入
@@ -660,14 +687,20 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 | `payload` | `jsonb` |
 | `status` | `varchar(20)` |
 | `retry_count` | `integer` |
+| `locked_by` | `varchar(200)` |
+| `locked_until` | `timestamptz` |
+| `attempt_count` | `integer` |
 | `available_at` | `timestamptz` |
 | `processed_at` | `timestamptz` |
 | `last_error` | `text` |
 | `created_at` | `timestamptz` |
 
-该表已由 `20260719_0007` 创建。`status` 只允许 `pending`、`processed` 和
-`failed`，`retry_count` 不能为负数。`(status, available_at)` 的部分索引只覆盖
-`pending` 事件；`(aggregate_type, aggregate_id, created_at)` 用于按业务对象排障。
+该表由 `20260719_0007` 创建，并由 `20260809_0026` 增加图同步 lease。
+`status` 只允许 `pending`、`processed` 和 `failed`，`retry_count`、`attempt_count`
+不能为负数，`locked_by` 与 `locked_until` 必须同时为空或同时有值。pending 部分
+索引按 `status + locked_until + available_at + created_at` 支撑到期重领；aggregate
+索引按 `workspace_id + aggregate_type + aggregate_id + status + created_at + event_id`
+支撑同一业务对象的稳定顺序检查。
 升级 migration 时，会为数据库中每个岗位最新的已发布版本补一条
 `job.published` 事件，防止启用同步后遗漏历史数据。
 
@@ -683,11 +716,18 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 标记 outbox event 已处理
 ```
 
-Worker 使用 `FOR UPDATE SKIP LOCKED` 领取事件，并在持有该行锁的 PostgreSQL
-事务中读取权威快照。Neo4j 幂等写成功后，Worker 才把事件标记为 `processed` 并
-提交 PostgreSQL。若进程死在 Neo4j 提交后、PostgreSQL 提交前，行锁会随事务回滚，
-事件仍为 `pending`，下一次执行会安全重放。可重试错误使用指数退避；达到上限后
-进入 `failed` 并保留 `last_error`，可通过修复依赖后全量重建恢复图谱。
+GraphSyncWorker 使用 `FOR UPDATE SKIP LOCKED` 在短事务中领取事件、写入
+`locked_by`、`locked_until` 和递增的 `attempt_count`，提交后才读取 PostgreSQL
+权威快照并调用 Neo4j。读取投影也是独立短 Session，Neo4j 网络等待期间不保留
+PostgreSQL 事务或行锁。完成、失败、续租和取消清理都必须重新锁定事件，并同时
+匹配 `locked_by + attempt_count`；租约丢失的旧 Worker 没有落账权限。
+
+领取查询不会越过同一 Workspace、同一 `aggregate_type + aggregate_id` 下更早的
+`pending` 事件；稳定顺序为 `created_at + event_id`。`job.published` 与
+`job.archived` 都使用 `job` aggregate，技能事件使用 `skill` aggregate。不同
+aggregate 仍可由多个进程并行。若进程死在 Neo4j 提交后、PostgreSQL 落账前，租约
+到期后事件会被安全重放；可重试错误使用指数退避，达到上限后进入 `failed` 并保留
+`last_error`。
 
 ### `graph_snapshots`
 
@@ -733,7 +773,7 @@ CREATE INDEX idx_skills_category_status
     ON skills (category, status);
 
 CREATE INDEX idx_outbox_events_pending
-    ON outbox_events (status, available_at)
+    ON outbox_events (status, locked_until, available_at, created_at)
     WHERE status = 'pending';
 
 CREATE INDEX ix_graph_snapshots_field_created_at
@@ -762,17 +802,26 @@ CREATE INDEX ix_graph_snapshots_field_created_at
     `20260720_0009` 创建）
 14. `job_version_skills`、`job_skill_evidences`（已由 `20260719_0006` 创建）
 15. `audit_logs`（已由 `20260720_0009` 创建）
-16. `outbox_events`（已由 `20260719_0007` 创建）
+16. `outbox_events`（由 `20260719_0007` 创建，`20260809_0026` 增加图同步 lease
+    与 aggregate 顺序索引）
 17. `graph_snapshots`（已由 `20260727_0014` 创建）
-18. 简历域表（由 `20260803_0019` 创建基础表，`20260804_0020` 增强技能关系）：
+18. 简历域表（由 `20260803_0019` 创建基础表，`20260804_0020` 增强技能关系，
+    `20260805_0021` 增加新技能审核队列，`20260805_0022` 增加解析审核策略）：
     `resumes`、`resume_parse_runs`、`resume_skills`、
-    `resume_skill_aliases`、`resume_skill_relations`、`resume_run_skills`、
-    `resume_job_skill_mappings`
+    `resume_skill_aliases`、`resume_skill_relations`、
+    `resume_skill_review_candidates`、`resume_run_skills`、`resume_job_skill_mappings`
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
 `resume_skill_relations` 保存上下位、相关和禁止等价关系，`resume_run_skills` 保存
 规则融合后的置信度以及 resolved、needs_review、unresolved 或 ambiguous 状态。
+目录外技能以规范化名称聚合到 `resume_skill_review_candidates`。人工审核通过后创建
+`resume_skills` 和必要别名，并将关联的 `resume_run_skills` 回写为 `resolved`；驳回后
+保留候选及证据用于审计，并将关联记录标为 `unresolved`。该目录是简历抽取的受控词表，
+不直接等同于岗位技能目录。
+`resume_parse_runs.skill_review_mode` 保存每次解析采用的技能审核策略：`manual`
+会将目录外技能送入审核队列，`skip` 会直接返回抽取结果并将目录外技能标记为
+`unresolved`，不会写入审核队列或正式技能目录。
 未来人岗匹配通过
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 

@@ -84,7 +84,7 @@ def test_upsert_publishes_and_only_updates_changed_rows() -> None:
     )
     sql = str(compiled)
 
-    assert "ON CONFLICT (code) DO UPDATE" in sql
+    assert "ON CONFLICT (workspace_id, code) DO UPDATE" in sql
     assert "status = excluded.status" in sql
     assert "IS DISTINCT FROM excluded.display_name" in sql
     statuses = [
@@ -94,6 +94,13 @@ def test_upsert_publishes_and_only_updates_changed_rows() -> None:
     ]
     assert len(statuses) == 31
     assert set(statuses) == {"published"}
+    workspace_ids = [
+        value
+        for key, value in compiled.params.items()
+        if key.startswith("workspace_id_m")
+    ]
+    assert len(workspace_ids) == 31
+    assert set(workspace_ids) == {"ws_default"}
 
 
 def test_seed_summary_distinguishes_create_update_and_unchanged() -> None:
@@ -130,3 +137,4 @@ def test_dry_run_argument_does_not_imply_confirmation_bypass() -> None:
 
     assert args.dry_run is True
     assert args.yes is False
+    assert args.workspace_id == "ws_default"

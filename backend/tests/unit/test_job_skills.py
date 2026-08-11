@@ -9,6 +9,7 @@ from artifex.models import Base
 from artifex.models.job import Job
 from artifex.models.skill import Skill
 from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 def make_job(*, current_version: int = 1) -> Job:
@@ -41,6 +42,7 @@ def make_skill(
 
 def test_repository_creates_first_extracted_job_version() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     job = make_job()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[job.job_id, job])
@@ -66,9 +68,13 @@ def test_repository_creates_first_extracted_job_version() -> None:
     session.flush.assert_awaited_once_with()
     assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
     assert "job-id:" in str(session.execute.await_args.args[0])
-    assert session.execute.await_args.args[1] == {"job_id": job.job_id}
+    assert session.execute.await_args.args[1] == {
+        "job_id": f"ws_default:{job.job_id}"
+    }
     insert_query = session.scalar.await_args_list[0].args[0]
-    assert "source_posting" in insert_query.compile().params.values()
+    insert_parameters = set(insert_query.compile().params.values())
+    assert "source_posting" in insert_parameters
+    assert "ws_default" in insert_parameters
     lock_query = session.scalar.await_args_list[1].args[0]
     assert lock_query._for_update_arg is not None
     assert job.job_id in lock_query.compile().params.values()
@@ -76,6 +82,7 @@ def test_repository_creates_first_extracted_job_version() -> None:
 
 def test_repository_increments_existing_job_version_under_lock() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     job = make_job(current_version=2)
     session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[None, job])
@@ -104,6 +111,7 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
 
 def test_repository_does_not_reuse_job_by_normalized_name() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     separate_job = Job(
         job_id="job_source_posting_002",
         identity_type="source_posting",
@@ -138,6 +146,7 @@ def test_repository_does_not_reuse_job_by_normalized_name() -> None:
 
 def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     skill = make_skill()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(return_value=skill)
@@ -158,6 +167,7 @@ def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
 
 def test_repository_resolves_existing_alias_before_inserting() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     skill = make_skill()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[None, skill])
@@ -177,6 +187,7 @@ def test_repository_resolves_existing_alias_before_inserting() -> None:
 
 def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     created = make_skill(skill_id="skill_proposed")
     session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[None, None, created])
@@ -200,6 +211,7 @@ def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
 
 def test_repository_resolves_archived_skill_to_merge_target() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     archived = make_skill(
         skill_id="skill_old",
         status="archived",
@@ -224,6 +236,7 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
 
 def test_repository_rejects_archived_skill_without_merge_target() -> None:
     session = MagicMock()
+    set_workspace_scope(session, "ws_default")
     archived = make_skill(skill_id="skill_old", status="archived")
     session.execute = AsyncMock()
     session.scalar = AsyncMock(return_value=archived)
@@ -267,6 +280,10 @@ def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:
     assert indexes["ix_jobs_normalized_name"].unique is False
     concept_name_index = indexes["uq_jobs_concept_normalized_name"]
     assert concept_name_index.unique is True
+    assert tuple(concept_name_index.columns.keys()) == (
+        "workspace_id",
+        "normalized_name",
+    )
     assert "identity_type = 'concept'" in str(
         concept_name_index.dialect_options["postgresql"]["where"]
     )

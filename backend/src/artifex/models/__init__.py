@@ -1,6 +1,7 @@
 """Domain and persistence models."""
 
 from artifex.models.audit import AuditLog
+from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
     Base,
     DataSource,
@@ -28,6 +29,28 @@ from artifex.models.import_task import (
     # RawJobPosting,
     TaskStatus,
 )
+from artifex.models.identity import (
+    AuthIdentity,
+    AuthLoginThrottle,
+    AuthSession,
+    LocalPasswordCredential,
+    Organization,
+    OrganizationMembership,
+    SSOOAuthState,
+    User,
+    Workspace,
+    WorkspaceApiKey,
+    WorkspaceInvitation,
+    WorkspaceMembership,
+)
+from artifex.models.matching import (
+    LearningPathStep,
+    MatchResult,
+    MatchStatus,
+    RecommendationItem,
+    RecommendationPriority,
+    SkillMatchType,
+)
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
 from artifex.models.skill_pair_review import SkillPairReviewRecord
@@ -44,13 +67,21 @@ from artifex.models.resume import (
     ResumeSkillAlias,
     ResumeSkillRelation,
     ResumeSkillRelationType,
+    ResumeSkillReviewCandidate,
+    ResumeSkillReviewMode,
+    ResumeSkillReviewStatus,
     ResumeSkillResolutionMethod,
     ResumeSkillResolutionStatus,
 )
 
 __all__ = [
     "AuditLog",
+    "AuthIdentity",
+    "AuthLoginThrottle",
+    "AuthSession",
     "Base",
+    "DEFAULT_ORGANIZATION_ID",
+    "DEFAULT_WORKSPACE_ID",
     "DataSource",
     "DataSourceStatus",
     "SourceType",
@@ -73,8 +104,23 @@ __all__ = [
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
+    "LearningPathStep",
+    "LocalPasswordCredential",
+    "MatchResult",
+    "MatchStatus",
+    "Organization",
+    "OrganizationMembership",
+    "SSOOAuthState",
     "RawJobPosting",
+    "RecommendationItem",
+    "RecommendationPriority",
+    "SkillMatchType",
     "TaskStatus",
+    "User",
+    "Workspace",
+    "WorkspaceApiKey",
+    "WorkspaceInvitation",
+    "WorkspaceMembership",
     "OutboxEvent",
     "OutboxEventType",
     "OutboxStatus",
@@ -89,6 +135,9 @@ __all__ = [
     "ResumeSkillAlias",
     "ResumeSkillRelation",
     "ResumeSkillRelationType",
+    "ResumeSkillReviewCandidate",
+    "ResumeSkillReviewMode",
+    "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
 ]

@@ -1,4 +1,5 @@
-MATCH (job:Job {job_id: $job_id})-[:SUPPORTED_BY]->(evidence:Evidence)
+MATCH (job:Job {workspace_id: $workspace_id, job_id: $job_id})-[:SUPPORTED_BY]->
+      (evidence:Evidence {workspace_id: $workspace_id})
 OPTIONAL MATCH (evidence)-[:FROM_SOURCE]->(source:Source)
 RETURN properties(evidence) AS evidence,
        properties(source) AS source

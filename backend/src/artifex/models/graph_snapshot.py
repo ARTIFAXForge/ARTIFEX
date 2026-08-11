@@ -8,10 +8,11 @@ from sqlalchemy import DateTime, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
-class GraphSnapshot(Base):
+class GraphSnapshot(WorkspaceScoped, Base):
     __tablename__ = "graph_snapshots"
 
     snapshot_id: Mapped[str] = mapped_column(

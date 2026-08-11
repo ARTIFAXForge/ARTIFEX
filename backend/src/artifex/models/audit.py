@@ -8,10 +8,11 @@ from sqlalchemy import DateTime, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
-class AuditLog(Base):
+class AuditLog(WorkspaceScoped, Base):
     __tablename__ = "audit_logs"
 
     audit_id: Mapped[str] = mapped_column(

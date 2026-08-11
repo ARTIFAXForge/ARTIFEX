@@ -12,8 +12,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning.resume import RESUME_PARSER_VERSION
-from artifex.extraction.resume import ResumeExtractor, build_resume_extraction_fingerprint
-from artifex.models.resume import Resume, ResumeParseRun, ResumeParseStatus
+from artifex.extraction.resume import (
+    ResumeExtractor,
+    build_resume_extraction_fingerprint,
+)
+from artifex.models.resume import (
+    Resume,
+    ResumeParseRun,
+    ResumeParseStatus,
+    ResumeSkillReviewMode,
+)
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 
@@ -43,6 +51,7 @@ class ResumeAcceptedResult:
     resume_id: str
     file_name: str
     parse_status: str
+    skill_review_mode: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +59,7 @@ class ResumeDetailResult:
     resume_id: str
     file_name: str
     parse_status: str
+    skill_review_mode: str
     candidate_profile: dict[str, Any] | None
     warnings: list[str]
     failure: dict[str, str] | None
@@ -76,6 +86,7 @@ class ResumeService:
         file_name: str | None,
         declared_content_type: str | None,
         content: bytes,
+        skill_review_mode: ResumeSkillReviewMode = ResumeSkillReviewMode.MANUAL,
     ) -> ResumeAcceptedResult:
         safe_name = _safe_file_name(file_name)
         if not content:
@@ -93,6 +104,7 @@ class ResumeService:
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
             extractor_version=self._extractor.extractor_version,
+            skill_review_mode=skill_review_mode.value,
         )
         await self._file_storage.save(object_key, content)
         try:
@@ -114,6 +126,7 @@ class ResumeService:
                     run_no=1,
                     status=ResumeParseStatus.PENDING.value,
                     attempt_count=0,
+                    skill_review_mode=skill_review_mode.value,
                     model_name=self._extractor.model_name,
                     parser_version=RESUME_PARSER_VERSION,
                     prompt_version=self._extractor.prompt_version,
@@ -132,6 +145,7 @@ class ResumeService:
             resume_id=resume_id,
             file_name=safe_name,
             parse_status=ResumeParseStatus.PENDING.value,
+            skill_review_mode=skill_review_mode.value,
         )
 
     async def get(self, resume_id: str) -> ResumeDetailResult:
@@ -155,6 +169,7 @@ class ResumeService:
             resume_id=resume.resume_id,
             file_name=resume.original_file_name,
             parse_status=run.status,
+            skill_review_mode=run.skill_review_mode,
             candidate_profile=profile,
             warnings=list(run.warnings or []),
             failure=failure,

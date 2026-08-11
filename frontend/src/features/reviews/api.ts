@@ -1,4 +1,5 @@
-import { apiRequest } from '../../api/client'
+import { apiRequest } from '../../api/client.ts'
+import { buildReviewTransitionPath } from './reviewRequests.ts'
 
 export type ReviewStatus =
   | 'draft'
@@ -46,6 +47,22 @@ export type GetReviewItemsOptions = {
   signal?: AbortSignal
 }
 
+export type ReviewTransitionInput = {
+  action: ReviewAction
+  expected_status: ReviewStatus
+  note?: string
+}
+
+export type ReviewTransitionResult = {
+  resource_type: ReviewResourceType
+  resource_id: string
+  action: ReviewAction
+  from_status: ReviewStatus
+  status: ReviewStatus
+  allowed_actions: ReviewAction[]
+  audit_id: string
+}
+
 export function getReviewItems(
   options: GetReviewItemsOptions = {},
 ): Promise<ReviewItemPage> {
@@ -65,5 +82,21 @@ export function getReviewItems(
   return apiRequest<ReviewItemPage>(
     `/review-items?${query.toString()}`,
     { signal: options.signal },
+  )
+}
+
+export function transitionReviewItem(
+  resourceType: ReviewResourceType,
+  resourceId: string,
+  input: ReviewTransitionInput,
+  signal?: AbortSignal,
+): Promise<ReviewTransitionResult> {
+  return apiRequest<ReviewTransitionResult>(
+    buildReviewTransitionPath(resourceType, resourceId),
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal,
+    },
   )
 }

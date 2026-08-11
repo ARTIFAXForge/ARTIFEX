@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from artifex.core.settings import Settings
 from artifex.llm import LLMCapacityLimiter, create_llm_model
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_runner import (
     ClusterExecutionOutcome,
@@ -69,6 +70,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--report",
         type=Path,
         help="可选 JSON 报告路径；包含候选判定、簇和复杂度指标",
+    )
+    parser.add_argument(
+        "--workspace-id",
+        default=DEFAULT_WORKSPACE_ID,
+        help=f"只解析指定 Workspace 的技能，默认 {DEFAULT_WORKSPACE_ID}",
     )
     parser.add_argument(
         "--no-llm-review",
@@ -175,7 +181,10 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
 
     settings = Settings()
     engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=args.workspace_id,
+    )
     resolver = JointOpenWorldSkillResolver(policy)
     llm_client = None
     try:
@@ -188,6 +197,7 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
                 LLMCapacityLimiter(settings.llm_concurrency),
             )
         database_name = await get_database_name(engine)
+        print(f"目标 Workspace：{args.workspace_id}")
         run_lock = SkillResolutionRunLock(engine)
         interactive_apply = args.apply and not args.yes
         if interactive_apply:

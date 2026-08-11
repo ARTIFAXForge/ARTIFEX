@@ -35,6 +35,10 @@ EXTRACTION_ENV_KEYS = (
     "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS",
     "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
 )
+GRAPH_SYNC_ENV_KEYS = (
+    "ARTIFEX_GRAPH_SYNC_LEASE_SECONDS",
+    "ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS",
+)
 POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_HOST",
     "ARTIFEX_POSTGRES_PORT",
@@ -61,6 +65,44 @@ QDRANT_ENV_KEYS = (
     "ARTIFEX_QDRANT_API_KEY",
     "ARTIFEX_QDRANT_TIMEOUT_SECONDS",
 )
+AUTH_ENV_KEYS = (
+    "ARTIFEX_AUTH_SESSION_COOKIE_NAME",
+    "ARTIFEX_AUTH_CSRF_COOKIE_NAME",
+    "ARTIFEX_AUTH_MODE",
+    "ARTIFEX_AUTH_DEV_WORKSPACE_ID",
+    "ARTIFEX_AUTH_DEV_ORGANIZATION_ID",
+    "ARTIFEX_AUTH_SESSION_TTL_SECONDS",
+    "ARTIFEX_AUTH_BOOTSTRAP_SESSION_TTL_SECONDS",
+    "ARTIFEX_AUTH_BOOTSTRAP_CREDENTIAL_TTL_SECONDS",
+    "ARTIFEX_AUTH_INVITATION_TTL_SECONDS",
+    "ARTIFEX_AUTH_LOGIN_WINDOW_SECONDS",
+    "ARTIFEX_AUTH_LOGIN_ACCOUNT_ATTEMPT_LIMIT",
+    "ARTIFEX_AUTH_LOGIN_IP_ATTEMPT_LIMIT",
+    "ARTIFEX_AUTH_LOGIN_LOCKOUT_SECONDS",
+    "ARTIFEX_AUTH_COOKIE_SECURE",
+    "ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH",
+    "ARTIFEX_AUTH_ENABLED_METHODS",
+    "ARTIFEX_FEISHU_APP_ID",
+    "ARTIFEX_FEISHU_APP_SECRET",
+    "ARTIFEX_FEISHU_REDIRECT_URI",
+    "ARTIFEX_DINGTALK_APP_KEY",
+    "ARTIFEX_DINGTALK_APP_SECRET",
+    "ARTIFEX_DINGTALK_REDIRECT_URI",
+    "ARTIFEX_WECHAT_APP_ID",
+    "ARTIFEX_WECHAT_APP_SECRET",
+    "ARTIFEX_WECHAT_REDIRECT_URI",
+    "ARTIFEX_SSO_STATE_TTL_SECONDS",
+    "ARTIFEX_SSO_HTTP_TIMEOUT_SECONDS",
+    "ARTIFEX_SSO_LOGIN_SUCCESS_REDIRECT_URI",
+    "ARTIFEX_SSO_BIND_SUCCESS_REDIRECT_URI",
+    "ARTIFEX_SSO_ERROR_REDIRECT_URI",
+)
+
+
+@pytest.fixture(autouse=True)
+def clear_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in AUTH_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
 
 
 def clear_llm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,6 +117,11 @@ def clear_postgres_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def clear_extraction_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in EXTRACTION_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def clear_graph_sync_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in GRAPH_SYNC_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
 
@@ -151,6 +198,7 @@ def test_settings_read_namespaced_llm_environment(
 def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
     clear_extraction_environment(monkeypatch)
+    clear_graph_sync_environment(monkeypatch)
     clear_qdrant_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
@@ -167,6 +215,10 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
+    assert settings.embedded_workers_enabled is True
+    assert settings.auth_mode == "required"
+    assert settings.auth_dev_workspace_id == "ws_default"
+    assert settings.auth_dev_organization_id == "org_default"
     assert settings.extraction_task_concurrency == 200
     assert settings.import_worker_concurrency == 200
     assert settings.llm_concurrency == 50
@@ -190,6 +242,8 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.skill_resolution_llm_max_output_tokens == 4096
     assert settings.skill_resolution_llm_max_continuation_pages == 16
     assert settings.graph_sync_poll_interval_seconds == 1.0
+    assert settings.graph_sync_lease_seconds == 300.0
+    assert settings.graph_sync_lease_renew_interval_seconds == 60.0
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
     assert settings.graph_sync_retry_max_seconds == 300.0
@@ -271,6 +325,24 @@ def test_settings_reject_lease_renewal_not_shorter_than_lease() -> None:
         )
 
 
+def test_settings_reject_graph_sync_renewal_not_shorter_than_lease() -> None:
+    with pytest.raises(ValidationError, match="graph_sync_lease"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            graph_sync_lease_seconds=30,
+            graph_sync_lease_renew_interval_seconds=30,
+        )
+
+
 def test_settings_reject_database_concurrency_above_pool_capacity() -> None:
     with pytest.raises(ValidationError, match="连接池总容量"):
         Settings(
@@ -341,6 +413,7 @@ def test_settings_read_runtime_environment(
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_ENV", "production")
+    monkeypatch.setenv("ARTIFEX_EMBEDDED_WORKERS_ENABLED", "false")
 
     settings = Settings(
         _env_file=None,
@@ -350,6 +423,129 @@ def test_settings_read_runtime_environment(
     )
 
     assert settings.environment == "production"
+    assert settings.embedded_workers_enabled is False
+
+
+def test_settings_disable_embedded_workers_by_default_outside_development(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.delenv("ARTIFEX_EMBEDDED_WORKERS_ENABLED", raising=False)
+
+    production = Settings(
+        _env_file=None,
+        environment="production",
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+    dedicated_worker = Settings(
+        _env_file=None,
+        environment="production",
+        embedded_workers_enabled=True,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert production.embedded_workers_enabled is False
+    assert dedicated_worker.embedded_workers_enabled is True
+
+
+@pytest.mark.parametrize("environment", ["production", "prod", "test"])
+def test_settings_reject_dev_auto_login_outside_development(
+    environment: str,
+) -> None:
+    with pytest.raises(ValidationError, match="仅允许在 development 环境启用"):
+        Settings(
+            _env_file=None,
+            environment=environment,
+            auth_mode="dev_auto_login",
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+        )
+
+
+def test_settings_default_to_password_only() -> None:
+    settings = _settings_for_auth()
+
+    assert [method.value for method in settings.enabled_auth_methods] == ["password"]
+
+
+def test_settings_parse_all_configured_auth_methods() -> None:
+    settings = _settings_for_auth(
+        auth_enabled_methods="password,feishu,dingtalk,wechat",
+        feishu_app_id="cli_feishu",
+        feishu_app_secret="feishu-secret",
+        feishu_redirect_uri="https://api.example.com/auth/feishu/callback",
+        dingtalk_app_key="ding-app-key",
+        dingtalk_app_secret="dingtalk-secret",
+        dingtalk_redirect_uri="https://api.example.com/auth/dingtalk/callback",
+        wechat_app_id="wx-app-id",
+        wechat_app_secret="wechat-secret",
+        wechat_redirect_uri="https://api.example.com/auth/wechat/callback",
+    )
+
+    assert [method.value for method in settings.enabled_auth_methods] == [
+        "password",
+        "feishu",
+        "dingtalk",
+        "wechat",
+    ]
+
+
+def test_settings_reject_unknown_auth_method() -> None:
+    with pytest.raises(ValidationError, match="UNKNOWN_AUTH_METHOD"):
+        _settings_for_auth(auth_enabled_methods="password,magic")
+
+
+def test_settings_reject_empty_auth_methods() -> None:
+    with pytest.raises(ValidationError, match="NO_AUTH_METHOD_ENABLED"):
+        _settings_for_auth(auth_enabled_methods=" , ")
+
+
+def test_settings_reject_enabled_wechat_without_secret() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="ARTIFEX_WECHAT_APP_SECRET",
+    ):
+        _settings_for_auth(
+            auth_enabled_methods="wechat",
+            wechat_app_id="wx-app-id",
+            wechat_redirect_uri="https://api.example.com/auth/wechat/callback",
+        )
+
+
+def test_settings_reject_open_or_insecure_redirects() -> None:
+    with pytest.raises(ValidationError, match=r"绝对 HTTP\(S\) URL"):
+        _settings_for_auth(
+            sso_login_success_redirect_uri="//evil.example.com/callback",
+        )
+    with pytest.raises(ValidationError, match="必须使用 HTTPS"):
+        _settings_for_auth(
+            environment="production",
+            sso_login_success_redirect_uri="http://app.example.com/callback",
+        )
+
+
+def test_settings_require_distinct_session_and_csrf_cookie_names() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="AUTH_METHOD_CONFIGURATION_INVALID",
+    ):
+        _settings_for_auth(
+            auth_session_cookie_name="artifex_auth",
+            auth_csrf_cookie_name="artifex_auth",
+        )
 
 
 def test_settings_read_namespaced_postgres_environment(
@@ -400,6 +596,9 @@ def test_llm_environment_example_documents_all_settings() -> None:
     example = (backend_root / ".env.example").read_text(encoding="utf-8")
 
     assert "ARTIFEX_ENV=development" in example
+    assert "ARTIFEX_AUTH_MODE=required" in example
+    assert "ARTIFEX_AUTH_DEV_WORKSPACE_ID=ws_default" in example
+    assert "ARTIFEX_AUTH_DEV_ORGANIZATION_ID=org_default" in example
     assert "ARTIFEX_LOG_LEVEL=INFO" in example
     assert "ARTIFEX_LOG_FILE_ENABLED=true" in example
     assert "ARTIFEX_LOG_FILE_PATH=runtime/logs/artifex.log" in example
@@ -496,3 +695,20 @@ def test_qdrant_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_QDRANT_HTTPS=" in example
     assert "ARTIFEX_QDRANT_API_KEY=" in example
     assert "ARTIFEX_QDRANT_TIMEOUT_SECONDS=" in example
+
+
+def _settings_for_auth(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "_env_file": None,
+        "llm_base_url": "https://llm.example.com/v1",
+        "llm_api_key": "secret-key",
+        "llm_model": "example-model",
+        "neo4j_user": "neo4j",
+        "neo4j_password": "neo4j-secret",
+        "neo4j_db": "neo4j",
+        "postgres_user": "artifex",
+        "postgres_password": "postgres-secret",
+        "postgres_db": "artifex",
+    }
+    values.update(overrides)
+    return Settings(**values)

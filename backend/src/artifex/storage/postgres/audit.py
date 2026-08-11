@@ -21,11 +21,13 @@ class AuditLogRepository:
         reason: str,
         stats: MergeStats,
         request_id: str | None = None,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
     ) -> AuditLog:
         sorted_merged_skill_ids = sorted(merged_skill_ids)
         audit_log = AuditLog(
-            actor_type=None,
-            actor_id=None,
+            actor_type=actor_type,
+            actor_id=actor_id,
             action="skill.merge",
             resource_type="skill",
             resource_id=target_skill_id,
@@ -41,6 +43,44 @@ class AuditLogRepository:
                 "migrated_evidence_count": stats.migrated_evidence_count,
                 "collapsed_relation_count": stats.collapsed_relation_count,
             },
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
+    def record_auth_event(
+        self,
+        *,
+        action: str,
+        result: str,
+        auth_method: str,
+        user_id: str | None,
+        provider: str | None,
+        request_id: str | None,
+        client_ip: str | None,
+        user_agent: str | None,
+        error_code: str | None,
+    ) -> AuditLog:
+        after_data: dict[str, Any] = {
+            "result": result,
+            "auth_method": auth_method,
+        }
+        if provider is not None:
+            after_data["provider"] = provider
+        if client_ip is not None:
+            after_data["client_ip"] = client_ip
+        if user_agent is not None:
+            after_data["user_agent"] = user_agent
+        if error_code is not None:
+            after_data["error_code"] = error_code
+        audit_log = AuditLog(
+            actor_type="user" if user_id is not None else None,
+            actor_id=user_id,
+            action=action,
+            resource_type="authentication",
+            resource_id=user_id or provider or auth_method,
+            before_data=None,
+            after_data=after_data,
             request_id=request_id,
         )
         self._session.add(audit_log)
@@ -85,17 +125,48 @@ class AuditLogRepository:
         to_status: str,
         note: str | None,
         request_id: str | None = None,
+        actor_type: str = "user",
     ) -> AuditLog:
         after_data: dict[str, Any] = {"status": to_status}
         if note is not None:
             after_data["note"] = note
         audit_log = AuditLog(
-            actor_type="user",
+            actor_type=actor_type,
             actor_id=actor_id,
             action=f"review.{action}",
             resource_type=resource_type,
             resource_id=resource_id,
             before_data={"status": from_status},
+            after_data=after_data,
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
+    def record_resume_skill_candidate_review(
+        self,
+        *,
+        candidate_id: str,
+        action: str,
+        actor_id: str,
+        proposed_name: str,
+        resume_skill_id: str | None,
+        note: str | None,
+        request_id: str | None,
+        actor_type: str = "user",
+    ) -> AuditLog:
+        after_data: dict[str, Any] = {"status": action}
+        if resume_skill_id is not None:
+            after_data["resume_skill_id"] = resume_skill_id
+        if note is not None:
+            after_data["note"] = note
+        audit_log = AuditLog(
+            actor_type=actor_type,
+            actor_id=actor_id,
+            action=f"resume_skill_candidate.{action}",
+            resource_type="resume_skill_candidate",
+            resource_id=candidate_id,
+            before_data={"status": "pending", "proposed_name": proposed_name},
             after_data=after_data,
             request_id=request_id,
         )

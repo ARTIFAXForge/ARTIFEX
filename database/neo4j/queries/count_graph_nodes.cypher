@@ -1,8 +1,8 @@
-MATCH (job:Job)
+MATCH (job:Job {workspace_id: $workspace_id})
 OPTIONAL MATCH (job)-[:REQUIRES|PREFERS]->(skill:Skill)
-OPTIONAL MATCH (field:Field)
-OPTIONAL MATCH (evidence:Evidence)
-OPTIONAL MATCH (source:Source)
+OPTIONAL MATCH (field:Field {workspace_id: $workspace_id})
+OPTIONAL MATCH (evidence:Evidence {workspace_id: $workspace_id})
+OPTIONAL MATCH (source:Source {workspace_id: $workspace_id})
 RETURN count(DISTINCT job) AS job_count,
        count(DISTINCT skill) AS skill_count,
        count(DISTINCT field) AS field_count,

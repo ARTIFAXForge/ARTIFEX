@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict'
+import { afterEach, describe, it } from 'node:test'
+
+import {
+  createDataSource,
+  getAllDataSources,
+  getDataSources,
+} from '../features/data-sources/api.ts'
+import {
+  createOccupationField,
+  getOccupationField,
+  getOccupationFields,
+  updateOccupationField,
+} from '../features/fields/api.ts'
+import {
+  getDependencyHealth,
+  getHealth,
+} from '../features/health/api.ts'
+import {
+  getImportTask,
+  getImportTaskItems,
+  getImportTasks,
+  importJobPostings,
+  rerunImportTask,
+  retryFailedImportTask,
+} from '../features/imports/api.ts'
+import {
+  getReviewItems,
+  transitionReviewItem,
+} from '../features/reviews/api.ts'
+
+const originalFetch = globalThis.fetch
+
+type CapturedRequest = {
+  url: string
+  init: RequestInit | undefined
+}
+
+afterEach(() => {
+  globalThis.fetch = originalFetch
+})
+
+function successResponse(data: unknown): Response {
+  return new Response(
+    JSON.stringify({
+      success: true,
+      data,
+      error: null,
+      meta: {
+        request_id: 'req_test',
+        timestamp: '2026-08-08T00:00:00Z',
+      },
+    }),
+    {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  )
+}
+
+async function captureRequest(
+  action: () => Promise<unknown>,
+  responseData: unknown = {},
+): Promise<CapturedRequest> {
+  let captured: CapturedRequest | null = null
+  globalThis.fetch = (async (input, init) => {
+    captured = { url: String(input), init }
+    return successResponse(responseData)
+  }) as typeof fetch
+
+  await action()
+  assert.ok(captured)
+  return captured
+}
+
+describe('feature API read routes', () => {
+  it('maps filters and encoded identifiers to the backend contract', async () => {
+    const cases: Array<{
+      name: string
+      action: () => Promise<unknown>
+      url: string
+      signal?: AbortSignal
+    }> = [
+      {
+        name: 'data sources',
+        action: () => getDataSources({
+          page: 2,
+          pageSize: 50,
+          sourceType: 'manual',
+        }),
+        url: '/api/v1/data-sources?page=2&page_size=50&source_type=manual',
+      },
+      {
+        name: 'occupation fields',
+        action: () => getOccupationFields({
+          page: 3,
+          pageSize: 10,
+          status: 'needs_review',
+        }),
+        url: '/api/v1/fields?page=3&page_size=10&status=needs_review',
+      },
+      {
+        name: 'occupation field detail',
+        action: () => getOccupationField('K /AI'),
+        url: '/api/v1/fields/K%20%2FAI',
+      },
+      {
+        name: 'health',
+        action: () => getHealth(),
+        url: '/api/v1/health',
+      },
+      {
+        name: 'dependency health',
+        action: () => getDependencyHealth(),
+        url: '/api/v1/health/dependencies',
+      },
+      {
+        name: 'import tasks',
+        action: () => getImportTasks({
+          page: 2,
+          pageSize: 25,
+          status: 'failed',
+          sourceId: 'source / 1',
+        }),
+        url: '/api/v1/imports?page=2&page_size=25&status=failed&source_id=source+%2F+1',
+      },
+      {
+        name: 'import task detail',
+        action: () => getImportTask('task /1'),
+        url: '/api/v1/imports/task%20%2F1',
+      },
+      {
+        name: 'import task items',
+        action: () => getImportTaskItems('task /1', {
+          page: 4,
+          pageSize: 15,
+          status: 'failed',
+        }),
+        url: '/api/v1/imports/task%20%2F1/items?page=4&page_size=15&status=failed',
+      },
+      {
+        name: 'review items',
+        action: () => getReviewItems({
+          page: 2,
+          pageSize: 30,
+          resourceType: 'skill',
+          status: 'approved',
+        }),
+        url: '/api/v1/review-items?page=2&page_size=30&resource_type=skill&status=approved',
+      },
+    ]
+
+    for (const item of cases) {
+      const request = await captureRequest(item.action)
+      assert.equal(request.url, item.url, item.name)
+      assert.equal(request.init?.method, undefined, item.name)
+      if (item.signal) {
+        assert.equal(request.init?.signal, item.signal, item.name)
+      }
+    }
+  })
+
+  it('loads all data-source pages in order', async () => {
+    const requestedUrls: string[] = []
+    const pages = [
+      {
+        items: [{ source_id: 'source_1' }],
+        page: 1,
+        page_size: 100,
+        total: 2,
+        has_next: true,
+      },
+      {
+        items: [{ source_id: 'source_2' }],
+        page: 2,
+        page_size: 100,
+        total: 2,
+        has_next: false,
+      },
+    ]
+    globalThis.fetch = (async (input) => {
+      requestedUrls.push(String(input))
+      const page = pages.shift()
+      assert.ok(page)
+      return successResponse(page)
+    }) as typeof fetch
+
+    const result = await getAllDataSources()
+
+    assert.deepEqual(
+      result.map((source) => source.source_id),
+      ['source_1', 'source_2'],
+    )
+    assert.deepEqual(requestedUrls, [
+      '/api/v1/data-sources?page=1&page_size=100',
+      '/api/v1/data-sources?page=2&page_size=100',
+    ])
+  })
+})
+
+describe('feature API mutation routes', () => {
+  it('uses the contract method, path, and JSON body', async () => {
+    const dataSourceInput = {
+      name: 'Manual',
+      source_type: 'manual' as const,
+      trust_level: 'medium' as const,
+    }
+    const fieldCreateInput = {
+      code: 'K01',
+      display_name: 'AI',
+    }
+    const fieldUpdateInput = { description: null }
+    const importInput = {
+      source_id: 'source_1',
+      items: [
+        {
+          external_id: 'job_1',
+          title: 'AI 工程师',
+          raw_text: '岗位职责',
+        },
+      ],
+    }
+    const reviewTransitionInput = {
+      action: 'reject' as const,
+      expected_status: 'needs_review' as const,
+      note: '证据不足，需要补充说明',
+    }
+    const cases: Array<{
+      name: string
+      action: () => Promise<unknown>
+      method: string
+      url: string
+      body?: unknown
+    }> = [
+      {
+        name: 'create data source',
+        action: () => createDataSource(dataSourceInput),
+        method: 'POST',
+        url: '/api/v1/data-sources',
+        body: dataSourceInput,
+      },
+      {
+        name: 'create occupation field',
+        action: () => createOccupationField(fieldCreateInput),
+        method: 'POST',
+        url: '/api/v1/fields',
+        body: fieldCreateInput,
+      },
+      {
+        name: 'update occupation field',
+        action: () => updateOccupationField('K /AI', fieldUpdateInput),
+        method: 'PATCH',
+        url: '/api/v1/fields/K%20%2FAI',
+        body: fieldUpdateInput,
+      },
+      {
+        name: 'import job postings',
+        action: () => importJobPostings(importInput),
+        method: 'POST',
+        url: '/api/v1/imports/job-postings',
+        body: importInput,
+      },
+      {
+        name: 'rerun import task',
+        action: () => rerunImportTask('task /1'),
+        method: 'POST',
+        url: '/api/v1/imports/task%20%2F1/rerun',
+      },
+      {
+        name: 'retry failed import task',
+        action: () => retryFailedImportTask('task /1'),
+        method: 'POST',
+        url: '/api/v1/imports/task%20%2F1/retry-failed',
+      },
+      {
+        name: 'transition review item',
+        action: () => transitionReviewItem(
+          'job_version',
+          'job/version 1',
+          reviewTransitionInput,
+        ),
+        method: 'POST',
+        url: '/api/v1/review-items/job_version/job%2Fversion%201/transitions',
+        body: reviewTransitionInput,
+      },
+    ]
+
+    for (const item of cases) {
+      const request = await captureRequest(item.action)
+      assert.equal(request.url, item.url, item.name)
+      assert.equal(request.init?.method, item.method, item.name)
+      if (item.body === undefined) {
+        assert.equal(request.init?.body, undefined, item.name)
+      } else {
+        assert.deepEqual(
+          JSON.parse(String(request.init?.body)),
+          item.body,
+          item.name,
+        )
+      }
+    }
+  })
+})
