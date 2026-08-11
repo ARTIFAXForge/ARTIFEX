@@ -4,7 +4,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 RESULTS = BASE / "results"
-OUT = RESULTS / "RESUME_MATCHING_ALGORITHM_BENCHMARK.md"
+OUT = Path(__file__).resolve().parents[3] / "docs" / "research" / "resume-matching-algorithm-benchmark.md"
 
 r = json.loads((RESULTS / "results.json").read_text(encoding="utf-8"))
 idx = json.loads((BASE / "data" / "index.json").read_text(encoding="utf-8"))
@@ -92,6 +92,7 @@ L.append(
     "**v2 新增：极限难例测试（13 简历 × 10 JD）、简历信度评估、面试问题生成**。"
     "全部链接经联网校验（见附录 A）。所有测试脚本在 `benchmarks/resume_matching/` 下，可一键复现。\n"
 )
+L.append("> 文档位置：`docs/research/resume-matching-algorithm-benchmark.md`（由 `report_gen.py` 生成）\n")
 
 # ---------- 总体结论 ----------
 L.append("## 总体结论（TL;DR）\n")
@@ -331,7 +332,7 @@ L.append("```bash\n"
          ".venv/Scripts/python.exe src/extract_baseline.py\n"
          ".venv/Scripts/python.exe src/data_gen.py\n"
          ".venv/Scripts/python.exe src/benchmark.py\n"
-         "# 输出：results/results.json + RESUME_MATCHING_ALGORITHM_BENCHMARK.md\n"
+         "# 输出：results/results.json；报告生成到 docs/research/resume-matching-algorithm-benchmark.md\n"
          "```\n")
 
 # ---------- 附录 ----------
