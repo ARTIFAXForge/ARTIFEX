@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from artifex.models.enums import JobField, JobLevel, ReviewStatus
+from artifex.models.enums import JobLevel, ReviewStatus
 from artifex.models.extraction import Evidence
 from artifex.models.job import (
     Job,
@@ -58,7 +58,7 @@ class JobRepository:
         page: int,
         page_size: int,
         keyword: str | None = None,
-        field: JobField | None = None,
+        field: str | None = None,
         level: JobLevel | None = None,
         status: ReviewStatus | None = None,
     ) -> tuple[list[JobSummaryRow], int]:
@@ -68,7 +68,7 @@ class JobRepository:
                 JobVersion.job_name.ilike(f"%{keyword}%")
             )
         if field is not None:
-            filters.append(Job.field == field.value)
+            filters.append(Job.field == field)
         if level is not None:
             filters.append(Job.level == level.value)
         if status is not None:

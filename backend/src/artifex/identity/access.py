@@ -33,6 +33,7 @@ class AccessRequirement:
     bootstrap_allowed: bool = False
     any_permission: bool = False
     allow_api_key: bool = False
+    allow_development: bool = False
 
 
 class RequestAuthorizer:
@@ -94,9 +95,11 @@ class RequestAuthorizer:
         request: Request,
         requirement: AccessRequirement,
     ) -> tuple[Principal, WorkspaceContext] | None:
+        development_allowed = requirement.allow_development or (
+            requirement.workspace_source is not None and requirement.allow_api_key
+        )
         if (
-            requirement.workspace_source is None
-            or not requirement.allow_api_key
+            not development_allowed
             or request.headers.get("Authorization")
             or request.cookies.get(self._settings.auth_session_cookie_name)
         ):
@@ -108,8 +111,10 @@ class RequestAuthorizer:
 
         if requirement.workspace_source is WorkspaceSource.PATH:
             requested_workspace_id = request.path_params.get("workspace_id")
-        else:
+        elif requirement.workspace_source is WorkspaceSource.HEADER:
             requested_workspace_id = request.headers.get("X-Workspace-ID")
+        else:
+            requested_workspace_id = None
         workspace_id = str(
             requested_workspace_id or self._settings.auth_dev_workspace_id
         )

@@ -51,6 +51,7 @@ const passwordMethods: AuthMethods = {
 }
 
 const currentUser: CurrentUser = {
+  auth_kind: 'session',
   user_id: 'user-1',
   email: 'owner@example.com',
   display_name: 'Owner',
@@ -162,6 +163,24 @@ describe('AuthProvider session restoration', () => {
       'csrf-missing',
     )
     expect(screen.getByLabelText('Current user')).toHaveTextContent('none')
+  })
+
+  it('restores a constrained development identity without CSRF', async () => {
+    mockedGetAuthMethods.mockResolvedValue(passwordMethods)
+    mockedGetCurrentUser.mockResolvedValue({
+      ...currentUser,
+      auth_kind: 'development',
+      user_id: 'dev:local',
+      email: null,
+    })
+
+    renderProvider()
+
+    await expectStatus('authenticated')
+    expect(screen.getByLabelText('Current user')).toHaveTextContent('dev:local')
+    expect(screen.getByLabelText('Unavailable reason')).toHaveTextContent(
+      'none',
+    )
   })
 
   it('does not restore an authenticated user after another request returns 401', async () => {

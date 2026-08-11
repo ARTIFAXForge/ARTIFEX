@@ -233,6 +233,9 @@ paths:
     get:
       tags: [authentication]
       summary: 查询当前账号与 Workspace 列表
+      description: >-
+        正常环境要求浏览器 Session Cookie；仅当后端同时启用 development 与
+        dev_auto_login 且请求来自本机回环地址时，可返回受限的 development 身份上下文。
       operationId: getCurrentUser
       security:
         - SessionCookie: []
@@ -2348,8 +2351,12 @@ components:
           properties:
             data:
               type: object
-              required: [user_id, email, display_name, bootstrap_restricted, workspaces]
+              required: [auth_kind, user_id, email, display_name, bootstrap_restricted, workspaces]
               properties:
+                auth_kind:
+                  type: string
+                  enum: [session, development]
+                  description: 当前前端上下文来自真实浏览器会话或本地开发身份
                 user_id:
                   type: string
                 email:

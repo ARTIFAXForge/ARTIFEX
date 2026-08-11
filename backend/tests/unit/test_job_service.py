@@ -18,7 +18,7 @@ from artifex.api.schemas.job import (
     JobSkillInput as JobSkillRequest,
     UpdateJobRequest,
 )
-from artifex.models.enums import JobField, JobLevel, RequirementType, ReviewStatus
+from artifex.models.enums import JobLevel, RequirementType, ReviewStatus
 from artifex.models.job import Job, JobVersion
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
@@ -43,6 +43,8 @@ from artifex.storage.postgres.jobs import (
 
 
 NOW = datetime(2026, 7, 28, 8, 30, tzinfo=UTC)
+LEGACY_FIELD = "artificial_intelligence"
+DYNAMIC_FIELD = "content_operations"
 
 
 def make_job(
@@ -53,7 +55,7 @@ def make_job(
     job = Job(
         job_id="job_ai_platform",
         normalized_name="ai_platform_engineer",
-        field=JobField.ARTIFICIAL_INTELLIGENCE.value,
+        field=LEGACY_FIELD,
         level=JobLevel.SENIOR.value,
         status=status,
         current_version=current_version,
@@ -100,7 +102,7 @@ def skill_payload(
 def make_create_request() -> CreateJobRequest:
     return CreateJobRequest(
         job_name="AI 平台工程师",
-        field=JobField.ARTIFICIAL_INTELLIGENCE,
+        field=DYNAMIC_FIELD,
         level=JobLevel.SENIOR,
         definition="负责 AI 平台建设",
         required_skills=[
@@ -123,7 +125,7 @@ def make_detail_result() -> JobDetailResult:
         job_version_id="jv_ai_platform_2",
         job_name="AI 平台工程师",
         normalized_name="ai_platform_engineer",
-        field=JobField.ARTIFICIAL_INTELLIGENCE.value,
+        field=DYNAMIC_FIELD,
         level=JobLevel.SENIOR.value,
         status=ReviewStatus.PUBLISHED.value,
         version=2,
@@ -205,7 +207,7 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
                     job_id="job_ai_platform",
                     job_name="AI 平台工程师",
                     normalized_name="ai_platform_engineer",
-                    field=JobField.ARTIFICIAL_INTELLIGENCE.value,
+                    field=DYNAMIC_FIELD,
                     level=JobLevel.SENIOR.value,
                     status=ReviewStatus.PUBLISHED.value,
                     confidence=0.88,
@@ -221,7 +223,7 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
             page=1,
             page_size=2,
             keyword="平台",
-            field=JobField.ARTIFICIAL_INTELLIGENCE,
+            field=DYNAMIC_FIELD,
             level=JobLevel.SENIOR,
             status=ReviewStatus.PUBLISHED,
         )
@@ -235,7 +237,7 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
         page=1,
         page_size=2,
         keyword="平台",
-        field=JobField.ARTIFICIAL_INTELLIGENCE,
+        field=DYNAMIC_FIELD,
         level=JobLevel.SENIOR,
         status=ReviewStatus.PUBLISHED,
     )
@@ -338,7 +340,7 @@ def test_service_creates_complete_draft_graph() -> None:
     result = asyncio.run(
         JobService(repository, session).create_draft(
             job_name=" AI 平台工程师! ",
-            field=JobField.ARTIFICIAL_INTELLIGENCE,
+            field=DYNAMIC_FIELD,
             definition="负责 AI 平台建设",
             required_skills=[
                 skill_payload(
@@ -398,7 +400,7 @@ def test_service_create_rejects_skill_in_both_requirement_lists() -> None:
         asyncio.run(
             JobService(repository, MagicMock()).create_draft(
                 job_name="AI 平台工程师",
-                field=JobField.ARTIFICIAL_INTELLIGENCE,
+                field=DYNAMIC_FIELD,
                 definition="负责 AI 平台建设",
                 required_skills=[skill_payload("skill_python")],
                 preferred_skills=[skill_payload("skill_python")],
@@ -420,7 +422,7 @@ def test_service_create_rejects_unknown_skill_before_writing() -> None:
         asyncio.run(
             JobService(repository, MagicMock()).create_draft(
                 job_name="AI 平台工程师",
-                field=JobField.ARTIFICIAL_INTELLIGENCE,
+                field=DYNAMIC_FIELD,
                 definition="负责 AI 平台建设",
                 required_skills=[skill_payload("skill_python")],
                 preferred_skills=[skill_payload("skill_kubernetes")],
@@ -447,7 +449,7 @@ def test_service_create_rolls_back_duplicate_job() -> None:
         asyncio.run(
             JobService(repository, session).create_draft(
                 job_name="AI 平台工程师",
-                field=JobField.ARTIFICIAL_INTELLIGENCE,
+                field=DYNAMIC_FIELD,
                 definition="负责 AI 平台建设",
                 required_skills=[],
                 preferred_skills=[],
@@ -671,7 +673,7 @@ def test_job_skill_request_rejects_empty_or_duplicate_evidence_ids(
 def test_create_request_deduplicates_ordered_text_lists() -> None:
     payload = CreateJobRequest(
         job_name="AI 平台工程师",
-        field=JobField.ARTIFICIAL_INTELLIGENCE,
+        field=DYNAMIC_FIELD,
         definition="负责 AI 平台建设",
         core_responsibilities=["设计架构", "设计架构", "维护服务"],
         application_scenarios=["模型训练", "模型训练"],
@@ -692,7 +694,7 @@ def test_create_request_rejects_duplicate_skills_in_same_list() -> None:
     with pytest.raises(ValueError, match="重复的 skill_id"):
         CreateJobRequest(
             job_name="AI 平台工程师",
-            field=JobField.ARTIFICIAL_INTELLIGENCE,
+            field=DYNAMIC_FIELD,
             definition="负责 AI 平台建设",
             required_skills=[duplicate, duplicate],
         )
@@ -727,7 +729,7 @@ def test_list_jobs_endpoint_maps_page_and_filters() -> None:
                     job_id="job_ai_platform",
                     job_name="AI 平台工程师",
                     normalized_name="ai_platform_engineer",
-                    field=JobField.ARTIFICIAL_INTELLIGENCE.value,
+                    field=DYNAMIC_FIELD,
                     level=JobLevel.SENIOR.value,
                     status=ReviewStatus.PUBLISHED.value,
                     confidence=0.88,
@@ -747,7 +749,7 @@ def test_list_jobs_endpoint_maps_page_and_filters() -> None:
             page=2,
             page_size=10,
             keyword="平台",
-            field=JobField.ARTIFICIAL_INTELLIGENCE,
+            field=DYNAMIC_FIELD,
             level=JobLevel.SENIOR,
             status_filter=ReviewStatus.PUBLISHED,
         )
@@ -761,7 +763,7 @@ def test_list_jobs_endpoint_maps_page_and_filters() -> None:
         page=2,
         page_size=10,
         keyword="平台",
-        field=JobField.ARTIFICIAL_INTELLIGENCE,
+        field=DYNAMIC_FIELD,
         level=JobLevel.SENIOR,
         status=ReviewStatus.PUBLISHED,
     )
@@ -787,7 +789,7 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
         "change_log_id": "cl_create",
     }
     call = service.create_draft.await_args.kwargs
-    assert call["field"] is JobField.ARTIFICIAL_INTELLIGENCE
+    assert call["field"] == DYNAMIC_FIELD
     assert call["level"] is JobLevel.SENIOR
     assert call["required_skills"][0]["skill_id"] == "skill_python"
     assert call["core_responsibilities"] == ["设计平台架构"]
@@ -917,7 +919,7 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
             SimpleNamespace(
                 job_id="job_ai_platform",
                 normalized_name="ai_platform_engineer",
-                field=JobField.ARTIFICIAL_INTELLIGENCE.value,
+                field=DYNAMIC_FIELD,
                 level=JobLevel.SENIOR.value,
                 status=ReviewStatus.PUBLISHED.value,
                 updated_at=NOW,
@@ -935,7 +937,7 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
             page=2,
             page_size=10,
             keyword="平台",
-            field=JobField.ARTIFICIAL_INTELLIGENCE,
+            field=DYNAMIC_FIELD,
             level=JobLevel.SENIOR,
             status=ReviewStatus.PUBLISHED,
         )
@@ -947,7 +949,7 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
             job_id="job_ai_platform",
             job_name="AI 平台工程师",
             normalized_name="ai_platform_engineer",
-            field=JobField.ARTIFICIAL_INTELLIGENCE.value,
+            field=DYNAMIC_FIELD,
             level=JobLevel.SENIOR.value,
             status=ReviewStatus.PUBLISHED.value,
             confidence=0.88,

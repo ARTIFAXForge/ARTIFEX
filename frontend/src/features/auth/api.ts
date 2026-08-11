@@ -47,6 +47,7 @@ export type WorkspaceAccessItem = {
 }
 
 export type CurrentUser = {
+  auth_kind: 'session' | 'development'
   user_id: string
   email: string | null
   display_name: string

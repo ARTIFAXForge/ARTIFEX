@@ -40,6 +40,7 @@ function memoryStorage() {
 }
 
 const user: CurrentUser = {
+  auth_kind: 'session',
   user_id: 'user_1',
   email: 'owner@example.com',
   display_name: 'Owner',

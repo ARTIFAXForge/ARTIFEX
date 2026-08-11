@@ -604,6 +604,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     return {
       status: 200,
       body: ok({
+        auth_kind: 'session',
         user_id: identity.user.user_id,
         email: identity.user.email,
         display_name: identity.user.display_name,

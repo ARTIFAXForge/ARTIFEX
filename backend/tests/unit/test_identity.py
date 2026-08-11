@@ -774,6 +774,31 @@ def test_dev_auto_login_uses_zero_query_workspace_fast_path() -> None:
     assert repository.mock_calls == [call.set_workspace_scope("ws_default")]
 
 
+def test_dev_auto_login_can_explicitly_expose_frontend_identity_context() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    principal, workspace = asyncio.run(
+        authorizer.authorize(
+            _request(method="GET", cookie=""),
+            AccessRequirement(allow_development=True),
+        )
+    )
+
+    assert principal == Principal(
+        auth_kind="development",
+        actor_id="dev:local",
+    )
+    assert workspace is not None
+    assert workspace.workspace_id == "ws_default"
+    assert workspace.organization_id == "org_default"
+    assert workspace.role is WorkspaceRole.OWNER
+    assert repository.mock_calls == [call.set_workspace_scope("ws_default")]
+
+
 def test_dev_auto_login_never_replaces_invalid_credentials() -> None:
     repository = MagicMock(spec=IdentityRepository)
     repository.get_api_key_by_token_hash = AsyncMock(return_value=None)
@@ -1284,6 +1309,9 @@ def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
     assert schema["paths"]["/api/v1/auth/me"]["get"]["security"] == [
         {"SessionCookie": []}
     ]
+    assert schema["components"]["schemas"]["CurrentUserData"]["properties"][
+        "auth_kind"
+    ]["enum"] == ["session", "development"]
     assert schema["paths"]["/api/v1/data-sources"]["get"]["security"] == [
         {"SessionCookie": [], "WorkspaceHeader": []},
         {"ApiKeyBearer": [], "WorkspaceHeader": []},

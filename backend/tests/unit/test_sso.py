@@ -310,6 +310,16 @@ def test_first_sso_login_creates_local_user_without_email_merging(
     normalized = _normalized(provider, email="same-as-existing@example.com")
     repository = _identity_repository()
     repository.get_external_identity.return_value = None
+    persistence_order: list[str] = []
+
+    def record_add(instance: object) -> None:
+        persistence_order.append(f"add:{type(instance).__name__}")
+
+    async def record_flush() -> None:
+        persistence_order.append("flush")
+
+    repository.add.side_effect = record_add
+    repository.flush.side_effect = record_flush
     adapter = _StubProvider(normalized)
     service = _sso_service(
         repository,
@@ -328,7 +338,8 @@ def test_first_sso_login_creates_local_user_without_email_merging(
 
     assert result.account_created is True
     assert result.identity_created is True
-    created_user, created_identity = repository.add.call_args.args
+    created_user = repository.add.call_args_list[0].args[0]
+    created_identity = repository.add.call_args_list[1].args[0]
     assert isinstance(created_user, User)
     assert created_user.created_via == provider.value
     assert created_user.email.endswith("@users.invalid")
@@ -336,6 +347,8 @@ def test_first_sso_login_creates_local_user_without_email_merging(
     assert isinstance(created_identity, AuthIdentity)
     assert created_identity.provider_app_id == f"{provider.value}-app"
     assert created_identity.provider_user_id == f"{provider.value}-user"
+    assert persistence_order == ["add:User", "flush", "add:AuthIdentity", "flush"]
+    repository.rollback.assert_not_awaited()
     repository.get_user_by_email.assert_not_called()
 
 
@@ -802,8 +815,39 @@ def test_database_binding_conflict_is_translated_to_business_error() -> None:
         )
 
     assert error.value.code == "SSO_IDENTITY_CONFLICT"
+    repository.rollback.assert_awaited_once_with()
     assert audit.record.await_args.kwargs["action"] == "auth.sso.bind.failure"
     assert audit.record.await_args.kwargs["error_code"] == "SSO_IDENTITY_CONFLICT"
+
+
+def test_first_sso_login_rolls_back_failed_identity_flush() -> None:
+    normalized = _normalized(AuthMethod.FEISHU)
+    repository = _identity_repository()
+    repository.get_external_identity.return_value = None
+    repository.flush.side_effect = [
+        None,
+        IntegrityError("INSERT", {}, RuntimeError("identity constraint")),
+    ]
+    service = _sso_service(
+        repository,
+        _StubProvider(normalized),
+        state=SSOStateContext(AuthMethod.FEISHU, "login", None, None),
+    )
+
+    with pytest.raises(SSOIdentityConflictError):
+        asyncio.run(
+            service.complete_callback(
+                provider=AuthMethod.FEISHU,
+                raw_state="state",
+                authorization_code="code",
+                authorization_error=None,
+            )
+        )
+
+    assert repository.add.call_count == 2
+    assert isinstance(repository.add.call_args_list[0].args[0], User)
+    assert isinstance(repository.add.call_args_list[1].args[0], AuthIdentity)
+    repository.rollback.assert_awaited_once_with()
 
 
 def test_concurrent_binding_of_one_identity_has_exactly_one_winner() -> None:
@@ -1271,6 +1315,7 @@ def _identity_repository() -> MagicMock:
         "get_local_login_by_user_id",
         "list_external_identities",
         "flush",
+        "rollback",
         "delete",
     ):
         setattr(repository, method, AsyncMock())
@@ -1367,6 +1412,9 @@ class _ConcurrentBindingRepository:
                     RuntimeError("unique constraint"),
                 )
             self._store.identity = self._pending
+
+    async def rollback(self) -> None:
+        self._pending = None
 
 
 def _concurrent_binding_service(
