@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.responses import JSONResponse
-from pydantic_ai.models.test import TestModel
 from starlette.datastructures import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,11 +15,14 @@ from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
 from artifex.extraction.resume import (
+    RESUME_EXTRACTOR_VERSION,
     ResumeExtractedSkill,
+    ResumeExtractionError,
     ResumeExtractionOutcome,
     ResumeExtractionResult,
     ResumeExtractor,
     ResumeLLMExtractionResult,
+    build_resume_extraction_fingerprint,
     calculate_experience_months,
 )
 from artifex.ingestion.resume_service import (
@@ -47,31 +49,38 @@ from artifex.ontology.resume_skill import (
 )
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
+from tests.fakes import FakeStructuredLLMRuntime
 
 
 def make_extractor() -> MagicMock:
     extractor = MagicMock(spec=ResumeExtractor)
     extractor.model_name = "test-model"
+    extractor.runtime_provider = "test"
+    extractor.endpoint_hostname = "test.local"
+    extractor.output_strategy = "prompted_json"
+    extractor.runtime_version = "test-runtime/1.0"
+    extractor.graph_version = "test-graph/1.0"
     extractor.prompt_version = "1.0.0"
     extractor.schema_version = "1.0.0"
     extractor.extractor_version = "llm-resume-extractor/1.0.0"
     return extractor
 
 
-def make_settings() -> Settings:
-    return Settings(
-        _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
-        llm_max_retries=0,
-        neo4j_user="neo4j",
-        neo4j_password="neo4j-secret",
-        neo4j_db="neo4j",
-        postgres_user="artifex",
-        postgres_password="postgres-secret",
-        postgres_db="artifex",
-    )
+def make_settings(**overrides: object) -> Settings:
+    values = {
+        "llm_base_url": "https://llm.example.com/v1",
+        "llm_api_key": "secret-key",
+        "llm_model": "example-model",
+        "llm_max_retries": 0,
+        "neo4j_user": "neo4j",
+        "neo4j_password": "neo4j-secret",
+        "neo4j_db": "neo4j",
+        "postgres_user": "artifex",
+        "postgres_password": "postgres-secret",
+        "postgres_db": "artifex",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
 
 
 def make_service(
@@ -329,6 +338,7 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
 def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
     worker = object.__new__(ResumeWorker)
     worker._worker_id = "worker_001"
+    worker._extractor = make_extractor()
     session = MagicMock(spec=AsyncSession)
     session_context = MagicMock()
     session_context.__aenter__ = AsyncMock(return_value=session)
@@ -422,6 +432,19 @@ def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
     assert row.resume_skill_id is None
     assert row.resolution_status == "unresolved"
     assert row.resolution_method is None
+    assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
+        content_hash=cleaning.content_hash,
+        model_name=run.model_name,
+        runtime_provider=worker._extractor.runtime_provider,
+        endpoint_hostname=worker._extractor.endpoint_hostname,
+        output_strategy=worker._extractor.output_strategy,
+        runtime_version=worker._extractor.runtime_version,
+        graph_version=worker._extractor.graph_version,
+        prompt_version=run.prompt_version,
+        schema_version=run.schema_version,
+        extractor_version=run.extractor_version,
+        skill_review_mode=run.skill_review_mode,
+    )
 
 
 def test_resume_llm_decisions_cannot_add_skills_or_foreign_evidence() -> None:
@@ -523,34 +546,32 @@ def test_resume_extractor_confirms_only_candidate_and_fuses_rule_confidence() ->
         evidence_segment_ids=(evidence_id,),
         evidence_sections=("work_experience",),
     )
-    extractor = ResumeExtractor(
-        TestModel(
-            custom_output_args={
-                "schema_version": "1.0.0",
-                "education": [],
-                "work_experiences": [
-                    {
-                        "start_date": "2023-01",
-                        "end_date": "2023-12",
-                        "evidence_segment_ids": [evidence_id],
-                    }
-                ],
-                "project_experiences": [],
-                "skill_decisions": [
-                    {
-                        "candidate_skill_id": "rskill_python",
-                        "mention_status": "used",
-                        "level": "advanced",
-                        "experience_months": 60,
-                        "evidence_segment_ids": [evidence_id],
-                    }
-                ],
-                "discovered_skills": [],
-                "warnings": [],
-            }
-        ),
-        make_settings(),
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "schema_version": "1.0.0",
+            "education": [],
+            "work_experiences": [
+                {
+                    "start_date": "2023-01",
+                    "end_date": "2023-12",
+                    "evidence_segment_ids": [evidence_id],
+                }
+            ],
+            "project_experiences": [],
+            "skill_decisions": [
+                {
+                    "candidate_skill_id": "rskill_python",
+                    "mention_status": "used",
+                    "level": "advanced",
+                    "experience_months": 60,
+                    "evidence_segment_ids": [evidence_id],
+                }
+            ],
+            "discovered_skills": [],
+            "warnings": [],
+        }
     )
+    extractor = ResumeExtractor(runtime, make_settings())
 
     outcome = asyncio.run(extractor.extract(cleaning, [candidate]))
 
@@ -560,6 +581,15 @@ def test_resume_extractor_confirms_only_candidate_and_fuses_rule_confidence() ->
     assert skill.resolution_status == "resolved"
     assert skill.experience_months == 12
     assert outcome.result.work_experience_years == 1.0
+    assert outcome.raw_response["kind"] == "response"
+    assert outcome.input_tokens == 10
+    assert outcome.output_tokens == 5
+    assert runtime.calls[0]["output_type"] is ResumeLLMExtractionResult
+    context = runtime.calls[0]["validation_context"]
+    assert context["evidence_segment_ids"] == frozenset(
+        segment.segment_id for segment in cleaning.segments
+    )
+    assert context["skill_candidates"] == {"rskill_python": candidate}
 
 
 def test_resume_extractor_discovers_catalog_missing_skill_for_review() -> None:
@@ -573,8 +603,8 @@ def test_resume_extractor_discovers_catalog_missing_skill_for_review() -> None:
     )
     evidence_id = cleaning.segments[1].segment_id
     extractor = ResumeExtractor(
-        TestModel(
-            custom_output_args={
+        FakeStructuredLLMRuntime(
+            {
                 "schema_version": "1.0.0",
                 "education": [],
                 "work_experiences": [],
@@ -618,8 +648,8 @@ def test_resume_extractor_uses_zero_confidence_when_no_skill_is_extracted() -> N
         )
     )
     extractor = ResumeExtractor(
-        TestModel(
-            custom_output_args={
+        FakeStructuredLLMRuntime(
+            {
                 "schema_version": "1.0.0",
                 "education": [],
                 "work_experiences": [],
@@ -636,6 +666,85 @@ def test_resume_extractor_uses_zero_confidence_when_no_skill_is_extracted() -> N
 
     assert outcome.result.skills == []
     assert outcome.result.overall_confidence == 0.0
+
+
+def test_resume_extractor_version_invalidates_existing_fingerprint() -> None:
+    inputs = {
+        "content_hash": "a" * 64,
+        "model_name": "test-model",
+        "runtime_provider": "test",
+        "endpoint_hostname": "test.local",
+        "output_strategy": "prompted_json",
+        "runtime_version": "test-runtime/1.0",
+        "graph_version": "test-graph/1.0",
+        "prompt_version": "1.0.0",
+        "schema_version": "1.0.0",
+        "skill_review_mode": "manual",
+    }
+
+    assert RESUME_EXTRACTOR_VERSION == "llm-resume-skill-discovery/2.2.0"
+    assert build_resume_extraction_fingerprint(
+        **inputs,
+        extractor_version=RESUME_EXTRACTOR_VERSION,
+    ) != build_resume_extraction_fingerprint(
+        **inputs,
+        extractor_version="llm-resume-skill-discovery/2.1.0",
+    )
+
+
+def test_resume_runtime_identity_invalidates_existing_fingerprint() -> None:
+    inputs = {
+        "content_hash": "a" * 64,
+        "model_name": "test-model",
+        "runtime_provider": "openai",
+        "endpoint_hostname": "api.openai.com",
+        "output_strategy": "prompted_json",
+        "runtime_version": "test-runtime/1.0",
+        "graph_version": "test-graph/1.0",
+        "prompt_version": "1.0.0",
+        "schema_version": "1.0.0",
+        "extractor_version": RESUME_EXTRACTOR_VERSION,
+        "skill_review_mode": "manual",
+    }
+    baseline = build_resume_extraction_fingerprint(**inputs)
+
+    for field, changed_value in {
+        "runtime_provider": "alibaba",
+        "endpoint_hostname": "dashscope.aliyuncs.com",
+        "output_strategy": "json_object",
+        "runtime_version": "test-runtime/2.0",
+        "graph_version": "test-graph/2.0",
+    }.items():
+        changed = {**inputs, field: changed_value}
+        assert build_resume_extraction_fingerprint(**changed) != baseline
+
+
+def test_resume_extractor_enforces_total_run_timeout() -> None:
+    cleaner = ResumeCleaningService(MagicMock())
+    cleaning = asyncio.run(
+        cleaner.clean(
+            content="个人简介\n\n应届毕业生".encode(),
+            media_type="text/plain",
+            filename="resume.txt",
+        )
+    )
+    runtime = FakeStructuredLLMRuntime()
+    extractor = ResumeExtractor(
+        runtime,
+        make_settings(llm_timeout_seconds=0.01, llm_max_retries=1),
+    )
+
+    async def run_forever(**_kwargs: object) -> None:
+        await asyncio.sleep(60)
+
+    runtime.run = run_forever  # type: ignore[method-assign]
+
+    try:
+        asyncio.run(extractor.extract(cleaning, []))
+    except ResumeExtractionError as error:
+        assert "LLM 简历抽取失败：TimeoutError" in str(error)
+    else:
+        raise AssertionError("expected total resume extraction timeout")
 
 
 def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
@@ -660,7 +769,20 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     assert run.resume_id == resume.resume_id
     assert run.status == "pending"
     assert run.skill_review_mode == "manual"
-    assert len(run.extraction_fingerprint) == 64
+    extractor = service._extractor
+    assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
+        content_hash=resume.file_sha256,
+        model_name=extractor.model_name,
+        runtime_provider=extractor.runtime_provider,
+        endpoint_hostname=extractor.endpoint_hostname,
+        output_strategy=extractor.output_strategy,
+        runtime_version=extractor.runtime_version,
+        graph_version=extractor.graph_version,
+        prompt_version=extractor.prompt_version,
+        schema_version=extractor.schema_version,
+        extractor_version=extractor.extractor_version,
+        skill_review_mode="manual",
+    )
     repository.flush.assert_awaited_once_with()
 
 

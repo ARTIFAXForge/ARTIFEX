@@ -1115,6 +1115,11 @@ class ImportWorker:
         return build_extraction_fingerprint(
             content_hash=item.content_hash,
             model_name=self._extractor.model_name,
+            runtime_provider=self._extractor.runtime_provider,
+            endpoint_hostname=self._extractor.endpoint_hostname,
+            output_strategy=self._extractor.output_strategy,
+            runtime_version=self._extractor.runtime_version,
+            graph_version=self._extractor.graph_version,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
             extractor_version=self._extractor.extractor_version,

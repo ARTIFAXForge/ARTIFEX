@@ -13,6 +13,7 @@ from artifex.storage.qdrant import (
     QdrantClientManager,
     create_qdrant_client,
 )
+from tests.fakes import FakeStructuredLLMRuntime
 
 
 def qdrant_settings(**overrides: object) -> Settings:
@@ -21,6 +22,7 @@ def qdrant_settings(**overrides: object) -> Settings:
         "llm_base_url": "https://llm.example.com/v1",
         "llm_api_key": SecretStr("secret-key"),
         "llm_model": "example-model",
+        "llm_thinking_enabled": None,
         "neo4j_user": "neo4j",
         "neo4j_password": SecretStr("neo4j-secret"),
         "neo4j_db": "neo4j",
@@ -75,10 +77,12 @@ def test_create_qdrant_client_uses_configured_host_and_port() -> None:
         "artifex.storage.qdrant.database.AsyncQdrantClient",
         return_value=client,
     ) as constructor:
-        result = create_qdrant_client(qdrant_settings(
-            qdrant_host="qdrant.internal",
-            qdrant_port=6334,
-        ))
+        result = create_qdrant_client(
+            qdrant_settings(
+                qdrant_host="qdrant.internal",
+                qdrant_port=6334,
+            )
+        )
 
     assert isinstance(result, QdrantClientManager)
     assert result.client is client
@@ -97,12 +101,14 @@ def test_create_qdrant_client_passes_api_key_and_https() -> None:
         "artifex.storage.qdrant.database.AsyncQdrantClient",
         return_value=client,
     ) as constructor:
-        result = create_qdrant_client(qdrant_settings(
-            qdrant_host="vector.cloud",
-            qdrant_port=6333,
-            qdrant_https=True,
-            qdrant_api_key=SecretStr("qdrant-cloud-key"),
-        ))
+        result = create_qdrant_client(
+            qdrant_settings(
+                qdrant_host="vector.cloud",
+                qdrant_port=6333,
+                qdrant_https=True,
+                qdrant_api_key=SecretStr("qdrant-cloud-key"),
+            )
+        )
 
     assert result.prefer_grpc is False
     kwargs = constructor.call_args.kwargs
@@ -118,12 +124,14 @@ def test_create_qdrant_client_passes_false_https_with_api_key() -> None:
         "artifex.storage.qdrant.database.AsyncQdrantClient",
         return_value=client,
     ) as constructor:
-        result = create_qdrant_client(qdrant_settings(
-            qdrant_host="vector.internal",
-            qdrant_port=6333,
-            qdrant_https=False,
-            qdrant_api_key=SecretStr("qdrant-internal-key"),
-        ))
+        result = create_qdrant_client(
+            qdrant_settings(
+                qdrant_host="vector.internal",
+                qdrant_port=6333,
+                qdrant_https=False,
+                qdrant_api_key=SecretStr("qdrant-internal-key"),
+            )
+        )
 
     assert result.prefer_grpc is False
     kwargs = constructor.call_args.kwargs
@@ -138,10 +146,12 @@ def test_create_qdrant_client_enables_grpc_when_configured() -> None:
         "artifex.storage.qdrant.database.AsyncQdrantClient",
         return_value=client,
     ) as constructor:
-        result = create_qdrant_client(qdrant_settings(
-            qdrant_grpc_port=6335,
-            qdrant_prefer_grpc=True,
-        ))
+        result = create_qdrant_client(
+            qdrant_settings(
+                qdrant_grpc_port=6335,
+                qdrant_prefer_grpc=True,
+            )
+        )
 
     assert result.prefer_grpc is True
     kwargs = constructor.call_args.kwargs
@@ -155,9 +165,11 @@ def test_create_qdrant_client_does_not_enable_grpc_without_port() -> None:
         "artifex.storage.qdrant.database.AsyncQdrantClient",
         return_value=client,
     ) as constructor:
-        result = create_qdrant_client(qdrant_settings(
-            qdrant_prefer_grpc=True,
-        ))
+        result = create_qdrant_client(
+            qdrant_settings(
+                qdrant_prefer_grpc=True,
+            )
+        )
 
     assert result.prefer_grpc is False
     kwargs = constructor.call_args.kwargs
@@ -168,9 +180,11 @@ def test_create_qdrant_client_does_not_enable_grpc_without_port() -> None:
 def test_qdrant_health_check_reports_collection_count() -> None:
     async def run() -> None:
         client = MagicMock(spec=AsyncQdrantClient)
-        client.get_collections = AsyncMock(return_value=SimpleNamespace(
-            collections=[object(), object(), object()],
-        ))
+        client.get_collections = AsyncMock(
+            return_value=SimpleNamespace(
+                collections=[object(), object(), object()],
+            )
+        )
         manager = QdrantClientManager(client=client, prefer_grpc=False)
 
         result = await manager.health_check()
@@ -188,9 +202,11 @@ def test_qdrant_health_check_reports_collection_count() -> None:
 def test_qdrant_health_check_reports_grpc_transport() -> None:
     async def run() -> None:
         client = MagicMock(spec=AsyncQdrantClient)
-        client.get_collections = AsyncMock(return_value=SimpleNamespace(
-            collections=[],
-        ))
+        client.get_collections = AsyncMock(
+            return_value=SimpleNamespace(
+                collections=[],
+            )
+        )
         manager = QdrantClientManager(client=client, prefer_grpc=True)
 
         result = await manager.health_check()
@@ -226,30 +242,40 @@ def test_app_scope_provides_and_closes_qdrant_client(
 
 
 def _mock_health_service_dependencies() -> tuple[
-    MagicMock, MagicMock, MagicMock, MagicMock, Settings,
+    MagicMock,
+    MagicMock,
+    MagicMock,
+    FakeStructuredLLMRuntime,
+    Settings,
 ]:
     session_factory = MagicMock()
     session_factory.return_value.__aenter__ = AsyncMock(
         return_value=MagicMock(
-            execute=AsyncMock(return_value=MagicMock(
-                scalar_one=MagicMock(return_value=1),
-            )),
+            execute=AsyncMock(
+                return_value=MagicMock(
+                    scalar_one=MagicMock(return_value=1),
+                )
+            ),
         ),
     )
     session_factory.return_value.__aexit__ = AsyncMock(return_value=False)
     neo4j_driver = MagicMock()
-    neo4j_driver.execute_query = AsyncMock(return_value=SimpleNamespace(
-        records=[{"value": 1}],
-    ))
+    neo4j_driver.execute_query = AsyncMock(
+        return_value=SimpleNamespace(
+            records=[{"value": 1}],
+        )
+    )
     qdrant_manager = MagicMock(spec=QdrantClientManager)
-    qdrant_manager.health_check = AsyncMock(return_value={
-        "ok": True,
-        "collection_count": 0,
-        "transport": "http",
-    })
-    llm_model = MagicMock()
+    qdrant_manager.health_check = AsyncMock(
+        return_value={
+            "ok": True,
+            "collection_count": 0,
+            "transport": "http",
+        }
+    )
+    llm_runtime = FakeStructuredLLMRuntime(model_name="mock-model")
     settings = qdrant_settings()
-    return session_factory, neo4j_driver, qdrant_manager, llm_model, settings
+    return session_factory, neo4j_driver, qdrant_manager, llm_runtime, settings
 
 
 def test_check_dependencies_includes_vector_store() -> None:
@@ -258,21 +284,17 @@ def test_check_dependencies_includes_vector_store() -> None:
             session_factory,
             neo4j_driver,
             qdrant_manager,
-            llm_model,
+            llm_runtime,
             settings,
         ) = _mock_health_service_dependencies()
-        with patch(
-            "artifex.core.health.model_request",
-            new=AsyncMock(return_value=SimpleNamespace(model_name="mock-model")),
-        ):
-            service = HealthCheckService(
-                session_factory=session_factory,
-                neo4j_driver=neo4j_driver,
-                qdrant_manager=qdrant_manager,
-                llm_model=llm_model,
-                settings=settings,
-            )
-            report = await service.check_dependencies()
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
+        )
+        report = await service.check_dependencies()
 
         assert report["status"] == "ok"
         assert "vector_store" in report["dependencies"]
@@ -291,28 +313,70 @@ def test_llm_health_check_is_cached_between_dependency_probes() -> None:
             session_factory,
             neo4j_driver,
             qdrant_manager,
-            llm_model,
+            llm_runtime,
             settings,
         ) = _mock_health_service_dependencies()
-        model_request = AsyncMock(
-            return_value=SimpleNamespace(model_name="mock-model")
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
         )
-        with patch(
-            "artifex.core.health.model_request",
-            new=model_request,
-        ):
-            service = HealthCheckService(
-                session_factory=session_factory,
-                neo4j_driver=neo4j_driver,
-                qdrant_manager=qdrant_manager,
-                llm_model=llm_model,
-                settings=settings,
-            )
-            first = await service.check_llm()
-            second = await service.check_llm()
+        first = await service.check_llm()
+        second = await service.check_llm()
 
         assert first == second
-        model_request.assert_awaited_once()
+        assert llm_runtime.calls == [
+            {
+                "prompt": "Reply with exactly: OK",
+                "model_settings": {
+                    "temperature": 0.0,
+                    "max_tokens": 16,
+                    "timeout": 10.0,
+                },
+            }
+        ]
+
+    asyncio.run(run())
+
+
+def test_llm_health_check_disables_siliconflow_thinking() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            llm_runtime,
+            _settings,
+        ) = _mock_health_service_dependencies()
+        settings = qdrant_settings(
+            llm_base_url="https://api.siliconflow.cn/v1",
+            llm_model="Qwen/Qwen3.5-35B-A3B",
+            llm_thinking_enabled=False,
+        )
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
+        )
+
+        result = await service.check_llm()
+
+        assert result["status"] == "ok"
+        assert llm_runtime.calls == [
+            {
+                "prompt": "Reply with exactly: OK",
+                "model_settings": {
+                    "temperature": 0.0,
+                    "extra_body": {"enable_thinking": False},
+                    "max_tokens": 16,
+                    "timeout": 10.0,
+                },
+            }
+        ]
 
     asyncio.run(run())
 
@@ -323,24 +387,20 @@ def test_check_qdrant_returns_error_on_timeout() -> None:
             session_factory,
             neo4j_driver,
             qdrant_manager,
-            llm_model,
+            llm_runtime,
             settings,
         ) = _mock_health_service_dependencies()
         qdrant_manager.health_check = AsyncMock(
             side_effect=TimeoutError("timed out"),
         )
-        with patch(
-            "artifex.core.health.model_request",
-            new=AsyncMock(return_value=SimpleNamespace(model_name="mock-model")),
-        ):
-            service = HealthCheckService(
-                session_factory=session_factory,
-                neo4j_driver=neo4j_driver,
-                qdrant_manager=qdrant_manager,
-                llm_model=llm_model,
-                settings=settings,
-            )
-            result = await service.check_qdrant()
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
+        )
+        result = await service.check_qdrant()
 
         assert result["status"] == "error"
         assert result["error"] == "TimeoutError"
@@ -355,24 +415,20 @@ def test_check_qdrant_returns_error_on_connection_failure() -> None:
             session_factory,
             neo4j_driver,
             qdrant_manager,
-            llm_model,
+            llm_runtime,
             settings,
         ) = _mock_health_service_dependencies()
         qdrant_manager.health_check = AsyncMock(
             side_effect=ConnectionError("refused"),
         )
-        with patch(
-            "artifex.core.health.model_request",
-            new=AsyncMock(return_value=SimpleNamespace(model_name="mock-model")),
-        ):
-            service = HealthCheckService(
-                session_factory=session_factory,
-                neo4j_driver=neo4j_driver,
-                qdrant_manager=qdrant_manager,
-                llm_model=llm_model,
-                settings=settings,
-            )
-            result = await service.check_qdrant()
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
+        )
+        result = await service.check_qdrant()
 
         assert result["status"] == "error"
         assert result["error"] == "ConnectionError"
@@ -387,24 +443,20 @@ def test_check_dependencies_marks_unhealthy_when_qdrant_fails() -> None:
             session_factory,
             neo4j_driver,
             qdrant_manager,
-            llm_model,
+            llm_runtime,
             settings,
         ) = _mock_health_service_dependencies()
         qdrant_manager.health_check = AsyncMock(
             side_effect=ConnectionError("refused"),
         )
-        with patch(
-            "artifex.core.health.model_request",
-            new=AsyncMock(return_value=SimpleNamespace(model_name="mock-model")),
-        ):
-            service = HealthCheckService(
-                session_factory=session_factory,
-                neo4j_driver=neo4j_driver,
-                qdrant_manager=qdrant_manager,
-                llm_model=llm_model,
-                settings=settings,
-            )
-            report = await service.check_dependencies()
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
+        )
+        report = await service.check_dependencies()
 
         assert report["status"] == "unhealthy"
         assert report["dependencies"]["vector_store"]["status"] == "error"

@@ -12,19 +12,20 @@ import httpx
 from jsonschema import Draft202012Validator
 from openai import AsyncOpenAI
 import pytest
-from pydantic_ai.models.test import TestModel
 
 from artifex.cleaning import JobPostingCleaner
 from artifex.core.settings import Settings
 from artifex.extraction import (
+    EXTRACTOR_VERSION,
     JobExtractionError,
     JobExtractionOutcome,
     JobExtractionResult,
     JobPostingExtractor,
+    build_extraction_fingerprint,
     canonicalize_extracted_skill_name,
 )
 from artifex.ingestion.import_worker import ImportWorker
-from artifex.llm import create_llm_model
+from artifex.llm import create_llm_runtime
 from artifex.models.extraction import ExtractionRun, ExtractionStatus
 from artifex.models.job import JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.occupation_field import OccupationField
@@ -47,6 +48,7 @@ from artifex.storage.postgres.import_tasks import (
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from tests.fakes import FakeStructuredLLMRuntime
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -147,8 +149,9 @@ def extraction_result_for(
 def test_extractor_returns_contract_valid_result_and_usage() -> None:
     cleaning_result = make_cleaning_result()
     expected = extraction_result_for(cleaning_result)
+    runtime = FakeStructuredLLMRuntime(expected.model_dump(mode="json"))
     extractor = JobPostingExtractor(
-        TestModel(custom_output_args=expected.model_dump(mode="json")),
+        runtime,
         make_settings(),
     )
 
@@ -167,15 +170,70 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
     assert outcome.output_tokens > 0
     assert outcome.latency_ms >= 0
     assert outcome.raw_response["kind"] == "response"
+    assert runtime.calls[0]["output_type"] is JobExtractionResult
+    assert runtime.calls[0]["retries"] == 0
+    assert runtime.calls[0]["validation_context"] == {
+        "evidence_segment_ids": frozenset(expected.evidence_segment_ids()),
+        "published_field_codes": frozenset({"artificial_intelligence"}),
+    }
+
+
+def test_extractor_version_invalidates_existing_fingerprint() -> None:
+    inputs = {
+        "content_hash": "a" * 64,
+        "model_name": "test-model",
+        "runtime_provider": "test",
+        "endpoint_hostname": "test.local",
+        "output_strategy": "prompted_json",
+        "runtime_version": "test-runtime/1.0",
+        "graph_version": "test-graph/1.0",
+        "prompt_version": "1.0.0",
+        "schema_version": "1.3.0",
+    }
+
+    assert EXTRACTOR_VERSION == "llm-job-extractor/1.4.0"
+    assert build_extraction_fingerprint(
+        **inputs,
+        extractor_version=EXTRACTOR_VERSION,
+    ) != build_extraction_fingerprint(
+        **inputs,
+        extractor_version="llm-job-extractor/1.3.1",
+    )
+
+
+def test_runtime_identity_invalidates_existing_fingerprint() -> None:
+    inputs = {
+        "content_hash": "a" * 64,
+        "model_name": "test-model",
+        "runtime_provider": "openai",
+        "endpoint_hostname": "api.openai.com",
+        "output_strategy": "prompted_json",
+        "runtime_version": "test-runtime/1.0",
+        "graph_version": "test-graph/1.0",
+        "prompt_version": "1.0.0",
+        "schema_version": "1.3.0",
+        "extractor_version": EXTRACTOR_VERSION,
+    }
+    baseline = build_extraction_fingerprint(**inputs)
+
+    for field, changed_value in {
+        "runtime_provider": "alibaba",
+        "endpoint_hostname": "dashscope.aliyuncs.com",
+        "output_strategy": "json_object",
+        "runtime_version": "test-runtime/2.0",
+        "graph_version": "test-graph/2.0",
+    }.items():
+        changed = {**inputs, field: changed_value}
+        assert build_extraction_fingerprint(**changed) != baseline
 
 
 def test_extractor_can_disable_provider_thinking() -> None:
     extractor = JobPostingExtractor(
-        TestModel(),
+        FakeStructuredLLMRuntime(),
         make_settings(llm_thinking_enabled=False),
     )
 
-    assert extractor._agent.model_settings == {
+    assert extractor._model_settings == {
         "temperature": 0.0,
         "extra_body": {"thinking": {"type": "disabled"}},
     }
@@ -183,14 +241,14 @@ def test_extractor_can_disable_provider_thinking() -> None:
 
 def test_extractor_uses_dashscope_thinking_parameter() -> None:
     extractor = JobPostingExtractor(
-        TestModel(),
+        FakeStructuredLLMRuntime(),
         make_settings(
             llm_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
             llm_thinking_enabled=False,
         ),
     )
 
-    assert extractor._agent.model_settings == {
+    assert extractor._model_settings == {
         "temperature": 0.0,
         "extra_body": {"enable_thinking": False},
     }
@@ -269,9 +327,9 @@ def test_qwen_extractor_uses_prompted_json_output(
             llm_model=model_name,
             llm_thinking_enabled=False,
         )
-        model, client = create_llm_model(settings)
+        runtime = create_llm_runtime(settings)
         try:
-            extractor = JobPostingExtractor(model, settings)
+            extractor = JobPostingExtractor(runtime, settings)
             return await extractor.extract(
                 cleaning_result,
                 fields=(
@@ -283,7 +341,7 @@ def test_qwen_extractor_uses_prompted_json_output(
                 ),
             )
         finally:
-            await client.close()
+            await runtime.close()
 
     outcome = asyncio.run(run_scenario())
 
@@ -447,9 +505,9 @@ def test_additional_backends_complete_prompted_extraction(
             llm_model=model_name,
             llm_thinking_enabled=False,
         )
-        model, client = create_llm_model(settings)
+        runtime = create_llm_runtime(settings)
         try:
-            extractor = JobPostingExtractor(model, settings)
+            extractor = JobPostingExtractor(runtime, settings)
             return await extractor.extract(
                 cleaning_result,
                 fields=(
@@ -461,7 +519,7 @@ def test_additional_backends_complete_prompted_extraction(
                 ),
             )
         finally:
-            await client.close()
+            await runtime.close()
 
     outcome = asyncio.run(run_scenario())
 
@@ -494,7 +552,7 @@ def test_extractor_rejects_unknown_evidence_segment() -> None:
         body_segment_ids=body_ids,
     )
     extractor = JobPostingExtractor(
-        TestModel(custom_output_args=invalid),
+        FakeStructuredLLMRuntime(invalid),
         make_settings(),
     )
 
@@ -522,7 +580,7 @@ def test_extractor_accepts_runtime_published_field() -> None:
     )
     data["field"] = "cyber_security"
     extractor = JobPostingExtractor(
-        TestModel(custom_output_args=data),
+        FakeStructuredLLMRuntime(data),
         make_settings(),
     )
 
@@ -540,7 +598,7 @@ def test_extractor_rejects_field_outside_runtime_catalog() -> None:
     cleaning_result = make_cleaning_result()
     expected = extraction_result_for(cleaning_result)
     extractor = JobPostingExtractor(
-        TestModel(custom_output_args=expected.model_dump(mode="json")),
+        FakeStructuredLLMRuntime(expected.model_dump(mode="json")),
         make_settings(),
     )
 
@@ -563,10 +621,12 @@ def test_extractor_rejects_field_outside_runtime_catalog() -> None:
 
 
 def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
-    extractor = JobPostingExtractor(TestModel(), make_settings())
+    runtime = FakeStructuredLLMRuntime()
+    extractor = JobPostingExtractor(runtime, make_settings())
 
     with pytest.raises(JobExtractionError, match="没有可用于岗位抽取"):
         asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
+    assert runtime.calls == []
 
 
 @pytest.mark.parametrize(
@@ -648,16 +708,14 @@ def test_extractor_canonicalizes_and_merges_initial_skill_mentions() -> None:
         },
     ]
     extractor = JobPostingExtractor(
-        TestModel(custom_output_args=data),
+        FakeStructuredLLMRuntime(data),
         make_settings(),
     )
 
     outcome = asyncio.run(
         extractor.extract(
             cleaning_result,
-            fields=(
-                FieldCatalogEntry("artificial_intelligence", "人工智能", None),
-            ),
+            fields=(FieldCatalogEntry("artificial_intelligence", "人工智能", None),),
         )
     )
 
@@ -678,11 +736,108 @@ def test_extractor_canonicalizes_and_merges_initial_skill_mentions() -> None:
     assert initiative.evidence_segment_ids == [segment_ids[-1], segment_ids[1]]
 
 
+def test_extractor_repairs_conflicting_canonical_skills_with_real_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    invalid_data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = invalid_data["skills"]
+    assert isinstance(skills, list)
+    template = dict(skills[0])
+    skills[:] = [
+        {
+            **template,
+            "name": "学习能力强",
+            "category": "interpersonal",
+            "evidence_segment_ids": [segment_ids[1]],
+        },
+        {
+            **template,
+            "name": "学习能力",
+            "category": "data_ai",
+            "evidence_segment_ids": [segment_ids[-1]],
+        },
+    ]
+    valid_data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    responses = iter((invalid_data, valid_data))
+    request_payloads: list[dict[str, object]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-extraction-repair",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "example-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(next(responses), ensure_ascii=False),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 12,
+                    "completion_tokens": 4,
+                    "total_tokens": 16,
+                },
+            },
+        )
+
+    async def run_scenario() -> JobExtractionOutcome:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(llm_max_retries=1)
+        runtime = create_llm_runtime(settings)
+        try:
+            return await JobPostingExtractor(runtime, settings).extract(
+                cleaning_result,
+                fields=(
+                    FieldCatalogEntry("artificial_intelligence", "人工智能", None),
+                ),
+            )
+        finally:
+            await runtime.close()
+
+    outcome = asyncio.run(run_scenario())
+
+    assert outcome.result.normalized_title == valid_data["normalized_title"]
+    assert len(request_payloads) == 2
+    repair_messages = request_payloads[1]["messages"]
+    assert isinstance(repair_messages, list)
+    repair_message = repair_messages[-1]
+    assert isinstance(repair_message, dict)
+    assert "StructuredOutputRetry" in str(repair_message["content"])
+
+
 def test_extractor_enforces_total_run_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     extractor = JobPostingExtractor(
-        TestModel(),
+        FakeStructuredLLMRuntime(),
         make_settings(
             llm_timeout_seconds=0.01,
             llm_max_retries=1,
@@ -693,7 +848,7 @@ def test_extractor_enforces_total_run_timeout(
         del args, kwargs
         await asyncio.sleep(60)
 
-    monkeypatch.setattr(extractor._agent, "run", run_forever)
+    monkeypatch.setattr(extractor._runtime, "run", run_forever)
 
     with pytest.raises(
         JobExtractionError,
@@ -879,6 +1034,11 @@ def make_worker_components(
     skill_resolution_notifier = MagicMock()
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
+    extractor.runtime_provider = "test"
+    extractor.endpoint_hostname = "test.local"
+    extractor.output_strategy = "prompted_json"
+    extractor.runtime_version = "test-runtime/1.0"
+    extractor.graph_version = "test-graph/1.0"
     extractor.prompt_version = "1.3.1"
     extractor.schema_version = "1.3.0"
     extractor.extractor_version = "llm-job-extractor/1.3.1"
@@ -920,6 +1080,31 @@ def make_worker_components(
         item,
         session_factory,
     )
+
+
+def test_import_worker_fingerprint_separates_runtime_identity() -> None:
+    (
+        worker,
+        _import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        item,
+        _session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    baseline = worker._fingerprint(item)
+
+    for attribute, changed_value in {
+        "runtime_provider": "alibaba",
+        "endpoint_hostname": "dashscope.aliyuncs.com",
+        "output_strategy": "json_object",
+        "runtime_version": "test-runtime/2.0",
+        "graph_version": "test-graph/2.0",
+    }.items():
+        original = getattr(extractor, attribute)
+        setattr(extractor, attribute, changed_value)
+        assert worker._fingerprint(item) != baseline
+        setattr(extractor, attribute, original)
 
 
 def test_import_worker_persists_extraction_and_unique_evidences() -> None:

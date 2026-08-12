@@ -11,7 +11,6 @@ from neo4j import (
     AsyncTransaction as Neo4jAsyncTransaction,
 )
 from pydantic import SecretStr
-from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.cleaning import (
@@ -45,7 +44,12 @@ from artifex.identity.sso_providers import (
 )
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
-from artifex.llm import LLMCapacityLimiter, OpenAIEmbeddingProvider, create_llm_model
+from artifex.llm import (
+    LLMCapacityLimiter,
+    OpenAIEmbeddingProvider,
+    StructuredLLMRuntime,
+    create_llm_runtime,
+)
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
@@ -543,18 +547,18 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
         self,
-        llm_model: Model,
+        llm_runtime: StructuredLLMRuntime,
         settings: Settings,
     ) -> JobPostingExtractor:
-        return JobPostingExtractor(llm_model, settings)
+        return JobPostingExtractor(llm_runtime, settings)
 
     @provide(scope=Scope.APP)
     def provide_resume_extractor(
         self,
-        llm_model: Model,
+        llm_runtime: StructuredLLMRuntime,
         settings: Settings,
     ) -> ResumeExtractor:
-        return ResumeExtractor(llm_model, settings)
+        return ResumeExtractor(llm_runtime, settings)
 
     @provide(scope=Scope.APP)
     def provide_llm_capacity_limiter(
@@ -566,12 +570,12 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_skill_abstain_reviewer(
         self,
-        llm_model: Model,
+        llm_runtime: StructuredLLMRuntime,
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> SkillAbstainReviewer:
         return SkillAbstainReviewer(
-            llm_model,
+            llm_runtime,
             settings,
             llm_capacity_limiter,
         )
@@ -648,16 +652,16 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
-    async def provide_llm_model(
+    async def provide_llm_runtime(
         self,
         settings: Settings,
-    ) -> AsyncIterator[Model]:
-        model, client = create_llm_model(settings)
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings)
 
         try:
-            yield model
+            yield runtime
         finally:
-            await client.close()
+            await runtime.close()
 
     @provide(scope=Scope.APP)
     async def provide_neo4j_driver(
@@ -741,14 +745,14 @@ class AppProvider(Provider):
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        llm_model: Model,
+        llm_runtime: StructuredLLMRuntime,
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
         settings: Settings,
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,
-            llm_model=llm_model,
+            llm_runtime=llm_runtime,
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             settings=settings,

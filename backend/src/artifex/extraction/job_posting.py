@@ -18,12 +18,15 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.messages import ModelMessagesTypeAdapter
-from pydantic_ai.models import Model
 
 from artifex.cleaning import JobCleaningResult
 from artifex.core.settings import Settings
+from artifex.llm import (
+    GRAPH_VERSION,
+    RUNTIME_VERSION,
+    StructuredLLMRuntime,
+    StructuredOutputRetry,
+)
 from artifex.llm.model import build_llm_model_settings
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
@@ -39,7 +42,7 @@ from artifex.ontology import FieldCatalogEntry, normalize_ontology_name
 
 
 SCHEMA_VERSION = "1.3.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.3.1"
+EXTRACTOR_VERSION = "llm-job-extractor/1.4.0"
 
 _TRAIT_NAME_SUFFIXES = (
     "能力",
@@ -192,7 +195,7 @@ def _canonicalize_extracted_skills(
             ordered_names.append(normalized_name)
             continue
         if existing.category != canonical_skill.category:
-            raise ModelRetry(
+            raise StructuredOutputRetry(
                 "规范化后的同名技能 category 不一致: "
                 f"{canonical_name} ({existing.category} / {canonical_skill.category})"
             )
@@ -340,34 +343,31 @@ class JobExtractionError(RuntimeError):
 
 
 class JobPostingExtractor:
-    def __init__(self, model: Model, settings: Settings) -> None:
-        self.model_name = settings.llm_model
+    def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
+        self.model_name = runtime.model_name
+        self.runtime_provider = runtime.provider
+        self.endpoint_hostname = runtime.endpoint_hostname
+        self.output_strategy = runtime.output_strategy
+        self.runtime_version = RUNTIME_VERSION
+        self.graph_version = GRAPH_VERSION
         self.prompt_version = PROMPT_VERSION
         self.schema_version = SCHEMA_VERSION
         self.extractor_version = EXTRACTOR_VERSION
-        model_settings = build_llm_model_settings(settings)
+        self._runtime = runtime
+        self._model_settings = build_llm_model_settings(settings)
+        self._retries = settings.llm_max_retries
         self._run_timeout_seconds = settings.llm_timeout_seconds * max(
             settings.llm_max_retries + 1,
             1,
         )
-        self._agent = Agent[ExtractionDependencies, JobExtractionResult](
-            model,
-            output_type=JobExtractionResult,
-            instructions=JOB_POSTING_EXTRACTION_INSTRUCTIONS,
-            deps_type=ExtractionDependencies,
-            validation_context=self._validation_context,
-            retries=settings.llm_max_retries,
-            model_settings=model_settings,
-        )
-        self._agent.output_validator(_canonicalize_extracted_skills)
 
     @staticmethod
     def _validation_context(
-        context: RunContext[ExtractionDependencies],
+        dependencies: ExtractionDependencies,
     ) -> dict[str, frozenset[str]]:
         return {
-            "evidence_segment_ids": context.deps.evidence_segment_ids,
-            "published_field_codes": context.deps.published_field_codes,
+            "evidence_segment_ids": dependencies.evidence_segment_ids,
+            "published_field_codes": dependencies.published_field_codes,
         }
 
     async def extract(
@@ -408,9 +408,14 @@ class JobPostingExtractor:
         started_at = perf_counter()
         try:
             async with asyncio.timeout(self._run_timeout_seconds):
-                run_result = await self._agent.run(
-                    render_job_posting_extraction_prompt(prompt_payload),
-                    deps=dependencies,
+                run_result = await self._runtime.run(
+                    output_type=JobExtractionResult,
+                    instructions=JOB_POSTING_EXTRACTION_INSTRUCTIONS,
+                    prompt=render_job_posting_extraction_prompt(prompt_payload),
+                    validation_context=self._validation_context(dependencies),
+                    output_validator=_canonicalize_extracted_skills,
+                    retries=self._retries,
+                    model_settings=self._model_settings,
                 )
         except TimeoutError as error:
             raise JobExtractionError(
@@ -422,9 +427,6 @@ class JobPostingExtractor:
             ) from error
 
         latency_ms = round((perf_counter() - started_at) * 1000)
-        raw_response = ModelMessagesTypeAdapter.dump_python(
-            [run_result.response], mode="json"
-        )[0]
         usage = run_result.usage
         usage_details = {
             key: int(value)
@@ -442,7 +444,7 @@ class JobPostingExtractor:
         )
         return JobExtractionOutcome(
             result=run_result.output,
-            raw_response=raw_response,
+            raw_response=run_result.raw_response,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             latency_ms=latency_ms,
@@ -458,6 +460,11 @@ def build_extraction_fingerprint(
     *,
     content_hash: str,
     model_name: str,
+    runtime_provider: str,
+    endpoint_hostname: str,
+    output_strategy: str,
+    runtime_version: str,
+    graph_version: str,
     prompt_version: str,
     schema_version: str,
     extractor_version: str,
@@ -467,6 +474,11 @@ def build_extraction_fingerprint(
         (
             content_hash,
             model_name,
+            runtime_provider,
+            endpoint_hostname,
+            output_strategy,
+            runtime_version,
+            graph_version,
             prompt_version,
             schema_version,
             extractor_version,

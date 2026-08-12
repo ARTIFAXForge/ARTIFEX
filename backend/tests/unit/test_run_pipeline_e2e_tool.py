@@ -42,6 +42,8 @@ def test_module_header_documents_usage_and_automatic_cleanup() -> None:
     assert "平均每条处理时间" in tool.__doc__
     assert "JSONL" in tool.__doc__
     assert "不会从 Label Studio 获取" in tool.__doc__
+    assert "--source-license" in tool.__doc__
+    assert "默认不声明许可证且标为低可信" in tool.__doc__
 
 
 @pytest.mark.parametrize(
@@ -380,6 +382,190 @@ def test_output_directory_is_unique_and_never_overwritten(
     assert (output / "existing.txt").read_text(encoding="utf-8") == "preserve"
 
 
+def test_pipeline_restores_identity_and_fields_before_app_and_import(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    tool = load_tool()
+    events: list[str] = []
+    source_request: dict[str, object] = {}
+    expected_preflight = {
+        "postgres_database": "artifex_e2e",
+        "postgres_revisions": ["head"],
+        "identity_root": {
+            "organization_id": "org_default",
+            "workspace_id": "ws_default",
+        },
+        "field_seed": {"published": 31},
+        "neo4j_database": "neo4j-e2e",
+        "neo4j_revision": "head",
+    }
+
+    class StopAfterImportSubmission(RuntimeError):
+        pass
+
+    async def fake_clear(_settings: object) -> dict[str, object]:
+        events.append("clear")
+        return {
+            "neo4j": {
+                "nodes_before": 0,
+                "relationships_before": 0,
+            },
+            "postgres": {"table_count": 1, "rows_before": 0},
+        }
+
+    async def fake_prepare(_settings: object) -> dict[str, object]:
+        events.append("prepare-and-seed")
+        return expected_preflight
+
+    def fake_create_app() -> object:
+        events.append("app-created")
+        return object()
+
+    class FakeTestClient:
+        def __init__(
+            self,
+            _app: object,
+            *,
+            client: tuple[str, int],
+        ) -> None:
+            assert client == ("127.0.0.1", 50000)
+            events.append("client-created")
+
+        def __enter__(self) -> object:
+            events.append("app-lifespan-entered")
+            return object()
+
+        def __exit__(self, *_args: object) -> None:
+            events.append("app-lifespan-exited")
+
+    class FakeApiRecorder:
+        def __init__(self, _client: object) -> None:
+            self.records: list[dict[str, object]] = []
+
+        def request(
+            self,
+            method: str,
+            path: str,
+            **kwargs: object,
+        ) -> dict[str, object]:
+            if path == "/api/v1/health/dependencies":
+                events.append("health")
+                return {
+                    "dependencies": {
+                        name: {"status": "ok"} for name in ("postgres", "neo4j", "llm")
+                    }
+                }
+            assert method == "POST"
+            assert path == "/api/v1/data-sources"
+            source_request.update(kwargs["json_body"])
+            events.append("source-created")
+            return {"source_id": "source-e2e"}
+
+    def fake_run_import_attempts(*_args: object, **_kwargs: object) -> object:
+        events.append("import-submitted")
+        raise StopAfterImportSubmission
+
+    monkeypatch.setattr(tool, "clear_test_datastores", fake_clear)
+    monkeypatch.setattr(tool, "prepare_datastores", fake_prepare)
+    monkeypatch.setattr(tool, "create_app", fake_create_app)
+    monkeypatch.setattr(tool, "TestClient", FakeTestClient)
+    monkeypatch.setattr(tool, "ApiRecorder", FakeApiRecorder)
+    monkeypatch.setattr(tool, "run_import_attempts", fake_run_import_attempts)
+    settings = SimpleNamespace(
+        environment="development",
+        postgres_host="localhost",
+        postgres_port=5432,
+        postgres_db="artifex_e2e",
+        neo4j_db="neo4j-e2e",
+        llm_model="test-model",
+    )
+    args = SimpleNamespace(
+        max_import_attempts=1,
+        timeout_seconds=10.0,
+        poll_interval=0.1,
+        source_license="CC-BY-4.0",
+        source_trust_level="medium",
+    )
+
+    with pytest.raises(StopAfterImportSubmission):
+        tool.run_pipeline(
+            args,
+            settings,
+            "run-order",
+            tmp_path,
+            [{"external_id": "job-1", "title": "A", "raw_text": "A"}],
+            {"kind": "jsonl", "selected_count": 1},
+        )
+
+    assert events == [
+        "clear",
+        "prepare-and-seed",
+        "app-created",
+        "client-created",
+        "app-lifespan-entered",
+        "health",
+        "source-created",
+        "import-submitted",
+        "app-lifespan-exited",
+    ]
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert report["preflight"] == expected_preflight
+    assert source_request["license"] == "CC-BY-4.0"
+    assert source_request["trust_level"] == "medium"
+
+
+def test_default_workspace_root_is_recreated_before_field_seed() -> None:
+    tool = load_tool()
+    statements: list[str] = []
+
+    class FakeMappings:
+        @staticmethod
+        def one_or_none() -> dict[str, str]:
+            return {
+                "organization_id": "org_default",
+                "workspace_id": "ws_default",
+            }
+
+    class FakeResult:
+        @staticmethod
+        def mappings() -> FakeMappings:
+            return FakeMappings()
+
+    class FakeConnection:
+        async def execute(
+            self,
+            statement: object,
+            parameters: dict[str, str],
+        ) -> FakeResult:
+            statements.append(" ".join(str(statement).split()))
+            assert parameters
+            return FakeResult()
+
+    class FakeTransaction:
+        async def __aenter__(self) -> FakeConnection:
+            return FakeConnection()
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    class FakeEngine:
+        @staticmethod
+        def begin() -> FakeTransaction:
+            return FakeTransaction()
+
+    result = asyncio.run(tool._ensure_default_workspace_root(FakeEngine()))
+
+    assert result == {
+        "organization_id": "org_default",
+        "workspace_id": "ws_default",
+    }
+    assert len(statements) == 3
+    assert statements[0].startswith("INSERT INTO organizations")
+    assert statements[1].startswith("INSERT INTO workspaces")
+    assert statements[2].startswith("SELECT organization.organization_id")
+
+
 def test_json_conversion_preserves_precision_and_binary_data() -> None:
     tool = load_tool()
 
@@ -396,6 +582,46 @@ def test_json_conversion_preserves_precision_and_binary_data() -> None:
         "timestamp": "2026-07-29T12:00:00+00:00",
         "binary": {"$encoding": "base64", "$value": "AP8="},
     }
+
+
+def test_visualization_export_scopes_read_all_nodes_to_workspace() -> None:
+    tool = load_tool()
+
+    class FakeResult:
+        def __aiter__(self) -> FakeResult:
+            return self
+
+        async def __anext__(self) -> object:
+            raise StopAsyncIteration
+
+    class FakeTransaction:
+        def __init__(self) -> None:
+            self.query: str | None = None
+            self.parameters: dict[str, str] | None = None
+
+        async def run(
+            self,
+            query: str,
+            *,
+            parameters: dict[str, str],
+        ) -> FakeResult:
+            self.query = query
+            self.parameters = parameters
+            return FakeResult()
+
+    transaction = FakeTransaction()
+
+    nodes = asyncio.run(
+        tool.read_visualization_nodes(
+            transaction,
+            workspace_id="ws_e2e",
+        )
+    )
+
+    assert nodes == []
+    assert transaction.query is not None
+    assert "$workspace_id" in transaction.query
+    assert transaction.parameters == {"workspace_id": "ws_e2e"}
 
 
 def test_processing_metrics_report_failure_rate_and_average_time() -> None:
@@ -437,6 +663,389 @@ def test_processing_metrics_report_failure_rate_and_average_time() -> None:
             succeeded_items=5,
             import_duration_seconds=10.0,
             attempts=[],
+        )
+
+
+def test_wait_for_import_loads_all_500_terminal_items() -> None:
+    tool = load_tool()
+
+    class FakeApi:
+        def __init__(self) -> None:
+            self.item_pages: list[int] = []
+
+        def request(self, method: str, path: str) -> dict[str, object]:
+            assert method == "GET"
+            if path == "/api/v1/imports/task_500":
+                return {"status": "succeeded", "progress": 1.0}
+            prefix = "/api/v1/imports/task_500/items?page="
+            assert path.startswith(prefix)
+            page = int(path.removeprefix(prefix).split("&", maxsplit=1)[0])
+            assert path.endswith("&page_size=100")
+            self.item_pages.append(page)
+            start = (page - 1) * 100
+            stop = min(start + 100, 500)
+            return {
+                "items": [
+                    {
+                        "item_id": index + 1,
+                        "external_id": f"job-{index + 1}",
+                        "status": "succeeded",
+                    }
+                    for index in range(start, stop)
+                ],
+                "page": page,
+                "page_size": 100,
+                "total": 500,
+                "has_next": stop < 500,
+            }
+
+    api = FakeApi()
+
+    task, items = tool.wait_for_import(
+        api,
+        "task_500",
+        timeout_seconds=10,
+        poll_interval=0.1,
+    )
+
+    assert task["status"] == "succeeded"
+    assert api.item_pages == [1, 2, 3, 4, 5]
+    assert items["total"] == 500
+    assert items["pages_fetched"] == 5
+    assert len(items["items"]) == 500
+    assert items["items"][0]["item_id"] == 1
+    assert items["items"][-1]["item_id"] == 500
+
+
+def test_wait_for_import_recovers_from_transient_postgres_get_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tool = load_tool()
+    transient_errors = [
+        tool.SQLAlchemyOperationalError(
+            "SELECT import_task",
+            {},
+            tool.PsycopgOperationalError(
+                "server closed the connection unexpectedly"
+            ),
+            connection_invalidated=False,
+        ),
+        tool.PsycopgOperationalError("connection failed: network is unreachable"),
+    ]
+
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def __init__(self, data: dict[str, object]) -> None:
+            self._data = data
+
+        def json(self) -> dict[str, object]:
+            return {"success": True, "data": self._data}
+
+    class FakeClient:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str]] = []
+
+        def request(
+            self,
+            method: str,
+            path: str,
+            *,
+            json: object,
+        ) -> FakeResponse:
+            del json
+            self.calls.append((method, path))
+            if transient_errors:
+                raise transient_errors.pop(0)
+            if path.endswith("/items?page=1&page_size=100"):
+                return FakeResponse(
+                    {
+                        "items": [
+                            {
+                                "item_id": 1,
+                                "external_id": "job-1",
+                                "status": "succeeded",
+                            }
+                        ],
+                        "page": 1,
+                        "page_size": 100,
+                        "total": 1,
+                        "has_next": False,
+                    }
+                )
+            return FakeResponse({"status": "succeeded", "progress": 1.0})
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    client = FakeClient()
+    api = tool.ApiRecorder(client)
+
+    task, items = tool.wait_for_import(
+        api,
+        "task_recovery",
+        timeout_seconds=10,
+        poll_interval=0.25,
+    )
+
+    assert task["status"] == "succeeded"
+    assert items["total"] == 1
+    assert sleeps == [0.25, 0.5]
+    assert [method for method, _path in client.calls] == ["GET"] * 4
+    retry_records = [
+        record
+        for record in api.records
+        if record["response"].get("retryable_transport_error") is not None
+    ]
+    assert len(retry_records) == 2
+    assert retry_records[-1]["response"]["retryable_transport_error"][
+        "consecutive_failures"
+    ] == 2
+    output = capsys.readouterr().out
+    assert "连续失败=1" in output
+    assert "连续失败=2" in output
+    assert "PostgreSQL 连接已恢复" in output
+
+
+def test_wait_for_import_does_not_retry_non_connection_operational_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    error = tool.SQLAlchemyOperationalError(
+        "SELECT import_task",
+        {},
+        tool.PsycopgOperationalError("disk full"),
+        connection_invalidated=False,
+    )
+
+    class FakeApi:
+        calls = 0
+
+        def request(self, method: str, path: str) -> dict[str, object]:
+            del method, path
+            self.calls += 1
+            raise error
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    api = FakeApi()
+
+    with pytest.raises(tool.SQLAlchemyOperationalError) as raised:
+        tool.wait_for_import(
+            api,
+            "task_non_transient",
+            timeout_seconds=10,
+            poll_interval=0.25,
+        )
+
+    assert raised.value is error
+    assert api.calls == 1
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("error_type", [ValueError, RuntimeError])
+def test_wait_for_import_does_not_swallow_business_or_schema_errors(
+    error_type: type[Exception],
+) -> None:
+    tool = load_tool()
+    error = error_type("invalid import response")
+
+    class FakeApi:
+        calls = 0
+
+        def request(self, method: str, path: str) -> dict[str, object]:
+            del method, path
+            self.calls += 1
+            raise error
+
+    api = FakeApi()
+
+    with pytest.raises(error_type) as raised:
+        tool.wait_for_import(
+            api,
+            "task_invalid_response",
+            timeout_seconds=10,
+            poll_interval=0.25,
+        )
+
+    assert raised.value is error
+    assert api.calls == 1
+
+
+def test_wait_for_import_transient_retries_do_not_extend_overall_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    error = tool.PsycopgOperationalError(
+        "connection failed: server closed the connection unexpectedly"
+    )
+
+    class FakeApi:
+        calls = 0
+
+        def request(self, method: str, path: str) -> dict[str, object]:
+            del method, path
+            self.calls += 1
+            raise error
+
+    clock = {"now": 0.0}
+    sleeps: list[float] = []
+
+    def advance(delay: float) -> None:
+        sleeps.append(delay)
+        clock["now"] += delay
+
+    monkeypatch.setattr(tool.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(tool.time, "sleep", advance)
+    api = FakeApi()
+
+    with pytest.raises(tool.PipelineE2EError, match="等待导入任务超时"):
+        tool.wait_for_import(
+            api,
+            "task_timeout",
+            timeout_seconds=2,
+            poll_interval=1,
+        )
+
+    assert api.calls == 2
+    assert sleeps == [1, 1]
+    assert clock["now"] == 2
+
+
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, asyncio.CancelledError])
+def test_wait_for_import_propagates_interrupts(
+    error_type: type[BaseException],
+) -> None:
+    tool = load_tool()
+    error = error_type()
+
+    class FakeApi:
+        calls = 0
+
+        def request(self, method: str, path: str) -> dict[str, object]:
+            del method, path
+            self.calls += 1
+            raise error
+
+    api = FakeApi()
+
+    with pytest.raises(error_type) as raised:
+        tool.wait_for_import(
+            api,
+            "task_interrupted",
+            timeout_seconds=10,
+            poll_interval=0.25,
+        )
+
+    assert raised.value is error
+    assert api.calls == 1
+
+
+def test_api_recorder_never_replays_post_after_operational_error() -> None:
+    tool = load_tool()
+    error = tool.PsycopgOperationalError(
+        "connection failed: server closed the connection unexpectedly"
+    )
+
+    class FakeClient:
+        calls = 0
+
+        def request(
+            self,
+            method: str,
+            path: str,
+            *,
+            json: object,
+        ) -> None:
+            del method, path, json
+            self.calls += 1
+            raise error
+
+    client = FakeClient()
+    api = tool.ApiRecorder(client)
+
+    with pytest.raises(tool.PsycopgOperationalError) as raised:
+        api.request("POST", "/api/v1/imports", json_body={"items": []})
+
+    assert raised.value is error
+    assert client.calls == 1
+    assert api.records == []
+
+
+@pytest.mark.parametrize(
+    ("second_page", "error_match"),
+    [
+        (
+            {
+                "items": [
+                    {"item_id": 100, "external_id": "duplicate", "status": "succeeded"}
+                ],
+                "page": 2,
+                "page_size": 100,
+                "total": 101,
+                "has_next": False,
+            },
+            "重复 item_id=100",
+        ),
+        (
+            {
+                "items": [],
+                "page": 1,
+                "page_size": 100,
+                "total": 101,
+                "has_next": True,
+            },
+            "分页没有前进",
+        ),
+        (
+            {
+                "items": [
+                    {"item_id": 101, "external_id": "job-101", "status": "succeeded"}
+                ],
+                "page": 2,
+                "page_size": 100,
+                "total": 102,
+                "has_next": True,
+            },
+            "total 在分页期间变化",
+        ),
+    ],
+)
+def test_wait_for_import_rejects_broken_item_pagination(
+    second_page: dict[str, object],
+    error_match: str,
+) -> None:
+    tool = load_tool()
+
+    class FakeApi:
+        def request(self, method: str, path: str) -> dict[str, object]:
+            assert method == "GET"
+            if path == "/api/v1/imports/task_broken":
+                return {"status": "succeeded", "progress": 1.0}
+            if "page=1&" in path:
+                return {
+                    "items": [
+                        {
+                            "item_id": index + 1,
+                            "external_id": f"job-{index + 1}",
+                            "status": "succeeded",
+                        }
+                        for index in range(100)
+                    ],
+                    "page": 1,
+                    "page_size": 100,
+                    "total": 101,
+                    "has_next": True,
+                }
+            return second_page
+
+    with pytest.raises(tool.PipelineE2EError, match=error_match):
+        tool.wait_for_import(
+            FakeApi(),
+            "task_broken",
+            timeout_seconds=10,
+            poll_interval=0.1,
         )
 
 
@@ -697,9 +1306,7 @@ def test_import_identity_rejects_cross_posting_version_collision() -> None:
     with pytest.raises(tool.PipelineE2EError, match="错误合并"):
         tool.verify_import_job_identities([first, second])
 
-    assert tool.verify_import_job_identities(
-        [second, exact_content_duplicate]
-    ) == {
+    assert tool.verify_import_job_identities([second, exact_content_duplicate]) == {
         "input_entities": 2,
         "distinct_job_ids": 1,
         "content_deduplicated_sources": 1,
@@ -730,6 +1337,96 @@ def _patch_skill_resolution_outbox_session(
         lambda _engine, **_kwargs: FakeSession,
     )
     return dispose
+
+
+def test_wait_for_job_outboxes_uses_job_aggregate_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    event = SimpleNamespace(
+        event_id="evt_job_1",
+        event_type="job.published",
+        aggregate_type="job",
+        aggregate_id="job_1",
+        payload={"job_id": "job_1", "job_version_id": "jobv_1"},
+        status="processed",
+        retry_count=0,
+        available_at=datetime.now(UTC),
+        processed_at=datetime.now(UTC),
+        last_error=None,
+        created_at=datetime.now(UTC),
+    )
+
+    class FakeScalars:
+        @staticmethod
+        def all() -> list[object]:
+            return [event]
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalars(self, statement: object) -> FakeScalars:
+            compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+            assert "outbox_events.aggregate_type = 'job'" in compiled
+            assert "outbox_events.aggregate_id IN ('job_1')" in compiled
+            assert "job_version" not in compiled
+            return FakeScalars()
+
+    dispose = AsyncMock()
+    engine = SimpleNamespace(dispose=dispose)
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine, **_kwargs: FakeSession,
+    )
+
+    result = asyncio.run(
+        tool.wait_for_job_outboxes(
+            object(),
+            ["job_1"],
+            timeout_seconds=1,
+            poll_interval=0.01,
+        )
+    )
+
+    assert set(result) == {"job_1"}
+    assert result["job_1"]["aggregate_type"] == "job"
+    assert result["job_1"]["aggregate_id"] == "job_1"
+    assert result["job_1"]["payload"]["job_version_id"] == "jobv_1"
+    dispose.assert_awaited_once_with()
+
+
+def test_wait_for_job_outbox_passes_job_id_to_batch_waiter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    settings = object()
+    wait = AsyncMock(
+        return_value={"job_1": {"aggregate_type": "job", "aggregate_id": "job_1"}}
+    )
+    monkeypatch.setattr(tool, "wait_for_job_outboxes", wait)
+
+    result = asyncio.run(
+        tool.wait_for_job_outbox(
+            settings,
+            "job_1",
+            timeout_seconds=10,
+            poll_interval=0.1,
+        )
+    )
+
+    assert result == {"aggregate_type": "job", "aggregate_id": "job_1"}
+    wait.assert_awaited_once_with(
+        settings,
+        ["job_1"],
+        timeout_seconds=10,
+        poll_interval=0.1,
+    )
 
 
 def test_wait_for_skill_resolution_outbox_returns_processed_event(
@@ -996,11 +1693,7 @@ def test_import_retry_refreshes_merged_skill_before_publish(
             )
         return (
             {"task_id": task_id, "status": "succeeded"},
-            {
-                "items": [
-                    {"external_id": "job-2-retry-2", "status": "succeeded"}
-                ]
-            },
+            {"items": [{"external_id": "job-2-retry-2", "status": "succeeded"}]},
         )
 
     async def fake_wait_for_skill_resolution(
@@ -1089,6 +1782,7 @@ def test_import_retry_refreshes_merged_skill_before_publish(
             json_body: dict[str, object],
         ) -> dict[str, object]:
             assert method == "POST"
+            assert set(json_body) == {"action", "expected_status"}
             if source_skill.resource_id in path:
                 raise tool.PipelineE2EError("REVIEW_STATUS_CONFLICT")
             assert target_skill.resource_id in path
@@ -1102,7 +1796,6 @@ def test_import_retry_refreshes_merged_skill_before_publish(
             resource_type="skill",
             resource_id=skill.resource_id,
             initial_status=skill.status,
-            actor_id="pipeline-e2e",
         )
 
     assert len(review_api.paths) == 3
@@ -1190,6 +1883,22 @@ def test_parse_args_validates_timeouts() -> None:
     assert args.timeout_seconds == 10
     assert args.poll_interval == 0.25
     assert args.max_import_attempts == 3
+    assert args.source_license is None
+    assert args.source_trust_level == "low"
+
+    provenance_args = tool.parse_args(
+        [
+            "-y",
+            "--input",
+            "jobs.jsonl",
+            "--source-license",
+            "  CC-BY-4.0  ",
+            "--source-trust-level",
+            "high",
+        ]
+    )
+    assert provenance_args.source_license == "CC-BY-4.0"
+    assert provenance_args.source_trust_level == "high"
 
     with pytest.raises(SystemExit):
         tool.parse_args(["-y"])
@@ -1201,3 +1910,9 @@ def test_parse_args_validates_timeouts() -> None:
         tool.parse_args(["--input", "jobs.jsonl", "--timeout-seconds", "0"])
     with pytest.raises(SystemExit):
         tool.parse_args(["--input", "jobs.jsonl", "--max-import-attempts", "0"])
+    with pytest.raises(SystemExit):
+        tool.parse_args(["--input", "jobs.jsonl", "--source-license", "   "])
+    with pytest.raises(SystemExit):
+        tool.parse_args(
+            ["--input", "jobs.jsonl", "--source-license", "x" * 101]
+        )

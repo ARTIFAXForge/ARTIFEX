@@ -30,7 +30,11 @@ from artifex.evaluation import (
 from artifex.evaluation.dataset_builder import DatasetBuilder
 from artifex.evaluation.dataset_io import load_json_records, read_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord, ValidationReport
-from artifex.extraction import JobExtractionOutcome, JobExtractionResult
+from artifex.extraction import (
+    JobExtractionOutcome,
+    JobExtractionResult,
+    build_extraction_fingerprint,
+)
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION,
@@ -177,6 +181,11 @@ def test_duplicate_normalized_skills_are_schema_invalid_not_business_warning() -
 
 class FakeExtractor:
     model_name = "test-model"
+    runtime_provider = "test"
+    endpoint_hostname = "test.local"
+    output_strategy = "prompted_json"
+    runtime_version = "test-runtime/1.0"
+    graph_version = "test-graph/1.0"
     prompt_version = JOB_POSTING_EXTRACTION_PROMPT_VERSION
     schema_version = "1.3.0"
     extractor_version = "test-extractor/1.0"
@@ -243,6 +252,41 @@ def test_builder_reuses_valid_history_without_model_call(tmp_path: Path) -> None
     assert result[0].extraction_run_id == "ext_history"
 
 
+def test_builder_uses_full_runtime_identity_for_history_lookup(tmp_path: Path) -> None:
+    record = make_record("runtime-fingerprint", status="pending")
+    extractor = FakeExtractor()
+    fingerprints: list[str] = []
+
+    async def lookup(fingerprint: str):
+        fingerprints.append(fingerprint)
+        return None
+
+    asyncio.run(
+        DatasetBuilder(
+            extractor,
+            fields=(FIELD,),
+            historical_lookup=lookup,
+            model_provider="test",
+            max_attempts=1,
+        ).build([record], tmp_path)
+    )
+
+    assert fingerprints == [
+        build_extraction_fingerprint(
+            content_hash=record.content_hash,
+            model_name=extractor.model_name,
+            runtime_provider=extractor.runtime_provider,
+            endpoint_hostname=extractor.endpoint_hostname,
+            output_strategy=extractor.output_strategy,
+            runtime_version=extractor.runtime_version,
+            graph_version=extractor.graph_version,
+            prompt_version=extractor.prompt_version,
+            schema_version=extractor.schema_version,
+            extractor_version=extractor.extractor_version,
+        )
+    ]
+
+
 def test_builder_isolates_failure_and_resumes_success(tmp_path: Path) -> None:
     records = [
         make_record("ok", status="pending"),
@@ -267,6 +311,31 @@ def test_builder_isolates_failure_and_resumes_success(tmp_path: Path) -> None:
     second = asyncio.run(builder.build(records, tmp_path, resume=True))
     assert extractor.calls == calls_after_first + 1
     assert next(record for record in second if record.record_id == "ok").attempts == 1
+
+
+def test_builder_resume_invalidates_changed_runtime_identity(tmp_path: Path) -> None:
+    record = make_record("runtime-change", status="pending")
+    extractor = FakeExtractor()
+
+    async def lookup(_fingerprint: str):
+        return None
+
+    builder = DatasetBuilder(
+        extractor,
+        fields=(FIELD,),
+        historical_lookup=lookup,
+        model_provider="test",
+        max_attempts=1,
+    )
+    first = asyncio.run(builder.build([record], tmp_path))[0]
+    first_fingerprint = first.extraction_fingerprint
+    calls_after_first = extractor.calls
+    extractor.runtime_provider = "changed-provider"
+
+    second = asyncio.run(builder.build([record], tmp_path, resume=True))[0]
+
+    assert extractor.calls == calls_after_first + 1
+    assert second.extraction_fingerprint != first_fingerprint
 
 
 def test_builder_supports_optional_repeat_consistency(tmp_path: Path) -> None:

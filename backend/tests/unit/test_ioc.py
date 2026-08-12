@@ -15,11 +15,12 @@ from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
-from artifex.llm import LLMCapacityLimiter
+from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.resume_skill_review import ResumeSkillReviewService
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
+from tests.fakes import FakeStructuredLLMRuntime
 
 
 def test_container_provides_application_settings(
@@ -46,6 +47,33 @@ def test_container_provides_application_settings(
 
     settings = asyncio.run(resolve_settings())
     assert settings.llm_model == "example-model"
+
+
+def test_container_closes_application_scoped_llm_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
+    runtime = FakeStructuredLLMRuntime()
+
+    async def resolve_runtime() -> StructuredLLMRuntime:
+        monkeypatch.setattr(
+            "artifex.ioc.provider.create_llm_runtime",
+            lambda _settings: runtime,
+        )
+        container = create_container()
+        try:
+            resolved = await container.get(StructuredLLMRuntime)
+            assert runtime.closed is False
+            return resolved
+        finally:
+            await container.close()
+
+    resolved = asyncio.run(resolve_runtime())
+
+    assert resolved is runtime
+    assert runtime.closed is True
 
 
 def test_container_provides_singleton_job_posting_cleaner() -> None:

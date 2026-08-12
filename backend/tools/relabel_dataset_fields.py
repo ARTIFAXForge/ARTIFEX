@@ -20,7 +20,7 @@ from pathlib import Path
 from artifex.core.settings import Settings
 from artifex.evaluation.dataset_io import read_jsonl
 from artifex.evaluation.field_relabel import FieldRelabelBuilder, LLMFieldClassifier
-from artifex.llm import create_llm_model
+from artifex.llm import create_llm_runtime
 from artifex.ontology import load_field_catalog
 
 
@@ -74,10 +74,10 @@ async def run(args: argparse.Namespace):
     targets = eligible[args.offset:end]
     fields = load_field_catalog(args.field_catalog)
     settings = Settings()
-    model, client = create_llm_model(settings)
+    llm_runtime = create_llm_runtime(settings)
     try:
         builder = FieldRelabelBuilder(
-            LLMFieldClassifier(model, settings),
+            LLMFieldClassifier(llm_runtime, settings),
             fields=fields,
             concurrency=args.concurrency,
             batch_size=args.batch_size,
@@ -90,7 +90,7 @@ async def run(args: argparse.Namespace):
             target_record_ids={record.record_id for record in targets},
         )
     finally:
-        await client.close()
+        await llm_runtime.close()
 
 
 def main() -> None:

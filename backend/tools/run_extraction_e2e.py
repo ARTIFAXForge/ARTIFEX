@@ -13,7 +13,8 @@ transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
 使用方法（在 ``backend/`` 目录执行，以加载常规 ``.env``）::
 
     # 使用新版 JSONL；每行一个直接包含 JD 文本的 JSON 对象
-    uv run python tools/run_extraction_e2e.py pipeline -y --input input_jobs.jsonl
+    uv run python tools/run_extraction_e2e.py pipeline -y --input input_jobs.jsonl \
+        --source-license CC-BY-4.0 --source-trust-level medium
 
     # 兼容 JSON 单对象或 JSON 数组
     uv run python tools/run_extraction_e2e.py pipeline -y --input input_jobs.json
@@ -22,7 +23,8 @@ transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
 
 1. 复用 ``clear_graph.py`` 清空 Neo4j 业务图；
 2. 复用 ``clear_database.py`` 清空 PostgreSQL 业务表；
-3. 重新写入代码中硬编码的 31 个领域，再开始完整 E2E。
+3. 重建默认 Organization/Workspace 根记录，并重新写入代码中
+   硬编码的 31 个领域，再开始完整 E2E。
 
 清理会保留两库的 Schema、约束、索引和 migration 记录，但会删除既有业务数据。
 脚本在 ``production`` 和 ``prod`` 环境中硬阻断，只应用于独占的开发/测试数据库。
@@ -32,6 +34,8 @@ transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
 平均每条处理时间、技能总数和技能复用率。技能复用率按“重复技能引用次数 /
 技能引用总次数”计算；每个唯一技能的首次引用不计为复用，导入失败项不会进入
 技能统计。输入只允许来自本地 JSONL 或旧版 JSON 文件，不会从 Label Studio 获取。
+任意本地输入默认不声明许可证且标为低可信；只有确认数据来源后，才应通过
+``--source-license`` 和 ``--source-trust-level`` 显式填写来源元数据。
 失败率按“最终失败条数 / 原始输入条数”计算；平均时间按“导入阶段
 墙钟时间 / 原始输入条数”计算，包含失败项重试及重试等待时间。
 """
@@ -58,13 +62,15 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
+from psycopg import OperationalError as PsycopgOperationalError
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 import artifex.models  # noqa: F401 - register every ORM table on Base.metadata
 from artifex.core.settings import Settings
 from artifex.main import create_app
-from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import Base
 from artifex.models.extraction import ExtractionRun
 from artifex.models.import_task import ImportTaskItem
@@ -87,6 +93,22 @@ GRAPH_HTML_TEMPLATE = Path(__file__).resolve().parent / "templates" / "neo4j_gra
 GRAPH_HTML_DATA_MARKER = "__ARTIFEX_NEO4J_GRAPH_DATA__"
 TERMINAL_IMPORT_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 PRODUCTION_ENVIRONMENTS = frozenset({"production", "prod"})
+IMPORT_ITEM_PAGE_SIZE = 100
+IMPORT_GET_RETRY_MAX_SECONDS = 30.0
+TRANSIENT_POSTGRES_SQLSTATES = frozenset({"57P01", "57P02", "57P03"})
+TRANSIENT_POSTGRES_ERROR_MARKERS = (
+    "connection failed",
+    "connection is closed",
+    "connection reset by peer",
+    "could not connect to server",
+    "could not receive data from server",
+    "network is unreachable",
+    "server closed the connection unexpectedly",
+    "ssl connection has been closed unexpectedly",
+    "ssl syscall error",
+    "terminating connection due to administrator command",
+    "the connection is lost",
+)
 INPUT_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
 OPTIONAL_JOB_FIELDS = ("company", "location", "url", "published_at")
 PUBLISH_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -208,6 +230,32 @@ class ApiRecorder:
             raise PipelineE2EError(f"{method} {path} 响应缺少 data 对象")
         return data
 
+    def record_retryable_get_error(
+        self,
+        path: str,
+        error: BaseException,
+        *,
+        consecutive_failures: int,
+        retry_in_seconds: float,
+    ) -> None:
+        """Retain retry diagnostics without replaying non-idempotent requests."""
+        self.records.append(
+            {
+                "method": "GET",
+                "path": path,
+                "status_code": None,
+                "request": None,
+                "response": {
+                    "retryable_transport_error": {
+                        "type": type(error).__name__,
+                        "message": _single_line_error(error),
+                        "consecutive_failures": consecutive_failures,
+                        "retry_in_seconds": round(retry_in_seconds, 3),
+                    }
+                },
+            }
+        )
+
 
 def _api_error_message(payload: Any) -> str:
     if isinstance(payload, dict):
@@ -217,6 +265,34 @@ def _api_error_message(payload: Any) -> str:
             message = error.get("message")
             return f"{code}: {message}"
     return str(payload)
+
+
+def _single_line_error(error: BaseException, *, limit: int = 500) -> str:
+    message = " ".join(str(error).split())
+    if len(message) <= limit:
+        return message
+    return f"{message[: limit - 3]}..."
+
+
+def _is_transient_postgres_operational_error(error: BaseException) -> bool:
+    """Recognize connection-level PostgreSQL failures safe for an idempotent GET."""
+    if isinstance(error, SQLAlchemyOperationalError):
+        if error.connection_invalidated:
+            return True
+        original: BaseException = error.orig
+    elif isinstance(error, PsycopgOperationalError):
+        original = error
+    else:
+        return False
+
+    sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+    if isinstance(sqlstate, str) and (
+        sqlstate.startswith("08") or sqlstate in TRANSIENT_POSTGRES_SQLSTATES
+    ):
+        return True
+
+    message = str(original).casefold()
+    return any(marker in message for marker in TRANSIENT_POSTGRES_ERROR_MARKERS)
 
 
 def make_run_id(now: datetime | None = None) -> str:
@@ -337,8 +413,7 @@ def normalize_job_input(
     raw_text = _first_text(item, INPUT_TEXT_FIELDS)
     if raw_text is None:
         raise PipelineE2EError(
-            "输入缺少非空 JD 文本；支持 raw_text、annotation_text、"
-            "jd_text、text"
+            "输入缺少非空 JD 文本；支持 raw_text、annotation_text、jd_text、text"
         )
 
     title = _optional_string(item, "title")
@@ -364,9 +439,7 @@ def normalize_job_input(
 def read_jsonl_items(input_path: Path) -> list[Mapping[str, Any]]:
     """Read one direct JSON object per non-empty line from a JSONL file."""
     if input_path.suffix.lower() != ".jsonl":
-        raise PipelineE2EError(
-            f"E2E 输入只能是 .jsonl 文件，实际为: {input_path.name}"
-        )
+        raise PipelineE2EError(f"E2E 输入只能是 .jsonl 文件，实际为: {input_path.name}")
 
     items: list[Mapping[str, Any]] = []
     try:
@@ -460,9 +533,7 @@ def resolve_job_inputs(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     input_path = getattr(args, "input", None)
     if not isinstance(input_path, Path):
-        raise PipelineE2EError(
-            "E2E 必须通过 --input 提供本地 JSONL 或旧版 JSON 文件"
-        )
+        raise PipelineE2EError("E2E 必须通过 --input 提供本地 JSONL 或旧版 JSON 文件")
     return build_job_inputs(run_id, input_path)
 
 
@@ -583,7 +654,7 @@ async def clear_test_datastores(settings: Settings) -> dict[str, Any]:
 
 
 async def prepare_datastores(settings: Settings) -> dict[str, Any]:
-    """Seed fields and verify both migration states before starting workers."""
+    """Restore identity roots, seed fields, and verify migrations before workers."""
     seed_tool = _load_seed_tool()
     seed_tool.validate_hardcoded_catalog()
 
@@ -594,6 +665,7 @@ async def prepare_datastores(settings: Settings) -> dict[str, Any]:
     )
     try:
         database_name = await seed_tool.get_database_name(engine)
+        identity_root = await _ensure_default_workspace_root(engine)
         summary = await seed_tool.seed_transaction(
             session_factory,
             rollback=False,
@@ -636,9 +708,78 @@ async def prepare_datastores(settings: Settings) -> dict[str, Any]:
     return {
         "postgres_database": database_name,
         "postgres_revisions": [str(value) for value in revisions],
+        "identity_root": identity_root,
         "field_seed": asdict(field_result),
         "neo4j_database": settings.neo4j_db,
         "neo4j_revision": neo4j_revision,
+    }
+
+
+async def _ensure_default_workspace_root(engine: AsyncEngine) -> dict[str, str]:
+    """Recreate migration-seeded identity parents removed by the E2E truncate."""
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                """
+                INSERT INTO organizations (organization_id, name, slug)
+                VALUES (:organization_id, 'ARTIFEX', 'default')
+                ON CONFLICT (organization_id) DO NOTHING
+                """
+            ),
+            {"organization_id": DEFAULT_ORGANIZATION_ID},
+        )
+        await connection.execute(
+            text(
+                """
+                INSERT INTO workspaces (
+                    workspace_id,
+                    organization_id,
+                    name,
+                    slug
+                )
+                VALUES (
+                    :workspace_id,
+                    :organization_id,
+                    'Default Workspace',
+                    'default'
+                )
+                ON CONFLICT (workspace_id) DO NOTHING
+                """
+            ),
+            {
+                "workspace_id": DEFAULT_WORKSPACE_ID,
+                "organization_id": DEFAULT_ORGANIZATION_ID,
+            },
+        )
+        root = (
+            (
+                await connection.execute(
+                    text(
+                        """
+                        SELECT
+                            organization.organization_id,
+                            workspace.workspace_id
+                        FROM organizations AS organization
+                        JOIN workspaces AS workspace
+                          ON workspace.organization_id = organization.organization_id
+                        WHERE organization.organization_id = :organization_id
+                          AND workspace.workspace_id = :workspace_id
+                        """
+                    ),
+                    {
+                        "organization_id": DEFAULT_ORGANIZATION_ID,
+                        "workspace_id": DEFAULT_WORKSPACE_ID,
+                    },
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+    if root is None:
+        raise PipelineE2EError("清库后无法重建默认 Organization/Workspace 根记录")
+    return {
+        "organization_id": str(root["organization_id"]),
+        "workspace_id": str(root["workspace_id"]),
     }
 
 
@@ -665,8 +806,64 @@ def wait_for_import(
     deadline = time.monotonic() + timeout_seconds
     latest: dict[str, Any] = {}
     last_reported: tuple[Any, Any] | None = None
+
+    def request_get(path: str) -> dict[str, Any]:
+        consecutive_failures = 0
+        outage_started: float | None = None
+        while True:
+            now = time.monotonic()
+            if now >= deadline:
+                raise PipelineE2EError(
+                    f"等待导入任务超时（{timeout_seconds:g}s），最后状态={latest}"
+                )
+            try:
+                result = api.request("GET", path)
+            except (SQLAlchemyOperationalError, PsycopgOperationalError) as error:
+                if not _is_transient_postgres_operational_error(error):
+                    raise
+                now = time.monotonic()
+                if outage_started is None:
+                    outage_started = now
+                consecutive_failures += 1
+                remaining = max(deadline - now, 0.0)
+                retry_delay = min(
+                    poll_interval * (2 ** min(consecutive_failures - 1, 4)),
+                    IMPORT_GET_RETRY_MAX_SECONDS,
+                    remaining,
+                )
+                error_message = _single_line_error(error)
+                print(
+                    f"[import] task={task_id} GET {path} 遇到瞬态 PostgreSQL "
+                    f"故障，连续失败={consecutive_failures}，"
+                    f"{retry_delay:.3f}s 后重试：{error_message}"
+                )
+                if isinstance(api, ApiRecorder):
+                    api.record_retryable_get_error(
+                        path,
+                        error,
+                        consecutive_failures=consecutive_failures,
+                        retry_in_seconds=retry_delay,
+                    )
+                if remaining <= 0:
+                    raise PipelineE2EError(
+                        f"等待导入任务超时（{timeout_seconds:g}s），"
+                        f"连续瞬态 PostgreSQL 故障={consecutive_failures}，"
+                        f"最后状态={latest}"
+                    ) from error
+                time.sleep(retry_delay)
+                continue
+
+            if consecutive_failures:
+                assert outage_started is not None
+                outage_seconds = max(time.monotonic() - outage_started, 0.0)
+                print(
+                    f"[import] task={task_id} GET {path} PostgreSQL 连接已恢复；"
+                    f"连续失败={consecutive_failures}，故障持续={outage_seconds:.3f}s"
+                )
+            return result
+
     while time.monotonic() < deadline:
-        latest = api.request("GET", f"/api/v1/imports/{task_id}")
+        latest = request_get(f"/api/v1/imports/{task_id}")
         status = latest.get("status")
         progress = latest.get("progress")
         state = (status, progress)
@@ -674,10 +871,98 @@ def wait_for_import(
             last_reported = state
             print(f"[import] task={task_id} status={status} progress={progress}")
         if status in TERMINAL_IMPORT_STATUSES:
-            items = api.request(
-                "GET",
-                f"/api/v1/imports/{task_id}/items?page=1&page_size=100",
-            )
+            all_items: list[dict[str, Any]] = []
+            seen_item_ids: set[int] = set()
+            expected_total: int | None = None
+            page = 1
+            while True:
+                item_page = request_get(
+                    f"/api/v1/imports/{task_id}/items?"
+                    f"page={page}&page_size={IMPORT_ITEM_PAGE_SIZE}",
+                )
+                returned_page = item_page.get("page")
+                returned_page_size = item_page.get("page_size")
+                total = item_page.get("total")
+                has_next = item_page.get("has_next")
+                raw_items = item_page.get("items")
+                if returned_page != page:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细分页没有前进："
+                        f"requested_page={page}, returned_page={returned_page}"
+                    )
+                if returned_page_size != IMPORT_ITEM_PAGE_SIZE:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细 page_size 不符合预期："
+                        f"expected={IMPORT_ITEM_PAGE_SIZE}, actual={returned_page_size}"
+                    )
+                if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细 total 不合法：{total!r}"
+                    )
+                if not isinstance(has_next, bool):
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细 has_next 不合法：{has_next!r}"
+                    )
+                if not isinstance(raw_items, list):
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细响应缺少 items 数组"
+                    )
+                if expected_total is None:
+                    expected_total = total
+                elif total != expected_total:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细 total 在分页期间变化："
+                        f"expected={expected_total}, actual={total}"
+                    )
+                if has_next and not raw_items:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细分页没有前进："
+                        f"page={page} 为空但 has_next=true"
+                    )
+                for item in raw_items:
+                    if not isinstance(item, dict):
+                        raise PipelineE2EError(
+                            f"导入任务 {task_id} 明细 page={page} 包含非对象条目"
+                        )
+                    item_id = item.get("item_id")
+                    if (
+                        isinstance(item_id, bool)
+                        or not isinstance(item_id, int)
+                        or item_id < 1
+                    ):
+                        raise PipelineE2EError(
+                            f"导入任务 {task_id} 明细 item_id 不合法：{item_id!r}"
+                        )
+                    if item_id in seen_item_ids:
+                        raise PipelineE2EError(
+                            f"导入任务 {task_id} 明细分页出现重复 item_id={item_id}"
+                        )
+                    seen_item_ids.add(item_id)
+                    all_items.append(item)
+                assert expected_total is not None
+                if len(all_items) > expected_total:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细数量超过 total："
+                        f"loaded={len(all_items)}, total={expected_total}"
+                    )
+                expected_has_next = len(all_items) < expected_total
+                if has_next != expected_has_next:
+                    raise PipelineE2EError(
+                        f"导入任务 {task_id} 明细 has_next 与 total 不一致："
+                        f"page={page}, loaded={len(all_items)}, "
+                        f"total={expected_total}, has_next={has_next}"
+                    )
+                if not has_next:
+                    items = {
+                        "items": all_items,
+                        "page": 1,
+                        "page_size": IMPORT_ITEM_PAGE_SIZE,
+                        "total": expected_total,
+                        "has_next": False,
+                        "pages_fetched": page,
+                    }
+                    break
+                page += 1
             if status == "cancelled":
                 raise PipelineE2EError(
                     "导入任务被取消："
@@ -772,8 +1057,7 @@ async def load_run_entities(
                                 JobVersionSkill.skill_id == Skill.skill_id,
                             )
                             .where(
-                                JobVersionSkill.job_version_id
-                                == version.job_version_id
+                                JobVersionSkill.job_version_id == version.job_version_id
                             )
                             .order_by(Skill.skill_id)
                         )
@@ -1046,17 +1330,11 @@ def build_skill_metrics(entities: Sequence[RunEntities]) -> dict[str, Any]:
     denominator tied to the published job-skill relations rather than to
     the number of jobs.
     """
-    skill_ids = {
-        skill.resource_id
-        for entity in entities
-        for skill in entity.skills
-    }
+    skill_ids = {skill.resource_id for entity in entities for skill in entity.skills}
     total_skill_mentions = sum(len(entity.skills) for entity in entities)
     reused_skill_mentions = max(0, total_skill_mentions - len(skill_ids))
     reuse_rate = (
-        reused_skill_mentions / total_skill_mentions
-        if total_skill_mentions
-        else 0.0
+        reused_skill_mentions / total_skill_mentions if total_skill_mentions else 0.0
     )
     return {
         "total_skills": len(skill_ids),
@@ -1110,9 +1388,7 @@ def verify_import_job_identities(
     versions_by_job: dict[str, set[str]] = {}
     sources_by_version: dict[tuple[str, str], set[str]] = {}
     for entity in entities:
-        versions_by_job.setdefault(entity.job_id, set()).add(
-            entity.job_version_id
-        )
+        versions_by_job.setdefault(entity.job_id, set()).add(entity.job_version_id)
         sources_by_version.setdefault(
             (entity.job_id, entity.job_version_id),
             set(),
@@ -1165,7 +1441,6 @@ def publish_resource(
     resource_type: str,
     resource_id: str,
     initial_status: str,
-    actor_id: str,
 ) -> list[dict[str, Any]]:
     transitions: list[dict[str, Any]] = []
     for action, expected_status in actions_to_publish(initial_status):
@@ -1175,7 +1450,6 @@ def publish_resource(
             json_body={
                 "action": action,
                 "expected_status": expected_status,
-                "actor_id": actor_id,
             },
         )
         transitions.append(data)
@@ -1188,12 +1462,12 @@ def publish_resource(
 
 async def wait_for_job_outboxes(
     settings: Settings,
-    job_version_ids: Sequence[str],
+    job_ids: Sequence[str],
     *,
     timeout_seconds: float,
     poll_interval: float,
 ) -> dict[str, dict[str, Any]]:
-    target_ids = frozenset(job_version_ids)
+    target_ids = frozenset(job_ids)
     if not target_ids:
         return {}
     deadline = time.monotonic() + timeout_seconds
@@ -1213,7 +1487,7 @@ async def wait_for_job_outboxes(
                         .where(
                             OutboxEvent.event_type
                             == OutboxEventType.JOB_PUBLISHED.value,
-                            OutboxEvent.aggregate_type == "job_version",
+                            OutboxEvent.aggregate_type == "job",
                             OutboxEvent.aggregate_id.in_(target_ids),
                         )
                         .order_by(OutboxEvent.created_at.desc())
@@ -1229,7 +1503,7 @@ async def wait_for_job_outboxes(
                     if reported.get(aggregate_id) != state:
                         reported[aggregate_id] = state
                         print(
-                            f"[outbox] job_version={aggregate_id} "
+                            f"[outbox] job={aggregate_id} "
                             f"event={latest.event_id} status={status} "
                             f"retry_count={latest.retry_count}"
                         )
@@ -1263,19 +1537,19 @@ async def wait_for_job_outboxes(
 
 async def wait_for_job_outbox(
     settings: Settings,
-    job_version_id: str,
+    job_id: str,
     *,
     timeout_seconds: float,
     poll_interval: float,
 ) -> dict[str, Any]:
-    """Backward-compatible single-event wrapper."""
+    """Wait for one job aggregate's ``job.published`` event."""
     results = await wait_for_job_outboxes(
         settings,
-        [job_version_id],
+        [job_id],
         timeout_seconds=timeout_seconds,
         poll_interval=poll_interval,
     )
-    return results[job_version_id]
+    return results[job_id]
 
 
 def _outbox_to_dict(event: OutboxEvent | None) -> dict[str, Any]:
@@ -1464,8 +1738,15 @@ def render_graph_html(payload: Mapping[str, Any]) -> str:
     return template.replace(GRAPH_HTML_DATA_MARKER, _json_for_html(payload))
 
 
-async def read_visualization_nodes(transaction: Any) -> list[dict[str, Any]]:
-    result = await transaction.run(load_cypher_query("read_all_nodes"))
+async def read_visualization_nodes(
+    transaction: Any,
+    *,
+    workspace_id: str = DEFAULT_WORKSPACE_ID,
+) -> list[dict[str, Any]]:
+    result = await transaction.run(
+        load_cypher_query("read_all_nodes"),
+        parameters={"workspace_id": workspace_id},
+    )
     nodes: list[dict[str, Any]] = []
     async for record in result:
         nodes.append(
@@ -1581,10 +1862,15 @@ async def export_neo4j(
         async with driver.session(database=settings.neo4j_db) as session:
 
             async def read_full(transaction: Any) -> dict[str, Any]:
-                return await Neo4jGraphRepository(transaction).read_full_graph()
+                return await Neo4jGraphRepository(transaction).read_full_graph(
+                    workspace_id=DEFAULT_WORKSPACE_ID
+                )
 
             full_graph = await session.execute_read(read_full)
-            visualization_nodes = await session.execute_read(read_visualization_nodes)
+            visualization_nodes = await session.execute_read(
+                read_visualization_nodes,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
             job_graphs: dict[str, dict[str, Any]] = {}
             for job_id in sorted(set(job_ids)):
 
@@ -1593,7 +1879,8 @@ async def export_neo4j(
                     current_job_id: str = job_id,
                 ) -> dict[str, Any]:
                     return await Neo4jGraphRepository(transaction).read_job_graph(
-                        current_job_id
+                        current_job_id,
+                        workspace_id=DEFAULT_WORKSPACE_ID,
                     )
 
                 job_graphs[job_id] = await session.execute_read(read_job)
@@ -1735,9 +2022,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="仅重试失败 JD 的最大导入次数，默认 3。",
     )
     parser.add_argument(
-        "--actor-id",
-        default="artifex-pipeline-e2e",
-        help="审核审计 actor_id。",
+        "--source-license",
+        help=(
+            "输入数据的许可证或使用授权，最多 100 个字符；"
+            "默认不填写，避免把来源未知的数据误标为内部测试数据。"
+        ),
+    )
+    parser.add_argument(
+        "--source-trust-level",
+        choices=("low", "medium", "high"),
+        default="low",
+        help="输入数据的可信级别，默认 low；确认来源后可显式提高。",
     )
     parser.add_argument(
         "-y",
@@ -1754,8 +2049,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--poll-interval 必须大于 0")
     if args.max_import_attempts <= 0:
         parser.error("--max-import-attempts 必须大于 0")
-    if not args.actor_id.strip():
-        parser.error("--actor-id 不能为空")
+    if args.source_license is not None:
+        args.source_license = args.source_license.strip()
+        if not args.source_license:
+            parser.error("--source-license 不能是空白字符串")
+        if len(args.source_license) > 100:
+            parser.error("--source-license 不能超过 100 个字符")
     return args
 
 
@@ -1804,20 +2103,32 @@ def run_pipeline(
         f"{cleanup['postgres']['rows_before']} rows 已清空"
     )
 
-    preflight = asyncio.run(prepare_datastores(settings))
-    report["preflight"] = preflight
-    print(
-        "[preflight] PostgreSQL/Neo4j migration 通过；"
-        f"31 个领域 published={preflight['field_seed']['published']}"
-    )
-
     entities: tuple[RunEntities, ...] = ()
     publish_entities: tuple[RunEntities, ...] = ()
     processing_metrics: dict[str, Any] = {}
     skill_metrics: dict[str, Any] = {}
     api: ApiRecorder | None = None
 
-    with TestClient(create_app()) as client:
+    # The migration-created default Organization/Workspace rows are business
+    # data and are removed by the truncate above. Restore them before entering
+    # the application lifespan: OwnerBootstrapService requires these parents,
+    # while occupation_fields also references the default Workspace.
+    preflight = asyncio.run(prepare_datastores(settings))
+    report["preflight"] = preflight
+    write_json(output_dir / "report.json", report)
+    print(
+        "[preflight] PostgreSQL/Neo4j migration 通过；"
+        f"31 个领域 published={preflight['field_seed']['published']}"
+    )
+
+    # TestClient defaults its ASGI peer name to ``testclient``. Use an
+    # explicit loopback peer so the configured development-only auto-login
+    # follows the same restriction as a local browser and no bootstrap secret
+    # needs to enter the E2E transcript.
+    with TestClient(
+        create_app(),
+        client=("127.0.0.1", 50000),
+    ) as client:
         api = ApiRecorder(client)
         health = api.request(
             "GET",
@@ -1833,8 +2144,8 @@ def run_pipeline(
             json_body={
                 "name": f"ARTIFEX Pipeline E2E {run_id}",
                 "source_type": "manual",
-                "license": "internal-test",
-                "trust_level": "high",
+                "license": args.source_license,
+                "trust_level": args.source_trust_level,
                 "description": (
                     "run_pipeline_e2e.py 自动创建；"
                     f"run_id={run_id}；"
@@ -1906,7 +2217,6 @@ def run_pipeline(
                 resource_type="skill",
                 resource_id=skill.resource_id,
                 initial_status=skill.status,
-                actor_id=args.actor_id.strip(),
             )
         for entity in publish_entities:
             transitions[f"job_version:{entity.job_version_id}"] = publish_resource(
@@ -1914,12 +2224,11 @@ def run_pipeline(
                 resource_type="job_version",
                 resource_id=entity.job_version_id,
                 initial_status=entity.job_status,
-                actor_id=args.actor_id.strip(),
             )
         outboxes = asyncio.run(
             wait_for_job_outboxes(
                 settings,
-                [entity.job_version_id for entity in publish_entities],
+                [entity.job_id for entity in publish_entities],
                 timeout_seconds=args.timeout_seconds,
                 poll_interval=args.poll_interval,
             )
@@ -1931,6 +2240,9 @@ def run_pipeline(
                 "outboxes": outboxes,
             }
         )
+        # Persist the completed HTTP/worker phase before database export. This
+        # keeps its durable evidence available if a later export is retried.
+        write_json(output_dir / "report.json", report)
 
     assert api is not None and entities and publish_entities
     report["api_transcript_file"] = "api_transcript.json"
@@ -2047,7 +2359,9 @@ def _resume_parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """Parse resume-mode options; PDF/DOCX/TXT/MD/Markdown are supported."""
     parser = argparse.ArgumentParser(description="上传简历并等待 ResumeWorker 完成解析")
     parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--output-root", type=Path, default=REPOSITORY_ROOT / "outputs" / "resume-e2e")
+    parser.add_argument(
+        "--output-root", type=Path, default=REPOSITORY_ROOT / "outputs" / "resume-e2e"
+    )
     parser.add_argument("--timeout-seconds", type=float, default=300.0)
     parser.add_argument("--poll-interval", type=float, default=1.0)
     parser.add_argument("--operator", default="operator")
@@ -2065,7 +2379,10 @@ def _resume_parse_args(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def _resume_write_json(path: Path, value: Any) -> None:
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n",
+        encoding="utf-8",
+    )
 
 
 def _resume_error_message(payload: Any) -> str:
@@ -2085,7 +2402,10 @@ def resume_main(argv: Sequence[str]) -> int:
         ".md": "text/markdown",
         ".markdown": "text/markdown",
     }
-    run_id = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S") + f"-{_resume_operator_name(args.operator)}-{uuid4().hex[:8]}"
+    run_id = (
+        datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
+        + f"-{_resume_operator_name(args.operator)}-{uuid4().hex[:8]}"
+    )
     output_dir = args.output_root.expanduser().resolve() / run_id
     output_dir.mkdir(parents=True, exist_ok=False)
     print(f"[output] {output_dir}")
@@ -2096,11 +2416,19 @@ def resume_main(argv: Sequence[str]) -> int:
         with TestClient(create_app()) as client:
             response = client.post(
                 "/api/v1/resumes/parse",
-                files={"file": (args.input.name, args.input.read_bytes(), media_types[suffix])},
+                files={
+                    "file": (
+                        args.input.name,
+                        args.input.read_bytes(),
+                        media_types[suffix],
+                    )
+                },
             )
             payload = response.json()
             if response.status_code != 202 or payload.get("success") is not True:
-                raise RuntimeError(f"简历上传失败 HTTP {response.status_code}: {_resume_error_message(payload)}")
+                raise RuntimeError(
+                    f"简历上传失败 HTTP {response.status_code}: {_resume_error_message(payload)}"
+                )
             resume_id = payload["data"]["resume_id"]
             deadline = time.monotonic() + args.timeout_seconds
             detail: dict[str, Any] | None = None
@@ -2108,24 +2436,49 @@ def resume_main(argv: Sequence[str]) -> int:
                 response = client.get(f"/api/v1/resumes/{resume_id}")
                 payload = response.json()
                 if response.status_code != 200 or payload.get("success") is not True:
-                    raise RuntimeError(f"简历查询失败 HTTP {response.status_code}: {_resume_error_message(payload)}")
+                    raise RuntimeError(
+                        f"简历查询失败 HTTP {response.status_code}: {_resume_error_message(payload)}"
+                    )
                 detail = payload["data"]
                 if detail.get("parse_status") in {"succeeded", "failed", "cancelled"}:
                     break
                 time.sleep(args.poll_interval)
-            if detail is None or detail.get("parse_status") not in {"succeeded", "failed", "cancelled"}:
+            if detail is None or detail.get("parse_status") not in {
+                "succeeded",
+                "failed",
+                "cancelled",
+            }:
                 raise RuntimeError(f"简历解析超时：resume_id={resume_id}")
             _resume_write_json(output_dir / "result.json", detail)
-            report = {"format": "artifex-resume-e2e-report-v1", "run_id": run_id, "resume_id": resume_id, "status": detail.get("parse_status"), "result": detail, "duration_seconds": round(time.monotonic() - started, 3), "finished_at": datetime.now().astimezone()}
+            report = {
+                "format": "artifex-resume-e2e-report-v1",
+                "run_id": run_id,
+                "resume_id": resume_id,
+                "status": detail.get("parse_status"),
+                "result": detail,
+                "duration_seconds": round(time.monotonic() - started, 3),
+                "finished_at": datetime.now().astimezone(),
+            }
             _resume_write_json(output_dir / "report.json", report)
             if detail.get("parse_status") != "succeeded":
-                raise RuntimeError(f"简历解析失败：{_resume_error_message(detail.get('failure'))}")
+                raise RuntimeError(
+                    f"简历解析失败：{_resume_error_message(detail.get('failure'))}"
+                )
         print(f"简历 E2E 测试通过：resume_id={resume_id}")
         print(f"结果：{output_dir / 'result.json'}")
         print(f"报告：{output_dir / 'report.json'}")
         return 0
     except Exception as error:
-        _resume_write_json(output_dir / "report.json", {"format": "artifex-resume-e2e-report-v1", "run_id": run_id, "status": "failed", "finished_at": datetime.now().astimezone(), "error": {"type": type(error).__name__, "message": str(error)}})
+        _resume_write_json(
+            output_dir / "report.json",
+            {
+                "format": "artifex-resume-e2e-report-v1",
+                "run_id": run_id,
+                "status": "failed",
+                "finished_at": datetime.now().astimezone(),
+                "error": {"type": type(error).__name__, "message": str(error)},
+            },
+        )
         print(f"简历 E2E 测试失败：{error}", file=sys.stderr)
         return 1
 

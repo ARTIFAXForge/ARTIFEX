@@ -23,7 +23,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from artifex.core.settings import Settings
-from artifex.llm import LLMCapacityLimiter, create_llm_model
+from artifex.llm import (
+    LLMCapacityLimiter,
+    StructuredLLMRuntime,
+    create_llm_runtime,
+)
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_runner import (
@@ -186,13 +190,13 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
         workspace_id=args.workspace_id,
     )
     resolver = JointOpenWorldSkillResolver(policy)
-    llm_client = None
+    llm_runtime: StructuredLLMRuntime | None = None
     try:
         reviewer = None
         if settings.skill_resolution_llm_enabled and not args.no_llm_review:
-            model, llm_client = create_llm_model(settings)
+            llm_runtime = create_llm_runtime(settings)
             reviewer = SkillAbstainReviewer(
-                model,
+                llm_runtime,
                 settings,
                 LLMCapacityLimiter(settings.llm_concurrency),
             )
@@ -331,8 +335,8 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
         return 2
     finally:
         try:
-            if llm_client is not None:
-                await llm_client.close()
+            if llm_runtime is not None:
+                await llm_runtime.close()
         finally:
             await engine.dispose()
 

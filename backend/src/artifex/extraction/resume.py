@@ -17,12 +17,10 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_ai import Agent, RunContext
-from pydantic_ai.messages import ModelMessagesTypeAdapter
-from pydantic_ai.models import Model
 
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection
 from artifex.core.settings import Settings
+from artifex.llm import GRAPH_VERSION, RUNTIME_VERSION, StructuredLLMRuntime
 from artifex.llm.model import build_llm_model_settings
 from artifex.llm.prompts.resume_extraction import (
     RESUME_EXTRACTION_INSTRUCTIONS,
@@ -40,7 +38,7 @@ from artifex.ontology.resume_skill import (
 
 
 RESUME_SCHEMA_VERSION = "1.0.0"
-RESUME_EXTRACTOR_VERSION = "llm-resume-skill-discovery/2.1.0"
+RESUME_EXTRACTOR_VERSION = "llm-resume-skill-discovery/2.2.0"
 Confidence = Annotated[float, Field(ge=0, le=1)]
 EvidenceSegmentId = Annotated[str, StringConstraints(pattern=r"^seg_[a-f0-9]{16}$")]
 MentionStatus = Literal[
@@ -196,31 +194,30 @@ class ResumeExtractionError(RuntimeError):
 
 
 class ResumeExtractor:
-    def __init__(self, model: Model, settings: Settings) -> None:
-        self.model_name = settings.llm_model
+    def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
+        self.model_name = runtime.model_name
+        self.runtime_provider = runtime.provider
+        self.endpoint_hostname = runtime.endpoint_hostname
+        self.output_strategy = runtime.output_strategy
+        self.runtime_version = RUNTIME_VERSION
+        self.graph_version = GRAPH_VERSION
         self.prompt_version = RESUME_EXTRACTION_PROMPT_VERSION
         self.schema_version = RESUME_SCHEMA_VERSION
         self.extractor_version = RESUME_EXTRACTOR_VERSION
+        self._runtime = runtime
+        self._model_settings = build_llm_model_settings(settings)
+        self._retries = settings.llm_max_retries
         self._timeout_seconds = settings.llm_timeout_seconds * max(
             settings.llm_max_retries + 1, 1
-        )
-        self._agent = Agent[ResumeExtractionDependencies, ResumeLLMExtractionResult](
-            model,
-            output_type=ResumeLLMExtractionResult,
-            instructions=RESUME_EXTRACTION_INSTRUCTIONS,
-            deps_type=ResumeExtractionDependencies,
-            validation_context=self._validation_context,
-            retries=settings.llm_max_retries,
-            model_settings=build_llm_model_settings(settings),
         )
 
     @staticmethod
     def _validation_context(
-        context: RunContext[ResumeExtractionDependencies],
+        dependencies: ResumeExtractionDependencies,
     ) -> dict[str, object]:
         return {
-            "evidence_segment_ids": context.deps.evidence_segment_ids,
-            "skill_candidates": context.deps.skill_candidates,
+            "evidence_segment_ids": dependencies.evidence_segment_ids,
+            "skill_candidates": dependencies.skill_candidates,
         }
 
     async def extract(
@@ -260,17 +257,19 @@ class ResumeExtractor:
         started_at = perf_counter()
         try:
             async with asyncio.timeout(self._timeout_seconds):
-                run = await self._agent.run(
-                    render_resume_extraction_prompt(payload), deps=dependencies
+                run = await self._runtime.run(
+                    output_type=ResumeLLMExtractionResult,
+                    instructions=RESUME_EXTRACTION_INSTRUCTIONS,
+                    prompt=render_resume_extraction_prompt(payload),
+                    validation_context=self._validation_context(dependencies),
+                    retries=self._retries,
+                    model_settings=self._model_settings,
                 )
         except Exception as error:
             raise ResumeExtractionError(
                 f"LLM 简历抽取失败：{type(error).__name__}: {error}"
             ) from error
         latency_ms = round((perf_counter() - started_at) * 1000)
-        raw_response = ModelMessagesTypeAdapter.dump_python(
-            [run.response], mode="json"
-        )[0]
         result = _fuse_extraction(
             run.output,
             candidate_map,
@@ -281,7 +280,7 @@ class ResumeExtractor:
         )
         return ResumeExtractionOutcome(
             result=result,
-            raw_response=raw_response,
+            raw_response=run.raw_response,
             input_tokens=run.usage.input_tokens,
             output_tokens=run.usage.output_tokens,
             latency_ms=latency_ms,
@@ -433,6 +432,11 @@ def build_resume_extraction_fingerprint(
     *,
     content_hash: str,
     model_name: str,
+    runtime_provider: str,
+    endpoint_hostname: str,
+    output_strategy: str,
+    runtime_version: str,
+    graph_version: str,
     prompt_version: str,
     schema_version: str,
     extractor_version: str,
@@ -442,6 +446,11 @@ def build_resume_extraction_fingerprint(
         (
             content_hash,
             model_name,
+            runtime_provider,
+            endpoint_hostname,
+            output_strategy,
+            runtime_version,
+            graph_version,
             prompt_version,
             schema_version,
             extractor_version,

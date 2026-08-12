@@ -7,17 +7,27 @@ import json
 from pathlib import Path
 from time import perf_counter
 from typing import Annotated, Any, Protocol
-from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, model_validator
-from pydantic_ai import Agent
-from pydantic_ai.models import Model
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    model_validator,
+)
 
 from artifex.core.settings import Settings
 from artifex.evaluation.dataset_io import append_jsonl, write_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.evaluation.dataset_quality import validate_annotation
-from artifex.llm import build_llm_model_settings
+from artifex.llm import (
+    GRAPH_VERSION,
+    RUNTIME_VERSION,
+    LLMUsageAccumulator,
+    StructuredLLMRuntime,
+    build_llm_model_settings,
+)
 from artifex.ontology import FieldCatalogEntry
 
 
@@ -63,9 +73,7 @@ class FieldRelabelBatchResult(_StrictModel):
     items: Annotated[list[FieldRelabelResult], Field(min_length=1)]
 
     @model_validator(mode="after")
-    def validate_complete_batch(
-        self, info: ValidationInfo
-    ) -> FieldRelabelBatchResult:
+    def validate_complete_batch(self, info: ValidationInfo) -> FieldRelabelBatchResult:
         context = info.context if isinstance(info.context, dict) else {}
         expected = context.get("record_ids")
         if expected is None:
@@ -76,12 +84,6 @@ class FieldRelabelBatchResult(_StrictModel):
         if set(actual) != set(expected):
             raise ValueError("items 必须完整覆盖输入 record_id")
         return self
-
-
-@dataclass(frozen=True, slots=True)
-class _Dependencies:
-    field_codes: frozenset[str]
-    record_ids: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +100,7 @@ class FieldRelabelOutcome:
 class FieldClassifier(Protocol):
     model_name: str
     model_provider: str
+    relabel_version: str
 
     async def classify_batch(
         self,
@@ -107,21 +110,21 @@ class FieldClassifier(Protocol):
 
 
 class LLMFieldClassifier:
-    def __init__(self, model: Model, settings: Settings) -> None:
-        self.model_name = settings.llm_model
-        self.model_provider = urlparse(settings.llm_base_url).hostname or "openai-compatible"
-        model_settings = build_llm_model_settings(settings, temperature=0.0)
-        self._agent = Agent[_Dependencies, FieldRelabelBatchResult](
-            model,
-            output_type=FieldRelabelBatchResult,
-            instructions=_INSTRUCTIONS,
-            deps_type=_Dependencies,
-            validation_context=lambda context: {
-                "field_codes": context.deps.field_codes,
-                "record_ids": context.deps.record_ids,
-            },
-            retries=settings.llm_max_retries,
-            model_settings=model_settings,
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        settings: Settings,
+    ) -> None:
+        self.model_name = runtime.model_name
+        self.model_provider = runtime.endpoint_hostname
+        self.relabel_version = _field_relabel_version(
+            runtime.output_strategy,
+        )
+        self._runtime = runtime
+        self._retries = settings.llm_max_retries
+        self._model_settings = build_llm_model_settings(
+            settings,
+            temperature=0.0,
         )
 
     async def classify_batch(
@@ -131,14 +134,26 @@ class LLMFieldClassifier:
     ) -> list[FieldRelabelOutcome]:
         payload = _build_batch_payload(records, fields)
         record_ids = frozenset(record.record_id for record in records)
+        usage_accumulator = LLMUsageAccumulator()
         started = perf_counter()
-        result = await self._agent.run(
-            "请重新判断以下岗位的职业职能：\n"
-            + json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            deps=_Dependencies(
-                field_codes=frozenset(field.code for field in fields),
-                record_ids=record_ids,
+        result = await self._runtime.run(
+            output_type=FieldRelabelBatchResult,
+            instructions=_INSTRUCTIONS,
+            prompt=(
+                "请重新判断以下岗位的职业职能：\n"
+                + json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
             ),
+            validation_context={
+                "field_codes": frozenset(field.code for field in fields),
+                "record_ids": record_ids,
+            },
+            retries=self._retries,
+            model_settings=self._model_settings,
+            usage=usage_accumulator,
         )
         usage = result.usage
         details = {
@@ -154,13 +169,14 @@ class LLMFieldClassifier:
                 latency_ms=latency_ms,
                 input_tokens=_share(usage.input_tokens, len(records), index),
                 output_tokens=_share(usage.output_tokens, len(records), index),
-                cache_read_tokens=_share(
-                    usage.cache_read_tokens, len(records), index
-                ),
+                cache_read_tokens=_share(usage.cache_read_tokens, len(records), index),
                 cache_write_tokens=_share(
                     usage.cache_write_tokens, len(records), index
                 ),
-                usage_details=details,
+                usage_details={
+                    key: _share(value, len(records), index)
+                    for key, value in details.items()
+                },
             )
             for index, record in enumerate(records)
         ]
@@ -171,6 +187,7 @@ class _State(_StrictModel):
     status: str
     model_name: str
     model_provider: str
+    relabel_version: str = FIELD_RELABEL_PROMPT_VERSION
     relabeled_at: datetime
     field: str | None = None
     confidence: float | None = None
@@ -221,10 +238,7 @@ class FieldRelabelBuilder:
             record
             for record in records
             if target_record_ids is None or record.record_id in target_record_ids
-            if not (
-                states.get(record.record_id)
-                and states[record.record_id].status == "succeeded"
-            )
+            if not self._can_resume_success(states.get(record.record_id))
         ]
 
         async def process(batch: list[DatasetRecord]) -> None:
@@ -247,19 +261,27 @@ class FieldRelabelBuilder:
         write_jsonl(output_dir / "records.jsonl", updated)
         return updated
 
+    def _can_resume_success(self, state: _State | None) -> bool:
+        return bool(
+            state
+            and state.status == "succeeded"
+            and state.model_name == self._classifier.model_name
+            and state.model_provider == self._classifier.model_provider
+            and state.relabel_version == self._classifier.relabel_version
+        )
+
     async def _classify_batch(self, records: list[DatasetRecord]) -> list[_State]:
         last_error: Exception | None = None
         for attempt in range(self._max_attempts):
             try:
-                outcomes = await self._classifier.classify_batch(
-                    records, self._fields
-                )
+                outcomes = await self._classifier.classify_batch(records, self._fields)
                 return [
                     _State(
                         record_id=record.record_id,
                         status="succeeded",
                         model_name=self._classifier.model_name,
                         model_provider=self._classifier.model_provider,
+                        relabel_version=self._classifier.relabel_version,
                         relabeled_at=datetime.now(UTC),
                         field=outcome.result.field,
                         confidence=outcome.result.confidence,
@@ -284,6 +306,7 @@ class FieldRelabelBuilder:
                 status="failed",
                 model_name=self._classifier.model_name,
                 model_provider=self._classifier.model_provider,
+                relabel_version=self._classifier.relabel_version,
                 relabeled_at=datetime.now(UTC),
                 error_type=type(last_error).__name__,
                 error_message=str(last_error)[:1000],
@@ -309,13 +332,9 @@ def _build_batch_payload(
             {
                 "record_id": record.record_id,
                 "title": record.title[:180],
-                "normalized_title": (record.annotation or {}).get(
-                    "normalized_title"
-                ),
+                "normalized_title": (record.annotation or {}).get("normalized_title"),
                 "definition": str(
-                    ((record.annotation or {}).get("definition") or {}).get(
-                        "text", ""
-                    )
+                    ((record.annotation or {}).get("definition") or {}).get("text", "")
                 )[:180],
             }
             for record in records
@@ -338,6 +357,14 @@ def _supporting_evidence_ids(record: DatasetRecord) -> list[str]:
 def _share(total: int, count: int, index: int) -> int:
     quotient, remainder = divmod(total, count)
     return quotient + (1 if index < remainder else 0)
+
+
+def _field_relabel_version(output_strategy: str) -> str:
+    return (
+        f"{FIELD_RELABEL_PROMPT_VERSION};"
+        f"runtime={RUNTIME_VERSION};graph={GRAPH_VERSION};"
+        f"output={output_strategy}"
+    )
 
 
 def _read_states(path: Path) -> dict[str, _State]:
@@ -375,7 +402,7 @@ def _apply_state(
     record.field_catalog = [field.to_prompt_data() for field in fields]
     record.validation = validation
     record.quality = quality
-    record.field_relabel_version = FIELD_RELABEL_PROMPT_VERSION
+    record.field_relabel_version = state.relabel_version
     record.field_relabel_model_name = state.model_name
     record.field_relabel_model_provider = state.model_provider
     record.field_relabel_at = state.relabeled_at

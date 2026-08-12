@@ -121,6 +121,7 @@ class DatasetRecord(_StrictModel):
     model_name: str | None = None
     model_provider: str | None = None
     extractor_version: str | None = None
+    extraction_fingerprint: str | None = None
     extracted_at: datetime | None = None
     latency_ms: int | None = None
     input_tokens: int | None = None

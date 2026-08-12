@@ -1,23 +1,45 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
+from unittest.mock import MagicMock
 
-from pydantic_ai.models.ollama import OllamaModel
-from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.models.openrouter import OpenRouterModel
-from pydantic_ai.models.zai import ZaiModel
-from pydantic_ai.profiles import InlineDefsJsonSchemaTransformer
+import httpx
+from openai import AsyncOpenAI
+from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 import pytest
 
 from artifex.core.settings import Settings
 from artifex.llm import (
+    GRAPH_VERSION,
+    RUNTIME_VERSION,
+    LLMUsageAccumulator,
+    StructuredOutputError,
+    StructuredOutputRetry,
     build_llm_model_settings,
-    create_llm_model,
+    create_llm_runtime,
     detect_llm_backend,
     is_alibaba_llm_endpoint,
     is_qwen_model,
 )
+
+
+class SampleOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: str
+
+
+class ContextOutput(BaseModel):
+    value: str
+
+    @model_validator(mode="after")
+    def validate_allowed(self, info: ValidationInfo) -> ContextOutput:
+        context = info.context if isinstance(info.context, dict) else {}
+        if self.value not in context.get("allowed", set()):
+            raise ValueError("value 不在运行时 allowlist")
+        return self
 
 
 def make_settings(
@@ -30,6 +52,7 @@ def make_settings(
         "llm_base_url": base_url,
         "llm_api_key": "secret-key",
         "llm_model": model_name,
+        "llm_max_retries": 0,
         "neo4j_user": "neo4j",
         "neo4j_password": "neo4j-secret",
         "neo4j_db": "neo4j",
@@ -38,43 +61,14 @@ def make_settings(
         "postgres_db": "artifex",
     }
     values.update(overrides)
-    return Settings(
-        **values,
-    )
-
-
-def test_create_llm_model_uses_deepseek_compatibility_profile() -> None:
-    model, client = create_llm_model(
-        make_settings("https://api.deepseek.com", "deepseek-v4-flash")
-    )
-    try:
-        assert isinstance(model, OpenAIChatModel)
-        assert model.system == "deepseek"
-        assert model.profile["openai_supports_tool_choice_required"] is False
-        assert model.profile["openai_chat_thinking_field"] == "reasoning_content"
-    finally:
-        asyncio.run(client.close())
-
-
-def test_create_llm_model_keeps_generic_openai_compatible_provider() -> None:
-    model, client = create_llm_model(
-        make_settings("https://llm.example.com/v1", "example-model")
-    )
-    try:
-        assert isinstance(model, OpenAIChatModel)
-        assert model.system == "openai"
-    finally:
-        asyncio.run(client.close())
+    return Settings(**values)
 
 
 @pytest.mark.parametrize(
     ("base_url", "expected"),
     [
         ("https://api.deepseek.com", "deepseek"),
-        (
-            "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "alibaba",
-        ),
+        ("https://dashscope.aliyuncs.com/compatible-mode/v1", "alibaba"),
         ("https://api.moonshot.ai/v1", "moonshotai"),
         ("https://openrouter.ai/api/v1", "openrouter"),
         ("https://api.z.ai/api/paas/v4", "zai"),
@@ -95,165 +89,6 @@ def test_create_llm_model_keeps_generic_openai_compatible_provider() -> None:
 )
 def test_detect_llm_backend(base_url: str, expected: str) -> None:
     assert detect_llm_backend(base_url) == expected
-
-
-@pytest.mark.parametrize(
-    ("base_url", "model_name", "expected_type", "expected_system"),
-    [
-        (
-            "https://api.moonshot.ai/v1",
-            "kimi-k2.6",
-            OpenAIChatModel,
-            "moonshotai",
-        ),
-        (
-            "https://openrouter.ai/api/v1",
-            "qwen/qwen3.5-32b",
-            OpenRouterModel,
-            "openrouter",
-        ),
-        (
-            "https://api.z.ai/api/paas/v4",
-            "glm-5.2",
-            ZaiModel,
-            "zai",
-        ),
-        (
-            "https://open.bigmodel.cn/api/paas/v4",
-            "glm-5.2",
-            ZaiModel,
-            "zai",
-        ),
-        (
-            "https://api.siliconflow.cn/v1",
-            "Qwen/Qwen3.5-32B",
-            OpenAIChatModel,
-            "siliconflow",
-        ),
-        (
-            "https://api.together.ai/v1",
-            "Qwen/Qwen3.5-32B",
-            OpenAIChatModel,
-            "together",
-        ),
-        (
-            "https://api.fireworks.ai/inference/v1",
-            "accounts/fireworks/models/qwen3-235b-a22b",
-            OpenAIChatModel,
-            "fireworks",
-        ),
-        (
-            "https://api.studio.nebius.com/v1",
-            "Qwen/Qwen3-235B-A22B",
-            OpenAIChatModel,
-            "nebius",
-        ),
-        (
-            "https://api.sambanova.ai/v1",
-            "Qwen3-235B",
-            OpenAIChatModel,
-            "sambanova",
-        ),
-        (
-            "http://localhost:11434/v1",
-            "qwen3.5:9b",
-            OllamaModel,
-            "ollama",
-        ),
-    ],
-)
-def test_create_llm_model_selects_supported_backend(
-    base_url: str,
-    model_name: str,
-    expected_type: type[OpenAIChatModel],
-    expected_system: str,
-) -> None:
-    model, client = create_llm_model(make_settings(base_url, model_name))
-    try:
-        assert type(model) is expected_type
-        assert model.system == expected_system
-        assert model.profile["default_structured_output_mode"] == "prompted"
-    finally:
-        asyncio.run(client.close())
-
-
-def test_create_llm_model_keeps_together_reasoning_field() -> None:
-    model, client = create_llm_model(
-        make_settings(
-            "https://api.together.ai/v1",
-            "moonshotai/Kimi-K2.6",
-        )
-    )
-    try:
-        assert model.profile["openai_chat_thinking_field"] == "reasoning"
-        assert model.profile["openai_chat_send_back_thinking_parts"] == "field"
-    finally:
-        asyncio.run(client.close())
-
-
-def test_create_llm_model_applies_siliconflow_family_profile() -> None:
-    model, client = create_llm_model(
-        make_settings(
-            "https://api.siliconflow.cn/v1",
-            "deepseek-ai/DeepSeek-R1",
-        )
-    )
-    try:
-        assert model.system == "siliconflow"
-        assert model.profile["supports_thinking"] is True
-        assert model.profile["thinking_always_enabled"] is True
-        assert model.profile["openai_chat_thinking_field"] == "reasoning_content"
-        assert model.profile["openai_chat_supports_multiple_system_messages"] is False
-        assert model.profile["supports_json_object_output"] is True
-    finally:
-        asyncio.run(client.close())
-
-
-@pytest.mark.parametrize(
-    "base_url",
-    [
-        "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-        "https://dashscope-us.aliyuncs.com/compatible-mode/v1",
-        ("https://workspace-id.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"),
-    ],
-)
-def test_create_llm_model_uses_alibaba_qwen_compatibility_profile(
-    base_url: str,
-) -> None:
-    model, client = create_llm_model(make_settings(base_url, "qwen3.5-plus"))
-    try:
-        assert isinstance(model, OpenAIChatModel)
-        assert model.system == "alibaba"
-        assert model.profile["default_structured_output_mode"] == "prompted"
-        assert (
-            model.profile["json_schema_transformer"] is InlineDefsJsonSchemaTransformer
-        )
-        assert model.profile["openai_chat_thinking_field"] == "reasoning_content"
-        assert model.profile["openai_supports_strict_tool_definition"] is False
-        assert model.profile["openai_supports_tool_choice_required"] is False
-    finally:
-        asyncio.run(client.close())
-
-
-def test_create_llm_model_applies_qwen_profile_to_generic_gateway() -> None:
-    model, client = create_llm_model(
-        make_settings(
-            "https://llm.example.com/v1",
-            "Qwen/Qwen3-32B",
-        )
-    )
-    try:
-        assert isinstance(model, OpenAIChatModel)
-        assert model.system == "openai"
-        assert model.profile["default_structured_output_mode"] == "prompted"
-        assert (
-            model.profile["json_schema_transformer"] is InlineDefsJsonSchemaTransformer
-        )
-        assert model.profile["supports_json_schema_output"] is False
-        assert model.profile["supports_json_object_output"] is False
-    finally:
-        asyncio.run(client.close())
 
 
 @pytest.mark.parametrize(
@@ -292,15 +127,283 @@ def test_backend_detection_rejects_lookalike_hosts(base_url: str) -> None:
     assert detect_llm_backend(base_url) == "openai"
 
 
+def test_create_llm_runtime_exposes_project_owned_boundary() -> None:
+    runtime = create_llm_runtime(
+        make_settings("https://openrouter.ai/api/v1", "qwen/qwen3.5-32b")
+    )
+    try:
+        assert runtime.provider == "openrouter"
+        assert runtime.endpoint_hostname == "openrouter.ai"
+        assert runtime.model_name == "qwen/qwen3.5-32b"
+        assert runtime.output_strategy == "json_object"
+        graph = runtime._structured_graph.get_graph()
+        assert {"call_model", "validate_output", "repair_output"} <= set(graph.nodes)
+    finally:
+        asyncio.run(runtime.close())
+
+
+@pytest.mark.parametrize(
+    ("base_url", "expected_strategy"),
+    [
+        ("http://localhost:11434/v1", "json_object"),
+        ("http://ollama:11434/v1", "json_object"),
+        ("https://ollama.com/v1", "prompted_json"),
+        ("https://api.ollama.com/v1", "prompted_json"),
+    ],
+)
+def test_ollama_cloud_falls_back_to_prompted_json(
+    base_url: str,
+    expected_strategy: str,
+) -> None:
+    runtime = create_llm_runtime(make_settings(base_url, "qwen3.5:9b"))
+    try:
+        assert runtime.output_strategy == expected_strategy
+    finally:
+        asyncio.run(runtime.close())
+
+
+def test_regional_openai_o_series_uses_official_request_capabilities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("o3-mini", {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://eu.api.openai.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            "https://eu.api.openai.com/v1",
+            "o3-mini",
+            llm_thinking_enabled=True,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings={
+                    **build_llm_model_settings(settings),
+                    "max_tokens": 16,
+                },
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert request_payload["max_completion_tokens"] == 16
+    assert request_payload["reasoning_effort"] == "medium"
+    assert "max_tokens" not in request_payload
+    assert "temperature" not in request_payload
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://eu.api.openai.com.example.test/v1",
+        "https://api.openai.com.example.test/v1",
+    ],
+)
+def test_openai_capabilities_reject_lookalike_hosts(base_url: str) -> None:
+    runtime = create_llm_runtime(make_settings(base_url, "o3-mini"))
+    try:
+        assert runtime.request_capabilities.max_tokens_parameter == "max_tokens"
+        assert runtime.request_capabilities.reasoning_enabled_by_default is False
+    finally:
+        asyncio.run(runtime.close())
+
+
+@pytest.mark.parametrize(
+    ("model_name", "expected_request", "absent_request_keys"),
+    [
+        (
+            "gpt-4.1",
+            {
+                "temperature": 0.0,
+                "max_completion_tokens": 16,
+            },
+            ("max_tokens",),
+        ),
+        (
+            "gpt-5",
+            {"max_completion_tokens": 16},
+            ("max_tokens", "temperature"),
+        ),
+        (
+            "gpt-5.5",
+            {"max_completion_tokens": 16},
+            ("max_tokens", "temperature"),
+        ),
+        (
+            "o3-mini",
+            {"max_completion_tokens": 16},
+            ("max_tokens", "temperature"),
+        ),
+    ],
+)
+def test_official_openai_request_capabilities(
+    monkeypatch: pytest.MonkeyPatch,
+    model_name: str,
+    expected_request: dict[str, object],
+    absent_request_keys: tuple[str, ...],
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response(model_name, {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://api.openai.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://api.openai.com/v1", model_name)
+        )
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings={"temperature": 0.0, "max_tokens": 16},
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    for key, value in expected_request.items():
+        assert request_payload[key] == value
+    for key in absent_request_keys:
+        assert key not in request_payload
+
+
+@pytest.mark.parametrize(
+    (
+        "model_name",
+        "thinking_enabled",
+        "expected_reasoning_effort",
+        "expects_temperature",
+    ),
+    [
+        ("gpt-4.1", True, None, True),
+        ("gpt-5", False, None, False),
+        ("gpt-5.4", True, "medium", False),
+        ("gpt-5.5", False, "none", True),
+    ],
+)
+def test_official_openai_reasoning_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    model_name: str,
+    thinking_enabled: bool,
+    expected_reasoning_effort: str | None,
+    expects_temperature: bool,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response(model_name, {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://api.openai.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            "https://api.openai.com/v1",
+            model_name,
+            llm_thinking_enabled=thinking_enabled,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert request_payload.get("reasoning_effort") == expected_reasoning_effort
+    assert ("temperature" in request_payload) is expects_temperature
+    assert "thinking" not in request_payload
+
+
+def test_openai_o1_mini_uses_user_prompt_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("o1-mini", {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://api.openai.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://api.openai.com/v1", "o1-mini")
+        )
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert request_payload["messages"][0]["role"] == "user"
+
+
 def test_build_llm_model_settings_handles_kimi_constraints() -> None:
-    kimi_settings = make_settings(
+    settings = make_settings(
         "https://api.moonshot.ai/v1",
         "kimi-k2.6",
         llm_temperature=0.0,
         llm_thinking_enabled=False,
     )
 
-    assert build_llm_model_settings(kimi_settings) == {
+    assert build_llm_model_settings(settings) == {
         "extra_body": {"thinking": {"type": "disabled"}},
     }
 
@@ -318,12 +421,7 @@ def test_build_llm_model_settings_handles_always_thinking_kimi() -> None:
     )
 
     assert build_llm_model_settings(k27_settings) == {
-        "extra_body": {
-            "thinking": {
-                "type": "enabled",
-                "keep": "all",
-            }
-        },
+        "extra_body": {"thinking": {"type": "enabled", "keep": "all"}},
     }
     assert build_llm_model_settings(k3_settings) == {}
 
@@ -367,6 +465,16 @@ def test_build_llm_model_settings_handles_always_thinking_kimi() -> None:
             "deepseek-ai/DeepSeek-R1",
             {"temperature": 0.0},
         ),
+        (
+            "http://localhost:11434/v1",
+            "llama3.2",
+            {"temperature": 0.0},
+        ),
+        (
+            "https://api.z.ai/api/paas/v4",
+            "glm-4-air",
+            {},
+        ),
     ],
 )
 def test_build_llm_model_settings_maps_thinking_parameters(
@@ -381,3 +489,587 @@ def test_build_llm_model_settings_maps_thinking_parameters(
     )
 
     assert build_llm_model_settings(settings) == expected
+
+
+@pytest.mark.parametrize(
+    (
+        "base_url",
+        "model_name",
+        "expected_request_values",
+        "absent_request_keys",
+    ),
+    [
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen3.5-plus",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "enable_thinking": False,
+            },
+            (),
+        ),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen-plus",
+            {"temperature": 0.0, "enable_thinking": False},
+            ("response_format",),
+        ),
+        (
+            "https://api.moonshot.ai/v1",
+            "kimi-k2.6",
+            {
+                "response_format": {"type": "json_object"},
+                "thinking": {"type": "disabled"},
+            },
+            ("temperature",),
+        ),
+        (
+            "https://open.bigmodel.cn/api/paas/v4",
+            "glm-5.2",
+            {
+                "response_format": {"type": "json_object"},
+                "thinking": {"type": "disabled", "clear_thinking": False},
+            },
+            ("temperature",),
+        ),
+        (
+            "https://openrouter.ai/api/v1",
+            "qwen/qwen3.5-32b",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "reasoning": {"effort": "none"},
+            },
+            (),
+        ),
+        (
+            "http://localhost:11434/v1",
+            "qwen3.5:9b",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "reasoning_effort": "none",
+            },
+            (),
+        ),
+        (
+            "http://localhost:11434/v1",
+            "llama3.2",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+            },
+            ("reasoning_effort",),
+        ),
+        (
+            "https://ollama.com/v1",
+            "qwen3.5:9b",
+            {
+                "temperature": 0.0,
+                "reasoning_effort": "none",
+            },
+            ("response_format",),
+        ),
+        (
+            "https://api.z.ai/api/paas/v4",
+            "glm-4-air",
+            {"response_format": {"type": "json_object"}},
+            ("thinking", "reasoning_effort"),
+        ),
+        (
+            "https://api.siliconflow.cn/v1",
+            "Qwen/Qwen3-32B",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "enable_thinking": False,
+            },
+            (),
+        ),
+        (
+            "https://api.together.ai/v1",
+            "moonshotai/Kimi-K2.6",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "reasoning": {"enabled": False},
+            },
+            (),
+        ),
+        (
+            "https://api.fireworks.ai/inference/v1",
+            "accounts/fireworks/models/qwen3-235b-a22b",
+            {
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "thinking": {"type": "disabled"},
+            },
+            (),
+        ),
+    ],
+)
+def test_runtime_preserves_provider_request_contract(
+    monkeypatch: pytest.MonkeyPatch,
+    base_url: str,
+    model_name: str,
+    expected_request_values: dict[str, object],
+    absent_request_keys: tuple[str, ...],
+) -> None:
+    request_payload: dict[str, object] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response(model_name, {"value": "ok"})
+
+    async def run_scenario():
+        http_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_request))
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url=base_url,
+            http_client=http_client,
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            base_url,
+            model_name,
+            llm_thinking_enabled=False,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return the requested value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.output.value == "ok"
+    assert result.usage.input_tokens == 12
+    assert result.usage.output_tokens == 4
+    for key, value in expected_request_values.items():
+        assert request_payload[key] == value
+    for key in absent_request_keys:
+        assert key not in request_payload
+    assert "tools" not in request_payload
+    assert "tool_choice" not in request_payload
+    messages = request_payload["messages"]
+    assert isinstance(messages, list)
+    assert messages[0]["role"] == "system"
+    assert "Always respond with a JSON object" in messages[0]["content"]
+    assert "JSON Schema" in messages[0]["content"]
+
+
+def test_openrouter_enabled_thinking_request_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("qwen/qwen3.5-32b", {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://openrouter.ai/api/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            "https://openrouter.ai/api/v1",
+            "qwen/qwen3.5-32b",
+            llm_thinking_enabled=True,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert request_payload["reasoning"] == {
+        "effort": "medium",
+        "enabled": True,
+    }
+
+
+def test_ollama_enabled_thinking_request_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("qwen3.5:9b", {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="http://localhost:11434/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            "http://localhost:11434/v1",
+            "qwen3.5:9b",
+            llm_thinking_enabled=True,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert request_payload["reasoning_effort"] == "medium"
+
+
+def test_langgraph_repairs_context_and_business_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payloads: list[dict[str, Any]] = []
+    outputs = iter(({"value": "forbidden"}, {"value": "allowed"}))
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return _completion_response("example-model", next(outputs))
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "example-model")
+        )
+        try:
+            return await runtime.run(
+                output_type=ContextOutput,
+                instructions="Return one allowed value.",
+                prompt="Choose a value.",
+                validation_context={"allowed": {"allowed"}},
+                output_validator=_reject_unless_allowed,
+                retries=1,
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.output.value == "allowed"
+    assert result.usage.requests == 2
+    assert result.usage.input_tokens == 24
+    assert result.raw_response["attempt"] == 2
+    assert result.raw_response["runtime_version"] == RUNTIME_VERSION
+    assert result.raw_response["graph_version"] == GRAPH_VERSION
+    second_messages = payloads[1]["messages"]
+    assert second_messages[-2]["role"] == "assistant"
+    assert "failed validation" in second_messages[-1]["content"]
+    assert "allowlist" in second_messages[-1]["content"]
+
+
+def test_langgraph_preserves_provider_reasoning_on_repair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payloads: list[dict[str, Any]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        value = "forbidden" if len(payloads) == 1 else "allowed"
+        response = _completion_response("example-model", {"value": value})
+        if len(payloads) == 1:
+            body = json.loads(response.content)
+            body["choices"][0]["message"]["reasoning_content"] = "reasoning"
+            return httpx.Response(200, json=body)
+        return response
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "example-model")
+        )
+        try:
+            await runtime.run(
+                output_type=ContextOutput,
+                instructions="Return one allowed value.",
+                prompt="Choose a value.",
+                validation_context={"allowed": {"allowed"}},
+                retries=1,
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert payloads[1]["messages"][-2]["reasoning_content"] == "reasoning"
+
+
+def test_langgraph_reports_exhausted_repair_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        del request
+        return _completion_response("example-model", {"unexpected": True})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "example-model")
+        )
+        external_usage = LLMUsageAccumulator()
+        try:
+            with pytest.raises(StructuredOutputError) as raised:
+                await runtime.run(
+                    output_type=SampleOutput,
+                    instructions="Return a value.",
+                    prompt="value=ok",
+                    retries=1,
+                    usage=external_usage,
+                )
+            assert raised.value.usage.requests == 2
+            assert raised.value.raw_response is not None
+            assert raised.value.raw_response["attempt"] == 2
+            assert external_usage.snapshot().requests == 2
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+
+
+def test_langgraph_does_not_repair_unexpected_validator_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_count = 0
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        del request
+        request_count += 1
+        return _completion_response("example-model", {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "example-model")
+        )
+        try:
+            with pytest.raises(RuntimeError, match="validator bug"):
+                await runtime.run(
+                    output_type=SampleOutput,
+                    instructions="Return a value.",
+                    prompt="value=ok",
+                    output_validator=_raise_unexpected_validator_error,
+                    retries=2,
+                )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    assert request_count == 1
+
+
+def test_runtime_normalizes_cache_usage_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-cache",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "example-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": '{"value":"ok"}',
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 20,
+                    "completion_tokens": 5,
+                    "total_tokens": 25,
+                    "prompt_tokens_details": {
+                        "cached_tokens": 12,
+                        "cache_write_tokens": 7,
+                    },
+                    "completion_tokens_details": {"reasoning_tokens": 3},
+                },
+            },
+        )
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "example-model")
+        )
+        try:
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.usage.cache_read_tokens == 12
+    assert result.usage.cache_write_tokens == 7
+    assert result.usage.details["prompt_tokens_details.cached_tokens"] == 12
+    assert result.usage.details["reasoning_tokens"] == 3
+
+
+def test_runtime_text_completion_supports_health_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("actual-model", "OK")
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "configured-model")
+        )
+        try:
+            return await runtime.complete_text(
+                "Reply with exactly: OK",
+                model_settings={"max_tokens": 16, "timeout": 10.0},
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.content == "OK"
+    assert result.model_name == "actual-model"
+    assert request_payload["max_tokens"] == 16
+    assert "response_format" not in request_payload
+
+
+def _reject_unless_allowed(output: ContextOutput) -> ContextOutput:
+    if output.value != "allowed":
+        raise StructuredOutputRetry("value 必须是 allowed")
+    return output
+
+
+def _raise_unexpected_validator_error(output: SampleOutput) -> SampleOutput:
+    del output
+    raise RuntimeError("validator bug")
+
+
+def _completion_response(model_name: str, output: object) -> httpx.Response:
+    content = output if isinstance(output, str) else json.dumps(output)
+    return httpx.Response(
+        200,
+        json={
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": model_name,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 12,
+                "completion_tokens": 4,
+                "total_tokens": 16,
+            },
+        },
+    )

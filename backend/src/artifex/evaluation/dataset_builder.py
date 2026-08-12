@@ -24,6 +24,11 @@ from .dataset_quality import validate_annotation
 
 class ExtractionModel(Protocol):
     model_name: str
+    runtime_provider: str
+    endpoint_hostname: str
+    output_strategy: str
+    runtime_version: str
+    graph_version: str
     prompt_version: str
     schema_version: str
     extractor_version: str
@@ -113,10 +118,16 @@ class DatasetBuilder:
         fingerprint = build_extraction_fingerprint(
             content_hash=record.content_hash,
             model_name=self._extractor.model_name,
+            runtime_provider=self._extractor.runtime_provider,
+            endpoint_hostname=self._extractor.endpoint_hostname,
+            output_strategy=self._extractor.output_strategy,
+            runtime_version=self._extractor.runtime_version,
+            graph_version=self._extractor.graph_version,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
             extractor_version=self._extractor.extractor_version,
         )
+        record.extraction_fingerprint = fingerprint
         history = await self._historical_lookup(fingerprint)
         if history is not None and history.parsed_result is not None:
             _, validation, quality = validate_annotation(
@@ -237,12 +248,21 @@ class DatasetBuilder:
                 record.consistency_warnings.append("low_repeat_consistency")
 
     def _can_resume_success(self, record: DatasetRecord) -> bool:
+        expected_fingerprint = build_extraction_fingerprint(
+            content_hash=record.content_hash,
+            model_name=self._extractor.model_name,
+            runtime_provider=self._extractor.runtime_provider,
+            endpoint_hostname=self._extractor.endpoint_hostname,
+            output_strategy=self._extractor.output_strategy,
+            runtime_version=self._extractor.runtime_version,
+            graph_version=self._extractor.graph_version,
+            prompt_version=self._extractor.prompt_version,
+            schema_version=self._extractor.schema_version,
+            extractor_version=self._extractor.extractor_version,
+        )
         return (
             record.extraction_status == DatasetExtractionStatus.SUCCEEDED
-            and record.model_name == self._extractor.model_name
-            and record.prompt_version == self._extractor.prompt_version
-            and record.schema_version == self._extractor.schema_version
-            and record.extractor_version == self._extractor.extractor_version
+            and record.extraction_fingerprint == expected_fingerprint
         )
 
 

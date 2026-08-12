@@ -344,14 +344,14 @@ def test_cli_plan_output_distinguishes_llm_selection_budget(capsys) -> None:
 
 
 @pytest.mark.parametrize("no_llm_review", [False, True])
-def test_cli_closes_created_llm_client_and_honors_opt_out(
+def test_cli_closes_created_llm_runtime_and_honors_opt_out(
     monkeypatch: pytest.MonkeyPatch,
     no_llm_review: bool,
 ) -> None:
     tool = load_tool()
     engine = SimpleNamespace(dispose=AsyncMock())
-    client = SimpleNamespace(close=AsyncMock())
-    create_model = MagicMock(return_value=(MagicMock(), client))
+    runtime = SimpleNamespace(close=AsyncMock())
+    create_runtime = MagicMock(return_value=runtime)
     monkeypatch.setattr(
         tool,
         "Settings",
@@ -366,7 +366,7 @@ def test_cli_closes_created_llm_client_and_honors_opt_out(
         "create_postgres_session_factory",
         lambda _engine, **_kwargs: MagicMock(),
     )
-    monkeypatch.setattr(tool, "create_llm_model", create_model)
+    monkeypatch.setattr(tool, "create_llm_runtime", create_runtime)
     monkeypatch.setattr(tool, "SkillAbstainReviewer", MagicMock())
     monkeypatch.setattr(
         tool,
@@ -380,19 +380,19 @@ def test_cli_closes_created_llm_client_and_honors_opt_out(
     assert result == 2
     engine.dispose.assert_awaited_once_with()
     if no_llm_review:
-        create_model.assert_not_called()
-        client.close.assert_not_awaited()
+        create_runtime.assert_not_called()
+        runtime.close.assert_not_awaited()
     else:
-        create_model.assert_called_once()
-        client.close.assert_awaited_once_with()
+        create_runtime.assert_called_once()
+        runtime.close.assert_awaited_once_with()
 
 
-def test_cli_disposes_engine_when_llm_client_close_fails(
+def test_cli_disposes_engine_when_llm_runtime_close_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool = load_tool()
     engine = SimpleNamespace(dispose=AsyncMock())
-    client = SimpleNamespace(
+    runtime = SimpleNamespace(
         close=AsyncMock(side_effect=RuntimeError("close failed"))
     )
     monkeypatch.setattr(
@@ -411,8 +411,8 @@ def test_cli_disposes_engine_when_llm_client_close_fails(
     )
     monkeypatch.setattr(
         tool,
-        "create_llm_model",
-        lambda _settings: (MagicMock(), client),
+        "create_llm_runtime",
+        lambda _settings: runtime,
     )
     monkeypatch.setattr(tool, "SkillAbstainReviewer", MagicMock())
     monkeypatch.setattr(

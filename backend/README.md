@@ -12,7 +12,7 @@ ARTIFEX 后端服务基于 FastAPI 构建，负责多源岗位数据导入、岗
 * ASGI 服务：Uvicorn
 * 数据库：PostgreSQL
 * 图数据库：Neo4j
-* LLM 接口：OpenAI 兼容接口
+* LLM 接口：OpenAI 兼容接口 + LangGraph 结构化输出图
 * 依赖注入：Dishka
 * ORM：SQLAlchemy
 * 数据校验与配置：Pydantic
@@ -166,8 +166,8 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 
 #### 自动选择 LLM 后端
 
-运行时会根据 `ARTIFEX_LLM_BASE_URL` 的 hostname 自动选择 Provider 和模型
-profile，无需新增 `ARTIFEX_LLM_BACKEND`。目前识别：
+运行时会根据 `ARTIFEX_LLM_BASE_URL` 的 hostname 标记 Provider，并选择请求参数与
+结构化输出策略，无需新增 `ARTIFEX_LLM_BACKEND`。目前识别：
 
 | 后端 | 自动识别的基础地址 | 模型名示例 |
 | --- | --- | --- |
@@ -183,9 +183,11 @@ profile，无需新增 `ARTIFEX_LLM_BACKEND`。目前识别：
 | SambaNova | `https://api.sambanova.ai/v1` | `Qwen3-235B` |
 | Ollama | `http://localhost:11434/v1`、Docker 主机 `ollama`、`*.ollama.com` | `qwen3.5:9b` |
 
-这些后端会保留各自的模型族 profile，并让岗位抽取优先走提示式 JSON，再由
-`JobExtractionResult` 做严格校验和重试，从而避免把所有服务都假设成支持
-OpenAI 的强制工具调用。Kimi K2.5/K2.6/K2.7/K3 的固定温度不会被
+岗位、简历、Skill 复核和字段重标统一经过无 Checkpoint 的 LangGraph 叶子图：
+`call_model -> validate_output -> repair_output`。图不会发送强制 Tool Calling；
+`json_object` 仅约束合法 JSON，最终仍由业务 Pydantic Schema 和 validation context
+校验。通用兼容网关、百炼非 Qwen 3.5 模型等保守使用 `prompted_json`。Kimi
+K2.5/K2.6/K2.7/K3 的固定温度不会被
 `ARTIFEX_LLM_TEMPERATURE=0` 覆盖；GLM 在温度为 `0` 时也会省略该参数，让
 服务使用合法默认值。`ARTIFEX_LLM_THINKING_ENABLED` 会分别映射为百炼的
 `enable_thinking`、SiliconFlow 支持模型的 `enable_thinking`、Together 的
@@ -193,9 +195,12 @@ OpenAI 的强制工具调用。Kimi K2.5/K2.6/K2.7/K3 的固定温度不会被
 兼容服务的 `thinking.type`。Kimi K2.7、Kimi K3 和 SiliconFlow 上的
 DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁用参数。
 
-未命中的地址仍使用通用 OpenAI 兼容 Provider。因此 One API、LiteLLM 和企业
+未命中的地址仍使用通用 OpenAI 兼容 Provider 和 `prompted_json`。因此 One API、LiteLLM 和企业
 自建网关无需登记域名即可继续使用；此时项目无法从任意自定义域名可靠推断其
 上游厂商。自动选择只针对当前配置的单个后端，不提供多后端负载均衡或故障转移。
+仅 `api.openai.com` 启用官方 OpenAI 模型能力映射：输出上限改用
+`max_completion_tokens`，并按 GPT-5 / o-series 的 reasoning 状态过滤不兼容的采样
+参数；未知兼容网关继续保守发送 `max_tokens`，不会因模型名猜测上游能力。
 
 #### 使用 Qwen 抽取
 
@@ -208,12 +213,11 @@ ARTIFEX_LLM_MODEL=qwen3.5-plus
 ARTIFEX_LLM_THINKING_ENABLED=false
 ```
 
-运行时会识别百炼中国站、国际站、美国站及工作空间地域域名，并使用
-Alibaba/Qwen 兼容 profile。Qwen 的结构化抽取走提示式 JSON 输出，再由生产
-`JobExtractionResult` 契约校验；这可避开 DashScope 不支持
-`tool_choice="required"` 的差异，同时保留字段、Evidence 引用和重试校验。
-通过其他 OpenAI 兼容网关调用 Qwen 时，模型名需保留 `qwen` 或 `qwq` 前缀，
-例如 `Qwen/Qwen3-32B`，以便自动启用同一兼容 profile。
+运行时会识别百炼中国站、国际站、美国站及工作空间地域域名。Qwen 3.5 使用
+`json_object`，其他百炼模型保守使用 `prompted_json`；两者都不发送
+`tool_choice="required"`，并继续校验字段、Evidence 引用和业务约束。通过其他
+OpenAI 兼容网关调用 Qwen 时，输出策略由网关 hostname 的能力映射决定；上线新
+模型前仍需用目标 Provider 做结构化输出、Usage、超时和修复路径的 smoke test。
 
 ### 导入 Worker 配置
 

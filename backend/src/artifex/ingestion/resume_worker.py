@@ -220,6 +220,11 @@ class ResumeWorker:
                 run.extraction_fingerprint = build_resume_extraction_fingerprint(
                     content_hash=cleaning.content_hash,
                     model_name=run.model_name,
+                    runtime_provider=self._extractor.runtime_provider,
+                    endpoint_hostname=self._extractor.endpoint_hostname,
+                    output_strategy=self._extractor.output_strategy,
+                    runtime_version=self._extractor.runtime_version,
+                    graph_version=self._extractor.graph_version,
                     prompt_version=run.prompt_version,
                     schema_version=run.schema_version,
                     extractor_version=run.extractor_version,

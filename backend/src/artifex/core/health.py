@@ -7,13 +7,11 @@ from typing import Any, TypedDict
 from loguru import logger
 from neo4j import AsyncDriver, RoutingControl
 from neo4j.exceptions import DriverError, Neo4jError
-from pydantic_ai import ModelRequest, ModelSettings
-from pydantic_ai.direct import model_request
-from pydantic_ai.models import Model
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from artifex.core.settings import Settings
+from artifex.llm import StructuredLLMRuntime, build_llm_model_settings
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.qdrant import QdrantClientManager
 
@@ -38,17 +36,19 @@ class HealthCheckService:
         session_factory: AsyncSessionFactory,
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
-        llm_model: Model,
+        llm_runtime: StructuredLLMRuntime,
         settings: Settings,
     ) -> None:
         self._session_factory = session_factory
         self._neo4j_driver = neo4j_driver
         self._qdrant_manager = qdrant_manager
-        self._llm_model = llm_model
-        self._neo4j_database = settings.neo4j_db
-        self._llm_health_cache_ttl_seconds = (
-            settings.llm_health_cache_ttl_seconds
+        self._llm_runtime = llm_runtime
+        self._llm_health_model_settings = build_llm_model_settings(
+            settings,
+            temperature=0.0,
         )
+        self._neo4j_database = settings.neo4j_db
+        self._llm_health_cache_ttl_seconds = settings.llm_health_cache_ttl_seconds
         self._llm_health_error_cache_ttl_seconds = (
             settings.llm_health_error_cache_ttl_seconds
         )
@@ -82,32 +82,20 @@ class HealthCheckService:
         try:
             async with asyncio.timeout(5):
                 async with self._session_factory() as session:
-                    result = await session.execute(
-                        text("SELECT 1")
-                    )
+                    result = await session.execute(text("SELECT 1"))
                     value = result.scalar_one()
 
             return {
-                "status": (
-                    "ok"
-                    if value == 1
-                    else "error"
-                ),
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "status": ("ok" if value == 1 else "error"),
+                "latency_ms": self._calculate_latency_ms(started_at),
             }
 
         except TimeoutError:
-            logger.exception(
-                "PostgreSQL health check timed out"
-            )
+            logger.exception("PostgreSQL health check timed out")
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": "TimeoutError",
             }
 
@@ -119,9 +107,7 @@ class HealthCheckService:
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
 
@@ -129,16 +115,13 @@ class HealthCheckService:
             # 防止未知驱动或连接池异常导致整个
             # 应用启动健康检查直接中断。
             logger.exception(
-                "Unexpected PostgreSQL health check "
-                "failure: {}",
+                "Unexpected PostgreSQL health check failure: {}",
                 type(exc).__name__,
             )
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
 
@@ -155,37 +138,25 @@ class HealthCheckService:
 
         try:
             async with asyncio.timeout(5):
-                result = (
-                    await self._neo4j_driver.execute_query(
-                        "RETURN 1 AS value",
-                        database_=self._neo4j_database,
-                        routing_=RoutingControl.READ,
-                    )
+                result = await self._neo4j_driver.execute_query(
+                    "RETURN 1 AS value",
+                    database_=self._neo4j_database,
+                    routing_=RoutingControl.READ,
                 )
 
                 value: Any = result.records[0]["value"]
 
             return {
-                "status": (
-                    "ok"
-                    if value == 1
-                    else "error"
-                ),
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "status": ("ok" if value == 1 else "error"),
+                "latency_ms": self._calculate_latency_ms(started_at),
             }
 
         except TimeoutError:
-            logger.exception(
-                "Neo4j health check timed out"
-            )
+            logger.exception("Neo4j health check timed out")
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": "TimeoutError",
             }
 
@@ -197,9 +168,7 @@ class HealthCheckService:
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
 
@@ -207,16 +176,13 @@ class HealthCheckService:
             # Neo4j 连接阶段还可能出现网络、TLS、
             # DNS 或其他底层异常。
             logger.exception(
-                "Unexpected Neo4j health check "
-                "failure: {}",
+                "Unexpected Neo4j health check failure: {}",
                 type(exc).__name__,
             )
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
 
@@ -243,15 +209,11 @@ class HealthCheckService:
             }
 
         except TimeoutError:
-            logger.exception(
-                "Qdrant health check timed out"
-            )
+            logger.exception("Qdrant health check timed out")
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": "TimeoutError",
             }
 
@@ -263,9 +225,7 @@ class HealthCheckService:
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
 
@@ -311,37 +271,27 @@ class HealthCheckService:
 
         try:
             async with asyncio.timeout(15):
-                result = await model_request(
-                    model=self._llm_model,
-                    messages=[
-                        ModelRequest.user_text_prompt(
-                            "Reply with exactly: OK"
-                        )
-                    ],
-                    model_settings=ModelSettings(
-                        max_tokens=16,
-                        timeout=10.0,
-                    ),
+                result = await self._llm_runtime.complete_text(
+                    "Reply with exactly: OK",
+                    model_settings={
+                        **self._llm_health_model_settings,
+                        "max_tokens": 16,
+                        "timeout": 10.0,
+                    },
                 )
 
             return {
                 "status": "ok",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "model": result.model_name,
             }
 
         except TimeoutError:
-            logger.exception(
-                "LLM health check timed out"
-            )
+            logger.exception("LLM health check timed out")
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": "TimeoutError",
             }
 
@@ -355,9 +305,7 @@ class HealthCheckService:
 
             return {
                 "status": "error",
-                "latency_ms": self._calculate_latency_ms(
-                    started_at
-                ),
+                "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
 
@@ -395,16 +343,11 @@ class HealthCheckService:
         )
 
         has_error = any(
-            dependency["status"] != "ok"
-            for dependency in required_dependencies
+            dependency["status"] != "ok" for dependency in required_dependencies
         )
 
         return {
-            "status": (
-                "unhealthy"
-                if has_error
-                else "ok"
-            ),
+            "status": ("unhealthy" if has_error else "ok"),
             "dependencies": dependencies,
         }
 
@@ -417,9 +360,7 @@ def format_health_report(
         "ARTIFEX dependency health:",
     ]
 
-    for name, dependency in (
-        report["dependencies"].items()
-    ):
+    for name, dependency in report["dependencies"].items():
         dependency_status = dependency["status"]
         latency = dependency.get("latency_ms")
 
@@ -430,24 +371,11 @@ def format_health_report(
         else:
             icon = "✗"
 
-        latency_text = (
-            f"{latency:.2f} ms"
-            if isinstance(latency, int | float)
-            else "-"
-        )
+        latency_text = f"{latency:.2f} ms" if isinstance(latency, int | float) else "-"
 
-        details = (
-            dependency.get("error")
-            or dependency.get("model")
-            or ""
-        )
+        details = dependency.get("error") or dependency.get("model") or ""
 
-        line = (
-            f"  {icon} "
-            f"{name:<14} "
-            f"{dependency_status:<15} "
-            f"{latency_text:<12}"
-        )
+        line = f"  {icon} {name:<14} {dependency_status:<15} {latency_text:<12}"
 
         if details:
             line += f" {details}"

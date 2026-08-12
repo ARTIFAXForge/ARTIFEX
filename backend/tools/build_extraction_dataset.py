@@ -30,7 +30,7 @@ from artifex.evaluation.dataset_builder import (
 from artifex.evaluation.dataset_io import load_json_records, write_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.extraction import JobPostingExtractor
-from artifex.llm import create_llm_model
+from artifex.llm import create_llm_runtime
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.ontology import FieldCatalogEntry
 from artifex.storage.postgres import (
@@ -101,7 +101,7 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
         engine,
         workspace_id=args.workspace_id,
     )
-    model, client = create_llm_model(settings)
+    llm_runtime = create_llm_runtime(settings)
     try:
         async with session_factory() as session:
             fields = await OccupationFieldRepository(session).list_published()
@@ -141,7 +141,7 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
                     lookup_session
                 ).find_succeeded_by_fingerprint(fingerprint)
 
-        extractor = JobPostingExtractor(model, settings)
+        extractor = JobPostingExtractor(llm_runtime, settings)
         assert_production_extractor_compatible(extractor)
         builder = DatasetBuilder(
             extractor,
@@ -156,7 +156,7 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
         )
         return await builder.build(records, args.output, resume=args.resume)
     finally:
-        await client.close()
+        await llm_runtime.close()
         await engine.dispose()
 
 

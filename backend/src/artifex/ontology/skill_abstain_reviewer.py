@@ -8,18 +8,24 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
+from functools import partial
 from hashlib import sha256
 import json
 from typing import Literal
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai import Agent
-from pydantic_ai.models import Model
-from pydantic_ai.usage import RunUsage
 
 from artifex.core.settings import Settings
-from artifex.llm import LLMCapacityLimiter, build_llm_model_settings
+from artifex.llm import (
+    GRAPH_VERSION,
+    RUNTIME_VERSION,
+    LLMCapacityLimiter,
+    LLMUsageAccumulator,
+    StructuredLLMRuntime,
+    StructuredOutputRetry,
+    build_llm_model_settings,
+)
 from artifex.llm.prompts import (
     SKILL_PAIR_REVIEW_INSTRUCTIONS,
     SKILL_PAIR_REVIEW_PROMPT_VERSION,
@@ -114,22 +120,22 @@ class SkillAbstainReviewer:
 
     def __init__(
         self,
-        model: Model,
+        runtime: StructuredLLMRuntime,
         settings: Settings,
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
-        self.model_name = settings.llm_model
+        self.model_name = runtime.model_name
         self.prompt_version = SKILL_PAIR_REVIEW_PROMPT_VERSION
         self.enabled = settings.skill_resolution_llm_enabled
         self._max_pairs = settings.skill_resolution_llm_max_pairs
         self._batch_size = settings.skill_resolution_llm_batch_size
         self._exact_threshold = settings.skill_resolution_llm_exact_threshold
-        self._contexts_per_skill = (
-            settings.skill_resolution_llm_contexts_per_skill
-        )
+        self._contexts_per_skill = settings.skill_resolution_llm_contexts_per_skill
         self._max_prompt_chars = settings.skill_resolution_llm_max_prompt_chars
         self.policy_fingerprint = _policy_fingerprint(
-            model_name=self.model_name,
+            model_name=settings.llm_model,
+            runtime_model_name=runtime.model_name,
+            runtime_provider=runtime.provider,
             base_url=settings.llm_base_url,
             prompt_version=self.prompt_version,
             exact_threshold=self._exact_threshold,
@@ -138,6 +144,9 @@ class SkillAbstainReviewer:
             contexts_per_skill=self._contexts_per_skill,
             max_prompt_chars=self._max_prompt_chars,
             max_output_tokens=settings.skill_resolution_llm_max_output_tokens,
+            output_strategy=runtime.output_strategy,
+            runtime_version=RUNTIME_VERSION,
+            graph_version=GRAPH_VERSION,
         )
         self.concurrency = min(
             settings.skill_resolution_llm_concurrency,
@@ -151,16 +160,14 @@ class SkillAbstainReviewer:
             settings.llm_max_retries + 1,
             1,
         )
-        model_settings = build_llm_model_settings(settings, temperature=0.0)
-        model_settings["max_tokens"] = (
-            settings.skill_resolution_llm_max_output_tokens
+        self._runtime = runtime
+        self._retries = settings.llm_max_retries
+        self._model_settings = build_llm_model_settings(
+            settings,
+            temperature=0.0,
         )
-        self._agent = Agent[None, _LLMSkillPairReviewBatch](
-            model,
-            output_type=_LLMSkillPairReviewBatch,
-            instructions=SKILL_PAIR_REVIEW_INSTRUCTIONS,
-            retries=settings.llm_max_retries,
-            model_settings=model_settings,
+        self._model_settings["max_tokens"] = (
+            settings.skill_resolution_llm_max_output_tokens
         )
 
     async def review(
@@ -369,8 +376,7 @@ class SkillAbstainReviewer:
             proposed = [*current, candidate]
             prompt = _render_batch(proposed)
             if current and (
-                len(current) >= self._batch_size
-                or len(prompt) > self._max_prompt_chars
+                len(current) >= self._batch_size or len(prompt) > self._max_prompt_chars
             ):
                 batches.append(tuple(current))
                 current = [candidate]
@@ -384,14 +390,22 @@ class SkillAbstainReviewer:
         self,
         candidates: tuple[_ReviewCandidate, ...],
     ) -> _BatchResult:
-        usage = RunUsage()
+        usage = LLMUsageAccumulator()
         expected_ids = {candidate.pair_id for candidate in candidates}
         try:
             async with self._local_semaphore:
                 async with self._capacity_limiter.semaphore:
                     async with asyncio.timeout(self._run_timeout_seconds):
-                        result = await self._agent.run(
-                            _render_batch(candidates),
+                        result = await self._runtime.run(
+                            output_type=_LLMSkillPairReviewBatch,
+                            instructions=SKILL_PAIR_REVIEW_INSTRUCTIONS,
+                            prompt=_render_batch(candidates),
+                            output_validator=partial(
+                                _validate_expected_pair_ids,
+                                expected_ids=expected_ids,
+                            ),
+                            retries=self._retries,
+                            model_settings=self._model_settings,
                             usage=usage,
                         )
             output_by_id = _validated_output_by_id(result.output, expected_ids)
@@ -403,12 +417,13 @@ class SkillAbstainReviewer:
                 len(candidates),
                 type(error).__name__,
             )
+            usage_snapshot = usage.snapshot()
             return _BatchResult(
                 reviews=(),
                 failed=True,
-                llm_calls=usage.requests,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
+                llm_calls=usage_snapshot.requests,
+                input_tokens=usage_snapshot.input_tokens,
+                output_tokens=usage_snapshot.output_tokens,
             )
 
         reviews: list[SkillPairReview] = []
@@ -416,12 +431,9 @@ class SkillAbstainReviewer:
             output = output_by_id[candidate.pair_id]
             confidence = _quantize_persisted_confidence(output.confidence)
             applied_relation = output.relation
-            if (
-                applied_relation == SkillRelation.EXACT
-                and (
-                    output.confidence < self._exact_threshold
-                    or output.reason_code not in _EXACT_REASON_CODES
-                )
+            if applied_relation == SkillRelation.EXACT and (
+                output.confidence < self._exact_threshold
+                or output.reason_code not in _EXACT_REASON_CODES
             ):
                 applied_relation = SkillRelation.ABSTAIN
             reviews.append(
@@ -443,12 +455,13 @@ class SkillAbstainReviewer:
                     policy_fingerprint=self.policy_fingerprint,
                 )
             )
+        usage_snapshot = usage.snapshot()
         return _BatchResult(
             reviews=tuple(reviews),
             failed=False,
-            llm_calls=usage.requests,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
+            llm_calls=usage_snapshot.requests,
+            input_tokens=usage_snapshot.input_tokens,
+            output_tokens=usage_snapshot.output_tokens,
         )
 
 
@@ -470,6 +483,8 @@ def _pair_key(left_skill_id: str, right_skill_id: str) -> tuple[str, str]:
 def _policy_fingerprint(
     *,
     model_name: str,
+    runtime_model_name: str,
+    runtime_provider: str,
     base_url: str,
     prompt_version: str,
     exact_threshold: float,
@@ -478,11 +493,16 @@ def _policy_fingerprint(
     contexts_per_skill: int,
     max_prompt_chars: int,
     max_output_tokens: int,
+    output_strategy: str,
+    runtime_version: str,
+    graph_version: str,
 ) -> str:
     """Hash only non-secret settings that can change a cached review."""
     payload = {
-        "schema_version": "1",
+        "schema_version": "2",
         "model_name": model_name,
+        "runtime_model_name": runtime_model_name,
+        "runtime_provider": runtime_provider,
         "base_url": base_url,
         "prompt_version": prompt_version,
         "instructions_sha256": sha256(
@@ -496,6 +516,9 @@ def _policy_fingerprint(
         "contexts_per_skill": contexts_per_skill,
         "max_prompt_chars": max_prompt_chars,
         "max_output_tokens": max_output_tokens,
+        "output_strategy": output_strategy,
+        "runtime_version": runtime_version,
+        "graph_version": graph_version,
     }
     encoded = json.dumps(
         payload,
@@ -521,10 +544,24 @@ def _validated_output_by_id(
 ) -> Mapping[str, _LLMSkillPairReview]:
     output_by_id = {review.pair_id: review for review in output.reviews}
     if len(output_by_id) != len(output.reviews):
-        raise ValueError("LLM review returned duplicate pair_id")
+        raise StructuredOutputRetry("LLM review returned duplicate pair_id")
     if set(output_by_id) != expected_ids:
-        raise ValueError("LLM review returned missing or unknown pair_id")
+        missing_ids = sorted(expected_ids - set(output_by_id))
+        unknown_ids = sorted(set(output_by_id) - expected_ids)
+        raise StructuredOutputRetry(
+            "LLM review returned incomplete pair_id coverage: "
+            f"missing={missing_ids}, unknown={unknown_ids}"
+        )
     return output_by_id
+
+
+def _validate_expected_pair_ids(
+    output: _LLMSkillPairReviewBatch,
+    *,
+    expected_ids: set[str],
+) -> _LLMSkillPairReviewBatch:
+    _validated_output_by_id(output, expected_ids)
+    return output
 
 
 def _truncate(value: str, limit: int) -> str:

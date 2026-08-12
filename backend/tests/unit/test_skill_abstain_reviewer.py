@@ -4,14 +4,15 @@ import asyncio
 from dataclasses import replace
 from decimal import Decimal, ROUND_HALF_UP
 import json
+from typing import Any
 
+import httpx
+from openai import AsyncOpenAI
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, UserPromptPart
-from pydantic_ai.models import ModelRequestParameters
-from pydantic_ai.models.test import TestModel
-from pydantic_ai.settings import ModelSettings
 
 from artifex.core.settings import Settings
+from artifex.llm import LLMUsageAccumulator, OpenAICompatibleRuntime
+import artifex.ontology.skill_abstain_reviewer as reviewer_module
 from artifex.ontology.skill import normalize_ontology_name
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolver import (
@@ -24,6 +25,7 @@ from artifex.ontology.skill_resolver import (
     SkillRelation,
     SkillResolutionPlan,
 )
+from tests.fakes import FakeStructuredLLMRuntime
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -129,84 +131,84 @@ def llm_review(
     }
 
 
-class CapturingTestModel(TestModel):
+def completion_response(output: object) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "id": "chatcmpl-skill-review",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "review-model",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps(output),
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 12,
+                "completion_tokens": 4,
+                "total_tokens": 16,
+            },
+        },
+    )
+
+
+class CapturingRuntime(FakeStructuredLLMRuntime):
     def __init__(self, *, custom_output_args: object | None = None) -> None:
-        super().__init__(custom_output_args=custom_output_args)
-        self.request_count = 0
-        self.prompts: list[str] = []
-
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        self.request_count += 1
-        self.prompts.extend(
-            part.content
-            for message in messages
-            if hasattr(message, "parts")
-            for part in message.parts
-            if isinstance(part, UserPromptPart)
-            and isinstance(part.content, str)
-        )
-        return await super().request(
-            messages,
-            model_settings,
-            model_request_parameters,
+        super().__init__(
+            output=custom_output_args,
+            model_name="review-model",
         )
 
+    @property
+    def request_count(self) -> int:
+        return len(self.calls)
 
-class BlockingTestModel(TestModel):
+    @property
+    def prompts(self) -> list[str]:
+        return [str(call["prompt"]) for call in self.calls if "prompt" in call]
+
+
+class BlockingRuntime(CapturingRuntime):
     def __init__(self) -> None:
         super().__init__()
         self.started = asyncio.Event()
 
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        del messages, model_settings, model_request_parameters
+    async def run(self, **kwargs: Any) -> Any:
+        self.calls.append(dict(kwargs))
         self.started.set()
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 
 
-class PartiallyFailingTestModel(TestModel):
+class JsonObjectRuntime(CapturingRuntime):
+    output_strategy = "json_object"
+
+
+class PartiallyFailingRuntime(CapturingRuntime):
     def __init__(self) -> None:
         super().__init__(
             custom_output_args={
-                "reviews": [
-                    llm_review("pair_0001", SkillRelation.EXACT, 0.99)
-                ]
+                "reviews": [llm_review("pair_0001", SkillRelation.EXACT, 0.99)]
             }
         )
         self.failed_requests = 0
 
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        prompt = "\n".join(
-            part.content
-            for message in messages
-            if hasattr(message, "parts")
-            for part in message.parts
-            if isinstance(part, UserPromptPart)
-            and isinstance(part.content, str)
-        )
+    async def run(self, **kwargs: Any) -> Any:
+        prompt = str(kwargs["prompt"])
         if '"pair_id":"pair_0002"' in prompt:
+            self.calls.append(dict(kwargs))
+            usage = kwargs.get("usage")
+            if isinstance(usage, LLMUsageAccumulator):
+                usage.record_request()
             self.failed_requests += 1
             raise TimeoutError("temporary provider timeout")
-        return await super().request(
-            messages,
-            model_settings,
-            model_request_parameters,
-        )
+        return await super().run(**kwargs)
 
 
 def test_reviewer_promotes_high_confidence_exact_from_test_model() -> None:
@@ -218,11 +220,9 @@ def test_reviewer_promotes_high_confidence_exact_from_test_model() -> None:
         profiles,
         (make_decision("skill_excel", "skill_ms_excel"),),
     )
-    model = TestModel(
+    model = CapturingRuntime(
         custom_output_args={
-            "reviews": [
-                llm_review("pair_0001", SkillRelation.EXACT, 0.99)
-            ]
+            "reviews": [llm_review("pair_0001", SkillRelation.EXACT, 0.99)]
         }
     )
 
@@ -263,7 +263,7 @@ def test_reviewer_quantizes_confidence_to_cache_precision(
         profiles,
         (make_decision("skill_excel", "skill_ms_excel"),),
     )
-    model = TestModel(
+    model = CapturingRuntime(
         custom_output_args={
             "reviews": [
                 llm_review(
@@ -283,8 +283,7 @@ def test_reviewer_quantizes_confidence_to_cache_precision(
     assert outcome.reviews[0].confidence == expected_confidence
 
 
-def test_fresh_and_cached_review_plans_match_database_confidence_precision(
-) -> None:
+def test_fresh_and_cached_review_plans_match_database_confidence_precision() -> None:
     profiles = (
         make_profile("skill_a", "Alpha"),
         make_profile("skill_b", "Beta"),
@@ -305,7 +304,7 @@ def test_fresh_and_cached_review_plans_match_database_confidence_precision(
         ),
     )
     reviewer = SkillAbstainReviewer(
-        TestModel(
+        CapturingRuntime(
             custom_output_args={
                 "reviews": [
                     llm_review("pair_0001", SkillRelation.EXACT, 0.95003),
@@ -351,11 +350,9 @@ def test_reviewer_downgrades_low_confidence_exact_to_abstain() -> None:
         profiles,
         (make_decision("skill_excel", "skill_ms_excel"),),
     )
-    model = TestModel(
+    model = CapturingRuntime(
         custom_output_args={
-            "reviews": [
-                llm_review("pair_0001", SkillRelation.EXACT, 0.94)
-            ]
+            "reviews": [llm_review("pair_0001", SkillRelation.EXACT, 0.94)]
         }
     )
 
@@ -383,7 +380,7 @@ def test_reviewer_downgrades_exact_with_non_equivalence_reason() -> None:
     )
     output = llm_review("pair_0001", SkillRelation.EXACT, 0.99)
     output["reason_code"] = "scope_specialization"
-    model = TestModel(custom_output_args={"reviews": [output]})
+    model = CapturingRuntime(custom_output_args={"reviews": [output]})
 
     outcome = asyncio.run(
         SkillAbstainReviewer(model, make_settings()).review(profiles, plan)
@@ -424,7 +421,7 @@ def test_reviewer_excludes_related_and_hard_abstain_decisions() -> None:
         ),
     )
     plan = make_plan(profiles, decisions)
-    model = CapturingTestModel()
+    model = CapturingRuntime()
 
     outcome = asyncio.run(
         SkillAbstainReviewer(model, make_settings()).review(profiles, plan)
@@ -439,8 +436,7 @@ def test_reviewer_excludes_related_and_hard_abstain_decisions() -> None:
 
 def test_reviewer_reports_total_selected_and_budget_skipped_pairs() -> None:
     profiles = tuple(
-        make_profile(f"skill_{index}", f"Skill variant {index}")
-        for index in range(6)
+        make_profile(f"skill_{index}", f"Skill variant {index}") for index in range(6)
     )
     decisions = tuple(
         make_decision(
@@ -450,7 +446,7 @@ def test_reviewer_reports_total_selected_and_budget_skipped_pairs() -> None:
         )
         for index in range(3)
     )
-    model = TestModel(
+    model = CapturingRuntime(
         custom_output_args={
             "reviews": [
                 llm_review("pair_0001", SkillRelation.ABSTAIN, 0.70),
@@ -484,11 +480,9 @@ def test_reviewer_reuses_cached_non_exact_without_another_llm_call() -> None:
         profiles,
         (make_decision("skill_python", "skill_python_tooling"),),
     )
-    model = CapturingTestModel(
+    model = CapturingRuntime(
         custom_output_args={
-            "reviews": [
-                llm_review("pair_0001", SkillRelation.ABSTAIN, 0.72)
-            ]
+            "reviews": [llm_review("pair_0001", SkillRelation.ABSTAIN, 0.72)]
         }
     )
     reviewer = SkillAbstainReviewer(model, make_settings())
@@ -518,8 +512,7 @@ def test_reviewer_reuses_cached_non_exact_without_another_llm_call() -> None:
 
 def test_reviewer_applies_budget_after_excluding_cached_pairs() -> None:
     profiles = tuple(
-        make_profile(f"skill_{index}", f"Skill variant {index}")
-        for index in range(6)
+        make_profile(f"skill_{index}", f"Skill variant {index}") for index in range(6)
     )
     decisions = tuple(
         make_decision(
@@ -535,7 +528,7 @@ def test_reviewer_applies_budget_after_excluding_cached_pairs() -> None:
         skill_resolution_llm_batch_size=2,
     )
     first_reviewer = SkillAbstainReviewer(
-        TestModel(
+        CapturingRuntime(
             custom_output_args={
                 "reviews": [
                     llm_review("pair_0001", SkillRelation.ABSTAIN, 0.70),
@@ -545,11 +538,9 @@ def test_reviewer_applies_budget_after_excluding_cached_pairs() -> None:
         ),
         settings,
     )
-    second_model = CapturingTestModel(
+    second_model = CapturingRuntime(
         custom_output_args={
-            "reviews": [
-                llm_review("pair_0001", SkillRelation.DIFFERENT, 0.98)
-            ]
+            "reviews": [llm_review("pair_0001", SkillRelation.DIFFERENT, 0.98)]
         }
     )
     second_reviewer = SkillAbstainReviewer(second_model, settings)
@@ -585,11 +576,9 @@ def test_reviewer_rechecks_cached_pair_after_profile_changes() -> None:
         (make_decision("skill_excel", "skill_ms_excel"),),
     )
     first_reviewer = SkillAbstainReviewer(
-        TestModel(
+        CapturingRuntime(
             custom_output_args={
-                "reviews": [
-                    llm_review("pair_0001", SkillRelation.ABSTAIN, 0.70)
-                ]
+                "reviews": [llm_review("pair_0001", SkillRelation.ABSTAIN, 0.70)]
             }
         ),
         make_settings(),
@@ -599,11 +588,9 @@ def test_reviewer_rechecks_cached_pair_after_profile_changes() -> None:
         make_profile("skill_excel", "Microsoft Excel"),
         profiles[1],
     )
-    second_model = CapturingTestModel(
+    second_model = CapturingRuntime(
         custom_output_args={
-            "reviews": [
-                llm_review("pair_0001", SkillRelation.EXACT, 0.99)
-            ]
+            "reviews": [llm_review("pair_0001", SkillRelation.EXACT, 0.99)]
         }
     )
     second_reviewer = SkillAbstainReviewer(second_model, make_settings())
@@ -625,14 +612,13 @@ def test_reviewer_rechecks_cached_pair_after_profile_changes() -> None:
 
 def test_disabled_reviewer_reports_only_eligible_pairs() -> None:
     profiles = tuple(
-        make_profile(f"skill_{index}", f"Skill variant {index}")
-        for index in range(6)
+        make_profile(f"skill_{index}", f"Skill variant {index}") for index in range(6)
     )
     decisions = tuple(
         make_decision(f"skill_{index * 2}", f"skill_{index * 2 + 1}")
         for index in range(3)
     )
-    model = CapturingTestModel()
+    model = CapturingRuntime()
 
     outcome = asyncio.run(
         SkillAbstainReviewer(
@@ -655,9 +641,9 @@ def test_disabled_reviewer_reports_only_eligible_pairs() -> None:
 
 
 def test_policy_fingerprint_is_stable_secret_free_and_config_sensitive() -> None:
-    baseline = SkillAbstainReviewer(TestModel(), make_settings())
+    baseline = SkillAbstainReviewer(CapturingRuntime(), make_settings())
     changed_secret = SkillAbstainReviewer(
-        TestModel(),
+        CapturingRuntime(),
         make_settings(llm_api_key="different-secret"),
     )
 
@@ -671,10 +657,41 @@ def test_policy_fingerprint_is_stable_secret_free_and_config_sensitive() -> None
         {"skill_resolution_llm_batch_size": 8},
     ):
         changed = SkillAbstainReviewer(
-            TestModel(),
+            CapturingRuntime(),
             make_settings(**overrides),
         )
         assert changed.policy_fingerprint != baseline.policy_fingerprint
+
+    changed_strategy = SkillAbstainReviewer(
+        JsonObjectRuntime(),
+        make_settings(),
+    )
+    assert changed_strategy.policy_fingerprint != baseline.policy_fingerprint
+
+
+def test_policy_fingerprint_tracks_runtime_and_graph_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = SkillAbstainReviewer(
+        CapturingRuntime(),
+        make_settings(),
+    ).policy_fingerprint
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reviewer_module, "RUNTIME_VERSION", "runtime/test")
+        changed_runtime = SkillAbstainReviewer(
+            CapturingRuntime(),
+            make_settings(),
+        ).policy_fingerprint
+    with monkeypatch.context() as patch:
+        patch.setattr(reviewer_module, "GRAPH_VERSION", "graph/test")
+        changed_graph = SkillAbstainReviewer(
+            CapturingRuntime(),
+            make_settings(),
+        ).policy_fingerprint
+
+    assert changed_runtime != baseline
+    assert changed_graph != baseline
 
 
 @pytest.mark.parametrize(
@@ -685,10 +702,14 @@ def test_policy_fingerprint_is_stable_secret_free_and_config_sensitive() -> None
             llm_review("pair_0001", SkillRelation.EXACT, 0.99),
             llm_review("pair_0001", SkillRelation.RELATED, 0.97),
         ],
+        [
+            llm_review("pair_0001", SkillRelation.EXACT, 0.99),
+            llm_review("pair_unknown", SkillRelation.RELATED, 0.97),
+        ],
     ],
-    ids=("missing_pair_id", "duplicate_pair_id"),
+    ids=("missing_pair_id", "duplicate_pair_id", "unknown_pair_id"),
 )
-def test_reviewer_rejects_entire_batch_for_missing_or_duplicate_output(
+def test_reviewer_rejects_entire_batch_for_invalid_pair_id_coverage(
     returned_reviews: list[dict[str, object]],
 ) -> None:
     profiles = (
@@ -702,7 +723,7 @@ def test_reviewer_rejects_entire_batch_for_missing_or_duplicate_output(
         make_decision("skill_c", "skill_d", score=0.90),
     )
     plan = make_plan(profiles, decisions)
-    model = TestModel(custom_output_args={"reviews": returned_reviews})
+    model = CapturingRuntime(custom_output_args={"reviews": returned_reviews})
 
     outcome = asyncio.run(
         SkillAbstainReviewer(
@@ -718,6 +739,120 @@ def test_reviewer_rejects_entire_batch_for_missing_or_duplicate_output(
     assert outcome.reviews == ()
 
 
+@pytest.mark.parametrize(
+    ("first_reviews", "error_fragment"),
+    [
+        (
+            [llm_review("pair_0001", SkillRelation.EXACT, 0.99)],
+            "missing=['pair_0002']",
+        ),
+        (
+            [
+                llm_review("pair_0001", SkillRelation.EXACT, 0.99),
+                llm_review("pair_0001", SkillRelation.RELATED, 0.97),
+            ],
+            "duplicate pair_id",
+        ),
+        (
+            [
+                llm_review("pair_0001", SkillRelation.EXACT, 0.99),
+                llm_review("pair_unknown", SkillRelation.RELATED, 0.97),
+            ],
+            "unknown=['pair_unknown']",
+        ),
+    ],
+    ids=("missing_pair_id", "duplicate_pair_id", "unknown_pair_id"),
+)
+def test_reviewer_repairs_invalid_pair_id_batch_with_real_runtime(
+    first_reviews: list[dict[str, object]],
+    error_fragment: str,
+) -> None:
+    profiles = (
+        make_profile("skill_a", "Alpha tool"),
+        make_profile("skill_b", "Alpha tooling"),
+        make_profile("skill_c", "Beta tool"),
+        make_profile("skill_d", "Beta tooling"),
+    )
+    decisions = (
+        make_decision("skill_a", "skill_b", score=0.91),
+        make_decision("skill_c", "skill_d", score=0.90),
+    )
+    responses = iter(
+        (
+            {"reviews": first_reviews},
+            {
+                "reviews": [
+                    llm_review("pair_0001", SkillRelation.EXACT, 0.99),
+                    llm_review("pair_0002", SkillRelation.RELATED, 0.97),
+                ]
+            },
+        )
+    )
+    request_payloads: list[dict[str, Any]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payloads.append(json.loads(request.content))
+        return completion_response(next(responses))
+
+    async def run_scenario():
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(
+                api_key="secret-key",
+                base_url="https://llm.example.com/v1",
+                http_client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(handle_request)
+                ),
+            ),
+            model_name="review-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="prompted_json",
+        )
+        try:
+            return await SkillAbstainReviewer(
+                runtime,
+                make_settings(
+                    llm_max_retries=1,
+                    skill_resolution_llm_batch_size=2,
+                ),
+            ).review(profiles, make_plan(profiles, decisions))
+        finally:
+            await runtime.close()
+
+    outcome = asyncio.run(run_scenario())
+
+    assert outcome.failed_batch_count == 0
+    assert outcome.llm_calls == 2
+    assert len(outcome.reviews) == 2
+    assert len(request_payloads) == 2
+    repair_message = request_payloads[1]["messages"][-1]["content"]
+    assert error_fragment in repair_message
+
+
+def test_reviewer_keeps_request_count_when_runtime_raises() -> None:
+    profiles = (
+        make_profile("skill_excel", "Excel"),
+        make_profile("skill_ms_excel", "MS Excel"),
+    )
+    plan = make_plan(
+        profiles,
+        (make_decision("skill_excel", "skill_ms_excel"),),
+    )
+    runtime = CapturingRuntime(
+        custom_output_args=TimeoutError("provider timed out"),
+    )
+
+    outcome = asyncio.run(
+        SkillAbstainReviewer(runtime, make_settings()).review(profiles, plan)
+    )
+
+    assert outcome.failed_batch_count == 1
+    assert outcome.llm_calls == 1
+    assert outcome.input_tokens == 0
+    assert outcome.output_tokens == 0
+    assert outcome.reviews == ()
+
+
 def test_reviewer_preserves_successful_batches_when_another_batch_fails() -> None:
     profiles = (
         make_profile("skill_a", "Alpha tool"),
@@ -729,7 +864,7 @@ def test_reviewer_preserves_successful_batches_when_another_batch_fails() -> Non
         make_decision("skill_a", "skill_b", score=0.91),
         make_decision("skill_c", "skill_d", score=0.90),
     )
-    model = PartiallyFailingTestModel()
+    model = PartiallyFailingRuntime()
 
     outcome = asyncio.run(
         SkillAbstainReviewer(
@@ -789,11 +924,9 @@ def test_reviewer_aggregates_contexts_and_respects_prompt_character_cap() -> Non
         profiles,
         (make_decision("skill_left", "skill_right"),),
     )
-    model = CapturingTestModel(
+    model = CapturingRuntime(
         custom_output_args={
-            "reviews": [
-                llm_review("pair_0001", SkillRelation.EXACT, 0.99)
-            ]
+            "reviews": [llm_review("pair_0001", SkillRelation.EXACT, 0.99)]
         }
     )
 
@@ -840,7 +973,7 @@ def test_reviewer_uses_deterministic_bounded_batches() -> None:
         for index in range(33)
     )
     reviewer = SkillAbstainReviewer(
-        TestModel(),
+        CapturingRuntime(),
         make_settings(
             skill_resolution_llm_max_pairs=33,
             skill_resolution_llm_batch_size=16,
@@ -869,7 +1002,7 @@ def test_reviewer_propagates_cancellation() -> None:
         profiles,
         (make_decision("skill_excel", "skill_ms_excel"),),
     )
-    model = BlockingTestModel()
+    model = BlockingRuntime()
     reviewer = SkillAbstainReviewer(model, make_settings())
 
     async def run_and_cancel() -> None:

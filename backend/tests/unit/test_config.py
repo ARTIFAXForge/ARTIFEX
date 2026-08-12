@@ -206,6 +206,8 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     clear_extraction_environment(monkeypatch)
     clear_graph_sync_environment(monkeypatch)
     clear_qdrant_environment(monkeypatch)
+    monkeypatch.delenv("ARTIFEX_ENV", raising=False)
+    monkeypatch.delenv("ARTIFEX_EMBEDDED_WORKERS_ENABLED", raising=False)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")

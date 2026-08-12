@@ -1,39 +1,18 @@
-from collections.abc import Callable
+"""Configuration and factory for the LangGraph structured LLM runtime."""
+
+from __future__ import annotations
+
 from typing import Any, Literal
 from urllib.parse import urlparse
 
 from openai import AsyncOpenAI
-from pydantic_ai.models import Model
-from pydantic_ai.models.ollama import OllamaModel
-from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.models.openrouter import OpenRouterModel
-from pydantic_ai.models.zai import ZaiModel
-from pydantic_ai.profiles import DEFAULT_PROFILE, ModelProfile, merge_profile
-from pydantic_ai.profiles.deepseek import deepseek_model_profile
-from pydantic_ai.profiles.google import google_model_profile
-from pydantic_ai.profiles.meta import meta_model_profile
-from pydantic_ai.profiles.mistral import mistral_model_profile
-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
-from pydantic_ai.profiles.openai import (
-    OpenAIJsonSchemaTransformer,
-    OpenAIModelProfile,
-)
-from pydantic_ai.profiles.qwen import qwen_model_profile
-from pydantic_ai.profiles.zai import zai_model_profile
-from pydantic_ai.providers import Provider
-from pydantic_ai.providers.alibaba import AlibabaProvider
-from pydantic_ai.providers.deepseek import DeepSeekProvider
-from pydantic_ai.providers.fireworks import FireworksProvider
-from pydantic_ai.providers.moonshotai import MoonshotAIProvider
-from pydantic_ai.providers.nebius import NebiusProvider
-from pydantic_ai.providers.ollama import OllamaProvider
-from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.providers.openrouter import OpenRouterProvider
-from pydantic_ai.providers.sambanova import SambaNovaProvider
-from pydantic_ai.providers.together import TogetherProvider
-from pydantic_ai.providers.zai import ZaiProvider
 
 from artifex.core.settings import Settings
+from artifex.llm.runtime import (
+    ModelRequestCapabilities,
+    OpenAICompatibleRuntime,
+    OutputStrategy,
+)
 
 
 LLMBackend = Literal[
@@ -51,12 +30,12 @@ LLMBackend = Literal[
     "zai",
 ]
 
-_PROMPTED_OUTPUT_BACKENDS: frozenset[LLMBackend] = frozenset(
+_JSON_OBJECT_BACKENDS: frozenset[LLMBackend] = frozenset(
     {
+        "deepseek",
         "fireworks",
         "moonshotai",
         "nebius",
-        "ollama",
         "openrouter",
         "sambanova",
         "siliconflow",
@@ -65,13 +44,50 @@ _PROMPTED_OUTPUT_BACKENDS: frozenset[LLMBackend] = frozenset(
     }
 )
 
+_OPENAI_REASONING_SUPPORT: tuple[
+    tuple[str, tuple[bool, bool]],
+    ...,
+] = (
+    ("gpt-5.6", (True, True)),
+    ("gpt-5.5-pro", (True, False)),
+    ("gpt-5.5", (True, True)),
+    ("gpt-5.4-pro", (True, False)),
+    ("gpt-5.4", (False, True)),
+    ("gpt-5.3-chat", (True, False)),
+    ("gpt-5.3", (False, True)),
+    ("gpt-5.2-pro", (True, False)),
+    ("gpt-5.2-chat", (True, False)),
+    ("gpt-5.2", (False, True)),
+    ("gpt-5.1-codex", (True, False)),
+    ("gpt-5.1-chat", (True, False)),
+    ("gpt-5.1", (False, True)),
+    ("gpt-5-chat", (False, False)),
+    ("gpt-5", (True, False)),
+    ("o", (True, False)),
+)
+
 
 def _endpoint_hostname(base_url: str) -> str:
     return (urlparse(base_url).hostname or "").lower().rstrip(".")
 
 
+def _is_official_openai_hostname(hostname: str) -> bool:
+    """Match OpenAI's global and regional API hosts on a DNS boundary."""
+    normalized_hostname = hostname.lower().rstrip(".")
+    return normalized_hostname == "api.openai.com" or normalized_hostname.endswith(
+        ".api.openai.com"
+    )
+
+
+def _is_ollama_cloud_hostname(hostname: str) -> bool:
+    normalized_hostname = hostname.lower().rstrip(".")
+    return normalized_hostname == "ollama.com" or normalized_hostname.endswith(
+        ".ollama.com"
+    )
+
+
 def is_alibaba_llm_endpoint(base_url: str) -> bool:
-    """Return whether an OpenAI-compatible endpoint belongs to Alibaba Model Studio."""
+    """Return whether an OpenAI-compatible endpoint is Alibaba Model Studio."""
     hostname = _endpoint_hostname(base_url)
     return (
         hostname == "dashscope.aliyuncs.com"
@@ -132,180 +148,58 @@ def detect_llm_backend(base_url: str) -> LLMBackend:
 
 
 def is_qwen_model(model_name: str) -> bool:
-    """Return whether a configured model name belongs to the Qwen model family."""
+    """Return whether a configured model name belongs to the Qwen family."""
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
     return normalized_name.startswith(("qwen", "qwq"))
 
 
-class _SiliconFlowProvider(Provider[AsyncOpenAI]):
-    """Provider profile for SiliconFlow's OpenAI-compatible API."""
-
-    def __init__(self, client: AsyncOpenAI) -> None:
-        self._client = client
-
-    @property
-    def name(self) -> str:
-        return "siliconflow"
-
-    @property
-    def base_url(self) -> str:
-        return str(self._client.base_url)
-
-    @property
-    def client(self) -> AsyncOpenAI:
-        return self._client
-
-    @staticmethod
-    def model_profile(model_name: str) -> ModelProfile | None:
-        normalized_name = model_name.lower()
-        namespace, separator, family_model_name = normalized_name.partition("/")
-        profile_factories: dict[
-            str,
-            Callable[[str], ModelProfile | None],
-        ] = {
-            "deepseek-ai": deepseek_model_profile,
-            "google": google_model_profile,
-            "meta-llama": meta_model_profile,
-            "mistralai": mistral_model_profile,
-            "moonshotai": moonshotai_model_profile,
-            "qwen": qwen_model_profile,
-            "zai-org": zai_model_profile,
-        }
-        family_profile = (
-            profile_factories[namespace](family_model_name)
-            if separator and namespace in profile_factories
-            else None
-        )
-        return merge_profile(
-            OpenAIModelProfile(
-                default_structured_output_mode="prompted",
-                json_schema_transformer=OpenAIJsonSchemaTransformer,
-                openai_chat_send_back_thinking_parts="field",
-                openai_chat_thinking_field="reasoning_content",
-                openai_chat_supports_multiple_system_messages=False,
-                openai_supports_strict_tool_definition=False,
-                openai_supports_tool_choice_required=False,
-                supports_json_object_output=True,
-            ),
-            family_profile,
-        )
-
-
-class _ConfiguredTogetherProvider(TogetherProvider):
-    """Together profile with the configured current or legacy endpoint."""
-
-    @property
-    def base_url(self) -> str:
-        return str(self.client.base_url)
-
-
-class _ConfiguredZaiProvider(ZaiProvider):
-    """Z.AI profile with the configured international or China endpoint."""
-
-    @property
-    def base_url(self) -> str:
-        return str(self.client.base_url)
-
-
-def _qwen_compatibility_profile(
+def structured_output_strategy(
+    backend: LLMBackend,
     model_name: str,
     *,
-    preserve_provider_profile: bool,
-) -> Callable[[ModelProfile], ModelProfile]:
-    """
-    Build the Qwen profile used by both DashScope and generic compatible gateways.
-
-    DashScope Chat Completions does not accept OpenAI's ``tool_choice="required"``
-    or strict tool definitions. Prompted JSON output avoids that incompatibility
-    while keeping Pydantic validation and retry handling in the extraction agent.
-    """
-    overrides = merge_profile(
-        qwen_model_profile(model_name),
-        OpenAIModelProfile(
-            default_structured_output_mode="prompted",
-            openai_chat_thinking_field="reasoning_content",
-            openai_supports_strict_tool_definition=False,
-            openai_supports_tool_choice_required=False,
-        ),
-    )
-
-    def apply_profile(provider_profile: ModelProfile) -> ModelProfile:
-        base_profile = (
-            provider_profile if preserve_provider_profile else DEFAULT_PROFILE
-        )
-        return merge_profile(base_profile, overrides)
-
-    return apply_profile
+    endpoint_hostname: str | None = None,
+) -> OutputStrategy:
+    """Select only output modes known to work on the configured backend."""
+    if backend == "ollama":
+        if endpoint_hostname and _is_ollama_cloud_hostname(endpoint_hostname):
+            return "prompted_json"
+        return "json_object"
+    if backend in _JSON_OBJECT_BACKENDS:
+        return "json_object"
+    if backend == "alibaba" and model_name.lower().startswith("qwen3.5"):
+        return "json_object"
+    return "prompted_json"
 
 
-def _prompted_compatibility_profile(
+def model_request_capabilities(
     backend: LLMBackend,
     model_name: str,
-) -> Callable[[ModelProfile], ModelProfile]:
-    """Keep provider capabilities while avoiding model-specific tool-call contracts."""
-    overrides = ModelProfile(default_structured_output_mode="prompted")
-    if backend in {"fireworks", "sambanova", "together"}:
-        overrides = merge_profile(
-            overrides,
-            ModelProfile(supports_json_object_output=True),
-        )
-    if backend == "together":
-        overrides = merge_profile(
-            overrides,
-            OpenAIModelProfile(
-                openai_chat_send_back_thinking_parts="field",
-                openai_chat_thinking_field="reasoning",
-            ),
-        )
-    elif backend == "ollama" and model_name.lower().startswith(
-        ("deepseek-r1", "gpt-oss", "qwen3", "qwq")
+    *,
+    endpoint_hostname: str | None = None,
+) -> ModelRequestCapabilities:
+    """Resolve the explicit request contract for a provider/model pair."""
+    if backend != "openai" or not _is_official_openai_hostname(
+        endpoint_hostname or ""
     ):
-        overrides = merge_profile(
-            overrides,
-            ModelProfile(supports_thinking=True),
-        )
-    elif backend == "moonshotai" and model_name.lower().startswith("kimi-k3"):
-        overrides = merge_profile(
-            overrides,
-            ModelProfile(
-                supports_thinking=True,
-                thinking_always_enabled=True,
-            ),
-        )
-
-    def apply_profile(provider_profile: ModelProfile) -> ModelProfile:
-        return merge_profile(provider_profile, overrides)
-
-    return apply_profile
-
-
-def _create_provider(
-    backend: LLMBackend,
-    client: AsyncOpenAI,
-) -> Provider[AsyncOpenAI]:
-    if backend == "deepseek":
-        return DeepSeekProvider(openai_client=client)
-    if backend == "alibaba":
-        return AlibabaProvider(openai_client=client)
-    if backend == "moonshotai":
-        return MoonshotAIProvider(openai_client=client)
-    if backend == "openrouter":
-        return OpenRouterProvider(openai_client=client)
-    if backend == "zai":
-        return _ConfiguredZaiProvider(openai_client=client)
-    if backend == "siliconflow":
-        return _SiliconFlowProvider(client)
-    if backend == "together":
-        return _ConfiguredTogetherProvider(openai_client=client)
-    if backend == "fireworks":
-        return FireworksProvider(openai_client=client)
-    if backend == "nebius":
-        return NebiusProvider(openai_client=client)
-    if backend == "sambanova":
-        return SambaNovaProvider(openai_client=client)
-    if backend == "ollama":
-        return OllamaProvider(openai_client=client)
-    return OpenAIProvider(openai_client=client)
+        return ModelRequestCapabilities()
+    normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
+    reasoning_enabled_by_default, reasoning_can_be_disabled = next(
+        (
+            support
+            for prefix, support in _OPENAI_REASONING_SUPPORT
+            if normalized_name.startswith(prefix)
+        ),
+        (False, False),
+    )
+    return ModelRequestCapabilities(
+        max_tokens_parameter="max_completion_tokens",
+        reasoning_enabled_by_default=reasoning_enabled_by_default,
+        reasoning_can_be_disabled=reasoning_can_be_disabled,
+        reasoning_effort_parameter=True,
+        system_prompt_role=(
+            "user" if normalized_name.startswith("o1-mini") else "system"
+        ),
+    )
 
 
 def _uses_fixed_kimi_temperature(
@@ -327,8 +221,20 @@ def _thinking_model_settings(
 
     if backend == "alibaba":
         return {"extra_body": {"enable_thinking": enabled}}
-    if backend == "openrouter" or backend == "ollama" or backend == "zai":
+    if backend == "openrouter":
         return {"thinking": enabled}
+    if backend == "ollama":
+        return (
+            {"thinking": enabled}
+            if normalized_name.startswith(("deepseek-r1", "gpt-oss", "qwen3", "qwq"))
+            else {}
+        )
+    if backend == "zai":
+        return (
+            {"thinking": enabled}
+            if normalized_name.startswith(("glm-5", "glm-4.7", "glm-4.6", "glm-4.5"))
+            else {}
+        )
     if backend == "together":
         return {"extra_body": {"reasoning": {"enabled": enabled}}}
     if backend == "siliconflow":
@@ -374,7 +280,7 @@ def build_llm_model_settings(
     *,
     temperature: float | None = None,
 ) -> dict[str, Any]:
-    """Build request settings while honoring backend-specific API constraints."""
+    """Build request settings while honoring backend-specific constraints."""
     backend = detect_llm_backend(settings.llm_base_url)
     resolved_temperature = (
         settings.llm_temperature if temperature is None else temperature
@@ -387,81 +293,60 @@ def build_llm_model_settings(
         model_settings["temperature"] = resolved_temperature
 
     if settings.llm_thinking_enabled is not None:
-        model_settings.update(
-            _thinking_model_settings(
-                backend,
-                settings.llm_model,
-                settings.llm_thinking_enabled,
+        if (
+            backend == "openai"
+            and _is_official_openai_hostname(
+                _endpoint_hostname(settings.llm_base_url)
             )
-        )
+        ):
+            model_settings["thinking"] = settings.llm_thinking_enabled
+        else:
+            model_settings.update(
+                _thinking_model_settings(
+                    backend,
+                    settings.llm_model,
+                    settings.llm_thinking_enabled,
+                )
+            )
 
     return model_settings
 
 
-def create_llm_model(
-    settings: Settings,
-) -> tuple[Model, AsyncOpenAI]:
-    """
-    创建项目使用的大模型及其底层 OpenAI 客户端。
-
-    返回底层客户端是为了在应用关闭时正确释放连接。
-    """
+def create_llm_runtime(settings: Settings) -> OpenAICompatibleRuntime:
+    """Create the application-scoped LangGraph LLM runtime."""
     client = AsyncOpenAI(
         api_key=settings.llm_api_key.get_secret_value(),
         base_url=settings.llm_base_url,
         timeout=settings.llm_timeout_seconds,
         max_retries=settings.llm_max_retries,
     )
-
     backend = detect_llm_backend(settings.llm_base_url)
-    provider = _create_provider(backend, client)
-
-    if is_qwen_model(settings.llm_model) and backend in {"alibaba", "openai"}:
-        profile = _qwen_compatibility_profile(
-            settings.llm_model,
-            preserve_provider_profile=backend == "alibaba",
-        )
-    elif backend in _PROMPTED_OUTPUT_BACKENDS:
-        profile = _prompted_compatibility_profile(
+    endpoint_hostname = _endpoint_hostname(settings.llm_base_url) or "openai-compatible"
+    return OpenAICompatibleRuntime(
+        client,
+        model_name=settings.llm_model,
+        provider=backend,
+        endpoint_hostname=endpoint_hostname,
+        output_strategy=structured_output_strategy(
             backend,
             settings.llm_model,
-        )
-    else:
-        profile = None
-
-    if backend == "openrouter":
-        model = OpenRouterModel(
+            endpoint_hostname=endpoint_hostname,
+        ),
+        request_capabilities=model_request_capabilities(
+            backend,
             settings.llm_model,
-            provider=provider,
-            profile=profile,
-        )
-    elif backend == "ollama":
-        model = OllamaModel(
-            settings.llm_model,
-            provider=provider,
-            profile=profile,
-        )
-    elif backend == "zai":
-        model = ZaiModel(
-            settings.llm_model,
-            provider=provider,
-            profile=profile,
-        )
-    else:
-        model = OpenAIChatModel(
-            settings.llm_model,
-            provider=provider,
-            profile=profile,
-        )
-
-    return model, client
+            endpoint_hostname=endpoint_hostname,
+        ),
+    )
 
 
 __all__ = [
     "LLMBackend",
     "build_llm_model_settings",
-    "create_llm_model",
+    "create_llm_runtime",
     "detect_llm_backend",
     "is_alibaba_llm_endpoint",
     "is_qwen_model",
+    "model_request_capabilities",
+    "structured_output_strategy",
 ]
