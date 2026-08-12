@@ -138,6 +138,17 @@ class Settings(BaseSettings):
     resume_max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
+    ocr_max_num_pages: int = Field(default=50, ge=1, le=1000)
+    ocr_max_pixels_per_page: int = Field(
+        default=25_000_000,
+        ge=1,
+        le=100_000_000,
+    )
+    ocr_document_timeout_seconds: float = Field(
+        default=180.0,
+        gt=0,
+        le=1800,
+    )
 
     auth_session_cookie_name: str = Field(
         default="artifex_session",

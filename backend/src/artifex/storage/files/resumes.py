@@ -14,6 +14,10 @@ class ResumeFileStorage:
         extension = {
             "application/pdf": ".pdf",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+            "image/tiff": ".tiff",
+            "image/webp": ".webp",
             "text/plain": ".txt",
             "text/markdown": ".md",
         }[media_type]

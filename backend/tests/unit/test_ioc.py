@@ -6,6 +6,7 @@ from artifex.cleaning import (
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
+    RapidOcrDocumentConverter,
     ResumeCleaningService,
 )
 from artifex.core.settings import Settings
@@ -80,6 +81,19 @@ def test_container_provides_markitdown_document_cleaning_service() -> None:
 
     assert isinstance(service, DocumentCleaningService)
     assert isinstance(converter, MarkItDownDocumentConverter)
+
+
+def test_container_provides_rapidocr_document_converter() -> None:
+    async def resolve_converter() -> RapidOcrDocumentConverter:
+        container = create_container()
+        try:
+            return await container.get(RapidOcrDocumentConverter)
+        finally:
+            await container.close()
+
+    converter = asyncio.run(resolve_converter())
+
+    assert isinstance(converter, RapidOcrDocumentConverter)
 
 
 def test_container_provides_workers_and_extractor(

@@ -1,4 +1,5 @@
 from pathlib import Path
+import tomllib
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -38,6 +39,11 @@ EXTRACTION_ENV_KEYS = (
 GRAPH_SYNC_ENV_KEYS = (
     "ARTIFEX_GRAPH_SYNC_LEASE_SECONDS",
     "ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS",
+)
+OCR_ENV_KEYS = (
+    "ARTIFEX_OCR_MAX_NUM_PAGES",
+    "ARTIFEX_OCR_MAX_PIXELS_PER_PAGE",
+    "ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS",
 )
 POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_HOST",
@@ -101,7 +107,7 @@ AUTH_ENV_KEYS = (
 
 @pytest.fixture(autouse=True)
 def clear_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in AUTH_ENV_KEYS:
+    for key in (*AUTH_ENV_KEYS, *OCR_ENV_KEYS):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -247,6 +253,9 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
     assert settings.graph_sync_retry_max_seconds == 300.0
+    assert settings.ocr_max_num_pages == 50
+    assert settings.ocr_max_pixels_per_page == 25_000_000
+    assert settings.ocr_document_timeout_seconds == 180.0
     assert settings.qdrant_host == "localhost"
     assert settings.qdrant_port == 6333
     assert settings.qdrant_grpc_port is None
@@ -258,6 +267,33 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.postgres_max_overflow == 5
     assert settings.postgres_pool_timeout_seconds == 30.0
     assert settings.postgres_pool_recycle_seconds == 1800
+
+
+def test_settings_read_ocr_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
+    monkeypatch.setenv("ARTIFEX_OCR_MAX_NUM_PAGES", "25")
+    monkeypatch.setenv("ARTIFEX_OCR_MAX_PIXELS_PER_PAGE", "12000000")
+    monkeypatch.setenv("ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS", "90")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ocr_max_num_pages == 25
+    assert settings.ocr_max_pixels_per_page == 12_000_000
+    assert settings.ocr_document_timeout_seconds == 90.0
+
+
+def test_settings_reject_invalid_ocr_limits() -> None:
+    with pytest.raises(ValidationError):
+        _settings_for_auth(ocr_max_num_pages=0)
+    with pytest.raises(ValidationError):
+        _settings_for_auth(ocr_max_pixels_per_page=0)
+    with pytest.raises(ValidationError):
+        _settings_for_auth(ocr_document_timeout_seconds=0)
 
 
 def test_settings_read_split_extraction_concurrency(
@@ -695,6 +731,38 @@ def test_qdrant_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_QDRANT_HTTPS=" in example
     assert "ARTIFEX_QDRANT_API_KEY=" in example
     assert "ARTIFEX_QDRANT_TIMEOUT_SECONDS=" in example
+
+
+def test_ocr_environment_example_documents_all_settings() -> None:
+    backend_root = Path(__file__).resolve().parents[2]
+    example = (backend_root / ".env.example").read_text(encoding="utf-8")
+
+    assert "ARTIFEX_OCR_MAX_NUM_PAGES=" in example
+    assert "ARTIFEX_OCR_MAX_PIXELS_PER_PAGE=" in example
+    assert "ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS=" in example
+
+
+def test_ocr_lock_uses_onnx_runtime_without_docling_or_pytorch() -> None:
+    backend_root = Path(__file__).resolve().parents[2]
+    lock = tomllib.loads((backend_root / "uv.lock").read_text(encoding="utf-8"))
+    package_names = {package["name"] for package in lock["package"]}
+    onnxruntime = next(
+        package for package in lock["package"] if package["name"] == "onnxruntime"
+    )
+
+    assert {"onnxruntime", "pypdfium2", "rapidocr"} <= package_names
+    assert onnxruntime["version"] == "1.27.0"
+    assert any("cp314" in wheel["url"] for wheel in onnxruntime["wheels"])
+    assert {
+        "accelerate",
+        "docling",
+        "docling-core",
+        "docling-ibm-models",
+        "torch",
+        "torchvision",
+        "transformers",
+        "triton",
+    }.isdisjoint(package_names)
 
 
 def _settings_for_auth(**overrides: object) -> Settings:

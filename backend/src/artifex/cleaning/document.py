@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 import mimetypes
-from typing import Protocol
 
+from artifex.cleaning.conversion import (
+    DocumentConversion,
+    DocumentMarkdownConverter,
+)
 from artifex.cleaning.job_posting import JobCleaningResult, JobPostingCleaner
 
 
@@ -23,6 +26,13 @@ _MARKITDOWN_DOCUMENT_MEDIA_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
+_OCR_DOCUMENT_MEDIA_TYPES = {
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/tiff",
+    "image/webp",
+}
 
 
 class UnsupportedDocumentTypeError(ValueError):
@@ -31,16 +41,6 @@ class UnsupportedDocumentTypeError(ValueError):
 
 class DocumentDecodingError(ValueError):
     """Raised when a declared text document is not valid UTF-8."""
-
-
-class DocumentMarkdownConverter(Protocol):
-    async def convert(
-        self,
-        *,
-        content: bytes,
-        media_type: str,
-        filename: str | None,
-    ) -> str: ...
 
 
 class DocumentCleaningService:
@@ -75,23 +75,22 @@ class DocumentCleaningService:
                 content_type=media_type,
             )
 
-        if media_type not in _MARKITDOWN_DOCUMENT_MEDIA_TYPES:
+        if media_type not in (
+            _MARKITDOWN_DOCUMENT_MEDIA_TYPES | _OCR_DOCUMENT_MEDIA_TYPES
+        ):
             raise UnsupportedDocumentTypeError(f"不支持的文件类型: {media_type}")
 
-        markdown = await self._document_converter.convert(
+        conversion = await self._document_converter.convert(
             content=content,
             media_type=media_type,
             filename=filename,
         )
         result = self._cleaner.clean(
             title=title,
-            raw_text=markdown,
+            raw_text=conversion.markdown,
             content_type="text/markdown",
         )
-        return replace(
-            result,
-            warnings=(*result.warnings, "markitdown_conversion"),
-        )
+        return replace(result, warnings=(*result.warnings, conversion.warning))
 
 
 def _resolve_media_type(
@@ -121,6 +120,7 @@ def _decode_utf8(content: bytes) -> str:
 
 __all__ = [
     "DocumentCleaningService",
+    "DocumentConversion",
     "DocumentDecodingError",
     "DocumentMarkdownConverter",
     "UnsupportedDocumentTypeError",

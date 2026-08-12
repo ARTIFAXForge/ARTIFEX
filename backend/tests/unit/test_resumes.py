@@ -3,6 +3,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.responses import JSONResponse
@@ -11,6 +12,7 @@ from starlette.datastructures import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resumes import get_resume, parse_resume
+from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
 from artifex.extraction.resume import (
@@ -74,14 +76,15 @@ def make_settings() -> Settings:
 
 def make_service(
     repository: MagicMock | None = None,
-    storage: MagicMock | None = None,
-) -> tuple[ResumeService, MagicMock, MagicMock, MagicMock]:
+    storage: ResumeFileStorage | MagicMock | None = None,
+) -> tuple[ResumeService, MagicMock, ResumeFileStorage | MagicMock, MagicMock]:
     repository = repository or MagicMock(spec=ResumeRepository)
     repository.flush = AsyncMock()
-    storage = storage or MagicMock(spec=ResumeFileStorage)
-    storage.object_key.return_value = "resumes/resume_test/source.txt"
-    storage.save = AsyncMock()
-    storage.delete = AsyncMock()
+    if storage is None:
+        storage = MagicMock(spec=ResumeFileStorage)
+        storage.object_key.return_value = "resumes/resume_test/source.txt"
+        storage.save = AsyncMock()
+        storage.delete = AsyncMock()
     session = MagicMock(spec=AsyncSession)
     session.rollback = AsyncMock()
     service = ResumeService(repository, session, storage, make_extractor(), 1024)
@@ -133,6 +136,90 @@ def test_resume_cleaner_recognizes_sections_and_preserves_order() -> None:
         "project_experience",
     ]
     assert [segment.position for segment in result.segments] == list(range(4))
+
+
+def test_resume_cleaner_preserves_ocr_section_boundaries() -> None:
+    converter = MagicMock()
+    converter.convert = AsyncMock(
+        return_value=DocumentConversion(
+            markdown=(
+                "## 个人简介\n后端工程师\n\n"
+                "## 技能\nPython FastAPI\n\n"
+                "## 工作经历\nARTIFEX 后端开发"
+            ),
+            warning="rapidocr_conversion",
+        )
+    )
+    cleaner = ResumeCleaningService(converter)
+
+    result = asyncio.run(
+        cleaner.clean(
+            content=b"png-content",
+            media_type="image/png",
+            filename="candidate.png",
+        )
+    )
+
+    assert [segment.section for segment in result.segments] == [
+        "summary",
+        "skills",
+        "work_experience",
+    ]
+    assert result.warnings == ["rapidocr_conversion"]
+
+
+def test_resume_cleaner_repairs_conservative_ocr_layout() -> None:
+    converter = MagicMock()
+    converter.convert = AsyncMock(
+        return_value=DocumentConversion(
+            markdown=(
+                "实习经历\n\n"
+                "参与企业智能问答系统研发，基于RAG架构优化知识检索流程。\n\n"
+                "项目经历\n\n"
+                "使用Qwen系列大模型完成简历信息抽取，实现字段结构化解\n\n"
+                "析。\n\n"
+                "技能能力\n\n"
+                "□编程语言：Python、Java、C++。\n\n"
+                "科研与竞赛\n\n"
+                "口参与大模型应用相关科研项目。\n\n"
+                "个人评价\n\n"
+                "具备扎实的机器学习与深度学习基础，熟悉大语言模型\n\n"
+                "训练到系统部署的完整AI工程流程。"
+            ),
+            warning="rapidocr_conversion",
+        )
+    )
+    cleaner = ResumeCleaningService(converter)
+
+    result = asyncio.run(
+        cleaner.clean(
+            content=b"pdf-content",
+            media_type="application/pdf",
+            filename="candidate.pdf",
+        )
+    )
+
+    assert [(segment.section, segment.text) for segment in result.segments] == [
+        ("work_experience", "实习经历"),
+        (
+            "work_experience",
+            "参与企业智能问答系统研发，基于RAG架构优化知识检索流程。",
+        ),
+        ("project_experience", "项目经历"),
+        (
+            "project_experience",
+            "使用Qwen系列大模型完成简历信息抽取，实现字段结构化解析。",
+        ),
+        ("skills", "技能能力"),
+        ("skills", "- 编程语言：Python、Java、C++。"),
+        ("other", "科研与竞赛"),
+        ("other", "口参与大模型应用相关科研项目。"),
+        ("summary", "个人评价"),
+        (
+            "summary",
+            "具备扎实的机器学习与深度学习基础，熟悉大语言模型训练到系统部署的完整AI工程流程。",
+        ),
+    ]
 
 
 def test_resume_skill_normalization_removes_spacing_without_using_job_dictionary() -> (
@@ -575,6 +662,33 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     assert run.skill_review_mode == "manual"
     assert len(run.extraction_fingerprint) == 64
     repository.flush.assert_awaited_once_with()
+
+
+def test_service_accepts_images_with_real_storage(tmp_path: Path) -> None:
+    storage = ResumeFileStorage(tmp_path)
+    service, repository, _, _ = make_service(storage=storage)
+    cases = (
+        ("candidate.jpg", b"\xff\xd8\xffjpeg", "image/jpeg", ".jpg"),
+        ("candidate.png", b"\x89PNG\r\n\x1a\npng", "image/png", ".png"),
+        ("candidate.tif", b"II*\x00little", "image/tiff", ".tiff"),
+        ("candidate.tiff", b"MM\x00*big", "image/tiff", ".tiff"),
+        ("candidate.webp", b"RIFFsizeWEBPdata", "image/webp", ".webp"),
+    )
+
+    for file_name, content, media_type, suffix in cases:
+        result = asyncio.run(
+            service.create(
+                file_name=file_name,
+                declared_content_type=media_type,
+                content=content,
+            )
+        )
+
+        assert result.parse_status == "pending"
+        resume = repository.add_resume.call_args.args[0]
+        assert resume.detected_content_type == media_type
+        assert resume.object_key.endswith(f"/source{suffix}")
+        assert (tmp_path / resume.object_key).read_bytes() == content
 
 
 def test_service_persists_skip_review_mode() -> None:

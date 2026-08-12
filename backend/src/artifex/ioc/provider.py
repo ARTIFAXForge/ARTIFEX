@@ -18,6 +18,8 @@ from artifex.cleaning import (
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
+    RapidOcrDocumentConverter,
+    RoutedDocumentConverter,
 )
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
@@ -103,17 +105,36 @@ class AppProvider(Provider):
         return MarkItDownDocumentConverter()
 
     @provide(scope=Scope.APP)
+    def provide_rapidocr_document_converter(
+        self,
+        settings: Settings,
+    ) -> RapidOcrDocumentConverter:
+        return RapidOcrDocumentConverter(
+            max_num_pages=settings.ocr_max_num_pages,
+            max_pixels_per_page=settings.ocr_max_pixels_per_page,
+            document_timeout_seconds=settings.ocr_document_timeout_seconds,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_document_converter(
+        self,
+        markitdown: MarkItDownDocumentConverter,
+        rapidocr: RapidOcrDocumentConverter,
+    ) -> RoutedDocumentConverter:
+        return RoutedDocumentConverter(markitdown, rapidocr)
+
+    @provide(scope=Scope.APP)
     def provide_document_cleaning_service(
         self,
         cleaner: JobPostingCleaner,
-        document_converter: MarkItDownDocumentConverter,
+        document_converter: RoutedDocumentConverter,
     ) -> DocumentCleaningService:
         return DocumentCleaningService(cleaner, document_converter)
 
     @provide(scope=Scope.APP)
     def provide_resume_cleaning_service(
         self,
-        document_converter: MarkItDownDocumentConverter,
+        document_converter: RoutedDocumentConverter,
     ) -> ResumeCleaningService:
         return ResumeCleaningService(document_converter)
 
