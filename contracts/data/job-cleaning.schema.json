@@ -52,7 +52,7 @@
           "html_markup_removed",
           "duplicate_segments_removed",
           "markitdown_conversion",
-          "docling_conversion"
+          "rapidocr_conversion"
         ]
       }
     }

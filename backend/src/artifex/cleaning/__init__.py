@@ -1,9 +1,13 @@
 """Data cleaning components."""
 
+from artifex.cleaning.conversion import (
+    DocumentConversion,
+    DocumentMarkdownConverter,
+)
+
 from artifex.cleaning.document import (
     DocumentCleaningService,
     DocumentDecodingError,
-    DocumentMarkdownConverter,
     UnsupportedDocumentTypeError,
 )
 from artifex.cleaning.job_posting import (
@@ -18,9 +22,9 @@ from artifex.cleaning.markitdown_document import (
     MarkItDownDocumentConverter,
 )
 from artifex.cleaning.ocr_text import compact_ocr_markdown
-from artifex.cleaning.docling_document import (
-    DoclingConversionError,
-    DoclingDocumentConverter,
+from artifex.cleaning.rapidocr_document import (
+    RapidOcrConversionError,
+    RapidOcrDocumentConverter,
     RoutedDocumentConverter,
 )
 from artifex.cleaning.resume import (
@@ -33,6 +37,7 @@ from artifex.cleaning.resume import (
 
 __all__ = [
     "DocumentCleaningService",
+    "DocumentConversion",
     "DocumentDecodingError",
     "DocumentMarkdownConverter",
     "EmptyJobPostingError",
@@ -41,8 +46,8 @@ __all__ = [
     "JobPostingCleaner",
     "MarkItDownConversionError",
     "MarkItDownDocumentConverter",
-    "DoclingConversionError",
-    "DoclingDocumentConverter",
+    "RapidOcrConversionError",
+    "RapidOcrDocumentConverter",
     "RoutedDocumentConverter",
     "compact_ocr_markdown",
     "SegmentKind",

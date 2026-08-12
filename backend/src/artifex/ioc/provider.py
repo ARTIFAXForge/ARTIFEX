@@ -15,10 +15,10 @@ from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.cleaning import (
-    DoclingDocumentConverter,
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
+    RapidOcrDocumentConverter,
     RoutedDocumentConverter,
 )
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
@@ -105,16 +105,23 @@ class AppProvider(Provider):
         return MarkItDownDocumentConverter()
 
     @provide(scope=Scope.APP)
-    def provide_docling_document_converter(self) -> DoclingDocumentConverter:
-        return DoclingDocumentConverter()
+    def provide_rapidocr_document_converter(
+        self,
+        settings: Settings,
+    ) -> RapidOcrDocumentConverter:
+        return RapidOcrDocumentConverter(
+            max_num_pages=settings.ocr_max_num_pages,
+            max_pixels_per_page=settings.ocr_max_pixels_per_page,
+            document_timeout_seconds=settings.ocr_document_timeout_seconds,
+        )
 
     @provide(scope=Scope.APP)
     def provide_document_converter(
         self,
         markitdown: MarkItDownDocumentConverter,
-        docling: DoclingDocumentConverter,
+        rapidocr: RapidOcrDocumentConverter,
     ) -> RoutedDocumentConverter:
-        return RoutedDocumentConverter(markitdown, docling)
+        return RoutedDocumentConverter(markitdown, rapidocr)
 
     @provide(scope=Scope.APP)
     def provide_document_cleaning_service(

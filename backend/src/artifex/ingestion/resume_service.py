@@ -254,16 +254,16 @@ def _detect_content_type(content: bytes, file_name: str) -> str:
                 raise UnsupportedResumeTypeError("文件扩展名与 DOCX 内容不一致")
             return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     image_signatures = {
-        ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
-        ".jpeg": (b"\xff\xd8\xff", "image/jpeg"),
-        ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
-        ".tif": (b"II*\x00", "image/tiff"),
-        ".tiff": (b"II*\x00", "image/tiff"),
-        ".webp": (b"RIFF", "image/webp"),
+        ".jpg": ((b"\xff\xd8\xff",), "image/jpeg"),
+        ".jpeg": ((b"\xff\xd8\xff",), "image/jpeg"),
+        ".png": ((b"\x89PNG\r\n\x1a\n",), "image/png"),
+        ".tif": ((b"II*\x00", b"MM\x00*"), "image/tiff"),
+        ".tiff": ((b"II*\x00", b"MM\x00*"), "image/tiff"),
+        ".webp": ((b"RIFF",), "image/webp"),
     }
     if extension in image_signatures:
-        signature, media_type = image_signatures[extension]
-        if not content.startswith(signature) or (
+        signatures, media_type = image_signatures[extension]
+        if not content.startswith(signatures) or (
             media_type == "image/webp" and content[8:12] != b"WEBP"
         ):
             raise UnsupportedResumeTypeError("文件扩展名与图片内容不一致")

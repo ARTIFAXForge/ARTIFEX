@@ -3,10 +3,10 @@ import asyncio
 import pytest
 
 from artifex.cleaning import (
-    DoclingDocumentConverter,
     DocumentCleaningService,
     JobPostingCleaner,
     MarkItDownDocumentConverter,
+    RapidOcrDocumentConverter,
     ResumeCleaningService,
 )
 from artifex.core.settings import Settings
@@ -83,17 +83,17 @@ def test_container_provides_markitdown_document_cleaning_service() -> None:
     assert isinstance(converter, MarkItDownDocumentConverter)
 
 
-def test_container_provides_docling_document_converter() -> None:
-    async def resolve_converter() -> DoclingDocumentConverter:
+def test_container_provides_rapidocr_document_converter() -> None:
+    async def resolve_converter() -> RapidOcrDocumentConverter:
         container = create_container()
         try:
-            return await container.get(DoclingDocumentConverter)
+            return await container.get(RapidOcrDocumentConverter)
         finally:
             await container.close()
 
     converter = asyncio.run(resolve_converter())
 
-    assert isinstance(converter, DoclingDocumentConverter)
+    assert isinstance(converter, RapidOcrDocumentConverter)
 
 
 def test_container_provides_workers_and_extractor(

@@ -1,11 +1,12 @@
-"""Run a local Docling OCR smoke test for image and PDF inputs.
+"""Run a local RapidOCR smoke test for image and PDF inputs.
 
 Examples:
-    uv run python tools/test_docling_ocr.py \
+    uv run python tools/test_rapidocr.py \
         --input D:/samples/resume.png D:/samples/scanned-resume.pdf
 
 The converted Markdown text is written as UTF-8 ``.txt`` files under
-``runtime/docling-ocr-tests`` by default.
+``runtime/rapidocr-tests`` by default. RapidOCR's default ONNX models ship in
+the Python wheel, so this command does not download model artifacts.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from pathlib import Path
 import sys
 import time
 
-from artifex.cleaning import DoclingDocumentConverter
+from artifex.cleaning import RapidOcrDocumentConverter
 
 
 SUPPORTED_MEDIA_TYPES = {
@@ -33,7 +34,7 @@ SUPPORTED_MEDIA_TYPES = {
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Convert image/PDF files through the ARTIFEX Docling OCR adapter."
+        description="Convert image/PDF files through the ARTIFEX RapidOCR adapter."
     )
     parser.add_argument(
         "--input",
@@ -45,8 +46,26 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("runtime/docling-ocr-tests"),
+        default=Path("runtime/rapidocr-tests"),
         help="Directory for UTF-8 text outputs.",
+    )
+    parser.add_argument(
+        "--max-num-pages",
+        type=int,
+        default=50,
+        help="Maximum number of pages to process per document.",
+    )
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=180.0,
+        help="Maximum local OCR processing time per document.",
+    )
+    parser.add_argument(
+        "--max-pixels-per-page",
+        type=int,
+        default=25_000_000,
+        help="Maximum decoded or rendered pixels per page.",
     )
     return parser.parse_args()
 
@@ -64,11 +83,11 @@ def resolve_media_type(path: Path) -> str:
 
 def output_path(input_path: Path, output_dir: Path) -> Path:
     safe_stem = input_path.stem.replace(" ", "_")
-    return output_dir / f"{safe_stem}.docling.txt"
+    return output_dir / f"{safe_stem}.rapidocr.txt"
 
 
 async def convert_one(
-    converter: DoclingDocumentConverter,
+    converter: RapidOcrDocumentConverter,
     input_path: Path,
     output_dir: Path,
 ) -> tuple[Path, int, float]:
@@ -77,7 +96,7 @@ async def convert_one(
 
     media_type = resolve_media_type(input_path)
     started = time.perf_counter()
-    markdown = await converter.convert(
+    conversion = await converter.convert(
         content=input_path.read_bytes(),
         media_type=media_type,
         filename=input_path.name,
@@ -85,17 +104,28 @@ async def convert_one(
     elapsed = time.perf_counter() - started
 
     target = output_path(input_path, output_dir)
-    target.write_text(markdown + "\n", encoding="utf-8")
-    return target, len(markdown), elapsed
+    target.write_text(conversion.markdown + "\n", encoding="utf-8")
+    return target, len(conversion.markdown), elapsed
 
 
-async def run(inputs: Sequence[Path], output_dir: Path) -> int:
+async def run(
+    inputs: Sequence[Path],
+    output_dir: Path,
+    *,
+    max_num_pages: int,
+    max_pixels_per_page: int,
+    timeout_seconds: float,
+) -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
-    converter = DoclingDocumentConverter()
+    converter = RapidOcrDocumentConverter(
+        max_num_pages=max_num_pages,
+        max_pixels_per_page=max_pixels_per_page,
+        document_timeout_seconds=timeout_seconds,
+    )
     failures = 0
 
     print(f"Output directory: {output_dir.resolve()}")
-    print("Note: the first run may download Docling layout/OCR models.")
+    print("Inference backend: ONNX Runtime CPU (models bundled in rapidocr wheel)")
 
     for input_path in inputs:
         print(f"\n[START] {input_path}")
@@ -126,7 +156,15 @@ async def run(inputs: Sequence[Path], output_dir: Path) -> int:
 
 def main() -> int:
     args = parse_args()
-    return asyncio.run(run(args.input, args.output_dir))
+    return asyncio.run(
+        run(
+            args.input,
+            args.output_dir,
+            max_num_pages=args.max_num_pages,
+            max_pixels_per_page=args.max_pixels_per_page,
+            timeout_seconds=args.timeout_seconds,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ from pathlib import PurePath
 
 from markitdown import MarkItDown, StreamInfo
 
+from artifex.cleaning.conversion import DocumentConversion
+
 
 class MarkItDownConversionError(RuntimeError):
     """Raised when MarkItDown cannot produce usable document Markdown."""
@@ -23,7 +25,7 @@ class MarkItDownDocumentConverter:
         content: bytes,
         media_type: str,
         filename: str | None,
-    ) -> str:
+    ) -> DocumentConversion:
         if not content:
             raise MarkItDownConversionError("Document content is empty")
 
@@ -41,7 +43,10 @@ class MarkItDownDocumentConverter:
 
         if not markdown:
             raise MarkItDownConversionError("MarkItDown returned an empty document")
-        return markdown
+        return DocumentConversion(
+            markdown=markdown,
+            warning=self.conversion_warning,
+        )
 
     @staticmethod
     def _convert_sync(
