@@ -446,7 +446,7 @@
 
 .rw-button--danger {
   border-color: #dcb9b6;
-  color: var(--rw-danger);
+  color: var(--artifex-error);
   background: var(--rw-danger-soft);
 }
 
@@ -663,7 +663,7 @@
   background: var(--rw-surface-muted);
 }
 
-.rw-empty h2 {
+.rw-empty :is(h2, h3, h4) {
   margin: 0;
   font-size: 14px;
   font-weight: 650;

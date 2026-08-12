@@ -10,7 +10,7 @@ async function loadExample(name) {
   return JSON.parse(await readFile(url, 'utf8'))
 }
 
-const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample] = await Promise.all([
+const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample] = await Promise.all([
   loadExample('data-source-list.json'),
   loadExample('import-task-list.json'),
   loadExample('import-task-items.json'),
@@ -19,6 +19,7 @@ const [sourceExample, importExample, importItemExample, jobExample, jobDetailExa
   loadExample('skill-list.json'),
   loadExample('review-item-list.json'),
   loadExample('audit-logs.json'),
+  loadExample('resume-parse.json'),
 ])
 
 const now = () => new Date().toISOString()
@@ -40,6 +41,290 @@ const jobDetails = new Map([[jobDetailExample.data.job_id, {
   created_at: jobDetailExample.data.updated_at,
   updated_at: jobDetailExample.data.updated_at,
 }]] )
+const evidenceQualityReports = new Map([
+  ['ws_preview_primary:job_ai_application_engineer', {
+    job_id: 'job_ai_application_engineer',
+    job_version_id: 'jv_ai_application_engineer_v3',
+    job_name: 'AI 应用工程师',
+    generated_at: '2026-08-11T08:20:00Z',
+    status: 'review_required',
+    overall_score: 0.6842,
+    summary: {
+      headline: '现有证据包含需要人工复核的质量风险',
+      source_statement: '分析 3 份原始招聘文档，折叠为 2 个独立来源组。',
+      grounding_statement: '仅校验引用片段存在且非空；引用完整不代表语义蕴含或事实正确。',
+    },
+    scope: {
+      normalized_name: 'ai_application_engineer',
+      field: 'artificial_intelligence',
+      level: 'junior',
+      peer_job_count: 3,
+      document_count: 3,
+      evaluated_document_count: 3,
+      source_count: 2,
+      evaluated_source_count: 2,
+      independent_source_count: 2,
+    },
+    dimensions: {
+      cross_source: {
+        target_skill_count: 2,
+        corroborated_skill_count: 1,
+        single_source_skill_count: 0,
+        unsupported_skill_count: 1,
+        requirement_conflict_count: 0,
+        trusted_independent_source_count: 2,
+        low_trust_only: false,
+        missing_is_negative_evidence: false,
+      },
+      noise: {
+        segment_count: 18,
+        removed_duplicate_count: 2,
+        warning_count: 1,
+        penalized_warning_count: 1,
+        noisy_document_count: 1,
+        missing_result_document_count: 0,
+        warning_counts: { boilerplate_ratio_high: 1 },
+        score: 0.8333,
+      },
+      freshness: {
+        fresh_document_count: 2,
+        aging_document_count: 0,
+        stale_document_count: 0,
+        future_document_count: 0,
+        unknown_document_count: 1,
+        latest_published_at: '2026-07-09T01:00:00Z',
+        basis: 'published_at_only',
+      },
+      duplication: {
+        exact_duplicate_document_count: 0,
+        near_duplicate_document_count: 2,
+        same_origin_document_count: 0,
+        collapsed_document_count: 1,
+        statement: '完全相同或近重复文本仅表示重复、近重复或疑似转载；系统不会据此自动断言抄袭。',
+      },
+      grounding: {
+        assessment: 'missing',
+        total_claim_count: 4,
+        complete_claim_count: 2,
+        partial_claim_count: 1,
+        missing_claim_count: 1,
+        citation_coverage: 0.5,
+        semantic_verification: 'not_assessed',
+        statement: '仅校验引用片段存在且非空；引用完整不代表语义蕴含或事实正确。',
+      },
+    },
+    claim_support: [
+      {
+        claim_id: 'claim_title',
+        claim_type: 'title',
+        text: 'AI 应用工程师',
+        requirement_type: null,
+        citation_status: 'complete',
+        referenced_segment_ids: ['seg_title'],
+        valid_segment_ids: ['seg_title'],
+        referenced_evidence_count: 1,
+        valid_evidence_count: 1,
+        independent_support_count: 0,
+        required_support_count: 0,
+        preferred_support_count: 0,
+        supporting_source_groups: [],
+        required_source_groups: [],
+        preferred_source_groups: [],
+        requirement_conflict: false,
+      },
+      {
+        claim_id: 'claim_definition',
+        claim_type: 'definition',
+        text: '面向业务场景设计、开发和集成大模型应用。',
+        requirement_type: null,
+        citation_status: 'partial',
+        referenced_segment_ids: ['seg_definition', 'seg_definition_missing'],
+        valid_segment_ids: ['seg_definition'],
+        referenced_evidence_count: 2,
+        valid_evidence_count: 1,
+        independent_support_count: 0,
+        required_support_count: 0,
+        preferred_support_count: 0,
+        supporting_source_groups: [],
+        required_source_groups: [],
+        preferred_source_groups: [],
+        requirement_conflict: false,
+      },
+      {
+        claim_id: 'claim_skill_python',
+        claim_type: 'skill',
+        text: 'Python',
+        requirement_type: 'required',
+        citation_status: 'complete',
+        referenced_segment_ids: ['seg_python_primary'],
+        valid_segment_ids: ['seg_python_primary'],
+        referenced_evidence_count: 1,
+        valid_evidence_count: 1,
+        independent_support_count: 2,
+        required_support_count: 2,
+        preferred_support_count: 0,
+        supporting_source_groups: ['group_preview_a', 'group_preview_b'],
+        required_source_groups: ['group_preview_a', 'group_preview_b'],
+        preferred_source_groups: [],
+        requirement_conflict: false,
+      },
+      {
+        claim_id: 'claim_skill_langgraph',
+        claim_type: 'skill',
+        text: 'LangGraph',
+        requirement_type: 'preferred',
+        citation_status: 'missing',
+        referenced_segment_ids: ['seg_langgraph_missing'],
+        valid_segment_ids: [],
+        referenced_evidence_count: 1,
+        valid_evidence_count: 0,
+        independent_support_count: 0,
+        required_support_count: 0,
+        preferred_support_count: 1,
+        supporting_source_groups: [],
+        required_source_groups: [],
+        preferred_source_groups: [],
+        requirement_conflict: false,
+      },
+    ],
+    evidence_excerpts: [
+      {
+        evidence_id: 'ev_title',
+        segment_id: 'seg_title',
+        raw_posting_id: 'raw_job_001',
+        text_span: 'AI 应用工程师',
+      },
+      {
+        evidence_id: 'ev_definition',
+        segment_id: 'seg_definition',
+        raw_posting_id: 'raw_job_001',
+        text_span: '面向业务场景设计、开发和集成大模型应用。',
+      },
+      {
+        evidence_id: 'ev_python_primary',
+        segment_id: 'seg_python_primary',
+        raw_posting_id: 'raw_job_001',
+        text_span: '熟悉 Python，有大模型应用开发经验。',
+      },
+    ],
+    sources: [
+      {
+        job_id: 'job_ai_application_engineer',
+        job_version_id: 'jv_ai_application_engineer_v3',
+        raw_posting_id: 'raw_job_001',
+        source_id: 'src_job_board_001',
+        source_name: '示例招聘网站',
+        source_type: 'job_board',
+        trust_level: 'medium',
+        source_base_url: 'https://jobs.example.com',
+        external_id: 'AI-001',
+        company: '示例科技',
+        source_url: 'https://jobs.example.com/positions/AI-001',
+        published_at: '2026-07-09T01:00:00Z',
+        collected_at: '2026-07-09T01:10:00Z',
+        content_hash: 'sha256:preview-source-one',
+        freshness: 'fresh',
+        dedup_status: 'canonical',
+        independent_source_group: 'group_preview_a',
+        duplicate_classification: 'near_duplicate',
+      },
+      {
+        job_id: 'job_ai_application_engineer',
+        job_version_id: 'jv_ai_application_engineer_peer_v1',
+        raw_posting_id: 'raw_job_001_copy',
+        source_id: 'src_job_board_001',
+        source_name: '示例招聘网站',
+        source_type: 'job_board',
+        trust_level: 'medium',
+        source_base_url: 'https://jobs.example.com',
+        external_id: 'AI-001-copy',
+        company: '示例科技',
+        source_url: 'javascript:alert(1)',
+        published_at: null,
+        collected_at: '2026-07-10T02:00:00Z',
+        content_hash: 'sha256:preview-source-copy',
+        freshness: 'unknown',
+        dedup_status: 'near_duplicate',
+        independent_source_group: 'group_preview_a',
+        duplicate_classification: 'near_duplicate',
+      },
+      {
+        job_id: 'job_ai_application_engineer_peer',
+        job_version_id: 'jv_ai_application_engineer_peer_v2',
+        raw_posting_id: 'raw_job_002',
+        source_id: 'src_company_career_001',
+        source_name: '企业招聘官网',
+        source_type: 'company_site',
+        trust_level: 'high',
+        source_base_url: 'https://careers.example.org',
+        external_id: 'CAREER-AI-08',
+        company: '示例企业',
+        source_url: 'https://careers.example.org/jobs/CAREER-AI-08',
+        published_at: '2026-07-02T03:00:00Z',
+        collected_at: '2026-07-02T03:15:00Z',
+        content_hash: 'sha256:preview-source-two',
+        freshness: 'fresh',
+        dedup_status: 'unique',
+        independent_source_group: 'group_preview_b',
+        duplicate_classification: 'unique',
+      },
+    ],
+    findings: [
+      {
+        code: 'CITATION_INCOMPLETE',
+        severity: 'critical',
+        title: '部分原子事实缺少有效引用',
+        detail: '1 条原子事实的引用无法回到非空证据片段。',
+        claim_ids: ['claim_skill_langgraph'],
+        raw_posting_ids: [],
+      },
+      {
+        code: 'PUBLISHED_AT_UNKNOWN',
+        severity: 'warning',
+        title: '存在发布时间未知的来源文档',
+        detail: '无法依据发布时间判断 1 份文档的时效。',
+        claim_ids: [],
+        raw_posting_ids: ['raw_job_001_copy'],
+      },
+      {
+        code: 'NEAR_DUPLICATE_DOCUMENTS',
+        severity: 'warning',
+        title: '存在近重复或疑似转载文档',
+        detail: '近重复只表示文本重复风险，不能自动认定抄袭。',
+        claim_ids: [],
+        raw_posting_ids: ['raw_job_001', 'raw_job_001_copy'],
+      },
+      {
+        code: 'SEMANTIC_VERIFICATION_NOT_ASSESSED',
+        severity: 'info',
+        title: '语义事实核验尚未评估',
+        detail: '引用存在不表示引用内容足以支持原子事实，也不表示事实正确。',
+        claim_ids: [],
+        raw_posting_ids: [],
+      },
+    ],
+    policy: {
+      policy_version: 'evidence-quality-pilot/1.0',
+      near_duplicate_threshold: 0.82,
+      shingle_size: 5,
+      max_documents: 200,
+      max_comparison_characters: 20000,
+      comparison_text_truncated_document_count: 0,
+      comparison_truncated: false,
+      freshness_fresh_days: 90,
+      freshness_stale_days: 365,
+      reliable_min_independent_sources: 2,
+      reliable_trust_levels: ['medium', 'high'],
+      non_penalized_cleaning_warnings: ['html_markup_removed', 'markitdown_conversion'],
+      score_interpretation: 'overall_score 是可解释的策略质量分，不是真值概率或正确率。',
+      noise_interpretation: '清洗分只依据可识别 warning、重复片段与清洗结果缺失，不代表原文质量真值。',
+      trust_level_interpretation: 'trust_level 是工作区配置的治理输入，不代表来源事实已经核验；仅低可信来源不能得到 reliable。',
+      missing_cleaning_result_interpretation: '缺少 cleaning_result 会按未评估风险处理，不会被当作零噪声。',
+      duplication_interpretation: '近重复仅表示重复、近重复或疑似转载；系统不会据此自动断言抄袭。',
+      threshold_interpretation: '近重复使用完整字符 shingle Jaccard；哈希桶只做不会漏检的交集上界短路，不参与最终判定。阈值是 ARTIFEX pilot 配置，不是跨场景通用标准、抄袭结论或已校准真值阈值。',
+    },
+  }],
+])
 const skills = [...skillExample.data.items]
 const imports = [...importExample.data.items]
 const importItemsByTask = new Map(
@@ -59,6 +344,12 @@ const importItemsByTask = new Map(
 const reviews = [...reviewExample.data.items]
 const audits = [...auditExample.data.items]
 const graphSnapshots = new Map()
+const resumes = new Map()
+const matches = new Map()
+const recommendations = new Map()
+const recommendationIdByMatch = new Map()
+const learningPaths = new Map()
+const learningPathIdByMatch = new Map()
 
 const reviewTransitions = {
   draft: { submit: 'needs_review' },
@@ -82,8 +373,26 @@ const reviewActions = new Set([
 ])
 const reviewStatuses = new Set(Object.keys(reviewTransitions))
 const reviewRequestFields = new Set(['action', 'expected_status', 'note'])
+const recommendationRequestFields = new Set([
+  'match_id',
+  'target_job_id',
+  'max_items',
+])
+const learningPathRequestFields = new Set([
+  'match_id',
+  'target_job_id',
+  'time_budget_weeks',
+  'weekly_hours',
+])
 const reviewRoles = new Set(['owner', 'admin', 'reviewer'])
 const reviewEditRoles = new Set(['owner', 'admin', 'data_manager'])
+const analysisRoles = new Set([
+  'owner',
+  'admin',
+  'data_manager',
+  'reviewer',
+  'analyst',
+])
 const loginRequestFields = new Set(['email', 'password'])
 const invitationRequestFields = new Set(['token', 'password', 'display_name'])
 const organizationRequestFields = new Set(['organization_name', 'workspace_name'])
@@ -459,14 +768,56 @@ function pageData(items, requestUrl) {
   return { items: visible, page, page_size: pageSize, total: items.length, has_next: start + pageSize < items.length }
 }
 
-async function readJson(request) {
-  let body = ''
-  for await (const chunk of request) body += chunk
-  return body ? JSON.parse(body) : {}
+async function readRequestBody(request) {
+  const chunks = []
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  }
+  const body = Buffer.concat(chunks)
+  if (body.length === 0) return {}
+
+  const contentType = String(request.headers['content-type'] ?? '')
+  if (contentType.toLowerCase().startsWith('multipart/form-data')) {
+    const formData = await new Request('http://artifex-preview.local', {
+      method: 'POST',
+      headers: { 'Content-Type': contentType },
+      body,
+    }).formData()
+    const file = formData.get('file')
+    return {
+      file: file && typeof file === 'object' && 'name' in file
+        ? {
+            name: file.name,
+            size: file.size,
+            type: file.type,
+          }
+        : null,
+      skill_review_mode: formData.get('skill_review_mode'),
+    }
+  }
+
+  return JSON.parse(body.toString('utf8'))
 }
 
 function findById(items, key, value) {
   return items.find((item) => item[key] === value)
+}
+
+function isRequestObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isOptionalNonEmptyString(value) {
+  return value == null || (typeof value === 'string' && value.trim().length > 0)
+}
+
+function isOptionalIntegerInRange(value, minimum, maximum) {
+  return value == null || (
+    typeof value === 'number'
+    && Number.isInteger(value)
+    && value >= minimum
+    && value <= maximum
+  )
 }
 
 function canRunReviewTransition(role, action) {
@@ -532,6 +883,313 @@ function graphField(fieldCode) {
     skill_edges: [{ relationship: { type: 'requires_skill', weight: 0.84, confidence: 0.91 }, skill: { skill_id: 'skill_python', name: 'Python' } }],
     evidences_by_job: Object.fromEntries(fieldJobs.map((job) => [job.job_id, []])),
   }
+}
+
+const matchTypeScores = {
+  exact: 1,
+  equivalent: 0.9,
+  narrower: 0.8,
+  broader: 0.6,
+  related: 0.4,
+}
+
+const proficiencyConfidence = {
+  unfamiliar: 0.2,
+  none: 0.2,
+  '不了解': 0.2,
+  '无经验': 0.2,
+  novice: 0.4,
+  beginner: 0.45,
+  '入门': 0.4,
+  '初学': 0.4,
+  basic: 0.55,
+  '初级': 0.55,
+  intermediate: 0.75,
+  '中级': 0.75,
+  proficient: 0.9,
+  advanced: 0.9,
+  '熟练': 0.9,
+  '高级': 0.9,
+  expert: 1,
+  '精通': 1,
+  '专家': 1,
+}
+
+function manualCandidateConfidence(skill) {
+  const factors = []
+  if (typeof skill.proficiency_level === 'string' && skill.proficiency_level.trim()) {
+    factors.push(proficiencyConfidence[skill.proficiency_level.trim().toLocaleLowerCase()] ?? 0.8)
+  }
+  if (skill.years_experience != null && Number.isFinite(Number(skill.years_experience))) {
+    factors.push(Math.min(1, 0.4 + Math.max(0, Number(skill.years_experience)) * 0.15))
+  }
+  return factors.length ? Math.min(...factors) : 1
+}
+
+function clampScore(value) {
+  return Math.max(0, Math.min(1, Number(value) || 0))
+}
+
+function getMatchingJob(jobId) {
+  const detail = jobDetails.get(jobId)
+  if (detail) return detail
+  const summary = jobs.find((item) => item.job_id === jobId)
+  if (!summary) return null
+
+  const isJava = summary.normalized_name?.includes('java')
+  return {
+    ...summary,
+    required_skills: isJava
+      ? [
+          { skill_id: 'skill_java', skill_name: 'Java', weight: 0.9, confidence: 0.92, evidence_ids: ['ev_java'] },
+          { skill_id: 'skill_sql', skill_name: 'SQL', weight: 0.72, confidence: 0.88, evidence_ids: ['ev_sql'] },
+        ]
+      : [],
+    preferred_skills: isJava
+      ? [{ skill_id: 'skill_spring', skill_name: 'Spring', weight: 0.65, confidence: 0.84, evidence_ids: ['ev_spring'] }]
+      : [],
+    core_responsibilities: [],
+    application_scenarios: [],
+  }
+}
+
+function getCandidateSkills(payload, resumeRecord) {
+  if (resumeRecord) {
+    return (resumeRecord.candidate_profile?.skills ?? []).flatMap((skill) => {
+      const mappings = Array.isArray(skill.mapped_job_skills)
+        ? skill.mapped_job_skills
+        : []
+      return mappings.map((mapping) => ({
+        skill_id: mapping.skill_id,
+        skill_name: skill.skill_name,
+        mapping_type: mapping.mapping_type ?? 'related',
+        confidence: clampScore(mapping.confidence * skill.confidence),
+        evidence: skill.evidence_text ?? '',
+        source: resumeRecord.candidate_profile?.project_experiences?.length
+          ? 'project_experience'
+          : 'skills',
+      }))
+    })
+  }
+
+  return (payload.candidate_skills ?? []).map((skill) => ({
+    skill_id: skill.skill_id ?? null,
+    skill_name: skill.skill_name?.trim() ?? '',
+    mapping_type: 'exact',
+    confidence: manualCandidateConfidence(skill),
+    evidence: skill.evidence?.trim() ?? '',
+    source: skill.source ?? 'skills',
+  }))
+}
+
+function scoreMockMatch(job, candidateSkills) {
+  const candidateById = new Map()
+  const candidateByName = new Map()
+  for (const skill of candidateSkills) {
+    if (skill.skill_id) candidateById.set(skill.skill_id, skill)
+    if (skill.skill_name) candidateByName.set(skill.skill_name.toLocaleLowerCase(), skill)
+  }
+
+  function scoreGroup(jobSkills) {
+    if (jobSkills.length === 0) {
+      return { score: 1, matched: [], missing: [] }
+    }
+    const totalWeight = jobSkills.reduce((total, skill) => total + Number(skill.weight || 0), 0) || jobSkills.length
+    let weighted = 0
+    const matched = []
+    const missing = []
+    for (const jobSkill of jobSkills) {
+      const candidate = candidateById.get(jobSkill.skill_id)
+        ?? candidateByName.get(jobSkill.skill_name.toLocaleLowerCase())
+      if (!candidate) {
+        missing.push({
+          skill_id: jobSkill.skill_id,
+          skill_name: jobSkill.skill_name,
+          importance: clampScore(jobSkill.weight),
+          reason: `目标岗位要求 ${jobSkill.skill_name}，当前候选证据未体现相关经验`,
+          job_evidence_ids: [...(jobSkill.evidence_ids ?? [])],
+        })
+        continue
+      }
+      const mappingScore = matchTypeScores[candidate.mapping_type] ?? 0.5
+      const score = clampScore(mappingScore * candidate.confidence * Number(jobSkill.confidence ?? 1))
+      weighted += score * Number(jobSkill.weight || 1)
+      matched.push({
+        skill_id: jobSkill.skill_id,
+        skill_name: jobSkill.skill_name,
+        candidate_evidence: candidate.evidence || `候选技能：${candidate.skill_name || jobSkill.skill_name}`,
+        job_evidence_ids: [...(jobSkill.evidence_ids ?? [])],
+        score,
+        match_type: candidate.mapping_type,
+      })
+      if (score < 0.6) {
+        missing.push({
+          skill_id: jobSkill.skill_id,
+          skill_name: jobSkill.skill_name,
+          importance: clampScore(jobSkill.weight),
+          reason: `已识别 ${jobSkill.skill_name}，但当前证据覆盖仅为 ${Math.round(score * 100)}%，尚不足以满足岗位要求`,
+          job_evidence_ids: [...(jobSkill.evidence_ids ?? [])],
+        })
+      }
+    }
+    return { score: clampScore(weighted / totalWeight), matched, missing }
+  }
+
+  const required = scoreGroup(job.required_skills ?? [])
+  const preferred = scoreGroup(job.preferred_skills ?? [])
+  const allJobSkillIds = new Set([
+    ...(job.required_skills ?? []).map((skill) => skill.skill_id),
+    ...(job.preferred_skills ?? []).map((skill) => skill.skill_id),
+  ])
+  const evidenceScore = (source) => {
+    const jobSkills = [...(job.required_skills ?? []), ...(job.preferred_skills ?? [])]
+    const denominator = jobSkills.reduce(
+      (total, skill) => total + Number(skill.weight || 0) * Number(skill.confidence ?? 1),
+      0,
+    )
+    if (denominator <= 0) return 0
+    const covered = jobSkills.reduce((total, jobSkill) => {
+      const candidate = candidateById.get(jobSkill.skill_id)
+        ?? candidateByName.get(jobSkill.skill_name.toLocaleLowerCase())
+      if (!candidate || candidate.source !== source || !candidate.evidence) return total
+      const effectiveness = (matchTypeScores[candidate.mapping_type] ?? 0.5) * candidate.confidence
+      return total
+        + Number(jobSkill.weight || 0)
+        * Number(jobSkill.confidence ?? 1)
+        * effectiveness
+    }, 0)
+    return clampScore(covered / denominator)
+  }
+  const dimensionScores = {
+    required_skills: required.score,
+    preferred_skills: preferred.score,
+    project_experience: evidenceScore('project_experience'),
+    domain_experience: evidenceScore('work_experience'),
+  }
+  const overallScore = clampScore(
+    dimensionScores.required_skills * 0.45
+      + dimensionScores.preferred_skills * 0.25
+      + dimensionScores.project_experience * 0.15
+      + dimensionScores.domain_experience * 0.15,
+  )
+  const advantageSkills = candidateSkills
+    .filter((skill) => skill.skill_id && !allJobSkillIds.has(skill.skill_id))
+    .map((skill) => ({
+      skill_id: skill.skill_id,
+      skill_name: skill.skill_name || skill.skill_id,
+      reason: '候选者具备岗位未明确要求的补充技能',
+    }))
+
+  return {
+    overallScore,
+    dimensionScores,
+    matchedSkills: [...required.matched, ...preferred.matched],
+    missingSkills: [...required.missing, ...preferred.missing],
+    advantageSkills,
+  }
+}
+
+function matchLevel(score) {
+  if (score >= 0.8) return 'excellent'
+  if (score >= 0.6) return 'good'
+  if (score >= 0.4) return 'fair'
+  return 'poor'
+}
+
+function publicMatch(match) {
+  const data = { ...match }
+  delete data.workspace_id
+  return data
+}
+
+function createMockRecommendation(match, maxItems = 5) {
+  const recommendationId = nextId('rec')
+  const previousRecommendationId = recommendationIdByMatch.get(`${match.workspace_id}:${match.match_id}`)
+  const previousGeneration = previousRecommendationId
+    ? recommendations.get(previousRecommendationId)?.data.generation ?? 0
+    : 0
+  const items = match.missing_skills.slice(0, maxItems).map((skill, index) => ({
+    item_id: `${recommendationId}_item_${index + 1}`,
+    skill_id: skill.skill_id,
+    title: `补齐${skill.skill_name}能力`,
+    priority: skill.importance >= 0.7 ? 'high' : skill.importance >= 0.4 ? 'medium' : 'low',
+    reason: skill.reason,
+    evidence_ids: [...(skill.job_evidence_ids ?? [])],
+    suggested_actions: [
+      `梳理${skill.skill_name}核心概念与岗位要求`,
+      `完成一项可核验的${skill.skill_name}实践`,
+      `补充项目证据并重新运行匹配`,
+    ],
+  }))
+  const highCount = items.filter((item) => item.priority === 'high').length
+  const data = {
+    recommendation_id: recommendationId,
+    match_id: match.match_id,
+    target_job_id: match.target_job_id,
+    generation: previousGeneration + 1,
+    overall_score: match.overall_score,
+    summary: items.length
+      ? `当前匹配度为${Math.round(match.overall_score * 100)}%，建议优先处理 ${highCount} 项核心差距。`
+      : '当前结构化证据未发现明确技能缺口，建议继续补充项目成果并定期复核。',
+    items,
+    created_at: now(),
+  }
+  recommendations.set(recommendationId, { workspace_id: match.workspace_id, data })
+  recommendationIdByMatch.set(`${match.workspace_id}:${match.match_id}`, recommendationId)
+  return data
+}
+
+function allocateMockWeeks(stepCount, requestedWeeks) {
+  if (stepCount <= 0) return []
+  const total = Math.max(stepCount, requestedWeeks ?? stepCount * 2)
+  const weeks = Array.from({ length: stepCount }, () => 1)
+  for (let remaining = total - stepCount, index = 0; remaining > 0; remaining -= 1, index += 1) {
+    weeks[index % stepCount] += 1
+  }
+  return weeks
+}
+
+function createMockLearningPath(match, options = {}) {
+  const learningPathId = nextId('path')
+  const previousLearningPathId = learningPathIdByMatch.get(`${match.workspace_id}:${match.match_id}`)
+  const previousGeneration = previousLearningPathId
+    ? learningPaths.get(previousLearningPathId)?.data.generation ?? 0
+    : 0
+  const missing = match.missing_skills.length
+    ? match.missing_skills.slice(0, 3)
+    : [{ skill_id: null, skill_name: '综合项目实践' }]
+  const requestedWeeks = Number(options.time_budget_weeks) || null
+  const weeklyHours = Number(options.weekly_hours) || 10
+  const grouped = requestedWeeks && requestedWeeks < missing.length
+    ? [{ skill_id: null, skill_name: missing.map((skill) => skill.skill_name).join('、') }]
+    : missing
+  const allocatedWeeks = allocateMockWeeks(grouped.length, requestedWeeks)
+  const steps = grouped.map((skill, index) => ({
+    order: index + 1,
+    title: skill.skill_id ? `掌握 ${skill.skill_name}` : `集中补齐：${skill.skill_name}`,
+    target_skills: skill.skill_id ? [skill.skill_name] : missing.map((item) => item.skill_name),
+    estimated_weeks: allocatedWeeks[index],
+    weekly_hours: weeklyHours,
+    deliverable: `提交一份可核验的${skill.skill_name}实践成果`,
+    resources: [`${skill.skill_name}官方文档`, '岗位场景练习', '项目复盘清单'],
+  }))
+  const totalWeeks = steps.reduce((total, step) => total + step.estimated_weeks, 0)
+  const data = {
+    learning_path_id: learningPathId,
+    match_id: match.match_id,
+    target_job_id: match.target_job_id,
+    generation: previousGeneration + 1,
+    requested_time_budget_weeks: requestedWeeks,
+    weekly_hours: weeklyHours,
+    total_weeks: totalWeeks,
+    total_hours: totalWeeks * weeklyHours,
+    expected_duration: `约${totalWeeks}周（每周${weeklyHours}小时）`,
+    steps,
+    created_at: now(),
+  }
+  learningPaths.set(learningPathId, { workspace_id: match.workspace_id, data })
+  learningPathIdByMatch.set(`${match.workspace_id}:${match.match_id}`, learningPathId)
+  return data
 }
 
 function handleRoute(method, pathname, requestUrl, body, request) {
@@ -858,6 +1516,296 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   const access = authorizeBusinessRequest(request, method)
   if (access.status) return access
 
+  if (
+    parts[0] === 'matches' ||
+    parts[0] === 'recommendations' ||
+    parts[0] === 'learning-paths'
+  ) {
+    if (!analysisRoles.has(access.workspace.role)) {
+      return fail(403, 'HTTP_403', '当前工作区角色没有运行分析的权限', 'req_preview_analysis_forbidden')
+    }
+  }
+
+  if (parts[0] === 'matches') {
+    const workspaceId = access.workspace.workspace_id
+
+    if (method === 'GET' && parts.length === 1) {
+      let filtered = [...matches.values()].filter((match) => match.workspace_id === workspaceId)
+      const jobId = requestUrl.searchParams.get('job_id')
+      const resumeId = requestUrl.searchParams.get('resume_id')
+      const status = requestUrl.searchParams.get('status')
+      if (jobId) filtered = filtered.filter((match) => match.target_job_id === jobId)
+      if (resumeId) filtered = filtered.filter((match) => match.resume_id === resumeId)
+      if (status) filtered = filtered.filter((match) => match.status === status)
+      filtered.sort((left, right) => right.created_at.localeCompare(left.created_at))
+      const items = filtered.map((match) => ({
+        match_id: match.match_id,
+        target_job_id: match.target_job_id,
+        target_job_title: getMatchingJob(match.target_job_id)?.job_name ?? null,
+        resume_id: match.resume_id,
+        candidate_name: match.candidate_name,
+        overall_score: match.overall_score,
+        match_level: match.match_level,
+        status: match.status,
+        created_at: match.created_at,
+      }))
+      return { status: 200, body: ok(pageData(items, requestUrl), 'req_preview_matches') }
+    }
+
+    if (method === 'POST' && parts.length === 1) {
+      const job = getMatchingJob(body.target_job_id)
+      if (!job) return fail(404, 'JOB_NOT_FOUND', '岗位不存在', 'req_preview_match_job_missing')
+      const candidateSkills = Array.isArray(body.candidate_skills) ? body.candidate_skills : []
+      const hasResume = typeof body.resume_id === 'string' && body.resume_id.trim().length > 0
+      const hasManualSkills = candidateSkills.length > 0
+      if (hasResume === hasManualSkills) {
+        return fail(400, 'VALIDATION_ERROR', '简历和人工技能必须且只能选择一种候选来源', 'req_preview_match_source')
+      }
+      if (hasManualSkills && candidateSkills.some((skill) =>
+        !skill ||
+        (typeof skill.skill_id !== 'string' || !skill.skill_id.trim()) &&
+        (typeof skill.skill_name !== 'string' || !skill.skill_name.trim())
+      )) {
+        return fail(400, 'VALIDATION_ERROR', '人工技能必须提供技能编号或名称', 'req_preview_match_skill')
+      }
+
+      const resumeRecord = hasResume ? resumes.get(body.resume_id.trim()) : null
+      if (
+        hasResume &&
+        (!resumeRecord ||
+          resumeRecord.workspace_id !== workspaceId ||
+          resumeRecord.detail.parse_status !== 'succeeded')
+      ) {
+        return fail(404, 'RESUME_NOT_FOUND', '简历不存在或未完成解析', 'req_preview_match_resume_missing')
+      }
+
+      const scored = scoreMockMatch(job, getCandidateSkills(body, resumeRecord))
+      const timestamp = now()
+      const matchId = nextId('match')
+      const match = {
+        workspace_id: workspaceId,
+        match_id: matchId,
+        target_job_id: job.job_id,
+        resume_id: hasResume ? body.resume_id.trim() : null,
+        candidate_name: typeof body.candidate_name === 'string' && body.candidate_name.trim()
+          ? body.candidate_name.trim()
+          : null,
+        overall_score: scored.overallScore,
+        match_level: matchLevel(scored.overallScore),
+        dimension_scores: scored.dimensionScores,
+        matched_skills: scored.matchedSkills,
+        missing_skills: scored.missingSkills,
+        advantage_skills: scored.advantageSkills,
+        status: 'succeeded',
+        error_message: null,
+        recommendation_id: null,
+        learning_path_id: null,
+        created_at: timestamp,
+        updated_at: timestamp,
+      }
+      matches.set(matchId, match)
+
+      if (body.options?.include_recommendations === true) {
+        match.recommendation_id = createMockRecommendation(match).recommendation_id
+      }
+      if (body.options?.include_learning_path === true) {
+        match.learning_path_id = createMockLearningPath(match).learning_path_id
+      }
+      return { status: 201, body: ok(publicMatch(match), 'req_preview_match_created') }
+    }
+
+    if (parts.length === 3 && method === 'GET' && parts[2] === 'recommendation') {
+      const match = matches.get(parts[1])
+      if (!match || match.workspace_id !== workspaceId) {
+        return fail(404, 'MATCH_NOT_FOUND', '匹配记录不存在', 'req_preview_match_missing')
+      }
+      const recommendationId = recommendationIdByMatch.get(`${workspaceId}:${match.match_id}`)
+      const record = recommendationId ? recommendations.get(recommendationId) : null
+      return record
+        ? { status: 200, body: ok(record.data, 'req_preview_match_recommendation') }
+        : fail(404, 'RECOMMENDATION_NOT_FOUND', '该匹配尚未生成改进建议', 'req_preview_match_recommendation_missing')
+    }
+
+    if (parts.length === 3 && method === 'GET' && parts[2] === 'learning-path') {
+      const match = matches.get(parts[1])
+      if (!match || match.workspace_id !== workspaceId) {
+        return fail(404, 'MATCH_NOT_FOUND', '匹配记录不存在', 'req_preview_match_missing')
+      }
+      const learningPathId = learningPathIdByMatch.get(`${workspaceId}:${match.match_id}`)
+      const record = learningPathId ? learningPaths.get(learningPathId) : null
+      return record
+        ? { status: 200, body: ok(record.data, 'req_preview_match_learning_path') }
+        : fail(404, 'LEARNING_PATH_NOT_FOUND', '该匹配尚未生成学习路径', 'req_preview_match_learning_path_missing')
+    }
+
+    if (method === 'GET' && parts.length === 2) {
+      const match = matches.get(parts[1])
+      if (!match || match.workspace_id !== workspaceId) {
+        return fail(404, 'MATCH_NOT_FOUND', '匹配记录不存在', 'req_preview_match_missing')
+      }
+      return { status: 200, body: ok(publicMatch(match), 'req_preview_match_detail') }
+    }
+  }
+
+  if (parts[0] === 'recommendations') {
+    const workspaceId = access.workspace.workspace_id
+    if (method === 'POST' && parts.length === 1) {
+      if (
+        !isRequestObject(body) ||
+        Object.keys(body).some((field) => !recommendationRequestFields.has(field)) ||
+        typeof body.match_id !== 'string' ||
+        !body.match_id.trim() ||
+        !isOptionalNonEmptyString(body.target_job_id) ||
+        (Object.hasOwn(body, 'max_items') && (
+          typeof body.max_items !== 'number' ||
+          !Number.isInteger(body.max_items) ||
+          body.max_items < 1 ||
+          body.max_items > 20
+        ))
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_recommendation_validation')
+      }
+      const matchId = body.match_id.trim()
+      const targetJobId = typeof body.target_job_id === 'string'
+        ? body.target_job_id.trim()
+        : null
+      const match = matches.get(matchId)
+      if (!match || match.workspace_id !== workspaceId || match.status !== 'succeeded') {
+        return fail(404, 'MATCH_NOT_FOUND', '匹配记录不存在或未完成', 'req_preview_recommendation_match_missing')
+      }
+      if (targetJobId !== null && targetJobId !== match.target_job_id) {
+        return fail(409, 'TARGET_JOB_MISMATCH', '目标岗位与匹配记录不一致', 'req_preview_recommendation_job_mismatch')
+      }
+      const maxItems = body.max_items ?? 5
+      const data = createMockRecommendation(match, maxItems)
+      match.recommendation_id = data.recommendation_id
+      match.updated_at = now()
+      return { status: 201, body: ok(data, 'req_preview_recommendation_created') }
+    }
+    if (method === 'GET' && parts.length === 2) {
+      const record = recommendations.get(parts[1])
+      return record && record.workspace_id === workspaceId
+        ? { status: 200, body: ok(record.data, 'req_preview_recommendation_detail') }
+        : fail(404, 'RECOMMENDATION_NOT_FOUND', '建议不存在', 'req_preview_recommendation_missing')
+    }
+  }
+
+  if (parts[0] === 'learning-paths') {
+    const workspaceId = access.workspace.workspace_id
+    if (method === 'POST' && parts.length === 1) {
+      if (
+        !isRequestObject(body) ||
+        Object.keys(body).some((field) => !learningPathRequestFields.has(field)) ||
+        typeof body.match_id !== 'string' ||
+        !body.match_id.trim() ||
+        !isOptionalNonEmptyString(body.target_job_id) ||
+        !isOptionalIntegerInRange(body.time_budget_weeks, 1, 52) ||
+        !isOptionalIntegerInRange(body.weekly_hours, 1, 60)
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_path_validation')
+      }
+      const matchId = body.match_id.trim()
+      const targetJobId = typeof body.target_job_id === 'string'
+        ? body.target_job_id.trim()
+        : null
+      const match = matches.get(matchId)
+      if (!match || match.workspace_id !== workspaceId || match.status !== 'succeeded') {
+        return fail(404, 'MATCH_NOT_FOUND', '匹配记录不存在或未完成', 'req_preview_path_match_missing')
+      }
+      if (targetJobId !== null && targetJobId !== match.target_job_id) {
+        return fail(409, 'TARGET_JOB_MISMATCH', '目标岗位与匹配记录不一致', 'req_preview_path_job_mismatch')
+      }
+      const timeBudget = body.time_budget_weeks ?? null
+      const weeklyHours = body.weekly_hours ?? null
+      const data = createMockLearningPath(match, {
+        time_budget_weeks: timeBudget,
+        weekly_hours: weeklyHours,
+      })
+      match.learning_path_id = data.learning_path_id
+      match.updated_at = now()
+      return { status: 201, body: ok(data, 'req_preview_path_created') }
+    }
+    if (method === 'GET' && parts.length === 2) {
+      const record = learningPaths.get(parts[1])
+      return record && record.workspace_id === workspaceId
+        ? { status: 200, body: ok(record.data, 'req_preview_path_detail') }
+        : fail(404, 'LEARNING_PATH_NOT_FOUND', '学习路径不存在', 'req_preview_path_missing')
+    }
+  }
+
+  if (parts[0] === 'resumes') {
+    if (!reviewEditRoles.has(access.workspace.role)) {
+      return fail(403, 'HTTP_403', '当前工作区角色没有管理简历的权限', 'req_preview_resume_forbidden')
+    }
+
+    if (method === 'POST' && parts[1] === 'parse' && parts.length === 2) {
+      const file = body?.file
+      const reviewMode = body?.skill_review_mode ?? 'manual'
+      if (!file || typeof file.name !== 'string' || !['manual', 'skip'].includes(reviewMode)) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_resume_validation')
+      }
+      const extension = file.name.split('.').pop()?.toLowerCase()
+      if (!['pdf', 'docx', 'txt', 'md'].includes(extension)) {
+        return fail(415, 'UNSUPPORTED_FILE_TYPE', '不支持该简历文件类型', 'req_preview_resume_type')
+      }
+      if (!Number.isFinite(file.size) || file.size <= 0) {
+        return fail(400, 'INVALID_RESUME_FILE', '简历文件为空或不可读取', 'req_preview_resume_invalid')
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        return fail(413, 'FILE_TOO_LARGE', '简历文件超过大小限制', 'req_preview_resume_size')
+      }
+
+      const resumeId = nextId('resume')
+      resumes.set(resumeId, {
+        workspace_id: access.workspace.workspace_id,
+        poll_count: 0,
+        detail: {
+          ...structuredClone(resumeExample.data),
+          resume_id: resumeId,
+          file_name: file.name,
+          parse_status: 'pending',
+          skill_review_mode: reviewMode,
+          candidate_profile: null,
+          warnings: [],
+          failure: null,
+        },
+        candidate_profile: structuredClone(resumeExample.data.candidate_profile),
+        warnings: structuredClone(resumeExample.data.warnings ?? []),
+      })
+      return {
+        status: 202,
+        body: ok({
+          resume_id: resumeId,
+          file_name: file.name,
+          parse_status: 'pending',
+          skill_review_mode: reviewMode,
+        }, 'req_preview_resume_accepted'),
+      }
+    }
+
+    if (parts.length === 2) {
+      const record = resumes.get(parts[1])
+      if (!record || record.workspace_id !== access.workspace.workspace_id) {
+        return fail(404, 'RESUME_NOT_FOUND', '简历解析结果不存在', 'req_preview_resume_missing')
+      }
+      if (method === 'GET') {
+        record.poll_count += 1
+        const succeeded = record.poll_count >= 2
+        record.detail = {
+          ...record.detail,
+          parse_status: succeeded ? 'succeeded' : 'running',
+          candidate_profile: succeeded ? record.candidate_profile : null,
+          warnings: succeeded ? record.warnings : [],
+        }
+        return { status: 200, body: ok(record.detail, 'req_preview_resume_detail') }
+      }
+      if (method === 'DELETE') {
+        resumes.delete(parts[1])
+        return { status: 204 }
+      }
+    }
+  }
+
   if (parts[0] === 'data-sources') {
     if (method === 'GET' && parts.length === 1) {
       const sourceType = requestUrl.searchParams.get('source_type')
@@ -983,6 +1931,12 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       jobs.unshift(job)
       jobDetails.set(jobId, { ...job, job_version_id: nextId('jv'), version: 1, definition: body.definition ?? '', review_status: 'draft', change_reason: null, core_responsibilities: body.core_responsibilities ?? [], application_scenarios: body.application_scenarios ?? [], required_skills: body.required_skills ?? [], preferred_skills: body.preferred_skills ?? [], created_at: now(), updated_at: now() })
       return { status: 201, body: ok({ job_id: jobId, status: 'draft', version: 1, change_log_id: nextId('change') }, 'req_preview_job_created') }
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'evidence-quality' && parts.length === 3) {
+      const report = evidenceQualityReports.get(`${access.workspace.workspace_id}:${parts[1]}`)
+      return report
+        ? { status: 200, body: ok(report, 'req_preview_job_evidence_quality') }
+        : fail(404, 'JOB_NOT_FOUND', '岗位不存在')
     }
     if (parts[1] && method === 'GET' && parts.length === 2) {
       const detail = jobDetails.get(parts[1])
@@ -1135,7 +2089,7 @@ const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url ?? '/', `http://${host}:${port}`)
   let body = {}
   try {
-    if (request.method !== 'GET' && request.method !== 'HEAD') body = await readJson(request)
+    if (request.method !== 'GET' && request.method !== 'HEAD') body = await readRequestBody(request)
     const result = handleRoute(request.method ?? 'GET', requestUrl.pathname, requestUrl, body, request)
     if (result.redirect) {
       sendEmpty(response, result.status ?? 303, {

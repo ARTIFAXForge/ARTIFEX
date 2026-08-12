@@ -9,11 +9,13 @@ import {
   Database,
   Download,
   FileText,
+  FileUser,
   Network,
   PanelLeft,
   PanelRightOpen,
   Plus,
   Search,
+  UsersRound,
   WandSparkles,
   Workflow,
   X,
@@ -29,7 +31,13 @@ type TaskWorkbenchPageProps = {
   embedded?: boolean
 }
 
-type RailGroup = 'workspace' | 'recent' | 'data' | 'knowledge' | 'governance'
+type RailGroup =
+  | 'workspace'
+  | 'recent'
+  | 'data'
+  | 'knowledge'
+  | 'analysis'
+  | 'governance'
 type ServiceState = 'checking' | 'ready' | 'unavailable'
 type RecentImportsState =
   | { status: 'loading' }
@@ -49,6 +57,7 @@ const isDesktopPreview =
 const dataItems: ResourceItem[] = [
   { section: 'data-sources', label: '数据源', icon: Database, badge: 'JD' },
   { section: 'imports', label: '导入运行', icon: Download },
+  { section: 'resumes', label: '简历解析', icon: FileUser },
 ]
 
 const knowledgeItems: ResourceItem[] = [
@@ -56,6 +65,10 @@ const knowledgeItems: ResourceItem[] = [
   { section: 'fields', label: '领域字典', icon: BookOpen },
   { section: 'skills', label: '技能库', icon: WandSparkles },
   { section: 'graphs', label: '能力图谱', icon: Network },
+]
+
+const analysisItems: ResourceItem[] = [
+  { section: 'matching', label: '人岗匹配', icon: UsersRound },
 ]
 
 const governanceItems: ResourceItem[] = [
@@ -161,6 +174,7 @@ export function TaskWorkbenchPage({
     recent: true,
     data: true,
     knowledge: true,
+    analysis: true,
     governance: true,
   })
   const [serviceState, setServiceState] = useState<ServiceState>('checking')
@@ -350,6 +364,7 @@ export function TaskWorkbenchPage({
 
             <RailSection id="data" label="数据与导入" isOpen={openGroups.data} onToggle={toggleGroup}><ResourceLinks items={dataItems} onNavigate={handleNavigate} /></RailSection>
             <RailSection id="knowledge" label="岗位知识" isOpen={openGroups.knowledge} onToggle={toggleGroup}><ResourceLinks items={knowledgeItems} onNavigate={handleNavigate} /></RailSection>
+            <RailSection id="analysis" label="分析与提升" isOpen={openGroups.analysis} onToggle={toggleGroup}><ResourceLinks items={analysisItems} onNavigate={handleNavigate} /></RailSection>
             <RailSection id="governance" label="治理" isOpen={openGroups.governance} onToggle={toggleGroup}><ResourceLinks items={governanceItems} onNavigate={handleNavigate} /></RailSection>
 
             <RailSection id="recent" label="最近导入" isOpen={openGroups.recent} onToggle={toggleGroup}>
