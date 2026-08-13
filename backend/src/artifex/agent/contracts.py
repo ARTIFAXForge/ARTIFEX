@@ -1,0 +1,499 @@
+"""Strict, persistence-neutral contracts for the ARTIFEX Agent foundation."""
+
+from __future__ import annotations
+
+from enum import IntEnum, StrEnum
+from typing import Annotated, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    NonNegativeInt,
+    PositiveInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from artifex.identity.permissions import Permission
+
+
+AGENT_CONTRACT_VERSION = "artifex-agent/1.0"
+ACTION_SCHEMA_VERSION = "artifex-action/1.0"
+
+NonEmptyString = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1),
+]
+Identifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+    ),
+]
+ToolName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=3,
+        pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$",
+    ),
+]
+ToolVersion = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        pattern=r"^[1-9][0-9]*(?:\.[0-9]+){0,2}$",
+    ),
+]
+Sha256Hex = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{64}$"),
+]
+
+
+class StrictContract(BaseModel):
+    """Base for immutable contracts crossing Agent component boundaries."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+class SupervisionMode(StrEnum):
+    ASK_ME = "ask_me"
+    REVIEW_FOR_ME = "review_for_me"
+    FULL_ACCESS = "full_access"
+
+
+class DecisionSource(StrEnum):
+    HUMAN = "human"
+    AI = "ai"
+    POLICY = "policy"
+
+
+class DecisionOutcome(StrEnum):
+    APPROVE = "approve"
+    DENY = "deny"
+    ESCALATE = "escalate"
+    ABSTAIN = "abstain"
+
+
+class DecisionPath(StrEnum):
+    HUMAN_REVIEW = "human_review"
+    AI_REVIEW = "ai_review"
+    POLICY_DENY = "policy_deny"
+    POLICY_APPROVE = "policy_approve"
+
+
+class RiskLevel(IntEnum):
+    R0 = 0
+    R1 = 1
+    R2 = 2
+    R3 = 3
+
+
+class RiskClassificationStatus(StrEnum):
+    CLASSIFIED = "classified"
+    UNKNOWN = "unknown"
+    ERROR = "error"
+
+
+class SideEffectKind(StrEnum):
+    NONE = "none"
+    LOCAL_TRANSACTION = "local_transaction"
+    EXTERNAL = "external"
+
+
+class ToolConcurrency(StrEnum):
+    SERIAL = "serial"
+    PARALLEL_READ = "parallel_read"
+
+
+class IdempotencyStrategy(StrEnum):
+    NONE = "none"
+    INVOCATION_KEY = "invocation_key"
+    BUSINESS_KEY = "business_key"
+    PROVIDER_KEY = "provider_key"
+
+
+class ReconciliationStrategy(StrEnum):
+    NONE = "none"
+    LOOKUP_BY_IDEMPOTENCY_KEY = "lookup_by_idempotency_key"
+    MANUAL_REPAIR = "manual_repair"
+
+
+class RedactionPolicy(StrEnum):
+    """F0 registration assertion for outputs already shaped as safe DTOs.
+
+    This is deliberately not a generic runtime sanitizer. The production
+    Registry stays empty until each real Tool has a reviewed projection DTO;
+    content-aware redactors belong with those future domain adapters.
+    """
+
+    SAFE_PROJECTION_V1 = "safe_projection_v1"
+
+
+class AdmissionRoute(StrEnum):
+    EXECUTE_NOW = "execute_now"
+    REQUIRE_HUMAN = "require_human"
+    REQUIRE_AI = "require_ai"
+    DENY = "deny"
+
+
+class ObservationStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    INVALID = "invalid"
+    DENIED = "denied"
+    WAITING_HUMAN = "waiting_human"
+    WAITING_AI = "waiting_ai"
+    FAILED = "failed"
+
+
+class PlannerTurnKind(StrEnum):
+    FINAL = "final"
+    TOOL_CALLS = "tool_calls"
+
+
+class TerminalReason(StrEnum):
+    COMPLETED = "completed"
+    WAITING_HUMAN = "waiting_human"
+    WAITING_AI = "waiting_ai"
+    DENIED = "denied"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+    FAILED = "failed"
+
+
+class VersionedRef(StrictContract):
+    id: Identifier
+    revision: PositiveInt
+
+
+class SchemaRef(StrictContract):
+    id: Identifier
+    version: ToolVersion
+    sha256: Sha256Hex
+
+
+class ExactToolRef(StrictContract):
+    name: ToolName
+    version: ToolVersion
+    impact_class: Identifier
+    tool_spec_digest: Sha256Hex
+    declared_risk: RiskLevel
+    required_permissions: tuple[Permission, ...]
+
+    @field_validator("required_permissions")
+    @classmethod
+    def normalize_required_permissions(
+        cls,
+        values: tuple[Permission, ...],
+    ) -> tuple[Permission, ...]:
+        if not values or len(values) != len(set(values)):
+            raise ValueError("exact Tool permissions must be non-empty and unique")
+        return tuple(sorted(values, key=str))
+
+
+class ResourceBinding(StrictContract):
+    resource_type: Identifier
+    resource_id: Identifier
+    version: NonEmptyString
+    content_hash: Sha256Hex
+    precondition: NonEmptyString | None = None
+
+
+class EvidenceHashRef(StrictContract):
+    evidence_id: Identifier
+    version: NonEmptyString
+    content_hash: Sha256Hex
+
+
+class RiskAssessment(StrictContract):
+    declared_risk: RiskLevel
+    classifier_ref: VersionedRef
+    status: RiskClassificationStatus
+    classified_risk: RiskLevel | None
+    effective_risk: RiskLevel
+    reason_code: Identifier
+
+    @model_validator(mode="after")
+    def validate_fail_closed_risk(self) -> RiskAssessment:
+        if self.status is RiskClassificationStatus.CLASSIFIED:
+            if self.classified_risk is None:
+                raise ValueError("classified risk requires classified_risk")
+            expected = max(self.declared_risk, self.classified_risk)
+            if self.effective_risk != expected:
+                raise ValueError("effective_risk must not downgrade declared risk")
+            return self
+        if self.classified_risk is not None:
+            raise ValueError("unclassified risk cannot carry classified_risk")
+        if self.effective_risk is not RiskLevel.R3:
+            raise ValueError("unknown or errored risk must fail closed as R3")
+        return self
+
+
+class ActionDigestPayload(StrictContract):
+    schema_version: Literal["artifex-action/1.0"] = ACTION_SCHEMA_VERSION
+    action_id: Identifier
+    invocation_id: Identifier
+    workspace_id: Identifier
+    run_id: Identifier
+    on_behalf_of_actor_id: Identifier
+    effective_mode: SupervisionMode
+    tool: ExactToolRef
+    canonical_input_digest: Sha256Hex
+    purpose: NonEmptyString
+    risk: RiskAssessment
+    resource_bindings: tuple[ResourceBinding, ...]
+    required_permissions: tuple[Permission, ...]
+
+    @field_validator("resource_bindings")
+    @classmethod
+    def normalize_resource_bindings(
+        cls,
+        values: tuple[ResourceBinding, ...],
+    ) -> tuple[ResourceBinding, ...]:
+        keys = [(item.resource_type, item.resource_id) for item in values]
+        if len(keys) != len(set(keys)):
+            raise ValueError("resource bindings must be unique")
+        return tuple(
+            sorted(values, key=lambda item: (item.resource_type, item.resource_id))
+        )
+
+    @field_validator("required_permissions")
+    @classmethod
+    def normalize_permissions(
+        cls,
+        values: tuple[Permission, ...],
+    ) -> tuple[Permission, ...]:
+        if len(values) != len(set(values)):
+            raise ValueError("required permissions must be unique")
+        return tuple(sorted(values, key=str))
+
+    @model_validator(mode="after")
+    def validate_against_exact_tool(self) -> ActionDigestPayload:
+        if self.risk.declared_risk != self.tool.declared_risk:
+            raise ValueError("Action risk must match the exact Tool contract")
+        if self.required_permissions != self.tool.required_permissions:
+            raise ValueError("Action permissions must match the exact Tool contract")
+        return self
+
+
+class ProposedToolCall(StrictContract):
+    call_id: Identifier
+    tool_name: ToolName
+    tool_version: ToolVersion
+    arguments: dict[str, JsonValue]
+
+
+class PlannerTurn(StrictContract):
+    schema_version: Literal["artifex-agent/1.0"] = AGENT_CONTRACT_VERSION
+    kind: PlannerTurnKind
+    final_response: NonEmptyString | None = None
+    tool_calls: tuple[ProposedToolCall, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_turn_shape(self) -> PlannerTurn:
+        if self.kind is PlannerTurnKind.FINAL:
+            if self.final_response is None or self.tool_calls:
+                raise ValueError("final turn requires only final_response")
+            return self
+        if self.final_response is not None or not self.tool_calls:
+            raise ValueError("tool_calls turn requires at least one tool call")
+        call_ids = [call.call_id for call in self.tool_calls]
+        if len(call_ids) != len(set(call_ids)):
+            raise ValueError("tool call ids must be unique within a turn")
+        return self
+
+
+class ToolObservation(StrictContract):
+    call_id: Identifier
+    tool_name: ToolName
+    tool_version: ToolVersion
+    status: ObservationStatus
+    output: JsonValue | None = None
+    error_code: Identifier | None = None
+    message: NonEmptyString | None = None
+    input_digest: Sha256Hex | None = None
+
+    @model_validator(mode="after")
+    def validate_observation_shape(self) -> ToolObservation:
+        if self.status is ObservationStatus.SUCCEEDED:
+            if self.output is None or self.error_code is not None:
+                raise ValueError("successful observation requires output only")
+            return self
+        if self.error_code is None:
+            raise ValueError("non-success observation requires an error_code")
+        return self
+
+
+class AgentBudget(StrictContract):
+    max_turns: int = Field(default=8, ge=1, le=100)
+    max_llm_requests: int = Field(default=12, ge=1, le=200)
+    max_tool_calls: int = Field(default=16, ge=0, le=500)
+    max_repeated_action: int = Field(default=2, ge=1, le=20)
+
+
+class BudgetState(StrictContract):
+    turns: int = Field(default=0, ge=0)
+    llm_requests: int = Field(default=0, ge=0)
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    tool_calls: int = Field(default=0, ge=0)
+    signature_counts: dict[str, int] = Field(default_factory=dict)
+    tool_counts: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("signature_counts", "tool_counts")
+    @classmethod
+    def validate_count_maps(cls, values: dict[str, int]) -> dict[str, int]:
+        if any(not key or count < 0 for key, count in values.items()):
+            raise ValueError("budget count maps require non-empty keys and counts >= 0")
+        return values
+
+
+class AgentRuntimeCapabilities(StrictContract):
+    enabled_modes: tuple[SupervisionMode, ...] = (SupervisionMode.ASK_ME,)
+    enabled_decision_sources: tuple[DecisionSource, ...] = ()
+    maximum_tool_risk: RiskLevel = RiskLevel.R2
+
+    @field_validator("enabled_modes", "enabled_decision_sources")
+    @classmethod
+    def require_unique_capabilities(cls, values: tuple) -> tuple:
+        if len(values) != len(set(values)):
+            raise ValueError("capabilities must be unique")
+        return values
+
+
+class AgentRunRequest(StrictContract):
+    """Untrusted run command; identity and permissions are never accepted here."""
+
+    schema_version: Literal["artifex-agent/1.0"] = AGENT_CONTRACT_VERSION
+    run_id: Identifier
+    session_id: Identifier
+    workflow_name: Identifier
+    workflow_version: ToolVersion
+    purpose: NonEmptyString
+    mode: SupervisionMode = SupervisionMode.ASK_ME
+    user_message: NonEmptyString
+    budget: AgentBudget = Field(default_factory=AgentBudget)
+
+
+class AgentAuthorizationSnapshot(StrictContract):
+    """Server-owned identity/RBAC snapshot, kept outside the public command."""
+
+    snapshot_ref: VersionedRef
+    actor_id: Identifier
+    workspace_id: Identifier
+    permissions: tuple[Permission, ...]
+    workspace_authz_epoch: NonNegativeInt
+
+    @field_validator("permissions")
+    @classmethod
+    def normalize_permissions(
+        cls,
+        values: tuple[Permission, ...],
+    ) -> tuple[Permission, ...]:
+        if len(values) != len(set(values)):
+            raise ValueError("permissions must be unique")
+        return tuple(sorted(values, key=str))
+
+
+class ToolCatalogEntry(StrictContract):
+    name: ToolName
+    version: ToolVersion
+    description: NonEmptyString
+    input_schema: dict[str, JsonValue]
+    risk_level: RiskLevel
+    impact_class: Identifier
+    required_permissions: tuple[Permission, ...]
+    allowed_decision_sources: tuple[DecisionSource, ...]
+
+
+class PlannerRequest(StrictContract):
+    run_id: Identifier
+    workspace_id: Identifier
+    actor_id: Identifier
+    workflow_name: Identifier
+    workflow_version: ToolVersion
+    purpose: NonEmptyString
+    mode: SupervisionMode
+    user_message: NonEmptyString
+    observations: tuple[ToolObservation, ...]
+    tools: tuple[ToolCatalogEntry, ...]
+    turn_number: PositiveInt
+    remaining_llm_requests: PositiveInt
+
+
+class ToolExecutionContext(StrictContract):
+    run_id: Identifier
+    authorization_snapshot_ref: VersionedRef
+    workspace_id: Identifier
+    actor_id: Identifier
+    purpose: NonEmptyString
+    mode: SupervisionMode
+    permissions: tuple[Permission, ...]
+    enabled_decision_sources: tuple[DecisionSource, ...] = ()
+    maximum_tool_risk: RiskLevel
+
+    @field_validator("permissions", "enabled_decision_sources")
+    @classmethod
+    def require_unique_context_values(cls, values: tuple) -> tuple:
+        if len(values) != len(set(values)):
+            raise ValueError("Tool context capabilities must be unique")
+        return tuple(sorted(values, key=str))
+
+
+class AgentRunResult(StrictContract):
+    run_id: Identifier
+    terminal_reason: TerminalReason
+    final_response: str | None = None
+    pending_call_id: str | None = None
+    error_code: str | None = None
+    observations: tuple[ToolObservation, ...] = ()
+    budget_state: BudgetState
+
+
+__all__ = [
+    "ACTION_SCHEMA_VERSION",
+    "AGENT_CONTRACT_VERSION",
+    "ActionDigestPayload",
+    "AdmissionRoute",
+    "AgentAuthorizationSnapshot",
+    "AgentBudget",
+    "AgentRunRequest",
+    "AgentRunResult",
+    "AgentRuntimeCapabilities",
+    "BudgetState",
+    "DecisionOutcome",
+    "DecisionPath",
+    "DecisionSource",
+    "EvidenceHashRef",
+    "ExactToolRef",
+    "IdempotencyStrategy",
+    "ObservationStatus",
+    "PlannerRequest",
+    "PlannerTurn",
+    "PlannerTurnKind",
+    "ProposedToolCall",
+    "RedactionPolicy",
+    "ReconciliationStrategy",
+    "ResourceBinding",
+    "RiskAssessment",
+    "RiskClassificationStatus",
+    "RiskLevel",
+    "SchemaRef",
+    "SideEffectKind",
+    "StrictContract",
+    "SupervisionMode",
+    "TerminalReason",
+    "ToolCatalogEntry",
+    "ToolConcurrency",
+    "ToolExecutionContext",
+    "ToolName",
+    "ToolObservation",
+    "ToolVersion",
+    "VersionedRef",
+]

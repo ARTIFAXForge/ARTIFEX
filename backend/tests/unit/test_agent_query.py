@@ -1,0 +1,388 @@
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Sequence
+import json
+
+from pydantic import BaseModel, ConfigDict
+
+from artifex.agent import (
+    AgentBudget,
+    AgentAuthorizationSnapshot,
+    AgentRunEngine,
+    AgentRunRequest,
+    AgentRuntimeCapabilities,
+    DecisionSource,
+    DeclaredRiskClassifier,
+    IdempotencyStrategy,
+    ObservationStatus,
+    PlannedTurn,
+    PlannerExecutionError,
+    PlannerTurn,
+    PlannerTurnKind,
+    ProposedToolCall,
+    RedactionPolicy,
+    ReconciliationStrategy,
+    RegisteredTool,
+    RiskLevel,
+    SideEffectKind,
+    SupervisionMode,
+    TerminalReason,
+    ToolConcurrency,
+    ToolRegistry,
+    VersionedRef,
+    build_tool_spec,
+)
+from artifex.llm import LLMUsage
+from artifex.identity.permissions import Permission
+
+
+class ReadInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+
+
+class ReadOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: str
+
+
+class ReadHandler:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def invoke(self, value: ReadInput, *, context) -> ReadOutput:
+        del context
+        self.calls += 1
+        return ReadOutput(value=f"value:{value.key}")
+
+
+class SequencePlanner:
+    def __init__(
+        self,
+        turns: Sequence[PlannerTurn],
+        *,
+        usages: Sequence[LLMUsage] | None = None,
+    ) -> None:
+        self._turns = deque(turns)
+        self._usages = deque(usages or [LLMUsage(requests=1)] * len(turns))
+        self.requests = []
+
+    async def plan(self, request):
+        self.requests.append(request)
+        return PlannedTurn(
+            turn=self._turns.popleft(),
+            usage=self._usages.popleft(),
+            model_name="test-model",
+        )
+
+
+class FailingPlanner:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def plan(self, request):
+        del request
+        raise self.error
+
+
+def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
+    handler = ReadHandler()
+    planner = SequencePlanner(
+        [
+            _tool_turn("call-1"),
+            PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="已找到结果"),
+        ]
+    )
+    engine = AgentRunEngine(planner, ToolRegistry([_read_tool(handler)]))
+
+    result = asyncio.run(engine.run(_request(), _authorization()))
+
+    assert result.terminal_reason is TerminalReason.COMPLETED
+    assert result.final_response == "已找到结果"
+    assert handler.calls == 1
+    assert result.observations[0].status is ObservationStatus.SUCCEEDED
+    assert result.observations[0].output == {"value": "value:job-1"}
+    assert planner.requests[1].observations == result.observations
+    assert result.budget_state.turns == 2
+    assert result.budget_state.llm_requests == 2
+    assert result.budget_state.tool_calls == 1
+
+
+def test_query_graph_state_is_json_safe() -> None:
+    planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="done")]
+    )
+    engine = AgentRunEngine(planner)
+
+    state = asyncio.run(
+        engine.query_graph.ainvoke(_request(), _authorization())
+    )
+
+    json.dumps(state, allow_nan=False)
+    assert state["graph_version"] == "agent-query-graph/1.0.0"
+
+
+def test_query_stops_before_planner_when_mode_or_permission_is_disabled() -> None:
+    mode_planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="not reached")]
+    )
+    mode_result = asyncio.run(
+        AgentRunEngine(mode_planner).run(
+            _request(mode=SupervisionMode.REVIEW_FOR_ME),
+            _authorization(),
+        )
+    )
+    assert mode_result.terminal_reason is TerminalReason.DENIED
+    assert mode_result.error_code == "AGENT_MODE_DISABLED"
+    assert not mode_planner.requests
+
+    permission_planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="not reached")]
+    )
+    permission_result = asyncio.run(
+        AgentRunEngine(permission_planner).run(
+            _request(),
+            _authorization(permissions=(Permission.ANALYSIS_RUN,)),
+        )
+    )
+    assert permission_result.terminal_reason is TerminalReason.DENIED
+    assert permission_result.error_code == "AGENT_PERMISSION_MISSING"
+    assert not permission_planner.requests
+
+
+def test_query_counts_physical_llm_requests_including_repairs() -> None:
+    planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="too expensive")],
+        usages=[LLMUsage(requests=2, input_tokens=20, output_tokens=5)],
+    )
+    result = asyncio.run(
+        AgentRunEngine(planner).run(
+            _request(budget=AgentBudget(max_llm_requests=1)),
+            _authorization(),
+        )
+    )
+
+    assert result.terminal_reason is TerminalReason.BUDGET_EXHAUSTED
+    assert result.error_code == "AGENT_BUDGET_LLM_REQUESTS"
+    assert result.final_response is None
+    assert result.budget_state.turns == 1
+    assert result.budget_state.llm_requests == 2
+
+
+def test_query_preserves_expected_planner_failure_usage() -> None:
+    result = asyncio.run(
+        AgentRunEngine(
+            FailingPlanner(
+                PlannerExecutionError(
+                    "PLANNER_OUTPUT_INVALID",
+                    LLMUsage(requests=1, input_tokens=20, output_tokens=5),
+                )
+            )
+        ).run(_request(), _authorization())
+    )
+
+    assert result.terminal_reason is TerminalReason.FAILED
+    assert result.error_code == "PLANNER_OUTPUT_INVALID"
+    assert result.budget_state.turns == 1
+    assert result.budget_state.llm_requests == 1
+    assert result.budget_state.input_tokens == 20
+
+
+def test_query_rejects_negative_planner_usage_at_boundary() -> None:
+    planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="invalid")],
+        usages=[LLMUsage(requests=-1, input_tokens=-1, output_tokens=0)],
+    )
+
+    try:
+        asyncio.run(AgentRunEngine(planner).run(_request(), _authorization()))
+    except ValueError as error:
+        assert "non-negative" in str(error)
+    else:
+        raise AssertionError("negative provider usage must be rejected")
+
+
+def test_query_does_not_mask_programming_errors_as_planner_failures() -> None:
+    async def run() -> None:
+        await AgentRunEngine(
+            FailingPlanner(RuntimeError("programming defect"))
+        ).run(_request(), _authorization())
+
+    try:
+        asyncio.run(run())
+    except RuntimeError as error:
+        assert str(error) == "programming defect"
+    else:
+        raise AssertionError("programming errors must escape the query graph")
+
+
+def test_query_stops_repeated_exact_action_before_second_execution() -> None:
+    handler = ReadHandler()
+    planner = SequencePlanner([_tool_turn("call-1"), _tool_turn("call-2")])
+    result = asyncio.run(
+        AgentRunEngine(planner, ToolRegistry([_read_tool(handler)])).run(
+            _request(budget=AgentBudget(max_repeated_action=1)),
+            _authorization(),
+        )
+    )
+
+    assert result.terminal_reason is TerminalReason.BUDGET_EXHAUSTED
+    assert result.error_code == "AGENT_BUDGET_REPEATED_ACTION"
+    assert handler.calls == 1
+    assert result.observations[-1].error_code == "AGENT_BUDGET_EXHAUSTED"
+
+
+def test_r2_tool_ends_at_human_decision_boundary_without_side_effect() -> None:
+    handler = ReadHandler()
+    planner = SequencePlanner([_tool_turn("call-1")])
+    result = asyncio.run(
+        AgentRunEngine(
+            planner,
+            ToolRegistry([_write_tool(handler)]),
+        ).run(_request(), _authorization())
+    )
+
+    assert result.terminal_reason is TerminalReason.WAITING_HUMAN
+    assert result.pending_call_id == "call-1"
+    assert result.observations[-1].status is ObservationStatus.WAITING_HUMAN
+    assert handler.calls == 0
+
+
+def test_runtime_risk_capability_hides_tool_from_planner_catalog() -> None:
+    planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="done")]
+    )
+    engine = AgentRunEngine(
+        planner,
+        ToolRegistry([_write_tool(ReadHandler())]),
+        capabilities=AgentRuntimeCapabilities(maximum_tool_risk=RiskLevel.R1),
+    )
+
+    result = asyncio.run(engine.run(_request(), _authorization()))
+
+    assert result.terminal_reason is TerminalReason.COMPLETED
+    assert planner.requests[0].tools == ()
+
+
+def test_query_rejects_call_id_reuse_across_turns() -> None:
+    handler = ReadHandler()
+    planner = SequencePlanner([_tool_turn("call-1"), _tool_turn("call-1")])
+
+    result = asyncio.run(
+        AgentRunEngine(planner, ToolRegistry([_read_tool(handler)])).run(
+            _request(),
+            _authorization(),
+        )
+    )
+
+    assert result.terminal_reason is TerminalReason.FAILED
+    assert result.error_code == "PLANNER_CALL_ID_REUSED"
+    assert handler.calls == 1
+
+
+def _request(
+    *,
+    mode: SupervisionMode = SupervisionMode.ASK_ME,
+    budget: AgentBudget | None = None,
+) -> AgentRunRequest:
+    return AgentRunRequest(
+        run_id="run-1",
+        session_id="session-1",
+        workflow_name="analysis-query",
+        workflow_version="1",
+        purpose="Answer a bounded analysis question",
+        mode=mode,
+        user_message="Find job-1",
+        budget=budget or AgentBudget(),
+    )
+
+
+def _authorization(
+    *,
+    permissions: tuple[Permission, ...] = (
+        Permission.AGENT_RUN,
+        Permission.ANALYSIS_RUN,
+    ),
+) -> AgentAuthorizationSnapshot:
+    return AgentAuthorizationSnapshot(
+        snapshot_ref=VersionedRef(id="authz", revision=1),
+        actor_id="actor-1",
+        workspace_id="workspace-1",
+        permissions=permissions,
+        workspace_authz_epoch=1,
+    )
+
+
+def _tool_turn(call_id: str) -> PlannerTurn:
+    return PlannerTurn(
+        kind=PlannerTurnKind.TOOL_CALLS,
+        tool_calls=(
+            ProposedToolCall(
+                call_id=call_id,
+                tool_name="analysis.read",
+                tool_version="1",
+                arguments={"key": "job-1"},
+            ),
+        ),
+    )
+
+
+def _read_tool(handler: ReadHandler) -> RegisteredTool:
+    return _tool(
+        handler,
+        risk_level=RiskLevel.R0,
+        side_effect_kind=SideEffectKind.NONE,
+        idempotency=IdempotencyStrategy.NONE,
+        concurrency=ToolConcurrency.PARALLEL_READ,
+        decision_sources=(),
+    )
+
+
+def _write_tool(handler: ReadHandler) -> RegisteredTool:
+    return _tool(
+        handler,
+        risk_level=RiskLevel.R2,
+        side_effect_kind=SideEffectKind.LOCAL_TRANSACTION,
+        idempotency=IdempotencyStrategy.BUSINESS_KEY,
+        concurrency=ToolConcurrency.SERIAL,
+        decision_sources=(DecisionSource.HUMAN,),
+    )
+
+
+def _tool(
+    handler: ReadHandler,
+    *,
+    risk_level: RiskLevel,
+    side_effect_kind: SideEffectKind,
+    idempotency: IdempotencyStrategy,
+    concurrency: ToolConcurrency,
+    decision_sources: tuple[DecisionSource, ...],
+) -> RegisteredTool:
+    return RegisteredTool(
+        spec=build_tool_spec(
+            name="analysis.read",
+            version="1",
+            description="Read a bounded analysis projection",
+            input_model=ReadInput,
+            output_model=ReadOutput,
+            required_permissions=(Permission.ANALYSIS_RUN,),
+            allowed_modes=(SupervisionMode.ASK_ME,),
+            allowed_decision_sources=decision_sources,
+            risk_level=risk_level,
+            impact_class="analysis_projection",
+            side_effect_kind=side_effect_kind,
+            idempotency=idempotency,
+            provider_idempotency_required=False,
+            reconciliation=ReconciliationStrategy.NONE,
+            concurrency=concurrency,
+            timeout_seconds=2,
+            max_calls_per_run=4,
+            redaction_policy=RedactionPolicy.SAFE_PROJECTION_V1,
+        ),
+        handler=handler,
+        risk_classifier=DeclaredRiskClassifier(),
+    )
