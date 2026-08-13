@@ -93,12 +93,14 @@ type ResourceEmptyProps = {
   title: string
   description: string
   action?: ReactNode
+  headingLevel?: 2 | 3 | 4
 }
 
 export function ResourceEmpty({
   title,
   description,
   action,
+  headingLevel = 2,
 }: ResourceEmptyProps) {
   return (
     <div className="rw-empty">
@@ -106,7 +108,11 @@ export function ResourceEmpty({
         <Inbox size={22} strokeWidth={1.6} />
       </span>
       <div>
-        <h2>{title}</h2>
+        {headingLevel === 4
+          ? <h4>{title}</h4>
+          : headingLevel === 3
+            ? <h3>{title}</h3>
+            : <h2>{title}</h2>}
         <p>{description}</p>
       </div>
       {action && <div className="rw-empty__action">{action}</div>}

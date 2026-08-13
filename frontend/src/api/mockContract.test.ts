@@ -181,7 +181,11 @@ async function request<T>(
   init?: RequestInit,
 ): Promise<{ response: Response; payload: ApiEnvelope<T> }> {
   const headers = new Headers(init?.headers)
-  if (init?.body && !headers.has('content-type')) {
+  if (
+    init?.body &&
+    !(typeof FormData !== 'undefined' && init.body instanceof FormData) &&
+    !headers.has('content-type')
+  ) {
     headers.set('content-type', 'application/json')
   }
   const response = await fetch(`${baseUrl}${path}`, {
@@ -1086,4 +1090,391 @@ test('preview API keeps write, list, detail and child-item state aligned', async
     auth,
   )
   assert.equal(exported.payload.data.label, '交付快照')
+})
+
+test('preview job evidence quality is workspace scoped and preserves auditable evidence', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const owner = await loginPreview(baseUrl)
+
+  const report = await businessRequest<{
+    job_id: string
+    status: string
+    scope: {
+      document_count: number
+      evaluated_document_count: number
+      source_count: number
+      evaluated_source_count: number
+    }
+    dimensions: {
+      grounding: { semantic_verification: string }
+    }
+    claim_support: Array<{
+      claim_id: string
+      referenced_segment_ids: string[]
+      valid_segment_ids: string[]
+      supporting_source_groups: string[]
+    }>
+    evidence_excerpts: Array<{
+      evidence_id: string
+      segment_id: string
+      raw_posting_id: string
+      text_span: string
+    }>
+    sources: Array<{
+      raw_posting_id: string
+      source_id: string
+      duplicate_classification: string
+    }>
+    policy: {
+      non_penalized_cleaning_warnings: string[]
+      duplication_interpretation: string
+    }
+  }>(
+    baseUrl,
+    '/jobs/job_ai_application_engineer/evidence-quality',
+    owner.auth,
+  )
+
+  assert.equal(report.response.status, 200)
+  assert.equal(report.payload.data.job_id, 'job_ai_application_engineer')
+  assert.equal(
+    report.payload.data.dimensions.grounding.semantic_verification,
+    'not_assessed',
+  )
+  assert.equal(
+    report.payload.data.scope.evaluated_document_count,
+    report.payload.data.scope.document_count,
+  )
+  assert.equal(
+    report.payload.data.scope.evaluated_source_count,
+    report.payload.data.scope.source_count,
+  )
+  assert.deepEqual(
+    report.payload.data.policy.non_penalized_cleaning_warnings,
+    ['html_markup_removed', 'markitdown_conversion'],
+  )
+  assert.deepEqual(report.payload.data.policy.reliable_trust_levels, ['medium', 'high'])
+  assert.equal(report.payload.data.policy.max_comparison_characters, 20000)
+  assert.equal(report.payload.data.dimensions.cross_source.low_trust_only, false)
+  assert.equal(report.payload.data.dimensions.noise.missing_result_document_count, 0)
+  assert.match(
+    report.payload.data.policy.duplication_interpretation,
+    /不会据此自动断言抄袭/,
+  )
+  assert.equal(report.payload.data.sources.length, 3)
+  assert.equal(
+    new Set(report.payload.data.sources.map((source) => source.raw_posting_id)).size,
+    3,
+  )
+  assert.equal(
+    report.payload.data.sources.filter(
+      (source) => source.source_id === 'src_job_board_001',
+    ).length,
+    2,
+  )
+  const pythonClaim = report.payload.data.claim_support.find(
+    (claim) => claim.claim_id === 'claim_skill_python',
+  )
+  assert.deepEqual(
+    pythonClaim?.valid_segment_ids,
+    ['seg_python_primary'],
+  )
+  assert.deepEqual(
+    pythonClaim?.supporting_source_groups,
+    ['group_preview_a', 'group_preview_b'],
+  )
+  assert.equal(
+    report.payload.data.evidence_excerpts.some(
+      (excerpt) => excerpt.segment_id === 'seg_python_peer',
+    ),
+    false,
+  )
+
+  const sandbox = await businessRequest<unknown>(
+    baseUrl,
+    '/jobs/job_ai_application_engineer/evidence-quality',
+    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
+  )
+  assert.equal(sandbox.response.status, 404)
+  assert.equal(sandbox.payload.error?.code, 'JOB_NOT_FOUND')
+
+  const missing = await businessRequest<unknown>(
+    baseUrl,
+    '/jobs/job_missing/evidence-quality',
+    owner.auth,
+  )
+  assert.equal(missing.response.status, 404)
+  assert.equal(missing.payload.error?.code, 'JOB_NOT_FOUND')
+})
+
+test('preview resume parsing accepts multipart data, advances real states and deletes with 204', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const owner = await loginPreview(baseUrl)
+
+  const formData = new FormData()
+  formData.append(
+    'file',
+    new File(['Python\nFastAPI\nNeo4j'], '候选人简历.txt', {
+      type: 'text/plain',
+    }),
+  )
+  formData.append('skill_review_mode', 'manual')
+
+  const accepted = await businessRequest<{
+    resume_id: string
+    file_name: string
+    parse_status: string
+    skill_review_mode: string
+  }>(baseUrl, '/resumes/parse', owner.auth, {
+    method: 'POST',
+    body: formData,
+  })
+  assert.equal(accepted.response.status, 202)
+  assert.equal(accepted.payload.data.file_name, '候选人简历.txt')
+  assert.equal(accepted.payload.data.parse_status, 'pending')
+  assert.equal(accepted.payload.data.skill_review_mode, 'manual')
+
+  const resumeId = accepted.payload.data.resume_id
+  const running = await businessRequest<{
+    parse_status: string
+    candidate_profile: unknown
+  }>(baseUrl, `/resumes/${encodeURIComponent(resumeId)}`, owner.auth)
+  assert.equal(running.response.status, 200)
+  assert.equal(running.payload.data.parse_status, 'running')
+  assert.equal(running.payload.data.candidate_profile, null)
+
+  const succeeded = await businessRequest<{
+    parse_status: string
+    candidate_profile: { skills: Array<{ evidence_text: string }> }
+  }>(baseUrl, `/resumes/${encodeURIComponent(resumeId)}`, owner.auth)
+  assert.equal(succeeded.payload.data.parse_status, 'succeeded')
+  assert.ok(succeeded.payload.data.candidate_profile.skills.length > 0)
+  assert.ok(succeeded.payload.data.candidate_profile.skills[0]?.evidence_text)
+
+  const foreignWorkspace = await businessRequest<unknown>(
+    baseUrl,
+    `/resumes/${encodeURIComponent(resumeId)}`,
+    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
+  )
+  assert.equal(foreignWorkspace.response.status, 404)
+  assert.equal(foreignWorkspace.payload.error?.code, 'RESUME_NOT_FOUND')
+
+  const deletion = await fetch(
+    `${baseUrl}/resumes/${encodeURIComponent(resumeId)}`,
+    authenticatedInit(owner.auth, { method: 'DELETE' }),
+  )
+  assert.equal(deletion.status, 204)
+  assert.equal(await deletion.text(), '')
+
+  const missing = await businessRequest<unknown>(
+    baseUrl,
+    `/resumes/${encodeURIComponent(resumeId)}`,
+    owner.auth,
+  )
+  assert.equal(missing.response.status, 404)
+  assert.equal(missing.payload.error?.code, 'RESUME_NOT_FOUND')
+
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+  const forbiddenForm = new FormData()
+  forbiddenForm.append('file', new File(['resume'], 'reviewer.txt'))
+  forbiddenForm.append('skill_review_mode', 'manual')
+  const forbidden = await businessRequest<unknown>(
+    baseUrl,
+    '/resumes/parse',
+    reviewer.auth,
+    { method: 'POST', body: forbiddenForm },
+  )
+  assert.equal(forbidden.response.status, 403)
+  assert.equal(forbidden.payload.error?.code, 'HTTP_403')
+})
+
+test('preview matching preserves evidence, derived results and budgeted learning paths', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+
+  const created = await businessRequest<{
+    match_id: string
+    target_job_id: string
+    overall_score: number
+    status: string
+    recommendation_id: string | null
+    learning_path_id: string | null
+    matched_skills: Array<{ skill_id: string; candidate_evidence: string }>
+    missing_skills: Array<{ skill_id: string; job_evidence_ids: string[] }>
+  }>(baseUrl, '/matches', reviewer.auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      target_job_id: 'job_ai_application_engineer',
+      candidate_name: '本地候选人',
+      candidate_skills: [
+        {
+          skill_id: 'skill_python',
+          skill_name: 'Python',
+          source: 'project_experience',
+          evidence: '在知识检索项目中实现 Python 服务',
+        },
+        {
+          skill_name: 'RAG',
+          source: 'work_experience',
+          evidence: '负责企业知识库检索增强链路',
+        },
+      ],
+      options: {
+        include_recommendations: true,
+        include_learning_path: true,
+      },
+    }),
+  })
+  assert.equal(created.response.status, 201)
+  assert.equal(created.payload.data.status, 'succeeded')
+  assert.ok(created.payload.data.overall_score > 0)
+  assert.ok(created.payload.data.recommendation_id)
+  assert.ok(created.payload.data.learning_path_id)
+  assert.equal(
+    created.payload.data.matched_skills.find((skill) => skill.skill_id === 'skill_python')?.candidate_evidence,
+    '在知识检索项目中实现 Python 服务',
+  )
+  assert.ok(created.payload.data.missing_skills.every((skill) => Array.isArray(skill.job_evidence_ids)))
+
+  const matchId = created.payload.data.match_id
+  const list = await businessRequest<{
+    items: Array<{ match_id: string; target_job_title: string | null }>
+  }>(baseUrl, '/matches', reviewer.auth)
+  assert.equal(list.response.status, 200)
+  assert.equal(list.payload.data.items[0]?.match_id, matchId)
+  assert.equal(list.payload.data.items[0]?.target_job_title, 'AI 应用工程师')
+
+  const detail = await businessRequest<{
+    match_id: string
+    recommendation_id: string | null
+    learning_path_id: string | null
+  }>(baseUrl, `/matches/${encodeURIComponent(matchId)}`, reviewer.auth)
+  assert.equal(detail.payload.data.match_id, matchId)
+  assert.equal(detail.payload.data.recommendation_id, created.payload.data.recommendation_id)
+  assert.equal(detail.payload.data.learning_path_id, created.payload.data.learning_path_id)
+
+  const latestRecommendation = await businessRequest<{
+    recommendation_id: string
+    match_id: string
+    items: Array<{ evidence_ids: string[] }>
+  }>(baseUrl, `/matches/${encodeURIComponent(matchId)}/recommendation`, reviewer.auth)
+  assert.equal(latestRecommendation.payload.data.match_id, matchId)
+  assert.ok(latestRecommendation.payload.data.items.every((item) => Array.isArray(item.evidence_ids)))
+
+  const regeneratedRecommendation = await businessRequest<{
+    generation: number
+    items: unknown[]
+  }>(baseUrl, '/recommendations', reviewer.auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      match_id: ` ${matchId} `,
+      target_job_id: ` ${created.payload.data.target_job_id} `,
+      max_items: 1,
+    }),
+  })
+  assert.equal(regeneratedRecommendation.response.status, 201)
+  assert.equal(regeneratedRecommendation.payload.data.generation, 2)
+  assert.ok(regeneratedRecommendation.payload.data.items.length <= 1)
+
+  const invalidRecommendationBodies: unknown[] = [
+    null,
+    [],
+    {},
+    { match_id: '   ' },
+    { match_id: matchId, target_job_id: '   ' },
+    { match_id: matchId, unexpected: true },
+    { match_id: matchId, max_items: null },
+    { match_id: matchId, max_items: 0 },
+    { match_id: matchId, max_items: 21 },
+    { match_id: matchId, max_items: 1.5 },
+    { match_id: matchId, max_items: '5' },
+  ]
+  for (const invalidBody of invalidRecommendationBodies) {
+    const invalid = await businessRequest<unknown>(baseUrl, '/recommendations', reviewer.auth, {
+      method: 'POST',
+      body: JSON.stringify(invalidBody),
+    })
+    assert.equal(invalid.response.status, 400)
+    assert.equal(invalid.payload.error?.code, 'VALIDATION_ERROR')
+  }
+
+  const regeneratedPath = await businessRequest<{
+    learning_path_id: string
+    total_hours: number
+    expected_duration: string
+    steps: Array<{ estimated_weeks: number }>
+  }>(baseUrl, '/learning-paths', reviewer.auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      match_id: matchId,
+      time_budget_weeks: 1,
+      weekly_hours: 12,
+    }),
+  })
+  assert.equal(regeneratedPath.response.status, 201)
+  assert.equal(regeneratedPath.payload.data.total_hours, 12)
+  assert.equal(
+    regeneratedPath.payload.data.steps.reduce((total, step) => total + step.estimated_weeks, 0),
+    1,
+  )
+  const restoredPath = await businessRequest<{
+    learning_path_id: string
+    total_hours: number
+    expected_duration: string
+  }>(
+    baseUrl,
+    `/learning-paths/${encodeURIComponent(regeneratedPath.payload.data.learning_path_id)}`,
+    reviewer.auth,
+  )
+  assert.equal(
+    restoredPath.payload.data.learning_path_id,
+    regeneratedPath.payload.data.learning_path_id,
+  )
+  assert.equal(restoredPath.payload.data.total_hours, regeneratedPath.payload.data.total_hours)
+  assert.equal(
+    restoredPath.payload.data.expected_duration,
+    regeneratedPath.payload.data.expected_duration,
+  )
+
+  const invalidLearningPathBodies: unknown[] = [
+    null,
+    [],
+    {},
+    { match_id: '   ' },
+    { match_id: matchId, target_job_id: '   ' },
+    { match_id: matchId, unexpected: true },
+    { match_id: matchId, time_budget_weeks: 0 },
+    { match_id: matchId, time_budget_weeks: 53 },
+    { match_id: matchId, time_budget_weeks: 1.5 },
+    { match_id: matchId, time_budget_weeks: '5' },
+    { match_id: matchId, weekly_hours: 0 },
+    { match_id: matchId, weekly_hours: 61 },
+    { match_id: matchId, weekly_hours: 1.5 },
+    { match_id: matchId, weekly_hours: '10' },
+  ]
+  for (const invalidBody of invalidLearningPathBodies) {
+    const invalid = await businessRequest<unknown>(baseUrl, '/learning-paths', reviewer.auth, {
+      method: 'POST',
+      body: JSON.stringify(invalidBody),
+    })
+    assert.equal(invalid.response.status, 400)
+    assert.equal(invalid.payload.error?.code, 'VALIDATION_ERROR')
+  }
+
+  const mismatch = await businessRequest<unknown>(baseUrl, '/recommendations', reviewer.auth, {
+    method: 'POST',
+    body: JSON.stringify({ match_id: matchId, target_job_id: 'job_other' }),
+  })
+  assert.equal(mismatch.response.status, 409)
+  assert.equal(mismatch.payload.error?.code, 'TARGET_JOB_MISMATCH')
+
+  const pathMismatch = await businessRequest<unknown>(baseUrl, '/learning-paths', reviewer.auth, {
+    method: 'POST',
+    body: JSON.stringify({ match_id: matchId, target_job_id: 'job_other' }),
+  })
+  assert.equal(pathMismatch.response.status, 409)
+  assert.equal(pathMismatch.payload.error?.code, 'TARGET_JOB_MISMATCH')
 })

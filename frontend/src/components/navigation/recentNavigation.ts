@@ -14,6 +14,8 @@ const workspaceSections = new Set<WorkspaceSection>([
   'dashboard',
   'data-sources',
   'imports',
+  'resumes',
+  'matching',
   'jobs',
   'fields',
   'skills',

@@ -20,6 +20,36 @@
   cursor: pointer;
 }
 
+.jobs-page__evidence-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px !important;
+  white-space: nowrap;
+}
+
+.jobs-page__dialog-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.jobs-page__dialog-close {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px !important;
+  padding: 0 !important;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.jobs-page__detail-actions {
+  justify-content: flex-end !important;
+}
+
 .jobs-page__feedback,
 .jobs-page__error {
   padding: 12px 14px;
@@ -188,5 +218,12 @@
 
   .jobs-page__dialog dl {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .jobs-page__dialog-close {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px !important;
   }
 }

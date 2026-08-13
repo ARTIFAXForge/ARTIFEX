@@ -4,6 +4,8 @@ export type WorkspaceSection =
   | 'dashboard'
   | 'data-sources'
   | 'imports'
+  | 'resumes'
+  | 'matching'
   | 'jobs'
   | 'fields'
   | 'skills'
@@ -30,6 +32,8 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   dashboard: '任务工作台',
   'data-sources': '数据源',
   imports: '导入运行',
+  resumes: '简历解析',
+  matching: '人岗匹配',
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
@@ -42,6 +46,8 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   dashboard: '工作区',
   'data-sources': '数据与导入',
   imports: '数据与导入',
+  resumes: '数据与导入',
+  matching: '分析与提升',
   jobs: '岗位知识',
   fields: '岗位知识',
   skills: '岗位知识',
@@ -85,6 +91,14 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'imports',
       },
+      {
+        id: 'resumes',
+        label: '简历解析',
+        description: '上传简历并查看结构化技能证据',
+        icon: 'resume',
+        status: 'available',
+        section: 'resumes',
+      },
     ],
   },
   {
@@ -122,6 +136,20 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'graph',
         status: 'available',
         section: 'graphs',
+      },
+    ],
+  },
+  {
+    id: 'analysis',
+    label: '分析与提升',
+    items: [
+      {
+        id: 'matching',
+        label: '人岗匹配',
+        description: '诊断岗位适配度、能力差距与学习路径',
+        icon: 'matching',
+        status: 'available',
+        section: 'matching',
       },
     ],
   },
