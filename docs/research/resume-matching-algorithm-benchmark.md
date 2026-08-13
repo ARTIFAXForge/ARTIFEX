@@ -4,6 +4,8 @@
 
 本报告对 **12 种**简历-岗位匹配算法/实现进行标准化评测，**v2 新增：极限难例测试（13 简历 × 10 JD）、简历信度评估、面试问题生成**。全部链接经联网校验（见附录 A）。所有测试脚本在 `benchmarks/resume_matching/` 下，可一键复现。
 
+> 文档位置：`docs/research/resume-matching-algorithm-benchmark.md`（由 `report_gen.py` 生成）
+
 ## 总体结论（TL;DR）
 
 **最终推荐算法：A10 监督分类岗位类别一致性**
@@ -258,7 +260,7 @@ uv pip install --python .venv/Scripts/python.exe python-docx jieba scikit-learn 
 .venv/Scripts/python.exe src/extract_baseline.py
 .venv/Scripts/python.exe src/data_gen.py
 .venv/Scripts/python.exe src/benchmark.py
-# 输出：results/results.json + RESUME_MATCHING_ALGORITHM_BENCHMARK.md
+# 输出：results/results.json；报告生成到 docs/research/resume-matching-algorithm-benchmark.md
 ```
 
 ## 附录 A：链接校验记录
