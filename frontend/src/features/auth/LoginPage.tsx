@@ -1,5 +1,4 @@
 import {
-  CirclePlay,
   Eye,
   EyeOff,
   LoaderCircle,
@@ -24,6 +23,7 @@ import {
   type SSOProvider,
 } from './api'
 import { useAuth } from './authContext'
+import { AuthMedia } from './AuthMedia'
 import {
   clearSSOCallbackParameters,
   consumePendingSSORedirect,
@@ -87,22 +87,6 @@ function AuthBrand() {
         <strong>ARTIFEX</strong>
       </a>
     </header>
-  )
-}
-
-function AuthMedia() {
-  return (
-    <aside className="login-media" aria-label="ARTIFEX 品牌短片预留区域">
-      <div className="login-media__frame" data-video-slot>
-        <div className="login-media__placeholder" role="note">
-          <span className="login-media__play" aria-hidden="true">
-            <CirclePlay size={34} strokeWidth={1.45} />
-          </span>
-          <strong>品牌短片位置已预留</strong>
-          <p>建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。</p>
-        </div>
-      </div>
-    </aside>
   )
 }
 
