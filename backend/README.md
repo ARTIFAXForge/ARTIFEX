@@ -516,6 +516,56 @@ Workspace；因此首次创建 Organization 前应先运行
 | 审计日志 | ✓ | ✓ |  |  |  |  |
 | API Key | ✓ | ✓ |  |  |  |  |
 
+### 账号与 RBAC 全角色 E2E
+
+`tools/run_identity_rbac_e2e.py` 用真实 FastAPI 请求和 PostgreSQL 事务验证账号与
+Workspace 权限链，可以在已有账号和业务数据的非生产数据库运行。目标数据库必须已经
+迁移到当前 Alembic head、初始化默认岗位领域目录，并存在一个已完成初始化且拥有
+active Workspace 的本地密码 Owner。密码只从环境变量读取，不接受命令行参数；建议在
+`backend/` 目录用终端隐藏输入：
+
+```zsh
+export ARTIFEX_E2E_OPERATOR_EMAIL=owner@example.com
+read -rs ARTIFEX_E2E_OPERATOR_PASSWORD
+export ARTIFEX_E2E_OPERATOR_PASSWORD
+uv run python tools/run_identity_rbac_e2e.py -y
+unset ARTIFEX_E2E_OPERATOR_EMAIL ARTIFEX_E2E_OPERATOR_PASSWORD
+```
+
+数据库名默认仍须包含 `test` 或 `e2e`。对已有开发库和远程 PostgreSQL，需要同时
+确认目标并显式加入 `--allow-non-test-database`、`--allow-remote-postgres`；
+`production`/`prod` 环境始终拒绝执行。`-y` 只跳过交互式目标确认，不会绕过这些
+安全检查。
+
+脚本覆盖以下流程：
+
+1. 已有 Owner 的密码登录、CSRF、Session 和正式账号边界；
+2. 已有 Owner 创建隔离的 seed Organization/Workspace，邀请一个全新的账号；新账号
+   再创建主 Organization/Workspace，因此成为本次新建的 `owner`；
+3. 继续创建 `admin`、`data_manager`、`reviewer`、`analyst`、`viewer`
+   五个账号，确保六种 Workspace 角色账号全部由本次运行创建；
+4. 新账号接受邀请、已有账号加入第二个 Workspace、错误密码、重复邀请和 token
+   重放；
+5. 对每种角色逐项探测所有已注册 HTTP 路由使用的权限，并验证跨 Workspace 隔离；
+6. 创建 `data_manager`、`reviewer`、`analyst`、`viewer` 四种 API Key，验证权限、
+   账号管理隔离、跨 Workspace 隔离、撤销和失效；
+7. 删除/转让边界、退出、失效 Session、重新登录，以及运行中 PostgreSQL 持久化状态；
+8. 无论成功、断言失败还是 Ctrl-C 中断，都在 `finally` 中按本次实际 ID 清理账号、
+   Organization、Workspace、邀请、API Key、Session 和审计记录，并恢复已有 Owner 的
+   `last_login_at` 与登录限流快照；清理后再用独立连接验证零残留。
+
+为避免把“没有接口”误报成“权限通过”，脚本会从运行时 Router 读取已注册权限并与
+探针集合比较；新增受保护路由但没有新增探针时，E2E 会直接失败。未注册 HTTP 入口的
+权限会单独列在报告中，不计作已验证。报告默认写入
+`outputs/identity-rbac-e2e/<run-id>/report.json`，不会保存密码、Cookie、CSRF、邀请
+token 或 API Key 明文。
+
+清理只使用预检时确认不存在的精确邮箱/名称，以及 API 实际返回的 ID、每个请求的唯一
+`request_id` 和 Session token 摘要；不会用 `LIKE`、名称前缀、清表或删库作为删除
+条件。如果任一 ID 与精确名称/邮箱或 Organization 归属不一致，脚本会拒绝删除；清理
+失败或存在残留时整体退出码非零并保留报告供人工排查。该工具跳过应用 lifespan，避免
+账号数据库测试调用 Neo4j、Qdrant 或 LLM 健康检查，因此结果不代表这些外部依赖已验证。
+
 登录方式由后端白名单统一控制，未配置时只启用现有的邮箱加密码登录：
 
 ```env

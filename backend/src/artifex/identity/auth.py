@@ -357,7 +357,16 @@ class AuthService:
                 password_hash=self._password_hasher.hash(password),
                 password_changed_at=now,
             )
-            self._repository.add(user, identity, credential)
+            # These models intentionally use foreign-key identifiers without ORM
+            # relationships. Persist each dependency level before the membership
+            # lookups below trigger autoflush, otherwise PostgreSQL may insert the
+            # identity before its parent user.
+            self._repository.add(user)
+            await self._repository.flush()
+            self._repository.add(identity)
+            await self._repository.flush()
+            self._repository.add(credential)
+            await self._repository.flush()
         else:
             record = await self._repository.get_local_login_by_user_id(
                 user.user_id,
