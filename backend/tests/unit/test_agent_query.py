@@ -5,6 +5,7 @@ from collections import deque
 from collections.abc import Sequence
 import json
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 from artifex.agent import (
@@ -35,6 +36,9 @@ from artifex.agent import (
     build_tool_spec,
 )
 from artifex.llm import LLMUsage
+from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.query import AgentQueryGraph
+from artifex.agent.tools import ToolCallPipeline
 from artifex.identity.permissions import Permission
 
 
@@ -89,6 +93,17 @@ class FailingPlanner:
         raise self.error
 
 
+class SequenceAuthorizationPort:
+    def __init__(self, snapshots: Sequence[AgentAuthorizationSnapshot]) -> None:
+        self._snapshots = deque(snapshots)
+        self.calls = 0
+
+    async def refresh(self, request, previous):
+        del request, previous
+        self.calls += 1
+        return self._snapshots.popleft()
+
+
 def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
     handler = ReadHandler()
     planner = SequencePlanner(
@@ -112,6 +127,35 @@ def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
     assert result.budget_state.tool_calls == 1
 
 
+def test_query_reloads_authorization_before_each_external_boundary() -> None:
+    handler = ReadHandler()
+    planner = SequencePlanner([_tool_turn("call-1")])
+    authorization_port = SequenceAuthorizationPort(
+        [
+            _authorization(),
+            _authorization(permissions=(Permission.ANALYSIS_RUN,)),
+        ]
+    )
+    registry = ToolRegistry([_read_tool(handler)])
+    graph = AgentQueryGraph(
+        planner,
+        registry,
+        ToolCallPipeline(registry, ToolAdmissionService()),
+        AgentRuntimeCapabilities(),
+        authorization_port=authorization_port,
+    )
+
+    state = asyncio.run(graph.ainvoke(_request(), _authorization()))
+
+    assert planner.requests
+    assert authorization_port.calls == 2
+    assert handler.calls == 0
+    assert state["terminal_reason"] == TerminalReason.DENIED.value
+    assert state["error_code"] == "AGENT_PERMISSION_MISSING"
+    persisted = AgentAuthorizationSnapshot.model_validate(state["authorization"])
+    assert Permission.AGENT_RUN not in persisted.permissions
+
+
 def test_query_graph_state_is_json_safe() -> None:
     planner = SequencePlanner(
         [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="done")]
@@ -124,6 +168,57 @@ def test_query_graph_state_is_json_safe() -> None:
 
     json.dumps(state, allow_nan=False)
     assert state["graph_version"] == "agent-query-graph/1.0.0"
+
+
+def test_durable_resume_requires_an_exact_authoritative_checkpoint() -> None:
+    planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="not reached")]
+    )
+    graph = AgentRunEngine(planner).query_graph
+
+    with pytest.raises(ValueError, match="exact checkpoint id"):
+        asyncio.run(
+            graph.ainvoke_durable(
+                _request(),
+                _authorization(),
+                checkpoint_config={
+                    "configurable": {
+                        "thread_id": "run-1",
+                        "checkpoint_ns": "run:run-1:attempt:2",
+                    }
+                },
+                resume=True,
+            )
+        )
+
+    assert not planner.requests
+
+    with pytest.raises(ValueError, match="exact checkpoint id"):
+        asyncio.run(
+            graph.ainvoke_durable(
+                _request(),
+                _authorization(),
+                checkpoint_config={
+                    "configurable": {
+                        "thread_id": "run-1",
+                        "checkpoint_ns": "",
+                    }
+                },
+                resume=True,
+            )
+        )
+
+
+def test_initial_state_remains_json_safe_for_checkpoint_seed() -> None:
+    state = AgentRunEngine(
+        SequencePlanner(
+            [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="unused")]
+        )
+    ).query_graph.initial_state(_request(), _authorization())
+
+    json.dumps(state, allow_nan=False)
+    assert state["request"]["run_id"] == "run-1"
+    assert state["authorization"]["workspace_id"] == "workspace-1"
 
 
 def test_query_stops_before_planner_when_mode_or_permission_is_disabled() -> None:

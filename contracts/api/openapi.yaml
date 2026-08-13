@@ -12,6 +12,8 @@ tags:
     description: 服务健康检查
   - name: authentication
     description: 可配置登录方式、会话、第三方 SSO 和首次 owner 初始化
+  - name: agent
+    description: Agent 会话、运行控制和事件重放
   - name: organizations
     description: Organization、Workspace、成员和 API Key 管理
   - name: data-sources
@@ -48,6 +50,273 @@ security:
     WorkspaceHeader: []
 
 paths:
+  /agent/sessions:
+    post:
+      tags: [agent]
+      summary: 创建 Agent 会话
+      operationId: createAgentSession
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentSessionRequest"
+            examples:
+              default:
+                externalValue: ./examples/agent-session-create-request.json
+      responses:
+        "201":
+          description: Agent 会话已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-session-created.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /agent/sessions/{session_id}/runs:
+    post:
+      tags: [agent]
+      summary: 创建并异步排队 Agent Run
+      description: >-
+        在同一事务内创建 Run、唯一 SupervisionSession、初始消息、首条 RunEvent
+        和现有 Outbox 唤醒事件。首期仅接受 ask_me，重复 Idempotency-Key
+        与相同规范化请求返回同一个 Run，不同请求返回 409。
+      operationId: createAgentRun
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentRunRequest"
+            examples:
+              default:
+                externalValue: ./examples/agent-run-create-request.json
+      responses:
+        "202":
+          description: Agent Run 已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-run-accepted.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: Agent 当前暂停接收新的 Run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /agent/runs/{run_id}:
+    get:
+      tags: [agent]
+      summary: 查询本人 Agent Run 快照
+      operationId: getAgentRun
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+      responses:
+        "200":
+          description: Agent Run 当前快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /agent/runs/{run_id}/events:
+    get:
+      tags: [agent]
+      summary: 按序号重放本人 Agent Run 事件
+      operationId: listAgentRunEvents
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - name: after_sequence
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: 严格按 sequence 升序排列的脱敏事件
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunEventPageResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-run-events.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /agent/runs/{run_id}/pause:
+    post:
+      tags: [agent]
+      summary: 暂停本人 Agent Run
+      operationId: pauseAgentRun
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentRunControlRequest"
+      responses:
+        "202":
+          description: 暂停命令已持久化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /agent/runs/{run_id}/resume:
+    post:
+      tags: [agent]
+      summary: 重新鉴权并恢复本人 Agent Run
+      operationId: resumeAgentRun
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentRunControlRequest"
+      responses:
+        "202":
+          description: 恢复命令已持久化并写入 Outbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: Agent 当前暂停接收或恢复 Run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /agent/runs/{run_id}/cancel:
+    post:
+      tags: [agent]
+      summary: 幂等请求取消本人 Agent Run
+      operationId: cancelAgentRun
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentRunControlRequest"
+      responses:
+        "202":
+          description: 取消命令已持久化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /health:
     get:
       tags: [health]
@@ -1886,6 +2155,29 @@ components:
       schema:
         type: string
         minLength: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 在当前 Workspace、Agent Session 与 actor 范围内标识一次 Run 创建请求
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+    AgentSessionId:
+      name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    AgentRunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     Page:
       name: page
       in: query
@@ -2073,6 +2365,278 @@ components:
           $ref: "#/components/schemas/ApiError"
         meta:
           $ref: "#/components/schemas/ApiMeta"
+
+    AgentSupervisionMode:
+      type: string
+      enum: [ask_me]
+
+    AgentRunStatus:
+      type: string
+      enum:
+        - queued
+        - running
+        - waiting_input
+        - waiting_decision
+        - paused
+        - cancelling
+        - cancelled
+        - completed
+        - failed
+        - manual_repair
+
+    AgentBudget:
+      type: object
+      additionalProperties: false
+      properties:
+        max_turns:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 8
+        max_llm_requests:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 12
+        max_tool_calls:
+          type: integer
+          minimum: 0
+          maximum: 500
+          default: 16
+        max_repeated_action:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 2
+
+    AgentBudgetUsage:
+      type: object
+      additionalProperties: false
+      required: [turns, llm_requests, input_tokens, output_tokens, tool_calls]
+      properties:
+        turns:
+          type: integer
+          minimum: 0
+        llm_requests:
+          type: integer
+          minimum: 0
+        input_tokens:
+          type: integer
+          minimum: 0
+        output_tokens:
+          type: integer
+          minimum: 0
+        tool_calls:
+          type: integer
+          minimum: 0
+
+    CreateAgentSessionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+
+    CreateAgentRunRequest:
+      type: object
+      additionalProperties: false
+      required: [workflow_name, workflow_version, purpose, user_message]
+      properties:
+        workflow_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        workflow_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: "^[1-9][0-9]*(?:\\.[0-9]+){0,2}$"
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        mode:
+          allOf:
+            - $ref: "#/components/schemas/AgentSupervisionMode"
+          default: ask_me
+        user_message:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        budget:
+          $ref: "#/components/schemas/AgentBudget"
+
+    AgentRunControlRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 1000
+
+    AgentSessionData:
+      type: object
+      additionalProperties: false
+      required:
+        - session_id
+        - workspace_id
+        - created_by_actor_id
+        - title
+        - created_at
+        - updated_at
+      properties:
+        session_id:
+          type: string
+        workspace_id:
+          type: string
+        created_by_actor_id:
+          type: string
+        title:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AgentRunData:
+      type: object
+      additionalProperties: false
+      required:
+        - run_id
+        - session_id
+        - supervision_session_id
+        - workspace_id
+        - created_by_actor_id
+        - workflow_name
+        - workflow_version
+        - purpose
+        - requested_mode
+        - effective_mode
+        - status
+        - revision
+        - command_sequence
+        - last_event_sequence
+        - budget_limits
+        - budget_usage
+        - terminal_reason
+        - error_code
+        - created_at
+        - updated_at
+      properties:
+        run_id:
+          type: string
+        session_id:
+          type: string
+        supervision_session_id:
+          type: string
+        workspace_id:
+          type: string
+        created_by_actor_id:
+          type: string
+        workflow_name:
+          type: string
+        workflow_version:
+          type: string
+        purpose:
+          type: string
+        requested_mode:
+          $ref: "#/components/schemas/AgentSupervisionMode"
+        effective_mode:
+          $ref: "#/components/schemas/AgentSupervisionMode"
+        status:
+          $ref: "#/components/schemas/AgentRunStatus"
+        revision:
+          type: integer
+          minimum: 1
+        command_sequence:
+          type: integer
+          minimum: 0
+        last_event_sequence:
+          type: integer
+          minimum: 0
+        budget_limits:
+          $ref: "#/components/schemas/AgentBudget"
+        budget_usage:
+          $ref: "#/components/schemas/AgentBudgetUsage"
+        terminal_reason:
+          type: [string, "null"]
+        error_code:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AgentRunEventData:
+      type: object
+      additionalProperties: false
+      required: [event_id, run_id, sequence, event_type, payload, created_at]
+      properties:
+        event_id:
+          type: string
+        run_id:
+          type: string
+        sequence:
+          type: integer
+          minimum: 1
+        event_type:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+
+    AgentRunEventPageData:
+      type: object
+      additionalProperties: false
+      required: [items, after_sequence, next_after_sequence, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRunEventData"
+        after_sequence:
+          type: integer
+          minimum: 0
+        next_after_sequence:
+          type: integer
+          minimum: 0
+        has_more:
+          type: boolean
+
+    AgentSessionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentSessionData"
+
+    AgentRunResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentRunData"
+
+    AgentRunEventPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentRunEventPageData"
 
     WorkspaceRole:
       type: string

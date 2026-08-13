@@ -35,6 +35,7 @@ class OutboxEventType(StrEnum):
     SKILL_ARCHIVED = "skill.archived"
     SKILL_MERGED = "skill.merged"
     SKILL_RESOLUTION_REQUESTED = "skill.resolution.requested"
+    AGENT_RUN_WAKEUP = "agent.run.wakeup"
 
 
 class OutboxEvent(WorkspaceScoped, Base):

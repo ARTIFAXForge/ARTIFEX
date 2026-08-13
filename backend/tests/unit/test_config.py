@@ -40,6 +40,21 @@ GRAPH_SYNC_ENV_KEYS = (
     "ARTIFEX_GRAPH_SYNC_LEASE_SECONDS",
     "ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS",
 )
+AGENT_ENV_KEYS = (
+    "ARTIFEX_AGENT_WORKER_ENABLED",
+    "ARTIFEX_AGENT_WORKER_POLL_INTERVAL_SECONDS",
+    "ARTIFEX_AGENT_RUN_LEASE_SECONDS",
+    "ARTIFEX_AGENT_RUN_LEASE_RENEW_INTERVAL_SECONDS",
+    "ARTIFEX_AGENT_RECOVERY_SWEEP_INTERVAL_SECONDS",
+    "ARTIFEX_AGENT_RUN_MAX_RECOVERIES",
+    "ARTIFEX_AGENT_RETRY_BASE_SECONDS",
+    "ARTIFEX_AGENT_RETRY_MAX_SECONDS",
+    "ARTIFEX_AGENT_CHECKPOINT_POOL_MIN_SIZE",
+    "ARTIFEX_AGENT_CHECKPOINT_POOL_MAX_SIZE",
+    "ARTIFEX_AGENT_CHECKPOINT_CONNECT_TIMEOUT_SECONDS",
+    "ARTIFEX_AGENT_CHECKPOINT_PROBE_TIMEOUT_SECONDS",
+    "ARTIFEX_AGENT_CHECKPOINT_CLOSE_TIMEOUT_SECONDS",
+)
 OCR_ENV_KEYS = (
     "ARTIFEX_OCR_MAX_NUM_PAGES",
     "ARTIFEX_OCR_MAX_PIXELS_PER_PAGE",
@@ -128,6 +143,11 @@ def clear_extraction_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def clear_graph_sync_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in GRAPH_SYNC_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def clear_agent_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in AGENT_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
 
@@ -462,6 +482,85 @@ def test_settings_read_runtime_environment(
 
     assert settings.environment == "production"
     assert settings.embedded_workers_enabled is False
+    assert settings.agent_worker_enabled is False
+
+
+def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    clear_agent_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_AGENT_WORKER_ENABLED", "true")
+    monkeypatch.setenv("ARTIFEX_AGENT_RUN_LEASE_SECONDS", "90")
+    monkeypatch.setenv(
+        "ARTIFEX_AGENT_RUN_LEASE_RENEW_INTERVAL_SECONDS",
+        "20",
+    )
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.agent_worker_enabled is True
+    assert settings.agent_run_lease_seconds == 90
+    assert settings.agent_run_lease_renew_interval_seconds == 20
+    assert settings.agent_retry_base_seconds == 2
+    assert settings.agent_retry_max_seconds == 60
+    assert settings.agent_checkpoint_pool_min_size == 1
+    assert settings.agent_checkpoint_pool_max_size == 4
+
+    with pytest.raises(ValidationError, match="必须小于"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            agent_run_lease_seconds=30,
+            agent_run_lease_renew_interval_seconds=30,
+        )
+
+    with pytest.raises(ValidationError, match="retry_max"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            agent_retry_base_seconds=10,
+            agent_retry_max_seconds=5,
+        )
+
+    with pytest.raises(ValidationError, match="pool_max"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            agent_checkpoint_pool_min_size=2,
+            agent_checkpoint_pool_max_size=1,
+        )
 
 
 def test_settings_disable_embedded_workers_by_default_outside_development(

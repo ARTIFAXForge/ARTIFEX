@@ -28,6 +28,7 @@ dependencies = [
     "rapidocr==3.9.2",
     "sqlalchemy[asyncio]==2.1.0b3",
     "uvicorn[standard]>=0.35.0",
+    "langgraph-checkpoint-postgres==3.1.2",
 ]
 
 [dependency-groups]

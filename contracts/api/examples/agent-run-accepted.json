@@ -1,0 +1,41 @@
+{
+  "success": true,
+  "data": {
+    "run_id": "agent_run_001",
+    "session_id": "agent_session_001",
+    "supervision_session_id": "supervision_001",
+    "workspace_id": "ws_default",
+    "created_by_actor_id": "user_001",
+    "workflow_name": "person_job_matching",
+    "workflow_version": "1",
+    "purpose": "分析候选人与岗位的匹配情况",
+    "requested_mode": "ask_me",
+    "effective_mode": "ask_me",
+    "status": "queued",
+    "revision": 1,
+    "command_sequence": 0,
+    "last_event_sequence": 1,
+    "budget_limits": {
+      "max_turns": 8,
+      "max_llm_requests": 12,
+      "max_tool_calls": 16,
+      "max_repeated_action": 2
+    },
+    "budget_usage": {
+      "turns": 0,
+      "llm_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "tool_calls": 0
+    },
+    "terminal_reason": null,
+    "error_code": null,
+    "created_at": "2026-08-13T08:01:00Z",
+    "updated_at": "2026-08-13T08:01:00Z"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_agent_run_001",
+    "timestamp": "2026-08-13T08:01:00Z"
+  }
+}

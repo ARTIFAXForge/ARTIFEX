@@ -439,6 +439,11 @@ def test_skill_and_job_reference_errors_are_explicit() -> None:
 
 
 OPENAPI_EXAMPLE_CASES = [
+    ("CreateAgentSessionRequest", "agent-session-create-request.json"),
+    ("AgentSessionResponse", "agent-session-created.json"),
+    ("CreateAgentRunRequest", "agent-run-create-request.json"),
+    ("AgentRunResponse", "agent-run-accepted.json"),
+    ("AgentRunEventPageResponse", "agent-run-events.json"),
     ("CreateJobRequest", "job-create-request.json"),
     ("JobMutationResponse", "job-create-response.json"),
     ("JobDetailResponse", "job-detail.json"),

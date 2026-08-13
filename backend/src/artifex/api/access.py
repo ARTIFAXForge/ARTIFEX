@@ -48,12 +48,14 @@ def require_workspace(
     path: bool = False,
     any_permission: bool = False,
     allow_api_key: bool = True,
+    allow_development: bool = False,
 ) -> Callable[[Endpoint], Endpoint]:
     return require_access(
         *permissions,
         workspace_source=WorkspaceSource.PATH if path else WorkspaceSource.HEADER,
         any_permission=any_permission,
         allow_api_key=allow_api_key,
+        allow_development=allow_development,
     )
 
 
@@ -88,7 +90,13 @@ class AccessControlledRoute(DishkaRoute):
             kwargs["responses"] = responses
             openapi_extra = dict(kwargs.get("openapi_extra") or {})
             if not self._access_requirement.allow_api_key:
-                openapi_extra["security"] = [{"SessionCookie": []}]
+                session_security: dict[str, list[object]] = {"SessionCookie": []}
+                if (
+                    self._access_requirement.workspace_source
+                    is WorkspaceSource.HEADER
+                ):
+                    session_security["WorkspaceHeader"] = []
+                openapi_extra["security"] = [session_security]
             elif self._access_requirement.workspace_source is WorkspaceSource.PATH:
                 openapi_extra["security"] = [
                     {"SessionCookie": []},

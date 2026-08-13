@@ -25,6 +25,14 @@ def create_postgres_url(settings: Settings) -> URL:
     )
 
 
+def create_postgres_conninfo(settings: Settings) -> str:
+    """Render a psycopg connection URI for non-SQLAlchemy PostgreSQL clients."""
+
+    return create_postgres_url(settings).set(
+        drivername="postgresql"
+    ).render_as_string(hide_password=False)
+
+
 def create_postgres_engine(settings: Settings) -> AsyncEngine:
     return create_async_engine(
         create_postgres_url(settings),
