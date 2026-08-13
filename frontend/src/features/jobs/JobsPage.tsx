@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
 import {
@@ -36,6 +37,7 @@ type JobsPageProps = {
   initialJobId?: string
   onJobSelected?: (jobId: string) => void
   onJobClosed?: () => void
+  onOpenEvidenceQuality?: (jobId: string) => void
 }
 
 type ListState =
@@ -144,6 +146,7 @@ export function JobsPage({
   initialJobId,
   onJobSelected,
   onJobClosed,
+  onOpenEvidenceQuality,
 }: JobsPageProps) {
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -245,6 +248,14 @@ export function JobsPage({
     setMutationError(null)
     if (isJobSelectionControlled) onJobClosed?.()
     else setLocalSelectedJobId(null)
+  }
+
+  function openEvidenceQuality() {
+    if (!selectedJobId || !onOpenEvidenceQuality) return
+    setIsEditing(false)
+    setMutationError(null)
+    if (!isJobSelectionControlled) setLocalSelectedJobId(null)
+    onOpenEvidenceQuality(selectedJobId)
   }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -497,7 +508,30 @@ export function JobsPage({
           labelledBy="job-detail-heading"
           onClose={closeDetail}
         >
-          <header><div><small>岗位详情</small><h3 id="job-detail-heading">{displayedDetailState?.status === 'success' ? displayedDetailState.data.job_name : selectedJobId}</h3></div><button type="button" onClick={closeDetail} aria-label="关闭">×</button></header>
+          <header>
+            <div><small>岗位详情</small><h3 id="job-detail-heading">{displayedDetailState?.status === 'success' ? displayedDetailState.data.job_name : selectedJobId}</h3></div>
+            <div className="jobs-page__dialog-header-actions">
+              {displayedDetailState?.status === 'success' && !isEditing && onOpenEvidenceQuality && (
+                <button
+                  type="button"
+                  className="jobs-page__evidence-link"
+                  onClick={openEvidenceQuality}
+                >
+                  <ShieldCheck size={16} aria-hidden="true" />
+                  查看证据质量
+                </button>
+              )}
+              <button
+                type="button"
+                className="jobs-page__dialog-close"
+                onClick={closeDetail}
+                aria-label="关闭岗位详情"
+                title="关闭岗位详情"
+              >
+                ×
+              </button>
+            </div>
+          </header>
           {displayedDetailState?.status === 'loading' && <p role="status">正在加载岗位详情……</p>}
           {displayedDetailState?.status === 'error' && <p role="alert">{displayedDetailState.message}</p>}
           {displayedDetailState?.status === 'success' && !isEditing && (
@@ -506,9 +540,11 @@ export function JobsPage({
               <section><h4>岗位定义</h4><p>{displayedDetailState.data.definition}</p></section>
               <section><h4>核心职责</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
               <section><h4>应用场景</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
-              <section><h4>技能与证据引用</h4>{[...displayedDetailState.data.required_skills, ...displayedDetailState.data.preferred_skills].length ? <ul>{[...displayedDetailState.data.required_skills, ...displayedDetailState.data.preferred_skills].map((skill) => <li key={skill.skill_id}><strong>{skill.skill_name}</strong> · 证据 ID：{skill.evidence_ids.join('、')}</li>)}</ul> : <p>暂无技能关系。</p>}<small>岗位接口仅返回证据 ID，当前没有独立证据详情接口。</small></section>
+              <section><h4>技能与证据引用</h4>{[...displayedDetailState.data.required_skills, ...displayedDetailState.data.preferred_skills].length ? <ul>{[...displayedDetailState.data.required_skills, ...displayedDetailState.data.preferred_skills].map((skill) => <li key={skill.skill_id}><strong>{skill.skill_name}</strong> · 证据 ID：{skill.evidence_ids.join('、')}</li>)}</ul> : <p>暂无技能关系。</p>}<small>证据 ID 可在证据质量成果中核对来源与引用完整性；引用完整不代表事实正确。</small></section>
               {!editableStatuses.has(displayedDetailState.data.status) && <p className="jobs-page__contract-note">当前状态不允许创建新版本；后端只允许草稿、已驳回或已发布岗位更新。</p>}
-              <footer><button type="button" onClick={closeDetail}>关闭</button><button type="button" className="jobs-page__primary" disabled={!editableStatuses.has(displayedDetailState.data.status)} onClick={() => { setMutationError(null); setIsEditing(true) }}>更新岗位版本</button></footer>
+              <footer className="jobs-page__detail-actions">
+                <button type="button" className="jobs-page__primary" disabled={!editableStatuses.has(displayedDetailState.data.status)} onClick={() => { setMutationError(null); setIsEditing(true) }}>更新岗位版本</button>
+              </footer>
             </div>
           )}
           {displayedDetailState?.status === 'success' && isEditing && (

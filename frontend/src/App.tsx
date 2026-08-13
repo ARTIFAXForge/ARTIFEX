@@ -50,12 +50,17 @@ import { UserMenu } from './features/auth/UserMenu'
 import { DataSourcesPage } from './features/data-sources/DataSourcesPage'
 import { SourceImportsRoute } from './features/data-sources/SourceImportsRoute'
 import type { DataSource } from './features/data-sources/api'
+import { EvidenceQualityPage } from './features/evidence-quality/EvidenceQualityPage'
 import { OccupationFieldsPage } from './features/fields/OccupationFieldsPage'
 import { GraphsPage } from './features/graphs/GraphsPage'
 import { ImportsPage } from './features/imports/ImportsPage'
 import { getImportTasks, type ImportTaskSummary } from './features/imports/api'
 import { JobsPage } from './features/jobs/JobsPage'
+import { DevelopmentPlanPage } from './features/matching/DevelopmentPlanPage'
+import { MatchingPage } from './features/matching/MatchingPage'
+import { canRunMatchingWithResume } from './features/matching/permissions'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
+import { ResumesPage } from './features/resumes/ResumesPage'
 import { SkillsPage } from './features/skills'
 import { TaskWorkbenchPage } from './features/task-workbench/TaskWorkbenchPage'
 import './App.css'
@@ -63,6 +68,9 @@ import './workbench-theme.css'
 import './styles/resource-workspace.css'
 
 type NavigationPanel = 'global' | 'recent'
+
+const resumeUploadPendingMessage =
+  '简历文件仍在上传。收到解析编号后才能离开本页，以免原文件失去可恢复入口。'
 
 const versionTimestamp = import.meta.env.VITE_ARTIFEX_VERSION_TIME as string
 const versionTimestampLabel =
@@ -111,6 +119,7 @@ function WorkbenchApp({
     window.location.search,
   )
   const [route, setRoute] = useState<WorkspaceRoute>(initialRoute)
+  const resumeUploadPendingRef = useRef(false)
   const [knownSource, setKnownSource] = useState<DataSource | null>(null)
   const [recentImports, setRecentImports] = useState<ImportTaskSummary[]>([])
   const [collapsedRailSections, setCollapsedRailSections] = useState<Set<string>>(
@@ -132,6 +141,23 @@ function WorkbenchApp({
 
   const closeGlobalNavigation = useCallback(() => setIsGlobalNavigationOpen(false), [])
   const closeRecentNavigation = useCallback(() => setIsRecentNavigationOpen(false), [])
+  const handleResumeUploadPendingChange = useCallback((isPending: boolean) => {
+    resumeUploadPendingRef.current = isPending
+  }, [])
+  const handleWorkspaceSwitch = useCallback(async (workspaceId: string) => {
+    if (resumeUploadPendingRef.current) {
+      window.alert(resumeUploadPendingMessage)
+      return
+    }
+    await onSwitchWorkspace(workspaceId)
+  }, [onSwitchWorkspace])
+  const handleLogout = useCallback(async () => {
+    if (resumeUploadPendingRef.current) {
+      window.alert(resumeUploadPendingMessage)
+      return
+    }
+    await onLogout()
+  }, [onLogout])
   const startContentTransition = useCallback(() => {
     if (transitionTimerRef.current !== null) {
       window.clearTimeout(transitionTimerRef.current)
@@ -145,6 +171,15 @@ function WorkbenchApp({
 
   useEffect(() => {
     function handleHistoryNavigation() {
+      if (resumeUploadPendingRef.current) {
+        window.history.pushState(
+          window.history.state,
+          '',
+          getWorkspaceRouteHref(route),
+        )
+        window.alert(resumeUploadPendingMessage)
+        return
+      }
       const nextRoute = getWorkspaceRoute(
         window.location.pathname,
         window.location.search,
@@ -170,7 +205,7 @@ function WorkbenchApp({
 
     window.addEventListener('popstate', handleHistoryNavigation)
     return () => window.removeEventListener('popstate', handleHistoryNavigation)
-  }, [startContentTransition])
+  }, [route, startContentTransition])
 
   useEffect(() => {
     if (
@@ -223,7 +258,16 @@ function WorkbenchApp({
     })
   }
 
-  function commitRoute(nextRoute: WorkspaceRoute) {
+  function commitRoute(nextRoute: WorkspaceRoute): boolean {
+    const isUploadAcceptanceRoute =
+      route.section === 'resumes' &&
+      nextRoute.section === 'resumes' &&
+      Boolean(nextRoute.resumeId)
+    if (resumeUploadPendingRef.current && !isUploadAcceptanceRoute) {
+      window.alert(resumeUploadPendingMessage)
+      return false
+    }
+
     const nextHref = getWorkspaceRouteHref(nextRoute)
     const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
 
@@ -244,12 +288,13 @@ function WorkbenchApp({
     setIsGlobalNavigationOpen(false)
     setIsRecentNavigationOpen(false)
     window.requestAnimationFrame(() => workspaceContentRef.current?.focus())
+    return true
   }
 
   function selectSection(section: WorkspaceSection) {
+    if (!commitRoute({ section })) return
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
     setKnownSource(null)
-    commitRoute({ section })
   }
 
   function openSourceImports(source: DataSource) {
@@ -323,7 +368,126 @@ function WorkbenchApp({
             }
           />
         )
+      case 'resumes':
+        return (
+          <ResumesPage
+            initialResumeId={route.resumeId}
+            isSessionTransitionPending={
+              isLogoutPending || switchingWorkspaceId !== null
+            }
+            canManage={
+              currentWorkspace.role === 'owner' ||
+              currentWorkspace.role === 'admin' ||
+              currentWorkspace.role === 'data_manager'
+            }
+            onResumeSelected={(resumeId) =>
+              commitRoute({ section: 'resumes', resumeId })
+            }
+            onResumeClosed={() => commitRoute({ section: 'resumes' })}
+            onStartMatch={(resumeId) =>
+              commitRoute({ section: 'matching', resumeId })
+            }
+            onUploadPendingChange={handleResumeUploadPendingChange}
+          />
+        )
+      case 'matching':
+        if (
+          route.developmentView
+          || route.recommendationId
+          || route.learningPathId
+        ) {
+          const developmentView = route.learningPathId
+            ? 'learning-path' as const
+            : 'recommendations' as const
+          const activeDevelopmentView = route.developmentView ?? developmentView
+          return (
+            <DevelopmentPlanPage
+              key={route.matchId ?? 'development-plan'}
+              initialMatchId={route.matchId}
+              initialRecommendationId={route.recommendationId}
+              initialLearningPathId={route.learningPathId}
+              initialView={activeDevelopmentView}
+              canAnalyze={canRunMatchingWithResume(currentWorkspace.role)}
+              onMatchSelected={(matchId) =>
+                commitRoute({
+                  section: 'matching',
+                  matchId,
+                  developmentView: activeDevelopmentView,
+                })
+              }
+              onMatchClosed={() =>
+                commitRoute(
+                  route.matchId
+                    ? { section: 'matching', matchId: route.matchId }
+                    : { section: 'matching' },
+                )
+              }
+              onViewChange={(view) =>
+                route.matchId && commitRoute({
+                  section: 'matching',
+                  matchId: route.matchId,
+                  developmentView: view,
+                })
+              }
+              onArtifactSelected={(view, artifactId) => {
+                if (!route.matchId) return
+                commitRoute(
+                  view === 'recommendations'
+                    ? {
+                        section: 'matching',
+                        matchId: route.matchId,
+                        recommendationId: artifactId,
+                      }
+                    : {
+                        section: 'matching',
+                        matchId: route.matchId,
+                        learningPathId: artifactId,
+                      },
+                )
+              }}
+              onOpenMatch={(matchId) =>
+                commitRoute({ section: 'matching', matchId })
+              }
+              onStartMatching={() => commitRoute({ section: 'matching' })}
+            />
+          )
+        }
+        return (
+          <MatchingPage
+            initialMatchId={route.matchId}
+            initialResumeId={route.matchId ? undefined : route.resumeId}
+            canAnalyze={canRunMatchingWithResume(currentWorkspace.role)}
+            canUseResume={canRunMatchingWithResume(currentWorkspace.role)}
+            onMatchSelected={(matchId) =>
+              commitRoute({ section: 'matching', matchId })
+            }
+            onMatchClosed={() => commitRoute({ section: 'matching' })}
+            onOpenResume={(resumeId) =>
+              commitRoute({ section: 'resumes', resumeId })
+            }
+            onOpenDevelopmentPlan={(matchId, view, artifactId) =>
+              commitRoute(
+                view === 'recommendations' && artifactId
+                  ? { section: 'matching', matchId, recommendationId: artifactId }
+                  : view === 'learning-path' && artifactId
+                    ? { section: 'matching', matchId, learningPathId: artifactId }
+                    : { section: 'matching', matchId, developmentView: view },
+              )
+            }
+          />
+        )
       case 'jobs':
+        if (route.jobEvidenceQuality && route.jobId) {
+          return (
+            <EvidenceQualityPage
+              key={route.jobId}
+              jobId={route.jobId}
+              onBack={() =>
+                commitRoute({ section: 'jobs', jobId: route.jobId })
+              }
+            />
+          )
+        }
         return (
           <JobsPage
             initialJobId={route.jobId}
@@ -332,6 +496,13 @@ function WorkbenchApp({
             }
             onJobClosed={() =>
               commitRoute({ section: 'jobs' })
+            }
+            onOpenEvidenceQuality={(jobId) =>
+              commitRoute({
+                section: 'jobs',
+                jobId,
+                jobEvidenceQuality: true,
+              })
             }
           />
         )
@@ -375,7 +546,15 @@ function WorkbenchApp({
           >
             <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
           </button>
-          <a className="app-brand app-brand__home" href="/app" aria-label="返回任务工作台">
+          <a
+            className="app-brand app-brand__home"
+            href="/app"
+            aria-label="返回任务工作台"
+            onClick={(event) => {
+              event.preventDefault()
+              selectSection('dashboard')
+            }}
+          >
             <span className="app-brand__mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
             <span className="app-brand__name">ARTIFEX</span>
             <span className="app-brand__divider" aria-hidden="true" />
@@ -399,8 +578,8 @@ function WorkbenchApp({
             currentWorkspace={currentWorkspace}
             switchingWorkspaceId={switchingWorkspaceId}
             isLogoutPending={isLogoutPending}
-            onSwitchWorkspace={onSwitchWorkspace}
-            onLogout={onLogout}
+            onSwitchWorkspace={handleWorkspaceSwitch}
+            onLogout={handleLogout}
           />
         </div>
       </header>
@@ -555,6 +734,9 @@ function WorkbenchApp({
               {route.sourceId && <><span aria-hidden="true">/</span><code>{route.sourceId}</code></>}
               {route.importTaskId && <><span aria-hidden="true">/</span><code>{route.importTaskId}</code></>}
               {route.jobId && <><span aria-hidden="true">/</span><code>{route.jobId}</code></>}
+              {route.jobEvidenceQuality && <><span aria-hidden="true">/</span><span>证据质量</span></>}
+              {route.resumeId && <><span aria-hidden="true">/</span><code>{route.resumeId}</code></>}
+              {route.matchId && <><span aria-hidden="true">/</span><code>{route.matchId}</code></>}
             </nav>
           )}
           {renderWorkspaceContent()}

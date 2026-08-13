@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  FileUser,
   LayoutGrid,
   MoreHorizontal,
   Network,
@@ -23,6 +24,7 @@ export type NavigationIconName =
   | 'database'
   | 'dictionary'
   | 'imports'
+  | 'resume'
   | 'review'
   | 'quality'
   | 'insights'
@@ -44,6 +46,7 @@ const sharedSidebarIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   dashboard: Workflow,
   dictionary: BookOpen,
   imports: Download,
+  resume: FileUser,
   review: CheckSquare,
   quality: WandSparkles,
   insights: FileText,
