@@ -13,7 +13,9 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260809_0028"]
+    assert script.get_heads() == ["20260813_0030"]
+    assert script.get_revision("20260813_0030").down_revision == "20260813_0029"
+    assert script.get_revision("20260813_0029").down_revision == "20260809_0028"
     assert script.get_revision("20260809_0028").down_revision == "20260809_0027"
     assert script.get_revision("20260809_0027").down_revision == "20260809_0026"
     assert script.get_revision("20260809_0026").down_revision == "20260808_0025"
@@ -28,6 +30,79 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_agent_control_plane_migration_preserves_f1a_boundaries() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260813_0029_create_agent_control_plane.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    create_order = [
+        'op.create_table(\n        "agent_sessions"',
+        'op.create_table(\n        "agent_runs"',
+        'op.create_table(\n        "agent_supervision_sessions"',
+        'op.create_table(\n        "agent_messages"',
+        'op.create_table(\n        "agent_run_events"',
+    ]
+    drop_order = [
+        'op.drop_table("agent_run_events")',
+        'op.drop_table("agent_messages")',
+        'op.drop_table("agent_supervision_sessions")',
+        'op.drop_table("agent_runs")',
+        'op.drop_table("agent_sessions")',
+    ]
+
+    assert [upgrade.index(statement) for statement in create_order] == sorted(
+        upgrade.index(statement) for statement in create_order
+    )
+    assert [downgrade.index(statement) for statement in drop_order] == sorted(
+        downgrade.index(statement) for statement in drop_order
+    )
+    assert 'sa.Column("request_digest", sa.String(length=64), nullable=False)' in upgrade
+    assert "ck_agent_runs_request_digest" in upgrade
+    assert "pause_requested" in upgrade
+    assert "uq_agent_runs_session_idempotency" in upgrade
+    assert "uq_agent_messages_pending_input_response" in upgrade
+    assert "ck_agent_run_events_hash_chain" in upgrade
+    assert 'op.create_table(\n        "checkpoints"' not in upgrade
+    assert 'op.create_table(\n        "checkpoint_blobs"' not in upgrade
+    assert 'op.create_table(\n        "checkpoint_writes"' not in upgrade
+
+
+def test_agent_run_lease_migration_is_additive_and_backfills_existing_runs() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260813_0030_add_agent_run_leases.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"next_attempt_at"' in upgrade
+    assert '"recovery_count"' in upgrade
+    assert 'op.create_table(\n        "agent_run_leases"' in upgrade
+    assert "fk_agent_run_leases_workspace_run" in upgrade
+    assert "ck_agent_run_leases_active_shape" in upgrade
+    assert "ix_agent_runs_recovery_due" in upgrade
+    assert "ix_agent_run_leases_expiry" in upgrade
+    assert "UPDATE agent_runs SET next_attempt_at = created_at" in upgrade
+    assert "INSERT INTO agent_run_leases" in upgrade
+    assert downgrade.index('op.drop_table("agent_run_leases")') < downgrade.index(
+        'op.drop_column("agent_runs", "next_attempt_at")'
+    )
+    assert 'op.create_table(\n        "checkpoints"' not in upgrade
 
 
 def test_workspace_scope_downgrade_guard_runs_before_schema_changes() -> None:

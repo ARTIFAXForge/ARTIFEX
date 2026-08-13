@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, Protocol, TypedDict, cast
 
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 
 from artifex.agent.budgets import (
     after_planner,
@@ -30,6 +33,7 @@ from artifex.agent.contracts import (
 from artifex.agent.planner import AgentTurnPlanner, PlannerExecutionError
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry, invocation_signature
 from artifex.agent.errors import ToolNotFoundError
+from artifex.identity.permissions import Permission
 
 
 AGENT_GRAPH_VERSION = "agent-query-graph/1.0.0"
@@ -52,8 +56,18 @@ class AgentGraphState(TypedDict, total=False):
     planner_prompt_version: str | None
 
 
+class CurrentAgentAuthorizationPort(Protocol):
+    """Reload server-owned authorization immediately before an external call."""
+
+    async def refresh(
+        self,
+        request: AgentRunRequest,
+        previous: AgentAuthorizationSnapshot,
+    ) -> AgentAuthorizationSnapshot: ...
+
+
 class AgentQueryGraph:
-    """In-memory F0 graph; durable Run ownership is intentionally out of scope."""
+    """One Agent loop that can run in-memory or behind a fenced checkpointer."""
 
     def __init__(
         self,
@@ -61,19 +75,76 @@ class AgentQueryGraph:
         registry: ToolRegistry,
         pipeline: ToolCallPipeline,
         capabilities: AgentRuntimeCapabilities,
+        *,
+        checkpointer: BaseCheckpointSaver | None = None,
+        authorization_port: CurrentAgentAuthorizationPort | None = None,
     ) -> None:
         self._planner = planner
         self._registry = registry
         self._pipeline = pipeline
         self._capabilities = capabilities
-        self._compiled = self._build()
+        self._authorization_port = authorization_port
+        self._compiled = self._build(checkpointer)
 
     async def ainvoke(
         self,
         request: AgentRunRequest,
         authorization: AgentAuthorizationSnapshot,
     ) -> AgentGraphState:
-        initial: AgentGraphState = {
+        return await self.ainvoke_durable(
+            request,
+            authorization,
+            checkpoint_config=None,
+        )
+
+    async def ainvoke_durable(
+        self,
+        request: AgentRunRequest,
+        authorization: AgentAuthorizationSnapshot,
+        *,
+        checkpoint_config: RunnableConfig | None,
+        resume: bool = False,
+    ) -> AgentGraphState:
+        """Start or resume one attempt without ever selecting Saver ``latest``.
+
+        A resumed attempt must carry the exact, authoritative checkpoint id
+        published on ``AgentRun``. The first attempt passes an explicit thread
+        and namespace config without ``checkpoint_id`` and starts from the
+        JSON-safe initial state.
+        """
+
+        if resume and not _has_exact_checkpoint(checkpoint_config):
+            raise ValueError("durable Agent resume requires an exact checkpoint id")
+        graph_config: RunnableConfig = dict(checkpoint_config or {})
+        graph_config["recursion_limit"] = max(
+            10,
+            request.budget.max_turns * 3 + 5,
+        )
+        # A checkpoint contains the authorization snapshot that was current
+        # when it was written. It is audit evidence, never execution authority.
+        # Every resumed attempt overwrites it with the server-owned snapshot
+        # loaded immediately before execution. Command keeps LangGraph's exact
+        # pending-task resume semantics while updating state atomically.
+        graph_input = (
+            Command(
+                update={
+                    "authorization": authorization.model_dump(mode="json"),
+                }
+            )
+            if resume
+            else self.initial_state(request, authorization)
+        )
+        return cast(
+            AgentGraphState,
+            await self._compiled.ainvoke(graph_input, config=graph_config),
+        )
+
+    @staticmethod
+    def initial_state(
+        request: AgentRunRequest,
+        authorization: AgentAuthorizationSnapshot,
+    ) -> AgentGraphState:
+        return {
             "graph_version": AGENT_GRAPH_VERSION,
             "request": request.model_dump(mode="json"),
             "authorization": authorization.model_dump(mode="json"),
@@ -87,17 +158,8 @@ class AgentQueryGraph:
             "planner_model": None,
             "planner_prompt_version": None,
         }
-        return cast(
-            AgentGraphState,
-            await self._compiled.ainvoke(
-                initial,
-                config={
-                    "recursion_limit": max(10, request.budget.max_turns * 3 + 5),
-                },
-            ),
-        )
 
-    def _build(self):
+    def _build(self, checkpointer: BaseCheckpointSaver | None):
         builder = StateGraph(AgentGraphState)
         builder.add_node("plan", self._plan_node)
         builder.add_node("execute_tools", self._execute_tools_node)
@@ -112,17 +174,25 @@ class AgentQueryGraph:
             self._route_after_tools,
             {"plan": "plan", "done": END},
         )
-        return builder.compile(name="artifex_agent_query_f0")
+        return builder.compile(
+            checkpointer=checkpointer,
+            name="artifex_agent_query_f0",
+        )
 
     async def _plan_node(self, state: AgentGraphState) -> AgentGraphState:
         request = AgentRunRequest.model_validate(state["request"])
-        authorization = AgentAuthorizationSnapshot.model_validate(
-            state["authorization"]
+        authorization = await self._current_authorization(
+            request,
+            AgentAuthorizationSnapshot.model_validate(state["authorization"]),
         )
+        authorization_update = _authorization_update(authorization)
+        denied = self._runtime_preflight(request, authorization)
+        if denied is not None:
+            return {**authorization_update, **denied}
         budget_state = BudgetState.model_validate(state["budget_state"])
         exhausted = before_planner(request.budget, budget_state)
         if exhausted is not None:
-            return _budget_terminal(exhausted.value)
+            return {**authorization_update, **_budget_terminal(exhausted.value)}
 
         observations = tuple(
             ToolObservation.model_validate(item)
@@ -157,10 +227,12 @@ class AgentQueryGraph:
             exhausted = after_planner(request.budget, budget_state)
             if exhausted is not None:
                 return {
+                    **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
                     **_budget_terminal(exhausted.value),
                 }
             return {
+                **authorization_update,
                 "budget_state": budget_state.model_dump(mode="json"),
                 "terminal_reason": TerminalReason.FAILED.value,
                 "error_code": error.error_code,
@@ -169,6 +241,7 @@ class AgentQueryGraph:
 
         budget_state = record_planner_usage(budget_state, planned.usage)
         base: AgentGraphState = {
+            **authorization_update,
             "budget_state": budget_state.model_dump(mode="json"),
             "planner_model": planned.model_name,
             "planner_prompt_version": planned.prompt_version,
@@ -214,25 +287,31 @@ class AgentQueryGraph:
         )
         budget_state = BudgetState.model_validate(state["budget_state"])
         observations = list(state.get("observations", []))
-        context = ToolExecutionContext(
-            run_id=request.run_id,
-            authorization_snapshot_ref=authorization.snapshot_ref,
-            workspace_id=authorization.workspace_id,
-            actor_id=authorization.actor_id,
-            purpose=request.purpose,
-            mode=request.mode,
-            permissions=authorization.permissions,
-            enabled_decision_sources=self._capabilities.enabled_decision_sources,
-            maximum_tool_risk=self._capabilities.maximum_tool_risk,
-        )
 
         observed_call_ids = {
             item["call_id"] for item in observations if "call_id" in item
         }
         for raw_call in state.get("pending_calls", []):
+            # The checkpoint snapshot is audit evidence only. Reload current
+            # Workspace/RBAC state for every individual Tool invocation so a
+            # multi-call turn cannot continue after membership or role revocation.
+            authorization = await self._current_authorization(
+                request,
+                authorization,
+            )
+            authorization_update = _authorization_update(authorization)
+            denied = self._runtime_preflight(request, authorization)
+            if denied is not None:
+                return {
+                    **authorization_update,
+                    "budget_state": budget_state.model_dump(mode="json"),
+                    "observations": observations,
+                    **denied,
+                }
             call = ProposedToolCall.model_validate(raw_call)
             if call.call_id in observed_call_ids:
                 return {
+                    **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
                     "observations": observations,
                     "pending_calls": [],
@@ -269,16 +348,31 @@ class AgentQueryGraph:
                     ).model_dump(mode="json")
                 )
                 return {
+                    **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
                     "observations": observations,
                     "pending_calls": [],
                     **_budget_terminal(reservation.exhausted.value),
                 }
             budget_state = reservation.state
+            context = ToolExecutionContext(
+                run_id=request.run_id,
+                authorization_snapshot_ref=authorization.snapshot_ref,
+                workspace_id=authorization.workspace_id,
+                actor_id=authorization.actor_id,
+                purpose=request.purpose,
+                mode=request.mode,
+                permissions=authorization.permissions,
+                enabled_decision_sources=(
+                    self._capabilities.enabled_decision_sources
+                ),
+                maximum_tool_risk=self._capabilities.maximum_tool_risk,
+            )
             observation = await self._pipeline.execute(call, context=context)
             observations.append(observation.model_dump(mode="json"))
             if observation.status is ObservationStatus.WAITING_HUMAN:
                 return {
+                    **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
                     "observations": observations,
                     "pending_calls": [],
@@ -287,6 +381,7 @@ class AgentQueryGraph:
                 }
             if observation.status is ObservationStatus.WAITING_AI:
                 return {
+                    **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
                     "observations": observations,
                     "pending_calls": [],
@@ -294,6 +389,7 @@ class AgentQueryGraph:
                     "terminal_reason": TerminalReason.WAITING_AI.value,
                 }
         return {
+            **_authorization_update(authorization),
             "budget_state": budget_state.model_dump(mode="json"),
             "observations": observations,
             "pending_calls": [],
@@ -311,6 +407,45 @@ class AgentQueryGraph:
             return "done"
         return "plan"
 
+    def _runtime_preflight(
+        self,
+        request: AgentRunRequest,
+        authorization: AgentAuthorizationSnapshot,
+    ) -> AgentGraphState | None:
+        """Fail closed at every node that can call a model or Tool."""
+
+        if request.mode not in self._capabilities.enabled_modes:
+            return {
+                "terminal_reason": TerminalReason.DENIED.value,
+                "error_code": "AGENT_MODE_DISABLED",
+                "pending_calls": [],
+            }
+        if Permission.AGENT_RUN not in authorization.permissions:
+            return {
+                "terminal_reason": TerminalReason.DENIED.value,
+                "error_code": "AGENT_PERMISSION_MISSING",
+                "pending_calls": [],
+            }
+        return None
+
+    async def _current_authorization(
+        self,
+        request: AgentRunRequest,
+        previous: AgentAuthorizationSnapshot,
+    ) -> AgentAuthorizationSnapshot:
+        port = self._authorization_port
+        if port is None:
+            return previous
+        current = AgentAuthorizationSnapshot.model_validate(
+            await port.refresh(request, previous)
+        )
+        if (
+            current.actor_id != previous.actor_id
+            or current.workspace_id != previous.workspace_id
+        ):
+            raise ValueError("Agent authorization refresh changed actor binding")
+        return current
+
 
 def _budget_terminal(limit: str) -> AgentGraphState:
     return {
@@ -320,4 +455,27 @@ def _budget_terminal(limit: str) -> AgentGraphState:
     }
 
 
-__all__ = ["AGENT_GRAPH_VERSION", "AgentGraphState", "AgentQueryGraph"]
+def _authorization_update(
+    authorization: AgentAuthorizationSnapshot,
+) -> AgentGraphState:
+    return {"authorization": authorization.model_dump(mode="json")}
+
+
+def _has_exact_checkpoint(config: RunnableConfig | None) -> bool:
+    if config is None:
+        return False
+    configurable = config.get("configurable")
+    return bool(
+        isinstance(configurable, dict)
+        and configurable.get("thread_id")
+        and isinstance(configurable.get("checkpoint_ns", ""), str)
+        and configurable.get("checkpoint_id")
+    )
+
+
+__all__ = [
+    "AGENT_GRAPH_VERSION",
+    "AgentGraphState",
+    "AgentQueryGraph",
+    "CurrentAgentAuthorizationPort",
+]

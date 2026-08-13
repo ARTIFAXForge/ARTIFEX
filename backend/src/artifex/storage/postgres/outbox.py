@@ -113,6 +113,14 @@ class OutboxRepository:
             payload={"task_id": task_id},
         )
 
+    def enqueue_agent_run_wakeup(self, run_id: str) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.AGENT_RUN_WAKEUP,
+            aggregate_type="agent_run",
+            aggregate_id=run_id,
+            payload={"run_id": run_id},
+        )
+
     def enqueue(
         self,
         *,
@@ -136,13 +144,11 @@ class OutboxRepository:
     async def claim_next_event(
         self,
         *,
-        event_types: Sequence[OutboxEventType | str] | None = None,
+        event_types: Sequence[OutboxEventType | str],
         now: datetime | None = None,
     ) -> OutboxEvent | None:
         claimed_at = now or datetime.now(UTC)
-        normalized_event_types = _normalize_event_types(event_types)
-        if event_types is not None and not normalized_event_types:
-            return None
+        normalized_event_types = _require_event_types(event_types)
         statement = self._claim_statement(
             event_types=normalized_event_types,
             claimed_at=claimed_at,
@@ -164,9 +170,7 @@ class OutboxRepository:
             raise ValueError("Outbox worker_id cannot be empty")
         if lease_duration <= timedelta(0):
             raise ValueError("Outbox lease duration must be positive")
-        normalized_event_types = _normalize_event_types(event_types)
-        if not normalized_event_types:
-            return None
+        normalized_event_types = _require_event_types(event_types)
         claimed_at = now or datetime.now(UTC)
         event = await self._session.scalar(
             self._lease_claim_statement(
@@ -198,15 +202,13 @@ class OutboxRepository:
     async def claim_events(
         self,
         *,
-        event_types: Sequence[OutboxEventType | str] | None = None,
+        event_types: Sequence[OutboxEventType | str],
         limit: int,
         now: datetime | None = None,
     ) -> tuple[OutboxEvent, ...]:
         if limit < 1:
             raise ValueError("Outbox claim limit must be at least 1")
-        normalized_event_types = _normalize_event_types(event_types)
-        if event_types is not None and not normalized_event_types:
-            return ()
+        normalized_event_types = _require_event_types(event_types)
         claimed_at = now or datetime.now(UTC)
         result = await self._session.scalars(
             self._claim_statement(
@@ -462,6 +464,17 @@ def _normalize_event_types(
     if event_types is None:
         return None
     return tuple(dict.fromkeys(str(event_type) for event_type in event_types))
+
+
+def _require_event_types(
+    event_types: Sequence[OutboxEventType | str],
+) -> tuple[str, ...]:
+    if isinstance(event_types, str):
+        raise ValueError("Outbox claim event types must be an explicit sequence")
+    normalized = _normalize_event_types(event_types)
+    if not normalized or any(not event_type.strip() for event_type in normalized):
+        raise ValueError("Outbox claim requires at least one explicit event type")
+    return normalized
 
 
 __all__ = ["OutboxEventClaim", "OutboxRepository"]

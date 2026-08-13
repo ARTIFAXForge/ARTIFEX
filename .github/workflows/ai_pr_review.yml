@@ -76,6 +76,7 @@ jobs:
         run: >-
           uv run pytest
           tests/integration/test_postgres_worker_coordination.py
+          tests/integration/test_agent_control_plane.py
 
   frontend-check:
     name: Frontend quality

@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import cast
 
 import httpx2
@@ -20,6 +21,14 @@ from artifex.cleaning import (
     RapidOcrDocumentConverter,
     RoutedDocumentConverter,
 )
+from artifex.agent.control import (
+    AgentRuntimeReadiness,
+    RunControlService,
+)
+from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
+from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
+from artifex.agent.runtime import DurableAgentGraphRunner
+from artifex.agent.worker import AgentWorker, GraphAttemptRunner
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
@@ -73,11 +82,13 @@ from artifex.storage.neo4j import (
 )
 from artifex.storage.postgres import (
     AsyncSessionFactory,
+    create_postgres_conninfo,
     create_postgres_engine,
     create_postgres_session_factory,
 )
 from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
+from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -97,6 +108,30 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_logger(self) -> type(logger):
         return logger
+
+    @provide(scope=Scope.APP)
+    def provide_agent_runtime_readiness(self) -> AgentRuntimeReadiness:
+        # The lifecycle owns this process-local source. It starts fail-closed;
+        # configuration alone can never make the API accept durable Runs.
+        return AgentRuntimeReadiness()
+
+    @provide(scope=Scope.APP)
+    async def provide_agent_checkpoint_resource(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[AgentCheckpointSaverResource]:
+        resource = AgentCheckpointSaverResource(
+            create_postgres_conninfo(settings),
+            min_size=settings.agent_checkpoint_pool_min_size,
+            max_size=settings.agent_checkpoint_pool_max_size,
+            connect_timeout=settings.agent_checkpoint_connect_timeout_seconds,
+            probe_timeout=settings.agent_checkpoint_probe_timeout_seconds,
+            close_timeout=settings.agent_checkpoint_close_timeout_seconds,
+        )
+        try:
+            yield resource
+        finally:
+            await resource.close()
 
     @provide(scope=Scope.APP)
     def provide_job_posting_cleaner(self) -> JobPostingCleaner:
@@ -394,6 +429,13 @@ class AppProvider(Provider):
         return OutboxRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_agent_control_repository(
+        self,
+        session: AsyncSession,
+    ) -> AgentControlRepository:
+        return AgentControlRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_audit_log_repository(
         self,
         session: AsyncSession,
@@ -432,6 +474,15 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> DataSourceService:
         return DataSourceService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_run_control_service(
+        self,
+        repository: AgentControlRepository,
+        outbox_repository: OutboxRepository,
+        readiness: AgentRuntimeReadiness,
+    ) -> RunControlService:
+        return RunControlService(repository, outbox_repository, readiness)
 
     @provide(scope=Scope.REQUEST)
     def provide_import_service(
@@ -649,6 +700,58 @@ class AppProvider(Provider):
             postgres_session_factory,
             neo4j_session_factory,
             settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_agent_turn_planner(
+        self,
+        llm_runtime: StructuredLLMRuntime,
+        llm_capacity_limiter: LLMCapacityLimiter,
+        settings: Settings,
+    ) -> AgentTurnPlanner:
+        return StructuredAgentTurnPlanner(
+            llm_runtime,
+            llm_capacity_limiter,
+            timeout_seconds=settings.llm_timeout_seconds,
+            retries=settings.llm_max_retries,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_agent_graph_attempt_runner(
+        self,
+        session_factory: AsyncSessionFactory,
+        checkpoint_resource: AgentCheckpointSaverResource,
+        planner: AgentTurnPlanner,
+        settings: Settings,
+    ) -> GraphAttemptRunner:
+        return DurableAgentGraphRunner(
+            session_factory,
+            checkpoint_resource.create_saver,
+            planner,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_agent_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        graph_runner: GraphAttemptRunner,
+        settings: Settings,
+    ) -> AgentWorker:
+        return AgentWorker(
+            session_factory,
+            graph_runner,
+            poll_interval=settings.agent_worker_poll_interval_seconds,
+            recovery_interval=settings.agent_recovery_sweep_interval_seconds,
+            run_lease_duration=timedelta(
+                seconds=settings.agent_run_lease_seconds
+            ),
+            heartbeat_interval=(
+                settings.agent_run_lease_renew_interval_seconds
+            ),
+            max_recoveries=settings.agent_run_max_recoveries,
+            retry_base_seconds=settings.agent_retry_base_seconds,
+            retry_max_seconds=settings.agent_retry_max_seconds,
         )
 
     @provide(scope=Scope.APP)
