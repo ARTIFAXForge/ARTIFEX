@@ -21,6 +21,9 @@ from starlette.exceptions import HTTPException
 from artifex.api.errors import ApiException
 from artifex.api.router import api_router
 from artifex.api.responses import api_error
+from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
+from artifex.agent.control import AgentRuntimeReadiness
+from artifex.agent.worker import AgentWorker
 from artifex.core.health import (
     HealthCheckService,
     format_health_report,
@@ -54,6 +57,8 @@ async def lifespan(
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
     resume_worker: ResumeWorker | None = None
+    agent_worker: AgentWorker | None = None
+    agent_readiness: AgentRuntimeReadiness | None = None
     bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
     worker_tasks: list[asyncio.Task[None]] = []
 
@@ -139,6 +144,43 @@ async def lifespan(
             )
 
         settings = await container.get(Settings)
+        agent_readiness = await container.get(AgentRuntimeReadiness)
+        agent_readiness.mark_not_ready()
+        if settings.agent_worker_enabled:
+            checkpoint_resource = await container.get(
+                AgentCheckpointSaverResource
+            )
+            # This is a read-only readiness probe. The schema is installed only
+            # by tools/setup_agent_checkpoints.py in a controlled deployment step.
+            await checkpoint_resource.start()
+            agent_readiness.mark_checkpointer_ready()
+            agent_worker = await container.get(AgentWorker)
+            if not await agent_worker.probe_run_lease_readiness():
+                raise RuntimeError(
+                    "Agent RunLease schema is unavailable; apply Alembic migration 0030"
+                )
+            agent_readiness.mark_run_lease_ready()
+            worker_task = asyncio.create_task(
+                agent_worker.run(),
+                name="artifex-agent-worker",
+            )
+            # Yield once so an immediate Worker startup failure cannot unlock
+            # the API. Runtime failures after startup fail readiness in the
+            # task callback before they are logged by shutdown handling.
+            await asyncio.sleep(0)
+            if worker_task.done():
+                await worker_task
+            worker_tasks.append(worker_task)
+            agent_readiness.mark_worker_ready()
+            worker_task.add_done_callback(
+                lambda task: _fail_agent_readiness_on_worker_exit(
+                    task,
+                    agent_readiness,
+                )
+            )
+            logger.success("Agent runtime is ready")
+        else:
+            logger.info("Agent worker is disabled; durable Run API remains unavailable")
         if settings.embedded_workers_enabled:
             import_worker = await container.get(ImportWorker)
             skill_resolution_worker = await container.get(SkillResolutionWorker)
@@ -169,27 +211,74 @@ async def lifespan(
         yield
 
     finally:
-        if bootstrap_credentials_handler is not None:
-            logging.getLogger().removeHandler(bootstrap_credentials_handler)
-            bootstrap_credentials_handler.close()
-        if import_worker is not None:
-            import_worker.stop()
-        if skill_resolution_worker is not None:
-            skill_resolution_worker.stop()
-        if graph_sync_worker is not None:
-            graph_sync_worker.stop()
-        if resume_worker is not None:
-            resume_worker.stop()
-        for worker_task in worker_tasks:
+        try:
+            if agent_readiness is not None:
+                agent_readiness.mark_not_ready()
+            if agent_worker is not None:
+                agent_worker.stop()
+            if bootstrap_credentials_handler is not None:
+                logging.getLogger().removeHandler(bootstrap_credentials_handler)
+                bootstrap_credentials_handler.close()
+            if import_worker is not None:
+                import_worker.stop()
+            if skill_resolution_worker is not None:
+                skill_resolution_worker.stop()
+            if graph_sync_worker is not None:
+                graph_sync_worker.stop()
+            if resume_worker is not None:
+                resume_worker.stop()
+            for worker_task in worker_tasks:
+                await _await_worker_shutdown(worker_task)
+        finally:
+            # A failed Worker task must never bypass APP-scope cleanup.  Its
+            # exception is observed and logged by _await_worker_shutdown while
+            # the container still closes every database/client/pool resource.
             try:
-                await asyncio.wait_for(worker_task, timeout=5)
-            except TimeoutError:
-                worker_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await worker_task
-        await container.close()
-        logger.info("Dishka container closed")
-        await logger.complete()
+                await container.close()
+                logger.info("Dishka container closed")
+            finally:
+                await logger.complete()
+
+
+async def _await_worker_shutdown(task: asyncio.Task[None]) -> None:
+    try:
+        await asyncio.wait_for(task, timeout=5)
+    except TimeoutError:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            try:
+                await task
+            except Exception as error:
+                logger.error(
+                    "Worker failed while being cancelled: task={}, error_type={}",
+                    task.get_name(),
+                    type(error).__name__,
+                )
+    except asyncio.CancelledError:
+        return
+    except Exception as error:
+        logger.error(
+            "Worker exited with an error during shutdown: task={}, error_type={}",
+            task.get_name(),
+            type(error).__name__,
+        )
+
+
+def _fail_agent_readiness_on_worker_exit(
+    task: asyncio.Task[None],
+    readiness: AgentRuntimeReadiness,
+) -> None:
+    """A stopped AgentWorker can no longer justify accepting durable Runs."""
+
+    readiness.mark_not_ready()
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error(
+            "Agent worker exited unexpectedly: error_type={}",
+            type(error).__name__,
+        )
 
 
 def create_app() -> FastAPI:

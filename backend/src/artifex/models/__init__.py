@@ -1,5 +1,17 @@
 """Domain and persistence models."""
 
+from artifex.models.agent import (
+    AgentMessage,
+    AgentMessageRole,
+    AgentMessageType,
+    AgentRun,
+    AgentRunEvent,
+    AgentRunLease,
+    AgentRunStatus,
+    AgentSession,
+    AgentSupervisionSession,
+    AgentSupervisionStatus,
+)
 from artifex.models.audit import AuditLog
 from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
@@ -75,6 +87,16 @@ from artifex.models.resume import (
 )
 
 __all__ = [
+    "AgentMessage",
+    "AgentMessageRole",
+    "AgentMessageType",
+    "AgentRun",
+    "AgentRunEvent",
+    "AgentRunLease",
+    "AgentRunStatus",
+    "AgentSession",
+    "AgentSupervisionSession",
+    "AgentSupervisionStatus",
     "AuditLog",
     "AuthIdentity",
     "AuthLoginThrottle",

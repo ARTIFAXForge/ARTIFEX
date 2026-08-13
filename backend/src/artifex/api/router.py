@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from artifex.api.routers.agent import router as agent_router
 from artifex.api.routers.audit import router as audit_router
 from artifex.api.routers.auth import router as auth_router
 from artifex.api.routers.data_sources import router as data_sources_router
@@ -24,6 +25,7 @@ from artifex.api.routers.workspaces import router as workspaces_router
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(health_router)
+api_router.include_router(agent_router)
 api_router.include_router(auth_router)
 api_router.include_router(sso_router)
 api_router.include_router(workspaces_router)

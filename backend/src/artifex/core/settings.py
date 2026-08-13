@@ -60,6 +60,7 @@ class Settings(BaseSettings):
         validation_alias="ARTIFEX_ENV",
     )
     embedded_workers_enabled: bool | None = None
+    agent_worker_enabled: bool = False
 
     llm_base_url: str
     llm_api_key: SecretStr
@@ -138,6 +139,18 @@ class Settings(BaseSettings):
     resume_max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
+    agent_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    agent_run_lease_seconds: float = Field(default=120.0, gt=0)
+    agent_run_lease_renew_interval_seconds: float = Field(default=30.0, gt=0)
+    agent_recovery_sweep_interval_seconds: float = Field(default=15.0, gt=0)
+    agent_run_max_recoveries: int = Field(default=10, ge=1, le=100)
+    agent_retry_base_seconds: float = Field(default=2.0, gt=0)
+    agent_retry_max_seconds: float = Field(default=60.0, gt=0)
+    agent_checkpoint_pool_min_size: int = Field(default=1, ge=1)
+    agent_checkpoint_pool_max_size: int = Field(default=4, ge=1)
+    agent_checkpoint_connect_timeout_seconds: float = Field(default=30.0, gt=0)
+    agent_checkpoint_probe_timeout_seconds: float = Field(default=5.0, gt=0)
+    agent_checkpoint_close_timeout_seconds: float = Field(default=5.0, gt=0)
     ocr_max_num_pages: int = Field(default=50, ge=1, le=1000)
     ocr_max_pixels_per_page: int = Field(
         default=25_000_000,
@@ -259,6 +272,24 @@ class Settings(BaseSettings):
             raise ValueError(
                 "graph_sync_lease_renew_interval_seconds 必须小于 "
                 "graph_sync_lease_seconds"
+            )
+        if (
+            self.agent_run_lease_renew_interval_seconds
+            >= self.agent_run_lease_seconds
+        ):
+            raise ValueError(
+                "agent_run_lease_renew_interval_seconds 必须小于 "
+                "agent_run_lease_seconds"
+            )
+        if self.agent_retry_max_seconds < self.agent_retry_base_seconds:
+            raise ValueError(
+                "agent_retry_max_seconds 必须大于等于 "
+                "agent_retry_base_seconds"
+            )
+        if self.agent_checkpoint_pool_max_size < self.agent_checkpoint_pool_min_size:
+            raise ValueError(
+                "agent_checkpoint_pool_max_size 必须大于等于 "
+                "agent_checkpoint_pool_min_size"
             )
         pool_capacity = self.postgres_pool_size + self.postgres_max_overflow
         if pool_capacity < 2:

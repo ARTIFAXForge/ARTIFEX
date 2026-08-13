@@ -9,6 +9,9 @@ from fastapi.testclient import TestClient
 
 from artifex.api.errors import ApiException
 from artifex.api.routers.health import dependency_health_check
+from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
+from artifex.agent.control import AgentRuntimeReadiness
+from artifex.agent.worker import AgentWorker
 from artifex.core.health import HealthCheckService
 from artifex.core.logging import redact_log_message
 from artifex.core.settings import Settings
@@ -21,10 +24,24 @@ from artifex.identity.bootstrap import (
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
-from artifex.main import create_app, lifespan
+from artifex.main import _await_worker_shutdown, create_app, lifespan
 
 
 REQUEST_ID_PATTERN = re.compile(r"^req_[0-9a-f]{32}$")
+
+
+def test_failed_worker_task_is_observed_without_aborting_cleanup() -> None:
+    async def exercise() -> None:
+        async def fail() -> None:
+            raise RuntimeError("worker crashed")
+
+        task = asyncio.create_task(fail(), name="failed-worker")
+        await asyncio.sleep(0)
+        await _await_worker_shutdown(task)
+        assert task.done()
+        assert isinstance(task.exception(), RuntimeError)
+
+    asyncio.run(exercise())
 
 
 def test_oauth_query_credentials_are_redacted_from_logs() -> None:
@@ -363,12 +380,15 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     )
     runtime_settings = MagicMock(spec=Settings)
     runtime_settings.embedded_workers_enabled = True
+    runtime_settings.agent_worker_enabled = False
+    agent_readiness = AgentRuntimeReadiness()
     container = MagicMock()
     container.get = AsyncMock(
         side_effect=[
             health_service,
             owner_bootstrap,
             runtime_settings,
+            agent_readiness,
             import_worker,
             skill_resolution_worker,
             graph_sync_worker,
@@ -433,9 +453,16 @@ def test_lifespan_can_run_as_api_only_without_resolving_workers() -> None:
     owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=None)
     runtime_settings = MagicMock(spec=Settings)
     runtime_settings.embedded_workers_enabled = False
+    runtime_settings.agent_worker_enabled = False
+    agent_readiness = AgentRuntimeReadiness()
     container = MagicMock()
     container.get = AsyncMock(
-        side_effect=[health_service, owner_bootstrap, runtime_settings]
+        side_effect=[
+            health_service,
+            owner_bootstrap,
+            runtime_settings,
+            agent_readiness,
+        ]
     )
     container.close = AsyncMock()
     app = MagicMock()
@@ -455,9 +482,138 @@ def test_lifespan_can_run_as_api_only_without_resolving_workers() -> None:
         HealthCheckService,
         OwnerBootstrapService,
         Settings,
+        AgentRuntimeReadiness,
     ]
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
+
+
+def test_lifespan_enables_agent_runs_only_after_all_live_probes() -> None:
+    health_service = MagicMock(spec=HealthCheckService)
+    health_service.check_dependencies = AsyncMock(
+        return_value={
+            "status": "ok",
+            "dependencies": {
+                "postgres": {"status": "ok", "latency_ms": 1},
+                "neo4j": {"status": "ok", "latency_ms": 1},
+                "vector_store": {
+                    "status": "ok",
+                    "latency_ms": 1,
+                    "collections": 0,
+                    "transport": "http",
+                },
+                "llm": {"status": "ok", "latency_ms": 1},
+            },
+        }
+    )
+    owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
+    owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=None)
+    settings = MagicMock(spec=Settings)
+    settings.agent_worker_enabled = True
+    settings.embedded_workers_enabled = False
+    readiness = AgentRuntimeReadiness()
+    checkpoint = MagicMock(spec=AgentCheckpointSaverResource)
+    checkpoint.start = AsyncMock()
+    agent_worker = MagicMock(spec=AgentWorker)
+    agent_worker.probe_run_lease_readiness = AsyncMock(return_value=True)
+    stop = asyncio.Event()
+
+    async def run_worker() -> None:
+        await stop.wait()
+
+    agent_worker.run = AsyncMock(side_effect=run_worker)
+    agent_worker.stop.side_effect = stop.set
+    container = MagicMock()
+    container.get = AsyncMock(
+        side_effect=[
+            health_service,
+            owner_bootstrap,
+            settings,
+            readiness,
+            checkpoint,
+            agent_worker,
+        ]
+    )
+    container.close = AsyncMock()
+    app = MagicMock()
+    app.state.dishka_container = container
+
+    async def exercise() -> None:
+        async with lifespan(app):
+            assert readiness.accepts_runs is True
+            checkpoint.start.assert_awaited_once_with()
+            agent_worker.probe_run_lease_readiness.assert_awaited_once_with()
+        assert readiness.accepts_runs is False
+
+    with patch("artifex.main.logger.complete", new_callable=AsyncMock):
+        asyncio.run(exercise())
+
+    agent_worker.stop.assert_called_once_with()
+    container.close.assert_awaited_once_with()
+
+
+def test_lifespan_closes_app_resources_after_agent_worker_crash() -> None:
+    health_service = MagicMock(spec=HealthCheckService)
+    health_service.check_dependencies = AsyncMock(
+        return_value={
+            "status": "ok",
+            "dependencies": {
+                "postgres": {"status": "ok", "latency_ms": 1},
+                "neo4j": {"status": "ok", "latency_ms": 1},
+                "vector_store": {
+                    "status": "ok",
+                    "latency_ms": 1,
+                    "collections": 0,
+                    "transport": "http",
+                },
+                "llm": {"status": "ok", "latency_ms": 1},
+            },
+        }
+    )
+    owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
+    owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=None)
+    settings = MagicMock(spec=Settings)
+    settings.agent_worker_enabled = True
+    settings.embedded_workers_enabled = False
+    readiness = AgentRuntimeReadiness()
+    checkpoint = MagicMock(spec=AgentCheckpointSaverResource)
+    checkpoint.start = AsyncMock()
+    agent_worker = MagicMock(spec=AgentWorker)
+    agent_worker.probe_run_lease_readiness = AsyncMock(return_value=True)
+    crash = asyncio.Event()
+
+    async def run_worker() -> None:
+        await crash.wait()
+        raise RuntimeError("agent worker crashed")
+
+    agent_worker.run = AsyncMock(side_effect=run_worker)
+    container = MagicMock()
+    container.get = AsyncMock(
+        side_effect=[
+            health_service,
+            owner_bootstrap,
+            settings,
+            readiness,
+            checkpoint,
+            agent_worker,
+        ]
+    )
+    container.close = AsyncMock()
+    app = MagicMock()
+    app.state.dishka_container = container
+
+    async def exercise() -> None:
+        async with lifespan(app):
+            assert readiness.accepts_runs is True
+            crash.set()
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert readiness.accepts_runs is False
+
+    with patch("artifex.main.logger.complete", new_callable=AsyncMock):
+        asyncio.run(exercise())
+
+    container.close.assert_awaited_once_with()
 
 
 def test_generated_openapi_uses_versioned_api_paths() -> None:
@@ -467,6 +623,13 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
 
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
+        "/api/v1/agent/runs/{run_id}",
+        "/api/v1/agent/runs/{run_id}/cancel",
+        "/api/v1/agent/runs/{run_id}/events",
+        "/api/v1/agent/runs/{run_id}/pause",
+        "/api/v1/agent/runs/{run_id}/resume",
+        "/api/v1/agent/sessions",
+        "/api/v1/agent/sessions/{session_id}/runs",
         "/api/v1/audit-logs",
         "/api/v1/auth/bootstrap/complete",
         "/api/v1/auth/invitations/accept",

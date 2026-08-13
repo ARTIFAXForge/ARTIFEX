@@ -1274,7 +1274,23 @@ def test_accept_invitation_locks_normalized_email_before_account_lookup() -> Non
     repository.get_workspace = AsyncMock(return_value=workspace)
     repository.lock_email_identity = AsyncMock()
     repository.get_user_by_email = AsyncMock(return_value=None)
-    repository.get_membership = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+
+    async def get_membership_after_account_dependencies(
+        workspace_id: str,
+        user_id: str,
+        *,
+        for_update: bool = False,
+    ) -> None:
+        assert workspace_id == "ws_1"
+        assert user_id.startswith("usr_")
+        assert for_update is True
+        assert repository.flush.await_count == 3
+        return None
+
+    repository.get_membership = AsyncMock(
+        side_effect=get_membership_after_account_dependencies
+    )
     repository.get_organization_membership = AsyncMock(return_value=None)
     service = AuthService(repository, PasswordHasher(), _settings())
 
@@ -1288,6 +1304,14 @@ def test_accept_invitation_locks_normalized_email_before_account_lookup() -> Non
 
     repository.lock_email_identity.assert_awaited_once_with(
         "member@example.com"
+    )
+    assert repository.flush.await_count == 3
+    dependency_calls = repository.add.call_args_list[:3]
+    assert all(len(item.args) == 1 for item in dependency_calls)
+    assert isinstance(dependency_calls[0].args[0], User)
+    assert isinstance(dependency_calls[1].args[0], AuthIdentity)
+    assert isinstance(
+        dependency_calls[2].args[0], LocalPasswordCredential
     )
     assert invitation.accepted_at is not None
 

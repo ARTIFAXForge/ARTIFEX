@@ -1,0 +1,604 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from artifex.agent import runtime as runtime_module
+from artifex.agent.contracts import (
+    AgentBudget,
+    BudgetState,
+    SupervisionMode,
+    TerminalReason,
+)
+from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.query import AgentQueryGraph
+from artifex.agent.runtime import (
+    F1B_RUNTIME_CAPABILITIES,
+    F1B_TOOL_REGISTRY,
+    AgentRuntimeActorRejectedError,
+    AgentRuntimeContextError,
+    DurableAgentGraphRunner,
+    PostgresCurrentAgentAuthorizationPort,
+)
+from artifex.agent.tools import ToolCallPipeline
+from artifex.agent.worker import AttemptOutcomeStatus
+from artifex.core.settings import Settings
+from artifex.identity.permissions import Permission
+from artifex.models.agent import (
+    AgentMessage,
+    AgentMessageRole,
+    AgentMessageType,
+    AgentRun,
+    AgentRunStatus,
+    AgentSupervisionStatus,
+)
+from artifex.models.identity import User, Workspace, WorkspaceMembership
+from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.agent import CheckpointHead, RunLeaseClaim
+
+
+NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
+
+
+class _ExecuteResult:
+    def __init__(self, row: tuple[object, ...] | None) -> None:
+        self._row = row
+
+    def one_or_none(self) -> tuple[object, ...] | None:
+        return self._row
+
+
+class _FakeSession:
+    def __init__(self, row: tuple[object, ...] | None) -> None:
+        self.info: dict[str, object] = {}
+        self.row = row
+        self.statement: object | None = None
+        self.rollback_count = 0
+        self.exited = False
+
+    async def __aenter__(self) -> _FakeSession:
+        return self
+
+    async def __aexit__(
+        self,
+        _exc_type: object,
+        _exc: object,
+        _traceback: object,
+    ) -> None:
+        self.exited = True
+
+    async def execute(self, statement: object) -> _ExecuteResult:
+        self.statement = statement
+        return _ExecuteResult(self.row)
+
+    async def rollback(self) -> None:
+        self.rollback_count += 1
+
+
+class _FakeSessionFactory:
+    def __init__(self, rows: list[tuple[object, ...] | None]) -> None:
+        self._rows = iter(rows)
+        self.sessions: list[_FakeSession] = []
+
+    def __call__(self) -> _FakeSession:
+        session = _FakeSession(next(self._rows))
+        self.sessions.append(session)
+        return session
+
+
+class _NeverPlanner:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def plan(self, _request: object) -> object:
+        self.calls += 1
+        raise AssertionError("revoked authorization must not reach the planner")
+
+
+def _settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "environment": "production",
+        "auth_mode": "required",
+        "auth_dev_workspace_id": "ws-1",
+    }
+    values.update(overrides)
+    return cast(Settings, SimpleNamespace(**values))
+
+
+def _run(
+    *,
+    actor_type: str = "user",
+    actor_id: str = "user-1",
+) -> AgentRun:
+    return AgentRun(
+        run_id="run-1",
+        workspace_id="ws-1",
+        session_id="session-1",
+        created_by_actor_type=actor_type,
+        created_by_actor_id=actor_id,
+        contract_version="artifex-agent/1.0",
+        workflow_name="general",
+        workflow_version="1.0",
+        purpose="answer the user",
+        requested_mode=SupervisionMode.ASK_ME.value,
+        effective_mode=SupervisionMode.ASK_ME.value,
+        status=AgentRunStatus.RUNNING.value,
+        budget_schema_version="artifex-agent-budget/1.0",
+        budget_limits=AgentBudget().model_dump(mode="json"),
+        created_at=NOW,
+        updated_at=NOW + timedelta(seconds=1),
+    )
+
+
+def _message(
+    *,
+    actor_type: str = "user",
+    actor_id: str = "user-1",
+) -> AgentMessage:
+    return AgentMessage(
+        message_id="message-1",
+        workspace_id="ws-1",
+        session_id="session-1",
+        run_id="run-1",
+        sequence=1,
+        role=AgentMessageRole.USER.value,
+        message_type=AgentMessageType.USER_MESSAGE.value,
+        content_schema_version="artifex-agent-message/1.0",
+        content={"text": "hello"},
+        actor_type=actor_type,
+        actor_id=actor_id,
+        created_at=NOW,
+    )
+
+
+def _user(*, status: str = "active") -> User:
+    return User(
+        user_id="user-1",
+        email="user@example.com",
+        email_normalized="user@example.com",
+        display_name="User",
+        status=status,
+        updated_at=NOW + timedelta(seconds=2),
+    )
+
+
+def _workspace() -> Workspace:
+    return Workspace(
+        workspace_id="ws-1",
+        organization_id="org-1",
+        name="Workspace",
+        slug="workspace",
+        reviewer_can_run_agent=False,
+        deleted_at=None,
+        updated_at=NOW + timedelta(seconds=3),
+    )
+
+
+def _membership(*, role: str = "owner") -> WorkspaceMembership:
+    return WorkspaceMembership(
+        workspace_id="ws-1",
+        user_id="user-1",
+        role=role,
+        updated_at=NOW + timedelta(seconds=4),
+    )
+
+
+def _claim(
+    *,
+    attempt_count: int = 1,
+    checkpoint_head: CheckpointHead | None = None,
+) -> RunLeaseClaim:
+    return RunLeaseClaim(
+        run_id="run-1",
+        workspace_id="ws-1",
+        session_id="session-1",
+        supervision_session_id="supervision-1",
+        worker_id="worker-1",
+        attempt_count=attempt_count,
+        claimed_at=NOW + timedelta(seconds=attempt_count),
+        locked_until=NOW + timedelta(minutes=1),
+        reclaimed=checkpoint_head is not None,
+        recovery_count=max(0, attempt_count - 1),
+        status=AgentRunStatus.RUNNING,
+        checkpoint_head=checkpoint_head,
+        supervision_status=AgentSupervisionStatus.ACTIVE,
+    )
+
+
+def _row(
+    *,
+    run: AgentRun | None = None,
+    message: AgentMessage | None = None,
+    user: User | None = None,
+    workspace: Workspace | None = None,
+    membership: WorkspaceMembership | None = None,
+) -> tuple[object, ...]:
+    return (
+        run or _run(),
+        message or _message(),
+        _user() if user is None else user,
+        _workspace() if workspace is None else workspace,
+        _membership() if membership is None else membership,
+    )
+
+
+def _completed_state() -> dict[str, object]:
+    return {
+        "graph_version": "agent-query-graph/1.0.0",
+        "request": {},
+        "authorization": {},
+        "budget_state": BudgetState(
+            turns=1,
+            llm_requests=1,
+            input_tokens=7,
+            output_tokens=3,
+        ).model_dump(mode="json"),
+        "observations": [],
+        "pending_calls": [],
+        "final_response": "done",
+        "pending_call_id": None,
+        "terminal_reason": TerminalReason.COMPLETED.value,
+        "error_code": None,
+        "planner_model": "fake",
+        "planner_prompt_version": "1",
+    }
+
+
+def _install_execution_fakes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    factory: _FakeSessionFactory,
+    states: Iterator[dict[str, object]],
+    captures: dict[str, Any],
+    cancel: bool = False,
+) -> None:
+    class _Adapter:
+        def __init__(
+            self,
+            delegate: object,
+            port: object,
+            fence: object,
+            *,
+            expected_head_version: int | None,
+        ) -> None:
+            captures.setdefault("adapters", []).append(
+                (delegate, port, fence, expected_head_version)
+            )
+
+        async def bootstrap_attempt(self, source: object) -> dict[str, object]:
+            assert factory.sessions[-1].exited is True
+            captures.setdefault("sources", []).append(source)
+            return {
+                "configurable": {
+                    "thread_id": "run-1",
+                    "checkpoint_ns": "",
+                    "checkpoint_id": "seed-exact",
+                }
+            }
+
+    class _Graph:
+        def __init__(
+            self,
+            planner: object,
+            registry: object,
+            pipeline: object,
+            capabilities: object,
+            *,
+            checkpointer: object,
+            authorization_port: object,
+        ) -> None:
+            captures.setdefault("graphs", []).append(
+                (
+                    planner,
+                    registry,
+                    pipeline,
+                    capabilities,
+                    checkpointer,
+                    authorization_port,
+                )
+            )
+
+        async def ainvoke_durable(
+            self,
+            request: object,
+            authorization: object,
+            *,
+            checkpoint_config: object,
+            resume: bool,
+        ) -> dict[str, object]:
+            captures.setdefault("calls", []).append(
+                (request, authorization, checkpoint_config, resume)
+            )
+            if cancel:
+                raise asyncio.CancelledError
+            return next(states)
+
+    monkeypatch.setattr(runtime_module, "FencedCheckpointAdapter", _Adapter)
+    monkeypatch.setattr(runtime_module, "AgentQueryGraph", _Graph)
+
+
+def test_runner_closes_context_transaction_and_starts_exact_empty_tool_graph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _FakeSessionFactory([_row()])
+    captures: dict[str, Any] = {}
+    _install_execution_fakes(
+        monkeypatch,
+        factory=factory,
+        states=iter([_completed_state()]),
+        captures=captures,
+    )
+    planner = object()
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, planner),
+        _settings(),
+    )
+
+    outcome = asyncio.run(runner.run_attempt(_claim()))
+
+    assert outcome.status is AttemptOutcomeStatus.COMPLETED
+    assert outcome.error is None
+    assert outcome.state["final_response"] == "done"
+    assert outcome.budget == _completed_state()["budget_state"]
+    assert factory.sessions[0].rollback_count == 1
+    assert factory.sessions[0].exited is True
+    graph_planner, registry, _, capabilities, _, authorization_port = (
+        captures["graphs"][0]
+    )
+    assert graph_planner is planner
+    assert registry is F1B_TOOL_REGISTRY
+    assert len(registry) == 0
+    assert capabilities == F1B_RUNTIME_CAPABILITIES
+    assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
+    request, authorization, checkpoint_config, resume = captures["calls"][0]
+    assert request.user_message == "hello"
+    assert Permission.AGENT_RUN in authorization.permissions
+    assert authorization.snapshot_ref.revision > 0
+    assert authorization.workspace_authz_epoch > 0
+    assert checkpoint_config["configurable"]["checkpoint_id"] == "seed-exact"
+    assert resume is False
+
+
+def test_recovery_uses_exact_head_and_fresh_current_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner_row = _row()
+    reviewer_row = (
+        _run(),
+        _message(),
+        _user(),
+        _workspace(),
+        _membership(role="reviewer"),
+    )
+    factory = _FakeSessionFactory([owner_row, reviewer_row])
+    captures: dict[str, Any] = {}
+    _install_execution_fakes(
+        monkeypatch,
+        factory=factory,
+        states=iter([_completed_state(), _completed_state()]),
+        captures=captures,
+    )
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, object()),
+        _settings(),
+    )
+
+    async def exercise() -> None:
+        await runner.run_attempt(_claim())
+        await runner.run_attempt(
+            _claim(
+                attempt_count=2,
+                checkpoint_head=CheckpointHead(
+                    namespace="run:run-1:attempt:1",
+                    checkpoint_id="checkpoint-1",
+                    attempt_count=1,
+                    version=7,
+                ),
+            )
+        )
+
+    asyncio.run(exercise())
+
+    first_authorization = captures["calls"][0][1]
+    resumed_authorization = captures["calls"][1][1]
+    assert Permission.AGENT_RUN in first_authorization.permissions
+    assert Permission.AGENT_RUN not in resumed_authorization.permissions
+    assert captures["calls"][1][3] is True
+    assert captures["adapters"][1][3] == 7
+    source = captures["sources"][1]
+    assert source.namespace == "run:run-1:attempt:1"
+    assert source.checkpoint_id == "checkpoint-1"
+    assert source.version == 7
+
+
+def test_revoked_user_authorization_never_calls_planner() -> None:
+    request = runtime_module._run_request(_run(), _message(), _claim())
+    authorization = runtime_module._authorization_snapshot(
+        run=_run(),
+        message=_message(),
+        user=_user(),
+        workspace=_workspace(),
+        membership=_membership(role="reviewer"),
+        claim=_claim(),
+        settings=_settings(),
+    )
+    assert Permission.AGENT_RUN not in authorization.permissions
+    planner = _NeverPlanner()
+    graph = AgentQueryGraph(
+        cast(Any, planner),
+        F1B_TOOL_REGISTRY,
+        ToolCallPipeline(F1B_TOOL_REGISTRY, ToolAdmissionService()),
+        F1B_RUNTIME_CAPABILITIES,
+    )
+
+    state = asyncio.run(graph.ainvoke(request, authorization))
+
+    assert state["terminal_reason"] == TerminalReason.DENIED.value
+    assert state["error_code"] == "AGENT_PERMISSION_MISSING"
+    assert planner.calls == 0
+
+
+def test_current_authorization_port_observes_role_revocation() -> None:
+    factory = _FakeSessionFactory(
+        [
+            (
+                _run(),
+                _message(),
+                _user(),
+                _workspace(),
+                _membership(role="reviewer"),
+            )
+        ]
+    )
+    request = runtime_module._run_request(_run(), _message(), _claim())
+    previous = runtime_module._authorization_snapshot(
+        run=_run(),
+        message=_message(),
+        user=_user(),
+        workspace=_workspace(),
+        membership=_membership(role="owner"),
+        claim=_claim(),
+        settings=_settings(),
+    )
+    port = PostgresCurrentAgentAuthorizationPort(
+        cast(AsyncSessionFactory, factory),
+        _claim(),
+        _settings(),
+    )
+
+    current = asyncio.run(port.refresh(request, previous))
+
+    assert Permission.AGENT_RUN in previous.permissions
+    assert Permission.AGENT_RUN not in current.permissions
+    assert factory.sessions[0].rollback_count == 1
+    assert factory.sessions[0].exited is True
+
+
+def test_identity_binding_mismatch_fails_before_graph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _FakeSessionFactory([_row(message=_message(actor_id="other-user"))])
+    graph_built = False
+
+    class _Graph:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            nonlocal graph_built
+            graph_built = True
+
+    monkeypatch.setattr(runtime_module, "AgentQueryGraph", _Graph)
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, object()),
+        _settings(),
+    )
+
+    with pytest.raises(AgentRuntimeContextError, match="actor binding"):
+        asyncio.run(runner.run_attempt(_claim()))
+
+    assert graph_built is False
+    assert factory.sessions[0].exited is True
+
+
+def test_api_key_and_unconfigured_development_actors_are_rejected() -> None:
+    api_run = _run(actor_type="api_key", actor_id="key-1")
+    api_message = _message(actor_type="api_key", actor_id="key-1")
+    with pytest.raises(AgentRuntimeActorRejectedError, match="API key"):
+        runtime_module._authorization_snapshot(
+            run=api_run,
+            message=api_message,
+            user=None,
+            workspace=_workspace(),
+            membership=None,
+            claim=_claim(),
+            settings=_settings(),
+        )
+
+    dev_run = _run(actor_type="development", actor_id="dev:local")
+    dev_message = _message(actor_type="development", actor_id="dev:local")
+    with pytest.raises(AgentRuntimeActorRejectedError, match="local boundary"):
+        runtime_module._authorization_snapshot(
+            run=dev_run,
+            message=dev_message,
+            user=None,
+            workspace=_workspace(),
+            membership=None,
+            claim=_claim(),
+            settings=_settings(environment="production", auth_mode="dev_auto_login"),
+        )
+
+
+@pytest.mark.parametrize(
+    ("terminal_reason", "unsafe_error", "expected_status", "expected_error"),
+    [
+        (TerminalReason.COMPLETED, None, AttemptOutcomeStatus.COMPLETED, None),
+        (TerminalReason.WAITING_HUMAN, None, AttemptOutcomeStatus.WAITING, None),
+        (TerminalReason.WAITING_AI, None, AttemptOutcomeStatus.WAITING, None),
+        (
+            TerminalReason.DENIED,
+            "provider said token=secret",
+            AttemptOutcomeStatus.FAILED,
+            "AGENT_RUN_DENIED",
+        ),
+        (
+            TerminalReason.BUDGET_EXHAUSTED,
+            None,
+            AttemptOutcomeStatus.FAILED,
+            "AGENT_BUDGET_EXHAUSTED",
+        ),
+        (
+            TerminalReason.FAILED,
+            "PLANNER_PROVIDER_FAILED",
+            AttemptOutcomeStatus.FAILED,
+            "PLANNER_PROVIDER_FAILED",
+        ),
+    ],
+)
+def test_terminal_reason_mapping_returns_full_state_and_safe_error(
+    terminal_reason: TerminalReason,
+    unsafe_error: str | None,
+    expected_status: AttemptOutcomeStatus,
+    expected_error: str | None,
+) -> None:
+    state = _completed_state()
+    state["terminal_reason"] = terminal_reason.value
+    state["error_code"] = unsafe_error
+
+    outcome = runtime_module._attempt_outcome(cast(Any, state))
+
+    assert outcome.status is expected_status
+    assert outcome.error == expected_error
+    assert outcome.state == state
+    assert outcome.budget == state["budget_state"]
+
+
+def test_cancelled_error_propagates_from_graph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _FakeSessionFactory([_row()])
+    captures: dict[str, Any] = {}
+    _install_execution_fakes(
+        monkeypatch,
+        factory=factory,
+        states=iter([]),
+        captures=captures,
+        cancel=True,
+    )
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, object()),
+        _settings(),
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(runner.run_attempt(_claim()))

@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "data": {
+    "session_id": "agent_session_001",
+    "workspace_id": "ws_default",
+    "created_by_actor_id": "user_001",
+    "title": "候选人与岗位匹配分析",
+    "created_at": "2026-08-13T08:00:00Z",
+    "updated_at": "2026-08-13T08:00:00Z"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_agent_session_001",
+    "timestamp": "2026-08-13T08:00:00Z"
+  }
+}
