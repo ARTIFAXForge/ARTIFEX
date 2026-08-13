@@ -6,7 +6,7 @@
 > 1. 《ARTIFEX 智能体（Agent）方案建议》 [docs/research/建议.md](file:///c:/Users/asd/Desktop/ARTIFEX/docs/research/建议.md)（框架/论文/合规调研）
 > 2. 团队《ARTIFEX Agent 实施方案》 [agent-implementation-plan(1).md](file:///c:/Users/asd/Desktop/agent-implementation-plan(1).md)（技术实现细节）
 >
-> 代码基线：**本地 `main` = `origin/main` @ `744ad53`（feat: 迁移langgraph，已推送至 main）**。已核实：**LangGraph 迁移已完成**——[llm/runtime.py](file:///c:/Users/asd/Desktop/ARTIFEX/backend/src/artifex/llm/runtime.py) 使用 `langgraph.graph.StateGraph`（structured-llm-langgraph/1.0.0），依赖 `langgraph==1.2.11`，src 内已无 `pydantic_ai` 导入；人岗匹配算法已在 main 上；A10 模型训练与匹配基准在 PR #96（`feature/resume-matching-algorithm-benchmark`）待合入，按团队决定**视同已完成**。
+> 初始代码基线：`main @ 744ad53`。2026-08-13 实施校准：`feature/agent-foundation` 基于 `main @ 80f9ede` 已完成 F0 纯内核（严格 Agent/Tool/Decision 契约、exact-version Registry、fail-closed 准入、结构化 Planner adapter 和有界内存 LangGraph）；产品级持久 Run、Checkpoint、审批落库和业务 Tool 尚未实现。
 >
 > **抗幻觉声明**：本方案中的代码事实均已对当前 checkout 逐一核验（见第 2 章核验记录）；外部项目、论文、许可证、法规描述均附真实来源（第 12 章）。调研中无法核实的条目（如流传的 "MIA: Model Interference Analysis" 论文）已排除。
 
@@ -73,7 +73,7 @@
 
 ### 2.2 已核验的"尚未实现"
 
-- 无 Agent Session / Run / Checkpoint / Runtime Approval / Tool Registry / 监督会话；
+- 已有非持久 F0 AgentRunEngine 与 Tool Registry；无产品级 Agent Session / 持久 Run / Checkpoint / Runtime Approval / 监督会话；
 - `agent.supervise` 不存在（需新增）；Agent API 未启用 `agent.run` / `agent.configure`；
 - 现有 AuditLog 是业务变更摘要，不是可重放 Agent 事件流；
 - 知识库未落表；Qdrant 无知识索引；
