@@ -1,3 +1,9 @@
+import type { WorkspaceRole } from '../../features/auth/api'
+// A value import, so the extension is required by the Node test runner.
+import {
+  roleHasPermission,
+  type Permission,
+} from '../../features/auth/permissions.ts'
 import type { NavigationIconName } from './NavigationIcon'
 
 export type WorkspaceSection =
@@ -20,6 +26,13 @@ export type NavigationItem = {
   icon: NavigationIconName
   status: 'available' | 'planned'
   section?: WorkspaceSection
+  /**
+   * The permission the server requires to read this section at all. Sections
+   * every role can read leave it undefined; the server remains the authority
+   * either way. Listing it here keeps the rail, the global panel and the route
+   * guard from drifting apart.
+   */
+  permission?: Permission
 }
 
 export type NavigationGroup = {
@@ -98,6 +111,8 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'resume',
         status: 'available',
         section: 'resumes',
+        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        permission: 'data.manage',
       },
     ],
   },
@@ -150,6 +165,7 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'matching',
         status: 'available',
         section: 'matching',
+        permission: 'analysis.run',
       },
     ],
   },
@@ -172,6 +188,7 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'history',
         status: 'available',
         section: 'audit',
+        permission: 'audit.read',
       },
     ],
   },
@@ -187,3 +204,34 @@ export const availableNavigationItems = navigationGroups
 export const navigationItemBySection = Object.fromEntries(
   availableNavigationItems.map((item) => [item.section, item]),
 ) as Record<WorkspaceSection, NavigationItem & { section: WorkspaceSection }>
+
+export function canRoleReachSection(
+  role: WorkspaceRole | null | undefined,
+  section: WorkspaceSection,
+): boolean {
+  const permission = navigationItemBySection[section]?.permission
+  return permission ? roleHasPermission(role, permission) : true
+}
+
+export function isNavigationItemVisible(
+  item: NavigationItem,
+  role: WorkspaceRole | null | undefined,
+): boolean {
+  return item.permission ? roleHasPermission(role, item.permission) : true
+}
+
+/**
+ * Drops sections the current role cannot read, then drops groups left empty.
+ * A section the server would answer 403 for is removed rather than disabled:
+ * a disabled row still suggests the capability exists behind some toggle.
+ */
+export function getNavigationGroupsForRole(
+  role: WorkspaceRole | null | undefined,
+): NavigationGroup[] {
+  return navigationGroups.flatMap((group) => {
+    const items = group.items.filter((item) =>
+      isNavigationItemVisible(item, role),
+    )
+    return items.length > 0 ? [{ ...group, items }] : []
+  })
+}

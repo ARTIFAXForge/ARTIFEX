@@ -434,7 +434,16 @@ function SnapshotStats({
   )
 }
 
-export function GraphsPage() {
+export type GraphsPageProps = {
+  /**
+   * Mirrors the server's knowledge.rebuild guard on POST /graphs/snapshots.
+   * Reading and exporting a snapshot only needs catalog.read, so those stay
+   * available to every role.
+   */
+  canRebuild?: boolean
+}
+
+export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
   const [workspaceMode, setWorkspaceMode] = useState<GraphWorkspaceMode>('explore')
   const [queryKind, setQueryKind] = useState<GraphQueryKind>('job')
   const [identifierInput, setIdentifierInput] = useState('')
@@ -669,6 +678,11 @@ export function GraphsPage() {
             <>
               <section className="graphs-snapshot-panel">
                 <div className="graphs-section-heading"><div><p>持久成果</p><h3>创建快照</h3></div></div>
+                {!canRebuild ? (
+                  <p className="graphs-snapshot-form__help">
+                    创建快照需要知识重建权限，当前角色只能打开并导出已有快照。
+                  </p>
+                ) : (
                 <form className="graphs-snapshot-form" onSubmit={handleSnapshotSubmit}>
                   <label>
                     <span>快照标签</span>
@@ -699,6 +713,7 @@ export function GraphsPage() {
                     </div>
                   )}
                 </form>
+                )}
               </section>
               <section className="graphs-snapshot-panel">
                 <div className="graphs-section-heading"><div><p>读取成果</p><h3>打开快照</h3></div></div>

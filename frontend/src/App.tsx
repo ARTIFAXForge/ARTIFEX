@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Building2,
   ChevronDown,
@@ -14,7 +14,9 @@ import { NavigationIcon } from './components/navigation/NavigationIcon'
 import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
 import { getAppSurface } from './components/navigation/appSurface'
 import {
-  navigationGroups,
+  canRoleReachSection,
+  getNavigationGroupsForRole,
+  navigationItemBySection,
   workspaceSectionLabels,
   type WorkspaceSection,
 } from './components/navigation/navigationConfig'
@@ -58,7 +60,10 @@ import { getImportTasks, type ImportTaskSummary } from './features/imports/api'
 import { JobsPage } from './features/jobs/JobsPage'
 import { DevelopmentPlanPage } from './features/matching/DevelopmentPlanPage'
 import { MatchingPage } from './features/matching/MatchingPage'
-import { canRunMatchingWithResume } from './features/matching/permissions'
+import {
+  describeMissingPermission,
+  roleHasPermission,
+} from './features/auth/permissions'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import { ResumesPage } from './features/resumes/ResumesPage'
 import { SkillsPage } from './features/skills'
@@ -138,6 +143,16 @@ function WorkbenchApp({
   const transitionTimerRef = useRef<number | null>(null)
   const activeSection = route.section
   const isNavigationOpen = isGlobalNavigationOpen || isRecentNavigationOpen
+  const role = currentWorkspace.role
+  const visibleNavigationGroups = useMemo(
+    () => getNavigationGroupsForRole(role),
+    [role],
+  )
+  const can = useCallback(
+    (permission: Parameters<typeof roleHasPermission>[1]) =>
+      roleHasPermission(role, permission),
+    [role],
+  )
 
   const closeGlobalNavigation = useCallback(() => setIsGlobalNavigationOpen(false), [])
   const closeRecentNavigation = useCallback(() => setIsRecentNavigationOpen(false), [])
@@ -323,6 +338,18 @@ function WorkbenchApp({
   }, [])
 
   function renderWorkspaceContent() {
+    // A deep link can still point at a section this role cannot read. The
+    // server would answer 403; say so here instead of rendering a page whose
+    // every request fails.
+    if (!canRoleReachSection(role, route.section)) {
+      return (
+        <SectionPermissionNotice
+          section={route.section}
+          onBackToWorkbench={() => selectSection('dashboard')}
+        />
+      )
+    }
+
     switch (route.section) {
       case 'dashboard':
         return (
@@ -340,6 +367,7 @@ function WorkbenchApp({
             sourceId={route.sourceId}
             knownSource={knownSource}
             initialTaskId={route.importTaskId}
+            canManage={can('data.manage')}
             onBack={() => selectSection('data-sources')}
             onTaskSelected={(taskId) =>
               commitRoute({
@@ -353,12 +381,16 @@ function WorkbenchApp({
             }
           />
         ) : (
-          <DataSourcesPage onManageImports={openSourceImports} />
+          <DataSourcesPage
+            canManage={can('data.manage')}
+            onManageImports={openSourceImports}
+          />
         )
       case 'imports':
         return (
           <ImportsPage
             initialTaskId={route.importTaskId}
+            canManage={can('data.manage')}
             onOpenDataSources={() => selectSection('data-sources')}
             onTaskSelected={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
@@ -375,11 +407,7 @@ function WorkbenchApp({
             isSessionTransitionPending={
               isLogoutPending || switchingWorkspaceId !== null
             }
-            canManage={
-              currentWorkspace.role === 'owner' ||
-              currentWorkspace.role === 'admin' ||
-              currentWorkspace.role === 'data_manager'
-            }
+            canManage={can('data.manage')}
             onResumeSelected={(resumeId) =>
               commitRoute({ section: 'resumes', resumeId })
             }
@@ -407,7 +435,7 @@ function WorkbenchApp({
               initialRecommendationId={route.recommendationId}
               initialLearningPathId={route.learningPathId}
               initialView={activeDevelopmentView}
-              canAnalyze={canRunMatchingWithResume(currentWorkspace.role)}
+              canAnalyze={can('analysis.run')}
               onMatchSelected={(matchId) =>
                 commitRoute({
                   section: 'matching',
@@ -456,14 +484,18 @@ function WorkbenchApp({
           <MatchingPage
             initialMatchId={route.matchId}
             initialResumeId={route.matchId ? undefined : route.resumeId}
-            canAnalyze={canRunMatchingWithResume(currentWorkspace.role)}
-            canUseResume={canRunMatchingWithResume(currentWorkspace.role)}
+            canAnalyze={can('analysis.run')}
+            canUseResume={can('analysis.run')}
             onMatchSelected={(matchId) =>
               commitRoute({ section: 'matching', matchId })
             }
             onMatchClosed={() => commitRoute({ section: 'matching' })}
-            onOpenResume={(resumeId) =>
-              commitRoute({ section: 'resumes', resumeId })
+            // Reading a resume needs data.manage, which analysis.run does not
+            // imply. Without it the link is omitted rather than left to 403.
+            onOpenResume={
+              can('data.manage')
+                ? (resumeId) => commitRoute({ section: 'resumes', resumeId })
+                : undefined
             }
             onOpenDevelopmentPlan={(matchId, view, artifactId) =>
               commitRoute(
@@ -491,6 +523,7 @@ function WorkbenchApp({
         return (
           <JobsPage
             initialJobId={route.jobId}
+            canEdit={can('catalog.edit')}
             onJobSelected={(jobId) =>
               commitRoute({ section: 'jobs', jobId })
             }
@@ -507,11 +540,11 @@ function WorkbenchApp({
           />
         )
       case 'fields':
-        return <OccupationFieldsPage />
+        return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
-        return <SkillsPage />
+        return <SkillsPage canEdit={can('catalog.edit')} />
       case 'graphs':
-        return <GraphsPage />
+        return <GraphsPage canRebuild={can('knowledge.rebuild')} />
       case 'reviews':
         return <ReviewCenterPage />
       case 'audit':
@@ -588,6 +621,7 @@ function WorkbenchApp({
         {isGlobalNavigationOpen && (
           <GlobalNavigationPanel
             activeSection={activeSection}
+            role={role}
             onClose={closeGlobalNavigation}
             onOpenRecent={() => openNavigationPanel('recent')}
             onSelectSection={selectSection}
@@ -636,7 +670,7 @@ function WorkbenchApp({
             发起岗位任务
           </button>
           <nav>
-            {navigationGroups.map((group) => {
+            {visibleNavigationGroups.map((group) => {
               const contentId = `workspace-resource-rail-group-${group.id}`
               const isExpanded = !collapsedRailSections.has(group.id)
 
@@ -755,6 +789,35 @@ function WorkbenchApp({
           )}
         </main>
       </div>
+    </div>
+  )
+}
+
+type SectionPermissionNoticeProps = {
+  section: WorkspaceSection
+  onBackToWorkbench: () => void
+}
+
+function SectionPermissionNotice({
+  section,
+  onBackToWorkbench,
+}: SectionPermissionNoticeProps) {
+  const permission = navigationItemBySection[section]?.permission
+
+  return (
+    <div className="section-permission-notice" role="status">
+      <h1>无权访问「{workspaceSectionLabels[section]}」</h1>
+      <p>
+        {permission
+          ? describeMissingPermission(permission)
+          : '当前角色没有该权限。'}
+      </p>
+      <p className="section-permission-notice__hint">
+        如果这不符合预期，请让工作区管理员调整你的角色，或切换到有权限的工作区。
+      </p>
+      <button type="button" onClick={onBackToWorkbench}>
+        返回任务工作台
+      </button>
     </div>
   )
 }

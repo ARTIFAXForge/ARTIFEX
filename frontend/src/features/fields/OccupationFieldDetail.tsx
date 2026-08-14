@@ -10,7 +10,8 @@ import { getOccupationFieldStatusMeta } from './fieldStatus'
 type OccupationFieldDetailProps = {
   code: string
   onClose: () => void
-  onEdit: (field: OccupationField) => void
+  /** Omitted when the current role lacks catalog.edit. */
+  onEdit?: (field: OccupationField) => void
 }
 
 type DetailState =
@@ -190,7 +191,7 @@ export function OccupationFieldDetail({
                 </p>
               </div>
 
-              {canEditOccupationField(visibleState.data.status) && (
+              {onEdit && canEditOccupationField(visibleState.data.status) && (
                 <div className="occupation-field-detail__action-buttons">
                   <button
                     type="button"
