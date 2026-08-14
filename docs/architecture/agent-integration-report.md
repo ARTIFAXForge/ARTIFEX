@@ -6,7 +6,7 @@
 >
 > 代码基线：2026-08-14，`feature/agent-foundation` 当前 checkout
 >
-> 状态说明：正文中的“现状”已经代码核对；截至 2026-08-14，F1a 控制面、F1b 可恢复执行骨架与 F1c 结构化 input wait/消息恢复已实现。后文目标方案中 Action/Decision、真实 Tool、RAG 与完整产品闭环仍为待实现内容。
+> 状态说明：正文中的“现状”已经代码核对；截至 2026-08-14，F1a 控制面、F1b 可恢复执行骨架、F1c 结构化 input wait/消息恢复与 F1d Workspace 事件恢复/WebSocket 下行已实现。后文目标方案中 Action/Decision、真实 Tool、RAG 与完整产品闭环仍为待实现内容。
 >
 > 阅读方式：汇报重点看方案摘要、人岗匹配案例、权限、价值与路线图；运行时契约和详细验收请转读基础框架与实施方案，不在本文重复维护。
 
@@ -486,19 +486,18 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 
 ### 当前未裁决的冲突
 
-1. 前端设计文档仍使用 `/sessions`、`ai_*`，而 Agent 基础框架、实施方案和当前 Agent OpenAPI 使用 `/agent`、`agent_*`。这需要在正式前后端联调前选定唯一公共契约；本次没有擅自替用户裁决。
+1. 后端公共契约已经统一为 `/agent`、`agent_*`，并增加 `/agent/events` 的恢复 GET 与只下行 WebSocket；前端仍需在后续联调中迁移旧 `/sessions`、`ai_*` 与轮询实现，本次没有修改前端。
 2. `ask_me` 首期明确不启用 AI Reviewer，但 D9/F3 设计允许受委托的 AI Reviewer 形成正式 `approve`/`deny`。这是阶段范围差异，不是同一阶段的实现结论；后续文档必须继续同时标注“首期关闭、后续可实现”。
-3. 文档中的 Agent 能力已按代码和单测更新，但 Alembic 0030、checkpoint setup、真实 PostgreSQL 并发与恢复仍未在本工作区完成验证，不能把“已实现”理解为“已部署可用”。
 
 当前事实摘要：
 
 | 范围 | 当前状态 |
 | --- | --- |
 | LangGraph 叶子流程 | 已迁移；语义 golden、Provider 能力矩阵和稳定错误模型仍需专项验收 |
-| Agent F0/F1a/F1b/F1c | 纯内核、持久控制面、可恢复执行骨架、结构化 input wait/消息恢复已实现 |
+| Agent F0/F1a/F1b/F1c/F1d | 纯内核、持久控制面、可恢复执行骨架、结构化 input wait/消息恢复、Workspace 事件恢复与 WebSocket 下行已实现 |
 | Action/Decision、真实业务 Tool | 尚未接入产品闭环 |
 | RAG、长期记忆、`review_for_me`、`full_access` | 后续独立评测和安全评审，不属于首个 `ask_me` 切片 |
-| 真实 PostgreSQL Agent 验收 | 仍需应用 Alembic 0030、checkpoint setup，并执行部署前并发/恢复验证 |
+| PostgreSQL Agent 验收 | 隔离库已通过全迁移链、0031 downgrade/upgrade 和控制面提交/回滚；目标库迁移、checkpoint setup 与 Worker 并发/恢复仍待部署验收 |
 
 这份报告中的“已实现”只表示当前代码和单测已有对应路径；不能把静态 OpenAPI、架构草图或结构回归当作线上可用或语义质量已证明。
 

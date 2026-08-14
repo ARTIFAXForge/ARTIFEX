@@ -29,7 +29,10 @@ from artifex.agent.runtime import (
     PostgresCurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline
-from artifex.agent.worker import AttemptOutcomeStatus
+from artifex.agent.worker import (
+    AgentRunCancellationRequestedError,
+    AttemptOutcomeStatus,
+)
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.models.agent import (
@@ -876,6 +879,40 @@ def test_current_authorization_port_observes_role_revocation() -> None:
 
     assert Permission.AGENT_RUN in previous.permissions
     assert Permission.AGENT_RUN not in current.permissions
+    assert factory.sessions[0].rollback_count == 1
+    assert factory.sessions[0].exited is True
+
+
+def test_current_authorization_port_signals_concurrent_cancel_only() -> None:
+    cancelling_run = _run()
+    cancelling_run.status = AgentRunStatus.CANCELLING.value
+    factory = _FakeSessionFactory([_row(run=cancelling_run)])
+    request = runtime_module._run_request(_run(), _message(), _claim())
+    previous = runtime_module._authorization_snapshot(
+        run=_run(),
+        message=_message(),
+        user=_user(),
+        workspace=_workspace(),
+        membership=_membership(role="owner"),
+        claim=_claim(),
+        settings=_settings(),
+    )
+    port = PostgresCurrentAgentAuthorizationPort(
+        cast(AsyncSessionFactory, factory),
+        _claim(),
+        _settings(),
+    )
+
+    with pytest.raises(
+        AgentRunCancellationRequestedError,
+        match="entered cancelling",
+    ):
+        asyncio.run(port.refresh(request, previous))
+
+    paused_run = _run()
+    paused_run.status = AgentRunStatus.PAUSED.value
+    with pytest.raises(AgentRuntimeContextError, match="status changed"):
+        runtime_module._run_request(paused_run, _message(), _claim())
     assert factory.sessions[0].rollback_count == 1
     assert factory.sessions[0].exited is True
 

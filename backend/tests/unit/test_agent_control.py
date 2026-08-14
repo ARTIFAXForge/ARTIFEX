@@ -56,6 +56,7 @@ def _repository() -> MagicMock:
     repository.get_message_by_idempotency_key = AsyncMock(return_value=None)
     repository.get_pending_input_request = AsyncMock()
     repository.get_pending_input_response = AsyncMock()
+    repository.get_control_receipt = AsyncMock(return_value=None)
     repository.get_session = AsyncMock()
     return repository
 
@@ -167,12 +168,17 @@ def _supervision(
     )
 
 
-def _control_command(*, reason: str | None = "用户请求") -> RunControlCommand:
+def _control_command(
+    *,
+    reason: str | None = "用户请求",
+    idempotency_key: str = "control-001",
+) -> RunControlCommand:
     return RunControlCommand(
         workspace_id="ws_001",
         actor_type="user",
         actor_id="user_001",
         run_id="agrun_001",
+        idempotency_key=idempotency_key,
         reason=reason,
         request_id="request_002",
     )
@@ -427,6 +433,49 @@ def test_resume_paused_requeues_and_enqueues_wakeup() -> None:
     repository.flush.assert_awaited()
 
 
+def test_control_idempotency_replays_before_runtime_readiness_check() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.PAUSED)
+    supervision = _supervision(status=AgentSupervisionStatus.PAUSED)
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+
+    first = asyncio.run(_service(repository, outbox).resume(_control_command()))
+    receipt = repository.add_control_receipt.call_args.args[0]
+    repository.get_control_receipt.return_value = receipt
+    unavailable = AgentRuntimeReadiness()
+    replay = asyncio.run(
+        _service(repository, outbox, readiness=unavailable).resume(
+            _control_command()
+        )
+    )
+
+    assert replay == first
+    assert repository.add_event.call_count == 1
+    assert repository.add_control_receipt.call_count == 1
+    outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
+
+
+def test_control_idempotency_rejects_key_rebound_to_different_payload() -> None:
+    repository = _repository()
+    run = _run()
+    supervision = _supervision()
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+    service = _service(repository, _outbox())
+
+    asyncio.run(service.pause(_control_command(reason="第一次")))
+    receipt = repository.add_control_receipt.call_args.args[0]
+    repository.get_control_receipt.return_value = receipt
+
+    with pytest.raises(AgentRunIdempotencyConflictError):
+        asyncio.run(service.pause(_control_command(reason="第二次")))
+
+    assert repository.add_event.call_count == 1
+    assert repository.add_control_receipt.call_count == 1
+
+
 def test_cancel_waiting_input_clears_pending_tuple_and_is_idempotent() -> None:
     repository = _repository()
     outbox = _outbox()
@@ -439,6 +488,8 @@ def test_cancel_waiting_input_clears_pending_tuple_and_is_idempotent() -> None:
     service = _service(repository, outbox)
 
     first = asyncio.run(service.cancel(_control_command()))
+    receipt = repository.add_control_receipt.call_args.args[0]
+    repository.get_control_receipt.return_value = receipt
     second = asyncio.run(service.cancel(_control_command()))
 
     assert first.status is AgentRunStatus.CANCELLED
@@ -447,6 +498,7 @@ def test_cancel_waiting_input_clears_pending_tuple_and_is_idempotent() -> None:
     assert supervision.pending_input_version is None
     assert run.next_attempt_at is None
     assert repository.add_event.call_count == 1
+    assert repository.add_control_receipt.call_count == 1
     outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 

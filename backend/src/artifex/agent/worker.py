@@ -164,6 +164,10 @@ class InvalidAgentRunWakeupError(ValueError):
     """A claimed wakeup cannot safely identify one Agent Run."""
 
 
+class AgentRunCancellationRequestedError(RuntimeError):
+    """The control plane cancelled a Run after this attempt was claimed."""
+
+
 class AgentRunLeaseLostError(RuntimeError):
     """The current attempt lost fencing authority and was cancelled."""
 
@@ -256,7 +260,7 @@ class AgentWorker:
         self._stop_event.set()
 
     async def probe_run_lease_readiness(self) -> bool:
-        """Prove migration 0030 is queryable before readiness is published."""
+        """Prove migration 0031 is queryable before readiness is published."""
 
         async with self._session_factory() as session:
             set_workspace_scope_bypass(session)
@@ -486,6 +490,14 @@ class AgentWorker:
                 outcome = await graph_task
             except asyncio.CancelledError:
                 raise
+            except AgentRunCancellationRequestedError:
+                logger.info(
+                    "Agent graph attempt stopped by a concurrent cancel request: "
+                    "run_id={}, attempt_count={}",
+                    claim.run_id,
+                    claim.attempt_count,
+                )
+                outcome = AttemptOutcome(status=AttemptOutcomeStatus.CANCELLED)
             except Exception:
                 logger.exception(
                     "Agent graph attempt failed before a durable boundary: "
@@ -872,6 +884,7 @@ async def _cancel_task(task: asyncio.Task[Any]) -> None:
 __all__ = [
     "AttemptOutcome",
     "AttemptOutcomeStatus",
+    "AgentRunCancellationRequestedError",
     "AgentRunLeaseLostError",
     "AgentRunRuntimeRepository",
     "AgentWakeupHandoffError",

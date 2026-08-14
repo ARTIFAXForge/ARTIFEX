@@ -1,9 +1,22 @@
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, datetime
 from typing import Annotated, Any, Awaitable, Callable
+from uuid import uuid4
 
-from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, Body, Header, Query, Request, status
+from dishka.integrations.fastapi import FromDishka, inject
+from fastapi import (
+    APIRouter,
+    Body,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from fastapi.responses import JSONResponse
 
 from artifex.agent.control import (
@@ -18,12 +31,21 @@ from artifex.agent.control import (
     RunControlService,
     SubmitAgentMessageCommand,
 )
+from artifex.agent.stream import (
+    AgentWorkspaceEventQueryService,
+    AgentWorkspaceEventReader,
+    cursor_requires_resync,
+)
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.agent import (
     AgentMessageData,
     AgentMessagePageData,
     AgentMessagePageResponse,
+    AgentConnectionReadyFrame,
+    AgentEventFrame,
+    AgentHeartbeatFrame,
+    AgentResyncRequiredFrame,
     AgentRunControlRequest,
     AgentRunData,
     AgentRunEventData,
@@ -32,6 +54,9 @@ from artifex.api.schemas.agent import (
     AgentRunResponse,
     AgentSessionData,
     AgentSessionResponse,
+    AgentWorkspaceEventData,
+    AgentWorkspaceEventPageData,
+    AgentWorkspaceEventPageResponse,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
     SubmitAgentMessageRequest,
@@ -39,6 +64,7 @@ from artifex.api.schemas.agent import (
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.core.middleware import request_id_var
 from artifex.identity.permissions import Permission
+from artifex.identity.access import AccessRequirement, WebSocketAuthorizer
 from artifex.identity.types import Principal, WorkspaceContext
 
 
@@ -47,6 +73,10 @@ router = APIRouter(
     tags=["agent"],
     route_class=AccessControlledRoute,
 )
+_STREAM_SCHEMA_VERSION = "artifex-agent-stream/1.0"
+_STREAM_HEARTBEAT_INTERVAL_MS = 30_000
+_STREAM_POLL_INTERVAL_SECONDS = 0.5
+_STREAM_PAGE_SIZE = 200
 
 validation_error_response = {
     status.HTTP_400_BAD_REQUEST: {
@@ -154,6 +184,77 @@ async def list_agent_session_messages(
         has_more=result.has_more,
     )
     return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/events",
+    operation_id="listAgentWorkspaceEvents",
+    response_model=AgentWorkspaceEventPageResponse,
+    responses=validation_error_response,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def list_agent_workspace_events(
+    request: Request,
+    service: FromDishka[AgentWorkspaceEventQueryService],
+    after_sequence: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, object]:
+    _, workspace = _request_identity(request)
+    result = await service.list_events(
+        workspace_id=workspace.workspace_id,
+        after_sequence=after_sequence,
+        limit=limit,
+    )
+    data = AgentWorkspaceEventPageData(
+        items=[
+            AgentWorkspaceEventData.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        after_sequence=after_sequence,
+        next_after_sequence=result.next_after_sequence,
+        has_more=result.has_more,
+        head_sequence=result.head_sequence,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.websocket("/events", name="streamAgentWorkspaceEvents")
+@inject
+async def stream_agent_workspace_events(
+    websocket: WebSocket,
+    authorizer: FromDishka[WebSocketAuthorizer],
+    reader: FromDishka[AgentWorkspaceEventReader],
+    workspace_id: Annotated[str, Query(min_length=1, max_length=200)],
+    after_sequence: Annotated[int, Query(ge=0)] = 0,
+) -> None:
+    requirement = AccessRequirement(
+        permissions=frozenset({Permission.AGENT_RUN}),
+        allow_api_key=False,
+        allow_development=True,
+    )
+    try:
+        await authorizer.authorize(
+            websocket,
+            requirement,
+            workspace_id=workspace_id,
+        )
+    except HTTPException as error:
+        await websocket.close(
+            code=_websocket_auth_close_code(error.status_code),
+            reason=str(error.detail)[:123],
+        )
+        return
+
+    await _serve_agent_event_downlink(
+        websocket,
+        reader=reader,
+        workspace_id=workspace_id,
+        after_sequence=after_sequence,
+    )
 
 
 @router.post(
@@ -394,9 +495,19 @@ async def pause_agent_run(
     run_id: str,
     request: Request,
     service: FromDishka[RunControlService],
+    idempotency_key: Annotated[
+        str,
+        Header(alias="Idempotency-Key", min_length=1, max_length=200),
+    ],
     payload: Annotated[AgentRunControlRequest, Body()] = AgentRunControlRequest(),
 ) -> Any:
-    return await _control_run(service.pause, run_id, request, payload)
+    return await _control_run(
+        service.pause,
+        run_id,
+        request,
+        payload,
+        idempotency_key,
+    )
 
 
 @router.post(
@@ -420,9 +531,19 @@ async def resume_agent_run(
     run_id: str,
     request: Request,
     service: FromDishka[RunControlService],
+    idempotency_key: Annotated[
+        str,
+        Header(alias="Idempotency-Key", min_length=1, max_length=200),
+    ],
     payload: Annotated[AgentRunControlRequest, Body()] = AgentRunControlRequest(),
 ) -> Any:
-    return await _control_run(service.resume, run_id, request, payload)
+    return await _control_run(
+        service.resume,
+        run_id,
+        request,
+        payload,
+        idempotency_key,
+    )
 
 
 @router.post(
@@ -445,9 +566,19 @@ async def cancel_agent_run(
     run_id: str,
     request: Request,
     service: FromDishka[RunControlService],
+    idempotency_key: Annotated[
+        str,
+        Header(alias="Idempotency-Key", min_length=1, max_length=200),
+    ],
     payload: Annotated[AgentRunControlRequest, Body()] = AgentRunControlRequest(),
 ) -> Any:
-    return await _control_run(service.cancel, run_id, request, payload)
+    return await _control_run(
+        service.cancel,
+        run_id,
+        request,
+        payload,
+        idempotency_key,
+    )
 
 
 async def _control_run(
@@ -455,6 +586,7 @@ async def _control_run(
     run_id: str,
     request: Request,
     payload: AgentRunControlRequest,
+    idempotency_key: str,
 ) -> Any:
     principal, workspace = _request_identity(request)
     try:
@@ -464,6 +596,7 @@ async def _control_run(
                 actor_type=principal.audit_actor_type,
                 actor_id=principal.actor_id,
                 run_id=run_id,
+                idempotency_key=idempotency_key,
                 reason=payload.reason,
                 request_id=request_id_var.get() or None,
             )
@@ -471,6 +604,12 @@ async def _control_run(
     except AgentRunNotFoundError:
         return _error(
             status.HTTP_404_NOT_FOUND, "AGENT_RUN_NOT_FOUND", "Agent Run 不存在"
+        )
+    except AgentRunIdempotencyConflictError:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_CONTROL_IDEMPOTENCY_CONFLICT",
+            "幂等键已用于不同的 Run 控制请求",
         )
     except AgentRunConflictError as error:
         return _error(
@@ -485,6 +624,115 @@ async def _control_run(
             "Agent 当前暂停接收或恢复 Run",
         )
     return _run_response(result)
+
+
+async def _serve_agent_event_downlink(
+    websocket: WebSocket,
+    *,
+    reader: AgentWorkspaceEventReader,
+    workspace_id: str,
+    after_sequence: int,
+) -> None:
+    try:
+        await websocket.accept()
+        bounds = await reader.bounds(workspace_id=workspace_id)
+        if cursor_requires_resync(
+            after_sequence=after_sequence,
+            bounds=bounds,
+        ):
+            frame = AgentResyncRequiredFrame(
+                schema_version=_STREAM_SCHEMA_VERSION,
+                requested_after_sequence=after_sequence,
+                available_from_sequence=bounds.available_from_sequence,
+                head_sequence=bounds.head_sequence,
+            )
+            await websocket.send_json(frame.model_dump(mode="json"))
+            await websocket.close(code=1008, reason="cursor resync required")
+            return
+
+        ready = AgentConnectionReadyFrame(
+            schema_version=_STREAM_SCHEMA_VERSION,
+            connection_id=f"agconn_{uuid4().hex}",
+            generation=1,
+            workspace_id=workspace_id,
+            head_sequence=bounds.head_sequence,
+            heartbeat_interval_ms=_STREAM_HEARTBEAT_INTERVAL_MS,
+        )
+        await websocket.send_json(ready.model_dump(mode="json"))
+
+        cursor = after_sequence
+        loop = asyncio.get_running_loop()
+        next_heartbeat_at = loop.time() + (
+            _STREAM_HEARTBEAT_INTERVAL_MS / 1_000
+        )
+        while True:
+            page = await reader.list_events(
+                workspace_id=workspace_id,
+                after_sequence=cursor,
+                limit=_STREAM_PAGE_SIZE,
+            )
+            for event in page.items:
+                event_data = AgentWorkspaceEventData.model_validate(
+                    event,
+                    from_attributes=True,
+                )
+                frame = AgentEventFrame(
+                    schema_version=_STREAM_SCHEMA_VERSION,
+                    event=event_data,
+                )
+                await websocket.send_json(frame.model_dump(mode="json"))
+                cursor = event.stream_sequence
+            if page.has_more:
+                continue
+
+            now = loop.time()
+            if now >= next_heartbeat_at:
+                heartbeat = AgentHeartbeatFrame(
+                    schema_version=_STREAM_SCHEMA_VERSION,
+                    head_sequence=page.head_sequence,
+                    sent_at=datetime.now(UTC),
+                )
+                await websocket.send_json(heartbeat.model_dump(mode="json"))
+                next_heartbeat_at = now + (
+                    _STREAM_HEARTBEAT_INTERVAL_MS / 1_000
+                )
+
+            message = await _receive_websocket_message(
+                websocket,
+                timeout=_STREAM_POLL_INTERVAL_SECONDS,
+            )
+            if message is None:
+                continue
+            if message.get("type") == "websocket.disconnect":
+                return
+            await websocket.close(code=1008, reason="downlink only")
+            return
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        try:
+            await websocket.close(code=1011, reason="event stream unavailable")
+        except RuntimeError:
+            pass
+
+
+async def _receive_websocket_message(
+    websocket: WebSocket,
+    *,
+    timeout: float,
+) -> dict[str, Any] | None:
+    try:
+        return await asyncio.wait_for(websocket.receive(), timeout=timeout)
+    except TimeoutError:
+        return None
+
+
+def _websocket_auth_close_code(status_code: int) -> int:
+    if status_code == status.HTTP_401_UNAUTHORIZED:
+        return 4401
+    if status_code == status.HTTP_403_FORBIDDEN:
+        return 4403
+    return 4400
 
 
 def _request_identity(request: Request) -> tuple[Principal, WorkspaceContext]:

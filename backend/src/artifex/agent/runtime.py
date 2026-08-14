@@ -47,6 +47,7 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.worker import (
+    AgentRunCancellationRequestedError,
     AttemptOutcome,
     AttemptOutcomeStatus,
     GraphAttemptRunner,
@@ -62,6 +63,7 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRun,
+    AgentRunStatus,
 )
 from artifex.models.identity import User, Workspace, WorkspaceMembership
 from artifex.storage.postgres import AsyncSessionFactory
@@ -441,6 +443,13 @@ def _run_request(
     if run.run_id != claim.run_id or run.session_id != claim.session_id:
         raise AgentRuntimeContextError("Agent Run lease binding mismatch")
     if run.status != claim.status.value:
+        if (
+            claim.status is AgentRunStatus.RUNNING
+            and run.status == AgentRunStatus.CANCELLING.value
+        ):
+            raise AgentRunCancellationRequestedError(
+                "Agent Run entered cancelling after lease claim"
+            )
         raise AgentRuntimeContextError("Agent Run status changed after lease claim")
     if run.contract_version != AGENT_CONTRACT_VERSION:
         raise AgentRuntimeContextError("Agent Run contract version is unsupported")

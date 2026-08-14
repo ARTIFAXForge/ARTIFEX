@@ -6,6 +6,7 @@
         "event_id": "agent_event_001",
         "run_id": "agent_run_001",
         "sequence": 1,
+        "stream_sequence": 1041,
         "event_type": "run.created",
         "payload": {
           "status": "queued",

@@ -5,10 +5,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
+import artifex.agent.worker as worker_module
 from artifex.agent.worker import (
+    AgentRunCancellationRequestedError,
     AgentRunLeaseLostError,
     AgentWorker,
     AttemptOutcome,
@@ -831,6 +834,56 @@ def test_graph_exception_is_scheduled_for_bounded_recovery() -> None:
     assert settlement["error_code"] == "AGENT_ATTEMPT_EXCEPTION"
     delay = settlement["retry_at"] - datetime.now(UTC)
     assert timedelta(seconds=7) < delay <= timedelta(seconds=8)
+
+
+def test_concurrent_cancel_during_graph_refresh_settles_without_error_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        class CancellationRaceRunner:
+            def __init__(self) -> None:
+                self.started = asyncio.Event()
+                self.cancel_requested = asyncio.Event()
+
+            async def run_attempt(self, _claim: RunLeaseClaim) -> AttemptOutcome:
+                self.started.set()
+                await self.cancel_requested.wait()
+                raise AgentRunCancellationRequestedError(
+                    "Run entered cancelling during authorization refresh"
+                )
+
+        sessions = FakeSessionFactory()
+        claimed = run_claim(status=AgentRunStatus.RUNNING)
+        current = run_claim(status=AgentRunStatus.CANCELLING)
+        runtime = FakeRuntimeState(validated_claim=current)
+        runner = CancellationRaceRunner()
+        log = MagicMock()
+        monkeypatch.setattr(worker_module, "logger", log)
+        agent_worker = AgentWorker(
+            sessions,  # type: ignore[arg-type]
+            runner,
+            runtime_repository_factory=runtime.repository,  # type: ignore[arg-type]
+            outbox_repository_factory=FakeOutboxState().repository,  # type: ignore[arg-type]
+            worker_id="agent-worker-1",
+            run_lease_duration=timedelta(seconds=30),
+            heartbeat_interval=10,
+        )
+
+        execution = asyncio.create_task(agent_worker._execute_claim(claimed))
+        await runner.started.wait()
+        runner.cancel_requested.set()
+        outcome = await execution
+
+        assert outcome.status is AttemptOutcomeStatus.CANCELLED
+        settlement = runtime.settlement_arguments[0]
+        assert settlement["outcome"] is AgentAttemptOutcome.CANCELLED
+        assert settlement["error_code"] is None
+        assert settlement["terminal_reason"] == "cancelled"
+        log.info.assert_called_once()
+        log.exception.assert_not_called()
+        assert sessions.all_closed
+
+    asyncio.run(exercise())
 
 
 def test_heartbeat_database_error_also_fails_closed_and_cancels_graph() -> None:

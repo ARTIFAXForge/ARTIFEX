@@ -17,12 +17,15 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRun,
+    AgentRunControlReceipt,
     AgentRunEvent,
+    AgentRunEventType,
     AgentRunLease,
     AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
     AgentSupervisionStatus,
+    AgentWorkspaceEventStream,
 )
 
 
@@ -121,6 +124,12 @@ class AgentAttemptSettlementResult:
     recovery_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class AgentWorkspaceEventStreamBounds:
+    head_sequence: int
+    available_from_sequence: int
+
+
 @dataclass(slots=True)
 class _LockedRunLease:
     run: AgentRun
@@ -167,6 +176,9 @@ class AgentControlRepository:
 
     def add_event(self, event: AgentRunEvent) -> None:
         self._session.add(event)
+
+    def add_control_receipt(self, receipt: AgentRunControlReceipt) -> None:
+        self._session.add(receipt)
 
     def add_message(self, message: AgentMessage) -> None:
         self._session.add(message)
@@ -327,6 +339,21 @@ class AgentControlRepository:
             )
         )
 
+    async def get_control_receipt(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        idempotency_key: str,
+    ) -> AgentRunControlReceipt | None:
+        return await self._session.scalar(
+            select(AgentRunControlReceipt).where(
+                AgentRunControlReceipt.workspace_id == workspace_id,
+                AgentRunControlReceipt.run_id == run_id,
+                AgentRunControlReceipt.idempotency_key == idempotency_key,
+            )
+        )
+
     async def list_messages(
         self,
         *,
@@ -367,6 +394,64 @@ class AgentControlRepository:
         )
         return tuple(result.all())
 
+    async def list_workspace_events(
+        self,
+        *,
+        workspace_id: str,
+        after_sequence: int,
+        limit: int,
+    ) -> tuple[AgentRunEvent, ...]:
+        result = await self._session.scalars(
+            select(AgentRunEvent)
+            .where(
+                AgentRunEvent.workspace_id == workspace_id,
+                AgentRunEvent.stream_sequence > after_sequence,
+            )
+            .order_by(AgentRunEvent.stream_sequence)
+            .limit(limit)
+        )
+        return tuple(result.all())
+
+    async def list_messages_by_ids(
+        self,
+        *,
+        workspace_id: str,
+        message_ids: tuple[str, ...],
+    ) -> tuple[AgentMessage, ...]:
+        if not message_ids:
+            return ()
+        result = await self._session.scalars(
+            select(AgentMessage).where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.message_id.in_(message_ids),
+            )
+        )
+        return tuple(result.all())
+
+    async def get_workspace_event_stream_bounds(
+        self,
+        *,
+        workspace_id: str,
+    ) -> AgentWorkspaceEventStreamBounds:
+        head = await self._session.scalar(
+            select(AgentWorkspaceEventStream.head_sequence).where(
+                AgentWorkspaceEventStream.workspace_id == workspace_id
+            )
+        )
+        head_sequence = int(head or 0)
+        available = await self._session.scalar(
+            select(func.min(AgentRunEvent.stream_sequence)).where(
+                AgentRunEvent.workspace_id == workspace_id
+            )
+        )
+        available_from_sequence = (
+            int(available) if available is not None else head_sequence + 1
+        )
+        return AgentWorkspaceEventStreamBounds(
+            head_sequence=head_sequence,
+            available_from_sequence=available_from_sequence,
+        )
+
 
 class AgentRunLeaseRepository:
     """Coordinate durable Run ownership without committing worker transactions."""
@@ -375,16 +460,21 @@ class AgentRunLeaseRepository:
         self._session = session
 
     async def probe_schema_readiness(self) -> bool:
-        """Read-only proof that migration 0030's lease/runtime columns exist."""
+        """Read-only proof that the current Agent runtime schema is installed."""
 
         try:
             await self._session.execute(
                 text(
                     "SELECT r.next_attempt_at, r.recovery_count, "
-                    "l.attempt_count, l.locked_until "
+                    "l.attempt_count, l.locked_until, e.stream_sequence, "
+                    "s.head_sequence "
                     "FROM agent_runs AS r "
                     "JOIN agent_run_leases AS l ON l.run_id = r.run_id "
-                    "AND l.workspace_id = r.workspace_id LIMIT 0"
+                    "AND l.workspace_id = r.workspace_id "
+                    "LEFT JOIN agent_run_events AS e ON e.run_id = r.run_id "
+                    "AND e.workspace_id = r.workspace_id "
+                    "LEFT JOIN agent_workspace_event_streams AS s "
+                    "ON s.workspace_id = r.workspace_id LIMIT 0"
                 )
             )
         except Exception:
@@ -725,6 +815,19 @@ class AgentRunLeaseRepository:
             pending_input_id=None,
             pending_input_version=None,
         )
+        await self._append_boundary_event(
+            locked,
+            event_type=AgentRunEventType.RUN_MANUAL_REPAIR.value,
+            node="runtime",
+            payload={
+                "status": AgentRunStatus.MANUAL_REPAIR.value,
+                "revision": run.state_version,
+                "attempt_count": lease.attempt_count,
+                "recovery_count": run.recovery_count,
+                "error_code": error_code,
+                "terminal_reason": terminal_reason,
+            },
+        )
         _clear_run_lease(lease)
         return AgentAttemptSettlementResult(
             workspace_id=workspace_id,
@@ -870,16 +973,28 @@ class AgentRunLeaseRepository:
             run.state_version = int(run.state_version or 0) + 1
         run.next_attempt_at = database_now
         run.updated_at = database_now
-
-        return _build_lease_claim(
-            _LockedRunLease(
-                run=run,
-                supervision=supervision,
-                lease=lease,
-                database_now=database_now,
-            ),
-            reclaimed=reclaimed,
+        locked = _LockedRunLease(
+            run=run,
+            supervision=supervision,
+            lease=lease,
+            database_now=database_now,
         )
+        if run.status != AgentRunStatus.CANCELLING.value:
+            await self._append_boundary_event(
+                locked,
+                event_type=AgentRunEventType.RUN_STARTED.value,
+                node="runtime",
+                payload={
+                    "status": AgentRunStatus.RUNNING.value,
+                    "revision": run.state_version,
+                    "attempt_count": lease.attempt_count,
+                    "recovered": recovering,
+                    "reclaimed": reclaimed,
+                    "recovery_count": run.recovery_count,
+                },
+            )
+
+        return _build_lease_claim(locked, reclaimed=reclaimed)
 
     async def _lock_exact_active_claim(
         self,
@@ -1001,6 +1116,33 @@ class AgentRunLeaseRepository:
                 final_response=final_response,
                 checkpoint_head_version=checkpoint_head_version,
             )
+            return
+
+        event_type_by_outcome = {
+            AgentAttemptOutcome.RETRY: AgentRunEventType.RUN_RETRY_SCHEDULED,
+            AgentAttemptOutcome.FAILED: AgentRunEventType.RUN_FAILED,
+            AgentAttemptOutcome.PAUSED: AgentRunEventType.RUN_PAUSED,
+            AgentAttemptOutcome.CANCELLED: AgentRunEventType.RUN_CANCELLED,
+            AgentAttemptOutcome.MANUAL_REPAIR: AgentRunEventType.RUN_MANUAL_REPAIR,
+        }
+        payload: dict[str, Any] = {
+            "status": locked.run.status,
+            "revision": locked.run.state_version,
+            "attempt_count": attempt_count,
+            "recovery_count": locked.run.recovery_count,
+        }
+        if locked.run.next_attempt_at is not None:
+            payload["retry_at"] = locked.run.next_attempt_at.isoformat()
+        if locked.run.error_code is not None:
+            payload["error_code"] = locked.run.error_code
+        if locked.run.terminal_reason is not None:
+            payload["terminal_reason"] = locked.run.terminal_reason
+        await self._append_boundary_event(
+            locked,
+            event_type=event_type_by_outcome[outcome].value,
+            node="runtime",
+            payload=payload,
+        )
 
     async def _append_input_request_boundary(
         self,
@@ -1072,10 +1214,11 @@ class AgentRunLeaseRepository:
         self._session.add(message)
         await self._append_boundary_event(
             locked,
-            event_type="run.input_requested",
+            event_type=AgentRunEventType.RUN_INPUT_REQUESTED.value,
             node="wait_input",
             payload={
                 "status": AgentRunStatus.WAITING_INPUT.value,
+                "revision": run.state_version,
                 "pending_input_id": supervision.pending_input_id,
                 "pending_input_version": supervision.pending_input_version,
                 "checkpoint_version": checkpoint_head_version,
@@ -1133,10 +1276,11 @@ class AgentRunLeaseRepository:
         self._session.add(message)
         await self._append_boundary_event(
             locked,
-            event_type="run.completed",
+            event_type=AgentRunEventType.RUN_COMPLETED.value,
             node="plan",
             payload={
                 "status": AgentRunStatus.COMPLETED.value,
+                "revision": run.state_version,
                 "message_id": message.message_id,
                 "content_hash": message.content_hash,
                 "checkpoint_version": checkpoint_head_version,
@@ -1161,7 +1305,7 @@ class AgentRunLeaseRepository:
         locked: _LockedRunLease,
         *,
         event_type: str,
-        node: str,
+        node: str | None,
         payload: dict[str, Any],
     ) -> None:
         from artifex.agent.events import agent_run_event_hash
@@ -1623,6 +1767,7 @@ __all__ = [
     "AgentRunLeaseIntegrityError",
     "AgentRunLeaseRepository",
     "AgentRunSettlementConflictError",
+    "AgentWorkspaceEventStreamBounds",
     "CheckpointHead",
     "RunLeaseClaim",
     "RunWakeupClassification",

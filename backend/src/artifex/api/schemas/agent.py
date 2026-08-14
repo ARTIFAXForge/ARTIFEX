@@ -11,6 +11,7 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRunStatus,
+    AgentRunEventType,
 )
 
 
@@ -155,7 +156,8 @@ class AgentRunEventData(BaseModel):
     event_id: str
     run_id: str
     sequence: int = Field(ge=1)
-    event_type: str
+    stream_sequence: int = Field(ge=1)
+    event_type: AgentRunEventType
     payload: dict[str, JsonValue]
     created_at: datetime
 
@@ -189,6 +191,79 @@ class AgentMessagePageData(BaseModel):
     has_more: bool
 
 
+class AgentStreamRunData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    run_id: str
+    session_id: str
+    status: AgentRunStatus
+    revision: int = Field(ge=1)
+    last_event_sequence: int = Field(ge=1)
+
+
+class AgentWorkspaceEventData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    event_id: str
+    stream_sequence: int = Field(ge=1)
+    session_id: str
+    run_id: str
+    run_sequence: int = Field(ge=1)
+    event_type: AgentRunEventType
+    run: AgentStreamRunData | None
+    message: AgentMessageData | None
+    payload: dict[str, JsonValue]
+    occurred_at: datetime
+
+
+class AgentWorkspaceEventPageData(BaseModel):
+    items: list[AgentWorkspaceEventData]
+    after_sequence: int = Field(ge=0)
+    next_after_sequence: int = Field(ge=0)
+    has_more: bool
+    head_sequence: int = Field(ge=0)
+
+
+class AgentConnectionReadyFrame(BaseModel):
+    type: Literal["connection.ready"] = "connection.ready"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    connection_id: str
+    generation: int = Field(ge=1)
+    workspace_id: str
+    head_sequence: int = Field(ge=0)
+    heartbeat_interval_ms: int = Field(ge=1)
+
+
+class AgentEventFrame(BaseModel):
+    type: Literal["agent.event"] = "agent.event"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    event: AgentWorkspaceEventData
+
+
+class AgentResyncRequiredFrame(BaseModel):
+    type: Literal["connection.resync_required"] = "connection.resync_required"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    reason: Literal["cursor_gap"] = "cursor_gap"
+    requested_after_sequence: int = Field(ge=0)
+    available_from_sequence: int = Field(ge=1)
+    head_sequence: int = Field(ge=0)
+
+
+class AgentHeartbeatFrame(BaseModel):
+    type: Literal["connection.heartbeat"] = "connection.heartbeat"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    head_sequence: int = Field(ge=0)
+    sent_at: datetime
+
+
 class AgentSessionResponse(BaseModel):
     success: Literal[True]
     data: AgentSessionData
@@ -217,10 +292,21 @@ class AgentMessagePageResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentWorkspaceEventPageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentWorkspaceEventPageData
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
     "AgentMessageData",
     "AgentMessagePageData",
     "AgentMessagePageResponse",
+    "AgentConnectionReadyFrame",
+    "AgentEventFrame",
+    "AgentHeartbeatFrame",
+    "AgentResyncRequiredFrame",
     "AgentRunControlRequest",
     "AgentRunData",
     "AgentRunEventData",
@@ -228,8 +314,12 @@ __all__ = [
     "AgentRunEventPageResponse",
     "AgentRunResponse",
     "AgentRunStatus",
+    "AgentStreamRunData",
     "AgentSessionData",
     "AgentSessionResponse",
+    "AgentWorkspaceEventData",
+    "AgentWorkspaceEventPageData",
+    "AgentWorkspaceEventPageResponse",
     "CreateAgentRunRequest",
     "CreateAgentSessionRequest",
     "SubmitAgentMessageRequest",

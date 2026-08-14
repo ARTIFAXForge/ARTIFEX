@@ -618,6 +618,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
 
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
+        "/api/v1/agent/events",
         "/api/v1/agent/runs/{run_id}",
         "/api/v1/agent/runs/{run_id}/cancel",
         "/api/v1/agent/runs/{run_id}/events",
@@ -684,6 +685,14 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "get"
     ]["responses"]
     assert set(dependency_responses) == {"200", "503"}
+
+
+def test_agent_workspace_event_websocket_is_registered() -> None:
+    app = create_app()
+
+    assert str(app.url_path_for("streamAgentWorkspaceEvents")) == (
+        "/api/v1/agent/events"
+    )
 
 
 def test_sso_callback_contract_takes_operation_and_user_only_from_state() -> None:

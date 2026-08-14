@@ -205,6 +205,14 @@ def test_claim_runnable_run_uses_stable_locks_and_database_clock() -> None:
     assert run.state_version == 1
     assert lease.locked_by == "agent-worker-1"
     assert lease.claimed_at == NOW
+    started = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert started.event_type == "run.started"
+    assert started.payload["status"] == AgentRunStatus.RUNNING.value
+    assert started.payload["attempt_count"] == 1
     statement = session.scalar.await_args_list[0].args[0]
     compiled = _compile(statement)
     assert statement._for_update_arg is not None
@@ -240,6 +248,14 @@ def test_recovery_scan_only_claims_due_runnable_expired_leases() -> None:
     assert claim.recovery_count == 1
     assert run.recovery_count == 1
     assert run.state_version == 1
+    started = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert started.event_type == "run.started"
+    assert started.payload["recovered"] is True
+    assert started.payload["reclaimed"] is True
     compiled = _compile(session.scalar.await_args_list[0].args[0])
     assert "JOIN agent_run_leases" in compiled
     assert "agent_run_leases.locked_until IS NULL" in compiled
@@ -598,6 +614,18 @@ def test_settle_run_attempt_atomically_updates_control_state_and_clears_lease(
         for call in session.scalar.await_args_list[:3]
     ]
     assert entities == [AgentRun, AgentSupervisionSession, AgentRunLease]
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == {
+        AgentAttemptOutcome.FAILED: "run.failed",
+        AgentAttemptOutcome.PAUSED: "run.paused",
+        AgentAttemptOutcome.CANCELLED: "run.cancelled",
+        AgentAttemptOutcome.MANUAL_REPAIR: "run.manual_repair",
+    }[outcome]
+    assert event.payload["status"] == expected_run_status.value
 
 
 def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -> None:
@@ -609,7 +637,7 @@ def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -
         locked_until=NOW + timedelta(minutes=1),
     )
     retry_at = NOW + timedelta(minutes=5)
-    repository, _ = _repository(run, supervision, lease, NOW)
+    repository, session = _repository(run, supervision, lease, NOW)
 
     settled = asyncio.run(
         repository.settle_run_attempt(
@@ -634,6 +662,13 @@ def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -
     assert run.terminal_reason is None
     assert run.error_code == "TRANSIENT_PROVIDER_ERROR"
     assert lease.locked_by is None
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == "run.retry_scheduled"
+    assert event.payload["retry_at"] == retry_at.isoformat()
 
 
 def test_waiting_input_settlement_projects_message_event_and_releases_lease() -> None:
@@ -788,7 +823,7 @@ def test_retry_at_recovery_limit_is_atomically_settled_as_manual_repair() -> Non
         attempt_count=4,
         locked_until=NOW + timedelta(minutes=1),
     )
-    repository, _ = _repository(run, supervision, lease, NOW)
+    repository, session = _repository(run, supervision, lease, NOW)
 
     settled = asyncio.run(
         repository.settle_run_attempt(
@@ -813,6 +848,12 @@ def test_retry_at_recovery_limit_is_atomically_settled_as_manual_repair() -> Non
     assert run.next_attempt_at is None
     assert run.finished_at == NOW
     assert lease.locked_by is None
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == "run.manual_repair"
 
 
 def test_exhausted_recovery_reconciles_expired_owner_without_worker_fence() -> None:
@@ -850,6 +891,13 @@ def test_exhausted_recovery_reconciles_expired_owner_without_worker_fence() -> N
     assert lease.locked_by is None
     assert lease.locked_until is None
     assert lease.attempt_count == 4
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == "run.manual_repair"
+    assert event.payload["recovery_count"] == 3
     entities = [
         call.args[0].column_descriptions[0]["entity"]
         for call in session.scalar.await_args_list[:3]

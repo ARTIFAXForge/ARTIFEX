@@ -145,7 +145,8 @@ paths:
       description: >-
         返回会话内持久化的用户消息、结构化输入请求、输入回答和最终助手消息。
         结果严格按 sequence 升序排列，只返回 sequence 大于 after_sequence 的消息；
-        内部哈希、幂等键和请求标识不会暴露。
+        内部哈希、幂等键和请求标识不会暴露。仅用于首次加载、断线恢复和一致性修复，
+        不作为周期轮询接口。
       operationId: listAgentSessionMessages
       security:
         - SessionCookie: []
@@ -186,10 +187,101 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /agent/events:
+    get:
+      tags: [agent]
+      summary: 按 Workspace 全局序号重放 Agent 事件
+      description: >-
+        首次加载、WebSocket 断线恢复和事件缺失修复接口。事件严格按
+        stream_sequence 升序排列；该游标在 Workspace 内全局递增，不能用
+        Run 内 sequence 替代。该接口不用于周期轮询。
+      operationId: listAgentWorkspaceEvents
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - name: after_sequence
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Workspace Agent 事件恢复页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWorkspaceEventPageResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-workspace-events.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    x-websocket:
+      operationId: streamAgentWorkspaceEvents
+      summary: 订阅 Workspace Agent 实时事件
+      description: >-
+        只下行 WebSocket。浏览器使用现有 Session Cookie，服务端重新校验
+        Origin、Workspace 成员关系和 AGENT_RUN 权限；不允许 API Key。
+        客户端业务写入继续使用 HTTP，发送任意业务消息会以 1008 关闭连接。
+      direction: server-to-client
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: workspace_id
+          in: query
+          required: true
+          description: 服务端会重新校验成员权限，不能作为可信授权信息
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: after_sequence
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      messages:
+        oneOf:
+          - $ref: "#/components/schemas/AgentConnectionReadyFrame"
+          - $ref: "#/components/schemas/AgentEventFrame"
+          - $ref: "#/components/schemas/AgentHeartbeatFrame"
+          - $ref: "#/components/schemas/AgentResyncRequiredFrame"
+        examples:
+          ready:
+            externalValue: ./examples/agent-stream-ready.json
+          event:
+            externalValue: ./examples/agent-stream-event.json
+          resyncRequired:
+            externalValue: ./examples/agent-stream-resync-required.json
+      clientMessages: false
+      closeCodes:
+        "1008": 客户端发送业务消息，或游标需要恢复
+        "1011": 服务端事件流暂时不可用
+        "4401": 登录会话无效或缺失
+        "4403": Origin 或 Workspace 权限校验失败
+
   /agent/runs/{run_id}:
     get:
       tags: [agent]
       summary: 查询本人 Agent Run 快照
+      description: 仅用于首次加载、WebSocket 重连校准和最终一致性修复，不用于周期轮询。
       operationId: getAgentRun
       security:
         - SessionCookie: []
@@ -272,6 +364,7 @@ paths:
     get:
       tags: [agent]
       summary: 按序号重放本人 Agent Run 事件
+      description: Run 级首次加载和断线恢复接口，不用于周期轮询。
       operationId: listAgentRunEvents
       security:
         - SessionCookie: []
@@ -322,6 +415,7 @@ paths:
           WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfToken"
       requestBody:
         required: false
@@ -357,6 +451,7 @@ paths:
           WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfToken"
       requestBody:
         required: false
@@ -398,6 +493,7 @@ paths:
           WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfToken"
       requestBody:
         required: false
@@ -2490,6 +2586,24 @@ components:
         - failed
         - manual_repair
 
+    AgentRunEventType:
+      type: string
+      enum:
+        - run.created
+        - run.started
+        - run.retry_scheduled
+        - run.input_requested
+        - run.input_received
+        - run.pause_requested
+        - run.pause_cancelled
+        - run.paused
+        - run.resumed
+        - run.cancel_requested
+        - run.cancelled
+        - run.completed
+        - run.failed
+        - run.manual_repair
+
     AgentBudget:
       type: object
       additionalProperties: false
@@ -2728,7 +2842,14 @@ components:
     AgentRunEventData:
       type: object
       additionalProperties: false
-      required: [event_id, run_id, sequence, event_type, payload, created_at]
+      required:
+        - event_id
+        - run_id
+        - sequence
+        - stream_sequence
+        - event_type
+        - payload
+        - created_at
       properties:
         event_id:
           type: string
@@ -2737,8 +2858,11 @@ components:
         sequence:
           type: integer
           minimum: 1
+        stream_sequence:
+          type: integer
+          minimum: 1
         event_type:
-          type: string
+          $ref: "#/components/schemas/AgentRunEventType"
         payload:
           type: object
           additionalProperties: true
@@ -2828,6 +2952,188 @@ components:
         has_more:
           type: boolean
 
+    AgentStreamRunData:
+      type: object
+      additionalProperties: false
+      required: [run_id, session_id, status, revision, last_event_sequence]
+      properties:
+        run_id:
+          type: string
+        session_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/AgentRunStatus"
+        revision:
+          type: integer
+          minimum: 1
+        last_event_sequence:
+          type: integer
+          minimum: 1
+
+    AgentWorkspaceEventData:
+      type: object
+      additionalProperties: false
+      required:
+        - event_id
+        - stream_sequence
+        - session_id
+        - run_id
+        - run_sequence
+        - event_type
+        - run
+        - message
+        - payload
+        - occurred_at
+      properties:
+        event_id:
+          type: string
+        stream_sequence:
+          type: integer
+          minimum: 1
+        session_id:
+          type: string
+        run_id:
+          type: string
+        run_sequence:
+          type: integer
+          minimum: 1
+        event_type:
+          $ref: "#/components/schemas/AgentRunEventType"
+        run:
+          anyOf:
+            - $ref: "#/components/schemas/AgentStreamRunData"
+            - type: "null"
+        message:
+          anyOf:
+            - $ref: "#/components/schemas/AgentMessageData"
+            - type: "null"
+        payload:
+          type: object
+          additionalProperties: true
+        occurred_at:
+          type: string
+          format: date-time
+
+    AgentWorkspaceEventPageData:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - after_sequence
+        - next_after_sequence
+        - has_more
+        - head_sequence
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentWorkspaceEventData"
+        after_sequence:
+          type: integer
+          minimum: 0
+        next_after_sequence:
+          type: integer
+          minimum: 0
+        has_more:
+          type: boolean
+        head_sequence:
+          type: integer
+          minimum: 0
+
+    AgentConnectionReadyFrame:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - schema_version
+        - connection_id
+        - generation
+        - workspace_id
+        - head_sequence
+        - heartbeat_interval_ms
+      properties:
+        type:
+          type: string
+          const: connection.ready
+        schema_version:
+          type: string
+          const: artifex-agent-stream/1.0
+        connection_id:
+          type: string
+        generation:
+          type: integer
+          minimum: 1
+        workspace_id:
+          type: string
+        head_sequence:
+          type: integer
+          minimum: 0
+        heartbeat_interval_ms:
+          type: integer
+          minimum: 1
+
+    AgentEventFrame:
+      type: object
+      additionalProperties: false
+      required: [type, schema_version, event]
+      properties:
+        type:
+          type: string
+          const: agent.event
+        schema_version:
+          type: string
+          const: artifex-agent-stream/1.0
+        event:
+          $ref: "#/components/schemas/AgentWorkspaceEventData"
+
+    AgentHeartbeatFrame:
+      type: object
+      additionalProperties: false
+      required: [type, schema_version, head_sequence, sent_at]
+      properties:
+        type:
+          type: string
+          const: connection.heartbeat
+        schema_version:
+          type: string
+          const: artifex-agent-stream/1.0
+        head_sequence:
+          type: integer
+          minimum: 0
+        sent_at:
+          type: string
+          format: date-time
+
+    AgentResyncRequiredFrame:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - schema_version
+        - reason
+        - requested_after_sequence
+        - available_from_sequence
+        - head_sequence
+      properties:
+        type:
+          type: string
+          const: connection.resync_required
+        schema_version:
+          type: string
+          const: artifex-agent-stream/1.0
+        reason:
+          type: string
+          const: cursor_gap
+        requested_after_sequence:
+          type: integer
+          minimum: 0
+        available_from_sequence:
+          type: integer
+          minimum: 1
+        head_sequence:
+          type: integer
+          minimum: 0
+
     AgentSessionResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -2859,6 +3165,14 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentMessagePageData"
+
+    AgentWorkspaceEventPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentWorkspaceEventPageData"
 
     WorkspaceRole:
       type: string

@@ -72,6 +72,15 @@ from artifex.agent.planner import (
     StructuredAgentTurnPlanner,
 )
 from artifex.agent.runtime import DurableAgentGraphRunner
+from artifex.agent.stream import (
+    AgentStreamMessage,
+    AgentStreamRun,
+    AgentWorkspaceEvent,
+    AgentWorkspaceEventPage,
+    AgentWorkspaceEventQueryService,
+    AgentWorkspaceEventReader,
+    cursor_requires_resync,
+)
 from artifex.agent.worker import AgentWorker
 from artifex.agent.tools import (
     DeclaredRiskClassifier,
@@ -108,11 +117,17 @@ __all__ = [
     "AgentRunsUnavailableError",
     "AgentSessionNotFoundError",
     "AgentSessionResult",
+    "AgentStreamMessage",
+    "AgentStreamRun",
     "AgentRunRequest",
     "AgentRunResult",
     "AgentRuntimeCapabilities",
     "AgentTurnPlanner",
     "AgentWorker",
+    "AgentWorkspaceEvent",
+    "AgentWorkspaceEventPage",
+    "AgentWorkspaceEventQueryService",
+    "AgentWorkspaceEventReader",
     "DecisionCapabilities",
     "DurableAgentGraphRunner",
     "DecisionOutcome",
@@ -156,6 +171,7 @@ __all__ = [
     "VersionedRef",
     "build_tool_spec",
     "create_action_decision",
+    "cursor_requires_resync",
     "decision_authorizes_execution",
     "verify_action_decision",
 ]

@@ -26,7 +26,9 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRun,
+    AgentRunControlReceipt,
     AgentRunEvent,
+    AgentRunEventType,
     AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
@@ -40,6 +42,7 @@ _MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
 _BUDGET_SCHEMA_VERSION = "artifex-agent-budget/1.0"
 _CONTROL_REASON_DOMAIN = "artifex.agent-control-reason.v1"
+_CONTROL_REQUEST_DOMAIN = "artifex.agent-control-command.v1"
 
 
 class AgentSessionNotFoundError(LookupError):
@@ -157,6 +160,7 @@ class RunControlCommand:
     actor_type: str
     actor_id: str
     run_id: str
+    idempotency_key: str | None = None
     reason: str | None = None
     request_id: str | None = None
 
@@ -217,6 +221,7 @@ class AgentRunEventResult:
     event_id: str
     run_id: str
     sequence: int
+    stream_sequence: int
     event_type: str
     payload: dict[str, Any]
     created_at: datetime
@@ -390,6 +395,9 @@ class RunControlService:
             "requested_mode": SupervisionMode.ASK_ME.value,
             "effective_mode": SupervisionMode.ASK_ME.value,
             "status": AgentRunStatus.QUEUED.value,
+            "revision": run.state_version,
+            "message_id": message.message_id,
+            "content_hash": message.content_hash,
         }
         event_hash = agent_run_event_hash(
             event_id=event_id,
@@ -399,7 +407,7 @@ class RunControlService:
             supervision_session_id=supervision_id,
             sequence=1,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type="run.created",
+            event_type=AgentRunEventType.RUN_CREATED.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             node=None,
@@ -416,7 +424,7 @@ class RunControlService:
             supervision_session_id=supervision_id,
             sequence=1,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type="run.created",
+            event_type=AgentRunEventType.RUN_CREATED.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             request_id=command.request_id,
@@ -486,6 +494,7 @@ class RunControlService:
                 event_id=event.event_id,
                 run_id=event.run_id,
                 sequence=event.sequence,
+                stream_sequence=event.stream_sequence,
                 event_type=event.event_type,
                 payload=dict(event.payload),
                 created_at=event.occurred_at,
@@ -646,6 +655,7 @@ class RunControlService:
 
         event_payload = {
             "status": AgentRunStatus.QUEUED.value,
+            "revision": run.state_version,
             "pending_input_id": command.pending_input_id,
             "pending_input_version": command.pending_input_version,
             "checkpoint_version": command.expected_checkpoint_version,
@@ -663,7 +673,7 @@ class RunControlService:
             supervision_session_id=supervision.supervision_session_id,
             sequence=run.event_sequence,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type="run.input_received",
+            event_type=AgentRunEventType.RUN_INPUT_RECEIVED.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             node="wait_input",
@@ -681,7 +691,7 @@ class RunControlService:
                 supervision_session_id=supervision.supervision_session_id,
                 sequence=run.event_sequence,
                 schema_version=_EVENT_SCHEMA_VERSION,
-                event_type="run.input_received",
+                event_type=AgentRunEventType.RUN_INPUT_RECEIVED.value,
                 actor_type=command.actor_type,
                 actor_id=command.actor_id,
                 node="wait_input",
@@ -699,12 +709,25 @@ class RunControlService:
 
     async def pause(self, command: RunControlCommand) -> AgentRunSnapshot:
         run, supervision = await self._lock_owned_run(command)
+        replay = await self._replay_control_receipt(
+            run=run,
+            supervision=supervision,
+            command=command,
+            command_type=AgentControlCommand.PAUSE,
+        )
+        if replay is not None:
+            return replay
         status = AgentRunStatus(run.status)
         if status is AgentRunStatus.PAUSED or (
             status is AgentRunStatus.RUNNING
             and supervision.status == AgentSupervisionStatus.PAUSE_REQUESTED.value
         ):
-            return _build_run_result(run, supervision)
+            return await self._record_control_noop(
+                run=run,
+                supervision=supervision,
+                command=command,
+                command_type=AgentControlCommand.PAUSE,
+            )
         if status in _TERMINAL_RUN_STATUSES or status is AgentRunStatus.CANCELLING:
             raise AgentRunConflictError(f"不能暂停 {status.value} Run")
         if status in {
@@ -715,27 +738,41 @@ class RunControlService:
 
         if status is AgentRunStatus.RUNNING:
             supervision.status = AgentSupervisionStatus.PAUSE_REQUESTED.value
-            event_type = "run.pause_requested"
+            event_type = AgentRunEventType.RUN_PAUSE_REQUESTED
         else:
             run.status = AgentRunStatus.PAUSED.value
             run.next_attempt_at = None
             supervision.status = AgentSupervisionStatus.PAUSED.value
-            event_type = "run.paused"
+            event_type = AgentRunEventType.RUN_PAUSED
         return await self._record_control_event(
             run=run,
             supervision=supervision,
             command=command,
             event_type=event_type,
+            command_type=AgentControlCommand.PAUSE,
         )
 
     async def resume(self, command: RunControlCommand) -> AgentRunSnapshot:
-        self._require_run_processing_available()
         run, supervision = await self._lock_owned_run(command)
+        replay = await self._replay_control_receipt(
+            run=run,
+            supervision=supervision,
+            command=command,
+            command_type=AgentControlCommand.RESUME,
+        )
+        if replay is not None:
+            return replay
+        self._require_run_processing_available()
         status = AgentRunStatus(run.status)
         if status in {AgentRunStatus.QUEUED, AgentRunStatus.RUNNING} and (
             supervision.status != AgentSupervisionStatus.PAUSE_REQUESTED.value
         ):
-            return _build_run_result(run, supervision)
+            return await self._record_control_noop(
+                run=run,
+                supervision=supervision,
+                command=command,
+                command_type=AgentControlCommand.RESUME,
+            )
         if status in _TERMINAL_RUN_STATUSES or status is AgentRunStatus.CANCELLING:
             raise AgentRunConflictError(f"不能恢复 {status.value} Run")
 
@@ -748,7 +785,8 @@ class RunControlService:
                 run=run,
                 supervision=supervision,
                 command=command,
-                event_type="run.pause_cancelled",
+                event_type=AgentRunEventType.RUN_PAUSE_CANCELLED,
+                command_type=AgentControlCommand.RESUME,
             )
         if status is not AgentRunStatus.PAUSED:
             raise AgentRunConflictError(
@@ -762,7 +800,8 @@ class RunControlService:
             run=run,
             supervision=supervision,
             command=command,
-            event_type="run.resumed",
+            event_type=AgentRunEventType.RUN_RESUMED,
+            command_type=AgentControlCommand.RESUME,
         )
         self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
         await self._repository.flush()
@@ -770,9 +809,22 @@ class RunControlService:
 
     async def cancel(self, command: RunControlCommand) -> AgentRunSnapshot:
         run, supervision = await self._lock_owned_run(command)
+        replay = await self._replay_control_receipt(
+            run=run,
+            supervision=supervision,
+            command=command,
+            command_type=AgentControlCommand.CANCEL,
+        )
+        if replay is not None:
+            return replay
         status = AgentRunStatus(run.status)
         if status in {AgentRunStatus.CANCELLING, AgentRunStatus.CANCELLED}:
-            return _build_run_result(run, supervision)
+            return await self._record_control_noop(
+                run=run,
+                supervision=supervision,
+                command=command,
+                command_type=AgentControlCommand.CANCEL,
+            )
         if status in {
             AgentRunStatus.COMPLETED,
             AgentRunStatus.FAILED,
@@ -787,7 +839,8 @@ class RunControlService:
                 run=run,
                 supervision=supervision,
                 command=command,
-                event_type="run.cancel_requested",
+                event_type=AgentRunEventType.RUN_CANCEL_REQUESTED,
+                command_type=AgentControlCommand.CANCEL,
             )
             self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
             await self._repository.flush()
@@ -806,9 +859,49 @@ class RunControlService:
             run=run,
             supervision=supervision,
             command=command,
-            event_type="run.cancelled",
+            event_type=AgentRunEventType.RUN_CANCELLED,
+            command_type=AgentControlCommand.CANCEL,
             now=now,
         )
+
+    async def _replay_control_receipt(
+        self,
+        *,
+        run: AgentRun,
+        supervision: AgentSupervisionSession,
+        command: RunControlCommand,
+        command_type: AgentControlCommand,
+    ) -> AgentRunSnapshot | None:
+        request_digest = _control_request_digest(command, command_type)
+        receipt = await self._repository.get_control_receipt(
+            workspace_id=command.workspace_id,
+            run_id=command.run_id,
+            idempotency_key=command.idempotency_key or "",
+        )
+        if receipt is None:
+            return None
+        if (
+            receipt.command_type != command_type.value
+            or receipt.request_digest != request_digest
+        ):
+            raise AgentRunIdempotencyConflictError(command.idempotency_key or "")
+        return _build_run_result(run, supervision)
+
+    async def _record_control_noop(
+        self,
+        *,
+        run: AgentRun,
+        supervision: AgentSupervisionSession,
+        command: RunControlCommand,
+        command_type: AgentControlCommand,
+    ) -> AgentRunSnapshot:
+        self._add_control_receipt(
+            run=run,
+            command=command,
+            command_type=command_type,
+        )
+        await self._repository.flush()
+        return _build_run_result(run, supervision)
 
     async def _lock_owned_run(
         self,
@@ -838,7 +931,8 @@ class RunControlService:
         run: AgentRun,
         supervision: AgentSupervisionSession,
         command: RunControlCommand,
-        event_type: str,
+        event_type: AgentRunEventType,
+        command_type: AgentControlCommand,
         now: datetime | None = None,
     ) -> AgentRunSnapshot:
         occurred_at = now or datetime.now(UTC)
@@ -857,7 +951,7 @@ class RunControlService:
             supervision_session_id=supervision.supervision_session_id,
             sequence=run.event_sequence,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type=event_type,
+            event_type=event_type.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             node=None,
@@ -874,7 +968,7 @@ class RunControlService:
             supervision_session_id=supervision.supervision_session_id,
             sequence=run.event_sequence,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type=event_type,
+            event_type=event_type.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             request_id=command.request_id,
@@ -885,8 +979,35 @@ class RunControlService:
         )
         run.last_event_hash = event_hash
         self._repository.add_event(event)
+        self._add_control_receipt(
+            run=run,
+            command=command,
+            command_type=command_type,
+        )
         await self._repository.flush()
         return _build_run_result(run, supervision)
+
+    def _add_control_receipt(
+        self,
+        *,
+        run: AgentRun,
+        command: RunControlCommand,
+        command_type: AgentControlCommand,
+    ) -> None:
+        self._repository.add_control_receipt(
+            AgentRunControlReceipt(
+                command_id=_new_id("agcmd"),
+                workspace_id=run.workspace_id,
+                run_id=run.run_id,
+                command_type=command_type.value,
+                idempotency_key=command.idempotency_key or "",
+                request_digest=_control_request_digest(command, command_type),
+                result_event_sequence=run.event_sequence,
+                actor_type=command.actor_type,
+                actor_id=command.actor_id,
+                request_id=command.request_id,
+            )
+        )
 
     async def _run_result(self, run: AgentRun) -> AgentRunSnapshot:
         supervision = await self._repository.get_supervision_for_run(
@@ -989,6 +1110,26 @@ def _control_event_payload(
     if reason is not None:
         payload["reason_digest"] = canonical_digest(_CONTROL_REASON_DOMAIN, reason)
     return payload
+
+
+def _control_request_digest(
+    command: RunControlCommand,
+    command_type: AgentControlCommand,
+) -> str:
+    key = command.idempotency_key
+    if key is None or not key or len(key) > 200:
+        raise AgentRunConflictError("Idempotency-Key 长度必须为 1..200")
+    return canonical_digest(
+        _CONTROL_REQUEST_DOMAIN,
+        {
+            "workspace_id": command.workspace_id,
+            "actor_type": command.actor_type,
+            "actor_id": command.actor_id,
+            "run_id": command.run_id,
+            "command_type": command_type.value,
+            "reason": command.reason,
+        },
+    )
 
 
 def _message_result(message: AgentMessage) -> AgentMessageResult:

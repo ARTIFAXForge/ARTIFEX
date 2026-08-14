@@ -7,7 +7,8 @@
 
 当前结构的权威来源是 `backend/src/artifex/models/` 与
 `database/postgres/migrations/versions/`。此快照之后至少新增了匹配表、Agent 控制面
-和 Agent Run lease 迁移（`20260809_0028`、`20260813_0029`、`20260813_0030`）；需要
+、Agent Run lease 与 Workspace Agent 事件流迁移（`20260809_0028`、`20260813_0029`、
+`20260813_0030`、`20260814_0031`）；需要
 当前 ERD 时应重新连接目标数据库并按实际 `alembic current` 生成，不能在本图上增量猜测。
 
 下图以当时数据库中的物理外键为准，并与当时的 SQLAlchemy `Base.metadata` 和 Alembic
@@ -243,6 +244,7 @@ erDiagram
 | `20260720_0009` | 新增 `skill_aliases`、`audit_logs` |
 | `20260721_0010` | 新增 `job_version_sources`、`job_responsibilities`、`job_scenarios`，并为 `jobs` 增加 `published_version` |
 | `20260721_0011` | 为清洗结果增加内容去重链路，为抽取记录增加指纹及可空的岗位版本外键 |
+| `20260814_0031` | 新增 Workspace Agent 事件序号头、Run 控制幂等回执，并为每条 RunEvent 分配 Workspace 全局 `stream_sequence`；本行是迁移说明，不表示历史 ERD 已重绘 |
 
 ## 校验边界
 

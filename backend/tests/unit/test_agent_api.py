@@ -22,6 +22,7 @@ from artifex.agent.control import (
     AgentSessionNotFoundError,
     RunControlService,
 )
+from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.api.routers.agent import (
     cancel_agent_run,
     create_agent_run,
@@ -31,6 +32,7 @@ from artifex.api.routers.agent import (
     list_agent_run_events,
     pause_agent_run,
     resume_agent_run,
+    list_agent_workspace_events,
     submit_agent_run_message,
 )
 from artifex.api.schemas.agent import (
@@ -426,6 +428,7 @@ def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
                     event_id="agent_event_002",
                     run_id="agent_run_001",
                     sequence=2,
+                    stream_sequence=1042,
                     event_type="run.paused",
                     payload={"status": "paused"},
                     created_at=NOW,
@@ -461,6 +464,7 @@ def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
                 "event_id": "agent_event_002",
                 "run_id": "agent_run_001",
                 "sequence": 2,
+                "stream_sequence": 1042,
                 "event_type": "run.paused",
                 "payload": {"status": "paused"},
                 "created_at": "2026-08-13T08:00:00Z",
@@ -470,6 +474,49 @@ def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
         "next_after_sequence": 2,
         "has_more": False,
     }
+
+
+def test_workspace_event_replay_uses_stream_sequence_cursor() -> None:
+    service = MagicMock(spec=AgentWorkspaceEventQueryService)
+    service.list_events = AsyncMock(
+        return_value=SimpleNamespace(
+            items=(
+                SimpleNamespace(
+                    event_id="agent_event_002",
+                    stream_sequence=1042,
+                    session_id="agent_session_001",
+                    run_id="agent_run_001",
+                    run_sequence=2,
+                    event_type="run.paused",
+                    run=None,
+                    message=None,
+                    payload={"status": "paused", "revision": 2},
+                    occurred_at=NOW,
+                ),
+            ),
+            next_after_sequence=1042,
+            has_more=False,
+            head_sequence=1042,
+        )
+    )
+
+    result = asyncio.run(
+        list_agent_workspace_events(
+            _request(),
+            service,
+            after_sequence=1041,
+            limit=100,
+        )
+    )
+
+    service.list_events.assert_awaited_once_with(
+        workspace_id="ws_default",
+        after_sequence=1041,
+        limit=100,
+    )
+    assert result["data"]["items"][0]["stream_sequence"] == 1042
+    assert result["data"]["items"][0]["run_sequence"] == 2
+    assert result["data"]["head_sequence"] == 1042
 
 
 @pytest.mark.parametrize(
@@ -494,6 +541,7 @@ def test_control_commands_record_trusted_actor_and_reason(
             "agent_run_001",
             _request(),
             service,
+            "control-001",
             AgentRunControlRequest(reason="用户请求"),
         )
     )
@@ -501,6 +549,7 @@ def test_control_commands_record_trusted_actor_and_reason(
     command = operation.await_args.args[0]
     assert command.workspace_id == "ws_default"
     assert command.actor_id == "user_001"
+    assert command.idempotency_key == "control-001"
     assert command.reason == "用户请求"
     assert result["data"]["status"] == status_value
 
@@ -514,6 +563,7 @@ def test_control_state_conflict_is_409() -> None:
             "agent_run_001",
             _request(),
             service,
+            "control-001",
             AgentRunControlRequest(),
         )
     )
@@ -521,6 +571,28 @@ def test_control_state_conflict_is_409() -> None:
     assert isinstance(result, JSONResponse)
     assert result.status_code == 409
     assert json.loads(result.body)["error"]["code"] == "AGENT_RUN_STATE_CONFLICT"
+
+
+def test_control_idempotency_conflict_is_409() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.pause = AsyncMock(side_effect=AgentRunIdempotencyConflictError())
+
+    result = asyncio.run(
+        pause_agent_run(
+            "agent_run_001",
+            _request(),
+            service,
+            "control-001",
+            AgentRunControlRequest(),
+        )
+    )
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 409
+    assert (
+        json.loads(result.body)["error"]["code"]
+        == "AGENT_CONTROL_IDEMPOTENCY_CONFLICT"
+    )
 
 
 def test_resume_maps_closed_run_admission_gate_to_503() -> None:
@@ -532,6 +604,7 @@ def test_resume_maps_closed_run_admission_gate_to_503() -> None:
             "agent_run_001",
             _request(),
             service,
+            "control-001",
             AgentRunControlRequest(),
         )
     )
@@ -548,6 +621,7 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     operations = (
         paths["/api/v1/agent/sessions"]["post"],
         paths["/api/v1/agent/sessions/{session_id}/messages"]["get"],
+        paths["/api/v1/agent/events"]["get"],
         paths["/api/v1/agent/sessions/{session_id}/runs"]["post"],
         paths["/api/v1/agent/runs/{run_id}"]["get"],
         paths["/api/v1/agent/runs/{run_id}/messages"]["post"],
@@ -584,6 +658,17 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     assert {"terminal_reason", "error_code"} <= set(
         components["AgentRunData"]["required"]
     )
+    assert components["AgentRunEventData"]["properties"]["stream_sequence"][
+        "minimum"
+    ] == 1
+    for action in ("pause", "resume", "cancel"):
+        parameters = paths[f"/api/v1/agent/runs/{{run_id}}/{action}"]["post"][
+            "parameters"
+        ]
+        assert any(
+            parameter.get("name") == "Idempotency-Key"
+            for parameter in parameters
+        )
 
 
 def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
@@ -633,6 +718,7 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
     operations = (
         ("/agent/sessions", "post"),
         ("/agent/sessions/{session_id}/messages", "get"),
+        ("/agent/events", "get"),
         ("/agent/sessions/{session_id}/runs", "post"),
         ("/agent/runs/{run_id}", "get"),
         ("/agent/runs/{run_id}/messages", "post"),
@@ -648,6 +734,16 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
         assert runtime["operationId"] == static["operationId"]
         assert runtime["security"] == static["security"]
         assert set(runtime["responses"]) == set(static["responses"])
+
+    runtime_websocket = runtime_paths["/api/v1/agent/events"]["x-websocket"]
+    static_websocket = static_paths["/agent/events"]["x-websocket"]
+    assert runtime_websocket["operationId"] == static_websocket["operationId"]
+    assert runtime_websocket["direction"] == "server-to-client"
+    assert runtime_websocket["clientMessages"] is False
+    assert runtime_websocket["security"] == [{"SessionCookie": []}]
+    assert runtime_websocket["messages"]["oneOf"] == static_websocket["messages"][
+        "oneOf"
+    ]
 
     runtime_submit = runtime_paths["/api/v1/agent/runs/{run_id}/messages"]["post"]
     static_submit = static_paths["/agent/runs/{run_id}/messages"]["post"]
