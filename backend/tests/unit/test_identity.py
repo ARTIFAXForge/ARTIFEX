@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from starlette.requests import Request
+from starlette.websockets import WebSocket
 
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.settings import Settings
@@ -744,6 +745,96 @@ def test_cookie_session_requires_csrf_for_state_changing_requests() -> None:
     assert workspace is None
 
 
+def test_websocket_authorization_uses_session_cookie_and_workspace_membership() -> None:
+    now = datetime.now(UTC)
+    user = User(
+        user_id="usr_1",
+        email="user@example.com",
+        email_normalized="user@example.com",
+        display_name="User",
+        status="active",
+    )
+    session = AuthSession(
+        session_id="ses_1",
+        user_id=user.user_id,
+        token_hash=hash_secret("raw-session"),
+        csrf_token_hash=hash_secret("csrf-token"),
+        expires_at=now + timedelta(hours=1),
+        last_seen_at=now,
+    )
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id="org_1",
+        name="One",
+        slug="one",
+    )
+    membership = WorkspaceMembership(
+        workspace_id="ws_1",
+        user_id="usr_1",
+        role=WorkspaceRole.OWNER.value,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session_by_token_hash = AsyncMock(
+        return_value=SessionRecord(session, user)
+    )
+    repository.get_workspace_access = AsyncMock(
+        return_value=WorkspaceAccessRecord(workspace, membership)
+    )
+    authorizer = RequestAuthorizer(repository, _settings())
+    websocket = _websocket(cookie="artifex_session=raw-session")
+
+    principal, context = asyncio.run(
+        authorizer.authorize_websocket(
+            websocket,
+            AccessRequirement(
+                permissions=frozenset({Permission.AGENT_RUN}),
+            ),
+            workspace_id="ws_1",
+        )
+    )
+
+    assert principal.auth_kind == "session"
+    assert principal.user_id == "usr_1"
+    assert context.workspace_id == "ws_1"
+    assert websocket.state.principal is principal
+    assert websocket.state.workspace_context is context
+    repository.set_workspace_scope.assert_called_once_with("ws_1")
+
+
+@pytest.mark.parametrize(
+    ("origin", "authorization", "expected_message"),
+    [
+        ("https://example.com", None, "Origin"),
+        ("http://example.test", "Bearer api-token", "API Key"),
+    ],
+)
+def test_websocket_authorization_rejects_cross_origin_and_api_keys(
+    origin: str,
+    authorization: str | None,
+    expected_message: str,
+) -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(repository, _settings())
+    websocket = _websocket(
+        origin=origin,
+        authorization=authorization,
+    )
+
+    with pytest.raises(HTTPException, match=expected_message) as error:
+        asyncio.run(
+            authorizer.authorize_websocket(
+                websocket,
+                AccessRequirement(
+                    permissions=frozenset({Permission.AGENT_RUN}),
+                ),
+                workspace_id="ws_1",
+            )
+        )
+
+    assert error.value.status_code == 403
+    repository.get_session_by_token_hash.assert_not_called()
+
+
 def test_dev_auto_login_uses_zero_query_workspace_fast_path() -> None:
     repository = MagicMock(spec=IdentityRepository)
     authorizer = RequestAuthorizer(
@@ -1406,6 +1497,43 @@ def _request(
                 else {}
             ),
         }
+    )
+
+
+def _websocket(
+    *,
+    cookie: str = "",
+    origin: str = "http://example.test",
+    authorization: str | None = None,
+) -> WebSocket:
+    headers: list[tuple[bytes, bytes]] = [
+        (b"host", b"example.test"),
+        (b"origin", origin.encode("ascii")),
+    ]
+    if cookie:
+        headers.append((b"cookie", cookie.encode("ascii")))
+    if authorization is not None:
+        headers.append((b"authorization", authorization.encode("ascii")))
+
+    async def receive() -> dict[str, str]:
+        return {"type": "websocket.disconnect"}
+
+    async def send(_message: object) -> None:
+        return None
+
+    return WebSocket(
+        {
+            "type": "websocket",
+            "scheme": "ws",
+            "path": "/api/v1/agent/events",
+            "query_string": b"workspace_id=ws_1",
+            "headers": headers,
+            "client": ("127.0.0.1", 50000),
+            "server": ("example.test", 80),
+            "subprotocols": [],
+        },
+        receive=receive,
+        send=send,
     )
 
 

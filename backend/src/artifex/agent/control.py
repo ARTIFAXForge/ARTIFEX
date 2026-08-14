@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -25,7 +26,9 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRun,
+    AgentRunControlReceipt,
     AgentRunEvent,
+    AgentRunEventType,
     AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
@@ -39,6 +42,7 @@ _MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
 _BUDGET_SCHEMA_VERSION = "artifex-agent-budget/1.0"
 _CONTROL_REASON_DOMAIN = "artifex.agent-control-reason.v1"
+_CONTROL_REQUEST_DOMAIN = "artifex.agent-control-command.v1"
 
 
 class AgentSessionNotFoundError(LookupError):
@@ -156,7 +160,22 @@ class RunControlCommand:
     actor_type: str
     actor_id: str
     run_id: str
+    idempotency_key: str | None = None
     reason: str | None = None
+    request_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SubmitAgentMessageCommand:
+    workspace_id: str
+    actor_type: str
+    actor_id: str
+    run_id: str
+    idempotency_key: str
+    pending_input_id: str
+    pending_input_version: int
+    expected_checkpoint_version: int
+    answers: Mapping[str, str]
     request_id: str | None = None
 
 
@@ -186,6 +205,9 @@ class AgentRunSnapshot:
     revision: int
     command_sequence: int
     last_event_sequence: int
+    pending_input_id: str | None
+    pending_input_version: int | None
+    checkpoint_version: int | None
     budget_limits: AgentBudget
     budget_usage: BudgetState
     terminal_reason: str | None
@@ -199,6 +221,7 @@ class AgentRunEventResult:
     event_id: str
     run_id: str
     sequence: int
+    stream_sequence: int
     event_type: str
     payload: dict[str, Any]
     created_at: datetime
@@ -207,6 +230,27 @@ class AgentRunEventResult:
 @dataclass(frozen=True, slots=True)
 class AgentRunEventPageResult:
     items: tuple[AgentRunEventResult, ...]
+    next_after_sequence: int
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMessageResult:
+    message_id: str
+    session_id: str
+    run_id: str | None
+    sequence: int
+    role: AgentMessageRole
+    message_type: AgentMessageType
+    content_schema_version: str
+    content: dict[str, Any]
+    pending_input_id: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMessagePageResult:
+    items: tuple[AgentMessageResult, ...]
     next_after_sequence: int
     has_more: bool
 
@@ -351,6 +395,9 @@ class RunControlService:
             "requested_mode": SupervisionMode.ASK_ME.value,
             "effective_mode": SupervisionMode.ASK_ME.value,
             "status": AgentRunStatus.QUEUED.value,
+            "revision": run.state_version,
+            "message_id": message.message_id,
+            "content_hash": message.content_hash,
         }
         event_hash = agent_run_event_hash(
             event_id=event_id,
@@ -360,7 +407,7 @@ class RunControlService:
             supervision_session_id=supervision_id,
             sequence=1,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type="run.created",
+            event_type=AgentRunEventType.RUN_CREATED.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             node=None,
@@ -377,7 +424,7 @@ class RunControlService:
             supervision_session_id=supervision_id,
             sequence=1,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type="run.created",
+            event_type=AgentRunEventType.RUN_CREATED.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             request_id=command.request_id,
@@ -447,6 +494,7 @@ class RunControlService:
                 event_id=event.event_id,
                 run_id=event.run_id,
                 sequence=event.sequence,
+                stream_sequence=event.stream_sequence,
                 event_type=event.event_type,
                 payload=dict(event.payload),
                 created_at=event.occurred_at,
@@ -460,47 +508,271 @@ class RunControlService:
             has_more=has_more,
         )
 
+    async def list_messages(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        session_id: str,
+        after_sequence: int,
+        limit: int,
+    ) -> AgentMessagePageResult:
+        session = await self._repository.get_session_for_owner(
+            workspace_id=workspace_id,
+            session_id=session_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+        )
+        if session is None:
+            raise AgentSessionNotFoundError(session_id)
+        records = await self._repository.list_messages(
+            workspace_id=workspace_id,
+            session_id=session_id,
+            after_sequence=after_sequence,
+            limit=limit + 1,
+        )
+        has_more = len(records) > limit
+        selected = records[:limit]
+        items = tuple(_message_result(message) for message in selected)
+        next_after_sequence = items[-1].sequence if items else after_sequence
+        return AgentMessagePageResult(
+            items=items,
+            next_after_sequence=next_after_sequence,
+            has_more=has_more,
+        )
+
+    async def submit_message(
+        self,
+        command: SubmitAgentMessageCommand,
+    ) -> AgentRunSnapshot:
+        """Answer one exact pending input and durably wake its Run.
+
+        The user response is not an approval decision. It is bound to the
+        current pending-input identity and the authoritative checkpoint head,
+        then persisted with the Run/Event/Outbox transition in one request
+        transaction.
+        """
+
+        run, supervision = await self._lock_owned_run(
+            RunControlCommand(
+                workspace_id=command.workspace_id,
+                actor_type=command.actor_type,
+                actor_id=command.actor_id,
+                run_id=command.run_id,
+                request_id=command.request_id,
+            )
+        )
+        content = _input_response_content(command)
+        content_hash = agent_message_content_hash(
+            schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+        )
+        # Idempotency keys and message sequences are both Session-scoped.
+        # Serialize their lookup/allocation on the same row so two Runs in one
+        # Session cannot race past the unique constraints with the same key.
+        session = await self._repository.get_session(
+            workspace_id=command.workspace_id,
+            session_id=run.session_id,
+            for_update=True,
+        )
+        if session is None:
+            raise AgentControlIntegrityError(f"Run {run.run_id} 缺少 Agent Session")
+        existing = await self._repository.get_message_by_idempotency_key(
+            workspace_id=command.workspace_id,
+            session_id=run.session_id,
+            idempotency_key=command.idempotency_key,
+        )
+        if existing is not None:
+            if not _same_input_response(
+                existing,
+                run=run,
+                command=command,
+                content_hash=content_hash,
+            ):
+                raise AgentRunIdempotencyConflictError(command.idempotency_key)
+            return _build_run_result(run, supervision)
+
+        self._require_run_processing_available()
+
+        if (
+            AgentRunStatus(run.status) is not AgentRunStatus.WAITING_INPUT
+            or AgentSupervisionStatus(supervision.status)
+            is not AgentSupervisionStatus.WAITING_INPUT
+        ):
+            raise AgentRunConflictError(f"Run 当前不是 waiting_input：{run.status}")
+        if (
+            supervision.pending_input_id != command.pending_input_id
+            or supervision.pending_input_version != command.pending_input_version
+        ):
+            raise AgentRunConflictError("待回答问题已变化，请刷新 Run 后重试")
+        if run.checkpoint_head_version != command.expected_checkpoint_version:
+            raise AgentRunConflictError("Agent checkpoint 已变化，请刷新 Run 后重试")
+
+        request_message = await self._repository.get_pending_input_request(
+            workspace_id=command.workspace_id,
+            run_id=run.run_id,
+            pending_input_id=command.pending_input_id,
+        )
+        if request_message is None:
+            raise AgentControlIntegrityError(
+                f"Run {run.run_id} 缺少 pending input request"
+            )
+        _validate_answers(request_message, command)
+
+        now = datetime.now(UTC)
+        session.message_sequence += 1
+        session.updated_at = now
+        message = AgentMessage(
+            message_id=_new_id("agmsg"),
+            workspace_id=run.workspace_id,
+            session_id=run.session_id,
+            run_id=run.run_id,
+            sequence=session.message_sequence,
+            role=AgentMessageRole.USER.value,
+            message_type=AgentMessageType.INPUT_RESPONSE.value,
+            content_schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+            content_hash=content_hash,
+            actor_type=command.actor_type,
+            actor_id=command.actor_id,
+            pending_input_id=command.pending_input_id,
+            idempotency_key=command.idempotency_key,
+            request_id=command.request_id,
+            created_at=now,
+        )
+        self._repository.add_message(message)
+
+        run.status = AgentRunStatus.QUEUED.value
+        run.state_version += 1
+        run.next_attempt_at = now
+        run.updated_at = now
+        supervision.status = AgentSupervisionStatus.ACTIVE.value
+        supervision.command_sequence += 1
+        supervision.pending_input_id = None
+        supervision.pending_input_version = None
+        supervision.updated_at = now
+
+        event_payload = {
+            "status": AgentRunStatus.QUEUED.value,
+            "revision": run.state_version,
+            "pending_input_id": command.pending_input_id,
+            "pending_input_version": command.pending_input_version,
+            "checkpoint_version": command.expected_checkpoint_version,
+            "answer_count": len(command.answers),
+            "message_id": message.message_id,
+            "content_hash": content_hash,
+        }
+        event_id = _new_id("agevt")
+        run.event_sequence += 1
+        event_hash = agent_run_event_hash(
+            event_id=event_id,
+            workspace_id=run.workspace_id,
+            run_id=run.run_id,
+            session_id=run.session_id,
+            supervision_session_id=supervision.supervision_session_id,
+            sequence=run.event_sequence,
+            schema_version=_EVENT_SCHEMA_VERSION,
+            event_type=AgentRunEventType.RUN_INPUT_RECEIVED.value,
+            actor_type=command.actor_type,
+            actor_id=command.actor_id,
+            node="wait_input",
+            request_id=command.request_id,
+            payload=event_payload,
+            previous_event_hash=run.last_event_hash,
+            occurred_at=now,
+        )
+        self._repository.add_event(
+            AgentRunEvent(
+                event_id=event_id,
+                workspace_id=run.workspace_id,
+                run_id=run.run_id,
+                session_id=run.session_id,
+                supervision_session_id=supervision.supervision_session_id,
+                sequence=run.event_sequence,
+                schema_version=_EVENT_SCHEMA_VERSION,
+                event_type=AgentRunEventType.RUN_INPUT_RECEIVED.value,
+                actor_type=command.actor_type,
+                actor_id=command.actor_id,
+                node="wait_input",
+                request_id=command.request_id,
+                payload=event_payload,
+                previous_event_hash=run.last_event_hash,
+                event_hash=event_hash,
+                occurred_at=now,
+            )
+        )
+        run.last_event_hash = event_hash
+        self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
+        await self._repository.flush()
+        return _build_run_result(run, supervision)
+
     async def pause(self, command: RunControlCommand) -> AgentRunSnapshot:
         run, supervision = await self._lock_owned_run(command)
+        replay = await self._replay_control_receipt(
+            run=run,
+            supervision=supervision,
+            command=command,
+            command_type=AgentControlCommand.PAUSE,
+        )
+        if replay is not None:
+            return replay
         status = AgentRunStatus(run.status)
         if status is AgentRunStatus.PAUSED or (
             status is AgentRunStatus.RUNNING
             and supervision.status == AgentSupervisionStatus.PAUSE_REQUESTED.value
         ):
-            return _build_run_result(run, supervision)
+            return await self._record_control_noop(
+                run=run,
+                supervision=supervision,
+                command=command,
+                command_type=AgentControlCommand.PAUSE,
+            )
         if status in _TERMINAL_RUN_STATUSES or status is AgentRunStatus.CANCELLING:
             raise AgentRunConflictError(f"不能暂停 {status.value} Run")
         if status in {
             AgentRunStatus.WAITING_INPUT,
             AgentRunStatus.WAITING_DECISION,
         }:
-            raise AgentRunConflictError(
-                f"F1a 不会改写 {status.value} 的挂起上下文"
-            )
+            raise AgentRunConflictError(f"F1a 不会改写 {status.value} 的挂起上下文")
 
         if status is AgentRunStatus.RUNNING:
             supervision.status = AgentSupervisionStatus.PAUSE_REQUESTED.value
-            event_type = "run.pause_requested"
+            event_type = AgentRunEventType.RUN_PAUSE_REQUESTED
         else:
             run.status = AgentRunStatus.PAUSED.value
             run.next_attempt_at = None
             supervision.status = AgentSupervisionStatus.PAUSED.value
-            event_type = "run.paused"
+            event_type = AgentRunEventType.RUN_PAUSED
         return await self._record_control_event(
             run=run,
             supervision=supervision,
             command=command,
             event_type=event_type,
+            command_type=AgentControlCommand.PAUSE,
         )
 
     async def resume(self, command: RunControlCommand) -> AgentRunSnapshot:
-        self._require_run_processing_available()
         run, supervision = await self._lock_owned_run(command)
+        replay = await self._replay_control_receipt(
+            run=run,
+            supervision=supervision,
+            command=command,
+            command_type=AgentControlCommand.RESUME,
+        )
+        if replay is not None:
+            return replay
+        self._require_run_processing_available()
         status = AgentRunStatus(run.status)
         if status in {AgentRunStatus.QUEUED, AgentRunStatus.RUNNING} and (
             supervision.status != AgentSupervisionStatus.PAUSE_REQUESTED.value
         ):
-            return _build_run_result(run, supervision)
+            return await self._record_control_noop(
+                run=run,
+                supervision=supervision,
+                command=command,
+                command_type=AgentControlCommand.RESUME,
+            )
         if status in _TERMINAL_RUN_STATUSES or status is AgentRunStatus.CANCELLING:
             raise AgentRunConflictError(f"不能恢复 {status.value} Run")
 
@@ -513,10 +785,13 @@ class RunControlService:
                 run=run,
                 supervision=supervision,
                 command=command,
-                event_type="run.pause_cancelled",
+                event_type=AgentRunEventType.RUN_PAUSE_CANCELLED,
+                command_type=AgentControlCommand.RESUME,
             )
         if status is not AgentRunStatus.PAUSED:
-            raise AgentRunConflictError(f"只有 paused Run 可以恢复，当前为 {status.value}")
+            raise AgentRunConflictError(
+                f"只有 paused Run 可以恢复，当前为 {status.value}"
+            )
 
         run.status = AgentRunStatus.QUEUED.value
         run.next_attempt_at = datetime.now(UTC)
@@ -525,7 +800,8 @@ class RunControlService:
             run=run,
             supervision=supervision,
             command=command,
-            event_type="run.resumed",
+            event_type=AgentRunEventType.RUN_RESUMED,
+            command_type=AgentControlCommand.RESUME,
         )
         self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
         await self._repository.flush()
@@ -533,9 +809,22 @@ class RunControlService:
 
     async def cancel(self, command: RunControlCommand) -> AgentRunSnapshot:
         run, supervision = await self._lock_owned_run(command)
+        replay = await self._replay_control_receipt(
+            run=run,
+            supervision=supervision,
+            command=command,
+            command_type=AgentControlCommand.CANCEL,
+        )
+        if replay is not None:
+            return replay
         status = AgentRunStatus(run.status)
         if status in {AgentRunStatus.CANCELLING, AgentRunStatus.CANCELLED}:
-            return _build_run_result(run, supervision)
+            return await self._record_control_noop(
+                run=run,
+                supervision=supervision,
+                command=command,
+                command_type=AgentControlCommand.CANCEL,
+            )
         if status in {
             AgentRunStatus.COMPLETED,
             AgentRunStatus.FAILED,
@@ -550,7 +839,8 @@ class RunControlService:
                 run=run,
                 supervision=supervision,
                 command=command,
-                event_type="run.cancel_requested",
+                event_type=AgentRunEventType.RUN_CANCEL_REQUESTED,
+                command_type=AgentControlCommand.CANCEL,
             )
             self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
             await self._repository.flush()
@@ -569,9 +859,49 @@ class RunControlService:
             run=run,
             supervision=supervision,
             command=command,
-            event_type="run.cancelled",
+            event_type=AgentRunEventType.RUN_CANCELLED,
+            command_type=AgentControlCommand.CANCEL,
             now=now,
         )
+
+    async def _replay_control_receipt(
+        self,
+        *,
+        run: AgentRun,
+        supervision: AgentSupervisionSession,
+        command: RunControlCommand,
+        command_type: AgentControlCommand,
+    ) -> AgentRunSnapshot | None:
+        request_digest = _control_request_digest(command, command_type)
+        receipt = await self._repository.get_control_receipt(
+            workspace_id=command.workspace_id,
+            run_id=command.run_id,
+            idempotency_key=command.idempotency_key or "",
+        )
+        if receipt is None:
+            return None
+        if (
+            receipt.command_type != command_type.value
+            or receipt.request_digest != request_digest
+        ):
+            raise AgentRunIdempotencyConflictError(command.idempotency_key or "")
+        return _build_run_result(run, supervision)
+
+    async def _record_control_noop(
+        self,
+        *,
+        run: AgentRun,
+        supervision: AgentSupervisionSession,
+        command: RunControlCommand,
+        command_type: AgentControlCommand,
+    ) -> AgentRunSnapshot:
+        self._add_control_receipt(
+            run=run,
+            command=command,
+            command_type=command_type,
+        )
+        await self._repository.flush()
+        return _build_run_result(run, supervision)
 
     async def _lock_owned_run(
         self,
@@ -592,9 +922,7 @@ class RunControlService:
             for_update=True,
         )
         if supervision is None:
-            raise AgentControlIntegrityError(
-                f"Run {run.run_id} 缺少唯一监督会话"
-            )
+            raise AgentControlIntegrityError(f"Run {run.run_id} 缺少唯一监督会话")
         return run, supervision
 
     async def _record_control_event(
@@ -603,7 +931,8 @@ class RunControlService:
         run: AgentRun,
         supervision: AgentSupervisionSession,
         command: RunControlCommand,
-        event_type: str,
+        event_type: AgentRunEventType,
+        command_type: AgentControlCommand,
         now: datetime | None = None,
     ) -> AgentRunSnapshot:
         occurred_at = now or datetime.now(UTC)
@@ -622,7 +951,7 @@ class RunControlService:
             supervision_session_id=supervision.supervision_session_id,
             sequence=run.event_sequence,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type=event_type,
+            event_type=event_type.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             node=None,
@@ -639,7 +968,7 @@ class RunControlService:
             supervision_session_id=supervision.supervision_session_id,
             sequence=run.event_sequence,
             schema_version=_EVENT_SCHEMA_VERSION,
-            event_type=event_type,
+            event_type=event_type.value,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
             request_id=command.request_id,
@@ -650,8 +979,35 @@ class RunControlService:
         )
         run.last_event_hash = event_hash
         self._repository.add_event(event)
+        self._add_control_receipt(
+            run=run,
+            command=command,
+            command_type=command_type,
+        )
         await self._repository.flush()
         return _build_run_result(run, supervision)
+
+    def _add_control_receipt(
+        self,
+        *,
+        run: AgentRun,
+        command: RunControlCommand,
+        command_type: AgentControlCommand,
+    ) -> None:
+        self._repository.add_control_receipt(
+            AgentRunControlReceipt(
+                command_id=_new_id("agcmd"),
+                workspace_id=run.workspace_id,
+                run_id=run.run_id,
+                command_type=command_type.value,
+                idempotency_key=command.idempotency_key or "",
+                request_digest=_control_request_digest(command, command_type),
+                result_event_sequence=run.event_sequence,
+                actor_type=command.actor_type,
+                actor_id=command.actor_id,
+                request_id=command.request_id,
+            )
+        )
 
     async def _run_result(self, run: AgentRun) -> AgentRunSnapshot:
         supervision = await self._repository.get_supervision_for_run(
@@ -659,9 +1015,7 @@ class RunControlService:
             run_id=run.run_id,
         )
         if supervision is None:
-            raise AgentControlIntegrityError(
-                f"Run {run.run_id} 缺少唯一监督会话"
-            )
+            raise AgentControlIntegrityError(f"Run {run.run_id} 缺少唯一监督会话")
         return _build_run_result(run, supervision)
 
     def _require_run_processing_available(self) -> None:
@@ -716,6 +1070,9 @@ def _build_run_result(
         revision=run.state_version,
         command_sequence=supervision.command_sequence,
         last_event_sequence=run.event_sequence,
+        pending_input_id=supervision.pending_input_id,
+        pending_input_version=supervision.pending_input_version,
+        checkpoint_version=run.checkpoint_head_version,
         budget_limits=AgentBudget.model_validate(run.budget_limits),
         budget_usage=BudgetState.model_validate(run.budget_state),
         terminal_reason=run.terminal_reason,
@@ -755,6 +1112,131 @@ def _control_event_payload(
     return payload
 
 
+def _control_request_digest(
+    command: RunControlCommand,
+    command_type: AgentControlCommand,
+) -> str:
+    key = command.idempotency_key
+    if key is None or not key or len(key) > 200:
+        raise AgentRunConflictError("Idempotency-Key 长度必须为 1..200")
+    return canonical_digest(
+        _CONTROL_REQUEST_DOMAIN,
+        {
+            "workspace_id": command.workspace_id,
+            "actor_type": command.actor_type,
+            "actor_id": command.actor_id,
+            "run_id": command.run_id,
+            "command_type": command_type.value,
+            "reason": command.reason,
+        },
+    )
+
+
+def _message_result(message: AgentMessage) -> AgentMessageResult:
+    return AgentMessageResult(
+        message_id=message.message_id,
+        session_id=message.session_id,
+        run_id=message.run_id,
+        sequence=message.sequence,
+        role=AgentMessageRole(message.role),
+        message_type=AgentMessageType(message.message_type),
+        content_schema_version=message.content_schema_version,
+        content=dict(message.content),
+        pending_input_id=message.pending_input_id,
+        created_at=message.created_at,
+    )
+
+
+def _input_response_content(
+    command: SubmitAgentMessageCommand,
+) -> dict[str, Any]:
+    if not command.idempotency_key or len(command.idempotency_key) > 200:
+        raise AgentRunConflictError("Idempotency-Key 长度必须为 1..200")
+    if not command.pending_input_id or len(command.pending_input_id) > 64:
+        raise AgentRunConflictError("pending_input_id 长度必须为 1..64")
+    if command.pending_input_version < 1:
+        raise AgentRunConflictError("pending_input_version 必须为正整数")
+    if command.expected_checkpoint_version < 1:
+        raise AgentRunConflictError("expected_checkpoint_version 必须为正整数")
+    answers = dict(command.answers)
+    if not answers or any(
+        not isinstance(question_id, str)
+        or not question_id
+        or not isinstance(answer, str)
+        or not answer.strip()
+        for question_id, answer in answers.items()
+    ):
+        raise AgentRunConflictError("answers 必须包含非空 question_id 与回答")
+    return {
+        "pending_input_id": command.pending_input_id,
+        "pending_input_version": command.pending_input_version,
+        "checkpoint_version": command.expected_checkpoint_version,
+        "answers": {key: value.strip() for key, value in answers.items()},
+    }
+
+
+def _same_input_response(
+    message: AgentMessage,
+    *,
+    run: AgentRun,
+    command: SubmitAgentMessageCommand,
+    content_hash: str,
+) -> bool:
+    return (
+        message.workspace_id == run.workspace_id
+        and message.session_id == run.session_id
+        and message.run_id == run.run_id
+        and message.message_type == AgentMessageType.INPUT_RESPONSE.value
+        and message.pending_input_id == command.pending_input_id
+        and message.actor_type == command.actor_type
+        and message.actor_id == command.actor_id
+        and message.content_hash == content_hash
+    )
+
+
+def _validate_answers(
+    request_message: AgentMessage,
+    command: SubmitAgentMessageCommand,
+) -> None:
+    content = request_message.content
+    if (
+        request_message.content_schema_version != _MESSAGE_SCHEMA_VERSION
+        or request_message.message_type != AgentMessageType.INPUT_REQUEST.value
+        or request_message.pending_input_id != command.pending_input_id
+        or not isinstance(content, dict)
+        or content.get("pending_input_id") != command.pending_input_id
+        or content.get("pending_input_version") != command.pending_input_version
+        or content.get("checkpoint_version") != command.expected_checkpoint_version
+        or request_message.content_hash
+        != agent_message_content_hash(
+            schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+        )
+    ):
+        raise AgentControlIntegrityError(
+            "pending input request binding or content hash is invalid"
+        )
+    questions = content.get("questions") if isinstance(content, dict) else None
+    if not isinstance(questions, list) or not questions:
+        raise AgentControlIntegrityError("pending input request questions are invalid")
+    question_ids: list[str] = []
+    for question in questions:
+        question_id = (
+            question.get("question_id") if isinstance(question, dict) else None
+        )
+        if not isinstance(question_id, str) or not question_id:
+            raise AgentControlIntegrityError(
+                "pending input request question identity is invalid"
+            )
+        question_ids.append(question_id)
+    if len(set(question_ids)) != len(question_ids):
+        raise AgentControlIntegrityError(
+            "pending input request contains duplicate question identities"
+        )
+    if set(command.answers) != set(question_ids):
+        raise AgentRunConflictError("回答必须与当前问题集合完全一致")
+
+
 __all__ = [
     "AgentControlCommand",
     "AgentControlIntegrityError",
@@ -764,6 +1246,8 @@ __all__ = [
     "AgentRunIdempotencyConflictError",
     "AgentRunNotFoundError",
     "AgentRunSnapshot",
+    "AgentMessagePageResult",
+    "AgentMessageResult",
     "AgentRuntimeReadiness",
     "AgentRunsUnavailableError",
     "AgentSessionNotFoundError",
@@ -773,4 +1257,5 @@ __all__ = [
     "F1A_RUNTIME_NOT_READY",
     "RunControlCommand",
     "RunControlService",
+    "SubmitAgentMessageCommand",
 ]

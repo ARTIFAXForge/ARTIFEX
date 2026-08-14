@@ -11,6 +11,7 @@ import yaml
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from artifex.agent.contracts import AgentBudget, BudgetState, SupervisionMode
 from artifex.agent.control import (
@@ -21,19 +22,24 @@ from artifex.agent.control import (
     AgentSessionNotFoundError,
     RunControlService,
 )
+from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.api.routers.agent import (
     cancel_agent_run,
     create_agent_run,
     create_agent_session,
     get_agent_run,
+    list_agent_session_messages,
     list_agent_run_events,
     pause_agent_run,
     resume_agent_run,
+    list_agent_workspace_events,
+    submit_agent_run_message,
 )
 from artifex.api.schemas.agent import (
     AgentRunControlRequest,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
+    SubmitAgentMessageRequest,
 )
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.types import Principal, WorkspaceContext
@@ -75,6 +81,9 @@ def _run(**overrides: object) -> SimpleNamespace:
         "revision": 1,
         "command_sequence": 0,
         "last_event_sequence": 1,
+        "pending_input_id": None,
+        "pending_input_version": None,
+        "checkpoint_version": None,
         "budget_limits": AgentBudget(),
         "budget_usage": BudgetState(),
         "terminal_reason": None,
@@ -94,6 +103,53 @@ def _run_payload() -> CreateAgentRunRequest:
         mode="ask_me",
         user_message="请分析候选人与目标岗位",
     )
+
+
+def _message_payload() -> SubmitAgentMessageRequest:
+    return SubmitAgentMessageRequest(
+        pending_input_id="input_001",
+        pending_input_version=1,
+        expected_checkpoint_version=2,
+        answers={"target_job": "软件工程师"},
+    )
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {},
+        {"target_job": "   "},
+        {"bad question id": "软件工程师"},
+        {f"question_{index}": "answer" for index in range(4)},
+    ],
+)
+def test_submit_message_requires_bounded_non_empty_structured_answers(
+    answers: dict[str, str],
+) -> None:
+    with pytest.raises(ValidationError):
+        SubmitAgentMessageRequest(
+            pending_input_id="input_001",
+            pending_input_version=1,
+            expected_checkpoint_version=2,
+            answers=answers,
+        )
+
+
+@pytest.mark.parametrize(
+    ("pending_input_version", "expected_checkpoint_version"),
+    ((0, 2), (1, 0), (True, 2), (1, False)),
+)
+def test_submit_message_requires_positive_binding_versions(
+    pending_input_version: int,
+    expected_checkpoint_version: int,
+) -> None:
+    with pytest.raises(ValidationError):
+        SubmitAgentMessageRequest(
+            pending_input_id="input_001",
+            pending_input_version=pending_input_version,
+            expected_checkpoint_version=expected_checkpoint_version,
+            answers={"target_job": "软件工程师"},
+        )
 
 
 def test_create_session_uses_server_owned_identity() -> None:
@@ -198,6 +254,171 @@ def test_get_run_hides_missing_or_invisible_run_as_not_found() -> None:
     )
 
 
+def test_message_replay_preserves_session_cursor_and_structured_content() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.list_messages = AsyncMock(
+        return_value=SimpleNamespace(
+            items=(
+                SimpleNamespace(
+                    message_id="agent_message_002",
+                    session_id="agent_session_001",
+                    run_id="agent_run_001",
+                    sequence=2,
+                    role="assistant",
+                    message_type="input_request",
+                    content_schema_version="artifex-agent-message/1.0",
+                    content={
+                        "questions": [
+                            {
+                                "question_id": "target_job",
+                                "prompt": "目标岗位是什么？",
+                            }
+                        ]
+                    },
+                    pending_input_id="input_001",
+                    created_at=NOW,
+                ),
+            ),
+            next_after_sequence=2,
+            has_more=False,
+        )
+    )
+
+    result = asyncio.run(
+        list_agent_session_messages(
+            "agent_session_001",
+            _request(),
+            service,
+            after_sequence=1,
+            limit=100,
+        )
+    )
+
+    service.list_messages.assert_awaited_once_with(
+        session_id="agent_session_001",
+        workspace_id="ws_default",
+        actor_type="user",
+        actor_id="user_001",
+        after_sequence=1,
+        limit=100,
+    )
+    assert result["data"]["items"][0] == {
+        "message_id": "agent_message_002",
+        "session_id": "agent_session_001",
+        "run_id": "agent_run_001",
+        "sequence": 2,
+        "role": "assistant",
+        "message_type": "input_request",
+        "content_schema_version": "artifex-agent-message/1.0",
+        "content": {
+            "questions": [
+                {
+                    "question_id": "target_job",
+                    "prompt": "目标岗位是什么？",
+                }
+            ]
+        },
+        "pending_input_id": "input_001",
+        "created_at": "2026-08-13T08:00:00Z",
+    }
+    assert result["data"]["after_sequence"] == 1
+    assert result["data"]["next_after_sequence"] == 2
+
+
+def test_message_replay_hides_missing_or_invisible_session_as_not_found() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.list_messages = AsyncMock(side_effect=AgentSessionNotFoundError())
+
+    result = asyncio.run(
+        list_agent_session_messages(
+            "other_session",
+            _request(),
+            service,
+            after_sequence=0,
+            limit=100,
+        )
+    )
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 404
+    assert json.loads(result.body)["error"]["code"] == "AGENT_SESSION_NOT_FOUND"
+
+
+def test_submit_message_binds_answer_to_pending_input_and_checkpoint() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.submit_message = AsyncMock(
+        return_value=_run(
+            status="queued",
+            revision=4,
+            command_sequence=1,
+            last_event_sequence=3,
+            checkpoint_version=2,
+        )
+    )
+
+    result = asyncio.run(
+        submit_agent_run_message(
+            "agent_run_001",
+            _message_payload(),
+            _request(),
+            service,
+            "answer-input-001",
+        )
+    )
+
+    command = service.submit_message.await_args.args[0]
+    assert command.workspace_id == "ws_default"
+    assert command.actor_type == "user"
+    assert command.actor_id == "user_001"
+    assert command.run_id == "agent_run_001"
+    assert command.idempotency_key == "answer-input-001"
+    assert command.pending_input_id == "input_001"
+    assert command.pending_input_version == 1
+    assert command.expected_checkpoint_version == 2
+    assert command.answers == {"target_job": "软件工程师"}
+    assert result["data"]["checkpoint_version"] == 2
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "code"),
+    [
+        (AgentRunNotFoundError(), 404, "AGENT_RUN_NOT_FOUND"),
+        (
+            AgentRunIdempotencyConflictError(),
+            409,
+            "AGENT_MESSAGE_IDEMPOTENCY_CONFLICT",
+        ),
+        (
+            AgentRunConflictError("挂起点版本不匹配"),
+            409,
+            "AGENT_INPUT_STATE_CONFLICT",
+        ),
+        (AgentRunsUnavailableError(), 503, "AGENT_RUNS_UNAVAILABLE"),
+    ],
+)
+def test_submit_message_maps_stable_errors(
+    error: Exception,
+    status_code: int,
+    code: str,
+) -> None:
+    service = MagicMock(spec=RunControlService)
+    service.submit_message = AsyncMock(side_effect=error)
+
+    result = asyncio.run(
+        submit_agent_run_message(
+            "agent_run_001",
+            _message_payload(),
+            _request(),
+            service,
+            "answer-input-001",
+        )
+    )
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == status_code
+    assert json.loads(result.body)["error"]["code"] == code
+
+
 def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
     service = MagicMock(spec=RunControlService)
     service.list_events = AsyncMock(
@@ -207,6 +428,7 @@ def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
                     event_id="agent_event_002",
                     run_id="agent_run_001",
                     sequence=2,
+                    stream_sequence=1042,
                     event_type="run.paused",
                     payload={"status": "paused"},
                     created_at=NOW,
@@ -242,6 +464,7 @@ def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
                 "event_id": "agent_event_002",
                 "run_id": "agent_run_001",
                 "sequence": 2,
+                "stream_sequence": 1042,
                 "event_type": "run.paused",
                 "payload": {"status": "paused"},
                 "created_at": "2026-08-13T08:00:00Z",
@@ -251,6 +474,49 @@ def test_event_replay_preserves_cursor_and_redacted_payload() -> None:
         "next_after_sequence": 2,
         "has_more": False,
     }
+
+
+def test_workspace_event_replay_uses_stream_sequence_cursor() -> None:
+    service = MagicMock(spec=AgentWorkspaceEventQueryService)
+    service.list_events = AsyncMock(
+        return_value=SimpleNamespace(
+            items=(
+                SimpleNamespace(
+                    event_id="agent_event_002",
+                    stream_sequence=1042,
+                    session_id="agent_session_001",
+                    run_id="agent_run_001",
+                    run_sequence=2,
+                    event_type="run.paused",
+                    run=None,
+                    message=None,
+                    payload={"status": "paused", "revision": 2},
+                    occurred_at=NOW,
+                ),
+            ),
+            next_after_sequence=1042,
+            has_more=False,
+            head_sequence=1042,
+        )
+    )
+
+    result = asyncio.run(
+        list_agent_workspace_events(
+            _request(),
+            service,
+            after_sequence=1041,
+            limit=100,
+        )
+    )
+
+    service.list_events.assert_awaited_once_with(
+        workspace_id="ws_default",
+        after_sequence=1041,
+        limit=100,
+    )
+    assert result["data"]["items"][0]["stream_sequence"] == 1042
+    assert result["data"]["items"][0]["run_sequence"] == 2
+    assert result["data"]["head_sequence"] == 1042
 
 
 @pytest.mark.parametrize(
@@ -275,6 +541,7 @@ def test_control_commands_record_trusted_actor_and_reason(
             "agent_run_001",
             _request(),
             service,
+            "control-001",
             AgentRunControlRequest(reason="用户请求"),
         )
     )
@@ -282,6 +549,7 @@ def test_control_commands_record_trusted_actor_and_reason(
     command = operation.await_args.args[0]
     assert command.workspace_id == "ws_default"
     assert command.actor_id == "user_001"
+    assert command.idempotency_key == "control-001"
     assert command.reason == "用户请求"
     assert result["data"]["status"] == status_value
 
@@ -295,6 +563,7 @@ def test_control_state_conflict_is_409() -> None:
             "agent_run_001",
             _request(),
             service,
+            "control-001",
             AgentRunControlRequest(),
         )
     )
@@ -302,6 +571,28 @@ def test_control_state_conflict_is_409() -> None:
     assert isinstance(result, JSONResponse)
     assert result.status_code == 409
     assert json.loads(result.body)["error"]["code"] == "AGENT_RUN_STATE_CONFLICT"
+
+
+def test_control_idempotency_conflict_is_409() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.pause = AsyncMock(side_effect=AgentRunIdempotencyConflictError())
+
+    result = asyncio.run(
+        pause_agent_run(
+            "agent_run_001",
+            _request(),
+            service,
+            "control-001",
+            AgentRunControlRequest(),
+        )
+    )
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 409
+    assert (
+        json.loads(result.body)["error"]["code"]
+        == "AGENT_CONTROL_IDEMPOTENCY_CONFLICT"
+    )
 
 
 def test_resume_maps_closed_run_admission_gate_to_503() -> None:
@@ -313,6 +604,7 @@ def test_resume_maps_closed_run_admission_gate_to_503() -> None:
             "agent_run_001",
             _request(),
             service,
+            "control-001",
             AgentRunControlRequest(),
         )
     )
@@ -325,10 +617,14 @@ def test_resume_maps_closed_run_admission_gate_to_503() -> None:
 def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     schema = create_app().openapi()
     paths = schema["paths"]
+    components = schema["components"]["schemas"]
     operations = (
         paths["/api/v1/agent/sessions"]["post"],
+        paths["/api/v1/agent/sessions/{session_id}/messages"]["get"],
+        paths["/api/v1/agent/events"]["get"],
         paths["/api/v1/agent/sessions/{session_id}/runs"]["post"],
         paths["/api/v1/agent/runs/{run_id}"]["get"],
+        paths["/api/v1/agent/runs/{run_id}/messages"]["post"],
         paths["/api/v1/agent/runs/{run_id}/events"]["get"],
         paths["/api/v1/agent/runs/{run_id}/pause"]["post"],
         paths["/api/v1/agent/runs/{run_id}/resume"]["post"],
@@ -344,6 +640,35 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     ]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AgentRunResponse"
     }
+    assert paths["/api/v1/agent/runs/{run_id}/messages"]["post"]["responses"]["202"][
+        "content"
+    ]["application/json"]["schema"] == {"$ref": "#/components/schemas/AgentRunResponse"}
+    answers_schema = components["SubmitAgentMessageRequest"]["properties"]["answers"]
+    assert answers_schema["additionalProperties"] == {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20_000,
+    }
+    assert answers_schema["propertyNames"]["pattern"] == (
+        r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+    )
+    assert paths["/api/v1/agent/runs/{run_id}/messages"]["post"]["responses"][
+        "503"
+    ]["description"] == "Agent 暂停接收新的输入回答；相同幂等请求仍可重放"
+    assert {"terminal_reason", "error_code"} <= set(
+        components["AgentRunData"]["required"]
+    )
+    assert components["AgentRunEventData"]["properties"]["stream_sequence"][
+        "minimum"
+    ] == 1
+    for action in ("pause", "resume", "cancel"):
+        parameters = paths[f"/api/v1/agent/runs/{{run_id}}/{action}"]["post"][
+            "parameters"
+        ]
+        assert any(
+            parameter.get("name") == "Idempotency-Key"
+            for parameter in parameters
+        )
 
 
 def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
@@ -355,16 +680,31 @@ def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
     )
     operation = schema["paths"]["/agent/sessions/{session_id}/runs"]["post"]
 
-    assert operation["security"] == [
-        {"SessionCookie": [], "WorkspaceHeader": []}
-    ]
+    assert operation["security"] == [{"SessionCookie": [], "WorkspaceHeader": []}]
     assert all("ApiKeyBearer" not in item for item in operation["security"])
-    assert schema["components"]["schemas"]["AgentSupervisionMode"]["enum"] == [
-        "ask_me"
-    ]
-    assert operation["responses"]["202"]["content"]["application/json"][
-        "schema"
-    ] == {"$ref": "#/components/schemas/AgentRunResponse"}
+    assert schema["components"]["schemas"]["AgentSupervisionMode"]["enum"] == ["ask_me"]
+    assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/AgentRunResponse"
+    }
+
+    submit = schema["paths"]["/agent/runs/{run_id}/messages"]["post"]
+    assert submit["security"] == [{"SessionCookie": [], "WorkspaceHeader": []}]
+    assert "不代表审批" in submit["description"]
+    assert any(
+        parameter.get("$ref", "").endswith("/IdempotencyKey")
+        for parameter in submit["parameters"]
+    )
+    answers_schema = schema["components"]["schemas"]["SubmitAgentMessageRequest"][
+        "properties"
+    ]["answers"]
+    assert answers_schema["propertyNames"]["pattern"] == (
+        r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+    )
+    assert answers_schema["additionalProperties"] == {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20_000,
+    }
 
 
 def test_static_and_runtime_agent_operation_boundaries_match() -> None:
@@ -377,8 +717,11 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
     )["paths"]
     operations = (
         ("/agent/sessions", "post"),
+        ("/agent/sessions/{session_id}/messages", "get"),
+        ("/agent/events", "get"),
         ("/agent/sessions/{session_id}/runs", "post"),
         ("/agent/runs/{run_id}", "get"),
+        ("/agent/runs/{run_id}/messages", "post"),
         ("/agent/runs/{run_id}/events", "get"),
         ("/agent/runs/{run_id}/pause", "post"),
         ("/agent/runs/{run_id}/resume", "post"),
@@ -391,6 +734,25 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
         assert runtime["operationId"] == static["operationId"]
         assert runtime["security"] == static["security"]
         assert set(runtime["responses"]) == set(static["responses"])
+
+    runtime_websocket = runtime_paths["/api/v1/agent/events"]["x-websocket"]
+    static_websocket = static_paths["/agent/events"]["x-websocket"]
+    assert runtime_websocket["operationId"] == static_websocket["operationId"]
+    assert runtime_websocket["direction"] == "server-to-client"
+    assert runtime_websocket["clientMessages"] is False
+    assert runtime_websocket["security"] == [{"SessionCookie": []}]
+    assert runtime_websocket["messages"]["oneOf"] == static_websocket["messages"][
+        "oneOf"
+    ]
+
+    runtime_submit = runtime_paths["/api/v1/agent/runs/{run_id}/messages"]["post"]
+    static_submit = static_paths["/agent/runs/{run_id}/messages"]["post"]
+    assert runtime_submit["responses"]["409"]["description"] == static_submit[
+        "responses"
+    ]["409"]["description"]
+    assert runtime_submit["responses"]["503"]["description"] == static_submit[
+        "responses"
+    ]["503"]["description"]
 
 
 def test_agent_routes_authenticate_before_request_validation() -> None:

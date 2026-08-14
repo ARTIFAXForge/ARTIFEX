@@ -5,8 +5,11 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
+    FetchedValue,
+    ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
@@ -61,16 +64,67 @@ class AgentMessageType(StrEnum):
     INPUT_RESPONSE = "input_response"
 
 
+class AgentRunEventType(StrEnum):
+    RUN_CREATED = "run.created"
+    RUN_STARTED = "run.started"
+    RUN_RETRY_SCHEDULED = "run.retry_scheduled"
+    RUN_INPUT_REQUESTED = "run.input_requested"
+    RUN_INPUT_RECEIVED = "run.input_received"
+    RUN_PAUSE_REQUESTED = "run.pause_requested"
+    RUN_PAUSE_CANCELLED = "run.pause_cancelled"
+    RUN_PAUSED = "run.paused"
+    RUN_RESUMED = "run.resumed"
+    RUN_CANCEL_REQUESTED = "run.cancel_requested"
+    RUN_CANCELLED = "run.cancelled"
+    RUN_COMPLETED = "run.completed"
+    RUN_FAILED = "run.failed"
+    RUN_MANUAL_REPAIR = "run.manual_repair"
+
+
 _RUN_STATUS_VALUES = ", ".join(repr(value.value) for value in AgentRunStatus)
 _SUPERVISION_STATUS_VALUES = ", ".join(
     repr(value.value) for value in AgentSupervisionStatus
 )
 _MESSAGE_ROLE_VALUES = ", ".join(repr(value.value) for value in AgentMessageRole)
 _MESSAGE_TYPE_VALUES = ", ".join(repr(value.value) for value in AgentMessageType)
+_RUN_EVENT_TYPE_VALUES = ", ".join(repr(value.value) for value in AgentRunEventType)
 _TERMINAL_RUN_STATUS_VALUES = "'completed', 'failed', 'manual_repair', 'cancelled'"
 _TERMINAL_SUPERVISION_STATUS_VALUES = (
     "'completed', 'failed', 'manual_repair', 'cancelled'"
 )
+
+
+class AgentWorkspaceEventStream(WorkspaceScoped, Base):
+    __tablename__ = "agent_workspace_event_streams"
+    __table_args__ = (
+        CheckConstraint(
+            "head_sequence >= 0",
+            name="ck_agent_workspace_event_streams_head_sequence",
+        ),
+    )
+
+    workspace_id: Mapped[str] = mapped_column(
+        String,
+        ForeignKey("workspaces.workspace_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    head_sequence: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
 
 
 class AgentSession(WorkspaceScoped, Base):
@@ -477,6 +531,58 @@ class AgentSupervisionSession(WorkspaceScoped, Base):
     )
 
 
+class AgentRunControlReceipt(WorkspaceScoped, Base):
+    __tablename__ = "agent_run_control_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "run_id",
+            "idempotency_key",
+            name="uq_agent_run_control_receipts_idempotency",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "run_id"],
+            ["agent_runs.workspace_id", "agent_runs.run_id"],
+            name="fk_agent_run_control_receipts_workspace_run",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "command_type IN ('pause', 'resume', 'cancel')",
+            name="ck_agent_run_control_receipts_command_type",
+        ),
+        CheckConstraint(
+            "request_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_agent_run_control_receipts_request_digest",
+        ),
+        CheckConstraint(
+            "result_event_sequence > 0",
+            name="ck_agent_run_control_receipts_event_sequence",
+        ),
+        Index(
+            "ix_agent_run_control_receipts_run_created",
+            "workspace_id",
+            "run_id",
+            "created_at",
+            "command_id",
+        ),
+    )
+
+    command_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    command_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    result_event_sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class AgentMessage(WorkspaceScoped, Base):
     __tablename__ = "agent_messages"
     __table_args__ = (
@@ -612,6 +718,11 @@ class AgentRunEvent(WorkspaceScoped, Base):
             "event_hash",
             name="uq_agent_run_events_run_hash",
         ),
+        UniqueConstraint(
+            "workspace_id",
+            "stream_sequence",
+            name="uq_agent_run_events_workspace_stream_sequence",
+        ),
         ForeignKeyConstraint(
             ["workspace_id", "run_id", "session_id"],
             [
@@ -635,6 +746,14 @@ class AgentRunEvent(WorkspaceScoped, Base):
         CheckConstraint(
             "sequence > 0",
             name="ck_agent_run_events_sequence",
+        ),
+        CheckConstraint(
+            "stream_sequence > 0",
+            name="ck_agent_run_events_stream_sequence",
+        ),
+        CheckConstraint(
+            f"event_type IN ({_RUN_EVENT_TYPE_VALUES})",
+            name="ck_agent_run_events_type",
         ),
         CheckConstraint(
             "event_hash ~ '^[0-9a-f]{64}$'",
@@ -673,6 +792,11 @@ class AgentRunEvent(WorkspaceScoped, Base):
     session_id: Mapped[str] = mapped_column(String(64), nullable=False)
     supervision_session_id: Mapped[str] = mapped_column(String(64), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    stream_sequence: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        server_default=FetchedValue(),
+    )
     schema_version: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
@@ -704,10 +828,13 @@ __all__ = [
     "AgentMessageRole",
     "AgentMessageType",
     "AgentRun",
+    "AgentRunControlReceipt",
     "AgentRunEvent",
+    "AgentRunEventType",
     "AgentRunLease",
     "AgentRunStatus",
     "AgentSession",
     "AgentSupervisionSession",
     "AgentSupervisionStatus",
+    "AgentWorkspaceEventStream",
 ]

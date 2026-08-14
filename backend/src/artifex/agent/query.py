@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import Any, Literal, Protocol, TypedDict, cast
+from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command
+from langgraph.types import Command, interrupt
 
 from artifex.agent.budgets import (
     after_planner,
@@ -18,6 +20,9 @@ from artifex.agent.budgets import (
 )
 from artifex.agent.contracts import (
     AgentAuthorizationSnapshot,
+    AgentInputExchange,
+    AgentInputRequest,
+    AgentInputResponse,
     AgentRunRequest,
     AgentRuntimeCapabilities,
     BudgetState,
@@ -36,7 +41,7 @@ from artifex.agent.errors import ToolNotFoundError
 from artifex.identity.permissions import Permission
 
 
-AGENT_GRAPH_VERSION = "agent-query-graph/1.0.0"
+AGENT_GRAPH_VERSION = "agent-query-graph/1.1.0"
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -47,6 +52,8 @@ class AgentGraphState(TypedDict, total=False):
     authorization: dict[str, Any]
     budget_state: dict[str, Any]
     observations: list[dict[str, Any]]
+    input_exchanges: list[dict[str, Any]]
+    pending_input: dict[str, Any] | None
     pending_calls: list[dict[str, Any]]
     final_response: str | None
     pending_call_id: str | None
@@ -104,6 +111,7 @@ class AgentQueryGraph:
         *,
         checkpoint_config: RunnableConfig | None,
         resume: bool = False,
+        resume_input: Mapping[str, object] | None = None,
     ) -> AgentGraphState:
         """Start or resume one attempt without ever selecting Saver ``latest``.
 
@@ -113,6 +121,8 @@ class AgentQueryGraph:
         JSON-safe initial state.
         """
 
+        if resume_input is not None and not resume:
+            raise ValueError("Agent input resume requires resume=True")
         if resume and not _has_exact_checkpoint(checkpoint_config):
             raise ValueError("durable Agent resume requires an exact checkpoint id")
         graph_config: RunnableConfig = dict(checkpoint_config or {})
@@ -125,15 +135,17 @@ class AgentQueryGraph:
         # Every resumed attempt overwrites it with the server-owned snapshot
         # loaded immediately before execution. Command keeps LangGraph's exact
         # pending-task resume semantics while updating state atomically.
-        graph_input = (
-            Command(
-                update={
+        if resume:
+            command_arguments: dict[str, object] = {
+                "update": {
                     "authorization": authorization.model_dump(mode="json"),
                 }
-            )
-            if resume
-            else self.initial_state(request, authorization)
-        )
+            }
+            if resume_input is not None:
+                command_arguments["resume"] = dict(resume_input)
+            graph_input = Command(**command_arguments)
+        else:
+            graph_input = self.initial_state(request, authorization)
         return cast(
             AgentGraphState,
             await self._compiled.ainvoke(graph_input, config=graph_config),
@@ -150,6 +162,8 @@ class AgentQueryGraph:
             "authorization": authorization.model_dump(mode="json"),
             "budget_state": BudgetState().model_dump(mode="json"),
             "observations": [],
+            "input_exchanges": [],
+            "pending_input": None,
             "pending_calls": [],
             "final_response": None,
             "pending_call_id": None,
@@ -162,12 +176,18 @@ class AgentQueryGraph:
     def _build(self, checkpointer: BaseCheckpointSaver | None):
         builder = StateGraph(AgentGraphState)
         builder.add_node("plan", self._plan_node)
+        builder.add_node("wait_input", self._wait_input_node)
         builder.add_node("execute_tools", self._execute_tools_node)
         builder.add_edge(START, "plan")
         builder.add_conditional_edges(
             "plan",
             self._route_after_plan,
-            {"tools": "execute_tools", "done": END},
+            {"tools": "execute_tools", "input": "wait_input", "done": END},
+        )
+        builder.add_conditional_edges(
+            "wait_input",
+            self._route_after_input,
+            {"plan": "plan", "done": END},
         )
         builder.add_conditional_edges(
             "execute_tools",
@@ -198,6 +218,10 @@ class AgentQueryGraph:
             ToolObservation.model_validate(item)
             for item in state.get("observations", [])
         )
+        input_exchanges = tuple(
+            AgentInputExchange.model_validate(item)
+            for item in state.get("input_exchanges", [])
+        )
         planner_request = PlannerRequest(
             run_id=request.run_id,
             workspace_id=authorization.workspace_id,
@@ -208,6 +232,7 @@ class AgentQueryGraph:
             mode=request.mode,
             user_message=request.user_message,
             observations=observations,
+            input_exchanges=input_exchanges,
             tools=self._registry.visible_tools(
                 mode=request.mode,
                 permissions=authorization.permissions,
@@ -253,9 +278,7 @@ class AgentQueryGraph:
                 **_budget_terminal(exhausted.value),
             }
         try:
-            turn = PlannerTurn.model_validate(
-                planned.turn.model_dump(mode="python")
-            )
+            turn = PlannerTurn.model_validate(planned.turn.model_dump(mode="python"))
         except ValueError:
             return {
                 **base,
@@ -269,12 +292,71 @@ class AgentQueryGraph:
                 "final_response": turn.final_response,
                 "terminal_reason": TerminalReason.COMPLETED.value,
                 "pending_calls": [],
+                "pending_input": None,
+            }
+        if turn.kind is PlannerTurnKind.INPUT_REQUEST:
+            proposed = turn.input_request
+            if proposed is None:  # Contract validation above makes this defensive.
+                return {
+                    **base,
+                    "terminal_reason": TerminalReason.FAILED.value,
+                    "error_code": "PLANNER_OUTPUT_INVALID",
+                    "pending_calls": [],
+                    "pending_input": None,
+                }
+            pending = AgentInputRequest(
+                pending_input_id=f"input_{uuid4().hex}",
+                pending_input_version=len(input_exchanges) + 1,
+                questions=proposed.questions,
+            )
+            return {
+                **base,
+                "pending_calls": [],
+                "pending_input": pending.model_dump(mode="json"),
             }
         return {
             **base,
-            "pending_calls": [
-                call.model_dump(mode="json") for call in turn.tool_calls
-            ],
+            "pending_calls": [call.model_dump(mode="json") for call in turn.tool_calls],
+            "pending_input": None,
+        }
+
+    @staticmethod
+    def _wait_input_node(state: AgentGraphState) -> AgentGraphState:
+        """Pause durably and bind one exact response to the pending request.
+
+        This node is intentionally separate from ``plan``: LangGraph re-enters
+        an interrupted node on resume, so the model call is never repeated just
+        because a user took time to answer.
+        """
+
+        try:
+            pending = AgentInputRequest.model_validate(state.get("pending_input"))
+        except ValueError:
+            return {
+                "terminal_reason": TerminalReason.FAILED.value,
+                "error_code": "AGENT_PENDING_INPUT_INVALID",
+                "pending_calls": [],
+                "pending_input": None,
+            }
+        raw_response = interrupt(pending.model_dump(mode="json"))
+        try:
+            response = AgentInputResponse.model_validate(raw_response)
+            exchange = AgentInputExchange(request=pending, response=response)
+        except ValueError:
+            return {
+                "terminal_reason": TerminalReason.FAILED.value,
+                "error_code": "AGENT_INPUT_RESPONSE_INVALID",
+                "pending_calls": [],
+                "pending_input": None,
+            }
+        exchanges = list(state.get("input_exchanges", []))
+        exchanges.append(exchange.model_dump(mode="json"))
+        return {
+            "input_exchanges": exchanges,
+            "pending_input": None,
+            "pending_calls": [],
+            "terminal_reason": None,
+            "error_code": None,
         }
 
     async def _execute_tools_node(
@@ -363,9 +445,7 @@ class AgentQueryGraph:
                 purpose=request.purpose,
                 mode=request.mode,
                 permissions=authorization.permissions,
-                enabled_decision_sources=(
-                    self._capabilities.enabled_decision_sources
-                ),
+                enabled_decision_sources=(self._capabilities.enabled_decision_sources),
                 maximum_tool_risk=self._capabilities.maximum_tool_risk,
             )
             observation = await self._pipeline.execute(call, context=context)
@@ -396,10 +476,20 @@ class AgentQueryGraph:
         }
 
     @staticmethod
-    def _route_after_plan(state: AgentGraphState) -> Literal["tools", "done"]:
+    def _route_after_plan(
+        state: AgentGraphState,
+    ) -> Literal["tools", "input", "done"]:
         if state.get("terminal_reason") is not None:
             return "done"
+        if state.get("pending_input") is not None:
+            return "input"
         return "tools"
+
+    @staticmethod
+    def _route_after_input(state: AgentGraphState) -> Literal["plan", "done"]:
+        if state.get("terminal_reason") is not None:
+            return "done"
+        return "plan"
 
     @staticmethod
     def _route_after_tools(state: AgentGraphState) -> Literal["plan", "done"]:

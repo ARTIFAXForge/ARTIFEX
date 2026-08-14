@@ -13,7 +13,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260813_0030"]
+    assert script.get_heads() == ["20260814_0031"]
+    assert script.get_revision("20260814_0031").down_revision == "20260813_0030"
     assert script.get_revision("20260813_0030").down_revision == "20260813_0029"
     assert script.get_revision("20260813_0029").down_revision == "20260809_0028"
     assert script.get_revision("20260809_0028").down_revision == "20260809_0027"
@@ -103,6 +104,33 @@ def test_agent_run_lease_migration_is_additive_and_backfills_existing_runs() -> 
         'op.drop_column("agent_runs", "next_attempt_at")'
     )
     assert 'op.create_table(\n        "checkpoints"' not in upgrade
+
+
+def test_agent_workspace_stream_migration_allocates_sequences_transactionally() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260814_0031_add_agent_workspace_event_stream.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.create_table(\n        "agent_workspace_event_streams"' in upgrade
+    assert 'sa.Column("stream_sequence", sa.BigInteger(), nullable=True)' in upgrade
+    assert "row_number() OVER" in upgrade
+    assert "PARTITION BY workspace_id" in upgrade
+    assert "assign_agent_workspace_stream_sequence" in upgrade
+    assert "BEFORE INSERT ON agent_run_events" in upgrade
+    assert "uq_agent_run_events_workspace_stream_sequence" in upgrade
+    assert 'op.create_table(\n        "agent_run_control_receipts"' in upgrade
+    assert "uq_agent_run_control_receipts_idempotency" in upgrade
+    assert downgrade.index(
+        'op.drop_table("agent_run_control_receipts")'
+    ) < downgrade.index('op.drop_column("agent_run_events", "stream_sequence")')
 
 
 def test_workspace_scope_downgrade_guard_runs_before_schema_changes() -> None:

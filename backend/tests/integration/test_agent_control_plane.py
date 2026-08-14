@@ -21,17 +21,19 @@ from artifex.core.settings import Settings
 from artifex.models.agent import (
     AgentMessage,
     AgentRun,
+    AgentRunControlReceipt,
     AgentRunEvent,
     AgentRunLease,
     AgentSession,
     AgentSupervisionSession,
+    AgentWorkspaceEventStream,
 )
 from artifex.models.base import (
     Base,
     DEFAULT_ORGANIZATION_ID,
     DEFAULT_WORKSPACE_ID,
 )
-from artifex.models.identity import Organization, Workspace
+from artifex.models.identity import Organization, User, Workspace
 from artifex.models.outbox import OutboxEvent
 from artifex.storage.postgres import (
     create_postgres_engine,
@@ -43,14 +45,17 @@ from artifex.storage.postgres.outbox import OutboxRepository
 
 _RUN_POSTGRES_INTEGRATION = "ARTIFEX_RUN_POSTGRES_INTEGRATION"
 _TEST_TABLES = (
+    User.__table__,
     Organization.__table__,
     Workspace.__table__,
+    AgentWorkspaceEventStream.__table__,
     AgentSession.__table__,
     AgentRun.__table__,
     AgentRunLease.__table__,
     AgentSupervisionSession.__table__,
     AgentMessage.__table__,
     AgentRunEvent.__table__,
+    AgentRunControlReceipt.__table__,
     OutboxEvent.__table__,
 )
 _TEST_READINESS = AgentRuntimeReadiness(
@@ -81,6 +86,45 @@ async def _set_search_path(
     quoted_schema: str,
 ) -> None:
     await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
+
+
+async def _install_agent_event_stream_trigger(connection: AsyncConnection) -> None:
+    await connection.execute(
+        text(
+            """
+            CREATE FUNCTION assign_agent_workspace_stream_sequence()
+            RETURNS trigger
+            LANGUAGE plpgsql
+            AS $$
+            BEGIN
+                INSERT INTO agent_workspace_event_streams (
+                    workspace_id, head_sequence, created_at, updated_at
+                ) VALUES (
+                    NEW.workspace_id, 0, clock_timestamp(), clock_timestamp()
+                )
+                ON CONFLICT (workspace_id) DO NOTHING;
+
+                UPDATE agent_workspace_event_streams
+                SET head_sequence = head_sequence + 1,
+                    updated_at = clock_timestamp()
+                WHERE workspace_id = NEW.workspace_id
+                RETURNING head_sequence INTO NEW.stream_sequence;
+                RETURN NEW;
+            END;
+            $$;
+            """
+        )
+    )
+    await connection.execute(
+        text(
+            """
+            CREATE TRIGGER trg_agent_run_events_workspace_stream_sequence
+            BEFORE INSERT ON agent_run_events
+            FOR EACH ROW
+            EXECUTE FUNCTION assign_agent_workspace_stream_sequence()
+            """
+        )
+    )
 
 
 @asynccontextmanager
@@ -114,6 +158,7 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
                     slug="default",
                 )
             )
+            await _install_agent_event_stream_trigger(connection)
         created = True
         yield engine, quoted_schema
     finally:
@@ -183,6 +228,12 @@ def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
                     await observer.scalar(select(func.count()).select_from(AgentRunEvent))
                     == 1
                 )
+                event = await observer.scalar(select(AgentRunEvent))
+                stream = await observer.scalar(select(AgentWorkspaceEventStream))
+                assert event is not None
+                assert event.stream_sequence == 1
+                assert stream is not None
+                assert stream.head_sequence == 1
                 outbox = await observer.scalar(select(OutboxEvent))
                 assert outbox is not None
                 assert outbox.event_type == "agent.run.wakeup"
@@ -224,6 +275,8 @@ def test_agent_run_bundle_and_wakeup_roll_back_together() -> None:
                     AgentSupervisionSession,
                     AgentMessage,
                     AgentRunEvent,
+                    AgentWorkspaceEventStream,
+                    AgentRunControlReceipt,
                     OutboxEvent,
                 ):
                     assert await observer.scalar(

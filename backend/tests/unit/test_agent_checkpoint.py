@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
 import pytest
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, empty_checkpoint
 from langgraph.checkpoint.base.id import uuid6
 from langgraph.checkpoint.memory import InMemorySaver
@@ -473,6 +474,29 @@ def test_compiled_root_graph_uses_logical_empty_namespace_over_attempt_storage()
         )
         assert "" not in raw.storage[RUN_ID]
         assert checkpoint_attempt_namespace(RUN_ID, 1) in raw.storage[RUN_ID]
+
+    asyncio.run(run())
+
+
+def test_compiled_root_graph_waits_for_async_checkpoint_candidates() -> None:
+    """Task writes may race the Postgres checkpointer's async ``aput``."""
+
+    class DelayedSaver(InMemorySaver):
+        async def aput(self, *args: Any, **kwargs: Any) -> RunnableConfig:
+            await asyncio.sleep(0.02)
+            return await super().aput(*args, **kwargs)
+
+    async def run() -> None:
+        adapter, _, _, seed_config = await _empty_adapter(raw=DelayedSaver())
+        graph = StateGraph(_GraphState)
+        graph.add_node("increment", lambda state: {"count": state["count"] + 1})
+        graph.add_edge(START, "increment")
+        graph.add_edge("increment", END)
+        compiled = graph.compile(checkpointer=adapter)
+
+        assert await compiled.ainvoke({"count": 1}, config=seed_config) == {
+            "count": 2
+        }
 
     asyncio.run(run())
 

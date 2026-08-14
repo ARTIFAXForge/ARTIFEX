@@ -38,6 +38,7 @@ from artifex.storage.postgres.workspace_scope import set_workspace_scope
 _NAMESPACE_SEPARATOR = "|"
 _SEED_METADATA_KEY = "artifex_seed"
 _SEED_SCHEMA_VERSION = "artifex-checkpoint-seed/1.0"
+_ROOT_CANDIDATE_WAIT_SECONDS = 5.0
 
 
 class CheckpointContractError(RuntimeError):
@@ -205,6 +206,14 @@ class _PublishedHeadState:
     lock: asyncio.Lock
 
 
+@dataclass(slots=True)
+class _RootCandidateState:
+    """Synchronize task writes with an async root checkpoint save."""
+
+    persisted: asyncio.Event
+    error: BaseException | None = None
+
+
 def checkpoint_attempt_namespace(run_id: str, attempt_count: int) -> str:
     """Return the physical namespace owned by one Run attempt."""
 
@@ -268,6 +277,11 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
             checkpoint_id=None,
             lock=asyncio.Lock(),
         )
+        # LangGraph schedules ``aput`` and ``aput_writes`` independently. A
+        # task can therefore try to persist pending writes for the next root
+        # checkpoint before that checkpoint's ``aput`` has returned. Keep a
+        # short-lived rendezvous so the write waits for the physical row.
+        self._root_candidates: dict[str, _RootCandidateState] = {}
 
     @property
     def physical_root_namespace(self) -> str:
@@ -412,19 +426,29 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
         async with self._published.lock:
             self._require_authoritative_root(logical)
             await self._assert_active_lease()
-            candidate = await self._delegate.aput(
-                self._to_physical_config(config),
-                checkpoint,
-                metadata,
-                new_versions,
-            )
-            candidate_id = self._require_candidate_config(
-                candidate,
-                expected_physical_namespace=self._physical_root_namespace,
-                expected_checkpoint_id=checkpoint_id,
-            )
-            await self._publish_root_candidate(candidate_id)
-            return self._to_logical_config(candidate)
+            candidate_state = _RootCandidateState(persisted=asyncio.Event())
+            self._root_candidates[checkpoint_id] = candidate_state
+            try:
+                candidate = await self._delegate.aput(
+                    self._to_physical_config(config),
+                    checkpoint,
+                    metadata,
+                    new_versions,
+                )
+                candidate_id = self._require_candidate_config(
+                    candidate,
+                    expected_physical_namespace=self._physical_root_namespace,
+                    expected_checkpoint_id=checkpoint_id,
+                )
+                candidate_state.persisted.set()
+                await self._publish_root_candidate(candidate_id)
+                return self._to_logical_config(candidate)
+            except BaseException as error:
+                candidate_state.error = error
+                raise
+            finally:
+                candidate_state.persisted.set()
+                self._root_candidates.pop(checkpoint_id, None)
 
     async def aput_writes(
         self,
@@ -434,9 +458,10 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
         task_path: str = "",
     ) -> None:
         logical = self._parse_config(config, require_checkpoint_id=True)
-        self._require_authoritative_root(logical)
         if not task_id:
             raise CheckpointContractError("checkpoint write task_id cannot be empty")
+        if not logical.namespace:
+            await self._await_root_candidate(config, logical.checkpoint_id)
         # The exact RunLease row stays locked while this bounded Saver call
         # writes to its separate connection. A replacement attempt cannot
         # claim the Run between validation and the physical pending write.
@@ -447,6 +472,49 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
                 task_id,
                 task_path,
             )
+
+    async def _await_root_candidate(
+        self,
+        config: RunnableConfig,
+        checkpoint_id: str | None,
+    ) -> None:
+        """Wait for an in-flight root ``aput`` before writing task values."""
+
+        if checkpoint_id is None:
+            raise CheckpointContractError(
+                "root pending writes require an exact checkpoint id"
+            )
+        if checkpoint_id == self._published.checkpoint_id:
+            return
+        # The executor may schedule this write just before the corresponding
+        # ``aput`` coroutine gets its first turn, so the candidate map can be
+        # populated slightly after this method starts. Poll both the map and
+        # the exact physical row for a short, bounded hand-off window.
+        deadline = asyncio.get_running_loop().time() + _ROOT_CANDIDATE_WAIT_SECONDS
+        physical_config = self._to_physical_config(config)
+        while True:
+            candidate = self._root_candidates.get(checkpoint_id)
+            if candidate is not None:
+                await candidate.persisted.wait()
+                if candidate.error is not None:
+                    raise CheckpointContractError(
+                        "root checkpoint candidate could not be persisted"
+                    ) from candidate.error
+                return
+
+            # LangGraph can flush pending writes for an older root checkpoint
+            # at graph exit, after a newer root is already authoritative. That
+            # older exact row is still valid within this fenced attempt.
+            saved = await self._delegate.aget_tuple(physical_config)
+            if saved is not None:
+                return
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(0.01, remaining))
+        raise CheckpointContractError(
+            "root checkpoint config is not the current attempt"
+        )
 
     async def aget_delta_channel_history(
         self,

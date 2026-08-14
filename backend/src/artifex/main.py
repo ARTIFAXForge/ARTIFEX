@@ -16,11 +16,18 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
+from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
 from artifex.api.errors import ApiException
 from artifex.api.router import api_router
 from artifex.api.responses import api_error
+from artifex.api.schemas.agent import (
+    AgentConnectionReadyFrame,
+    AgentEventFrame,
+    AgentHeartbeatFrame,
+    AgentResyncRequiredFrame,
+)
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.control import AgentRuntimeReadiness
 from artifex.agent.worker import AgentWorker
@@ -157,7 +164,7 @@ async def lifespan(
             agent_worker = await container.get(AgentWorker)
             if not await agent_worker.probe_run_lease_readiness():
                 raise RuntimeError(
-                    "Agent RunLease schema is unavailable; apply Alembic migration 0030"
+                    "Agent runtime schema is unavailable; apply Alembic migration 0031"
                 )
             agent_readiness.mark_run_lease_ready()
             worker_task = asyncio.create_task(
@@ -421,7 +428,25 @@ def create_app() -> FastAPI:
             for operation in path.values():
                 if isinstance(operation, dict):
                     operation.get("responses", {}).pop("422", None)
-        schemas = components.get("schemas", {})
+        schemas = components.setdefault("schemas", {})
+        websocket_models = (
+            AgentConnectionReadyFrame,
+            AgentEventFrame,
+            AgentHeartbeatFrame,
+            AgentResyncRequiredFrame,
+        )
+        _, websocket_schema_bundle = models_json_schema(
+            [(model, "validation") for model in websocket_models],
+            ref_template="#/components/schemas/{model}",
+        )
+        websocket_definitions = websocket_schema_bundle.get("$defs", {})
+        for model in websocket_models:
+            schemas[model.__name__] = websocket_definitions[model.__name__]
+        agent_events_path = schema.get("paths", {}).get(
+            "/api/v1/agent/events"
+        )
+        if isinstance(agent_events_path, dict):
+            agent_events_path["x-websocket"] = _agent_events_websocket_contract()
         schemas.pop("HTTPValidationError", None)
         schemas.pop("ValidationError", None)
         return schema
@@ -429,6 +454,95 @@ def create_app() -> FastAPI:
     app.openapi = openapi_with_contract_validation_errors
 
     return app
+
+
+def _agent_events_websocket_contract() -> dict[str, object]:
+    return {
+        "operationId": "streamAgentWorkspaceEvents",
+        "summary": "订阅 Workspace Agent 实时事件",
+        "description": (
+            "只下行 WebSocket。客户端业务写入仍使用 HTTP；首次加载和断线恢复"
+            "使用 GET /agent/events。"
+        ),
+        "direction": "server-to-client",
+        "security": [{"SessionCookie": []}],
+        "parameters": [
+            {
+                "name": "workspace_id",
+                "in": "query",
+                "required": True,
+                "schema": {"type": "string", "minLength": 1, "maxLength": 200},
+            },
+            {
+                "name": "after_sequence",
+                "in": "query",
+                "required": False,
+                "schema": {"type": "integer", "minimum": 0, "default": 0},
+            },
+        ],
+        "messages": {
+            "oneOf": [
+                {"$ref": "#/components/schemas/AgentConnectionReadyFrame"},
+                {"$ref": "#/components/schemas/AgentEventFrame"},
+                {"$ref": "#/components/schemas/AgentHeartbeatFrame"},
+                {"$ref": "#/components/schemas/AgentResyncRequiredFrame"},
+            ],
+            "examples": {
+                "ready": {
+                    "value": {
+                        "type": "connection.ready",
+                        "schema_version": "artifex-agent-stream/1.0",
+                        "connection_id": "agconn_example",
+                        "generation": 1,
+                        "workspace_id": "ws_default",
+                        "head_sequence": 1041,
+                        "heartbeat_interval_ms": 30_000,
+                    },
+                },
+                "event": {
+                    "value": {
+                        "type": "agent.event",
+                        "schema_version": "artifex-agent-stream/1.0",
+                        "event": {
+                            "event_id": "agevt_example",
+                            "stream_sequence": 1042,
+                            "session_id": "agsess_example",
+                            "run_id": "agrun_example",
+                            "run_sequence": 13,
+                            "event_type": "run.started",
+                            "run": {
+                                "run_id": "agrun_example",
+                                "session_id": "agsess_example",
+                                "status": "running",
+                                "revision": 2,
+                                "last_event_sequence": 13,
+                            },
+                            "message": None,
+                            "payload": {"status": "running", "revision": 2},
+                            "occurred_at": "2026-08-14T10:01:00Z",
+                        },
+                    },
+                },
+                "resyncRequired": {
+                    "value": {
+                        "type": "connection.resync_required",
+                        "schema_version": "artifex-agent-stream/1.0",
+                        "reason": "cursor_gap",
+                        "requested_after_sequence": 1000,
+                        "available_from_sequence": 1020,
+                        "head_sequence": 1042,
+                    },
+                },
+            },
+        },
+        "clientMessages": False,
+        "closeCodes": {
+            "1008": "客户端发送业务消息，或游标需要恢复",
+            "1011": "服务端事件流暂时不可用",
+            "4401": "登录会话无效或缺失",
+            "4403": "Origin 或 Workspace 权限校验失败",
+        },
+    }
 
 
 app = create_app()

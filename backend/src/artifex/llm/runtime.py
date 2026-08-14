@@ -280,7 +280,21 @@ class OpenAICompatibleRuntime:
         }
         state = await self._structured_graph.ainvoke(
             initial_state,
-            config={"recursion_limit": max(10, (retries + 1) * 4)},
+            # This graph is a transient implementation detail of one model
+            # request.  When it runs from an Agent LangGraph node, LangGraph
+            # propagates the parent runnable config (including its fenced
+            # checkpointer and Run thread_id) through the context.  LangGraph
+            # only drops that ambient configurable mapping when the child
+            # supplies an explicit checkpoint coordinate, so use a synthetic
+            # thread id for this graph and leave it otherwise unconfigured.
+            # The graph has no checkpointer and therefore cannot persist this
+            # transient coordinate or touch the outer Run's namespace.
+            config={
+                "recursion_limit": max(10, (retries + 1) * 4),
+                "configurable": {
+                    "thread_id": "artifex-structured-output",
+                },
+            },
         )
         output = cast(TModel, state["output"])
         return StructuredLLMResult(

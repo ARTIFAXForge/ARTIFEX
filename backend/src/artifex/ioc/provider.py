@@ -28,6 +28,10 @@ from artifex.agent.control import (
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.runtime import DurableAgentGraphRunner
+from artifex.agent.stream import (
+    AgentWorkspaceEventQueryService,
+    AgentWorkspaceEventReader,
+)
 from artifex.agent.worker import AgentWorker, GraphAttemptRunner
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
@@ -44,6 +48,7 @@ from artifex.identity import (
     SSOProviderRegistry,
     SSOService,
     SSOStateService,
+    WebSocketAuthorizer,
 )
 from artifex.identity.sso_providers import (
     DingTalkSSOProvider,
@@ -277,6 +282,21 @@ class AppProvider(Provider):
         return create_postgres_session_factory(engine)
 
     @provide(scope=Scope.APP)
+    def provide_websocket_authorizer(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> WebSocketAuthorizer:
+        return WebSocketAuthorizer(session_factory, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_agent_workspace_event_reader(
+        self,
+        session_factory: AsyncSessionFactory,
+    ) -> AgentWorkspaceEventReader:
+        return AgentWorkspaceEventReader(session_factory)
+
+    @provide(scope=Scope.APP)
     def provide_owner_bootstrap_service(
         self,
         session_factory: AsyncSessionFactory,
@@ -483,6 +503,13 @@ class AppProvider(Provider):
         readiness: AgentRuntimeReadiness,
     ) -> RunControlService:
         return RunControlService(repository, outbox_repository, readiness)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_agent_workspace_event_query_service(
+        self,
+        repository: AgentControlRepository,
+    ) -> AgentWorkspaceEventQueryService:
+        return AgentWorkspaceEventQueryService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_import_service(

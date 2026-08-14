@@ -15,6 +15,9 @@
     "revision": 1,
     "command_sequence": 0,
     "last_event_sequence": 1,
+    "pending_input_id": null,
+    "pending_input_version": null,
+    "checkpoint_version": null,
     "budget_limits": {
       "max_turns": 8,
       "max_llm_requests": 12,

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import re
-from collections.abc import Callable
-from typing import cast
+from collections.abc import Callable, Mapping
+from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy import and_, select
@@ -26,6 +26,9 @@ from artifex.agent.contracts import (
     AGENT_CONTRACT_VERSION,
     AgentAuthorizationSnapshot,
     AgentBudget,
+    AgentInputExchange,
+    AgentInputRequest,
+    AgentInputResponse,
     AgentRunRequest,
     AgentRuntimeCapabilities,
     BudgetState,
@@ -34,6 +37,7 @@ from artifex.agent.contracts import (
     TerminalReason,
     VersionedRef,
 )
+from artifex.agent.events import agent_message_content_hash
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.planner import AgentTurnPlanner
 from artifex.agent.query import (
@@ -43,6 +47,7 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.worker import (
+    AgentRunCancellationRequestedError,
     AttemptOutcome,
     AttemptOutcomeStatus,
     GraphAttemptRunner,
@@ -58,6 +63,7 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRun,
+    AgentRunStatus,
 )
 from artifex.models.identity import User, Workspace, WorkspaceMembership
 from artifex.storage.postgres import AsyncSessionFactory
@@ -190,9 +196,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             worker_id=claim.worker_id,
             attempt_count=claim.attempt_count,
         )
-        checkpoint_port = PostgresRunLeaseCheckpointHeadPort(
-            self._session_factory
-        )
+        checkpoint_port = PostgresRunLeaseCheckpointHeadPort(self._session_factory)
         checkpoint_adapter = FencedCheckpointAdapter(
             self._checkpoint_saver_factory(),
             checkpoint_port,
@@ -202,6 +206,44 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             ),
         )
         checkpoint_config = await checkpoint_adapter.bootstrap_attempt(source_head)
+        pending_input, pending_budget = await _checkpoint_pending_input(
+            checkpoint_adapter,
+            checkpoint_config,
+        )
+        resume_input: Mapping[str, object] | None = None
+        if pending_input is not None:
+            if source_head is None:
+                raise AgentRuntimeContextError(
+                    "A first Agent attempt cannot contain a pending input"
+                )
+            resume_input = await self._load_input_response(
+                claim,
+                pending_input=pending_input,
+                source_head=source_head,
+            )
+            if resume_input is None:
+                if pending_budget is None:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent input has no checkpointed budget state"
+                    )
+                head_version = checkpoint_adapter.published_head_version
+                if head_version is None or head_version < 1:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent input has no published checkpoint head"
+                    )
+                pending_payload = pending_input.model_dump(mode="json")
+                budget_payload = pending_budget.model_dump(mode="json")
+                return AttemptOutcome(
+                    status=AttemptOutcomeStatus.WAITING,
+                    state={
+                        "pending_input": pending_payload,
+                        "budget_state": budget_payload,
+                        "__interrupt__": True,
+                    },
+                    budget=budget_payload,
+                    pending_input=pending_payload,
+                    checkpoint_head_version=head_version,
+                )
 
         pipeline = ToolCallPipeline(F1B_TOOL_REGISTRY, ToolAdmissionService())
         graph = AgentQueryGraph(
@@ -221,8 +263,12 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             authorization,
             checkpoint_config=checkpoint_config,
             resume=source_head is not None,
+            resume_input=resume_input,
         )
-        return _attempt_outcome(state)
+        return _attempt_outcome(
+            state,
+            checkpoint_head_version=checkpoint_adapter.published_head_version,
+        )
 
     async def _load_attempt_context(
         self,
@@ -255,6 +301,71 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 # checkpoint bootstrap is part of the runner contract.
                 await session.rollback()
                 return request, authorization
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _load_input_response(
+        self,
+        claim: RunLeaseClaim,
+        *,
+        pending_input: AgentInputRequest,
+        source_head: AuthoritativeCheckpointHead,
+    ) -> Mapping[str, object] | None:
+        """Load the one response bound to the checkpoint's pending input.
+
+        The response transaction is deliberately separate from checkpoint
+        bootstrap and graph execution.  A missing or malformed response never
+        becomes an implicit ``Command(resume=...)`` value.
+        """
+
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                result = await session.scalars(
+                    _pending_input_messages_statement(
+                        claim,
+                        pending_input_id=pending_input.pending_input_id,
+                    )
+                )
+                messages = tuple(result.all())
+                requests = tuple(
+                    message
+                    for message in messages
+                    if message.message_type == AgentMessageType.INPUT_REQUEST.value
+                )
+                responses = tuple(
+                    message
+                    for message in messages
+                    if message.message_type == AgentMessageType.INPUT_RESPONSE.value
+                )
+                if len(requests) > 1 or len(responses) > 1:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent input has duplicate persisted messages"
+                    )
+                if not requests and not responses:
+                    await session.rollback()
+                    return None
+                if not requests:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent input response has no persisted request"
+                    )
+                _validate_input_request_message(
+                    requests[0],
+                    pending_input=pending_input,
+                    maximum_checkpoint_version=source_head.version,
+                )
+                if not responses:
+                    raise AgentRuntimeContextError(
+                        "A materialized pending Agent input has no response"
+                    )
+                response = _input_response_content(
+                    responses[0],
+                    pending_input=pending_input,
+                    maximum_checkpoint_version=source_head.version,
+                )
+                await session.rollback()
+                return response
             except BaseException:
                 await session.rollback()
                 raise
@@ -299,6 +410,29 @@ def _attempt_context_statement(claim: RunLeaseClaim):
     )
 
 
+def _pending_input_messages_statement(
+    claim: RunLeaseClaim,
+    *,
+    pending_input_id: str,
+):
+    return (
+        select(AgentMessage)
+        .where(
+            AgentMessage.workspace_id == claim.workspace_id,
+            AgentMessage.run_id == claim.run_id,
+            AgentMessage.session_id == claim.session_id,
+            AgentMessage.message_type.in_(
+                (
+                    AgentMessageType.INPUT_REQUEST.value,
+                    AgentMessageType.INPUT_RESPONSE.value,
+                )
+            ),
+            AgentMessage.pending_input_id == pending_input_id,
+        )
+        .order_by(AgentMessage.sequence)
+    )
+
+
 def _run_request(
     run: AgentRun,
     message: AgentMessage,
@@ -309,6 +443,13 @@ def _run_request(
     if run.run_id != claim.run_id or run.session_id != claim.session_id:
         raise AgentRuntimeContextError("Agent Run lease binding mismatch")
     if run.status != claim.status.value:
+        if (
+            claim.status is AgentRunStatus.RUNNING
+            and run.status == AgentRunStatus.CANCELLING.value
+        ):
+            raise AgentRunCancellationRequestedError(
+                "Agent Run entered cancelling after lease claim"
+            )
         raise AgentRuntimeContextError("Agent Run status changed after lease claim")
     if run.contract_version != AGENT_CONTRACT_VERSION:
         raise AgentRuntimeContextError("Agent Run contract version is unsupported")
@@ -476,11 +617,236 @@ def _authoritative_head(
     )
 
 
-def _attempt_outcome(state: AgentGraphState) -> AttemptOutcome:
+async def _checkpoint_pending_input(
+    checkpoint_adapter: FencedCheckpointAdapter,
+    checkpoint_config: Mapping[str, Any],
+) -> tuple[AgentInputRequest | None, BudgetState | None]:
+    """Read pending input only from the exact bootstrapped checkpoint."""
+
+    saved = await checkpoint_adapter.aget_tuple(cast(Any, checkpoint_config))
+    if saved is None:
+        raise AgentRuntimeContextError(
+            "The exact bootstrapped Agent checkpoint is unavailable"
+        )
+    checkpoint = saved.checkpoint
+    channel_values = checkpoint.get("channel_values")
+    if not isinstance(channel_values, Mapping):
+        raise AgentRuntimeContextError(
+            "The exact Agent checkpoint has invalid channel values"
+        )
+    value = channel_values.get("pending_input")
+    if value is None:
+        return None, None
+    if not isinstance(value, Mapping):
+        raise AgentRuntimeContextError(
+            "The exact Agent checkpoint has an invalid pending input"
+        )
     try:
-        terminal_reason = TerminalReason(state.get("terminal_reason"))
+        pending_input = AgentInputRequest.model_validate(value)
+        budget = BudgetState.model_validate(channel_values.get("budget_state"))
+    except ValueError as error:
+        raise AgentRuntimeContextError(
+            "The exact Agent checkpoint has an invalid pending input boundary"
+        ) from error
+    return pending_input, budget
+
+
+def _pending_input_identity(
+    pending_input: Mapping[str, object],
+) -> tuple[str, int]:
+    pending_input_id = pending_input.get("pending_input_id")
+    pending_input_version = pending_input.get("pending_input_version")
+    if not isinstance(pending_input_id, str) or not pending_input_id.strip():
+        raise AgentRuntimeContextError("Pending Agent input has an invalid ID")
+    if (
+        isinstance(pending_input_version, bool)
+        or not isinstance(pending_input_version, int)
+        or pending_input_version < 1
+    ):
+        raise AgentRuntimeContextError("Pending Agent input has an invalid version")
+    return pending_input_id, pending_input_version
+
+
+def _validate_input_request_message(
+    message: AgentMessage,
+    *,
+    pending_input: AgentInputRequest,
+    maximum_checkpoint_version: int,
+) -> None:
+    if (
+        message.message_type != AgentMessageType.INPUT_REQUEST.value
+        or message.role
+        not in {
+            AgentMessageRole.ASSISTANT.value,
+            AgentMessageRole.SYSTEM.value,
+        }
+        or message.pending_input_id != pending_input.pending_input_id
+        or message.content_schema_version != _AGENT_MESSAGE_SCHEMA_VERSION
+        or not isinstance(message.content, Mapping)
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent input request has invalid bindings"
+        )
+    content = dict(message.content)
+    required_keys = {
+        "pending_input_id",
+        "pending_input_version",
+        "checkpoint_version",
+        "questions",
+    }
+    if set(content) != required_keys:
+        raise AgentRuntimeContextError(
+            "Persisted Agent input request has an invalid schema"
+        )
+    if message.content_hash != agent_message_content_hash(
+        schema_version=_AGENT_MESSAGE_SCHEMA_VERSION,
+        content=content,
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent input request content hash does not match"
+        )
+    checkpoint_version = content.pop("checkpoint_version")
+    if (
+        isinstance(checkpoint_version, bool)
+        or not isinstance(checkpoint_version, int)
+        or not 0 < checkpoint_version <= maximum_checkpoint_version
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent input request does not match its checkpoint"
+        )
+    try:
+        persisted = AgentInputRequest.model_validate(content)
+    except ValueError as error:
+        raise AgentRuntimeContextError(
+            "Persisted Agent input request violates its contract"
+        ) from error
+    if persisted != pending_input:
+        raise AgentRuntimeContextError(
+            "Persisted Agent input request differs from its checkpoint"
+        )
+
+
+def _input_response_content(
+    message: AgentMessage,
+    *,
+    pending_input: AgentInputRequest,
+    maximum_checkpoint_version: int,
+) -> Mapping[str, object]:
+    """Validate the DB-owned resume value before giving it to LangGraph."""
+
+    if (
+        message.message_type != AgentMessageType.INPUT_RESPONSE.value
+        or message.role != AgentMessageRole.USER.value
+        or message.pending_input_id != pending_input.pending_input_id
+        or message.content_schema_version != _AGENT_MESSAGE_SCHEMA_VERSION
+        or not isinstance(message.content, Mapping)
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent input response has invalid bindings"
+        )
+    content = dict(message.content)
+    required_keys = {
+        "pending_input_id",
+        "pending_input_version",
+        "checkpoint_version",
+        "answers",
+    }
+    if set(content) != required_keys:
+        raise AgentRuntimeContextError(
+            "Persisted Agent input response has an invalid schema"
+        )
+    if message.content_hash != agent_message_content_hash(
+        schema_version=_AGENT_MESSAGE_SCHEMA_VERSION,
+        content=content,
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent input response content hash does not match"
+        )
+    response_version = content.get("pending_input_version")
+    checkpoint_version = content.get("checkpoint_version")
+    answers = content.get("answers")
+    valid_checkpoint_version = (
+        not isinstance(checkpoint_version, bool)
+        and isinstance(checkpoint_version, int)
+        and 0 < checkpoint_version <= maximum_checkpoint_version
+    )
+    valid_answers = (
+        isinstance(answers, Mapping)
+        and bool(answers)
+        and all(
+            isinstance(question_id, str)
+            and bool(question_id.strip())
+            and isinstance(answer, str)
+            and bool(answer.strip())
+            for question_id, answer in answers.items()
+        )
+    )
+    if (
+        content.get("pending_input_id") != pending_input.pending_input_id
+        or isinstance(response_version, bool)
+        or response_version != pending_input.pending_input_version
+        or not valid_checkpoint_version
+        or not valid_answers
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent input response does not match its checkpoint"
+        )
+    try:
+        response = AgentInputResponse(
+            pending_input_id=pending_input.pending_input_id,
+            pending_input_version=pending_input.pending_input_version,
+            answers=dict(cast(Mapping[str, str], answers)),
+        )
+        AgentInputExchange(request=pending_input, response=response)
+    except ValueError as error:
+        raise AgentRuntimeContextError(
+            "Persisted Agent input response does not answer its request"
+        ) from error
+    return response.model_dump(mode="json")
+
+
+def _attempt_outcome(
+    state: AgentGraphState,
+    *,
+    checkpoint_head_version: int | None = None,
+) -> AttemptOutcome:
+    try:
         budget = BudgetState.model_validate(state["budget_state"])
     except (KeyError, TypeError, ValueError) as error:
+        raise AgentRuntimeContextError(
+            "Agent graph returned an invalid terminal state"
+        ) from error
+
+    raw_pending_input = state.get("pending_input")
+    has_interrupt = bool(state.get("__interrupt__"))
+    if raw_pending_input is not None or has_interrupt:
+        if (
+            not isinstance(raw_pending_input, Mapping)
+            or not has_interrupt
+            or checkpoint_head_version is None
+            or checkpoint_head_version < 1
+        ):
+            raise AgentRuntimeContextError(
+                "Agent graph returned an invalid input wait boundary"
+            )
+        try:
+            pending_input = AgentInputRequest.model_validate(raw_pending_input)
+        except ValueError as error:
+            raise AgentRuntimeContextError(
+                "Agent graph returned an invalid input wait contract"
+            ) from error
+        pending_payload = pending_input.model_dump(mode="json")
+        return AttemptOutcome(
+            status=AttemptOutcomeStatus.WAITING,
+            state=cast(dict[str, object], dict(state)),
+            budget=budget.model_dump(mode="json"),
+            pending_input=pending_payload,
+            checkpoint_head_version=checkpoint_head_version,
+        )
+
+    try:
+        terminal_reason = TerminalReason(state.get("terminal_reason"))
+    except (TypeError, ValueError) as error:
         raise AgentRuntimeContextError(
             "Agent graph returned an invalid terminal state"
         ) from error
@@ -488,24 +854,35 @@ def _attempt_outcome(state: AgentGraphState) -> AttemptOutcome:
     if terminal_reason is TerminalReason.COMPLETED:
         status = AttemptOutcomeStatus.COMPLETED
         error_code = None
+        final_response = state.get("final_response")
+        if not isinstance(final_response, str) or not final_response.strip():
+            raise AgentRuntimeContextError(
+                "Completed Agent graph returned no final response"
+            )
     elif terminal_reason in (
         TerminalReason.WAITING_HUMAN,
         TerminalReason.WAITING_AI,
     ):
-        status = AttemptOutcomeStatus.WAITING
-        error_code = None
+        # Tool-level wait markers are not themselves a durable product object.
+        # F1c accepts waits only through the typed interrupt/pending-input path.
+        status = AttemptOutcomeStatus.FAILED
+        error_code = "AGENT_WAIT_BOUNDARY_INVALID"
+        final_response = None
     else:
         status = AttemptOutcomeStatus.FAILED
         error_code = _safe_terminal_error_code(
             state.get("error_code"),
             terminal_reason,
         )
+        final_response = None
 
     return AttemptOutcome(
         status=status,
         state=cast(dict[str, object], dict(state)),
         budget=budget.model_dump(mode="json"),
         error=error_code,
+        checkpoint_head_version=checkpoint_head_version,
+        final_response=final_response,
     )
 
 
