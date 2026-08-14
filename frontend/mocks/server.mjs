@@ -524,6 +524,48 @@ const workspaceUpdateFields = new Set(['name', 'reviewer_can_run_agent'])
 const assignableRoles = new Set(['admin', 'data_manager', 'reviewer', 'analyst', 'viewer'])
 const apiKeyRoleValues = new Set(['data_manager', 'reviewer', 'analyst', 'viewer'])
 const memberManageRoles = new Set(['owner', 'admin'])
+// Mirrors Permission.AGENT_RUN: reviewer is excluded unless the workspace opts in.
+const agentRunRoles = new Set(['owner', 'admin', 'data_manager', 'analyst'])
+const agentSessions = new Map()
+const agentRuns = new Map()
+const agentRunEvents = new Map()
+const agentIdempotency = new Map()
+const agentRunRequestFields = new Set([
+  'workflow_name', 'workflow_version', 'purpose', 'mode', 'user_message', 'budget',
+])
+const defaultAgentBudget = {
+  max_turns: 8,
+  max_llm_requests: 12,
+  max_tool_calls: 16,
+  max_repeated_action: 2,
+}
+
+function canRunAgent(workspaceId, role) {
+  if (agentRunRoles.has(role)) return true
+  const record = workspaceRecords.get(workspaceId)
+  return role === 'reviewer' && Boolean(record?.reviewer_can_run_agent)
+}
+
+function appendAgentEvent(runId, eventType, payload = {}) {
+  const events = agentRunEvents.get(runId) ?? []
+  const sequence = events.length + 1
+  const event = {
+    event_id: nextId('evt'),
+    run_id: runId,
+    sequence,
+    event_type: eventType,
+    payload,
+    created_at: now(),
+  }
+  agentRunEvents.set(runId, [...events, event])
+  const run = agentRuns.get(runId)
+  if (run) {
+    run.last_event_sequence = sequence
+    run.updated_at = event.created_at
+  }
+  return event
+}
+
 function workspaceMembers(workspaceId) {
   const members = []
   for (const user of usersById.values()) {
@@ -2053,6 +2095,158 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'draft', merged_into_skill_id: null }
       skills.unshift(item)
       return { status: 201, body: ok({ skill_id: item.skill_id, status: item.status }, 'req_preview_skill_created') }
+    }
+  }
+
+  if (parts[0] === 'agent') {
+    const workspaceId = access.workspace.workspace_id
+    if (!canRunAgent(workspaceId, access.workspace.role)) {
+      return fail(403, 'HTTP_403', '当前角色没有 Agent 运行权限')
+    }
+
+    if (method === 'POST' && parts[1] === 'sessions' && parts.length === 2) {
+      if (body !== null && typeof body === 'object' && !Array.isArray(body) &&
+        Object.keys(body).some((field) => field !== 'title')) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const session = {
+        session_id: nextId('sess'),
+        workspace_id: workspaceId,
+        created_by_actor_id: access.user.user_id,
+        title: typeof body?.title === 'string' && body.title.trim() ? body.title.trim() : null,
+        created_at: now(),
+        updated_at: now(),
+      }
+      agentSessions.set(session.session_id, session)
+      return { status: 201, body: ok(session, 'req_preview_agent_session') }
+    }
+
+    if (method === 'POST' && parts[1] === 'sessions' && parts[3] === 'runs' && parts.length === 4) {
+      const session = agentSessions.get(decodeURIComponent(parts[2]))
+      if (!session || session.workspace_id !== workspaceId) {
+        return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
+      }
+      const idempotencyKey = request.headers['idempotency-key']
+      if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200) {
+        return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key')
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => !agentRunRequestFields.has(field)) ||
+        typeof body.workflow_name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(body.workflow_name) ||
+        typeof body.workflow_version !== 'string' || !/^[1-9][0-9]*(?:\.[0-9]+){0,2}$/.test(body.workflow_version) ||
+        typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 20000 ||
+        typeof body.user_message !== 'string' || !body.user_message.trim() || body.user_message.length > 20000 ||
+        (body.mode !== undefined && body.mode !== 'ask_me')) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+
+      const existingRunId = agentIdempotency.get(idempotencyKey)
+      if (existingRunId) {
+        const existing = agentRuns.get(existingRunId)
+        if (existing) {
+          if (existing.purpose !== body.purpose.trim()) {
+            return fail(409, 'AGENT_RUN_IDEMPOTENCY_CONFLICT', '幂等键已用于不同的请求')
+          }
+          return { status: 202, body: ok(existing, 'req_preview_agent_run_replay') }
+        }
+      }
+
+      const runId = nextId('run')
+      const run = {
+        run_id: runId,
+        session_id: session.session_id,
+        supervision_session_id: nextId('sup'),
+        workspace_id: workspaceId,
+        created_by_actor_id: access.user.user_id,
+        workflow_name: body.workflow_name,
+        workflow_version: body.workflow_version,
+        purpose: body.purpose.trim(),
+        requested_mode: 'ask_me',
+        effective_mode: 'ask_me',
+        status: 'queued',
+        revision: 1,
+        command_sequence: 0,
+        last_event_sequence: 0,
+        budget_limits: { ...defaultAgentBudget, ...(body.budget ?? {}) },
+        budget_usage: { turns: 0, llm_requests: 0, input_tokens: 0, output_tokens: 0, tool_calls: 0 },
+        terminal_reason: null,
+        error_code: null,
+        created_at: now(),
+        updated_at: now(),
+      }
+      agentRuns.set(runId, run)
+      agentRunEvents.set(runId, [])
+      agentIdempotency.set(idempotencyKey, runId)
+      appendAgentEvent(runId, 'run.created', { purpose: run.purpose })
+      return { status: 202, body: ok(run, 'req_preview_agent_run') }
+    }
+
+    if (parts[1] === 'runs' && parts[2]) {
+      const run = agentRuns.get(decodeURIComponent(parts[2]))
+      if (!run || run.workspace_id !== workspaceId) {
+        return fail(404, 'AGENT_RUN_NOT_FOUND', 'Agent Run 不存在')
+      }
+
+      if (method === 'GET' && parts.length === 3) {
+        return { status: 200, body: ok(run, 'req_preview_agent_run_detail') }
+      }
+
+      if (method === 'GET' && parts[3] === 'events' && parts.length === 4) {
+        const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
+        const limit = Math.max(1, Math.min(200, Number(requestUrl.searchParams.get('limit') ?? '100')))
+        const all = agentRunEvents.get(run.run_id) ?? []
+        const pending = all.filter((event) => event.sequence > afterSequence)
+        const items = pending.slice(0, limit)
+        return {
+          status: 200,
+          body: ok({
+            items,
+            after_sequence: afterSequence,
+            next_after_sequence: items.length > 0 ? items[items.length - 1].sequence : afterSequence,
+            has_more: pending.length > items.length,
+          }, 'req_preview_agent_events'),
+        }
+      }
+
+      if (method === 'POST' && parts.length === 4) {
+        const terminal = new Set(['completed', 'failed', 'cancelled', 'manual_repair'])
+        const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : null
+        if (body !== null && typeof body === 'object' && !Array.isArray(body) &&
+          Object.keys(body).some((field) => field !== 'reason')) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+
+        if (parts[3] === 'pause') {
+          if (terminal.has(run.status) || run.status === 'paused') {
+            return fail(409, 'AGENT_RUN_CONFLICT', '当前状态不允许暂停')
+          }
+          run.status = 'paused'
+          run.command_sequence += 1
+          appendAgentEvent(run.run_id, 'run.paused', reason ? { reason } : {})
+          return { status: 200, body: ok(run, 'req_preview_agent_pause') }
+        }
+
+        if (parts[3] === 'resume') {
+          if (run.status !== 'paused') {
+            return fail(409, 'AGENT_RUN_CONFLICT', '只有已暂停的运行可以恢复')
+          }
+          run.status = 'running'
+          run.command_sequence += 1
+          appendAgentEvent(run.run_id, 'run.resumed', reason ? { reason } : {})
+          return { status: 200, body: ok(run, 'req_preview_agent_resume') }
+        }
+
+        if (parts[3] === 'cancel') {
+          if (terminal.has(run.status)) {
+            return fail(409, 'AGENT_RUN_CONFLICT', '运行已结束')
+          }
+          run.status = 'cancelled'
+          run.terminal_reason = reason ?? 'cancelled_by_user'
+          run.command_sequence += 1
+          appendAgentEvent(run.run_id, 'run.cancelled', reason ? { reason } : {})
+          return { status: 200, body: ok(run, 'req_preview_agent_cancel') }
+        }
+      }
     }
   }
 

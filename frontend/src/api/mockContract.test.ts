@@ -1827,3 +1827,234 @@ test('preview workspace governance gates on role, issues one-time secrets and se
   )
   assert.equal(unknownTransfer.response.status, 404)
 })
+
+type AgentSessionData = {
+  session_id: string
+  workspace_id: string
+  created_by_actor_id: string
+  title: string | null
+}
+
+type AgentRunData = {
+  run_id: string
+  session_id: string
+  workflow_name: string
+  workflow_version: string
+  purpose: string
+  requested_mode: string
+  effective_mode: string
+  status: string
+  last_event_sequence: number
+  budget_limits: { max_turns: number; max_llm_requests: number }
+  terminal_reason: string | null
+}
+
+type AgentEventPageData = {
+  items: Array<{
+    event_id: string
+    sequence: number
+    event_type: string
+    payload: Record<string, unknown>
+  }>
+  after_sequence: number
+  next_after_sequence: number
+  has_more: boolean
+}
+
+test('preview agent runs gate on agent.run, honour idempotency and stream cursor events', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+
+  // reviewer is excluded from agent.run unless the workspace opts in.
+  const forbidden = await businessRequest<unknown>(
+    baseUrl,
+    '/agent/sessions',
+    reviewer.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(forbidden.response.status, 403)
+
+  const session = await businessRequest<AgentSessionData>(
+    baseUrl,
+    '/agent/sessions',
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ title: '岗位研究' }) },
+  )
+  assert.equal(session.response.status, 201)
+  assert.equal(session.payload.data.title, '岗位研究')
+
+  const sessionId = session.payload.data.session_id
+  const runBody = JSON.stringify({
+    workflow_name: 'job_research',
+    workflow_version: '1',
+    purpose: '梳理后端工程师岗位要求',
+    mode: 'ask_me',
+    user_message: '梳理后端工程师岗位要求',
+  })
+
+  const missingKey = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    { method: 'POST', body: runBody },
+  )
+  assert.equal(missingKey.response.status, 400)
+
+  const badVersion = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-bad-version' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: 'v1',
+        purpose: 'x',
+        user_message: 'x',
+      }),
+    },
+  )
+  assert.equal(badVersion.response.status, 400)
+
+  const rejectedMode = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-bad-mode' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: 'x',
+        user_message: 'x',
+        // The create endpoint only accepts ask_me today.
+        mode: 'full_access',
+      }),
+    },
+  )
+  assert.equal(rejectedMode.response.status, 400)
+
+  const created = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-run-1' },
+      body: runBody,
+    },
+  )
+  assert.equal(created.response.status, 202)
+  assert.equal(created.payload.data.status, 'queued')
+  assert.equal(created.payload.data.effective_mode, 'ask_me')
+  assert.equal(created.payload.data.budget_limits.max_turns, 8)
+
+  const runId = created.payload.data.run_id
+
+  // Replaying the same key must return the original run, not create a second.
+  const replayed = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-run-1' },
+      body: runBody,
+    },
+  )
+  assert.equal(replayed.response.status, 202)
+  assert.equal(replayed.payload.data.run_id, runId)
+
+  const conflicting = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-run-1' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: '完全不同的目标',
+        user_message: '完全不同的目标',
+      }),
+    },
+  )
+  assert.equal(conflicting.response.status, 409)
+
+  const firstPage = await businessRequest<AgentEventPageData>(
+    baseUrl,
+    `/agent/runs/${runId}/events?after_sequence=0&limit=100`,
+    owner.auth,
+  )
+  assert.equal(firstPage.response.status, 200)
+  assert.equal(firstPage.payload.data.items.length, 1)
+  assert.equal(firstPage.payload.data.items[0].event_type, 'run.created')
+  assert.equal(firstPage.payload.data.next_after_sequence, 1)
+  assert.equal(firstPage.payload.data.has_more, false)
+
+  const paused = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ reason: '需要人工核对' }) },
+  )
+  assert.equal(paused.response.status, 200)
+  assert.equal(paused.payload.data.status, 'paused')
+
+  const pausedTwice = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(pausedTwice.response.status, 409)
+
+  // The cursor returns only what the client has not seen yet.
+  const afterFirst = await businessRequest<AgentEventPageData>(
+    baseUrl,
+    `/agent/runs/${runId}/events?after_sequence=1&limit=100`,
+    owner.auth,
+  )
+  assert.equal(afterFirst.payload.data.items.length, 1)
+  assert.equal(afterFirst.payload.data.items[0].event_type, 'run.paused')
+  assert.equal(afterFirst.payload.data.items[0].payload.reason, '需要人工核对')
+
+  const resumed = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/resume`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(resumed.payload.data.status, 'running')
+
+  const cancelled = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/cancel`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ reason: '不再需要' }) },
+  )
+  assert.equal(cancelled.payload.data.status, 'cancelled')
+  assert.equal(cancelled.payload.data.terminal_reason, '不再需要')
+
+  const cancelledTwice = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/cancel`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(cancelledTwice.response.status, 409)
+
+  const foreignRun = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}`,
+    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
+  )
+  assert.equal(foreignRun.response.status, 404)
+  assert.equal(foreignRun.payload.error?.code, 'AGENT_RUN_NOT_FOUND')
+})
