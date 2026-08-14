@@ -1,26 +1,49 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { buildRunControlPath, buildRunEventsPath } from './api.ts'
+import {
+  buildRunControlPath,
+  buildRunEventsPath,
+  buildSessionMessagesPath,
+  buildWorkspaceEventsPath,
+} from './api.ts'
 import {
   canCancelAgentRun,
-  canContinueAgentPolling,
   canPauseAgentRun,
   canResumeAgentRun,
   createIdempotencyKey,
+  derivePendingInput,
   formatBudgetUsage,
+  getAgentAnswers,
   getAgentEventLabel,
   getAgentEventReason,
-  getAgentPollDelayMs,
+  getAgentInputQuestions,
+  getAgentMessageText,
   getAgentRunStatusClassName,
   getAgentRunStatusLabel,
-  getNextEventCursor,
+  getAgentStreamStatusLabel,
+  getNextMessageCursor,
+  getNextRunEventCursor,
+  getNextStreamCursor,
   isAgentRunTerminal,
-  mergeAgentRunEvents,
-  shouldPollAgentRun,
+  isAgentStreamDegraded,
+  mergeAgentMessages,
+  mergeAgentTimelineEvents,
+  mergeStreamRun,
+  selectRunMessages,
+  toTimelineEvent,
+  toTimelineEventFromWorkspace,
+  validateAgentAnswers,
   validateAgentSubmission,
 } from './agentLogic.ts'
-import type { AgentRun, AgentRunEvent, AgentRunStatus } from './types.ts'
+import type {
+  AgentMessage,
+  AgentRun,
+  AgentRunEvent,
+  AgentRunStatus,
+  AgentTimelineEvent,
+  AgentWorkspaceEvent,
+} from './types.ts'
 
 function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
   return {
@@ -38,6 +61,9 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     revision: 1,
     command_sequence: 0,
     last_event_sequence: 1,
+    pending_input_id: null,
+    pending_input_version: null,
+    checkpoint_version: null,
     budget_limits: {
       max_turns: 8,
       max_llm_requests: 12,
@@ -59,14 +85,83 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
   }
 }
 
-function makeEvent(sequence: number, overrides: Partial<AgentRunEvent> = {}): AgentRunEvent {
+function makeRunEvent(
+  sequence: number,
+  overrides: Partial<AgentRunEvent> = {},
+): AgentRunEvent {
   return {
     event_id: `evt_${sequence}`,
     run_id: 'run_1',
     sequence,
+    stream_sequence: 1_000 + sequence,
     event_type: 'run.created',
     payload: {},
     created_at: '2026-08-14T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeTimelineEvent(
+  sequence: number,
+  overrides: Partial<AgentTimelineEvent> = {},
+): AgentTimelineEvent {
+  return toTimelineEvent(makeRunEvent(sequence, overrides as Partial<AgentRunEvent>))
+}
+
+function makeMessage(
+  sequence: number,
+  overrides: Partial<AgentMessage> = {},
+): AgentMessage {
+  return {
+    message_id: `agmsg_${sequence}`,
+    session_id: 'sess_1',
+    run_id: 'run_1',
+    sequence,
+    role: 'user',
+    message_type: 'user_message',
+    content_schema_version: 'artifex-agent-message/1.0',
+    content: { text: '请分析这位候选人' },
+    pending_input_id: null,
+    created_at: '2026-08-14T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeInputRequest(
+  overrides: Partial<AgentMessage> = {},
+  content: Record<string, unknown> = {},
+): AgentMessage {
+  return makeMessage(2, {
+    role: 'assistant',
+    message_type: 'input_request',
+    pending_input_id: 'agin_1',
+    content: {
+      pending_input_id: 'agin_1',
+      pending_input_version: 1,
+      checkpoint_version: 4,
+      questions: [
+        { question_id: 'target_job', prompt: '要匹配哪个岗位？', options: [] },
+      ],
+      ...content,
+    },
+    ...overrides,
+  })
+}
+
+function makeWorkspaceEvent(
+  overrides: Partial<AgentWorkspaceEvent> = {},
+): AgentWorkspaceEvent {
+  return {
+    event_id: 'agevt_1',
+    stream_sequence: 1_042,
+    session_id: 'sess_1',
+    run_id: 'run_1',
+    run_sequence: 13,
+    event_type: 'run.input_requested',
+    run: null,
+    message: null,
+    payload: {},
+    occurred_at: '2026-08-14T10:01:00Z',
     ...overrides,
   }
 }
@@ -83,6 +178,17 @@ describe('agent request paths', () => {
     assert.equal(
       buildRunEventsPath('run/2', { afterSequence: 12, limit: 50 }),
       '/agent/runs/run%2F2/events?after_sequence=12&limit=50',
+    )
+  })
+
+  it('builds the session message and workspace event paths', () => {
+    assert.equal(
+      buildSessionMessagesPath('sess/1', { afterSequence: 3 }),
+      '/agent/sessions/sess%2F1/messages?after_sequence=3&limit=100',
+    )
+    assert.equal(
+      buildWorkspaceEventsPath({ afterSequence: 1_040, limit: 200 }),
+      '/agent/events?after_sequence=1040&limit=200',
     )
   })
 
@@ -149,58 +255,75 @@ describe('agent run controls', () => {
   })
 })
 
-describe('agent polling', () => {
-  it('polls only while the server can advance the run on its own', () => {
-    assert.equal(shouldPollAgentRun(makeRun({ status: 'running' })), true)
-    assert.equal(shouldPollAgentRun(makeRun({ status: 'queued' })), true)
-    assert.equal(shouldPollAgentRun(makeRun({ status: 'cancelling' })), true)
-    assert.equal(shouldPollAgentRun(makeRun({ status: 'paused' })), false)
-    assert.equal(shouldPollAgentRun(makeRun({ status: 'waiting_decision' })), false)
-    assert.equal(shouldPollAgentRun(makeRun({ status: 'completed' })), false)
-    assert.equal(shouldPollAgentRun(null), false)
+describe('agent stream status presentation', () => {
+  it('warns only while the page is not live', () => {
+    assert.equal(isAgentStreamDegraded('open'), false)
+    assert.equal(isAgentStreamDegraded('connecting'), false)
+    assert.equal(isAgentStreamDegraded('recovering'), false)
+    assert.equal(isAgentStreamDegraded('reconnecting'), true)
+    assert.equal(isAgentStreamDegraded('unauthorized'), true)
+    assert.equal(isAgentStreamDegraded('forbidden'), true)
+    assert.equal(isAgentStreamDegraded('stopped'), true)
   })
 
-  it('backs off after failures and caps the delay', () => {
-    assert.equal(getAgentPollDelayMs(0), 2_000)
-    assert.equal(getAgentPollDelayMs(1), 4_000)
-    assert.equal(getAgentPollDelayMs(3), 16_000)
-    assert.equal(getAgentPollDelayMs(10), 30_000)
-  })
-
-  it('stops polling after five consecutive failures', () => {
-    assert.equal(canContinueAgentPolling(4), true)
-    assert.equal(canContinueAgentPolling(5), false)
+  it('labels every stream status', () => {
+    assert.equal(getAgentStreamStatusLabel('open'), '实时连接正常')
+    assert.equal(getAgentStreamStatusLabel('unauthorized'), '登录状态已失效，请重新登录')
   })
 })
 
-describe('agent event stream', () => {
-  it('merges cursor pages without duplicating a replayed event', () => {
-    const merged = mergeAgentRunEvents(
-      [makeEvent(1), makeEvent(2)],
-      [makeEvent(2), makeEvent(3)],
+describe('agent timeline events', () => {
+  it('normalises a run page and a stream frame to the same shape', () => {
+    const fromRun = toTimelineEvent(makeRunEvent(13))
+    const fromStream = toTimelineEventFromWorkspace(makeWorkspaceEvent({
+      event_id: 'evt_13',
+      run_sequence: 13,
+      stream_sequence: 1_013,
+      event_type: 'run.created',
+      occurred_at: '2026-08-14T00:00:00Z',
+    }))
+    assert.deepEqual(fromRun, fromStream)
+  })
+
+  it('merges a replayed event by identity rather than duplicating it', () => {
+    const merged = mergeAgentTimelineEvents(
+      [makeTimelineEvent(1), makeTimelineEvent(2)],
+      [makeTimelineEvent(2), makeTimelineEvent(3)],
     )
     assert.deepEqual(merged.map((event) => event.sequence), [1, 2, 3])
   })
 
   it('keeps the timeline ordered when a page arrives out of order', () => {
-    const merged = mergeAgentRunEvents([], [makeEvent(3), makeEvent(1), makeEvent(2)])
+    const merged = mergeAgentTimelineEvents(
+      [],
+      [makeTimelineEvent(3), makeTimelineEvent(1), makeTimelineEvent(2)],
+    )
     assert.deepEqual(merged.map((event) => event.sequence), [1, 2, 3])
   })
 
   it('returns the current list untouched for an empty page', () => {
-    const current = [makeEvent(1)]
-    assert.equal(mergeAgentRunEvents(current, []), current)
+    const current = [makeTimelineEvent(1)]
+    assert.equal(mergeAgentTimelineEvents(current, []), current)
   })
 
-  it('derives the next cursor from the highest sequence seen', () => {
-    assert.equal(getNextEventCursor([]), 0)
-    assert.equal(getNextEventCursor([makeEvent(1), makeEvent(7), makeEvent(4)]), 7)
+  it('derives the run cursor from the highest run sequence', () => {
+    assert.equal(getNextRunEventCursor([]), 0)
+    assert.equal(
+      getNextRunEventCursor([makeTimelineEvent(1), makeTimelineEvent(7), makeTimelineEvent(4)]),
+      7,
+    )
+  })
+
+  it('derives the workspace cursor from stream_sequence, never the run sequence', () => {
+    assert.equal(getNextStreamCursor([makeTimelineEvent(1), makeTimelineEvent(7)]), 1_007)
+    assert.equal(getNextStreamCursor([], 1_040), 1_040)
+    assert.equal(getNextStreamCursor([makeTimelineEvent(1)], 1_040), 1_040)
   })
 
   it('labels the lifecycle events the server actually emits', () => {
     assert.equal(getAgentEventLabel('run.created'), '运行已创建')
-    assert.equal(getAgentEventLabel('run.paused'), '运行已暂停')
-    assert.equal(getAgentEventLabel('run.cancelled'), '运行已取消')
+    assert.equal(getAgentEventLabel('run.input_requested'), '请求补充信息')
+    assert.equal(getAgentEventLabel('run.completed'), '运行已完成')
   })
 
   it('shows an unknown event type rather than dropping it', () => {
@@ -209,12 +332,212 @@ describe('agent event stream', () => {
 
   it('surfaces a reason from the event payload when present', () => {
     assert.equal(
-      getAgentEventReason(makeEvent(1, { payload: { reason: '  预算超限  ' } })),
+      getAgentEventReason(makeTimelineEvent(1, { payload: { reason: '  预算超限  ' } })),
       '预算超限',
     )
-    assert.equal(getAgentEventReason(makeEvent(1, { payload: { reason: '  ' } })), null)
-    assert.equal(getAgentEventReason(makeEvent(1, { payload: {} })), null)
-    assert.equal(getAgentEventReason(makeEvent(1, { payload: { reason: 7 } })), null)
+    assert.equal(getAgentEventReason(makeTimelineEvent(1, { payload: { reason: '  ' } })), null)
+    assert.equal(getAgentEventReason(makeTimelineEvent(1, { payload: {} })), null)
+    assert.equal(getAgentEventReason(makeTimelineEvent(1, { payload: { reason: 7 } })), null)
+  })
+})
+
+describe('agent run projection', () => {
+  it('applies a stream projection to the run it belongs to', () => {
+    const merged = mergeStreamRun(makeRun(), {
+      run_id: 'run_1',
+      session_id: 'sess_1',
+      status: 'waiting_input',
+      revision: 5,
+      last_event_sequence: 13,
+    })
+    assert.equal(merged?.status, 'waiting_input')
+    assert.equal(merged?.revision, 5)
+    assert.equal(merged?.last_event_sequence, 13)
+    assert.equal(merged?.purpose, '梳理岗位要求')
+  })
+
+  it('ignores a projection for another run', () => {
+    const current = makeRun()
+    const merged = mergeStreamRun(current, {
+      run_id: 'run_2',
+      session_id: 'sess_1',
+      status: 'completed',
+      revision: 9,
+      last_event_sequence: 20,
+    })
+    assert.equal(merged, current)
+  })
+
+  it('does not let a late frame roll the status backwards', () => {
+    const current = makeRun({ status: 'completed', revision: 6 })
+    const merged = mergeStreamRun(current, {
+      run_id: 'run_1',
+      session_id: 'sess_1',
+      status: 'running',
+      revision: 3,
+      last_event_sequence: 8,
+    })
+    assert.equal(merged, current)
+  })
+})
+
+describe('agent messages', () => {
+  it('merges by message id and orders by sequence', () => {
+    const merged = mergeAgentMessages(
+      [makeMessage(1)],
+      [makeMessage(3), makeMessage(1), makeMessage(2)],
+    )
+    assert.deepEqual(merged.map((message) => message.sequence), [1, 2, 3])
+  })
+
+  it('derives the message cursor from the highest sequence', () => {
+    assert.equal(getNextMessageCursor([]), 0)
+    assert.equal(getNextMessageCursor([makeMessage(1), makeMessage(4)]), 4)
+  })
+
+  it('shows only the messages of the run on screen', () => {
+    const messages = [makeMessage(1), makeMessage(2, { run_id: 'run_2' })]
+    assert.deepEqual(
+      selectRunMessages(messages, 'run_1').map((message) => message.sequence),
+      [1],
+    )
+    assert.deepEqual(selectRunMessages(messages, null), [])
+  })
+
+  it('reads the text of a user or assistant message', () => {
+    assert.equal(getAgentMessageText(makeMessage(1)), '请分析这位候选人')
+    assert.equal(getAgentMessageText(makeMessage(1, { content: {} })), null)
+  })
+
+  it('reads submitted answers and ignores non-string values', () => {
+    const message = makeMessage(3, {
+      message_type: 'input_response',
+      content: { answers: { target_job: '软件工程师', bad: 7 } },
+    })
+    assert.deepEqual(getAgentAnswers(message), { target_job: '软件工程师' })
+    assert.deepEqual(getAgentAnswers(makeMessage(3)), {})
+  })
+
+  it('drops a question that has no id or prompt to render', () => {
+    const message = makeInputRequest({}, {
+      questions: [
+        { question_id: 'target_job', prompt: '要匹配哪个岗位？', options: ['A', 7] },
+        { question_id: 'missing_prompt' },
+        'not-an-object',
+      ],
+    })
+    assert.deepEqual(getAgentInputQuestions(message), [
+      { question_id: 'target_job', prompt: '要匹配哪个岗位？', options: ['A'] },
+    ])
+  })
+})
+
+describe('pending input', () => {
+  it('joins the waiting run with the question message it points at', () => {
+    const pending = derivePendingInput(
+      makeRun({ status: 'waiting_input', pending_input_id: 'agin_1' }),
+      [makeMessage(1), makeInputRequest()],
+    )
+    assert.deepEqual(pending, {
+      pending_input_id: 'agin_1',
+      pending_input_version: 1,
+      checkpoint_version: 4,
+      questions: [
+        { question_id: 'target_job', prompt: '要匹配哪个岗位？', options: [] },
+      ],
+    })
+  })
+
+  it('prefers the versions carried by the question message', () => {
+    const pending = derivePendingInput(
+      makeRun({
+        status: 'waiting_input',
+        pending_input_id: 'agin_1',
+        pending_input_version: 1,
+        checkpoint_version: 2,
+      }),
+      [makeInputRequest({}, { pending_input_version: 2, checkpoint_version: 7 })],
+    )
+    assert.equal(pending?.pending_input_version, 2)
+    assert.equal(pending?.checkpoint_version, 7)
+  })
+
+  it('falls back to the run snapshot when the message omits the versions', () => {
+    const pending = derivePendingInput(
+      makeRun({
+        status: 'waiting_input',
+        pending_input_id: 'agin_1',
+        pending_input_version: 3,
+        checkpoint_version: 9,
+      }),
+      [makeInputRequest({}, { pending_input_version: null, checkpoint_version: null })],
+    )
+    assert.equal(pending?.pending_input_version, 3)
+    assert.equal(pending?.checkpoint_version, 9)
+  })
+
+  it('reads the suspension point from the message when the run only projects status', () => {
+    // A stream event carries status but no pending fields, so the question
+    // message is the only place the suspension point comes from.
+    const pending = derivePendingInput(
+      makeRun({ status: 'waiting_input', pending_input_id: null }),
+      [makeInputRequest()],
+    )
+    assert.equal(pending?.pending_input_id, 'agin_1')
+    assert.equal(pending?.pending_input_version, 1)
+  })
+
+  it('offers no form while the run is not waiting on the user', () => {
+    assert.equal(
+      derivePendingInput(makeRun({ status: 'running' }), [makeInputRequest()]),
+      null,
+    )
+  })
+
+  it('offers no form until the matching question message arrives', () => {
+    assert.equal(
+      derivePendingInput(
+        makeRun({ status: 'waiting_input', pending_input_id: 'agin_2' }),
+        [makeInputRequest()],
+      ),
+      null,
+    )
+  })
+})
+
+describe('answer validation', () => {
+  const questions = [
+    { question_id: 'target_job', prompt: '岗位？', options: [] },
+    { question_id: 'seniority', prompt: '级别？', options: [] },
+  ]
+
+  it('requires every question to be answered', () => {
+    const result = validateAgentAnswers(questions, { target_job: '软件工程师' })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.errors.seniority, '请先回答该问题')
+    assert.equal(result.errors.target_job, undefined)
+  })
+
+  it('trims answers and drops anything the questions did not ask for', () => {
+    const result = validateAgentAnswers(questions, {
+      target_job: '  软件工程师  ',
+      seniority: 'P6',
+      extra: '忽略',
+    })
+    assert.equal(result.ok, true)
+    if (!result.ok) return
+    assert.deepEqual(result.value, { target_job: '软件工程师', seniority: 'P6' })
+  })
+
+  it('rejects an answer beyond the server limit', () => {
+    const result = validateAgentAnswers(
+      [questions[0]],
+      { target_job: 'x'.repeat(20_001) },
+    )
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.errors.target_job, '回答不能超过 20000 个字符')
   })
 })
 
@@ -253,13 +576,19 @@ describe('agent submission validation', () => {
 })
 
 describe('idempotency keys', () => {
-  it('produces a distinct key per submission', () => {
-    const keys = new Set(Array.from({ length: 20 }, () => createIdempotencyKey()))
+  it('produces a distinct key per action', () => {
+    const keys = new Set(Array.from({ length: 20 }, () => createIdempotencyKey('run')))
     assert.equal(keys.size, 20)
   })
 
+  it('separates the run, answer and control scopes', () => {
+    assert.ok(createIdempotencyKey('run').startsWith('artifex-run-'))
+    assert.ok(createIdempotencyKey('answer').startsWith('artifex-answer-'))
+    assert.ok(createIdempotencyKey('control').startsWith('artifex-control-'))
+  })
+
   it('stays inside the server length limit', () => {
-    const key = createIdempotencyKey()
+    const key = createIdempotencyKey('control')
     assert.ok(key.length >= 1 && key.length <= 200)
   })
 })

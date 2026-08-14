@@ -1,4 +1,15 @@
-import type { AgentRun, AgentRunEvent, AgentRunStatus } from './types.ts'
+import type {
+  AgentInputQuestion,
+  AgentMessage,
+  AgentPendingInput,
+  AgentRun,
+  AgentRunEvent,
+  AgentRunStatus,
+  AgentStreamRun,
+  AgentStreamStatus,
+  AgentTimelineEvent,
+  AgentWorkspaceEvent,
+} from './types.ts'
 
 const statusLabels: Record<AgentRunStatus, string> = {
   queued: '排队中',
@@ -62,59 +73,291 @@ export function canCancelAgentRun(run: AgentRun | null): boolean {
   return !isAgentRunTerminal(run.status) && run.status !== 'cancelling'
 }
 
+const streamStatusLabels: Record<AgentStreamStatus, string> = {
+  idle: '未连接',
+  connecting: '连接中',
+  open: '实时连接正常',
+  reconnecting: '连接已断开，正在重连',
+  recovering: '正在补齐断线期间的事件',
+  unauthorized: '登录状态已失效，请重新登录',
+  forbidden: '当前角色无权订阅该工作区的事件',
+  stopped: '实时连接已停止，请刷新页面',
+}
+
+export function getAgentStreamStatusLabel(status: AgentStreamStatus): string {
+  return streamStatusLabels[status] ?? '实时连接状态未知'
+}
+
+/** The user only needs telling when the page is no longer live. */
+export function isAgentStreamDegraded(status: AgentStreamStatus): boolean {
+  return (
+    status === 'reconnecting' ||
+    status === 'unauthorized' ||
+    status === 'forbidden' ||
+    status === 'stopped'
+  )
+}
+
 /**
- * Polling only continues while the server is expected to move the run forward.
- * A paused run or one waiting on a human sits still until the user acts, so
- * polling it would be pure noise.
+ * Run pages and stream frames describe the same events from two cursors, so
+ * both are normalised before they reach the timeline.
  */
-export function shouldPollAgentRun(run: AgentRun | null): boolean {
-  if (!run) return false
-  return activeStatuses.has(run.status)
+export function toTimelineEvent(event: AgentRunEvent): AgentTimelineEvent {
+  return {
+    event_id: event.event_id,
+    run_id: event.run_id,
+    sequence: event.sequence,
+    stream_sequence: event.stream_sequence,
+    event_type: event.event_type,
+    payload: event.payload,
+    occurred_at: event.created_at,
+  }
 }
 
-/** Backs off after consecutive failures instead of hammering a broken service. */
-export function getAgentPollDelayMs(failureCount: number): number {
-  if (failureCount <= 0) return 2_000
-  return Math.min(2_000 * 2 ** failureCount, 30_000)
-}
-
-export function canContinueAgentPolling(failureCount: number): boolean {
-  return failureCount < 5
+export function toTimelineEventFromWorkspace(
+  event: AgentWorkspaceEvent,
+): AgentTimelineEvent {
+  return {
+    event_id: event.event_id,
+    run_id: event.run_id,
+    sequence: event.run_sequence,
+    stream_sequence: event.stream_sequence,
+    event_type: event.event_type,
+    payload: event.payload,
+    occurred_at: event.occurred_at,
+  }
 }
 
 /**
- * Events arrive as cursor pages and may repeat after a retry. Merging by
- * sequence keeps the timeline append-only and gap-free.
+ * The same event can arrive twice — once from an HTTP recovery page and once
+ * from the socket — so `event_id` is the identity and the run sequence only
+ * decides the order.
  */
-export function mergeAgentRunEvents(
-  current: AgentRunEvent[],
-  incoming: AgentRunEvent[],
-): AgentRunEvent[] {
+export function mergeAgentTimelineEvents(
+  current: AgentTimelineEvent[],
+  incoming: AgentTimelineEvent[],
+): AgentTimelineEvent[] {
   if (incoming.length === 0) return current
 
-  const bySequence = new Map<number, AgentRunEvent>()
-  for (const event of current) bySequence.set(event.sequence, event)
-  for (const event of incoming) bySequence.set(event.sequence, event)
+  const byId = new Map<string, AgentTimelineEvent>()
+  for (const event of current) byId.set(event.event_id, event)
+  for (const event of incoming) byId.set(event.event_id, event)
 
-  return [...bySequence.values()].sort((left, right) => (
+  return [...byId.values()].sort((left, right) => (
     left.sequence - right.sequence
   ))
 }
 
-export function getNextEventCursor(events: AgentRunEvent[]): number {
+export function getNextRunEventCursor(events: AgentTimelineEvent[]): number {
   return events.reduce((highest, event) => (
     event.sequence > highest ? event.sequence : highest
   ), 0)
 }
 
+/** The Workspace cursor. Never derive it from a run-level sequence. */
+export function getNextStreamCursor(
+  events: Pick<AgentTimelineEvent, 'stream_sequence'>[],
+  current = 0,
+): number {
+  return events.reduce((highest, event) => (
+    event.stream_sequence > highest ? event.stream_sequence : highest
+  ), current)
+}
+
+export function mergeAgentMessages(
+  current: AgentMessage[],
+  incoming: AgentMessage[],
+): AgentMessage[] {
+  if (incoming.length === 0) return current
+
+  const byId = new Map<string, AgentMessage>()
+  for (const message of current) byId.set(message.message_id, message)
+  for (const message of incoming) byId.set(message.message_id, message)
+
+  return [...byId.values()].sort((left, right) => (
+    left.sequence - right.sequence
+  ))
+}
+
+export function getNextMessageCursor(messages: AgentMessage[]): number {
+  return messages.reduce((highest, message) => (
+    message.sequence > highest ? message.sequence : highest
+  ), 0)
+}
+
+/** Messages are session-scoped; the console shows one run at a time. */
+export function selectRunMessages(
+  messages: AgentMessage[],
+  runId: string | null,
+): AgentMessage[] {
+  if (!runId) return []
+  return messages.filter((message) => message.run_id === runId)
+}
+
+/**
+ * A stream event carries a projection of the run, not the whole snapshot. It
+ * is applied only to the run it belongs to, and an out-of-order frame is
+ * dropped so a late event cannot roll the status backwards.
+ */
+export function mergeStreamRun(
+  current: AgentRun | null,
+  projection: AgentStreamRun,
+): AgentRun | null {
+  if (!current || current.run_id !== projection.run_id) return current
+  if (projection.revision < current.revision) return current
+
+  return {
+    ...current,
+    status: projection.status,
+    revision: projection.revision,
+    last_event_sequence: projection.last_event_sequence,
+  }
+}
+
+function readString(source: Record<string, unknown>, key: string): string | null {
+  const value = source[key]
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function readInteger(
+  source: Record<string, unknown>,
+  key: string,
+): number | null {
+  const value = source[key]
+  return typeof value === 'number' && Number.isInteger(value) ? value : null
+}
+
+/** User, assistant and system messages all carry their text under `text`. */
+export function getAgentMessageText(message: AgentMessage): string | null {
+  return readString(message.content, 'text')
+}
+
+/**
+ * Questions come from the server and are rendered as-is. A malformed entry is
+ * dropped rather than rendered blank, because an unlabelled field cannot be
+ * answered meaningfully.
+ */
+export function getAgentInputQuestions(
+  message: AgentMessage,
+): AgentInputQuestion[] {
+  const questions = message.content.questions
+  if (!Array.isArray(questions)) return []
+
+  return questions.flatMap((entry) => {
+    if (typeof entry !== 'object' || entry === null) return []
+    const record = entry as Record<string, unknown>
+    const questionId = readString(record, 'question_id')
+    const prompt = readString(record, 'prompt')
+    if (!questionId || !prompt) return []
+    const options = Array.isArray(record.options)
+      ? record.options.filter((option): option is string => (
+        typeof option === 'string'
+      ))
+      : []
+    return [{ question_id: questionId, prompt, options }]
+  })
+}
+
+export function getAgentAnswers(message: AgentMessage): Record<string, string> {
+  const answers = message.content.answers
+  if (typeof answers !== 'object' || answers === null) return {}
+
+  return Object.fromEntries(
+    Object.entries(answers as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  )
+}
+
+/**
+ * Joins the run with the question message it is suspended on. The run says
+ * *whether* an answer is wanted; the message carries the suspension point and
+ * the versions the server checks — a stream event updates the message but
+ * projects only status onto the run, so the run's own pending fields are used
+ * as a constraint when present and as a fallback otherwise.
+ */
+export function derivePendingInput(
+  run: AgentRun | null,
+  messages: AgentMessage[],
+): AgentPendingInput | null {
+  if (!run || run.status !== 'waiting_input') return null
+
+  const request = [...messages]
+    .reverse()
+    .find((message) => (
+      message.message_type === 'input_request' &&
+      message.pending_input_id !== null &&
+      (
+        run.pending_input_id === null ||
+        message.pending_input_id === run.pending_input_id
+      )
+    ))
+  if (!request?.pending_input_id) return null
+
+  const questions = getAgentInputQuestions(request)
+  if (questions.length === 0) return null
+
+  const pendingVersion =
+    readInteger(request.content, 'pending_input_version') ?? run.pending_input_version
+  const checkpointVersion =
+    readInteger(request.content, 'checkpoint_version') ?? run.checkpoint_version
+  if (pendingVersion === null || checkpointVersion === null) return null
+
+  return {
+    pending_input_id: request.pending_input_id,
+    pending_input_version: pendingVersion,
+    checkpoint_version: checkpointVersion,
+    questions,
+  }
+}
+
+export type ValidationResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; errors: Record<string, string> }
+
+/**
+ * Mirrors SubmitAgentMessageRequest: every question needs a non-empty answer
+ * and the server rejects an answer set that does not cover the question list.
+ */
+export function validateAgentAnswers(
+  questions: AgentInputQuestion[],
+  answers: Record<string, string>,
+): ValidationResult<Record<string, string>> {
+  const errors: Record<string, string> = {}
+  const value: Record<string, string> = {}
+
+  for (const question of questions) {
+    const answer = (answers[question.question_id] ?? '').trim()
+    if (!answer) {
+      errors[question.question_id] = '请先回答该问题'
+      continue
+    }
+    if (answer.length > 20_000) {
+      errors[question.question_id] = '回答不能超过 20000 个字符'
+      continue
+    }
+    value[question.question_id] = answer
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors }
+  return { ok: true, value }
+}
+
 const eventLabels: Record<string, string> = {
   'run.created': '运行已创建',
+  'run.started': '运行已开始',
+  'run.retry_scheduled': '已安排重试',
+  'run.input_requested': '请求补充信息',
+  'run.input_received': '已收到补充信息',
   'run.pause_requested': '已请求暂停',
   'run.paused': '运行已暂停',
   'run.pause_cancelled': '暂停请求已撤销',
   'run.resumed': '运行已恢复',
   'run.cancel_requested': '已请求取消',
   'run.cancelled': '运行已取消',
+  'run.completed': '运行已完成',
+  'run.failed': '运行已失败',
+  'run.manual_repair': '需人工修复',
 }
 
 /**
@@ -126,7 +369,7 @@ export function getAgentEventLabel(eventType: string): string {
   return eventLabels[eventType] ?? eventType
 }
 
-export function getAgentEventReason(event: AgentRunEvent): string | null {
+export function getAgentEventReason(event: AgentTimelineEvent): string | null {
   const reason = event.payload?.reason
   return typeof reason === 'string' && reason.trim() ? reason.trim() : null
 }
@@ -144,10 +387,6 @@ export type AgentSubmission = {
   purpose: string
   userMessage: string
 }
-
-export type ValidationResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; errors: Record<string, string> }
 
 /**
  * Mirrors CreateAgentRunRequest: purpose and user_message are NonEmptyText
@@ -177,13 +416,17 @@ export function validateAgentSubmission(
   }
 }
 
+export type AgentIdempotencyScope = 'run' | 'answer' | 'control'
+
 /**
- * A stable key per submission attempt, so retrying the same submit returns the
- * original run instead of creating a duplicate.
+ * A stable key per user action. Retrying the same action replays the original
+ * result; a different payload under the same key is rejected by the server, so
+ * every distinct action gets its own key.
  */
-export function createIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return `artifex-run-${crypto.randomUUID()}`
-  }
-  return `artifex-run-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+export function createIdempotencyKey(scope: AgentIdempotencyScope): string {
+  const suffix =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  return `artifex-${scope}-${suffix}`
 }

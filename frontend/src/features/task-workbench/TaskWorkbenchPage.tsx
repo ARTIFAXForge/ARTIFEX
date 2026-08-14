@@ -41,6 +41,11 @@ type TaskWorkbenchPageProps = {
   embedded?: boolean
   /** Mirrors the server's agent.run guard on every /agent route. */
   canRunAgent?: boolean
+  /**
+   * Scopes the Agent event stream. The socket cannot send the workspace
+   * header, so the id has to travel with the connection instead.
+   */
+  workspaceId?: string
 }
 
 type RailGroup =
@@ -177,11 +182,13 @@ export function TaskWorkbenchPage({
   onOpenImportTask,
   embedded = false,
   canRunAgent = false,
+  workspaceId,
 }: TaskWorkbenchPageProps) {
   const [taskDraft, setTaskDraft] = useState('')
   const agent = useAgentRun({
     workflowName: defaultWorkflowName,
     workflowVersion: defaultWorkflowVersion,
+    workspaceId,
   })
   const [isRailOpen, setIsRailOpen] = useState(false)
   const [isCompactLayout, setIsCompactLayout] = useState(() =>
@@ -487,9 +494,14 @@ export function TaskWorkbenchPage({
               <AgentRunTimeline
                 run={agent.run}
                 events={agent.events}
+                messages={agent.messages}
+                pendingInput={agent.pendingInput}
+                answerErrors={agent.answerErrors}
                 isControlPending={agent.isControlPending}
-                pollingStopped={agent.pollingStopped}
+                isAnswering={agent.isAnswering}
+                streamStatus={agent.streamStatus}
                 onControl={(action) => void agent.control(action)}
+                onAnswer={(answers) => void agent.answer(answers)}
               />
             ) : (
               <p className="task-workbench__composer-note">

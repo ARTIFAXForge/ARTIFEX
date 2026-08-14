@@ -14,6 +14,23 @@ export type AgentRunStatus =
   | 'cancelling'
   | 'cancelled'
 
+/** Mirrors AgentRunEventType; the stream carries no other event types today. */
+export type AgentRunEventType =
+  | 'run.created'
+  | 'run.started'
+  | 'run.retry_scheduled'
+  | 'run.input_requested'
+  | 'run.input_received'
+  | 'run.pause_requested'
+  | 'run.pause_cancelled'
+  | 'run.paused'
+  | 'run.resumed'
+  | 'run.cancel_requested'
+  | 'run.cancelled'
+  | 'run.completed'
+  | 'run.failed'
+  | 'run.manual_repair'
+
 /** Mirrors AgentBudget; the server applies these defaults when omitted. */
 export type AgentBudget = {
   max_turns: number
@@ -54,6 +71,14 @@ export type AgentRun = {
   revision: number
   command_sequence: number
   last_event_sequence: number
+  /**
+   * The run snapshot is authoritative for the suspension point. An answer is
+   * only accepted while these still match what the server holds, so the
+   * composer reads them from here rather than from the question message.
+   */
+  pending_input_id: string | null
+  pending_input_version: number | null
+  checkpoint_version: number | null
   budget_limits: AgentBudget
   budget_usage: AgentBudgetUsage
   terminal_reason: string | null
@@ -62,11 +87,53 @@ export type AgentRun = {
   updated_at: string
 }
 
+export type AgentMessageRole = 'user' | 'assistant' | 'system'
+
+export type AgentMessageType =
+  | 'user_message'
+  | 'assistant_message'
+  | 'system_message'
+  | 'input_request'
+  | 'input_response'
+
+export type AgentInputQuestion = {
+  question_id: string
+  prompt: string
+  /** Empty when the server wants free text rather than a choice. */
+  options: string[]
+}
+
+export type AgentMessage = {
+  message_id: string
+  session_id: string
+  run_id: string | null
+  sequence: number
+  role: AgentMessageRole
+  message_type: AgentMessageType
+  content_schema_version: string
+  /** Shape depends on message_type; read it through agentLogic helpers. */
+  content: Record<string, unknown>
+  pending_input_id: string | null
+  created_at: string
+}
+
+export type AgentMessagePage = {
+  items: AgentMessage[]
+  after_sequence: number
+  next_after_sequence: number
+  has_more: boolean
+}
+
+/**
+ * Run-level events keep their own `sequence`; `stream_sequence` is the
+ * Workspace-wide cursor and the only one the event stream can resume from.
+ */
 export type AgentRunEvent = {
   event_id: string
   run_id: string
   sequence: number
-  event_type: string
+  stream_sequence: number
+  event_type: AgentRunEventType
   payload: Record<string, unknown>
   created_at: string
 }
@@ -77,6 +144,102 @@ export type AgentRunEventPage = {
   next_after_sequence: number
   has_more: boolean
 }
+
+/** The run projection carried by a Workspace event; not a full AgentRun. */
+export type AgentStreamRun = {
+  run_id: string
+  session_id: string
+  status: AgentRunStatus
+  revision: number
+  last_event_sequence: number
+}
+
+export type AgentWorkspaceEvent = {
+  event_id: string
+  stream_sequence: number
+  session_id: string
+  run_id: string
+  run_sequence: number
+  event_type: AgentRunEventType
+  run: AgentStreamRun | null
+  message: AgentMessage | null
+  payload: Record<string, unknown>
+  occurred_at: string
+}
+
+export type AgentWorkspaceEventPage = {
+  items: AgentWorkspaceEvent[]
+  after_sequence: number
+  next_after_sequence: number
+  has_more: boolean
+  head_sequence: number
+}
+
+/**
+ * Run and Workspace events describe the same thing from two cursors. The
+ * timeline normalises both so a restored page and a live frame render alike.
+ */
+export type AgentTimelineEvent = {
+  event_id: string
+  run_id: string
+  sequence: number
+  stream_sequence: number
+  event_type: AgentRunEventType
+  payload: Record<string, unknown>
+  occurred_at: string
+}
+
+export const AGENT_STREAM_SCHEMA_VERSION = 'artifex-agent-stream/1.0'
+
+export type AgentStreamReadyFrame = {
+  type: 'connection.ready'
+  schema_version: string
+  connection_id: string
+  generation: number
+  workspace_id: string
+  head_sequence: number
+  heartbeat_interval_ms: number
+}
+
+export type AgentStreamEventFrame = {
+  type: 'agent.event'
+  schema_version: string
+  event: AgentWorkspaceEvent
+}
+
+export type AgentStreamHeartbeatFrame = {
+  type: 'connection.heartbeat'
+  schema_version: string
+  head_sequence: number
+  sent_at: string
+}
+
+export type AgentStreamResyncFrame = {
+  type: 'connection.resync_required'
+  schema_version: string
+  reason: string
+  requested_after_sequence: number
+  available_from_sequence: number
+  head_sequence: number
+}
+
+export type AgentStreamFrame =
+  | AgentStreamReadyFrame
+  | AgentStreamEventFrame
+  | AgentStreamHeartbeatFrame
+  | AgentStreamResyncFrame
+
+export type AgentStreamStatus =
+  | 'idle'
+  | 'connecting'
+  | 'open'
+  | 'reconnecting'
+  /** Replaying missed events over HTTP before the socket may reopen. */
+  | 'recovering'
+  | 'unauthorized'
+  | 'forbidden'
+  /** Reconnecting would not help; the page needs a reload or new credentials. */
+  | 'stopped'
 
 export type CreateAgentSessionInput = {
   title?: string
@@ -95,7 +258,34 @@ export type CreateAgentRunInput = {
   budget?: Partial<AgentBudget>
 }
 
+export type SubmitAgentAnswersInput = {
+  pending_input_id: string
+  pending_input_version: number
+  expected_checkpoint_version: number
+  answers: Record<string, string>
+}
+
+/** The suspension point the composer answers, joined from run and message. */
+export type AgentPendingInput = {
+  pending_input_id: string
+  pending_input_version: number
+  checkpoint_version: number
+  questions: AgentInputQuestion[]
+}
+
 export type ListAgentRunEventsOptions = {
+  afterSequence?: number
+  limit?: number
+  signal?: AbortSignal
+}
+
+export type ListAgentMessagesOptions = {
+  afterSequence?: number
+  limit?: number
+  signal?: AbortSignal
+}
+
+export type ListAgentWorkspaceEventsOptions = {
   afterSequence?: number
   limit?: number
   signal?: AbortSignal

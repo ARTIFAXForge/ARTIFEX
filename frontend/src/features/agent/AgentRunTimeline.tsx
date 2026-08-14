@@ -1,16 +1,27 @@
-import { CirclePause, CirclePlay, CircleX } from 'lucide-react'
+import { useState } from 'react'
+import { CirclePause, CirclePlay, CircleX, SendHorizontal } from 'lucide-react'
 import {
   canCancelAgentRun,
   canPauseAgentRun,
   canResumeAgentRun,
   formatBudgetUsage,
+  getAgentAnswers,
   getAgentEventLabel,
   getAgentEventReason,
+  getAgentMessageText,
   getAgentRunStatusClassName,
   getAgentRunStatusLabel,
+  getAgentStreamStatusLabel,
   isAgentRunTerminal,
+  isAgentStreamDegraded,
 } from './agentLogic'
-import type { AgentRun, AgentRunEvent } from './types'
+import type {
+  AgentMessage,
+  AgentPendingInput,
+  AgentRun,
+  AgentStreamStatus,
+  AgentTimelineEvent,
+} from './types'
 
 function formatEventTime(value: string): string {
   const parsed = new Date(value)
@@ -22,20 +33,150 @@ function formatEventTime(value: string): string {
   })
 }
 
+const messageRoleLabels: Record<string, string> = {
+  user: '你',
+  assistant: 'Agent',
+  system: '系统',
+}
+
+function AgentMessageItem({ message }: { message: AgentMessage }) {
+  const text = getAgentMessageText(message)
+  const answers = getAgentAnswers(message)
+
+  return (
+    <li className={`agent-run__message agent-run__message--${message.role}`}>
+      <span className="agent-run__message-role">
+        {messageRoleLabels[message.role] ?? message.role}
+      </span>
+      <div className="agent-run__message-body">
+        {text && <p>{text}</p>}
+        {message.message_type === 'input_response' && (
+          <dl className="agent-run__answers">
+            {Object.entries(answers).map(([questionId, value]) => (
+              <div key={questionId}>
+                <dt>{questionId}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {!text && message.message_type === 'input_request' && (
+          <p className="agent-run__message-hint">Agent 提出了新的问题。</p>
+        )}
+      </div>
+      <time dateTime={message.created_at}>
+        {formatEventTime(message.created_at)}
+      </time>
+    </li>
+  )
+}
+
+type AgentInputRequestFormProps = {
+  pendingInput: AgentPendingInput
+  answerErrors: Record<string, string>
+  isAnswering: boolean
+  onAnswer: (answers: Record<string, string>) => void
+}
+
+function AgentInputRequestForm({
+  pendingInput,
+  answerErrors,
+  isAnswering,
+  onAnswer,
+}: AgentInputRequestFormProps) {
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+
+  return (
+    <form
+      className="agent-run__input-request"
+      aria-label="Agent 追问"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onAnswer(answers)
+      }}
+    >
+      <p className="agent-run__input-title">Agent 需要你补充信息</p>
+      {pendingInput.questions.map((question) => {
+        const errorId = `agent-answer-error-${question.question_id}`
+        const error = answerErrors[question.question_id]
+        return (
+          <label key={question.question_id} className="agent-run__question">
+            <span>{question.prompt}</span>
+            {question.options.length > 0 ? (
+              <select
+                value={answers[question.question_id] ?? ''}
+                disabled={isAnswering}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
+                onChange={(event) => {
+                  const { value } = event.target
+                  setAnswers((current) => ({
+                    ...current,
+                    [question.question_id]: value,
+                  }))
+                }}
+              >
+                <option value="">请选择</option>
+                {question.options.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
+              </select>
+            ) : (
+              <textarea
+                rows={2}
+                value={answers[question.question_id] ?? ''}
+                disabled={isAnswering}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
+                onChange={(event) => {
+                  const { value } = event.target
+                  setAnswers((current) => ({
+                    ...current,
+                    [question.question_id]: value,
+                  }))
+                }}
+              />
+            )}
+            {error && (
+              <small id={errorId} className="agent-run__question-error">
+                {error}
+              </small>
+            )}
+          </label>
+        )
+      })}
+      <button type="submit" disabled={isAnswering}>
+        <SendHorizontal size={15} aria-hidden="true" />
+        {isAnswering ? '提交中…' : '提交回答'}
+      </button>
+    </form>
+  )
+}
+
 export type AgentRunTimelineProps = {
   run: AgentRun
-  events: AgentRunEvent[]
+  events: AgentTimelineEvent[]
+  messages: AgentMessage[]
+  pendingInput: AgentPendingInput | null
+  answerErrors: Record<string, string>
   isControlPending: boolean
-  pollingStopped: boolean
+  isAnswering: boolean
+  streamStatus: AgentStreamStatus
   onControl: (action: 'pause' | 'resume' | 'cancel') => void
+  onAnswer: (answers: Record<string, string>) => void
 }
 
 export function AgentRunTimeline({
   run,
   events,
+  messages,
+  pendingInput,
+  answerErrors,
   isControlPending,
-  pollingStopped,
+  isAnswering,
+  streamStatus,
   onControl,
+  onAnswer,
 }: AgentRunTimelineProps) {
   return (
     <section className="agent-run" aria-label="Agent 运行">
@@ -61,15 +202,9 @@ export function AgentRunTimeline({
         </p>
       )}
 
-      {run.status === 'waiting_input' && (
-        <p className="agent-run__notice" role="status">
-          该运行正在等待补充信息。服务端尚未开放补充输入的接口，目前只能暂停或取消。
-        </p>
-      )}
-
-      {pollingStopped && (
+      {isAgentStreamDegraded(streamStatus) && (
         <p className="agent-run__notice agent-run__notice--warn" role="alert">
-          连续多次读取失败，已暂停自动刷新。请稍后手动操作或重新发起任务。
+          {getAgentStreamStatusLabel(streamStatus)}。恢复连接前，页面上的状态可能不是最新的。
         </p>
       )}
 
@@ -104,6 +239,30 @@ export function AgentRunTimeline({
         </button>
       </div>
 
+      {messages.length > 0 && (
+        <ol className="agent-run__messages" aria-label="会话消息">
+          {messages.map((message) => (
+            <AgentMessageItem key={message.message_id} message={message} />
+          ))}
+        </ol>
+      )}
+
+      {pendingInput && (
+        <AgentInputRequestForm
+          key={`${pendingInput.pending_input_id}:${pendingInput.pending_input_version}`}
+          pendingInput={pendingInput}
+          answerErrors={answerErrors}
+          isAnswering={isAnswering}
+          onAnswer={onAnswer}
+        />
+      )}
+
+      {run.status === 'waiting_input' && !pendingInput && (
+        <p className="agent-run__notice" role="status">
+          该运行正在等待补充信息，问题还没送达。稍候片刻，或刷新页面重新读取。
+        </p>
+      )}
+
       <ol className="agent-run__timeline" aria-label="运行事件">
         {events.length === 0 && (
           <li className="agent-run__event agent-run__event--empty">
@@ -119,8 +278,8 @@ export function AgentRunTimeline({
                 <strong>{getAgentEventLabel(event.event_type)}</strong>
                 {reason && <small>{reason}</small>}
               </div>
-              <time dateTime={event.created_at}>
-                {formatEventTime(event.created_at)}
+              <time dateTime={event.occurred_at}>
+                {formatEventTime(event.occurred_at)}
               </time>
             </li>
           )

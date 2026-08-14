@@ -1,39 +1,70 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiRequestError } from '../../api/client'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiRequestError, getApiRequestContext } from '../../api/client'
 import {
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
   getAgentRun,
   listAgentRunEvents,
+  listAgentSessionMessages,
+  listAgentWorkspaceEvents,
   pauseAgentRun,
   resumeAgentRun,
+  submitAgentAnswers,
 } from './api'
 import {
-  canContinueAgentPolling,
   createIdempotencyKey,
-  getAgentPollDelayMs,
-  getNextEventCursor,
-  mergeAgentRunEvents,
-  shouldPollAgentRun,
+  derivePendingInput,
+  getNextMessageCursor,
+  getNextStreamCursor,
+  mergeAgentMessages,
+  mergeAgentTimelineEvents,
+  mergeStreamRun,
+  selectRunMessages,
+  toTimelineEvent,
+  toTimelineEventFromWorkspace,
+  validateAgentAnswers,
   validateAgentSubmission,
 } from './agentLogic'
-import type { AgentRun, AgentRunEvent, AgentSession } from './types'
+import {
+  AgentEventStream,
+  readAgentStreamCursor,
+  writeAgentStreamCursor,
+} from './agentStream'
+import type {
+  AgentMessage,
+  AgentPendingInput,
+  AgentRun,
+  AgentSession,
+  AgentStreamStatus,
+  AgentTimelineEvent,
+  AgentWorkspaceEvent,
+} from './types'
+
+/** Guards the recovery loop against a server that never clears `has_more`. */
+const maxRecoveryPages = 50
 
 export type AgentRunControllerState = {
   session: AgentSession | null
   run: AgentRun | null
-  events: AgentRunEvent[]
+  events: AgentTimelineEvent[]
+  messages: AgentMessage[]
+  pendingInput: AgentPendingInput | null
+  answerErrors: Record<string, string>
+  streamStatus: AgentStreamStatus
   isSubmitting: boolean
   isControlPending: boolean
+  isAnswering: boolean
   error: string | null
-  pollingStopped: boolean
 }
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.status === 403) {
       return '当前角色没有 Agent 运行权限，请联系工作区管理员。'
+    }
+    if (error.code === 'AGENT_INPUT_STATE_CONFLICT') {
+      return '这条追问已经更新，请按最新的问题重新回答。'
     }
     if (error.status === 409) {
       return `${error.message}（该运行的状态已变化，请刷新后重试）`
@@ -53,27 +84,38 @@ function getErrorMessage(error: unknown): string {
 export type UseAgentRunOptions = {
   workflowName: string
   workflowVersion: string
+  /** Falls back to the workspace the API client is already scoped to. */
+  workspaceId?: string | null
 }
 
 /**
- * Owns one Agent session and its most recent run. Events are pulled with the
- * server's `after_sequence` cursor; there is no push channel yet, so the poll
- * runs only while the server can still advance the run on its own.
+ * Owns one Agent session and its most recent run. State is advanced by the
+ * Workspace event stream; HTTP is used to write, to load the first snapshot
+ * and to repair a gap the stream reports. Nothing here polls.
  */
 export function useAgentRun({
   workflowName,
   workflowVersion,
+  workspaceId: workspaceIdOption,
 }: UseAgentRunOptions) {
+  const contextWorkspaceId = getApiRequestContext().workspaceId ?? null
+  const workspaceId = workspaceIdOption ?? contextWorkspaceId
+
   const [session, setSession] = useState<AgentSession | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
-  const [events, setEvents] = useState<AgentRunEvent[]>([])
+  const [events, setEvents] = useState<AgentTimelineEvent[]>([])
+  const [messages, setMessages] = useState<AgentMessage[]>([])
+  const [streamStatus, setStreamStatus] = useState<AgentStreamStatus>('idle')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isControlPending, setIsControlPending] = useState(false)
+  const [isAnswering, setIsAnswering] = useState(false)
+  const [answerErrors, setAnswerErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
-  const [failureCount, setFailureCount] = useState(0)
 
-  const cursorRef = useRef(0)
+  const sessionIdRef = useRef<string | null>(null)
   const runIdRef = useRef<string | null>(null)
+  const messageCursorRef = useRef(0)
+  const streamRef = useRef<AgentEventStream | null>(null)
   const isMountedRef = useRef(true)
 
   useEffect(() => {
@@ -88,21 +130,115 @@ export function useAgentRun({
     setRun(next)
   }, [])
 
-  const pullEvents = useCallback(async (runId: string, signal?: AbortSignal) => {
-    const page = await listAgentRunEvents(runId, {
-      afterSequence: cursorRef.current,
-      signal,
-    })
-    if (!isMountedRef.current) return
-    setEvents((current) => {
-      const merged = mergeAgentRunEvents(current, page.items)
-      cursorRef.current = Math.max(
-        page.next_after_sequence,
-        getNextEventCursor(merged),
-      )
+  const applyMessages = useCallback((incoming: AgentMessage[]) => {
+    if (incoming.length === 0) return
+    setMessages((current) => {
+      const merged = mergeAgentMessages(current, incoming)
+      messageCursorRef.current = getNextMessageCursor(merged)
       return merged
     })
   }, [])
+
+  /**
+   * The stream is Workspace-wide: it also carries runs this console is not
+   * showing, so every frame is filtered down to the session and run on screen
+   * before it touches the page.
+   */
+  const applyWorkspaceEvent = useCallback((event: AgentWorkspaceEvent) => {
+    if (!isMountedRef.current) return
+    if (!sessionIdRef.current || event.session_id !== sessionIdRef.current) return
+
+    if (event.message) applyMessages([event.message])
+    if (event.run) {
+      setRun((current) => (event.run ? mergeStreamRun(current, event.run) : current))
+    }
+    if (event.run_id === runIdRef.current) {
+      setEvents((current) => (
+        mergeAgentTimelineEvents(current, [toTimelineEventFromWorkspace(event)])
+      ))
+    }
+
+    const cursorWorkspaceId = workspaceId
+    if (cursorWorkspaceId) {
+      writeAgentStreamCursor(cursorWorkspaceId, event.stream_sequence)
+    }
+  }, [applyMessages, workspaceId])
+
+  /**
+   * Reads the authoritative snapshot after a gap. Events older than the
+   * server's retention window can be gone for good, so the run and the message
+   * log are re-read rather than reconstructed from the timeline.
+   */
+  const reconcileFromHttp = useCallback(async () => {
+    const runId = runIdRef.current
+    const sessionId = sessionIdRef.current
+    if (runId) {
+      const snapshot = await getAgentRun(runId)
+      if (!isMountedRef.current) return
+      applyRun(snapshot)
+    }
+    if (sessionId) {
+      const page = await listAgentSessionMessages(sessionId, {
+        afterSequence: messageCursorRef.current,
+      })
+      if (!isMountedRef.current) return
+      applyMessages(page.items)
+    }
+  }, [applyMessages, applyRun])
+
+  const recoverWorkspaceEvents = useCallback(async (afterSequence: number) => {
+    let cursor = afterSequence
+    for (let page = 0; page < maxRecoveryPages; page += 1) {
+      const result = await listAgentWorkspaceEvents({ afterSequence: cursor })
+      if (!isMountedRef.current) return cursor
+      for (const event of result.items) applyWorkspaceEvent(event)
+      cursor = Math.max(result.next_after_sequence, cursor)
+      if (!result.has_more) break
+    }
+    await reconcileFromHttp()
+    return cursor
+  }, [applyWorkspaceEvent, reconcileFromHttp])
+
+  useEffect(() => {
+    // Without a workspace there is nothing to subscribe to; the previous
+    // stream's cleanup has already reported itself idle.
+    if (!workspaceId) return
+
+    const stream = new AgentEventStream({
+      workspaceId,
+      afterSequence: readAgentStreamCursor(workspaceId),
+      onEvent: applyWorkspaceEvent,
+      onStatusChange: (status) => {
+        if (isMountedRef.current) setStreamStatus(status)
+      },
+      recover: recoverWorkspaceEvents,
+    })
+    streamRef.current = stream
+    stream.start()
+
+    return () => {
+      stream.close()
+      streamRef.current = null
+    }
+  }, [applyWorkspaceEvent, recoverWorkspaceEvents, workspaceId])
+
+  /**
+   * First load for a run. The stream is already connected, but a frame can
+   * land before the create response returns, so the timeline and the message
+   * log are read once from their own cursors.
+   */
+  const hydrateRun = useCallback(async (created: AgentRun) => {
+    const [eventPage, messagePage] = await Promise.all([
+      listAgentRunEvents(created.run_id),
+      listAgentSessionMessages(created.session_id),
+    ])
+    if (!isMountedRef.current) return
+
+    const timeline = eventPage.items.map(toTimelineEvent)
+    setEvents((current) => mergeAgentTimelineEvents(current, timeline))
+    applyMessages(messagePage.items)
+    streamRef.current?.setCursor(getNextStreamCursor(timeline))
+  }, [applyMessages])
 
   const submit = useCallback(
     async (userMessage: string, purpose?: string) => {
@@ -121,6 +257,7 @@ export function useAgentRun({
           title: validated.value.purpose.slice(0, 60),
         }))
         if (!isMountedRef.current) return false
+        sessionIdRef.current = activeSession.session_id
         setSession(activeSession)
 
         const created = await createAgentRun(
@@ -131,16 +268,15 @@ export function useAgentRun({
             purpose: validated.value.purpose,
             user_message: validated.value.userMessage,
           },
-          createIdempotencyKey(),
+          createIdempotencyKey('run'),
         )
         if (!isMountedRef.current) return false
 
-        cursorRef.current = 0
         setEvents([])
-        setFailureCount(0)
+        setAnswerErrors({})
         applyRun(created)
-        void pullEvents(created.run_id).catch(() => {
-          // The first pull is best effort; the poll below retries it.
+        void hydrateRun(created).catch(() => {
+          // Best effort: the stream still delivers everything after this point.
         })
         return true
       } catch (caught) {
@@ -150,14 +286,18 @@ export function useAgentRun({
         if (isMountedRef.current) setIsSubmitting(false)
       }
     },
-    [applyRun, isSubmitting, pullEvents, session, workflowName, workflowVersion],
+    [
+      applyRun,
+      hydrateRun,
+      isSubmitting,
+      session,
+      workflowName,
+      workflowVersion,
+    ],
   )
 
   const control = useCallback(
-    async (
-      action: 'pause' | 'resume' | 'cancel',
-      reason?: string,
-    ) => {
+    async (action: 'pause' | 'resume' | 'cancel', reason?: string) => {
       const runId = runIdRef.current
       if (!runId || isControlPending) return false
       setIsControlPending(true)
@@ -169,13 +309,9 @@ export function useAgentRun({
             : action === 'resume'
               ? resumeAgentRun
               : cancelAgentRun
-        const updated = await runner(runId, reason)
+        const updated = await runner(runId, createIdempotencyKey('control'), reason)
         if (!isMountedRef.current) return false
         applyRun(updated)
-        setFailureCount(0)
-        void pullEvents(runId).catch(() => {
-          // Control already succeeded; the timeline catches up on the next poll.
-        })
         return true
       } catch (caught) {
         if (isMountedRef.current) setError(getErrorMessage(caught))
@@ -184,67 +320,95 @@ export function useAgentRun({
         if (isMountedRef.current) setIsControlPending(false)
       }
     },
-    [applyRun, isControlPending, pullEvents],
+    [applyRun, isControlPending],
   )
 
-  // Cursor poll. Only scheduled while the server is expected to advance the run.
-  useEffect(() => {
-    if (!run || !shouldPollAgentRun(run)) return
-    if (!canContinueAgentPolling(failureCount)) return
+  const runMessages = useMemo(
+    () => selectRunMessages(messages, run?.run_id ?? null),
+    [messages, run],
+  )
+  const pendingInput = useMemo(
+    () => derivePendingInput(run, runMessages),
+    [run, runMessages],
+  )
 
-    const controller = new AbortController()
-    let timer: number | null = null
+  const answer = useCallback(
+    async (answers: Record<string, string>) => {
+      const runId = runIdRef.current
+      if (!runId || !pendingInput || isAnswering) return false
 
-    const tick = async () => {
-      try {
-        const refreshed = await getAgentRun(run.run_id, controller.signal)
-        if (controller.signal.aborted || !isMountedRef.current) return
-        applyRun(refreshed)
-        await pullEvents(run.run_id, controller.signal)
-        if (controller.signal.aborted || !isMountedRef.current) return
-        setFailureCount(0)
-      } catch (caught) {
-        if (controller.signal.aborted || !isMountedRef.current) return
-        if (caught instanceof ApiRequestError && caught.status === 404) {
-          setError(getErrorMessage(caught))
-          setFailureCount(Number.MAX_SAFE_INTEGER)
-          return
-        }
-        setFailureCount((current) => current + 1)
+      const validated = validateAgentAnswers(pendingInput.questions, answers)
+      if (!validated.ok) {
+        setAnswerErrors(validated.errors)
+        return false
       }
-    }
 
-    timer = window.setTimeout(() => {
-      void tick()
-    }, getAgentPollDelayMs(failureCount))
-
-    return () => {
-      controller.abort()
-      if (timer !== null) window.clearTimeout(timer)
-    }
-  }, [applyRun, failureCount, pullEvents, run])
+      setIsAnswering(true)
+      setAnswerErrors({})
+      setError(null)
+      try {
+        const updated = await submitAgentAnswers(
+          runId,
+          {
+            pending_input_id: pendingInput.pending_input_id,
+            pending_input_version: pendingInput.pending_input_version,
+            expected_checkpoint_version: pendingInput.checkpoint_version,
+            answers: validated.value,
+          },
+          createIdempotencyKey('answer'),
+        )
+        if (!isMountedRef.current) return false
+        applyRun(updated)
+        return true
+      } catch (caught) {
+        if (!isMountedRef.current) return false
+        setError(getErrorMessage(caught))
+        if (
+          caught instanceof ApiRequestError &&
+          caught.code === 'AGENT_INPUT_STATE_CONFLICT'
+        ) {
+          // The suspension point moved. Re-read it so the form re-renders at
+          // the version the server will actually accept.
+          await reconcileFromHttp().catch(() => {
+            // The stream will deliver the new question anyway.
+          })
+        }
+        return false
+      } finally {
+        if (isMountedRef.current) setIsAnswering(false)
+      }
+    },
+    [applyRun, isAnswering, pendingInput, reconcileFromHttp],
+  )
 
   const reset = useCallback(() => {
-    cursorRef.current = 0
     runIdRef.current = null
     setRun(null)
     setEvents([])
+    setAnswerErrors({})
     setError(null)
-    setFailureCount(0)
   }, [])
 
   const state: AgentRunControllerState = {
     session,
     run,
     events,
+    messages: runMessages,
+    pendingInput,
+    answerErrors,
+    streamStatus,
     isSubmitting,
     isControlPending,
+    isAnswering,
     error,
-    pollingStopped:
-      run !== null
-      && shouldPollAgentRun(run)
-      && !canContinueAgentPolling(failureCount),
   }
 
-  return { ...state, submit, control, reset, dismissError: () => setError(null) }
+  return {
+    ...state,
+    submit,
+    control,
+    answer,
+    reset,
+    dismissError: () => setError(null),
+  }
 }

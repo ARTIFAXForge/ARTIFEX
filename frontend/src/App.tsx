@@ -362,6 +362,7 @@ function WorkbenchApp({
           <TaskWorkbenchPage
             embedded
             canRunAgent={can('agent.run')}
+            workspaceId={currentWorkspace.workspace_id}
             onNavigate={selectSection}
             onOpenImportTask={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
