@@ -7,12 +7,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.agent import (
     AgentMessage,
+    AgentMessageRole,
+    AgentMessageType,
     AgentRun,
     AgentRunEvent,
     AgentRunLease,
@@ -28,6 +31,8 @@ _RUNNABLE_RUN_STATUSES = (
     AgentRunStatus.RUNNING.value,
     AgentRunStatus.CANCELLING.value,
 )
+_MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
+_EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
 
 
 class AgentRunLeaseIntegrityError(RuntimeError):
@@ -40,6 +45,7 @@ class AgentRunSettlementConflictError(RuntimeError):
 
 class AgentAttemptOutcome(StrEnum):
     COMPLETED = "completed"
+    WAITING_INPUT = "waiting_input"
     FAILED = "failed"
     PAUSED = "paused"
     CANCELLED = "cancelled"
@@ -162,6 +168,9 @@ class AgentControlRepository:
     def add_event(self, event: AgentRunEvent) -> None:
         self._session.add(event)
 
+    def add_message(self, message: AgentMessage) -> None:
+        self._session.add(message)
+
     async def flush(self) -> None:
         await self._session.flush()
 
@@ -184,6 +193,23 @@ class AgentControlRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def get_session(
+        self,
+        *,
+        workspace_id: str,
+        session_id: str,
+        for_update: bool = False,
+    ) -> AgentSession | None:
+        """Load one tenant-bound Session for internal runtime projection."""
+
+        statement = select(AgentSession).where(
+            AgentSession.workspace_id == workspace_id,
+            AgentSession.session_id == session_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
     async def get_run_for_owner(
         self,
         *,
@@ -198,6 +224,23 @@ class AgentControlRepository:
             AgentRun.run_id == run_id,
             AgentRun.created_by_actor_type == actor_type,
             AgentRun.created_by_actor_id == actor_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_run(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        for_update: bool = False,
+    ) -> AgentRun | None:
+        """Load one tenant-bound Run for a server-owned runtime operation."""
+
+        statement = select(AgentRun).where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.run_id == run_id,
         )
         if for_update:
             statement = statement.with_for_update()
@@ -236,6 +279,73 @@ class AgentControlRepository:
         if for_update:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
+
+    async def get_message_by_idempotency_key(
+        self,
+        *,
+        workspace_id: str,
+        session_id: str,
+        idempotency_key: str,
+    ) -> AgentMessage | None:
+        return await self._session.scalar(
+            select(AgentMessage).where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.session_id == session_id,
+                AgentMessage.idempotency_key == idempotency_key,
+            )
+        )
+
+    async def get_pending_input_request(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        pending_input_id: str,
+    ) -> AgentMessage | None:
+        return await self._session.scalar(
+            select(AgentMessage).where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.run_id == run_id,
+                AgentMessage.pending_input_id == pending_input_id,
+                AgentMessage.message_type == AgentMessageType.INPUT_REQUEST.value,
+            )
+        )
+
+    async def get_pending_input_response(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        pending_input_id: str,
+    ) -> AgentMessage | None:
+        return await self._session.scalar(
+            select(AgentMessage).where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.run_id == run_id,
+                AgentMessage.pending_input_id == pending_input_id,
+                AgentMessage.message_type == AgentMessageType.INPUT_RESPONSE.value,
+            )
+        )
+
+    async def list_messages(
+        self,
+        *,
+        workspace_id: str,
+        session_id: str,
+        after_sequence: int,
+        limit: int,
+    ) -> tuple[AgentMessage, ...]:
+        result = await self._session.scalars(
+            select(AgentMessage)
+            .where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.session_id == session_id,
+                AgentMessage.sequence > after_sequence,
+            )
+            .order_by(AgentMessage.sequence)
+            .limit(limit)
+        )
+        return tuple(result.all())
 
     async def list_events(
         self,
@@ -475,6 +585,11 @@ class AgentRunLeaseRepository:
         retry_at: datetime | None = None,
         error_code: str | None = None,
         terminal_reason: str | None = None,
+        pending_input_id: str | None = None,
+        pending_input_version: int | None = None,
+        pending_input: Mapping[str, Any] | None = None,
+        checkpoint_head_version: int | None = None,
+        final_response: str | None = None,
         max_recoveries: int = 10,
     ) -> AgentAttemptSettlementResult | None:
         """Settle one exact active attempt and release its lease atomically."""
@@ -485,11 +600,21 @@ class AgentRunLeaseRepository:
         )
         requested_outcome = AgentAttemptOutcome(outcome)
         _validate_max_recoveries(max_recoveries)
+        normalized_pending_id, normalized_pending_version = _pending_input_identity(
+            pending_input,
+            pending_input_id=pending_input_id,
+            pending_input_version=pending_input_version,
+        )
         _validate_settlement_arguments(
             outcome=requested_outcome,
             retry_at=retry_at,
             error_code=error_code,
             terminal_reason=terminal_reason,
+            pending_input_id=normalized_pending_id,
+            pending_input_version=normalized_pending_version,
+            pending_input=pending_input,
+            checkpoint_head_version=checkpoint_head_version,
+            final_response=final_response,
         )
         locked = await self._lock_exact_active_claim(
             workspace_id=workspace_id,
@@ -521,6 +646,16 @@ class AgentRunLeaseRepository:
             retry_at=retry_at,
             error_code=error_code,
             terminal_reason=terminal_reason,
+            pending_input_id=normalized_pending_id,
+            pending_input_version=normalized_pending_version,
+        )
+        await self._project_attempt_boundary(
+            locked,
+            outcome=actual_outcome,
+            attempt_count=attempt_count,
+            pending_input=pending_input,
+            checkpoint_head_version=checkpoint_head_version,
+            final_response=final_response,
         )
         _clear_run_lease(locked.lease)
         return AgentAttemptSettlementResult(
@@ -587,6 +722,8 @@ class AgentRunLeaseRepository:
             retry_at=None,
             error_code=error_code,
             terminal_reason=terminal_reason,
+            pending_input_id=None,
+            pending_input_version=None,
         )
         _clear_run_lease(lease)
         return AgentAttemptSettlementResult(
@@ -825,6 +962,253 @@ class AgentRunLeaseRepository:
             raise AgentRunLeaseIntegrityError("PostgreSQL did not return its clock")
         return database_now
 
+    async def _project_attempt_boundary(
+        self,
+        locked: _LockedRunLease,
+        *,
+        outcome: AgentAttemptOutcome,
+        attempt_count: int,
+        pending_input: Mapping[str, Any] | None,
+        checkpoint_head_version: int | None,
+        final_response: str | None,
+    ) -> None:
+        """Persist the user-visible boundary under the settlement row locks.
+
+        Message and Event projection is deliberately inside the same worker
+        transaction as Run/Supervision settlement. A crash can therefore
+        expose either the complete durable boundary or none of it.
+        """
+
+        if outcome is AgentAttemptOutcome.WAITING_INPUT:
+            if pending_input is None or checkpoint_head_version is None:
+                raise AgentRunLeaseIntegrityError(
+                    "waiting_input boundary is missing its durable projection"
+                )
+            await self._append_input_request_boundary(
+                locked,
+                pending_input=pending_input,
+                checkpoint_head_version=checkpoint_head_version,
+            )
+            return
+        if outcome is AgentAttemptOutcome.COMPLETED:
+            if final_response is None:
+                raise AgentRunLeaseIntegrityError(
+                    "completed boundary is missing its assistant response"
+                )
+            await self._append_completed_boundary(
+                locked,
+                attempt_count=attempt_count,
+                final_response=final_response,
+                checkpoint_head_version=checkpoint_head_version,
+            )
+
+    async def _append_input_request_boundary(
+        self,
+        locked: _LockedRunLease,
+        *,
+        pending_input: Mapping[str, Any],
+        checkpoint_head_version: int,
+    ) -> None:
+        from artifex.agent.contracts import AgentInputRequest
+        from artifex.agent.events import agent_message_content_hash
+
+        run = locked.run
+        supervision = locked.supervision
+        if (
+            run.checkpoint_head_version != checkpoint_head_version
+            or supervision.pending_input_id is None
+            or supervision.pending_input_version is None
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_input boundary does not match the authoritative checkpoint"
+            )
+        try:
+            request = AgentInputRequest.model_validate(pending_input)
+        except ValueError as error:
+            raise AgentRunLeaseIntegrityError(
+                "waiting_input projection violates the Agent input contract"
+            ) from error
+        content = request.model_dump(mode="json")
+        content["checkpoint_version"] = checkpoint_head_version
+        if (
+            content.get("pending_input_id") != supervision.pending_input_id
+            or content.get("pending_input_version") != supervision.pending_input_version
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_input projection identity does not match supervision"
+            )
+        questions = content.get("questions")
+        if not isinstance(questions, list) or not questions:
+            raise AgentRunLeaseIntegrityError(
+                "waiting_input projection requires at least one question"
+            )
+
+        session = await self._lock_projection_session(run)
+        session.message_sequence += 1
+        session.updated_at = locked.database_now
+        message = AgentMessage(
+            message_id=_new_agent_id("agmsg"),
+            workspace_id=run.workspace_id,
+            session_id=run.session_id,
+            run_id=run.run_id,
+            sequence=session.message_sequence,
+            role=AgentMessageRole.ASSISTANT.value,
+            message_type=AgentMessageType.INPUT_REQUEST.value,
+            content_schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+            content_hash=agent_message_content_hash(
+                schema_version=_MESSAGE_SCHEMA_VERSION,
+                content=content,
+            ),
+            actor_type=None,
+            actor_id=None,
+            pending_input_id=supervision.pending_input_id,
+            idempotency_key=(
+                f"run:{run.run_id}:input:{supervision.pending_input_id}:request"
+            ),
+            request_id=None,
+            created_at=locked.database_now,
+        )
+        self._session.add(message)
+        await self._append_boundary_event(
+            locked,
+            event_type="run.input_requested",
+            node="wait_input",
+            payload={
+                "status": AgentRunStatus.WAITING_INPUT.value,
+                "pending_input_id": supervision.pending_input_id,
+                "pending_input_version": supervision.pending_input_version,
+                "checkpoint_version": checkpoint_head_version,
+                "question_count": len(questions),
+                "message_id": message.message_id,
+                "content_hash": message.content_hash,
+            },
+        )
+
+    async def _append_completed_boundary(
+        self,
+        locked: _LockedRunLease,
+        *,
+        attempt_count: int,
+        final_response: str,
+        checkpoint_head_version: int | None,
+    ) -> None:
+        from artifex.agent.events import agent_message_content_hash
+
+        response = final_response.strip()
+        if not response:
+            raise AgentRunLeaseIntegrityError(
+                "completed Agent boundary requires a non-empty response"
+            )
+        run = locked.run
+        if run.checkpoint_head_version != checkpoint_head_version:
+            raise AgentRunLeaseIntegrityError(
+                "completed boundary does not match the authoritative checkpoint"
+            )
+        session = await self._lock_projection_session(run)
+        session.message_sequence += 1
+        session.updated_at = locked.database_now
+        content = {"text": response}
+        message = AgentMessage(
+            message_id=_new_agent_id("agmsg"),
+            workspace_id=run.workspace_id,
+            session_id=run.session_id,
+            run_id=run.run_id,
+            sequence=session.message_sequence,
+            role=AgentMessageRole.ASSISTANT.value,
+            message_type=AgentMessageType.ASSISTANT_MESSAGE.value,
+            content_schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+            content_hash=agent_message_content_hash(
+                schema_version=_MESSAGE_SCHEMA_VERSION,
+                content=content,
+            ),
+            actor_type=None,
+            actor_id=None,
+            pending_input_id=None,
+            idempotency_key=f"run:{run.run_id}:attempt:{attempt_count}:assistant",
+            request_id=None,
+            created_at=locked.database_now,
+        )
+        self._session.add(message)
+        await self._append_boundary_event(
+            locked,
+            event_type="run.completed",
+            node="plan",
+            payload={
+                "status": AgentRunStatus.COMPLETED.value,
+                "message_id": message.message_id,
+                "content_hash": message.content_hash,
+                "checkpoint_version": checkpoint_head_version,
+            },
+        )
+
+    async def _lock_projection_session(self, run: AgentRun) -> AgentSession:
+        session = await self._session.scalar(
+            select(AgentSession)
+            .where(
+                AgentSession.workspace_id == run.workspace_id,
+                AgentSession.session_id == run.session_id,
+            )
+            .with_for_update()
+        )
+        if session is None:
+            raise AgentRunLeaseIntegrityError(f"Run {run.run_id} has no Agent Session")
+        return session
+
+    async def _append_boundary_event(
+        self,
+        locked: _LockedRunLease,
+        *,
+        event_type: str,
+        node: str,
+        payload: dict[str, Any],
+    ) -> None:
+        from artifex.agent.events import agent_run_event_hash
+
+        run = locked.run
+        supervision = locked.supervision
+        run.event_sequence += 1
+        event_id = _new_agent_id("agevt")
+        event_hash = agent_run_event_hash(
+            event_id=event_id,
+            workspace_id=run.workspace_id,
+            run_id=run.run_id,
+            session_id=run.session_id,
+            supervision_session_id=supervision.supervision_session_id,
+            sequence=run.event_sequence,
+            schema_version=_EVENT_SCHEMA_VERSION,
+            event_type=event_type,
+            actor_type="system",
+            actor_id="agent-runtime",
+            node=node,
+            request_id=None,
+            payload=payload,
+            previous_event_hash=run.last_event_hash,
+            occurred_at=locked.database_now,
+        )
+        self._session.add(
+            AgentRunEvent(
+                event_id=event_id,
+                workspace_id=run.workspace_id,
+                run_id=run.run_id,
+                session_id=run.session_id,
+                supervision_session_id=supervision.supervision_session_id,
+                sequence=run.event_sequence,
+                schema_version=_EVENT_SCHEMA_VERSION,
+                event_type=event_type,
+                actor_type="system",
+                actor_id="agent-runtime",
+                node=node,
+                request_id=None,
+                payload=payload,
+                previous_event_hash=run.last_event_hash,
+                event_hash=event_hash,
+                occurred_at=locked.database_now,
+            )
+        )
+        run.last_event_hash = event_hash
+
 
 def _missing_wakeup_classification(
     *,
@@ -913,6 +1297,11 @@ def _validate_settlement_arguments(
     retry_at: datetime | None,
     error_code: str | None,
     terminal_reason: str | None,
+    pending_input_id: str | None,
+    pending_input_version: int | None,
+    pending_input: Mapping[str, Any] | None,
+    checkpoint_head_version: int | None,
+    final_response: str | None,
 ) -> None:
     if outcome is AgentAttemptOutcome.RETRY:
         if retry_at is None:
@@ -955,6 +1344,48 @@ def _validate_settlement_arguments(
         terminal_reason is not None
     ):
         raise ValueError(f"Agent {outcome.value} settlement cannot set terminal_reason")
+    pending_pair_is_complete = (
+        pending_input_id is not None and pending_input_version is not None
+    )
+    if (pending_input_id is None) != (pending_input_version is None):
+        raise ValueError("Agent pending input ID and version must be set together")
+    if outcome is AgentAttemptOutcome.WAITING_INPUT:
+        if not pending_pair_is_complete:
+            raise ValueError("Agent waiting_input settlement requires pending input")
+        if not pending_input_id or len(pending_input_id) > 64:
+            raise ValueError("Agent pending_input_id must contain 1..64 characters")
+        if pending_input_version is None or pending_input_version < 1:
+            raise ValueError("Agent pending_input_version must be positive")
+        if error_code is not None or terminal_reason is not None:
+            raise ValueError(
+                "Agent waiting_input settlement cannot set terminal metadata"
+            )
+        if pending_input is None:
+            raise ValueError(
+                "Agent waiting_input settlement requires its input request"
+            )
+        if checkpoint_head_version is None or checkpoint_head_version < 1:
+            raise ValueError(
+                "Agent waiting_input settlement requires checkpoint_head_version"
+            )
+        if final_response is not None:
+            raise ValueError("Agent waiting_input settlement cannot set final_response")
+    elif pending_pair_is_complete:
+        raise ValueError("Only waiting_input settlement accepts pending input")
+    elif pending_input is not None:
+        raise ValueError("Only waiting_input settlement accepts pending input")
+
+    if outcome is AgentAttemptOutcome.COMPLETED:
+        if final_response is None or not final_response.strip():
+            raise ValueError("Agent completed settlement requires final_response")
+        if checkpoint_head_version is None or checkpoint_head_version < 1:
+            raise ValueError(
+                "Agent completed settlement requires checkpoint_head_version"
+            )
+    elif final_response is not None:
+        raise ValueError("Only completed settlement accepts final_response")
+    if checkpoint_head_version is not None and checkpoint_head_version < 1:
+        raise ValueError("Agent checkpoint_head_version must be positive")
 
 
 def _validate_terminal_metadata(
@@ -968,6 +1399,29 @@ def _validate_terminal_metadata(
         raise ValueError(
             "Agent settlement terminal_reason must contain 1..100 characters"
         )
+
+
+def _pending_input_identity(
+    pending_input: Mapping[str, Any] | None,
+    *,
+    pending_input_id: str | None,
+    pending_input_version: int | None,
+) -> tuple[str | None, int | None]:
+    if pending_input is None:
+        return pending_input_id, pending_input_version
+    mapped_id = pending_input.get("pending_input_id")
+    mapped_version = pending_input.get("pending_input_version")
+    if not isinstance(mapped_id, str) or not isinstance(mapped_version, int):
+        raise ValueError("Agent pending_input requires string ID and integer version")
+    if pending_input_id is not None and pending_input_id != mapped_id:
+        raise ValueError("Agent pending input ID bindings do not match")
+    if pending_input_version is not None and pending_input_version != mapped_version:
+        raise ValueError("Agent pending input version bindings do not match")
+    return mapped_id, mapped_version
+
+
+def _new_agent_id(prefix: str) -> str:
+    return f"{prefix}_{uuid4().hex}"
 
 
 def _validate_settlement_barrier(
@@ -1005,6 +1459,8 @@ def _apply_attempt_settlement(
     retry_at: datetime | None,
     error_code: str | None,
     terminal_reason: str | None,
+    pending_input_id: str | None,
+    pending_input_version: int | None,
 ) -> None:
     run = locked.run
     supervision = locked.supervision
@@ -1014,6 +1470,26 @@ def _apply_attempt_settlement(
     supervision.updated_at = locked.database_now
     supervision.pending_input_id = None
     supervision.pending_input_version = None
+
+    if outcome is AgentAttemptOutcome.WAITING_INPUT:
+        if (
+            pending_input_id is None
+            or pending_input_version is None
+            or run.checkpoint_head_version is None
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_input settlement requires a published checkpoint head"
+            )
+        run.status = AgentRunStatus.WAITING_INPUT.value
+        run.next_attempt_at = None
+        run.error_code = None
+        run.terminal_reason = None
+        run.finished_at = None
+        supervision.status = AgentSupervisionStatus.WAITING_INPUT.value
+        supervision.pending_input_id = pending_input_id
+        supervision.pending_input_version = pending_input_version
+        supervision.closed_at = None
+        return
 
     if outcome is AgentAttemptOutcome.RETRY:
         if retry_at is None:

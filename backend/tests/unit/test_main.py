@@ -247,10 +247,7 @@ def test_sso_identity_management_endpoints_require_login() -> None:
     ]
 
     assert [response.status_code for response in responses] == [401, 401, 401]
-    assert all(
-        response.json()["error"]["code"] == "HTTP_401"
-        for response in responses
-    )
+    assert all(response.json()["error"]["code"] == "HTTP_401" for response in responses)
 
 
 def test_dependency_health_endpoint_returns_503_when_unhealthy() -> None:
@@ -375,9 +372,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     resume_worker.run = AsyncMock()
     bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
     owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
-    owner_bootstrap.ensure_initial_owner = AsyncMock(
-        return_value=bootstrap_credentials
-    )
+    owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=bootstrap_credentials)
     runtime_settings = MagicMock(spec=Settings)
     runtime_settings.embedded_workers_enabled = True
     runtime_settings.agent_worker_enabled = False
@@ -626,9 +621,11 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/agent/runs/{run_id}",
         "/api/v1/agent/runs/{run_id}/cancel",
         "/api/v1/agent/runs/{run_id}/events",
+        "/api/v1/agent/runs/{run_id}/messages",
         "/api/v1/agent/runs/{run_id}/pause",
         "/api/v1/agent/runs/{run_id}/resume",
         "/api/v1/agent/sessions",
+        "/api/v1/agent/sessions/{session_id}/messages",
         "/api/v1/agent/sessions/{session_id}/runs",
         "/api/v1/audit-logs",
         "/api/v1/auth/bootstrap/complete",
@@ -697,7 +694,7 @@ def test_sso_callback_contract_takes_operation_and_user_only_from_state() -> Non
     assert parameter_names == {"provider", "state", "code", "authCode", "error"}
     assert "operation" not in parameter_names
     assert "user_id" not in parameter_names
-    bind = schema["paths"][
-        "/api/v1/users/me/sso-identities/{provider}/authorize"
-    ]["post"]
+    bind = schema["paths"]["/api/v1/users/me/sso-identities/{provider}/authorize"][
+        "post"
+    ]
     assert bind["security"] == [{"SessionCookie": []}]

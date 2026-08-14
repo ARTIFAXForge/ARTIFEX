@@ -18,9 +18,13 @@ from artifex.agent.control import (
     CreateAgentSessionCommand,
     RunControlCommand,
     RunControlService,
+    SubmitAgentMessageCommand,
 )
-from artifex.agent.events import agent_run_event_hash
+from artifex.agent.events import agent_message_content_hash, agent_run_event_hash
 from artifex.models.agent import (
+    AgentMessage,
+    AgentMessageRole,
+    AgentMessageType,
     AgentRun,
     AgentRunEvent,
     AgentRunStatus,
@@ -48,6 +52,11 @@ def _repository() -> MagicMock:
     repository.get_idempotent_run = AsyncMock(return_value=None)
     repository.get_supervision_for_run = AsyncMock()
     repository.list_events = AsyncMock(return_value=())
+    repository.list_messages = AsyncMock(return_value=())
+    repository.get_message_by_idempotency_key = AsyncMock(return_value=None)
+    repository.get_pending_input_request = AsyncMock()
+    repository.get_pending_input_response = AsyncMock()
+    repository.get_session = AsyncMock()
     return repository
 
 
@@ -166,6 +175,58 @@ def _control_command(*, reason: str | None = "用户请求") -> RunControlComman
         run_id="agrun_001",
         reason=reason,
         request_id="request_002",
+    )
+
+
+def _submit_message_command(**overrides: object) -> SubmitAgentMessageCommand:
+    values: dict[str, object] = {
+        "workspace_id": "ws_001",
+        "actor_type": "user",
+        "actor_id": "user_001",
+        "run_id": "agrun_001",
+        "idempotency_key": "answer-001",
+        "pending_input_id": "input_001",
+        "pending_input_version": 1,
+        "expected_checkpoint_version": 4,
+        "answers": {"target_job": "后端开发工程师"},
+        "request_id": "request_003",
+    }
+    values.update(overrides)
+    return SubmitAgentMessageCommand(**values)  # type: ignore[arg-type]
+
+
+def _input_request_message() -> AgentMessage:
+    content = {
+        "pending_input_id": "input_001",
+        "pending_input_version": 1,
+        "checkpoint_version": 4,
+        "questions": [
+            {
+                "question_id": "target_job",
+                "prompt": "目标岗位是什么？",
+                "options": [],
+            }
+        ],
+    }
+    return AgentMessage(
+        message_id="agmsg_request",
+        workspace_id="ws_001",
+        session_id="agsess_001",
+        run_id="agrun_001",
+        sequence=2,
+        role=AgentMessageRole.ASSISTANT.value,
+        message_type=AgentMessageType.INPUT_REQUEST.value,
+        content_schema_version="artifex-agent-message/1.0",
+        content=content,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-message/1.0",
+            content=content,
+        ),
+        actor_type=None,
+        actor_id=None,
+        pending_input_id="input_001",
+        idempotency_key="run:agrun_001:input:input_001:request",
+        created_at=NOW,
     )
 
 
@@ -490,3 +551,217 @@ def test_event_page_uses_owner_scope_and_stable_cursor() -> None:
         after_sequence=1,
         limit=3,
     )
+
+
+def test_message_page_is_owner_scoped_and_uses_stable_cursor() -> None:
+    repository = _repository()
+    repository.get_session_for_owner.return_value = _session()
+    repository.list_messages.return_value = tuple(
+        AgentMessage(
+            message_id=f"agmsg_{sequence}",
+            workspace_id="ws_001",
+            session_id="agsess_001",
+            run_id="agrun_001",
+            sequence=sequence,
+            role=AgentMessageRole.ASSISTANT.value,
+            message_type=AgentMessageType.ASSISTANT_MESSAGE.value,
+            content_schema_version="artifex-agent-message/1.0",
+            content={"text": f"message {sequence}"},
+            content_hash=f"{sequence:064x}",
+            actor_type=None,
+            actor_id=None,
+            pending_input_id=None,
+            idempotency_key=f"message-{sequence}",
+            created_at=NOW,
+        )
+        for sequence in (2, 3, 4)
+    )
+
+    page = asyncio.run(
+        _service(repository, _outbox()).list_messages(
+            workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
+            session_id="agsess_001",
+            after_sequence=1,
+            limit=2,
+        )
+    )
+
+    assert tuple(item.sequence for item in page.items) == (2, 3)
+    assert page.next_after_sequence == 3
+    assert page.has_more is True
+    repository.list_messages.assert_awaited_once_with(
+        workspace_id="ws_001",
+        session_id="agsess_001",
+        after_sequence=1,
+        limit=3,
+    )
+
+
+def test_submit_message_atomically_requeues_exact_pending_checkpoint() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.WAITING_INPUT)
+    run.checkpoint_head_namespace = "run:agrun_001:attempt:1"
+    run.checkpoint_head_id = "checkpoint_004"
+    run.checkpoint_head_attempt = 1
+    run.checkpoint_head_version = 4
+    supervision = _supervision(status=AgentSupervisionStatus.WAITING_INPUT)
+    supervision.pending_input_id = "input_001"
+    supervision.pending_input_version = 1
+    session = _session()
+    session.message_sequence = 2
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+    repository.get_pending_input_request.return_value = _input_request_message()
+    repository.get_session.return_value = session
+
+    result = asyncio.run(
+        _service(repository, outbox).submit_message(_submit_message_command())
+    )
+
+    message = repository.add_message.call_args.args[0]
+    event = repository.add_event.call_args.args[0]
+    assert result.status is AgentRunStatus.QUEUED
+    assert result.pending_input_id is None
+    assert result.checkpoint_version == 4
+    assert run.next_attempt_at is not None
+    assert supervision.status == AgentSupervisionStatus.ACTIVE.value
+    assert supervision.pending_input_id is None
+    assert message.message_type == AgentMessageType.INPUT_RESPONSE.value
+    assert message.sequence == 3
+    assert message.content == {
+        "pending_input_id": "input_001",
+        "pending_input_version": 1,
+        "checkpoint_version": 4,
+        "answers": {"target_job": "后端开发工程师"},
+    }
+    assert event.event_type == "run.input_received"
+    assert "answers" not in event.payload
+    assert event.payload["content_hash"] == message.content_hash
+    assert run.last_event_hash == event.event_hash
+    outbox.enqueue_agent_run_wakeup.assert_called_once_with("agrun_001")
+    repository.flush.assert_awaited_once()
+
+
+def test_submit_message_idempotent_replay_cannot_rebind_answer() -> None:
+    repository = _repository()
+    run = _run(status=AgentRunStatus.QUEUED)
+    run.checkpoint_head_version = 4
+    supervision = _supervision()
+    session = _session()
+    existing = AgentMessage(
+        message_id="agmsg_response",
+        workspace_id="ws_001",
+        session_id="agsess_001",
+        run_id="agrun_001",
+        sequence=3,
+        role=AgentMessageRole.USER.value,
+        message_type=AgentMessageType.INPUT_RESPONSE.value,
+        content_schema_version="artifex-agent-message/1.0",
+        content={
+            "pending_input_id": "input_001",
+            "pending_input_version": 1,
+            "checkpoint_version": 4,
+            "answers": {"target_job": "后端开发工程师"},
+        },
+        content_hash="placeholder",
+        actor_type="user",
+        actor_id="user_001",
+        pending_input_id="input_001",
+        idempotency_key="answer-001",
+        created_at=NOW,
+    )
+    command = _submit_message_command()
+    existing.content_hash = agent_message_content_hash(
+        schema_version="artifex-agent-message/1.0",
+        content=existing.content,
+    )
+    lookup_order: list[str] = []
+
+    async def lock_session(**_: object) -> AgentSession:
+        lookup_order.append("session_lock")
+        return session
+
+    async def find_idempotent_message(**_: object) -> AgentMessage:
+        lookup_order.append("idempotency_lookup")
+        return existing
+
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+    repository.get_session.side_effect = lock_session
+    repository.get_message_by_idempotency_key.side_effect = find_idempotent_message
+    service = _service(repository, _outbox())
+
+    replay = asyncio.run(service.submit_message(command))
+
+    assert replay.status is AgentRunStatus.QUEUED
+    assert lookup_order == ["session_lock", "idempotency_lookup"]
+    repository.add_message.assert_not_called()
+    repository.add_event.assert_not_called()
+
+    replay_while_unavailable = asyncio.run(
+        _service(
+            repository,
+            _outbox(),
+            readiness=AgentRuntimeReadiness(),
+        ).submit_message(command)
+    )
+    assert replay_while_unavailable.status is AgentRunStatus.QUEUED
+
+    with pytest.raises(AgentRunIdempotencyConflictError):
+        asyncio.run(
+            service.submit_message(
+                _submit_message_command(
+                    answers={"target_job": "数据分析师"},
+                )
+            )
+        )
+
+
+def test_submit_message_rejects_stale_checkpoint_without_wakeup() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.WAITING_INPUT)
+    run.checkpoint_head_version = 5
+    supervision = _supervision(status=AgentSupervisionStatus.WAITING_INPUT)
+    supervision.pending_input_id = "input_001"
+    supervision.pending_input_version = 1
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+
+    with pytest.raises(AgentRunConflictError, match="checkpoint 已变化"):
+        asyncio.run(
+            _service(repository, outbox).submit_message(_submit_message_command())
+        )
+
+    repository.add_message.assert_not_called()
+    repository.add_event.assert_not_called()
+    outbox.enqueue_agent_run_wakeup.assert_not_called()
+
+
+def test_submit_message_rejects_answers_outside_current_question_set() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.WAITING_INPUT)
+    run.checkpoint_head_version = 4
+    supervision = _supervision(status=AgentSupervisionStatus.WAITING_INPUT)
+    supervision.pending_input_id = "input_001"
+    supervision.pending_input_version = 1
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+    repository.get_pending_input_request.return_value = _input_request_message()
+
+    with pytest.raises(AgentRunConflictError, match="问题集合完全一致"):
+        asyncio.run(
+            _service(repository, outbox).submit_message(
+                _submit_message_command(
+                    answers={"different_question": "后端开发工程师"},
+                )
+            )
+        )
+
+    repository.add_message.assert_not_called()
+    repository.add_event.assert_not_called()
+    outbox.enqueue_agent_run_wakeup.assert_not_called()

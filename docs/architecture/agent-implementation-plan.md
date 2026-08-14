@@ -1,10 +1,10 @@
 # ARTIFEX Agent 实施方案
 
-> 文档性质：实施与验收基线
+> 文档性质：实施与验收基线。技术契约以 [agent-foundation-framework.md](./agent-foundation-framework.md) 为准；产品叙事见 [agent-integration-report.md](./agent-integration-report.md)。
 >
 > 初始审计基线：2026-08-12，feature/migrate-pydantic-ai-langgraph（基于 61b564d）。当前 checkout 校准见 [agent-foundation-framework.md](./agent-foundation-framework.md)，不应将本行当作实时 HEAD。
 >
-> 状态说明：四条结构化 AI 叶子流程的 LangGraph 结构迁移与 Agent F0 纯内核已经实现。2026-08-13 已完成 F1a 持久化控制面，并完成 F1b 执行骨架：专属 AgentWorker、RunLease/Recovery Sweep、PostgreSQL Checkpoint 资源、FencedCheckpointAdapter、权威 checkpoint head、逐模型/Tool 调用当前权限重验和三项运行 readiness。真实 PostgreSQL 仍需部署执行 Alembic 0030 与显式 checkpoint setup 后才能开启 Worker；未就绪时创建/恢复 Run 继续 fail-closed 返回 503。Action/Decision 审批闭环仍属于 F2/F3。
+> 状态说明：四条结构化 AI 叶子流程的 LangGraph 结构迁移与 Agent F0 纯内核已经实现。2026-08-13 已完成 F1a 持久化控制面与 F1b 可恢复执行骨架；2026-08-14 已完成 F1c 结构化追问、durable input wait、消息重放、回答幂等提交、精确 Checkpoint 恢复和 assistant 最终消息投影。真实 PostgreSQL 仍需部署执行 Alembic 0030 与显式 checkpoint setup 后才能开启 Worker；未就绪时创建/恢复 Run 继续 fail-closed 返回 503。Action/Decision 审批闭环仍属于 F2/F3。
 >
 > 首个纵向切片：`ask_me` 人岗匹配审批闭环；首期唯一 R2 Tool 为 `matching.create_match`。
 >
@@ -18,7 +18,7 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 2. 每个 Agent Run 必须原子创建一个独立的监督会话。首期只实现 `ask_me`；API 不接受尚未实现的 `review_for_me` 或 `full_access`，也不静默降级。
 3. 首个切片保留当前确定性匹配作为 E0，只开放 R0/R1 能力和一个真实 R2 Tool：`matching.create_match`。批准必须绑定动作摘要与资源版本，执行时重新鉴权并保证幂等。
 4. Grep、语义 RAG 和三层长期记忆保留为后续能力，不进入首个切片。Checkpoint 只保存本次运行位置，不算长期记忆。
-5. 首期不建设自由协商的 Multi-Agent，也不实现 AI Approval Reviewer。采用一个根图和边界明确的人岗匹配 Skill 子图。
+5. 首期不建设自由协商的 Multi-Agent，也不启用 AI Approval Reviewer；后者属于 D9/F3 后续切片。首期采用一个根图和边界明确的人岗匹配 Skill 子图。
 
 这份方案的重点不是让模型获得更多自由，而是把模型的判断放进可以暂停、复核、重放和计量的工程流程。
 
@@ -41,7 +41,7 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 
 ### 2.2 尚未实现
 
-- 仓库已有 F0 内部 AgentRunEngine、F1a Session/持久 Run/监督会话/Router，以及 F1b RunLease/Checkpoint/Worker；尚无 durable input/decision wait、Runtime Approval 或真实业务 Tool。
+- 仓库已有 F0 内部 AgentRunEngine、F1a Session/持久 Run/监督会话/Router、F1b RunLease/Checkpoint/Worker，以及 F1c durable input wait 与 Message 恢复；尚无 decision wait、Runtime Approval 或真实业务 Tool。
 - `agent.run` 已被 Agent Router 使用，`agent.configure` 仍仅预留，也没有 `agent.supervise`。
 - `create_match` 尚无 `action_digest`、调用方幂等键、ActionRequest 或 ToolReceipt，不能直接视为安全的 Agent Tool。
 - 当前 AuditLog 是业务变更摘要，不是可重放的 Agent 事件流。
@@ -664,7 +664,7 @@ retrieval_observations
 
 ### P1：产品根图与 Run Control Plane，2 周
 
-当前进度：F1a 持久化控制面与 F1b 可恢复执行骨架已完成；消息追问、durable wait、Action/Decision 与业务 Tool 属于 F1c/F2/F3，尚未完成。
+当前进度：F1a 持久化控制面、F1b 可恢复执行骨架与 F1c 结构化消息追问/durable input wait 已完成；固定 Rubric 业务编排、Action/Decision 与业务 Tool 属于后续 F2/F3，尚未完成。
 
 交付：
 

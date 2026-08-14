@@ -7,7 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from artifex.agent.contracts import AgentBudget, SupervisionMode
 from artifex.api.schemas.data_source import ApiMeta
-from artifex.models.agent import AgentRunStatus
+from artifex.models.agent import (
+    AgentMessageRole,
+    AgentMessageType,
+    AgentRunStatus,
+)
 
 
 Identifier = Annotated[
@@ -16,6 +20,15 @@ Identifier = Annotated[
         strip_whitespace=True,
         min_length=1,
         max_length=200,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+    ),
+]
+PendingInputIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=64,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
     ),
 ]
@@ -63,6 +76,30 @@ class AgentRunControlRequest(StrictAgentRequest):
     reason: OptionalReason | None = None
 
 
+class SubmitAgentMessageRequest(StrictAgentRequest):
+    """Bound answer to the single durable input currently awaited by a Run."""
+
+    pending_input_id: PendingInputIdentifier
+    pending_input_version: int = Field(ge=1, strict=True)
+    expected_checkpoint_version: int = Field(ge=1, strict=True)
+    answers: dict[Identifier, NonEmptyText] = Field(
+        min_length=1,
+        max_length=3,
+        json_schema_extra={
+            "propertyNames": {
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            },
+            "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20_000,
+            },
+        },
+    )
+
+
 class AgentSessionData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,10 +138,13 @@ class AgentRunData(BaseModel):
     revision: int = Field(ge=1)
     command_sequence: int = Field(ge=0)
     last_event_sequence: int = Field(ge=0)
+    pending_input_id: str | None
+    pending_input_version: int | None = Field(ge=0)
+    checkpoint_version: int | None = Field(ge=0)
     budget_limits: AgentBudget
     budget_usage: AgentBudgetUsage
-    terminal_reason: str | None = None
-    error_code: str | None = None
+    terminal_reason: str | None
+    error_code: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -122,6 +162,28 @@ class AgentRunEventData(BaseModel):
 
 class AgentRunEventPageData(BaseModel):
     items: list[AgentRunEventData]
+    after_sequence: int = Field(ge=0)
+    next_after_sequence: int = Field(ge=0)
+    has_more: bool
+
+
+class AgentMessageData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    message_id: str
+    session_id: str
+    run_id: str | None
+    sequence: int = Field(ge=1)
+    role: AgentMessageRole
+    message_type: AgentMessageType
+    content_schema_version: str
+    content: dict[str, JsonValue]
+    pending_input_id: str | None
+    created_at: datetime
+
+
+class AgentMessagePageData(BaseModel):
+    items: list[AgentMessageData]
     after_sequence: int = Field(ge=0)
     next_after_sequence: int = Field(ge=0)
     has_more: bool
@@ -148,7 +210,17 @@ class AgentRunEventPageResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentMessagePageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentMessagePageData
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
+    "AgentMessageData",
+    "AgentMessagePageData",
+    "AgentMessagePageResponse",
     "AgentRunControlRequest",
     "AgentRunData",
     "AgentRunEventData",
@@ -160,4 +232,5 @@ __all__ = [
     "AgentSessionResponse",
     "CreateAgentRunRequest",
     "CreateAgentSessionRequest",
+    "SubmitAgentMessageRequest",
 ]

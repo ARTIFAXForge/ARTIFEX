@@ -1,10 +1,10 @@
 # ARTIFEX Agent 基础框架设计
 
-> 文档性质：基础框架与契约设计基线。F0、F1a 持久控制面与 F1b 可恢复执行骨架已实现；产品 durable wait、Action/Decision、真实业务 Tool 与端到端闭环尚未实现。
+> 文档性质：基础框架与契约设计基线。F0、F1a 持久控制面、F1b 可恢复执行骨架，以及 F1c 结构化追问与 durable input 恢复已实现；Action/Decision、真实业务 Tool、丰富 ContextAssembler 与端到端产品闭环尚未实现。
 >
-> 当前代码基线：2026-08-13，`feature/agent-foundation`，基于 `main @ 80f9ede`。
+> 当前代码基线：2026-08-14，`feature/agent-foundation`，基于 `main @ 80f9ede`；实现状态以当前 checkout、迁移 head 和实际验证结果为准。
 >
-> 设计输入：团队《ARTIFEX Agent 实施方案（综合版 · 评审稿）》D1–D9，以及 `claude-code-main` 的 QueryEngine、query loop、Context、Typed Tool、权限管线和 AgentTool 结构。
+> 设计输入：当前 [Agent 实施方案](./agent-implementation-plan.md) 的 D1–D9 决策，以及 `claude-code-main` 的 QueryEngine、query loop、Context、Typed Tool、权限管线和 AgentTool 结构；旧综合评审稿已归档。
 >
 > 关键修正：AI Reviewer 是受用户委托的正式决策主体，可以实际 `approve` / `deny`；它不是只能给建议。但 AI 决策不能创造业务权限，Tool 执行仍以发起人执行瞬间的 RBAC、Workspace、资源、用途和策略校验为准。
 
@@ -48,7 +48,7 @@ RAG、长期记忆和自由 Multi-Agent 都建立在这个框架之上，不属�
 
 ### 1.2 尚未实现
 
-- F1c 产品根图的 durable input/decision wait、ContextAssembler、消息恢复和真实工作台交互。
+- F1c 已交付结构化 input wait、消息重放和精确 Checkpoint 恢复；decision wait、丰富 ContextAssembler 与真实工作台交互仍待后续切片。
 - ActionRequest、ActionDecision、ToolReceipt、Artifact 与第一个真实业务 Tool；F1b 生产 Registry 当前为空。
 - `matching.create_match` 的固定资源版本、业务幂等写入与端到端 Human Decision 闭环。
 - Run 级 AI 决策 Authority/Grant、AI Reviewer 与 `review_for_me`；`agent.supervise` 权限也未落地。
@@ -62,13 +62,13 @@ RAG、长期记忆和自由 Multi-Agent 都建立在这个框架之上，不属�
 - R0/R1 仅在授权快照与风险上限内调用 handler；R2 只产生等待正式 Human/AI Decision 的边界，F0 不执行副作用；R3 不注册。
 - 外部 Run 命令不能携带 actor/workspace/permissions，必须由服务端生成并在每次 Planner/Tool 前回源刷新 `AgentAuthorizationSnapshot`；Router/IoC 已接线，生产 Registry 仍为空。
 - `matching.create_match` 未注册为 F0 Tool：现有实现仍需要固定 Job/Resume 版本、ActionRequest、幂等业务键和事务 Receipt 后才能接入。
-- F1a/F1b 已增加业务表、Alembic、Outbox、Worker、Checkpointer 资源和 HTTP 控制 API；尚无产品 durable wait、Action/Decision、真实 Tool 与前端闭环，因此仍不能称为“产品 Agent 已实现”。
+- F1a/F1b/F1c 已增加业务表、Alembic、Outbox、Worker、Checkpointer、HTTP 控制 API 和结构化 input wait；尚无 Action/Decision、真实 Tool 与前端闭环，因此仍不能称为“产品 Agent 已实现”。
 
-验证基线：Agent 专项 30 个测试；全仓 `ruff check src tests tools` 通过，`pytest` 为 973 passed、6 skipped。
+验证基线不再写死历史测试数量；每个阶段以当前 checkout 的聚焦回归、全量单测、Ruff、Alembic head 与可选 PostgreSQL 集成结果分别记录，未运行的真实数据库验证不得写成已通过。
 
 ### 1.4 对综合评审稿的事实校准
 
-- 评审稿所写 `main @ 1d39444` 已过时；本设计以当前 `744ad53` 为准。
+- 评审稿所写的旧提交哈希仅作为历史背景；实现与验收必须以 `feature/agent-foundation` 当前 checkout、迁移 head 和实际测试结果为准，文档不再把易漂移的中间提交写成权威基线。
 - “四条流程仍使用 Pydantic AI”“StructuredLLMRuntime 待建设”已经不成立；迁移已完成的是结构化叶子运行时，不是产品 Agent。
 - 未合并的 A10 模型分支不能算作当前 checkout 已实现能力，需在合流后重新验证。
 - `DESIGN_SYSTEM.md` 中 `/sessions` + `ai_*` 与新方案 `/agent` + `agent_*` 存在命名冲突。本框架选择 `/agent` 和 `agent_*`，但正式实现前必须先同步 OpenAPI 与前端契约。
@@ -976,7 +976,8 @@ F2 通过即可作为首个产品交付；这只是实施顺序，D9 AI 正式�
 - **F1a 已实现（2026-08-13）**：`AgentSession`、`AgentRun`、唯一 `AgentSupervisionSession`、`AgentMessage`、哈希链 `AgentRunEvent`，以及 Repository、RunControlService、`/agent` Router、静态/运行时 OpenAPI、请求幂等和事务 Outbox。首期数据库 CHECK 仅接受 `ask_me`。API 只接受 Session + Workspace Header，不接受 API Key；workspace / actor 均由服务端 Principal 注入。
 - **F1a 安全门已实现**：运行接纳不由一个环境布尔值直接开启，而由服务端 `AgentRuntimeReadiness` 同时证明专属 Worker、PostgreSQL Checkpointer、RunLease 就绪；任一探针失败或 Worker 退出即关闭接单。HTTP 不直接运行 LangGraph。
 - **F1b 已实现（2026-08-13，代码与单测）**：专属 AgentWorker、Outbox→RunLease 原子交接、Recovery Sweep/恢复上限、attempt namespace、跨 namespace seed、严格 AsyncPostgresSaver、FencedCheckpointAdapter、权威 checkpoint head、heartbeat 取消、暂停/取消结算屏障、每次 Planner/Tool 前当前 Workspace/RBAC 重验，以及 APP 生命周期接线。部署仍必须先应用 Alembic 0030、单实例运行 `tools/setup_agent_checkpoints.py`，再启用 Worker；未完成这些步骤时 API 保持 503。当前 F1b Tool Registry 为空，不会产生业务副作用。
-- **F1c 待实现**：ContextAssembler、消息恢复、等待输入与产品根图；Action/Decision 仍属于 F2/F3。
+- **F1c 已实现（2026-08-14，代码与单测）**：参考 Claude Code `AskUserQuestionTool` 与 `QueryEngine`，增加严格的 `input_request` Planner 输出、独立 `wait_input` 节点、LangGraph `interrupt()`、`Command(resume=...)`、Session 消息重放和回答 API。Worker 只有在 pending ID / version / 权威 checkpoint version 完整时才把 Run 原子结算为 `waiting_input`，并在同一事务写 `INPUT_REQUEST Message + 哈希链 Event` 后释放 lease；回答事务原子写 `INPUT_RESPONSE Message + Event + Outbox`，恢复时重新读取当前 Workspace/RBAC，完成后原子投影 assistant Message。回答输入明确不是 Action 审批。真实 PostgreSQL 并发与迁移 round-trip 仍需部署前验证。
+- **F2/F3 待实现**：丰富 ContextAssembler、Action/Decision durable wait、首个真实业务 Tool 与 AI/人工正式审批。
 
 Claude Code 映射以其真实源码结构为参照：`QueryEngine/query()` 对应 `AgentQueryGraph`，`toolOrchestration + canUseTool` 对应 `ToolCallPipeline + CurrentAgentAuthorizationPort`，`AbortController/Task` 对应 lease heartbeat 取消与 `AgentWorker`。ARTIFEX 不照搬本地 CLI 的进程内信任状态，而把每次调用权限、恢复位置和后台任务所有权落到 Workspace/RBAC、PostgreSQL checkpoint、Outbox 与 fencing transaction 上。
 

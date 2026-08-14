@@ -1,18 +1,18 @@
 # ARTIFEX 人才智能 Agent 与 LangGraph 迁移方案
 
-> 2026-08-12 更新：四条结构化 AI 叶子流程已从 Pydantic AI 迁移到 LangGraph，结构与公开 API 回归已通过；语义 golden 基线、Provider 能力矩阵和稳定错误模型仍待专项验收。实施范围与验收以 [agent-implementation-plan.md](agent-implementation-plan.md) 为准。本文保留产品 Agent 的后续架构背景。
+> 2026-08-14 更新：四条结构化 AI 叶子流程已从 Pydantic AI 迁移到 LangGraph；结构与公开 API 回归已通过，语义 golden 基线、Provider 能力矩阵和稳定错误模型仍待专项验收。实施范围与验收以 [agent-implementation-plan.md](agent-implementation-plan.md) 为准；本文只保留产品 Agent 的背景与首期取舍。
 >
 > 文档性质：架构与产品方案
 >
-> 代码基线：2026-08-12 当前工作区
+> 代码基线：2026-08-14，`feature/agent-foundation` 当前 checkout
 >
-> 状态说明：正文中的“现状”已经代码核对；截至 2026-08-13，F1a 控制面与 F1b 可恢复执行骨架已实现。后文目标方案中 durable wait、Action/Decision、真实 Tool、RAG 与产品闭环仍为待实现内容。
+> 状态说明：正文中的“现状”已经代码核对；截至 2026-08-14，F1a 控制面、F1b 可恢复执行骨架与 F1c 结构化 input wait/消息恢复已实现。后文目标方案中 Action/Decision、真实 Tool、RAG 与完整产品闭环仍为待实现内容。
 >
-> 阅读方式：15～20 分钟汇报建议重点讲方案摘要、人岗匹配案例、总体架构、RAG、权限、价值与路线图；现状细节、可靠性和技术附录用于会后阅读与答疑。
+> 阅读方式：汇报重点看方案摘要、人岗匹配案例、权限、价值与路线图；运行时契约和详细验收请转读基础框架与实施方案，不在本文重复维护。
 
 ## 1. 方案摘要
 
-ARTIFEX 下一阶段应建设面向招聘和职业发展的“人才智能 Agent”。首个可交付场景选择 `ask_me` 人岗匹配：系统复用现有确定性匹配生成 E0 预览，用固定版本 Rubric 识别证据缺口并追问，随后由用户批准或拒绝唯一的 R2 动作 `matching.create_match`。首个切片不建设在线 RAG、长期记忆、AI Reviewer 或其他监督模式。
+ARTIFEX 下一阶段应建设面向招聘和职业发展的“人才智能 Agent”。首个可交付场景选择 `ask_me` 人岗匹配：系统复用现有确定性匹配生成 E0 预览，用固定版本 Rubric 识别证据缺口并追问，随后由用户批准或拒绝唯一的 R2 动作 `matching.create_match`。首个切片不启用在线 RAG、长期记忆、AI Reviewer 或其他监督模式；AI Reviewer 属于后续 D9/F3 切片。
 
 > 2026-08-13 决策更新：AI Reviewer 可以作为受委托的正式 Decision Actor，在有效 Workspace DecisionAuthority、ModeGrant、RunDecisionGrant 和 Tool 风险门限内实际批准或拒绝 Action；授权外或不确定结论转人工。它不能扩张发起人的业务权限，执行前仍必须重新鉴权。具体结构以 [agent-foundation-framework.md](./agent-foundation-framework.md) 为准。
 
@@ -39,7 +39,7 @@ ARTIFEX 下一阶段应建设面向招聘和职业发展的“人才智能 Agent
 
 ### 2.1 当前 AI 能力
 
-项目已经在岗位抽取、简历抽取、Skill ABSTAIN 复核和字段重分类四条流程中使用项目自有 StructuredLLMRuntime 和 LangGraph，完成结构化输出、上下文校验与有界修复。F1a/F1b 已提供持久 Run、监督、RunLease、精确 Checkpoint 与恢复 Worker；可审批的 durable wait、Action/Decision 与真实业务 Tool 尚未完成。完整代码映射见附录 A.1。
+项目已经在岗位抽取、简历抽取、Skill ABSTAIN 复核和字段重分类四条流程中使用项目自有 StructuredLLMRuntime 和 LangGraph，完成结构化输出、上下文校验与有界修复。F1a/F1b 已提供持久 Run、监督、RunLease、精确 Checkpoint 与恢复 Worker；F1c 已提供可恢复的结构化用户追问，但可审批的 Action/Decision wait 与真实业务 Tool 尚未完成。代码职责见 [Agent 基础框架](./agent-foundation-framework.md)，迁移验收见 [Agent 实施方案](./agent-implementation-plan.md)。
 
 产品规划要求工作流能够识别证据不足、向用户追问、跨进程恢复，并在授权后安全写回结果。首个切片会把这些步骤显式拆成业务状态图，同时保留现有领域校验；知识检索放到后续对照试验。Provider 差异和模型预算已进入项目自有运行时，稳定错误分类仍待补齐和验收。
 
@@ -60,7 +60,7 @@ ARTIFEX 已有多项基础能力可以继续使用：
 
 以下内容目前仍处于规划状态：
 
-- 仓库已有 Agent Router、持久 Run、Checkpoint、空生产 Tool Registry 与 AgentWorker；尚无 Approval/Receipt、durable input/decision wait 或真实业务 Tool。
+- 仓库已有 Agent Router、持久 Run、Checkpoint、结构化 durable input wait、空生产 Tool Registry 与 AgentWorker；尚无 Approval/Receipt、decision wait 或真实业务 Tool。
 - matching 和 recommendation 已有 Router、Service 与公开 API；尚未接入可中断、可审批的产品 Agent 根图。
 - Qdrant 已有客户端生命周期、健康检查和 OpenAI-compatible embedding 基础；尚未建设产品级 collection、upsert、Workspace filter、检索调用方和索引 Worker。
 - RBAC 的 `agent.run` 已用于 Agent Router/Service；`agent.configure` 仍为后续配置入口预留。
@@ -247,7 +247,7 @@ flowchart LR
 
 后续 P4 先把 Grep 与 Dense RAG 作为独立链路对照，测量语义召回的独立价值；只有融合方案在专家盲评中稳定获益后，生产版本才考虑 Dense + Sparse / Grep 的 RRF。Neo4j 只在命中 Skill 或 Project Archetype 后沿关系白名单扩展 1～2 跳，最终由 PostgreSQL 回填正式知识对象。结构化统计、状态和 ID 查询继续使用 PostgreSQL 或 Neo4j typed query。
 
-Text2Cypher 与开放式 Agentic RAG 放入后续评估。完整的数据流、索引和删除方案见附录 B。
+Text2Cypher 与开放式 Agentic RAG 放入后续评估。数据流、索引和删除方案见 [Agent 实施方案](./agent-implementation-plan.md) 的 RAG 试验章节。
 
 ### 6.4 双引用与可信度
 
@@ -345,7 +345,7 @@ LangGraph 的 recursion limit 只是一层保护。生产环境还需要同时�
 | 无进展检测 | 动作签名、业务进展指纹和有限窗口周期检测 | 终止并输出重复原因 |
 | 外部控制 | 用户取消、管理员 kill、租约丢失、截止时间 | Worker 停止后续节点 |
 
-循环治理同时检查图步数、调用次数、时间、费用、重复动作和外部取消。基础设施 RetryPolicy 单独计数，不参与业务无进展判断；具体预算和开源实现对比见附录 D。
+循环治理同时检查图步数、调用次数、时间、费用、重复动作和外部取消。基础设施 RetryPolicy 单独计数，不参与业务无进展判断；预算、测试门槛和开源参考见 [Agent 实施方案](./agent-implementation-plan.md) 的必测边界与成本章节。
 
 ### 8.2 失败恢复
 
@@ -367,7 +367,7 @@ interrupt 节点只负责暂停，副作用在恢复后的独立节点执行。C
 
 ### 8.3 AI 行为记录
 
-系统记录可观察的决定和动作，不保存隐藏思维过程。记录分为运行上下文、模型调用、知识检索、审批与工具执行、终止与恢复五类。原始检索 query 可能包含简历隐私，只保存脱敏摘要和 hash；确需复盘时，通过短期加密 Artifact 引用。具体事件字段和保留策略见附录 C.4。
+系统记录可观察的决定和动作，不保存隐藏思维过程。记录分为运行上下文、模型调用、知识检索、审批与工具执行、终止与恢复五类。原始检索 query 可能包含简历隐私，只保存脱敏摘要和 hash；确需复盘时，通过短期加密 Artifact 引用。具体事件与持久化边界见 [Agent 基础框架](./agent-foundation-framework.md) 第 12 节。
 
 四类存储各自承担不同职责：
 
@@ -386,7 +386,7 @@ Prompt、原始简历和模型正文按数据分类决定是否留存，并设�
 
 AI Reviewer 不进入旧版 `ask_me` 首切；基础框架在人工审批闭环后增加 `review_for_me` 验证。它不得读取无关候选人材料，也不得持有业务 Tool；其授权内批准是真实 ActionDecision，授权外或不确定结论转人工。
 
-其他领域 Agent 只有在评测证明质量、时延或成本收益后再引入，并保持固定的星型拓扑和一层委派深度。具体准入条件见附录 D.5。
+其他领域 Agent 只有在评测证明质量、时延或成本收益后再引入，并保持固定的星型拓扑和一层委派深度。具体准入条件见 [Agent 实施方案](./agent-implementation-plan.md) 的 Multi-Agent 章节。
 
 ## 9. 业务价值、成本与验收
 
@@ -450,7 +450,7 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 | 首个产品闭环 | Agent Run、Checkpoint、`ask_me`、固定 Rubric 追问和唯一 R2 Tool `matching.create_match` | 可暂停恢复；拒绝不写入；批准只幂等创建一个匹配；不依赖 RAG 或其他模式 |
 | 后续试验与受控上线 | Grep/RAG 对照、证据型评价、长期记忆及其他模式的独立评审 | 每项分别通过越权、质量、恢复、副作用和成本门槛后才接入 |
 
-完整的 M0～M5 技术里程碑见附录 A.7。
+完整的 M0～M5 技术里程碑见 [Agent 实施方案](./agent-implementation-plan.md) 的分阶段实施章节。
 
 ### 10.1 建议立即启动的工作包
 
@@ -476,484 +476,36 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 
 ---
 
-## 技术附录
+## 技术细节索引
 
-## 附录 A：LangGraph 全面迁移设计
+本报告只保留产品定位、首期范围、关键取舍和汇报路线，不再复制完整的技术契约、数据模型和测试清单。需要实施时按以下权威边界阅读：
 
-### A.1 当前工作流与迁移结果
+- [Agent 基础框架](./agent-foundation-framework.md)：运行时边界、Tool/Decision 契约、授权、持久化、状态机、API 和恢复规则。
+- [Agent 实施方案](./agent-implementation-plan.md)：当前基线、阶段计划、RAG/记忆后续工作、成本和验收矩阵。
+- [前端设计基线](../../frontend/DESIGN_SYSTEM.md) 与 [UI 迁移追踪](../UI_MIGRATION_TRACKER.md)：前端命名和入口；其中 `/sessions`/`ai_*` 与 `/agent`/`agent_*` 的冲突尚未裁决，见下方“当前未裁决的冲突”。
 
-| 当前工作流 | 代码位置 | 迁移结果 | 保留的业务边界 |
-| --- | --- | --- | --- |
-| 岗位抽取 | [job_posting.py](../../backend/src/artifex/extraction/job_posting.py) | StructuredLLMRuntime + LangGraph 有界修复 | Evidence、发布 Field、技能 canonicalization 与 Outcome |
-| 简历抽取 | [resume.py](../../backend/src/artifex/extraction/resume.py) | StructuredLLMRuntime + LangGraph 有界修复 | 候选技能、Evidence、覆盖校验与确定性 fuse |
-| Skill ABSTAIN 复核 | [skill_abstain_reviewer.py](../../backend/src/artifex/ontology/skill_abstain_reviewer.py) | LangGraph 批次调用和 Usage 累计 | 预算、缓存、并发、Outbox 分页与部分失败 |
-| 字段重分类 | [field_relabel.py](../../backend/src/artifex/evaluation/field_relabel.py) | LangGraph 批次结构化分类 | JSONL resume、批次 ID 校验与 usage 分摊 |
+### 当前未裁决的冲突
 
-当前依赖固定为 langgraph 1.2.11、openai 2.45.0 和 pydantic 2.13.4；运行时位于 [llm/runtime.py](../../backend/src/artifex/llm/runtime.py)，请求适配集中在 [llm/model.py](../../backend/src/artifex/llm/model.py)。
+1. 前端设计文档仍使用 `/sessions`、`ai_*`，而 Agent 基础框架、实施方案和当前 Agent OpenAPI 使用 `/agent`、`agent_*`。这需要在正式前后端联调前选定唯一公共契约；本次没有擅自替用户裁决。
+2. `ask_me` 首期明确不启用 AI Reviewer，但 D9/F3 设计允许受委托的 AI Reviewer 形成正式 `approve`/`deny`。这是阶段范围差异，不是同一阶段的实现结论；后续文档必须继续同时标注“首期关闭、后续可实现”。
+3. 文档中的 Agent 能力已按代码和单测更新，但 Alembic 0030、checkpoint setup、真实 PostgreSQL 并发与恢复仍未在本工作区完成验证，不能把“已实现”理解为“已部署可用”。
 
-已经满足的结构迁移条件：
+当前事实摘要：
 
-- backend/src 内 pydantic_ai import 为 0。
-- backend/pyproject.toml 和 backend/uv.lock 移除 pydantic-ai。
-- Pydantic BaseModel、领域 Schema、JSON Schema 和上下文校验继续保留。
-- LangGraph 是唯一工作流编排运行时。
-- 模型协议由项目自有 StructuredLLMRuntime 统一，不让 LangChain Model 类型穿透领域层。
-- 原有公开业务接口和 Outcome 尽量保持不变，降低 Worker 与测试的连带改动。
-
-当前尚不能声称迁移后的语义质量已完成专项验收。仍需固化语义 golden 集，逐个验证 Provider 能力，补齐稳定错误模型，并持续回归缓存对 runtime、graph 与结构化输出策略的隔离。已有测试证明结构、Schema 边界和公开 API 没有明显回归，不替代语义质量验收。
-
-底层传输使用 openai.AsyncOpenAI，LangGraph 负责状态编排。封闭叶子图不安装 PostgreSQL Checkpointer；需要 interrupt 和跨请求恢复的产品根图仍需单独评估并固定 langgraph-checkpoint-postgres。
-
-### A.2 结构化 LLM Runtime
-
-建议的框架无关接口包括：
-
-~~~python
-class StructuredLLMRuntime(Protocol):
-    async def run(
-        self,
-        *,
-        output_type: type[BaseModel],
-        instructions: str,
-        prompt: str,
-        validation_context: dict[str, object] | None = None,
-        retries: int = 0,
-        model_settings: Mapping[str, object] | None = None,
-    ) -> StructuredLLMResponse: ...
-~~~
-
-StructuredLLMResponse 至少包含 raw_dict、raw_text、usage、provider_request_id、model、strategy 和 latency。
-
-首期业务动作也复用 generate 接口：模型按 ProposedAction Schema 返回 action_id、参数和理由摘要，确定性节点完成领域校验，再把 action_id 映射为 Tool Registry 中的固定工具。这样，Provider 即使不支持原生 tool calling，也能走同一条授权和审计链路。原生 tool_call 只作为通过兼容性与安全测试后的可选优化，不改变 Tool 的权限边界。
-
-Provider 能力按实际测试维护。各家 OpenAI-compatible 服务的结构化输出行为不能视为一致：
-
-| 能力 | 使用条件 | 失败后的处理 |
-| --- | --- | --- |
-| native_json_schema | Provider 能严格遵循 JSON Schema | 进入显式 validate |
-| json_object | 只保证合法 JSON | validate 业务 Schema |
-| prompted_json | 不可靠支持 response_format | Prompt 约束 + JSON 解析 + validate |
-| native_tool_call | Provider 工具调用稳定且通过能力测试 | 记录能力；首期默认链路不依赖 |
-| unverified | 尚未完成能力测试 | 不进入生产路由 |
-
-现有 12 个模型后端需要按这个能力矩阵逐一验证。能力测试至少覆盖额外字段、required、enum、nullable、嵌套数组、长上下文、超时、Usage 和错误映射。
-
-### A.3 结构化叶子图
-
-岗位、简历、Skill 复核和字段重分类使用统一叶子图模板：
-
-~~~mermaid
-flowchart LR
-    A["准备初始状态"] --> B["call_model"]
-    B --> C["validate_output\nJSON parse + Pydantic + domain"]
-    C -->|"通过"| D["返回 Outcome"]
-    C -->|"可修复"| E["repair_output"]
-    E --> B
-    C -->|"超出预算"| F["StructuredOutputError"]
-~~~
-
-模型返回 raw dict 后，在 validate 节点显式执行 Pydantic model_validate，并传入当前工作流需要的 context：
-
-- 岗位抽取：合法 Evidence、已发布 Field 和技能标准化约束。
-- 简历抽取：候选技能、Evidence 和覆盖约束。
-- 字段重分类：批次允许的 ID 与 Field。
-
-结构化校验失败只允许有限 repair。岗位技能 canonicalization 已改为 StructuredOutputRetry，并进入同一有界修复分支。
-
-### A.4 两类持久化策略
-
-| 图类型 | 持久化方式 | 原因 |
-| --- | --- | --- |
-| 封闭结构化叶子图 | 可使用 checkpointer=False | 现有 Import/Resume/Skill Worker 已通过 lease、Outbox 和短事务管理耐久状态 |
-| 会话、追问和审批根图 | AsyncPostgresSaver | 需要跨请求 interrupt、人工恢复和长期游标 |
-
-Compiled graph 可以位于应用生命周期，但不能捕获 Dishka REQUEST scope 的 AsyncSession、Principal 或 RequestAuthorizer。每次 Tool 节点都重新创建短 session，从 run 中读取 actor_id 和 workspace_id 后重新鉴权。
-
-### A.5 Run 与 Checkpoint 对账
-
-Run Control Plane 和 Checkpoint 分别维护运行治理状态与图游标，生产环境需要显式对账：
-
-1. Worker 使用 compare-and-set 领取 AgentRun，生成 lease_generation 和 fencing token。
-2. 每次 attempt 使用包含 `run_id + attempt_count` 的独立 checkpoint namespace；只有持有有效租约的 Worker 可以调用 graph。由于 `AsyncPostgresSaver` 不能把另一个 namespace 的 checkpoint_id 直接作为父节点，`FencedCheckpointAdapter.bootstrap_attempt` 必须从权威 head 精确读取完整 `CheckpointTuple`，把 checkpoint state、channel blobs/versions、pending sends/writes 与 lineage/provenance 显式物化为当前 namespace 的 seed，CAS 发布 seed 后才启动 graph。
-3. 后续 `AsyncPostgresSaver` 写入的是 attempt-local candidate。`FencedCheckpointAdapter` 随后在短事务内重验 `run_id + locked_by + attempt_count + locked_until`，并以 expected head version CAS 发布 AgentRun 的权威 `checkpoint_head_namespace/id/attempt/version`。
-4. 恢复只按 AgentRun 已发布的精确 head 读取，禁止读取 Saver latest，也禁止对账 Worker根据未发布 candidate 反向推进 Run。candidate 写入后、head 发布前崩溃时重做节点；幂等键与 Receipt 保护业务副作用。
-5. 续租或 head 发布失败立即取消 graph/LLM task。旧 Worker 的迟到写即使留在旧 namespace，也不可覆盖新 owner；未发布 candidate 只按 TTL 清理。
-6. 若 Run 显示运行中但 head 未推进，检查租约；过期后重新领取，从已发布 head 开启新 attempt。Run 状态投影落后时，只能基于已发布 head、RunEvent 和 fencing identity 对账。
-7. 领域副作用通过 idempotency key、Receipt 和 Outbox 对账，不能只看 checkpoint。
-8. 图版本或 state schema 不兼容时进入 manual_repair，不自动猜测迁移。
-
-业务表继续由 Alembic 管理；Checkpointer 表由 langgraph-checkpoint-postgres 自带的迁移维护。根据[官方 AsyncPostgresSaver 实现](https://github.com/langchain-ai/langgraph/blob/main/libs/checkpoint-postgres/langgraph/checkpoint/postgres/aio.py)，部署初始化需要在受控的单实例步骤中显式执行 await checkpointer.setup()；就绪检查再确认迁移完成，避免多个 Worker 启动时争抢建表。
-
-手工创建 psycopg 连接时配置 autocommit=True 和 row_factory=dict_row；使用官方 from_conn_string 时也要通过集成测试确认连接池行为。Checkpointer 使用独立的受限数据库角色；若放入独立 schema，需要固定并验证所有连接的 search_path。
-
-根据 [LangGraph Checkpoint 安全公告](https://github.com/langchain-ai/langgraph/security/advisories/GHSA-g48c-2wqr-h844)，生产环境启用 LANGGRAPH_STRICT_MSGPACK=true，或为序列化器显式设置 allowed_msgpack_modules 白名单；不启用 pickle fallback。Checkpoint store 按完整性敏感数据管理，并定义 TTL、归档、加密、删除和凭证轮换流程。
-
-### A.6 待完成的迁移验收事项
-
-- 持续验证 JobPostingExtractor.extract、ResumeExtractor.extract 和 Reviewer 的公开签名与 Outcome。
-- 验证 raw_response 的框架无关、带版本 envelope 可以被已有数据集导出读取。
-- 已完成：岗位、简历、Dataset、字段重标恢复和 Skill 复核缓存绑定 runtime_version、graph_version 与 structured_output_strategy；后续逐 Provider 回归该隔离边界。
-- 健康检查继续通过 StructuredLLMRuntime 发出最小请求。
-- 补齐并验收 LLMTimeoutError、LLMRateLimitError、LLMTransportError、LLMInvalidOutputError 和 LLMBudgetExceededError 等稳定分类。
-- 建立冻结的语义 golden 集和可重复评测；旧 Pydantic AI 路径已移除，不能再把尚不存在的双跑结果写成已完成 shadow 证据。
-
-### A.7 详细里程碑
-
-| 阶段 | LangGraph 与平台轨 | 人岗匹配与知识轨 | 退出条件 |
-| --- | --- | --- | --- |
-| M0 结构迁移（已完成） | 四条叶子流程迁移、健康检查与 DI 调整、Pydantic AI 移除 | 保持现有 matching/recommendation Service 与 API | 四条叶子流程统一走 LangGraph，结构与公开 API 回归通过 |
-| M1 迁移验收 | 固化语义 golden 集、Provider 能力、稳定错误模型并回归现有 fingerprint 隔离 | 冻结 E0 匹配输出、固定 Rubric 与追问样例 | 有可重复的语义、时延和成本基线；不把结构回归写成语义等价 |
-| M1.5 F1a 控制面（已完成） | 五张 Agent 表、Repository/Service、七个 `/agent` API、哈希链事件、幂等与事务 Outbox | 只冻结 `ask_me` 控制契约，不注册真实业务 Tool | Session/只读控制面可用；执行设施未就绪时创建与恢复 Run 必须 503 |
-| M1.6 F1b 执行骨架（代码与单测已完成） | AsyncPostgresSaver、RunLease/Recovery、attempt fencing、精确 checkpoint、Worker、逐外部调用重新鉴权与运行探针 | Tool Registry 保持为空 | Alembic 0030 + 显式 checkpoint setup + Worker 三项就绪后才接单；旧 owner 不能发布权威 head |
-| M2 `ask_me` 产品根图 | ContextAssembler、输入/Decision durable wait、消息恢复和事件结果投影 | 接入 E0 预览和 run-local evidence block | 一次运行可等待用户并恢复，且不依赖 RAG |
-| M3 首个产品闭环 | Action Digest、重新鉴权、幂等 Tool、Receipt 和审计 | 接入唯一 R2 Tool `matching.create_match` | 拒绝不写入；批准只创建一个匹配；其他模式被 API 拒绝 |
-| M3.5 D9 AI Decision | DecisionAuthority、ModeGrant、RunDecisionGrant、execution gate 和 AI Approval Reviewer | 发布 `matching.create_match@2`，业务语义不变 | 授权内 AI approve/deny 是正式 Decision；撤权、超界或不确定时不产生副作用 |
-| M4 知识试验 | Grep/RAG 统一契约、Workspace 隔离和 shadow 观测 | 评测项目解释、证据缺口和引用质量 | 相对 E0/Grep 的增益通过专家盲评后才进入产品链路 |
-| M5 扩展 | 收敛图版本、保留期、性能和运维 | 单独评审证据型评价、记忆和 `full_access` | 每项新能力达到独立安全、质量和成本门槛 |
-
-## 附录 B：RAG 知识与索引设计
-
-### B.1 知识对象
-
-知识以完整对象作为基本索引单元，避免把一个行为锚点或问题卡任意切断。长文档先整理为可审核的知识对象，再按语义段落生成检索文本。
-
-建议的核心对象：
-
-- OccupationProfile：职业、职责、任务和常见环境。
-- SkillCard：定义、前置能力、相邻技能、熟练度证据和反例。
-- ProjectArchetype：项目目标、常见约束、技术挑战、规模指标和失败模式。
-- TechnicalCapabilityCard：某技术在真实项目中的典型用途、取舍和验证方式。
-- RoleCompetencyProfile：岗位族、职级、能力维度和要求。
-- AssessmentRubric：criterion、行为锚点、权重、硬性条件和证据要求。
-- QuestionCard：触发条件、主问题、追问、预期证据、风险和适用岗位。
-- CareerPath：岗位迁移、技能前置和实践建议。
-- PolicyCard：许可、隐私、公平性和地区适用边界。
-
-### B.2 关键元数据
-
-每个知识对象至少包含：
-
-- knowledge_id、type、version、status、effective_from、effective_to；
-- workspace_id、scope、audience、required_permissions、purpose；
-- occupation_refs、skill_refs、project_type_refs、level_refs、industry_refs；
-- locale、region、source_uri、license、reviewer、approved_at；
-- content_hash、embedding_model、index_version；
-- sensitivity、pii_class、deletion_state。
-
-正式 Rubric 使用精确 ID 和版本加载。语义检索只用于补充技能解释、项目知识和相关问题，不用于“猜出最接近的评分标准”。
-
-### B.3 检索架构
-
-~~~mermaid
-flowchart LR
-    Q["项目 Evidence 或评价问题"] --> FILTER["Workspace、用途、受众、版本过滤"]
-    FILTER --> HYBRID["Qdrant<br/>dense + sparse"]
-    HYBRID --> RERANK["小候选集 rerank"]
-    RERANK --> EXPAND["Neo4j<br/>按关系白名单扩展 1～2 跳"]
-    EXPAND --> HYDRATE["PostgreSQL<br/>回填正式知识对象"]
-    HYDRATE --> ANSWER["带版本和引用的上下文"]
-~~~
-
-检索过程：
-
-1. PostgreSQL 保存知识对象、审核状态、版本和权限，是权威来源。
-2. Qdrant 同时进行稠密和稀疏召回，使用 RRF 合并；候选集较小时再 rerank。
-3. Neo4j 从已召回的语义锚点出发，只沿批准的关系做 1～2 跳扩展。
-4. 最终内容从 PostgreSQL 回填，避免把向量索引中的过期文本当成正式知识。
-
-### B.4 索引发布与删除
-
-建议使用 Outbox 驱动索引：
-
-1. 领域专家提交知识草稿。
-2. 审核发布后，PostgreSQL 生成不可变版本和 knowledge_published 事件。
-3. Index Worker 生成 sparse/dense 表示，upsert Qdrant，并更新 Neo4j 投影。
-4. 成功后记录 index_version、向量模型、内容 hash 和 receipt。
-5. 更新或撤回知识时产生新事件，不在原版本上静默覆盖。
-6. 删除时先禁止新检索，再删除 Qdrant 与 Neo4j 投影，并保存删除证明。
-
-检索只允许 status=published 且版本有效的知识。索引 lag、失败和不一致要有独立监控。
-
-### B.5 角色可见性
-
-| 角色 | 可见知识 | 主要限制 |
-| --- | --- | --- |
-| 候选人 | 公开技能解释、个人评价依据和适合公开的问题说明 | 不显示内部风险规则、标准答案或其他候选人数据 |
-| 招聘者 | 岗位 Rubric、项目与技能知识、评价解释 | 受岗位、Workspace 和用途限制 |
-| 面试官 | 已分配岗位的问题卡和评分锚点 | 只读当前面试所需内容 |
-| 知识审核员 | 草稿、来源、许可和评审记录 | 需要专门配置权限 |
-| 管理员 | 发布、撤回和索引运维元数据 | 不因管理权限自动获得候选人内容访问权 |
-
-### B.6 RAG 评测
-
-至少建立四类评测集：
-
-- 检索：Recall@K、MRR、nDCG、版本命中、Workspace 与 audience 隔离。
-- 项目理解：关键缺口召回率、错误假设率、追问信息增益。
-- 评分：Evidence 对齐、Rubric 锚点一致性、缺证据 abstain 和人工接受率。
-- 系统：索引新鲜度、删除传播、延迟、费用和降级可见性。
-
-检索命中率只说明找到了相关内容。最终评测还要检查结论是否同时有候选人证据和有效知识依据。
-
-## 附录 C：权限、Tool 与审计细节
-
-### C.1 Tool 注册
-
-每个 Tool 建议声明：
-
-- name、version、description；
-- input_schema、output_schema；
-- required_permissions、allowed_resource_types；
-- risk_level、approval_policy；
-- idempotency_strategy、timeout、max_result_bytes；
-- pii_class、egress_policy、audit_level；
-- retry_policy、compensation_strategy。
-
-Tool 列表在进入模型上下文前按 actor、workspace、purpose 和资源范围裁剪。执行时再次做参数级鉴权，防止模型构造未授权 ID。
-
-### C.2 风险分级
-
-| 风险级别 | 示例 | 默认策略 |
-| --- | --- | --- |
-| R0 | 读取当前用户已获授权的摘要 | 可直接执行并记录 |
-| R1 | 生成草案、保存个人偏好 | 按 Workspace 策略执行 |
-| R2 | 写回评价、创建任务、推进可逆状态 | 需要用户确认或规则允许的代审批 |
-| R3 | 删除、批量导出、外发敏感数据、不可逆变更 | 强制人工审批；denylist 动作不注册为 Tool |
-
-审批摘要和实际动作通过 Action Digest 绑定。摘要至少覆盖 tool、规范化参数 hash、资源 ID 与版本、actor、workspace、purpose、risk、policy_version、过期时间和 nonce。
-
-首期 denylist 至少包括删除 Workspace、修改凭证、修改成员或角色权限、跨 Workspace 操作和批量外发候选人敏感数据。即使用户本人具备相应管理权限，这些动作也不进入 Agent Tool Registry。
-
-### C.3 短期委托令牌
-
-Agent 独立部署后，内部 HTTP 使用短期 delegation token。令牌只携带 actor_id、workspace_id、run_id、允许的 action、资源范围、purpose、过期时间和 nonce。领域服务不能只信任令牌声明，还要根据当前数据库状态重新鉴权。
-
-### C.4 行为事件
-
-建议事件类型：
-
-- run.created、run.claimed、run.cancelled、run.completed；
-- node.started、node.completed、node.failed；
-- llm.requested、llm.completed、llm.repaired、llm.degraded；
-- rag.queried、rag.reranked、knowledge.hydrated；
-- approval.requested、approval.granted、approval.denied；
-- tool.authorized、tool.started、tool.receipted、tool.failed；
-- interrupt.created、interrupt.resumed；
-- budget.warning、budget.exceeded、no_progress.detected。
-
-事件中记录结构化摘要和 hash。RAG 事件默认保存 query 的脱敏摘要、query_hash、过滤条件、知识 ID、分数和索引版本；原始 query 仅在确有复盘需要时进入短期加密 Artifact。
-
-Security Audit 使用单独的受限写入角色，应用侧不提供 UPDATE/DELETE 路径。事件按 Run 使用连续序号，可选增加 previous_event_hash 形成 hash chain。Tool 副作用、receipt 与 audit_outbox 在同一领域事务中提交，再异步归档到只追加存储；归档任务定期校验序号、hash chain 和 receipt 覆盖率。模型文本与敏感材料使用独立的数据保留策略。
-
-### C.5 数据模型草案
-
-> D9 同步：本节旧的审批/事件表草案已由 [agent-foundation-framework.md](./agent-foundation-framework.md) 第 12 节取代。下列为同步后的 Agent Control Plane，当前仍全部属于待实现契约。
-
-Agent Control Plane：
-
-- agent_sessions
-- agent_messages
-- agent_runs
-- agent_run_leases
-- agent_supervision_sessions
-- agent_run_events
-- agent_authorization_snapshots
-- identity_workspace_execution_gates
-- agent_workspace_policies
-- agent_workspace_decision_authorities
-- agent_mode_grants
-- agent_run_decision_grants
-- agent_run_execution_grants
-- agent_tool_invocations
-- agent_action_requests
-- agent_action_decisions
-- agent_ai_review_attempts
-- agent_tool_receipts
-- agent_tool_dispatches
-- agent_artifacts
-
-Knowledge Plane：
-
-- knowledge_objects
-- knowledge_versions
-- knowledge_reviews
-- knowledge_index_receipts
-- assessment_rubrics
-- question_cards
-
-Assessment Plane：
-
-- assessments
-- assessment_dimensions
-- assessment_evidence_links
-- assessment_knowledge_links
-- clarification_questions
-- clarification_answers
-
-表名为设计草案，实施前需要结合现有 Base.metadata、迁移头和领域模型评审。
-
-### C.6 API 草案
-
-> D9 同步：F1a 七个控制 API 的正式 OpenAPI 已实现；下表中的 message/decision/Authority/Grant 路径仍是后续草案。路径相对已有 `/api/v1` server base 表达，完整 Authority/Grant revision 契约以基础框架第 14 节为准。
-
-| Method | Path | 用途 |
-| --- | --- | --- |
-| POST | /agent/sessions | 创建会话 |
-| POST | /agent/sessions/{session_id}/runs | 原子创建 Run、监督会话、首 Event 和 Outbox |
-| GET | /agent/runs/{run_id} | 查询状态、预算和监督摘要 |
-| GET | /agent/runs/{run_id}/events | fetch stream 或分页读取事件 |
-| POST | /agent/runs/{run_id}/messages | 提交回答或补充材料 |
-| POST | /agent/runs/{run_id}/pause\|resume\|cancel | 控制运行，恢复前重新鉴权 |
-| POST | /agent/actions/{action_id}/decision | 提交人工 ActionDecision，服务端注入 actor/source |
-| GET/POST | /agent/decision-authorities | 查询或创建 Authority revision |
-| GET/POST | /agent/mode-grants | 查询或创建 ModeGrant revision |
-| POST | /assessments/person-job | 发起人岗评价 |
-| GET | /assessments/{assessment_id} | 读取双引用评价 |
-| POST | /knowledge/objects | 创建知识草稿 |
-| POST | /knowledge/objects/{id}/publish | 审核发布 |
-
-接口需要经过静态契约、运行时 Router、权限和数据库模型的跨层评审后才能进入正式 OpenAPI。
-
-## 附录 D：可靠性、开源参考与测试门槛
-
-### D.1 无进展与周期检测
-
-循环检测分为两个信号：
-
-~~~text
-action_signature = hash(
-  graph_version,
-  node_name,
-  action_or_tool,
-  normalized_args,
-  retrieved_knowledge_ids,
-  pending_question_ids
-)
-
-progress_fingerprint = hash(
-  evidence_ids_and_versions,
-  assessment_state,
-  approval_state,
-  tool_receipts,
-  result_digest
-)
-~~~
-
-progress_fingerprint 只包含业务进展，排除 retry 次数、时间戳、事件序号和 trace_id。Provider 限流、网络超时等基础设施 RetryPolicy 单独计数，不进入 no-progress 阈值。
-
-运行时保存一个有限窗口：相同 action_signature 在 progress_fingerprint 不变时重复，或窗口中出现 A→B→A→B 等短周期，达到阈值后终止。Tool receipt 显示动作已成功时，后续节点只能读取结果，不能再次执行副作用。
-
-### D.2 预算默认值
-
-| 项目 | 人岗匹配初始值 |
+| 范围 | 当前状态 |
 | --- | --- |
-| 图步数 | 32 |
-| 模型调用 | 8 |
-| Tool 调用 | 16 |
-| RAG 调用 | 0（首个 `ask_me` 切片） |
-| query rewrite | 0（首个 `ask_me` 切片） |
-| 结构化 repair | 1～2 |
-| 正式写操作 | 1 |
-| 委派深度 | 1 |
+| LangGraph 叶子流程 | 已迁移；语义 golden、Provider 能力矩阵和稳定错误模型仍需专项验收 |
+| Agent F0/F1a/F1b/F1c | 纯内核、持久控制面、可恢复执行骨架、结构化 input wait/消息恢复已实现 |
+| Action/Decision、真实业务 Tool | 尚未接入产品闭环 |
+| RAG、长期记忆、`review_for_me`、`full_access` | 后续独立评测和安全评审，不属于首个 `ask_me` 切片 |
+| 真实 PostgreSQL Agent 验收 | 仍需应用 Alembic 0030、checkpoint setup，并执行部署前并发/恢复验证 |
 
-预算由根图统一分配。并行节点发出前先预留总预算，避免多个分支同时超额。还应保留少量收尾预算，用于生成失败摘要、保存可恢复状态和向用户解释下一步。
-
-### D.3 降级原则
-
-降级必须在结果中显式可见：
-
-- rerank 不可用时，可返回未重排候选，但标记 retrieval_degraded。
-- 非关键解释模型不可用时，可切换批准的小模型，并记录 model_degraded。
-- 正式 Rubric 缺失或版本无效时，只能返回描述性分析，不能给正式分数。
-- 权限服务、审批策略或幂等 receipt 不可确认时，不执行写操作。
-- 知识检索失败且问题依赖领域知识时，转人工或 abstain。
-
-### D.4 开源项目参考
-
-| 项目 | 可借鉴机制 | ARTIFEX 的使用方式 |
-| --- | --- | --- |
-| LangGraph | recursion limit、interrupt、checkpoint、subgraph 和 fault tolerance | 作为主编排运行时 |
-| AutoGen | MaxMessage、Timeout、Token、TextMention 等组合终止条件 | 参考多条件终止设计 |
-| CrewAI | max_iter、max_execution_time、max_rpm | 参考单 Agent 资源上限 |
-| OpenHands | 会话状态、外部停止和工具执行状态 | 参考运行控制和可恢复状态 |
-
-这些开源机制覆盖技术层终止，业务终态、权限和副作用幂等仍由 ARTIFEX 处理。完整的循环治理由 Run 预算、无进展检测、外部取消和领域 receipt 共同完成。
-
-### D.5 Multi-Agent 准入条件
-
-新增领域 Agent 需要同时满足：
-
-- 领域任务有独立输入、输出和评测集；
-- 并行或专业化带来可测量的质量、时延或成本收益；
-- 独立上下文能够减少信息污染或权限暴露；
-- 每个 Agent 有单独预算、Tool allowlist 和确定终止条件；
-- 委派深度固定为 1，子 Agent 不能继续创建 Agent。
-
-### D.6 测试与发布门槛
-
-迁移测试状态：
-
-- 已覆盖：四条工作流的成功路径、Schema 边界、Evidence allowlist、上下文校验、repair 超限，以及公开 API / Outcome 的结构回归。
-- 已覆盖：源码、依赖、健康检查和测试替身中的 pydantic_ai 清零检查。
-- 待验收：逐 Provider 的能力矩阵、Usage、超时与稳定错误映射。
-- 待验收：冻结语义 golden 集后的结果质量、时延与成本比较；当前没有可声称完成的 old-vs-new shadow 结果。
-- 待产品切片实现：ProposedAction 到 ToolCall 的确定性映射、未知 action_id 和非法参数拒绝。
-
-安全测试：
-
-- 跨 Workspace、越资源 ACL、过期授权、撤权后恢复和伪造资源 ID。
-- 首期 `ask_me` 的 R0～R2 审批矩阵、Action Digest 参数变更、审批过期、恢复后重新鉴权和 R3 不注册。
-- 后续模式只有进入实现阶段后，才增加 `review_for_me` Reviewer 超时/策略变化以及 `full_access` 选择权限、过期、撤权和 denylist 测试。
-- Prompt injection、检索污染、敏感输出和 Tool 结果注入。
-- Security Audit 禁止修改删除、事件序号/hash 校验和 receipt/audit_outbox 事务一致性。
-
-RAG 与匹配测试：
-
-- Rubric 精确版本加载、错误版本拒绝和知识撤回。
-- Qdrant filter 与 PostgreSQL 回填的双重权限校验。
-- 项目缺口识别、问题信息增益、Evidence/Rubric 对齐和缺证据 abstain。
-- 不同群体的追问频率、评分差异和人工复核。
-
-可靠性测试：
-
-- recursion limit、费用、token、时间、RAG、Tool 和 repair 预算。
-- 连续同调用、A→B→A→B 交替循环、状态不变和结果集不变。
-- 限流与网络 RetryPolicy 不误计入业务无进展阈值。
-- interrupt 前后崩溃、重复恢复、Worker 抢占和租约丢失。
-- candidate checkpoint 已提交但权威 head 未发布，以及 head 已发布但 Run 状态投影未更新的对账。
-- 用 barrier 排列“LLM 在途、旧 Worker 丢 lease、新 owner 跨 namespace seed 恢复、旧节点迟到返回”，同时验证 channel blobs、pending sends/writes 和 interrupt 状态；旧 namespace 的 candidate 永远不会成为权威 head。
-- Tool 成功但响应丢失、重复投递、receipt 查询和 Outbox 恢复。
-- checkpointer.setup 部署初始化、连接参数和 strict msgpack 白名单。
-
-当前相关回归基线已执行以下用例：
-
-~~~text
-tests/unit/test_extraction.py
-tests/unit/test_llm_model.py
-tests/unit/test_resumes.py
-tests/unit/test_skill_abstain_reviewer.py
-tests/unit/test_field_relabel.py
-tests/unit/test_qdrant.py
-tests/unit/test_ioc.py
-~~~
-
-2026-08-12 在当前工作区重新执行上述七个文件，基线结果为 232 passed。该结果只证明所列结构、Schema 和公开 API 回归通过，不证明旧新实现语义等价、稳定错误模型、RAG 或产品 Agent 能力已经完成。
+这份报告中的“已实现”只表示当前代码和单测已有对应路径；不能把静态 OpenAPI、架构草图或结构回归当作线上可用或语义质量已证明。
 
 ## 参考资料
 
 - [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
 - [LangGraph Persistence](https://docs.langchain.com/oss/python/langgraph/persistence)
 - [LangGraph Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
-- [LangGraph Subgraphs](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)
-- [LangGraph Fault tolerance](https://docs.langchain.com/oss/python/langgraph/fault-tolerance)
-- [LangGraph Backward compatibility](https://docs.langchain.com/oss/python/langgraph/backward-compatibility)
-- [LangGraph AsyncPostgresSaver source](https://github.com/langchain-ai/langgraph/blob/main/libs/checkpoint-postgres/langgraph/checkpoint/postgres/aio.py)
-- [LangGraph checkpoint deserialization security advisory](https://github.com/langchain-ai/langgraph/security/advisories/GHSA-g48c-2wqr-h844)
-- [OpenAI Codex Agent approvals & security](https://learn.chatgpt.com/docs/agent-approvals-security)
 - [O*NET Content Model](https://www.onetcenter.org/content.html)
-- [ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco)
-- [SFIA 9](https://sfia-online.org/en/sfia-9/sfia-9?set_language=en)
-- [SFIA licensing](https://sfia-online.org/en/about-sfia/licensing-sfia/using-and-licensing-sfia)
-- [AutoGen Termination](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html)
-- [CrewAI Agent attributes](https://docs.crewai.com/en/concepts/agents)
-- [OpenHands conversation state](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/state.py)
+- [ESCO](https://esco.ec.europa.eu/en/about-esco)

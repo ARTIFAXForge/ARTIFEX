@@ -108,6 +108,9 @@ class AgentRunRuntimeRepository(Protocol):
         retry_at: datetime | None,
         error_code: str | None,
         terminal_reason: str | None,
+        pending_input: Mapping[str, Any] | None,
+        checkpoint_head_version: int | None,
+        final_response: str | None,
         max_recoveries: int,
     ) -> AgentAttemptSettlementResult | None: ...
 
@@ -138,6 +141,9 @@ class AttemptOutcome:
     state: Mapping[str, object] = field(default_factory=dict)
     budget: Mapping[str, object] = field(default_factory=dict)
     error: str | None = None
+    pending_input: Mapping[str, object] | None = None
+    checkpoint_head_version: int | None = None
+    final_response: str | None = None
 
 
 class GraphAttemptRunner(Protocol):
@@ -146,9 +152,7 @@ class GraphAttemptRunner(Protocol):
     async def run_attempt(self, claim: RunLeaseClaim) -> AttemptOutcome: ...
 
 
-AgentRunRuntimeRepositoryFactory = Callable[
-    [AsyncSession], AgentRunRuntimeRepository
-]
+AgentRunRuntimeRepositoryFactory = Callable[[AsyncSession], AgentRunRuntimeRepository]
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -227,9 +231,7 @@ class AgentWorker:
         if max_recoveries < 1:
             raise ValueError("Agent max recoveries must be positive")
         if retry_base_seconds <= 0 or retry_max_seconds < retry_base_seconds:
-            raise ValueError(
-                "Agent retry delays require 0 < base <= maximum"
-            )
+            raise ValueError("Agent retry delays require 0 < base <= maximum")
 
         self._session_factory = session_factory
         self._graph_runner = graph_runner
@@ -526,9 +528,7 @@ class AgentWorker:
         if disposition is RunWakeupDisposition.MISSING:
             outbox_repository.mark_failed(
                 event,
-                error=AgentWakeupHandoffError(
-                    "Agent wakeup references a missing Run"
-                ),
+                error=AgentWakeupHandoffError("Agent wakeup references a missing Run"),
             )
             return True
         if disposition is RunWakeupDisposition.RECOVERY_EXHAUSTED:
@@ -585,6 +585,25 @@ class AgentWorker:
                     retry_at=retry_at,
                     error_code=error_code,
                     terminal_reason=terminal_reason,
+                    pending_input=(
+                        result.pending_input
+                        if outcome is AgentAttemptOutcome.WAITING_INPUT
+                        else None
+                    ),
+                    checkpoint_head_version=(
+                        result.checkpoint_head_version
+                        if outcome
+                        in {
+                            AgentAttemptOutcome.WAITING_INPUT,
+                            AgentAttemptOutcome.COMPLETED,
+                        }
+                        else None
+                    ),
+                    final_response=(
+                        result.final_response
+                        if outcome is AgentAttemptOutcome.COMPLETED
+                        else None
+                    ),
                     max_recoveries=self._max_recoveries,
                 )
                 if settled is None:
@@ -609,6 +628,18 @@ class AgentWorker:
             return AgentAttemptOutcome.PAUSED, None, None, None
 
         if result.status is AttemptOutcomeStatus.COMPLETED:
+            if (
+                not isinstance(result.final_response, str)
+                or not result.final_response.strip()
+                or result.checkpoint_head_version is None
+                or result.checkpoint_head_version < 1
+            ):
+                return (
+                    AgentAttemptOutcome.FAILED,
+                    None,
+                    "AGENT_COMPLETION_BOUNDARY_INVALID",
+                    "failed",
+                )
             return AgentAttemptOutcome.COMPLETED, None, None, "completed"
         if result.status is AttemptOutcomeStatus.FAILED:
             return (
@@ -618,12 +649,20 @@ class AgentWorker:
                 "failed",
             )
         if result.status is AttemptOutcomeStatus.WAITING:
-            # F1b has no durable Action/Input object yet. Releasing a lease in
-            # an unrepresented wait would strand the Run, so fail closed.
+            # Waiting is releasable only when the graph published a concrete,
+            # checkpoint-bound input request.  A bare WAITING result would
+            # strand the Run without a resumable product object, so it still
+            # fails closed.
+            if (
+                result.pending_input is not None
+                and result.checkpoint_head_version is not None
+                and result.checkpoint_head_version > 0
+            ):
+                return AgentAttemptOutcome.WAITING_INPUT, None, None, None
             return (
                 AgentAttemptOutcome.FAILED,
                 None,
-                "AGENT_WAIT_BOUNDARY_UNAVAILABLE",
+                "AGENT_WAIT_BOUNDARY_INVALID",
                 "failed",
             )
         if result.status is AttemptOutcomeStatus.CANCELLED:

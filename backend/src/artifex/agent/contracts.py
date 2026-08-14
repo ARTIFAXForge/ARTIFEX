@@ -35,6 +35,24 @@ Identifier = Annotated[
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
     ),
 ]
+InputQuestionIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=200,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+    ),
+]
+PendingInputIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+    ),
+]
 ToolName = Annotated[
     str,
     StringConstraints(
@@ -156,10 +174,12 @@ class ObservationStatus(StrEnum):
 class PlannerTurnKind(StrEnum):
     FINAL = "final"
     TOOL_CALLS = "tool_calls"
+    INPUT_REQUEST = "input_request"
 
 
 class TerminalReason(StrEnum):
     COMPLETED = "completed"
+    WAITING_INPUT = "waiting_input"
     WAITING_HUMAN = "waiting_human"
     WAITING_AI = "waiting_ai"
     DENIED = "denied"
@@ -289,23 +309,133 @@ class ProposedToolCall(StrictContract):
     arguments: dict[str, JsonValue]
 
 
+class AgentInputOption(StrictContract):
+    """One optional convenience choice; free-text answers remain valid."""
+
+    label: NonEmptyString
+    description: NonEmptyString | None = None
+
+
+class AgentInputQuestion(StrictContract):
+    """A bounded, read-only clarification question proposed by the Planner."""
+
+    question_id: InputQuestionIdentifier
+    prompt: NonEmptyString
+    options: tuple[AgentInputOption, ...] = ()
+
+    @field_validator("options")
+    @classmethod
+    def validate_options(
+        cls,
+        values: tuple[AgentInputOption, ...],
+    ) -> tuple[AgentInputOption, ...]:
+        if values and not 2 <= len(values) <= 4:
+            raise ValueError("question options must contain between 2 and 4 items")
+        labels = [item.label for item in values]
+        if len(labels) != len(set(labels)):
+            raise ValueError("question option labels must be unique")
+        return values
+
+
+class ProposedInputRequest(StrictContract):
+    """Planner-owned question proposal without server-owned correlation data."""
+
+    questions: tuple[AgentInputQuestion, ...]
+
+    @field_validator("questions")
+    @classmethod
+    def validate_questions(
+        cls,
+        values: tuple[AgentInputQuestion, ...],
+    ) -> tuple[AgentInputQuestion, ...]:
+        if not 1 <= len(values) <= 3:
+            raise ValueError("input request must contain between 1 and 3 questions")
+        question_ids = [item.question_id for item in values]
+        if len(question_ids) != len(set(question_ids)):
+            raise ValueError("input request question ids must be unique")
+        return values
+
+
+class AgentInputRequest(ProposedInputRequest):
+    """Server-correlated request stored in graph state and persistence."""
+
+    pending_input_id: PendingInputIdentifier
+    pending_input_version: PositiveInt
+
+
+class AgentInputResponse(StrictContract):
+    """A response bound to one exact pending request and version."""
+
+    pending_input_id: PendingInputIdentifier
+    pending_input_version: PositiveInt
+    answers: dict[InputQuestionIdentifier, NonEmptyString]
+
+    @field_validator("answers")
+    @classmethod
+    def normalize_answers(
+        cls,
+        values: dict[str, str],
+    ) -> dict[str, str]:
+        if not values:
+            raise ValueError("input response requires at least one answer")
+        return dict(sorted(values.items()))
+
+
+class AgentInputExchange(StrictContract):
+    """Completed clarification supplied to the next Planner turn as data."""
+
+    request: AgentInputRequest
+    response: AgentInputResponse
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> AgentInputExchange:
+        if (
+            self.response.pending_input_id != self.request.pending_input_id
+            or self.response.pending_input_version != self.request.pending_input_version
+        ):
+            raise ValueError("input response does not match its pending request")
+        expected = {question.question_id for question in self.request.questions}
+        if set(self.response.answers) != expected:
+            raise ValueError(
+                "input response must answer every pending question exactly"
+            )
+        return self
+
+
 class PlannerTurn(StrictContract):
     schema_version: Literal["artifex-agent/1.0"] = AGENT_CONTRACT_VERSION
     kind: PlannerTurnKind
     final_response: NonEmptyString | None = None
     tool_calls: tuple[ProposedToolCall, ...] = ()
+    input_request: ProposedInputRequest | None = None
 
     @model_validator(mode="after")
     def validate_turn_shape(self) -> PlannerTurn:
         if self.kind is PlannerTurnKind.FINAL:
-            if self.final_response is None or self.tool_calls:
+            if (
+                self.final_response is None
+                or self.tool_calls
+                or self.input_request is not None
+            ):
                 raise ValueError("final turn requires only final_response")
             return self
-        if self.final_response is not None or not self.tool_calls:
-            raise ValueError("tool_calls turn requires at least one tool call")
-        call_ids = [call.call_id for call in self.tool_calls]
-        if len(call_ids) != len(set(call_ids)):
-            raise ValueError("tool call ids must be unique within a turn")
+        if self.kind is PlannerTurnKind.TOOL_CALLS:
+            if (
+                self.final_response is not None
+                or not self.tool_calls
+                or self.input_request is not None
+            ):
+                raise ValueError("tool_calls turn requires only tool calls")
+            call_ids = [call.call_id for call in self.tool_calls]
+            if len(call_ids) != len(set(call_ids)):
+                raise ValueError("tool call ids must be unique within a turn")
+            return self
+        if (
+            self.final_response is not None
+            or self.tool_calls
+            or self.input_request is None
+        ):
+            raise ValueError("input_request turn requires only an input request")
         return self
 
 
@@ -422,6 +552,7 @@ class PlannerRequest(StrictContract):
     mode: SupervisionMode
     user_message: NonEmptyString
     observations: tuple[ToolObservation, ...]
+    input_exchanges: tuple[AgentInputExchange, ...] = ()
     tools: tuple[ToolCatalogEntry, ...]
     turn_number: PositiveInt
     remaining_llm_requests: PositiveInt
@@ -451,6 +582,7 @@ class AgentRunResult(StrictContract):
     terminal_reason: TerminalReason
     final_response: str | None = None
     pending_call_id: str | None = None
+    pending_input: AgentInputRequest | None = None
     error_code: str | None = None
     observations: tuple[ToolObservation, ...] = ()
     budget_state: BudgetState
@@ -461,6 +593,11 @@ __all__ = [
     "AGENT_CONTRACT_VERSION",
     "ActionDigestPayload",
     "AdmissionRoute",
+    "AgentInputExchange",
+    "AgentInputOption",
+    "AgentInputQuestion",
+    "AgentInputRequest",
+    "AgentInputResponse",
     "AgentAuthorizationSnapshot",
     "AgentBudget",
     "AgentRunRequest",
@@ -477,6 +614,7 @@ __all__ = [
     "PlannerRequest",
     "PlannerTurn",
     "PlannerTurnKind",
+    "ProposedInputRequest",
     "ProposedToolCall",
     "RedactionPolicy",
     "ReconciliationStrategy",

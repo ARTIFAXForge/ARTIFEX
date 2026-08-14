@@ -13,7 +13,7 @@ tags:
   - name: authentication
     description: 可配置登录方式、会话、第三方 SSO 和首次 owner 初始化
   - name: agent
-    description: Agent 会话、运行控制和事件重放
+    description: Agent 会话、结构化追问、运行控制和持久化重放
   - name: organizations
     description: Organization、Workspace、成员和 API Key 管理
   - name: data-sources
@@ -138,6 +138,54 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /agent/sessions/{session_id}/messages:
+    get:
+      tags: [agent]
+      summary: 按序号重放本人 Agent 会话消息
+      description: >-
+        返回会话内持久化的用户消息、结构化输入请求、输入回答和最终助手消息。
+        结果严格按 sequence 升序排列，只返回 sequence 大于 after_sequence 的消息；
+        内部哈希、幂等键和请求标识不会暴露。
+      operationId: listAgentSessionMessages
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - name: after_sequence
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Agent 会话消息页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentMessagePageResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-session-messages.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /agent/runs/{run_id}:
     get:
       tags: [agent]
@@ -161,6 +209,64 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /agent/runs/{run_id}/messages:
+    post:
+      tags: [agent]
+      summary: 回答本人 Agent Run 的当前结构化追问
+      description: >-
+        回答必须同时绑定 pending_input_id、pending_input_version 和已发布的
+        checkpoint version。服务在一个事务内校验挂起点、持久化输入回答与事件、
+        清除挂起状态并通过 Outbox 重新排队。Idempotency-Key 在当前 Workspace
+        与 Agent Session 内唯一；相同请求返回当前 Run 快照，不同请求返回 409。
+        该接口只提交追问答案，不代表审批。
+      operationId: submitAgentRunMessage
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitAgentMessageRequest"
+            examples:
+              default:
+                externalValue: ./examples/agent-message-submit-request.json
+      responses:
+        "202":
+          description: 输入回答已持久化，Run 已重新排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-message-accepted.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 幂等键载荷冲突，或挂起输入、问题集合、Checkpoint 已变化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Agent 暂停接收新的输入回答；相同幂等请求仍可重放
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /agent/runs/{run_id}/events:
     get:
@@ -2159,7 +2265,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: 在当前 Workspace、Agent Session 与 actor 范围内标识一次 Run 创建请求
+      description: 在当前 Workspace、Agent 资源与 actor 范围内标识一次写请求
       schema:
         type: string
         minLength: 1
@@ -2478,6 +2584,39 @@ components:
           minLength: 1
           maxLength: 1000
 
+    SubmitAgentMessageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - pending_input_id
+        - pending_input_version
+        - expected_checkpoint_version
+        - answers
+      properties:
+        pending_input_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        pending_input_version:
+          type: integer
+          minimum: 1
+        expected_checkpoint_version:
+          type: integer
+          minimum: 1
+        answers:
+          type: object
+          minProperties: 1
+          maxProperties: 3
+          propertyNames:
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 20000
+
     AgentSessionData:
       type: object
       additionalProperties: false
@@ -2522,6 +2661,9 @@ components:
         - revision
         - command_sequence
         - last_event_sequence
+        - pending_input_id
+        - pending_input_version
+        - checkpoint_version
         - budget_limits
         - budget_usage
         - terminal_reason
@@ -2559,6 +2701,14 @@ components:
           minimum: 0
         last_event_sequence:
           type: integer
+          minimum: 0
+        pending_input_id:
+          type: [string, "null"]
+        pending_input_version:
+          type: [integer, "null"]
+          minimum: 0
+        checkpoint_version:
+          type: [integer, "null"]
           minimum: 0
         budget_limits:
           $ref: "#/components/schemas/AgentBudget"
@@ -2614,6 +2764,70 @@ components:
         has_more:
           type: boolean
 
+    AgentMessageData:
+      type: object
+      additionalProperties: false
+      required:
+        - message_id
+        - session_id
+        - run_id
+        - sequence
+        - role
+        - message_type
+        - content_schema_version
+        - content
+        - pending_input_id
+        - created_at
+      properties:
+        message_id:
+          type: string
+        session_id:
+          type: string
+        run_id:
+          type: [string, "null"]
+        sequence:
+          type: integer
+          minimum: 1
+        role:
+          type: string
+          enum: [user, assistant, system]
+        message_type:
+          type: string
+          enum:
+            - user_message
+            - assistant_message
+            - system_message
+            - input_request
+            - input_response
+        content_schema_version:
+          type: string
+        content:
+          type: object
+          additionalProperties: true
+        pending_input_id:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
+    AgentMessagePageData:
+      type: object
+      additionalProperties: false
+      required: [items, after_sequence, next_after_sequence, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentMessageData"
+        after_sequence:
+          type: integer
+          minimum: 0
+        next_after_sequence:
+          type: integer
+          minimum: 0
+        has_more:
+          type: boolean
+
     AgentSessionResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -2637,6 +2851,14 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentRunEventPageData"
+
+    AgentMessagePageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentMessagePageData"
 
     WorkspaceRole:
       type: string
