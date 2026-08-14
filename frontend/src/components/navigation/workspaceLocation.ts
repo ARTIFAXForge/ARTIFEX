@@ -29,6 +29,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'graphs',
   'reviews',
   'audit',
+  'workspace-admin',
 ])
 
 function decodePathSegment(segment: string | undefined): string | undefined {
@@ -159,6 +160,13 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   if (segments[1] === 'audit' && segments.length === 2) {
     return { section: 'audit' }
   }
+  if (
+    segments[1] === 'settings'
+    && segments[2] === 'workspace'
+    && segments.length === 3
+  ) {
+    return { section: 'workspace-admin' }
+  }
 
   return notFound()
 }
@@ -179,6 +187,7 @@ export function getWorkspaceHref(
     reviews: '/app/reviews',
     'resume-skill-reviews': '/app/reviews/resume-skills',
     audit: '/app/audit',
+    'workspace-admin': '/app/settings/workspace',
   }
 
   return hrefs[section]

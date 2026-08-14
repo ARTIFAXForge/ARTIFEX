@@ -65,6 +65,7 @@ import {
   roleHasPermission,
 } from './features/auth/permissions'
 import { ResumeSkillReviewPage } from './features/resume-skill-reviews/ResumeSkillReviewPage'
+import { WorkspaceAdminPage } from './features/workspace-admin/WorkspaceAdminPage'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import { ResumesPage } from './features/resumes/ResumesPage'
 import { SkillsPage } from './features/skills'
@@ -110,6 +111,8 @@ type WorkbenchAppProps = {
   isLogoutPending: boolean
   onSwitchWorkspace: (workspaceId: string) => Promise<void>
   onLogout: () => Promise<void>
+  /** Re-reads /auth/me after the workspace is renamed, transferred or deleted. */
+  onWorkspaceChanged: () => Promise<void>
 }
 
 function WorkbenchApp({
@@ -119,6 +122,7 @@ function WorkbenchApp({
   isLogoutPending,
   onSwitchWorkspace,
   onLogout,
+  onWorkspaceChanged,
 }: WorkbenchAppProps) {
   const initialRoute = getWorkspaceRoute(
     window.location.pathname,
@@ -553,6 +557,20 @@ function WorkbenchApp({
         return <ReviewCenterPage />
       case 'resume-skill-reviews':
         return <ResumeSkillReviewPage canReview={can('catalog.review')} />
+      case 'workspace-admin':
+        return (
+          <WorkspaceAdminPage
+            key={currentWorkspace.workspace_id}
+            workspaceId={currentWorkspace.workspace_id}
+            workspaceName={currentWorkspace.workspace_name}
+            canManageMembers={can('member.manage')}
+            canManageApiKeys={can('api_key.manage')}
+            canConfigure={can('workspace.configure')}
+            canTransfer={can('workspace.transfer')}
+            canDelete={can('workspace.delete')}
+            onWorkspaceChanged={() => void onWorkspaceChanged()}
+          />
+        )
       case 'audit':
         return <AuditLogsPage />
     }
@@ -1003,6 +1021,7 @@ function WorkbenchRoute() {
       isLogoutPending={auth.isLogoutPending}
       onSwitchWorkspace={auth.switchWorkspace}
       onLogout={auth.logout}
+      onWorkspaceChanged={auth.retry}
     />
   )
 }

@@ -19,6 +19,7 @@ export type WorkspaceSection =
   | 'graphs'
   | 'reviews'
   | 'audit'
+  | 'workspace-admin'
 
 export type NavigationItem = {
   id: string
@@ -55,6 +56,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   graphs: '能力图谱',
   reviews: '审核队列',
   audit: '审计记录',
+  'workspace-admin': '工作区设置',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
@@ -70,6 +72,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   graphs: '岗位知识',
   reviews: '治理',
   audit: '治理',
+  'workspace-admin': '治理',
 }
 
 export const navigationGroups: NavigationGroup[] = [
@@ -200,6 +203,18 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'audit',
         permission: 'audit.read',
+      },
+      {
+        id: 'workspace-admin',
+        label: '工作区设置',
+        description: '管理成员角色、邀请、API 密钥与工作区归属',
+        icon: 'settings',
+        status: 'available',
+        section: 'workspace-admin',
+        // Reading the workspace needs only workspace.read, but the page exists
+        // to manage it; member.manage is the narrowest permission that makes
+        // any panel on it actionable.
+        permission: 'member.manage',
       },
     ],
   },

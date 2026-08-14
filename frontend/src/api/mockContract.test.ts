@@ -1630,3 +1630,200 @@ test('preview resume skill candidates enforce review permission, validate payloa
   )
   assert.equal(pendingAfter.payload.data.total, 0)
 })
+
+type WorkspaceDetailData = {
+  workspace_id: string
+  organization_id: string
+  name: string
+  slug: string
+  reviewer_can_run_agent: boolean
+  role: string | null
+}
+
+type WorkspaceMemberData = {
+  user_id: string
+  email: string
+  display_name: string
+  role: string
+  joined_at: string
+}
+
+type InvitationIssuedData = {
+  invitation_id: string
+  email: string
+  role: string
+  token: string
+  expires_at: string
+}
+
+type ApiKeyCreatedData = {
+  api_key_id: string
+  name: string
+  token_prefix: string
+  role: string
+  expires_at: string | null
+  revoked_at: string | null
+  token: string
+}
+
+type ApiKeyData = Omit<ApiKeyCreatedData, 'token'>
+
+test('preview workspace governance gates on role, issues one-time secrets and settles once', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+  const workspaceId = owner.auth.workspaceId
+
+  const detail = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+  )
+  assert.equal(detail.response.status, 200)
+  assert.equal(detail.payload.data.role, 'owner')
+  assert.equal(detail.payload.data.reviewer_can_run_agent, false)
+
+  // reviewer holds catalog.review but not member.manage.
+  const forbiddenMembers = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${reviewer.auth.workspaceId}/members`,
+    reviewer.auth,
+  )
+  assert.equal(forbiddenMembers.response.status, 403)
+
+  const renamed = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ name: '岗位研究（改名）' }) },
+  )
+  assert.equal(renamed.response.status, 200)
+  assert.equal(renamed.payload.data.name, '岗位研究（改名）')
+
+  const rejectedUpdate = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ name: '   ' }) },
+  )
+  assert.equal(rejectedUpdate.response.status, 400)
+
+  const members = await businessRequest<WorkspaceMemberData[]>(
+    baseUrl,
+    `/workspaces/${workspaceId}/members`,
+    owner.auth,
+  )
+  assert.equal(members.response.status, 200)
+  const ownerRow = members.payload.data.find(
+    (member) => member.user_id === owner.data.user_id,
+  )
+  assert.ok(ownerRow)
+  assert.equal(ownerRow.role, 'owner')
+
+  // The owner row can never be demoted through the member endpoint.
+  const demoteOwner = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/members/${owner.data.user_id}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) },
+  )
+  assert.equal(demoteOwner.response.status, 409)
+
+  const promoteToOwner = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/members/${owner.data.user_id}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ role: 'owner' }) },
+  )
+  assert.equal(promoteToOwner.response.status, 409)
+
+  const invalidInvite = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ email: 'nope', role: 'analyst' }) },
+  )
+  assert.equal(invalidInvite.response.status, 400)
+
+  const ownerInviteRole = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ email: 'new@example.com', role: 'owner' }) },
+  )
+  assert.equal(ownerInviteRole.response.status, 400)
+
+  const invitation = await businessRequest<InvitationIssuedData>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ email: 'new@example.com', role: 'analyst' }) },
+  )
+  assert.equal(invitation.response.status, 201)
+  assert.ok(invitation.payload.data.token.length > 0)
+  assert.equal(invitation.payload.data.role, 'analyst')
+
+  const adminKeyRole = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ name: '流水线', role: 'admin' }) },
+  )
+  assert.equal(adminKeyRole.response.status, 400)
+
+  const createdKey = await businessRequest<ApiKeyCreatedData>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ name: '导入流水线', role: 'data_manager' }) },
+  )
+  assert.equal(createdKey.response.status, 201)
+  assert.ok(createdKey.payload.data.token.startsWith(createdKey.payload.data.token_prefix))
+
+  const listedKeys = await businessRequest<ApiKeyData[]>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys`,
+    owner.auth,
+  )
+  assert.equal(listedKeys.response.status, 200)
+  const stored = listedKeys.payload.data.find(
+    (key) => key.api_key_id === createdKey.payload.data.api_key_id,
+  )
+  assert.ok(stored)
+  // The plaintext token is never readable again.
+  assert.ok(!('token' in stored))
+
+  // A 204 carries no body, so it is read with a raw fetch.
+  const revoked = await fetch(
+    `${baseUrl}/workspaces/${workspaceId}/api-keys/${createdKey.payload.data.api_key_id}`,
+    authenticatedInit(owner.auth, { method: 'DELETE' }),
+  )
+  assert.equal(revoked.status, 204)
+  assert.equal(await revoked.text(), '')
+
+  const revokedTwice = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys/${createdKey.payload.data.api_key_id}`,
+    owner.auth,
+    { method: 'DELETE' },
+  )
+  assert.equal(revokedTwice.response.status, 409)
+
+  const selfTransfer = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/transfer`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ target_user_id: owner.data.user_id }) },
+  )
+  assert.equal(selfTransfer.response.status, 409)
+
+  const unknownTransfer = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/transfer`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ target_user_id: 'usr_missing' }) },
+  )
+  assert.equal(unknownTransfer.response.status, 404)
+})

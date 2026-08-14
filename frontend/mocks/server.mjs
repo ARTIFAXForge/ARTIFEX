@@ -486,6 +486,71 @@ const invitations = new Map([
   ],
 ])
 
+// Workspace governance state: the settings page reads and mutates these.
+const workspaceRecords = new Map([
+  ['ws_preview_primary', {
+    workspace_id: 'ws_preview_primary',
+    organization_id: 'org_preview',
+    name: '岗位研究',
+    slug: 'job-research',
+    reviewer_can_run_agent: false,
+  }],
+  ['ws_preview_sandbox', {
+    workspace_id: 'ws_preview_sandbox',
+    organization_id: 'org_preview',
+    name: '沙盒工作区',
+    slug: 'sandbox',
+    reviewer_can_run_agent: false,
+  }],
+  ['ws_preview_invited', {
+    workspace_id: 'ws_preview_invited',
+    organization_id: 'org_preview_invited',
+    name: '邀请验证区',
+    slug: 'invited',
+    reviewer_can_run_agent: false,
+  }],
+  ['ws_preview_bootstrap', {
+    workspace_id: 'ws_preview_bootstrap',
+    organization_id: 'org_preview_bootstrap',
+    name: '初始化工作区',
+    slug: 'bootstrap',
+    reviewer_can_run_agent: false,
+  }],
+])
+const workspaceApiKeys = new Map()
+const memberRequestFields = new Set(['email', 'role'])
+const apiKeyRequestFields = new Set(['name', 'role', 'expires_at'])
+const workspaceUpdateFields = new Set(['name', 'reviewer_can_run_agent'])
+const assignableRoles = new Set(['admin', 'data_manager', 'reviewer', 'analyst', 'viewer'])
+const apiKeyRoleValues = new Set(['data_manager', 'reviewer', 'analyst', 'viewer'])
+const memberManageRoles = new Set(['owner', 'admin'])
+function workspaceMembers(workspaceId) {
+  const members = []
+  for (const user of usersById.values()) {
+    const access = user.workspaces?.find((item) => item.workspace_id === workspaceId)
+    if (!access) continue
+    members.push({
+      user_id: user.user_id,
+      email: user.email,
+      display_name: user.display_name,
+      role: access.role,
+      joined_at: user.created_at ?? '2026-07-01T00:00:00Z',
+    })
+  }
+  return members
+}
+
+function workspaceResponseData(record, role) {
+  return {
+    workspace_id: record.workspace_id,
+    organization_id: record.organization_id,
+    name: record.name,
+    slug: record.slug,
+    reviewer_can_run_agent: record.reviewer_can_run_agent,
+    role: role ?? null,
+  }
+}
+
 function addPreviewUser(user) {
   usersById.set(user.user_id, user)
   if (user.email) usersByEmail.set(user.email.toLowerCase(), user)
@@ -1988,6 +2053,191 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'draft', merged_into_skill_id: null }
       skills.unshift(item)
       return { status: 201, body: ok({ skill_id: item.skill_id, status: item.status }, 'req_preview_skill_created') }
+    }
+  }
+
+  if (parts[0] === 'workspaces' && parts[1]) {
+    const targetId = decodeURIComponent(parts[1])
+    const record = workspaceRecords.get(targetId)
+    const targetAccess = access.user.workspaces.find(
+      (item) => item.workspace_id === targetId,
+    )
+    if (!record || !targetAccess) {
+      return fail(404, 'HTTP_404', 'Workspace 不存在')
+    }
+    const role = targetAccess.role
+
+    if (method === 'GET' && parts.length === 2) {
+      return { status: 200, body: ok(workspaceResponseData(record, role), 'req_preview_workspace') }
+    }
+
+    if (method === 'PATCH' && parts.length === 2) {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能配置工作区')
+      if (
+        body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => !workspaceUpdateFields.has(field)) ||
+        (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 200)) ||
+        (body.reviewer_can_run_agent !== undefined && typeof body.reviewer_can_run_agent !== 'boolean')
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      if (body.name !== undefined) {
+        record.name = body.name.trim()
+        for (const user of usersById.values()) {
+          const item = user.workspaces?.find((entry) => entry.workspace_id === targetId)
+          if (item) item.workspace_name = record.name
+        }
+      }
+      if (body.reviewer_can_run_agent !== undefined) {
+        record.reviewer_can_run_agent = body.reviewer_can_run_agent
+      }
+      return { status: 200, body: ok(workspaceResponseData(record, role), 'req_preview_workspace_updated') }
+    }
+
+    if (method === 'DELETE' && parts.length === 2) {
+      if (role !== 'owner') return fail(403, 'HTTP_403', '只有所有者可以删除工作区')
+      workspaceRecords.delete(targetId)
+      workspaceApiKeys.delete(targetId)
+      for (const user of usersById.values()) {
+        if (!user.workspaces) continue
+        const index = user.workspaces.findIndex((entry) => entry.workspace_id === targetId)
+        if (index >= 0) user.workspaces.splice(index, 1)
+      }
+      return { status: 204 }
+    }
+
+    if (method === 'POST' && parts[2] === 'transfer' && parts.length === 3) {
+      if (role !== 'owner') return fail(403, 'HTTP_403', '只有所有者可以移交工作区')
+      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => field !== 'target_user_id') ||
+        typeof body.target_user_id !== 'string' || !body.target_user_id.trim()) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const target = usersById.get(body.target_user_id.trim())
+      const targetMembership = target?.workspaces?.find((entry) => entry.workspace_id === targetId)
+      if (!target || !targetMembership) return fail(404, 'HTTP_404', '目标成员不存在')
+      if (target.user_id === access.user.user_id) {
+        return fail(409, 'HTTP_409', '不能把所有权移交给自己')
+      }
+      targetMembership.role = 'owner'
+      targetAccess.role = 'admin'
+      return { status: 204 }
+    }
+
+    if (parts[2] === 'members') {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能管理成员')
+
+      if (method === 'GET' && parts.length === 3) {
+        return { status: 200, body: ok(workspaceMembers(targetId), 'req_preview_members') }
+      }
+
+      if (parts[3] && parts.length === 4) {
+        const memberId = decodeURIComponent(parts[3])
+        const member = usersById.get(memberId)
+        const membership = member?.workspaces?.find((entry) => entry.workspace_id === targetId)
+        if (!member || !membership) return fail(404, 'HTTP_404', '成员不存在')
+        if (membership.role === 'owner') {
+          return fail(409, 'HTTP_409', '所有者角色只能通过移交变更')
+        }
+
+        if (method === 'PATCH') {
+          if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+            Object.keys(body).some((field) => field !== 'role') ||
+            !assignableRoles.has(body.role)) {
+            return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+          }
+          membership.role = body.role
+          return { status: 204 }
+        }
+
+        if (method === 'DELETE') {
+          member.workspaces.splice(member.workspaces.indexOf(membership), 1)
+          return { status: 204 }
+        }
+      }
+    }
+
+    if (method === 'POST' && parts[2] === 'invitations' && parts.length === 3) {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能邀请成员')
+      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => !memberRequestFields.has(field)) ||
+        typeof body.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
+        !assignableRoles.has(body.role)) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const email = body.email.trim()
+      const existing = usersByEmail.get(email.toLowerCase())
+      if (existing?.workspaces?.some((entry) => entry.workspace_id === targetId)) {
+        return fail(409, 'HTTP_409', '该账号已经是工作区成员')
+      }
+      const token = nextId('invitation-token')
+      invitations.set(token, {
+        email,
+        role: body.role,
+        workspace: {
+          organization_id: record.organization_id,
+          organization_name: targetAccess.organization_name,
+          workspace_id: targetId,
+          workspace_name: record.name,
+        },
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        accepted: false,
+      })
+      return {
+        status: 201,
+        body: ok({
+          invitation_id: nextId('inv'),
+          email,
+          role: body.role,
+          token,
+          expires_at: invitations.get(token).expires_at,
+        }, 'req_preview_invitation_created'),
+      }
+    }
+
+    if (parts[2] === 'api-keys') {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能管理 API 密钥')
+      const keys = workspaceApiKeys.get(targetId) ?? []
+
+      if (method === 'GET' && parts.length === 3) {
+        return { status: 200, body: ok(keys, 'req_preview_api_keys') }
+      }
+
+      if (method === 'POST' && parts.length === 3) {
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => !apiKeyRequestFields.has(field)) ||
+          typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 200 ||
+          !apiKeyRoleValues.has(body.role) ||
+          (body.expires_at !== undefined && body.expires_at !== null &&
+            (typeof body.expires_at !== 'string' || Number.isNaN(Date.parse(body.expires_at))))) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        const apiKeyId = nextId('apikey')
+        const created = {
+          api_key_id: apiKeyId,
+          name: body.name.trim(),
+          token_prefix: `ak_preview_${apiKeyId.slice(-6)}`,
+          role: body.role,
+          expires_at: body.expires_at ?? null,
+          revoked_at: null,
+          last_used_at: null,
+          created_at: now(),
+        }
+        workspaceApiKeys.set(targetId, [...keys, created])
+        return {
+          status: 201,
+          body: ok({ ...created, token: `${created.token_prefix}.${nextId('secret')}` }, 'req_preview_api_key_created'),
+        }
+      }
+
+      if (method === 'DELETE' && parts[3] && parts.length === 4) {
+        const apiKeyId = decodeURIComponent(parts[3])
+        const target = keys.find((item) => item.api_key_id === apiKeyId)
+        if (!target) return fail(404, 'HTTP_404', 'API 密钥不存在')
+        if (target.revoked_at) return fail(409, 'HTTP_409', 'API 密钥已吊销')
+        target.revoked_at = now()
+        return { status: 204 }
+      }
     }
   }
 
