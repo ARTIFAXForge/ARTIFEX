@@ -33,6 +33,7 @@ import {
   getWorkspaceRoute,
   type WorkspaceRoute,
 } from './components/navigation/workspaceLocation'
+import { AppErrorBoundary } from './components/shell/AppErrorBoundary'
 import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import { AuditLogsPage } from './features/audit/AuditLogsPage'
 import { AuthProvider } from './features/auth/AuthProvider'
@@ -798,7 +799,11 @@ function WorkbenchApp({
               {route.matchId && <><span aria-hidden="true">/</span><code>{route.matchId}</code></>}
             </nav>
           )}
-          {renderWorkspaceContent()}
+          {/* Scoped to the content column so a page-level throw keeps the
+              shell, rail and workspace switcher usable. */}
+          <AppErrorBoundary resetKey={getWorkspaceRouteHref(route)}>
+            {renderWorkspaceContent()}
+          </AppErrorBoundary>
           {isContentTransitioning && (
             <div className="workspace-content-loading" role="status" aria-label="正在加载内容">
               <div className="workspace-content-loading__column" aria-hidden="true">
@@ -1041,13 +1046,16 @@ function App() {
   const surface = getAppSurface(pathname)
   return (
     <AuthProvider>
-      {surface === 'workbench' ? (
-        <WorkbenchRoute />
-      ) : surface === 'invitation' ? (
-        <InvitationRoute />
-      ) : (
-        <LoginRoute />
-      )}
+      {/* Outer net: a throw in the auth shell itself still renders a recovery. */}
+      <AppErrorBoundary resetKey={pathname}>
+        {surface === 'workbench' ? (
+          <WorkbenchRoute />
+        ) : surface === 'invitation' ? (
+          <InvitationRoute />
+        ) : (
+          <LoginRoute />
+        )}
+      </AppErrorBoundary>
     </AuthProvider>
   )
 }

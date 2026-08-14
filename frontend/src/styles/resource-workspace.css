@@ -2911,3 +2911,84 @@
   }
 }
 
+/* Rendered by AppErrorBoundary when a subtree throws during render. */
+.app-error-boundary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 60ch;
+  margin: 40px auto;
+  padding: 24px;
+  border: 1px solid var(--rw-line-strong);
+  border-radius: var(--rw-radius-lg);
+  background: var(--rw-surface);
+  color: var(--rw-ink);
+}
+
+.app-error-boundary h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.app-error-boundary p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rw-ink-soft);
+}
+
+.app-error-boundary__detail code {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-muted);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.app-error-boundary__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.app-error-boundary__actions button {
+  min-height: 38px;
+  padding: 8px 16px;
+  border: 1px solid var(--rw-btn-line-soft);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-btn-recessed);
+  color: var(--rw-btn-ink-soft);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.app-error-boundary__actions button:hover {
+  border-color: var(--rw-btn-line);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
+}
+
+.app-error-boundary__actions button:first-child {
+  border-color: var(--rw-btn-line);
+  background: var(--rw-btn-face);
+  box-shadow: var(--rw-btn-lift);
+  color: var(--rw-btn-ink);
+}
+
+@media (max-width: 640px) {
+  .app-error-boundary {
+    margin: 24px 0;
+    padding: 18px 16px;
+  }
+
+  .app-error-boundary__actions button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
