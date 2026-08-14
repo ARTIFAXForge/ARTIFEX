@@ -630,6 +630,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/agent/runs/{run_id}",
         "/api/v1/agent/runs/{run_id}/cancel",
         "/api/v1/agent/runs/{run_id}/events",
+        "/api/v1/agent/runs/{run_id}/events/stream",
         "/api/v1/agent/runs/{run_id}/messages",
         "/api/v1/agent/runs/{run_id}/pause",
         "/api/v1/agent/runs/{run_id}/resume",

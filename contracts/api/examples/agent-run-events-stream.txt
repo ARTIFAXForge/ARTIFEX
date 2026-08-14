@@ -1,0 +1,14 @@
+event: run_event
+data: {"event_id": "agent_event_001", "sequence": 1, "event_type": "run.created", "payload": {"status": "queued", "effective_mode": "ask_me"}, "created_at": "2026-08-13T08:01:00Z"}
+
+event: run_event
+data: {"event_id": "agent_event_002", "sequence": 2, "event_type": "run.started", "payload": {"status": "running"}, "created_at": "2026-08-13T08:01:01Z"}
+
+event: run_event
+data: {"event_id": "agent_event_003", "sequence": 3, "event_type": "tool.call", "payload": {"tool": "resume_parse", "status": "started"}, "created_at": "2026-08-13T08:01:02Z"}
+
+event: run_event
+data: {"event_id": "agent_event_004", "sequence": 4, "event_type": "run.completed", "payload": {"status": "completed"}, "created_at": "2026-08-13T08:01:05Z"}
+
+event: done
+data: {"status": "completed", "terminal_reason": "completed", "last_sequence": 4}

@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from artifex.agent.evaluation import (
+    AgentEvalRunner,
+    AgentEvalSet,
+    AgentJudge,
+    EvalResponse,
+    OfflineEvalSubject,
+    RegressionGate,
+)
+from artifex.agent.evaluation.schema import AgentEvalCase, utc_now
+from tests.fakes import FakeStructuredLLMRuntime
+
+
+def _case(case_id: str = "case_1") -> AgentEvalCase:
+    return AgentEvalCase(
+        case_id=case_id,
+        task="分析岗位与简历匹配",
+        expected_behavior="给出技能差距",
+        golden="应列出至少 3 项差距",
+        created_at=utc_now(),
+    )
+
+
+class TestEvalSet:
+    def test_create_add_load_bumps_version(self, tmp_path: Path) -> None:
+        eval_set = AgentEvalSet.create("matching", version="1.0")
+        assert eval_set.version == "1.0"
+        eval_set.add_case(_case())
+        assert eval_set.version == "1.0.1"  # 失败样本回流仅 bump patch
+        eval_set.save(tmp_path)
+        loaded = AgentEvalSet.load(tmp_path)
+        assert loaded.case_count == 1
+        assert loaded.get("case_1") is not None
+
+    def test_duplicate_case_rejected(self) -> None:
+        eval_set = AgentEvalSet.create("matching")
+        eval_set.add_case(_case())
+        with pytest.raises(Exception):
+            eval_set.add_case(_case())
+
+    def test_load_missing_manifest_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(Exception):
+            AgentEvalSet.load(tmp_path)
+
+
+class TestAgentJudge:
+    def test_pointwise_score(self) -> None:
+        runtime = FakeStructuredLLMRuntime(
+            responses=[{"reason": "满足期望行为且事实正确", "score": 4}]
+        )
+        judge = AgentJudge(runtime, threshold=4)
+        result = asyncio.run(judge.score(_case(), EvalResponse(output="答案")))
+        assert result.score == 4
+        assert result.passed is True
+        assert result.reason
+
+    def test_pairwise_inconsistent_becomes_tie(self) -> None:
+        # 两次判定相反（顺序交换后仍选同一方），按协议记为 TIE 且 inconsistent
+        runtime = FakeStructuredLLMRuntime(
+            responses=[
+                {"reason": "A 更好", "verdict": "A"},
+                {"reason": "A 更好", "verdict": "A"},
+            ]
+        )
+        judge = AgentJudge(runtime)
+        result = asyncio.run(
+            judge.compare(
+                _case(),
+                EvalResponse(output="answer A"),
+                EvalResponse(output="answer B"),
+            )
+        )
+        assert result.verdict == "TIE"
+        assert result.consistent is False
+
+    def test_pairwise_consistent_wins(self) -> None:
+        runtime = FakeStructuredLLMRuntime(
+            responses=[
+                {"reason": "A 更好", "verdict": "A"},
+                {"reason": "B 更好", "verdict": "B"},  # 交换顺序后仍选 A 对应方
+            ]
+        )
+        judge = AgentJudge(runtime)
+        result = asyncio.run(
+            judge.compare(
+                _case(),
+                EvalResponse(output="answer A"),
+                EvalResponse(output="answer B"),
+            )
+        )
+        assert result.verdict == "A"
+        assert result.consistent is True
+
+    def test_threshold_validated(self) -> None:
+        runtime = FakeStructuredLLMRuntime()
+        with pytest.raises(ValueError):
+            AgentJudge(runtime, threshold=6)
+
+
+class TestRegression:
+    def test_runner_summary(self) -> None:
+        runtime = FakeStructuredLLMRuntime(
+            responses=[
+                {"reason": "好", "score": 5},
+                {"reason": "差", "score": 2},
+            ]
+        )
+        judge = AgentJudge(runtime, threshold=4)
+        eval_set = AgentEvalSet.create("matching")
+        eval_set.add_case(_case("a"))
+        eval_set.add_case(_case("b"))
+        subject = OfflineEvalSubject(
+            {
+                "a": EvalResponse(output="ok"),
+                "b": EvalResponse(output="poor"),
+            }
+        )
+        runner = AgentEvalRunner(judge)
+        summary = asyncio.run(runner.run(eval_set, subject))
+        assert summary.total_cases == 2
+        assert summary.passed_count == 1
+        assert summary.pass_rate == 0.5
+        assert summary.average_score == 3.5
+
+    def test_gate_blocks_regression(self) -> None:
+        gate = RegressionGate(max_regressions=0, max_average_drop=0.5)
+        decision = gate.evaluate({"a": 4.0}, {"a": 3.0})
+        assert decision.passed is False
+        assert len(decision.regressed_cases) == 1
+
+    def test_gate_passes_on_improvement(self) -> None:
+        gate = RegressionGate(max_regressions=0, max_average_drop=0.5)
+        decision = gate.evaluate({"a": 3.0}, {"a": 5.0})
+        assert decision.passed is True
+
+    def test_empty_eval_set_summary_is_valid(self) -> None:
+        # 空评测集 average_score=0.0 是无数据哨兵，不应违反模型约束
+        judge = AgentJudge(FakeStructuredLLMRuntime(), threshold=4)
+        eval_set = AgentEvalSet.create("empty")
+        runner = AgentEvalRunner(judge)
+        summary = asyncio.run(runner.run(eval_set, OfflineEvalSubject({})))
+        assert summary.total_cases == 0
+        assert summary.average_score == 0.0
+        assert summary.pass_rate == 0.0
+
+    def test_load_rejects_case_count_mismatch(self, tmp_path: Path) -> None:
+        from artifex.agent.evaluation import AgentEvalSet
+        from artifex.agent.evaluation.dataset import EvalSetError
+
+        eval_set = AgentEvalSet.create("matching")
+        eval_set.add_case(_case("a"))
+        eval_set.save(tmp_path)
+        # 人为破坏 manifest，使 case_count 与实际行数不一致
+        manifest = tmp_path / "manifest.json"
+        raw = manifest.read_text(encoding="utf-8").replace('"case_count": 1', '"case_count": 2')
+        manifest.write_text(raw, encoding="utf-8")
+        with pytest.raises(EvalSetError):
+            AgentEvalSet.load(tmp_path)

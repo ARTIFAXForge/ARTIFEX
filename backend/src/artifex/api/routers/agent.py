@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+import json
 from typing import Annotated, Any, Awaitable, Callable
 from uuid import uuid4
 
@@ -17,7 +18,7 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from artifex.agent.control import (
     AgentRunConflictError,
@@ -77,6 +78,7 @@ from artifex.core.middleware import request_id_var
 from artifex.identity.permissions import Permission
 from artifex.identity.access import AccessRequirement, WebSocketAuthorizer
 from artifex.identity.types import Principal, WorkspaceContext
+from artifex.models.agent import AgentRunStatus
 
 
 router = APIRouter(
@@ -644,6 +646,142 @@ async def list_agent_run_events(
         has_more=result.has_more,
     )
     return api_success(data.model_dump(mode="json"))
+
+
+_TERMINAL_STREAM_STATUSES = frozenset(
+    {
+        AgentRunStatus.COMPLETED,
+        AgentRunStatus.FAILED,
+        AgentRunStatus.CANCELLED,
+        AgentRunStatus.MANUAL_REPAIR,
+        AgentRunStatus.WAITING_INPUT,
+        AgentRunStatus.WAITING_DECISION,
+        AgentRunStatus.PAUSED,
+    }
+)
+
+
+@router.get(
+    "/runs/{run_id}/events/stream",
+    operation_id="streamAgentRunEvents",
+    response_model=None,  # 直接返回 StreamingResponse，不做响应模型推断
+    response_class=StreamingResponse,
+    responses={
+        status.HTTP_200_OK: {
+            "description": "text/event-stream 事件流（run_event/done/timeout）",
+            "content": {
+                "text/event-stream": {"schema": {"type": "string"}},
+            },
+        },
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: not_found_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def stream_agent_run_events(
+    run_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+    after_sequence: int = Query(default=0, ge=0),
+    timeout_seconds: int = Query(default=120, ge=1, le=3600),
+    poll_interval_seconds: float = Query(default=1.0, ge=0.1, le=10),
+) -> StreamingResponse:
+    """SSE/fetch-stream of run events, replayable by ``after_sequence``.
+
+    断线后客户端用上次收到的 ``sequence`` 重新连接即可续传；事件携带
+    ``event: run_event``，运行进入终态（含等待人工/暂停）时发送
+    ``event: done``，超时发送 ``event: timeout``。
+    """
+    principal, workspace = _request_identity(request)
+    generator = _run_event_stream(
+        service,
+        workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
+        run_id=run_id,
+        after_sequence=after_sequence,
+        timeout_seconds=timeout_seconds,
+        poll_interval_seconds=poll_interval_seconds,
+        request=request,
+    )
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def _run_event_stream(
+    service: RunControlService,
+    *,
+    workspace_id: str,
+    actor_type: str,
+    actor_id: str,
+    run_id: str,
+    after_sequence: int,
+    timeout_seconds: int,
+    poll_interval_seconds: float,
+    request: Request,
+):
+    """Short-poll event generator; never holds a DB session between polls."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_seconds
+    last = after_sequence
+    while loop.time() < deadline:
+        if await request.is_disconnected():
+            return
+        try:
+            snapshot = await service.get_run(
+                workspace_id=workspace_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                run_id=run_id,
+            )
+            page = await service.list_events(
+                workspace_id=workspace_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                run_id=run_id,
+                after_sequence=last,
+                limit=200,
+            )
+        except AgentRunNotFoundError:
+            yield "event: error\ndata: {\"code\":\"AGENT_RUN_NOT_FOUND\"}\n\n"
+            return
+
+        for item in page.items:
+            payload = {
+                "event_id": item.event_id,
+                "sequence": item.sequence,
+                "event_type": item.event_type,
+                "payload": item.payload,
+                "created_at": item.created_at.isoformat(),
+            }
+            yield f"event: run_event\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            last = item.sequence
+
+        status_value = snapshot.status
+        if status_value in _TERMINAL_STREAM_STATUSES:
+            done = {
+                "status": status_value.value,
+                "terminal_reason": snapshot.terminal_reason,
+                "last_sequence": last,
+            }
+            yield f"event: done\ndata: {json.dumps(done, ensure_ascii=False)}\n\n"
+            return
+        yield ": keep-alive\n\n"
+        await asyncio.sleep(poll_interval_seconds)
+
+    timeout = {"status": "stream_timeout", "last_sequence": last}
+    yield f"event: timeout\ndata: {json.dumps(timeout, ensure_ascii=False)}\n\n"
 
 
 @router.post(

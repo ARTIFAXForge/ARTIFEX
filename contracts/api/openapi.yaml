@@ -495,6 +495,62 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /agent/runs/{run_id}/events/stream:
+    get:
+      tags: [agent]
+      summary: 以 SSE 增量订阅本人 Agent Run 事件
+      description: |
+        断线后客户端用上次收到的 sequence 重新连接即可续传；事件以
+        `event: run_event` 发送，运行进入终态（含等待人工/暂停）时发送
+        `event: done`，超时发送 `event: timeout`，心跳为 `: keep-alive`。
+      operationId: streamAgentRunEvents
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - name: after_sequence
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: timeout_seconds
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 3600
+            default: 120
+        - name: poll_interval_seconds
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0.1
+            maximum: 10
+            default: 1.0
+      responses:
+        "200":
+          description: text/event-stream 事件流，见 agent-run-events-stream 文档
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                default:
+                  externalValue: ./examples/agent-run-events-stream.txt
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /agent/runs/{run_id}/pause:
     post:
       tags: [agent]
