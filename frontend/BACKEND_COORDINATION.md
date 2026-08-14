@@ -1,7 +1,34 @@
 # 前后端待确认清单
 
-> 更新时间：2026-07-23
+> 更新时间：2026-08-14
 > 用途：仅记录前端无法单方面决定、必须由后端或契约维护方确认的问题。已在仓库代码中确定的接口不再重复提问。
+
+## P0：Agent 运行阻断项
+
+前端已按仓库 Router 接入全部 7 条 `/agent/*` 路由，以下两项决定 Agent 能否走完一次真实任务：
+
+### A. ASK_ME 没有决策出口
+
+- `CreateAgentRunRequest.mode` 是 `Literal[SupervisionMode.ASK_ME]`，即每个 Run 都是「问我」模式。
+- 但 Router 只有 sessions / runs / events / pause / resume / cancel 六类操作，没有提交审批决策的接口；`agent/decisions.py` 注释写明 F0 “deliberately enables no decision source at runtime”。
+- 因此 Run 进入 `waiting_decision` 后无法被回答，只能暂停或取消。请确认：是新增 `POST /agent/runs/{run_id}/decisions`，还是先开放 `full_access` / `review_for_me` 模式？在此之前前端不会制作审批表单。
+
+### B. workflow 无法发现
+
+- `workflow_name` 是 `Identifier`（`^[A-Za-z0-9][A-Za-z0-9_.:-]*$`），`workflow_version` 是 `^[1-9][0-9]*(?:\.[0-9]+){0,2}$`，都只有格式校验，没有枚举来源。
+- 前端目前固定发送 `job_research` / `1`，无法校验它是否是服务端可执行的工作流。请提供工作流清单接口或稳定约定；在此之前不会制作工作流选择器。
+
+### C. 事件类型清单
+
+- 当前仅观察到 `run.created`、`run.pause_requested`、`run.paused`、`run.pause_cancelled`、`run.resumed`、`run.cancel_requested`、`run.cancelled`。
+- 请确认 Run 真正执行后会追加哪些事件类型及其 `payload` 形状。前端对未知类型按原始标识展示而不丢弃，但需要契约才能做有意义的渲染。
+- 事件只能轮询（`after_sequence` + `limit`），是否计划提供 SSE 或 WebSocket？
+
+## P0：权限下发
+
+- `GET /auth/me` 的 `WorkspaceAccessItem` 只返回 `role`，不返回权限集合。前端只能在 `src/features/auth/permissions.ts` 复刻后端 `PERMISSION_ROLES`（16 权限 × 6 角色），并用测试解析后端源码比对以防漂移。
+- 请确认能否在 `WorkspaceAccessItem` 增加 `permissions: string[]`，由服务端下发。这样前端不再维护第二份矩阵，`reviewer_can_run_agent` 这类工作区级开关也能自动反映在界面上。
+- 另请确认 `GET /resumes/{resume_id}` 使用 `data.manage` 而非 `data.read` 是否有意：`analysis.run` 包含 analyst 与 reviewer，这两个角色能创建简历匹配却读不到简历本身。
 
 ## P0：契约一致性
 
@@ -54,12 +81,35 @@
 - 数据源在任务创建后、Worker 处理前失效时的处理规则。
 - 前端当前可以禁用入口并提示，但服务端仍需做最终校验。
 
+## P0：契约与实现的双向差集
+
+以 `contracts/api/openapi.yaml`（80 个操作）与 `backend/src/artifex/api/routers/`（72 条路由）对比：
+
+### 契约声明但后端没有实现（11 个操作）
+
+- 新兴岗位：`POST /emerging-jobs/discover`、`GET /emerging-jobs/candidates`、`GET /emerging-jobs/candidates/{id}`、`POST /emerging-jobs/candidates/{id}/promote`
+- 岗位演化：`POST /jobs/{job_id}/evolution/analyze`、`GET /jobs/{job_id}/evolution/latest`、`POST /jobs/{job_id}/evolution/{id}/approve`（`artifex/evolution/__init__.py` 是空文件）
+- 评测：`GET /evaluation/datasets`、`POST /evaluation/runs`、`GET /evaluation/runs/{id}`、`GET /evaluation/runs/{id}/failures`
+
+请确认这三块是排期中还是应从契约撤下。未定档前前端不投入实现。
+
+### 后端实现但契约没有声明（3 个操作）
+
+- `GET /matches`、`GET /recommendations/{recommendation_id}`、`GET /learning-paths/{learning_path_id}`
+
+这三条都是前端匹配功能的依赖项，缺失导致无法用契约验证该功能，请补进 OpenAPI。
+
+### 已修正的前端漂移
+
+- 前端 `SkillCategory` 曾是 10 值旧分类法（`programming_language` / `framework` / …），与后端和契约的 22 值分类法（`software_development` / `data_ai` / …）零重叠，`POST /skills` 必然被拒。已于 2026-08-14 对齐，并由 `src/features/skills/skillCategory.test.ts` 同时比对后端枚举与 OpenAPI 锁定。
+
 ## P1：Mock 与联调样本
 
 ### 8. 共享 Mock 同步
 
-- 仓库 OpenAPI 当前 46 个操作；共享 Mock 当前未通过 Vite 代理暴露可读取的 OpenAPI 路径，请提供最新操作清单或同步方式。
-- fields 四个 CRUD、review 两个统一审核操作，以及任务条目明细、rerun、retry-failed 已进入正式契约；审核写操作仍需要明确身份来源和稳定无污染样本。
+- 仓库 OpenAPI 当前 80 个操作；共享 Mock 当前未通过 Vite 代理暴露可读取的 OpenAPI 路径，请提供最新操作清单或同步方式。
+- 本地 Mock 已补齐 `/agent/*`、`/resume-skill-candidates`、`/workspaces/{id}` 治理三组路由，覆盖 403 / 400 / 404 / 409 分支，仅用于证明请求形状与界面分支。
+- 本地 Mock 实现了 `GET /jobs/{job_id}/evidence-quality`，但真实后端没有该路由，前端会捕获 404 后走客户端回退。请勿据此认为该能力已可用。
 - 请避免共享 Mock 独有字段被误认为真实后端能力。
 
 ### 9. 稳定任务样本

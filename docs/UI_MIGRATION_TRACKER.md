@@ -1,6 +1,6 @@
 # ARTIFEX UI 迁移追踪
 
-更新时间：2026-08-13
+更新时间：2026-08-14
 
 当前状态：**`ARTIFEX-WORKBENCH-BASELINE-V1` 已冻结并完成首轮前端初始交付。任务工作台的暖中性色、“完整资源左栏 + 中央 AI 第一入口 + 按需检查器”及后端真实流程映射，是后续设计与实现的唯一依据。数据源、导入、简历、岗位、领域、技能、图谱、人岗匹配、审核与审计已统一到同一工作台壳和规范路径；登录、邀请接受、无 Workspace 初始化和账号 SSO 管理前端闭环已补齐，继续继承米黄浅色双栏与绿色主操作。远端旧前端不再作为 UI 结构来源，外部成熟产品只用于校验通用交互原则。**
 
@@ -155,20 +155,47 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 - `GET/POST /matches`、`GET /matches/{match_id}`
 - `POST /recommendations`、`GET /recommendations/{recommendation_id}`
 - `POST /learning-paths`、`GET /learning-paths/{learning_path_id}`
+- `GET /resume-skill-candidates`、`POST /resume-skill-candidates/{id}/approve`、`POST /resume-skill-candidates/{id}/reject`
+- `GET/PATCH/DELETE /workspaces/{id}`、`POST /workspaces/{id}/transfer`
+- `GET /workspaces/{id}/members`、`POST /workspaces/{id}/invitations`、`PATCH/DELETE /workspaces/{id}/members/{user_id}`
+- `POST/GET /workspaces/{id}/api-keys`、`DELETE /workspaces/{id}/api-keys/{api_key_id}`
+- `POST /agent/sessions`、`POST /agent/sessions/{id}/runs`、`GET /agent/runs/{id}`、`GET /agent/runs/{id}/events`、`POST /agent/runs/{id}/{pause,resume,cancel}`
+
+至此后端 72 条运行时路由中，除 `GET /auth/sso/{provider}/callback`（浏览器重定向目标，不由前端 fetch）外全部已封装。
 
 以上接口均复用单一 `apiRequest` 和各 feature 的手写运行时类型。Graph 页面按真实 Router/Service 形状适配；静态 OpenAPI 漂移已记录在 `frontend/BACKEND_COORDINATION.md`。
 
 审核 transition 已开放真实交互：前端按服务端 `allowed_actions` 与当前角色共同决定动作可见性，请求体只发送 `action`、`expected_status` 和可选 `note`；`actor_id` 由后端从 Cookie Session 的可信 principal 注入。`reject`、`archive` 必填 `note`，界面处理 `403`、`404`、`409`、刷新和防重复提交。客户端不得提交或伪造 `actor_id`。
 
+权限收敛规则：服务端始终是唯一权威，每条路由都由 `@require_workspace(Permission.X)` 强制。前端在 `src/features/auth/permissions.ts` 镜像后端 `PERMISSION_ROLES`（16 权限 × 6 角色），由 `permissions.test.ts` 直接解析后端 Python 源码比对，任一侧改动都会让测试失败。界面只用它决定「是否呈现入口」，不用它替代服务端校验：
+
+- 无读权限的区域从导航中移除，直达 URL 显示无权提示而不是渲染必然 403 的页面；
+- 无写权限时隐藏或禁用写操作控件，并说明哪些角色可执行；
+- `GET /resumes/{id}` 要求 `data.manage` 而非 `data.read`，因此匹配详情页只对具备该权限的角色渲染「打开简历」。
+
 本地 Mock 只能证明请求形状、界面校验和内存状态预览，不能证明真实 FastAPI 中间件、Cookie/CSRF 属性、数据库事务、权限策略或第三方 SSO 已部署可用。
 
 ## 6. 尚未实现、不能伪造
 
-- Agent Session、Message、Run、Step/Event、运行时 Approval 和 Artifact 正式契约。
-- 模型选择器、模型名称、思考过程、工具调用、运行百分比和会话历史。
-- 主界面的真实上下文选择器与发送动作；目前保持禁用态。
+> 2026-08-14 修订：Agent Session / Run / Event 契约已由后端交付（`139cdd3`、`dcf8859`），前端已接入，本节相应条目移出。
+
+已接入并可用：
+
+- `POST /agent/sessions`、`POST /agent/sessions/{id}/runs`（含 `Idempotency-Key`）、`GET /agent/runs/{id}`、`GET /agent/runs/{id}/events`（`after_sequence` 游标）、`pause` / `resume` / `cancel`。
+- 任务工作台输入框与发送按钮按 `agent.run` 权限开放；运行时间线只渲染服务端真实下发的 `run.*` 事件。
+
+仍未实现、不能伪造：
+
+- **运行时 Approval**：`CreateAgentRunRequest.mode` 固定为 `ask_me`，但服务端没有提交决策的接口（`agent/decisions.py` 明确“deliberately enables no decision source at runtime”）。因此 `waiting_decision` / `waiting_input` 状态只能展示说明并提供暂停/取消，不得制作审批表单。
+- **Workflow 目录**：`workflow_name` / `workflow_version` 只有格式校验，没有枚举接口。前端当前固定使用 `job_research` v1，不得伪造工作流选择器。
+- **工具调用与思考过程**：服务端只下发 `run.created` / `run.pause_requested` / `run.paused` / `run.pause_cancelled` / `run.resumed` / `run.cancel_requested` / `run.cancelled` 七类生命周期事件，没有 step/tool 事件契约，时间线不得虚构工具步骤。
+- 模型选择器、模型名称、运行百分比和会话历史。
+- 主界面的真实上下文选择器；「添加真实上下文」保持禁用，等待资源引用契约。
 - 独立运营概况的新页面结构；旧方案已清理，等待按真实接口重新设计。
 - 稳定的 `task_id -> job_id[]` 关联；完成导入后不能声称某个岗位列表就是“本次任务成果”。
+- **证据质量**：`GET /jobs/{job_id}/evidence-quality` 后端仍未实现，页面继续走 `GET /jobs/{id}` 的客户端回退并标注“未评估”。
+- **派生结果索引**：`MatchDetail` 不返回 `recommendation_id` / `learning_path_id`，建议与学习路径仍依赖浏览器本地记录，换设备即失联。
+- **简历列表**：没有 `GET /resumes`，简历页与匹配页仍需人工输入解析编号。
 
 ## 7. 清理与远端覆盖说明
 
