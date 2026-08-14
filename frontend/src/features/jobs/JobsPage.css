@@ -13,10 +13,11 @@
 .jobs-page__filters > button {
   min-height: 36px;
   padding: 7px 14px;
-  border: 1px solid var(--artifex-brand);
+  border: 1px solid var(--btn-line);
   border-radius: 7px;
-  background: var(--artifex-brand);
-  color: #fff;
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
+  color: var(--btn-ink);
   cursor: pointer;
 }
 
@@ -100,13 +101,13 @@
 
 .jobs-page__status--published,
 .jobs-page__status--approved {
-  background: #eaf4ed;
-  color: #356249;
+  background: var(--state-success-soft);
+  color: var(--state-success);
 }
 
 .jobs-page__status--rejected {
-  background: #f8e9e6;
-  color: #8b463b;
+  background: var(--state-error-soft);
+  color: var(--state-error);
 }
 
 .jobs-page__pagination {
@@ -126,7 +127,7 @@
 }
 
 .jobs-page__dialog::backdrop {
-  background: rgba(52, 47, 43, 0.22);
+  background: rgb(var(--ink-rgb) / 0.22);
 }
 
 .jobs-page__dialog {
@@ -138,7 +139,7 @@
   border: 1px solid var(--artifex-divider);
   border-radius: 12px;
   background: var(--artifex-bg-container);
-  box-shadow: 0 24px 70px rgba(52, 47, 43, 0.18);
+  box-shadow: 0 24px 70px rgb(var(--ink-rgb) / 0.18);
 }
 
 .jobs-page__dialog--detail {

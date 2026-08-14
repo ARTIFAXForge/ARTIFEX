@@ -17,21 +17,36 @@
   --rw-ink-faint: var(--artifex-text-placeholder);
   --rw-line: var(--artifex-divider);
   --rw-line-strong: var(--artifex-border);
-  --rw-accent: #b96f59;
-  --rw-accent-hover: #9f5c48;
-  --rw-accent-soft: #f2e2da;
-  --rw-success: #2f7d5b;
-  --rw-success-soft: #e5f1eb;
-  --rw-warning: #ad672c;
-  --rw-warning-soft: #f6ead9;
-  --rw-danger: #b34c47;
-  --rw-danger-soft: #f6e3e1;
-  --rw-info: #526b8e;
-  --rw-info-soft: #e7ebf2;
-  --rw-radius-sm: 8px;
-  --rw-radius-md: 12px;
-  --rw-radius-lg: 16px;
-  --rw-shadow-float: 0 18px 48px rgba(23, 26, 24, 0.15);
+  /*
+   * `--rw-*` 全部改为 styles/tokens.css 的别名。此前这里自带第二套黏土色
+   * （#b96f59 / #9f5c48）和第二套状态色，与 index.css 的 --artifex-* 并存，
+   * 是新旧页面观感不一致的直接原因。
+   */
+  --rw-accent: var(--accent);
+  --rw-accent-hover: var(--accent-hover);
+  --rw-accent-soft: var(--accent-soft);
+  --rw-btn-face: var(--btn-face);
+  --rw-btn-face-hover: var(--btn-face-hover);
+  --rw-btn-face-active: var(--btn-face-active);
+  --rw-btn-recessed: var(--btn-recessed);
+  --rw-btn-recessed-hover: var(--btn-recessed-hover);
+  --rw-btn-line: var(--btn-line);
+  --rw-btn-line-soft: var(--btn-line-soft);
+  --rw-btn-ink: var(--btn-ink);
+  --rw-btn-ink-soft: var(--btn-ink-soft);
+  --rw-btn-lift: var(--btn-lift);
+  --rw-success: var(--state-success);
+  --rw-success-soft: var(--state-success-soft);
+  --rw-warning: var(--state-warning);
+  --rw-warning-soft: var(--state-warning-soft);
+  --rw-danger: var(--state-error);
+  --rw-danger-soft: var(--state-error-soft);
+  --rw-info: var(--state-info);
+  --rw-info-soft: var(--state-info-soft);
+  --rw-radius-sm: var(--radius-sm);
+  --rw-radius-md: var(--radius-md);
+  --rw-radius-lg: var(--radius-lg);
+  --rw-shadow-float: var(--elevation-float);
   min-height: 100vh;
   color: var(--rw-ink);
   background: var(--rw-canvas);
@@ -298,7 +313,7 @@
 }
 
 .app-shell--workbench .workspace-breadcrumb button:hover {
-  color: var(--rw-accent-hover);
+  color: var(--rw-btn-ink);
 }
 
 .resource-page {
@@ -329,7 +344,7 @@
   width: 40px;
   height: 40px;
   place-items: center;
-  border: 1px solid #dfc9bf;
+  border: 1px solid var(--accent-line);
   border-radius: 11px;
   color: var(--rw-accent-hover);
   background: var(--rw-accent-soft);
@@ -407,47 +422,72 @@
   min-height: 36px;
   padding: 0 13px;
   gap: 7px;
-  border: 1px solid var(--rw-line-strong);
+  border: 1px solid var(--rw-btn-line-soft);
   border-radius: var(--rw-radius-sm);
-  color: var(--rw-ink);
-  background: var(--rw-surface-strong);
+  color: var(--rw-btn-ink-soft);
+  background: var(--rw-btn-recessed);
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
   transition: border-color 160ms ease, background 160ms ease,
-    color 160ms ease, transform 160ms ease;
+    color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
 .rw-button:hover:not(:disabled) {
-  border-color: #aea297;
-  background: #f8f5f0;
+  border-color: var(--rw-btn-line);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
 }
 
 .rw-button:active:not(:disabled) {
   transform: translateY(1px);
 }
 
+/* The primary action is the raised, whitest pill — no hue, just elevation. */
 .rw-button--primary {
-  border-color: var(--rw-accent);
-  color: #fff;
-  background: var(--rw-accent);
+  border-color: var(--rw-btn-line);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-face);
+  box-shadow: var(--rw-btn-lift);
 }
 
 .rw-button--primary:hover:not(:disabled) {
-  border-color: var(--rw-accent-hover);
-  background: var(--rw-accent-hover);
+  border-color: var(--btn-line-hover);
+  background: var(--rw-btn-face-hover);
+}
+
+.rw-button--primary:active:not(:disabled) {
+  box-shadow: none;
+  background: var(--rw-btn-face-active);
 }
 
 .rw-button--quiet {
   border-color: transparent;
-  color: var(--rw-ink-soft);
+  color: var(--rw-btn-ink-soft);
   background: transparent;
 }
 
+.rw-button--quiet:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
+}
+
+/*
+ * Destructive actions are neutral too, and deliberately recessed rather than
+ * raised so they do not invite a click. The warning is carried by the section
+ * heading and by the confirmation step, which requires typing the target name.
+ */
 .rw-button--danger {
-  border-color: #dcb9b6;
-  color: var(--artifex-error);
-  background: var(--rw-danger-soft);
+  border-color: var(--rw-btn-line-soft);
+  color: var(--rw-btn-ink-soft);
+  background: var(--rw-btn-recessed);
+}
+
+.rw-button--danger:hover:not(:disabled) {
+  border-color: var(--rw-btn-line);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
 }
 
 .rw-button:disabled,
@@ -553,7 +593,7 @@
 
 .resource-page :is(input, select, textarea):hover,
 .rw-drawer :is(input, select, textarea):hover {
-  border-color: #b6aa9e;
+  border-color: var(--n-400);
 }
 
 .resource-page :is(input, select, textarea):focus,
@@ -588,7 +628,7 @@
 .rw-segmented button.is-active {
   color: var(--rw-ink);
   background: var(--rw-surface-strong);
-  box-shadow: 0 1px 2px rgba(23, 26, 24, 0.08);
+  box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.08);
 }
 
 .rw-feedback {
@@ -606,20 +646,20 @@
 }
 
 .rw-feedback--error {
-  border-color: #dfbbb7;
+  border-color: var(--state-error-line);
   color: var(--rw-danger);
   background: var(--rw-danger-soft);
 }
 
 .rw-feedback--success {
-  border-color: #b9d7c8;
+  border-color: var(--state-success-line);
   color: var(--rw-success);
   background: var(--rw-success-soft);
 }
 
 .rw-feedback--notice {
-  border-color: #d8c7b7;
-  background: #f7f0e7;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .rw-feedback strong,
@@ -771,7 +811,7 @@
 }
 
 .rw-source-row:hover {
-  background: #faf7f2;
+  background: var(--n-50);
 }
 
 .rw-source-row__identity,
@@ -863,7 +903,7 @@
 .rw-pill--approved,
 .rw-pill--succeeded,
 .rw-pill--high {
-  border-color: #bbd8c9;
+  border-color: var(--state-success-line);
   color: var(--rw-success);
   background: var(--rw-success-soft);
 }
@@ -872,7 +912,7 @@
 .rw-pill--needs_review,
 .rw-pill--pending,
 .rw-pill--medium {
-  border-color: #e4c9a7;
+  border-color: var(--state-warning-line);
   color: var(--rw-warning);
   background: var(--rw-warning-soft);
 }
@@ -881,7 +921,7 @@
 .rw-pill--failed,
 .rw-pill--rejected,
 .rw-pill--low {
-  border-color: #dfbbb7;
+  border-color: var(--state-error-line);
   color: var(--rw-danger);
   background: var(--rw-danger-soft);
 }
@@ -889,7 +929,7 @@
 .rw-pill--info,
 .rw-pill--running,
 .rw-pill--draft {
-  border-color: #c7d0de;
+  border-color: var(--state-info-line);
   color: var(--rw-info);
   background: var(--rw-info-soft);
 }
@@ -1110,7 +1150,7 @@
 .rw-merge-receipt {
   margin: 16px 0;
   padding: 16px;
-  border: 1px solid #b9d7c8;
+  border: 1px solid var(--state-success-line);
   border-radius: var(--rw-radius-md);
   background: var(--rw-success-soft);
 }
@@ -1419,11 +1459,18 @@
   justify-self: end;
   min-height: 38px;
   padding: 0 16px;
-  border: 1px solid var(--rw-accent);
+  border: 1px solid var(--rw-btn-line);
   border-radius: var(--rw-radius-sm);
-  color: #fff;
-  background: var(--rw-accent);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-face);
+  box-shadow: var(--rw-btn-lift);
   font-weight: 650;
+}
+
+.rw-drawer .data-source-form > button:hover:not(:disabled),
+.rw-drawer .import-job-form > button:hover:not(:disabled) {
+  border-color: var(--btn-line-hover);
+  background: var(--rw-btn-face-hover);
 }
 
 .rw-drawer .import-job-form__mode {
@@ -1517,11 +1564,20 @@
   .graphs-snapshot-form
 ) > button {
   min-height: 36px;
-  border: 1px solid var(--rw-accent);
+  border: 1px solid var(--rw-btn-line);
   border-radius: var(--rw-radius-sm);
-  color: #fff;
-  background: var(--rw-accent);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-face);
+  box-shadow: var(--rw-btn-lift);
   font-weight: 650;
+}
+
+.resource-page.graphs-page :is(
+  .graphs-query-form,
+  .graphs-snapshot-form
+) > button:hover:not(:disabled) {
+  border-color: var(--btn-line-hover);
+  background: var(--rw-btn-face-hover);
 }
 
 .rw-graph-studio__canvas {
@@ -1559,7 +1615,7 @@
 
 .resource-page.graphs-page .graph-structure-list > li {
   border-color: var(--rw-line);
-  background: #faf8f4;
+  background: var(--n-50);
 }
 
 @keyframes rw-spin {
@@ -2001,7 +2057,7 @@
   .app-shell--workbench .recent-navigation-panel {
     background: var(--artifex-bg-page);
     border-color: var(--artifex-divider);
-    box-shadow: 0 18px 48px rgba(23, 26, 24, 0.14);
+    box-shadow: 0 18px 48px rgb(var(--ink-rgb) / 0.14);
   }
 
   .app-shell--workbench .global-navigation-panel__rail {
@@ -2091,7 +2147,7 @@
   .app-shell--workbench .global-navigation-item:hover .global-navigation-item__icon,
   .app-shell--workbench .global-navigation-item[aria-current='page'] .global-navigation-item__icon,
   .app-shell--workbench .recent-navigation-groups li button[aria-current='page'] .recent-navigation-entry__icon {
-    color: #fffdf9;
+    color: var(--n-0);
     background: var(--artifex-brand);
     border-color: var(--artifex-brand);
   }
@@ -2140,7 +2196,7 @@
 .app-shell--workbench {
   --rw-canvas: var(--artifex-bg-page);
   --rw-surface: var(--artifex-bg-container);
-  --rw-surface-strong: #fffefa;
+  --rw-surface-strong: var(--n-0);
   --rw-surface-muted: var(--artifex-bg-subtle);
   --rw-ink: var(--artifex-text-primary);
   --rw-ink-soft: var(--artifex-text-secondary);
@@ -2150,7 +2206,7 @@
   --rw-accent: var(--artifex-brand);
   --rw-accent-hover: var(--artifex-brand-hover);
   --rw-accent-soft: var(--artifex-brand-light);
-  --rw-shadow-float: 0 18px 48px rgba(23, 26, 24, 0.12);
+  --rw-shadow-float: 0 18px 48px rgb(var(--ink-rgb) / 0.12);
   background: var(--artifex-bg-page);
 }
 
@@ -2399,16 +2455,11 @@
   font-weight: 650;
 }
 
-.resource-page .rw-button--primary {
-  border-color: var(--artifex-brand);
-  color: #fffdf9;
-  background: var(--artifex-brand);
-}
-
-.resource-page .rw-button--primary:hover:not(:disabled) {
-  border-color: var(--artifex-brand-hover);
-  background: var(--artifex-brand-hover);
-}
+/*
+ * The `.resource-page` override used to paint a second, lighter solid fill, so
+ * primary buttons differed between the older resource pages and the newer
+ * `.rw-page` ones. Both now inherit the single `.rw-button--primary` rule above.
+ */
 
 .resource-page .rw-commandbar {
   align-items: center;
@@ -2530,7 +2581,7 @@
 }
 
 .resource-page .rw-source-row:hover {
-  background: #fbf9f5;
+  background: var(--n-25);
 }
 
 .resource-page .rw-source-row__identity strong,
@@ -2576,8 +2627,8 @@
 .resource-page .rw-pill--succeeded,
 .resource-page .rw-pill--high {
   color: var(--artifex-success);
-  background: #edf6f1;
-  border-color: #c9e1d5;
+  background: var(--state-success-soft);
+  border-color: var(--state-success-line);
 }
 
 .resource-page .rw-pill--warning,
@@ -2585,8 +2636,8 @@
 .resource-page .rw-pill--pending,
 .resource-page .rw-pill--medium {
   color: var(--artifex-warning);
-  background: #fff5e7;
-  border-color: #ecd6b5;
+  background: var(--state-warning-soft);
+  border-color: var(--state-warning-line);
 }
 
 .resource-page .rw-pill--danger,
@@ -2594,8 +2645,8 @@
 .resource-page .rw-pill--rejected,
 .resource-page .rw-pill--low {
   color: var(--artifex-error);
-  background: #fff0f1;
-  border-color: #efc7cb;
+  background: var(--state-error-soft);
+  border-color: var(--state-error-line);
 }
 
 .resource-page .rw-pill--info,
@@ -2603,7 +2654,7 @@
 .resource-page .rw-pill--draft {
   color: var(--artifex-brand);
   background: var(--artifex-brand-light);
-  border-color: #e5c9bd;
+  border-color: var(--accent-line);
 }
 
 .resource-page .rw-card-grid {
@@ -2619,8 +2670,8 @@
 .resource-page .rw-run-card:hover,
 .resource-page .rw-review-card:hover {
   border-color: var(--artifex-border);
-  background: #fffefa;
-  box-shadow: 0 8px 22px rgba(23, 26, 24, 0.06);
+  background: var(--n-0);
+  box-shadow: 0 8px 22px rgb(var(--ink-rgb) / 0.06);
   transform: translateY(-1px);
 }
 
@@ -2703,7 +2754,7 @@
 }
 
 .app-shell--workbench .resource-table tbody tr:hover td {
-  background: #fbf9f5;
+  background: var(--n-25);
 }
 
 .app-shell--workbench .rw-drawer {
@@ -2712,7 +2763,7 @@
 }
 
 .app-shell--workbench .rw-drawer::backdrop {
-  background: rgba(23, 26, 24, 0.22);
+  background: rgb(var(--ink-rgb) / 0.22);
   backdrop-filter: blur(3px);
 }
 
@@ -2722,7 +2773,7 @@
   border-radius: 0;
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
-  box-shadow: -20px 0 48px rgba(23, 26, 24, 0.14);
+  box-shadow: -20px 0 48px rgb(var(--ink-rgb) / 0.14);
 }
 
 .app-shell--workbench .rw-drawer__header {
@@ -2855,6 +2906,7 @@
     padding: 24px 16px calc(12px + env(safe-area-inset-bottom));
   }
 }
+
 /* Shown when a deep link points at a section the current role cannot read. */
 .section-permission-notice {
   display: flex;
@@ -2891,18 +2943,19 @@
 .section-permission-notice button {
   margin-top: 4px;
   padding: 8px 16px;
-  border: 1px solid var(--rw-line-strong);
+  border: 1px solid var(--rw-btn-line);
   border-radius: var(--rw-radius-sm);
-  background: var(--rw-surface);
-  color: var(--rw-ink);
+  background: var(--rw-btn-face);
+  box-shadow: var(--rw-btn-lift);
+  color: var(--rw-btn-ink);
   font: inherit;
   font-size: 14px;
   cursor: pointer;
 }
 
 .section-permission-notice button:hover {
-  border-color: var(--rw-accent);
-  color: var(--rw-accent-hover);
+  border-color: var(--btn-line-hover);
+  background: var(--rw-btn-face-hover);
 }
 
 @media (max-width: 640px) {

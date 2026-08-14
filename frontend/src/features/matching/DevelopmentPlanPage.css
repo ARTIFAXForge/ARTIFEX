@@ -1,9 +1,9 @@
 .development-plan-page {
-  --development-surface: var(--rw-surface, #fffefa);
-  --development-surface-subtle: var(--rw-surface-subtle, #f7f4ea);
-  --development-line: var(--rw-line, #e7e0d8);
-  --development-line-strong: var(--rw-line-strong, #d7cec4);
-  --development-ink-muted: var(--rw-ink-soft, #4c5550);
+  --development-surface: var(--rw-surface, var(--n-0));
+  --development-surface-subtle: var(--rw-surface-subtle, var(--n-50));
+  --development-line: var(--rw-line, var(--n-200));
+  --development-line-strong: var(--rw-line-strong, var(--n-300));
+  --development-ink-muted: var(--rw-ink-soft, var(--n-600));
   overflow-wrap: anywhere;
 }
 
@@ -32,7 +32,7 @@
 }
 
 .development-plan-detail:focus-visible {
-  outline: 2px solid var(--rw-accent, #b96f59);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -58,7 +58,7 @@
 .development-generation-form h3,
 .development-priority-group h4 {
   margin: 0;
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   letter-spacing: -0.012em;
 }
 
@@ -104,12 +104,12 @@
 }
 
 .development-plan-record[aria-current='page'] {
-  box-shadow: inset 3px 0 0 var(--rw-accent, #b96f59);
-  background: var(--rw-accent-soft, #f2e2da);
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--rw-accent-soft, var(--accent-soft));
 }
 
 .development-plan-record:focus-visible {
-  outline: 2px solid var(--rw-accent, #b96f59);
+  outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
 
@@ -124,7 +124,7 @@
 
 .development-plan-record__heading strong {
   overflow: hidden;
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -144,7 +144,7 @@
 }
 
 .development-plan-record__meta {
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
 }
 
@@ -214,7 +214,7 @@
 .development-context-summary dt,
 .development-result-intro dt,
 .development-path-summary dt {
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
 }
 
@@ -222,7 +222,7 @@
 .development-result-intro dd,
 .development-path-summary dd {
   margin: 3px 0 0;
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   font-size: 13px;
   font-weight: 680;
 }
@@ -253,13 +253,13 @@
 }
 
 .development-plan-tabs > button:hover {
-  color: var(--rw-ink, #171a18);
-  background: var(--rw-hover, #f4eee7);
+  color: var(--rw-ink, var(--n-800));
+  background: var(--rw-hover, var(--n-50));
 }
 
 .development-plan-tabs > button[aria-pressed='true'] {
-  border-bottom-color: var(--rw-accent, #b96f59);
-  color: var(--rw-ink, #171a18);
+  border-bottom-color: var(--accent);
+  color: var(--rw-ink, var(--n-800));
   background: var(--development-surface);
 }
 
@@ -271,7 +271,7 @@
   min-height: 20px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--rw-accent-soft, #f2e2da);
+  background: var(--rw-accent-soft, var(--accent-soft));
   color: var(--rw-accent-strong, #8f5546);
   font-size: 12px;
 }
@@ -314,7 +314,7 @@
 }
 
 .development-generation-form label small {
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
   font-weight: 500;
 }
@@ -341,7 +341,7 @@
 .development-generation-form .development-form-error {
   grid-column: 1 / -1;
   margin: 0;
-  color: var(--rw-danger, #9f3530);
+  color: var(--rw-danger, var(--state-error));
   font-size: 12px;
 }
 
@@ -354,10 +354,10 @@
 .development-generation-notice {
   margin: 12px 0 0;
   padding: 9px 12px;
-  border: 1px solid var(--rw-success-line, #b9d6c8);
+  border: 1px solid var(--rw-success-line, var(--state-success-line));
   border-radius: 9px;
-  color: var(--rw-success, #256b4d);
-  background: var(--rw-success-soft, #e5f1eb);
+  color: var(--rw-success, var(--state-success));
+  background: var(--rw-success-soft, var(--state-success-soft));
   font-size: 12px;
 }
 
@@ -376,7 +376,7 @@
 
 .development-result-intro p {
   margin: 0;
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   font-size: 13px;
   line-height: 1.65;
 }
@@ -385,7 +385,7 @@
 .development-path-summary > time {
   display: block;
   margin-top: 5px;
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
 }
 
@@ -431,7 +431,7 @@
 }
 
 .development-priority-group > header span {
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
 }
 
@@ -455,11 +455,11 @@
 }
 
 .development-priority-group--medium > ol > li {
-  border-left-color: var(--rw-warning, #98511d);
+  border-left-color: var(--rw-warning, var(--state-warning));
 }
 
 .development-priority-group--low > ol > li {
-  border-left-color: var(--rw-ink-faint, #606963);
+  border-left-color: var(--rw-ink-faint, var(--n-500));
 }
 
 .development-action-heading {
@@ -471,7 +471,7 @@
 }
 
 .development-action-heading strong {
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   font-size: 13px;
   line-height: 1.5;
 }
@@ -501,7 +501,7 @@
 .development-action-steps > li {
   position: relative;
   padding-left: 14px;
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   font-size: 13px;
   line-height: 1.55;
 }
@@ -512,7 +512,7 @@
   left: 1px;
   width: 5px;
   height: 1px;
-  background: var(--rw-accent, #b96f59);
+  background: var(--accent);
   content: '';
 }
 
@@ -525,7 +525,7 @@
 }
 
 .development-evidence > span {
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
   font-weight: 650;
 }
@@ -620,7 +620,7 @@
 
 .development-path-timeline article > header h4 {
   margin: 0;
-  color: var(--rw-ink, #171a18);
+  color: var(--rw-ink, var(--n-800));
   font-size: 13px;
 }
 
@@ -643,7 +643,7 @@
 }
 
 .development-path-deliverable > span {
-  color: var(--rw-ink-faint, #606963);
+  color: var(--rw-ink-faint, var(--n-500));
   font-size: 12px;
   font-weight: 650;
 }
@@ -682,10 +682,10 @@
   margin-top: 18px;
   padding: 15px 16px;
   gap: 10px;
-  border: 1px solid var(--rw-success-line, #b9d6c8);
+  border: 1px solid var(--rw-success-line, var(--state-success-line));
   border-radius: 10px;
-  color: var(--rw-success, #256b4d);
-  background: var(--rw-success-soft, #e5f1eb);
+  color: var(--rw-success, var(--state-success));
+  background: var(--rw-success-soft, var(--state-success-soft));
 }
 
 .development-positive-empty strong {

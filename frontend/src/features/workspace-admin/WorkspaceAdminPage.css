@@ -29,7 +29,7 @@
 }
 
 .workspace-admin__panel--danger {
-  border-color: #eec4c1;
+  border-color: var(--state-error-line);
   background: var(--rw-danger-soft);
 }
 
@@ -254,7 +254,7 @@
 .workspace-admin__form-error {
   margin: 0;
   padding: 10px 14px;
-  border: 1px solid #eec4c1;
+  border: 1px solid var(--state-error-line);
   border-radius: var(--rw-radius-sm);
   background: var(--rw-danger-soft);
   color: var(--rw-danger);
@@ -281,10 +281,10 @@
 .workspace-admin__invitation footer button {
   min-height: 38px;
   padding: 8px 18px;
-  border: 1px solid var(--rw-line-strong);
+  border: 1px solid var(--rw-btn-line-soft);
   border-radius: var(--rw-radius-sm);
-  background: var(--rw-surface);
-  color: var(--rw-ink-soft);
+  background: var(--rw-btn-recessed);
+  color: var(--rw-btn-ink-soft);
   font: inherit;
   font-size: 14px;
   cursor: pointer;
@@ -292,9 +292,9 @@
 
 .workspace-admin__form footer button:hover:not(:disabled),
 .workspace-admin__invitation footer button:hover:not(:disabled) {
-  border-color: var(--rw-accent);
-  color: var(--rw-ink);
-  background: var(--rw-surface-muted);
+  border-color: var(--rw-btn-line);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
 }
 
 .workspace-admin__form footer button:disabled,

@@ -1,5 +1,5 @@
 .evidence-quality-page {
-  --evidence-warning-ink: #79451f;
+  --evidence-warning-ink: var(--state-warning);
   width: 100%;
   max-width: 1480px;
 }

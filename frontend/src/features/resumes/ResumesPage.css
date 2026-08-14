@@ -230,19 +230,20 @@
   justify-content: center;
   gap: 8px;
   padding: 0 22px;
-  color: #fff;
+  color: var(--btn-ink);
   font-size: 14px;
   font-weight: 650;
-  border: 1px solid var(--rw-accent);
+  border: 1px solid var(--btn-line);
   border-radius: 11px;
-  background: var(--rw-accent);
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
   cursor: pointer;
 }
 
 .resumes-page .resume-hero__pick:hover:not(:disabled),
 .resumes-page .resume-hero .resume-upload-submit:hover:not(:disabled) {
-  border-color: var(--rw-accent-hover);
-  background: var(--rw-accent-hover);
+  border-color: var(--btn-line-hover);
+  background: var(--btn-face-hover);
 }
 
 .resumes-page .resume-hero__pick:disabled,
@@ -1272,7 +1273,7 @@
 }
 
 .resume-delete-dialog::backdrop {
-  background: rgba(23, 26, 24, 0.46);
+  background: rgb(var(--ink-rgb) / 0.46);
   backdrop-filter: blur(2px);
 }
 

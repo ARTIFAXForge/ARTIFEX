@@ -156,7 +156,7 @@
 }
 
 .graphs-feedback--error {
-  background: #fff4f2;
+  background: var(--state-error-soft);
   border-left-color: var(--artifex-error);
 }
 
@@ -304,7 +304,7 @@
   margin: 8px 0 0;
   padding: 10px;
   color: var(--artifex-text-primary);
-  background: #f3f4f6;
+  background: var(--n-50);
   border-radius: 3px;
   font-family: var(--artifex-font-mono);
   font-size: 11px;
@@ -386,7 +386,7 @@
 
 .graphs-rebuild-confirmation {
   padding: 12px;
-  background: #fff8e8;
+  background: var(--state-warning-soft);
   border-left: 3px solid var(--artifex-warning);
 }
 

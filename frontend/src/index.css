@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './styles/tokens.css';
 
 @theme {
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
@@ -9,23 +10,27 @@
 }
 
 :root {
-  --artifex-brand: #8f5546;
-  --artifex-brand-hover: #78483b;
-  --artifex-brand-active: #663d33;
-  --artifex-brand-light: #f4e5de;
-  --artifex-text-primary: #171a18;
-  --artifex-text-secondary: #4c5550;
-  --artifex-text-placeholder: #606963;
-  --artifex-text-disabled: #858c87;
-  --artifex-bg-page: #fbfaf6;
-  --artifex-bg-container: #fffefa;
-  --artifex-bg-subtle: #edece1;
-  --artifex-border: #ccd1cc;
-  --artifex-divider: #dfe2dd;
-  --artifex-success: #3f735b;
-  --artifex-warning: #9a641e;
-  --artifex-error: #a53d49;
-  --artifex-info: #55646e;
+  /*
+   * `--artifex-*` 现在只是 styles/tokens.css 中性阶梯的语义别名，不再自带色值。
+   * 改动颜色请只改 tokens.css；在这里重新写死 hex 会让温度矛盾重新出现。
+   */
+  --artifex-brand: var(--accent);
+  --artifex-brand-hover: var(--accent-hover);
+  --artifex-brand-active: var(--accent-active);
+  --artifex-brand-light: var(--accent-soft);
+  --artifex-text-primary: var(--n-800);
+  --artifex-text-secondary: var(--n-600);
+  --artifex-text-placeholder: var(--n-500);
+  --artifex-text-disabled: var(--n-400);
+  --artifex-bg-page: var(--n-25);
+  --artifex-bg-container: var(--n-0);
+  --artifex-bg-subtle: var(--n-100);
+  --artifex-border: var(--n-300);
+  --artifex-divider: var(--n-200);
+  --artifex-success: var(--state-success);
+  --artifex-warning: var(--state-warning);
+  --artifex-error: var(--state-error);
+  --artifex-info: var(--state-info);
   --artifex-font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
   --artifex-font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono',
@@ -83,8 +88,8 @@ a:hover {
 }
 
 :where(a, button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--artifex-brand);
-  outline-offset: 3px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 h1,
@@ -103,8 +108,8 @@ code {
 }
 
 ::selection {
-  color: #fffdf9;
-  background: var(--artifex-brand);
+  color: var(--n-0);
+  background: var(--accent);
 }
 
 #root {

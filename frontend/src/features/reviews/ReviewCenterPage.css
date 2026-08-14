@@ -455,23 +455,23 @@
 
 .review-status--draft,
 .review-status--unknown {
-  color: #8f5f4e;
+  color: var(--accent);
 }
 
 .review-status--needs-review {
-  color: #8f4b00;
+  color: var(--state-warning);
 }
 
 .review-status--approved {
-  color: #1f6f65;
+  color: var(--state-success);
 }
 
 .review-status--rejected {
-  color: #a83831;
+  color: var(--state-error);
 }
 
 .review-status--published {
-  color: #237552;
+  color: var(--state-success);
 }
 
 .review-status--archived {
@@ -1267,11 +1267,11 @@
   border-radius: 12px;
   color: var(--review-ink);
   background: var(--review-surface);
-  box-shadow: 0 24px 72px rgba(23, 26, 24, 0.22);
+  box-shadow: 0 24px 72px rgb(var(--ink-rgb) / 0.22);
 }
 
 .review-transition-dialog::backdrop {
-  background: rgba(23, 26, 24, 0.48);
+  background: rgb(var(--ink-rgb) / 0.48);
   backdrop-filter: blur(2px);
 }
 

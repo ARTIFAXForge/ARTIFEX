@@ -89,7 +89,7 @@
 }
 
 .audit-feedback--error {
-  background: #fff4f2;
+  background: var(--state-error-soft);
   border-left-color: var(--artifex-error);
 }
 
@@ -175,7 +175,7 @@
   margin: 7px 0 0;
   padding: 10px;
   color: var(--artifex-text-primary);
-  background: #f3f4f6;
+  background: var(--n-50);
   border-radius: 3px;
   font-family: var(--artifex-font-mono);
   font-size: 11px;

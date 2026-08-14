@@ -60,44 +60,49 @@
   opacity: 0.55;
 }
 
+/* 按钮不着色：主操作是抬起的白色药丸，次操作凹陷（见 DESIGN_SYSTEM §6.1.1）。 */
 .skill-button--primary {
-  color: #fff;
-  background: var(--artifex-brand);
-  border-color: var(--artifex-brand);
+  color: var(--btn-ink);
+  background: var(--btn-face);
+  border-color: var(--btn-line);
+  box-shadow: var(--btn-lift);
 }
 
 .skill-button--primary:hover:not(:disabled) {
-  background: var(--artifex-brand-hover);
-  border-color: var(--artifex-brand-hover);
+  background: var(--btn-face-hover);
+  border-color: var(--btn-line-hover);
 }
 
 .skill-button--secondary {
-  color: var(--artifex-text-primary);
-  background: var(--artifex-bg-container);
-  border-color: var(--artifex-border);
+  color: var(--btn-ink-soft);
+  background: var(--btn-recessed);
+  border-color: var(--btn-line-soft);
 }
 
 .skill-button--secondary:hover:not(:disabled),
 .skill-button--quiet:hover:not(:disabled) {
-  color: var(--artifex-brand);
-  border-color: var(--artifex-brand);
+  color: var(--btn-ink);
+  background: var(--btn-recessed-hover);
+  border-color: var(--btn-line);
 }
 
 .skill-button--quiet {
-  color: var(--artifex-text-secondary);
+  color: var(--btn-ink-soft);
   background: transparent;
   border-color: transparent;
 }
 
+/* 破坏性按钮与其他按钮同形：中性凹陷，不使用红色实心（见 DESIGN_SYSTEM §6.1.1）。 */
 .skill-button--danger {
-  color: #fff;
-  background: #b42318;
-  border-color: #b42318;
+  color: var(--btn-ink-soft);
+  background: var(--btn-recessed);
+  border-color: var(--btn-line-soft);
 }
 
 .skill-button--danger:hover:not(:disabled) {
-  background: #8f1c13;
-  border-color: #8f1c13;
+  color: var(--btn-ink);
+  background: var(--btn-recessed-hover);
+  border-color: var(--btn-line);
 }
 
 .skills-filter {
@@ -200,15 +205,15 @@
 }
 
 .skill-feedback--success {
-  color: #166534;
-  background: #f0fdf4;
-  border-color: #bbf7d0;
+  color: var(--state-success);
+  background: var(--state-success-soft);
+  border-color: var(--state-success-line);
 }
 
 .skill-merge-result {
   display: grid;
   gap: 18px;
-  border-left: 3px solid #16a34a;
+  border-left: 3px solid var(--state-success);
 }
 
 .skill-merge-result__header {
@@ -220,7 +225,7 @@
 
 .skill-merge-result__header p {
   margin: 0 0 3px;
-  color: #15803d;
+  color: var(--state-success);
   font-size: 12px;
   font-weight: 600;
 }
@@ -313,9 +318,9 @@
 
 .skills-page__error {
   justify-content: space-between;
-  color: #991b1b;
-  background: #fff7f7;
-  border-color: #fecaca;
+  color: var(--state-error);
+  background: var(--state-error-soft);
+  border-color: var(--state-error-line);
 }
 
 .skills-page__error > div {
@@ -344,7 +349,7 @@
   place-items: center;
   margin-bottom: 12px;
   color: var(--artifex-brand);
-  background: #eaf1ff;
+  background: var(--accent-soft);
   border-radius: 4px;
   font-weight: 600;
 }
@@ -399,7 +404,7 @@
   display: inline-flex;
   padding: 3px 8px;
   color: var(--artifex-brand);
-  background: #eef4ff;
+  background: var(--state-info-soft);
   border-radius: 2px;
   font-size: 12px;
   white-space: nowrap;
@@ -463,24 +468,24 @@
 .skill-status--draft,
 .skill-status--archived,
 .skill-status--unknown {
-  color: #667085;
-  background: #f2f4f7;
+  color: var(--state-info);
+  background: var(--state-info-soft);
 }
 
 .skill-status--needs_review {
-  color: #b54708;
-  background: #fffaeb;
+  color: var(--state-warning);
+  background: var(--state-warning-soft);
 }
 
 .skill-status--approved,
 .skill-status--published {
-  color: #15803d;
-  background: #f0fdf4;
+  color: var(--state-success);
+  background: var(--state-success-soft);
 }
 
 .skill-status--rejected {
-  color: #b42318;
-  background: #fef3f2;
+  color: var(--state-error);
+  background: var(--state-error-soft);
 }
 
 .skills-table__merge-target {
@@ -514,11 +519,11 @@
   background: var(--artifex-bg-container);
   border: 0;
   border-left: 1px solid var(--artifex-divider);
-  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.16);
+  box-shadow: -12px 0 36px rgb(var(--ink-rgb) / 0.16);
 }
 
 .skill-drawer::backdrop {
-  background: rgba(15, 23, 42, 0.42);
+  background: rgb(var(--ink-rgb) / 0.42);
 }
 
 .skill-drawer__panel {
@@ -545,7 +550,7 @@
 }
 
 .skill-drawer--merge .skill-drawer__header p {
-  color: #b42318;
+  color: var(--state-error);
 }
 
 .skill-drawer__header h2 {
@@ -572,9 +577,9 @@
 .skill-merge-warning {
   margin: 18px 24px 0;
   padding: 12px 14px;
-  color: #7c2d12;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  color: var(--state-warning);
+  background: var(--state-warning-soft);
+  border: 1px solid var(--state-warning-line);
   border-radius: 3px;
 }
 
@@ -610,7 +615,7 @@
 }
 
 .skill-form__field em {
-  color: #b42318;
+  color: var(--state-error);
   font-size: 10px;
   font-style: normal;
   font-weight: 400;
@@ -622,7 +627,7 @@
 }
 
 .skill-form [aria-invalid='true'] {
-  border-color: #d92d20;
+  border-color: var(--state-error);
 }
 
 .skill-form__field small {
@@ -633,16 +638,16 @@
 
 .skill-form__field .skill-form__field-error,
 .skill-form__field > small[role='alert'] {
-  color: #b42318;
+  color: var(--state-error);
 }
 
 .skill-form__request-error {
   display: grid;
   gap: 3px;
   padding: 11px 13px;
-  color: #991b1b;
-  background: #fff7f7;
-  border: 1px solid #fecaca;
+  color: var(--state-error);
+  background: var(--state-error-soft);
+  border: 1px solid var(--state-error-line);
   border-radius: 3px;
 }
 
@@ -668,14 +673,14 @@
   display: grid;
   gap: 12px;
   padding: 16px;
-  background: #fffaf0;
-  border: 1px solid #f5c16c;
+  background: var(--state-warning-soft);
+  border: 1px solid var(--state-warning-line);
   border-radius: 4px;
 }
 
 .skill-merge-confirm > p:first-child {
   margin: 0;
-  color: #b54708;
+  color: var(--state-warning);
   font-size: 11px;
   font-weight: 600;
 }
@@ -710,7 +715,7 @@
 
 .skill-merge-confirm__notice {
   margin: 0;
-  color: #9a3412;
+  color: var(--state-warning);
   font-size: 12px;
   line-height: 20px;
 }

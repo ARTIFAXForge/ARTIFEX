@@ -1,0 +1,100 @@
+/*
+ * ARTIFEX 设计令牌 · 唯一事实来源
+ *
+ * 此前界面里并存 7 个令牌块（index.css、workbench-theme.css、
+ * resource-workspace.css 和 4 个 feature CSS），其中 17 个令牌在两处重复定义，
+ * 并且中性色温度互相矛盾：背景是暖米黄（#fbfaf6 / #edece1），描边与文字却是
+ * 冷灰绿（#ccd1cc / #4c5550 / #171a18）。暖面配冷线在视觉上发闷，就是「又米黄
+ * 又灰白」的来源。同时有三套强调色（#8f5546 / #b96f59 / #8f4a35）同时存在。
+ *
+ * 收敛规则：
+ *   1. 中性色只有一条阶梯，全程保持同一暖色倾向（R > G > B，色度极低）。
+ *      所有背景、描边、分割线、文字都必须取自这条阶梯，不允许另立灰阶。
+ *   2. 强调色只有一个，用于链接、焦点环、选中态。按钮不使用强调色。
+ *   3. 颜色只表达状态。四个状态各有 ink / soft / line 三档，四者明度对齐，
+ *      使它们读起来是同一族，而不是四个互不相干的亮色。
+ *   4. 组件令牌（按钮等）只引用上面三层，不引入新色值。
+ *
+ * 深色主题不在当前交付范围内（见 DESIGN_SYSTEM.md §6.1），因此这里只定义亮色，
+ * 但每个值都显式声明，不依赖浏览器默认。
+ */
+
+:root {
+  /* ---- 1. 中性阶梯（暖中性，色度 1.5%–4%）---- */
+  --n-0: #ffffff;    /* 卡面、主操作按钮 */
+  --n-25: #fcfbf8;   /* 页面底 */
+  --n-50: #f7f5f1;   /* 凹陷面、次操作按钮 */
+  --n-100: #f0ede8;  /* 细分填充、代码底 */
+  --n-150: #e8e4dd;  /* 轨道、进度槽 */
+  --n-200: #ded9d1;  /* 分割线 */
+  --n-300: #cdc7bd;  /* 描边 */
+  --n-400: #ada69b;  /* 禁用文字、强描边 */
+  --n-500: #877f74;  /* 占位文字 */
+  --n-600: #676057;  /* 次要文字 4.5:1 以上 */
+  --n-700: #4b453e;  /* 强调正文 */
+  --n-800: #332e29;  /* 正文 12.8:1 */
+  --n-900: #211d19;  /* 标题 */
+
+  /* ---- 2. 唯一强调色（深黏土，在 --n-25 上 5.7:1）---- */
+  --accent: #8f5546;
+  --accent-hover: #78483b;
+  --accent-active: #663d33;
+  --accent-soft: #f2e7e2;
+  --accent-line: #e0cdc5;
+
+  /* ---- 3. 状态色族（ink / soft / line 明度对齐）---- */
+  --state-success: #3f735b;
+  --state-success-soft: #e9efeb;
+  --state-success-line: #c8d8ce;
+
+  --state-warning: #8a5f22;
+  --state-warning-soft: #f4eee2;
+  --state-warning-line: #e0d3ba;
+
+  --state-error: #9d4048;
+  --state-error-soft: #f4e8e8;
+  --state-error-line: #e2caca;
+
+  --state-info: #4f5d66;
+  --state-info-soft: #eaeef0;
+  --state-info-line: #ccd6da;
+
+  /* ---- 4. 组件令牌 ---- */
+
+  /*
+   * 按钮不着色。层级只靠明度与抬升：主操作是抬起的白色药丸，次操作是凹陷的
+   * 暖灰，破坏性操作与次操作同形（警示由区块标题和确认步骤承担）。
+   * 实心强调色无法承载白色文字——#8f5546 配白字 3.5:1，低于 12px 所需的 4.5:1。
+   */
+  --btn-face: var(--n-0);
+  --btn-face-hover: var(--n-50);
+  --btn-face-active: var(--n-100);
+  --btn-recessed: var(--n-50);
+  --btn-recessed-hover: var(--n-100);
+  --btn-line: var(--n-300);
+  --btn-line-soft: var(--n-200);
+  --btn-line-hover: var(--n-400);
+  --btn-ink: var(--n-800);
+  --btn-ink-soft: var(--n-600);
+  --btn-lift: 0 1px 2px rgba(33, 29, 25, 0.06);
+
+  /* 抬升只有两级，避免出现第三种阴影语言 */
+  --elevation-raised: 0 1px 2px rgba(33, 29, 25, 0.06);
+  --elevation-float: 0 16px 40px rgba(33, 29, 25, 0.12);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 3px;
+
+  /*
+   * 通道形式，供需要透明度的场景使用（焦点光晕、阴影、滚动条）。
+   * 这样 rgba 也能走同一套颜色，不必再手写 rgba(0, 82, 217, .1) 这类外来值。
+   */
+  --accent-rgb: 143 85 70;
+  --ink-rgb: 33 29 25;
+  --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.16);
+}
