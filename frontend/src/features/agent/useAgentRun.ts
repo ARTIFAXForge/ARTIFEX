@@ -225,19 +225,24 @@ export function useAgentRun({
   /**
    * First load for a run. The stream is already connected, but a frame can
    * land before the create response returns, so the timeline and the message
-   * log are read once from their own cursors.
+   * log are read once from their own cursors. They are settled independently:
+   * one failing read must not discard what the other already returned.
    */
   const hydrateRun = useCallback(async (created: AgentRun) => {
-    const [eventPage, messagePage] = await Promise.all([
+    const [eventResult, messageResult] = await Promise.allSettled([
       listAgentRunEvents(created.run_id),
       listAgentSessionMessages(created.session_id),
     ])
     if (!isMountedRef.current) return
 
-    const timeline = eventPage.items.map(toTimelineEvent)
-    setEvents((current) => mergeAgentTimelineEvents(current, timeline))
-    applyMessages(messagePage.items)
-    streamRef.current?.setCursor(getNextStreamCursor(timeline))
+    if (eventResult.status === 'fulfilled') {
+      const timeline = eventResult.value.items.map(toTimelineEvent)
+      setEvents((current) => mergeAgentTimelineEvents(current, timeline))
+      streamRef.current?.setCursor(getNextStreamCursor(timeline))
+    }
+    if (messageResult.status === 'fulfilled') {
+      applyMessages(messageResult.value.items)
+    }
   }, [applyMessages])
 
   const submit = useCallback(

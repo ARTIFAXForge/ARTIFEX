@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend-mock",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "process.env.ARTIFEX_FRONTEND_PORT='5193';process.env.ARTIFEX_PREVIEW_PORT='4030';import('./frontend/scripts/dev-with-mock.mjs')"
+      ],
+      "port": 5193
+    }
+  ]
+}
