@@ -816,17 +816,13 @@
 
 .rw-source-row__identity,
 .rw-job-card__identity,
-.rw-field-card__identity,
-.rw-skill-card__identity,
-.rw-review-card__identity {
+.rw-skill-card__identity {
   min-width: 0;
 }
 
 .rw-source-row__identity strong,
 .rw-job-card__identity strong,
-.rw-field-card__identity strong,
-.rw-skill-card__identity strong,
-.rw-review-card__identity strong {
+.rw-skill-card__identity strong {
   display: block;
   overflow: hidden;
   color: var(--rw-ink);
@@ -838,9 +834,7 @@
 
 .rw-source-row__identity code,
 .rw-job-card__identity code,
-.rw-field-card__identity code,
-.rw-skill-card__identity code,
-.rw-review-card__identity code {
+.rw-skill-card__identity code {
   display: block;
   overflow: hidden;
   margin-top: 3px;
@@ -1046,9 +1040,7 @@
 }
 
 .rw-job-card,
-.rw-field-card,
-.rw-skill-card,
-.rw-review-card {
+.rw-skill-card {
   position: relative;
   min-width: 0;
   padding: 16px;
@@ -1058,17 +1050,13 @@
 }
 
 .rw-job-card:hover,
-.rw-field-card:hover,
-.rw-skill-card:hover,
-.rw-review-card:hover {
+.rw-skill-card:hover {
   border-color: var(--rw-line-strong);
   background: var(--rw-surface-strong);
 }
 
 .rw-job-card__top,
-.rw-field-card__top,
-.rw-skill-card__top,
-.rw-review-card__top {
+.rw-skill-card__top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1076,9 +1064,7 @@
 }
 
 .rw-job-card__meta,
-.rw-field-card__meta,
-.rw-skill-card__meta,
-.rw-review-card__meta {
+.rw-skill-card__meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1088,8 +1074,6 @@
   font-size: 10px;
 }
 
-.rw-job-card__definition,
-.rw-field-card__description,
 .rw-skill-card__description {
   display: -webkit-box;
   min-height: 38px;
@@ -1103,9 +1087,7 @@
 }
 
 .rw-job-card__footer,
-.rw-field-card__footer,
-.rw-skill-card__footer,
-.rw-review-card__footer {
+.rw-skill-card__footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1186,16 +1168,14 @@
   background: rgba(255, 255, 255, 0.48);
 }
 
-.rw-skill-card__aliases,
-.rw-review-actions {
+.rw-skill-card__aliases {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
 }
 
-.rw-skill-card__aliases span,
-.rw-review-actions span {
+.rw-skill-card__aliases span {
   display: inline-flex;
   min-height: 22px;
   align-items: center;
@@ -1206,28 +1186,6 @@
   background: var(--rw-surface-muted);
   font-size: 9px;
   font-weight: 650;
-}
-
-.rw-review-list {
-  display: grid;
-  gap: 8px;
-}
-
-.rw-review-card {
-  display: grid;
-  grid-template-columns: minmax(220px, 1.5fr) 120px 100px minmax(180px, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-}
-
-.rw-review-card > time {
-  color: var(--rw-ink-faint);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.rw-review-card__meta {
-  margin: 0;
 }
 
 .rw-audit-timeline {
@@ -1362,14 +1320,7 @@
   background: transparent;
 }
 
-.rw-drawer::backdrop,
-.app-shell--workbench :is(
-  .occupation-field-detail,
-  .occupation-field-form-drawer,
-  .skill-drawer,
-  .jobs-page__dialog,
-  .import-task-detail-dialog
-)::backdrop {
+.rw-drawer::backdrop {
   background: rgba(47, 43, 40, 0.28);
   backdrop-filter: blur(2px);
 }
@@ -1484,28 +1435,6 @@
 }
 
 /* Existing feature drawers are restyled here, but keep their tested behavior. */
-.app-shell--workbench :is(
-  .occupation-field-detail__panel,
-  .occupation-field-form-drawer__panel,
-  .skill-drawer__panel,
-  .jobs-page__dialog > header,
-  .jobs-page__dialog > form,
-  .jobs-page__dialog > .jobs-page__detail,
-  .import-task-detail-dialog__panel
-) {
-  color: var(--rw-ink);
-}
-
-.app-shell--workbench :is(
-  .occupation-field-detail__panel,
-  .occupation-field-form-drawer__panel,
-  .skill-drawer__panel,
-  .import-task-detail-dialog__panel
-) {
-  border-left: 1px solid var(--rw-line);
-  background: var(--rw-surface);
-  box-shadow: var(--rw-shadow-float);
-}
 
 .app-shell--workbench .jobs-page__dialog {
   border: 1px solid var(--rw-line);
@@ -1515,9 +1444,6 @@
 }
 
 /* Graph workspace: a query console beside a persistent result canvas. */
-.resource-page.graphs-page .graphs-contract-note {
-  margin: 16px 0;
-}
 
 .rw-graph-studio {
   display: grid;
@@ -1543,8 +1469,7 @@
   box-shadow: none;
 }
 
-.resource-page.graphs-page .graphs-query-form,
-.resource-page.graphs-page .graphs-snapshot-grid {
+.resource-page.graphs-page .graphs-query-form {
   display: grid;
   grid-template-columns: 1fr;
   gap: 12px;
@@ -1639,14 +1564,6 @@
   }
 
   .rw-run-metrics {
-    grid-column: 1 / -1;
-  }
-
-  .rw-review-card {
-    grid-template-columns: minmax(210px, 1.4fr) 108px 92px minmax(160px, 1fr);
-  }
-
-  .rw-review-card > :last-child {
     grid-column: 1 / -1;
   }
 }
@@ -1935,17 +1852,6 @@
     grid-template-columns: 1fr;
   }
 
-  .rw-review-card {
-    grid-template-columns: 1fr auto;
-    gap: 12px;
-  }
-
-  .rw-review-card__identity,
-  .rw-review-card__meta,
-  .rw-review-card > :last-child {
-    grid-column: 1 / -1;
-  }
-
   .rw-audit-event {
     grid-template-columns: 14px minmax(0, 1fr);
     gap: 12px;
@@ -2172,9 +2078,7 @@
   .rw-run-card,
   .rw-source-row,
   .rw-job-card,
-  .rw-field-card,
-  .rw-skill-card,
-  .rw-review-card {
+  .rw-skill-card {
     transition: none;
   }
 
@@ -2522,7 +2426,6 @@
 
 .resource-page .rw-collection,
 .resource-page .rw-card-grid > article,
-.resource-page .rw-review-card,
 .resource-page .rw-audit-event__card,
 .resource-page .rw-run-card,
 .resource-page .rw-graph-studio {
@@ -2586,9 +2489,7 @@
 
 .resource-page .rw-source-row__identity strong,
 .resource-page .rw-job-card__identity strong,
-.resource-page .rw-field-card__identity strong,
-.resource-page .rw-skill-card__identity strong,
-.resource-page .rw-review-card__identity strong {
+.resource-page .rw-skill-card__identity strong {
   color: var(--artifex-text-primary);
   font-size: 13px;
   font-weight: 650;
@@ -2596,16 +2497,12 @@
 
 .resource-page .rw-source-row__identity code,
 .resource-page .rw-job-card__identity code,
-.resource-page .rw-field-card__identity code,
-.resource-page .rw-skill-card__identity code,
-.resource-page .rw-review-card__identity code {
+.resource-page .rw-skill-card__identity code {
   color: var(--artifex-text-placeholder);
   font-size: 10px;
 }
 
 .resource-page .rw-source-row__identity p,
-.resource-page .rw-job-card__definition,
-.resource-page .rw-field-card__description,
 .resource-page .rw-skill-card__description {
   color: var(--artifex-text-secondary);
   font-size: 11px;
@@ -2667,8 +2564,7 @@
 }
 
 .resource-page .rw-card-grid > article:hover,
-.resource-page .rw-run-card:hover,
-.resource-page .rw-review-card:hover {
+.resource-page .rw-run-card:hover {
   border-color: var(--artifex-border);
   background: var(--n-0);
   box-shadow: 0 8px 22px rgb(var(--ink-rgb) / 0.06);
@@ -2677,9 +2573,7 @@
 
 .resource-page .rw-card-grid > article footer,
 .resource-page .rw-job-card__footer,
-.resource-page .rw-field-card__footer,
-.resource-page .rw-skill-card__footer,
-.resource-page .rw-review-card__footer {
+.resource-page .rw-skill-card__footer {
   border-top-color: var(--artifex-divider);
 }
 
@@ -2706,17 +2600,8 @@
 }
 
 /* Legacy detail/list surfaces now inherit the V2 canvas instead of a second UI. */
-.app-shell--workbench .workspace-page__header,
-.app-shell--workbench .console-page-header,
-.app-shell--workbench .source-imports-header,
 .app-shell--workbench .workspace-panel,
-.app-shell--workbench .resource-table-panel,
-.app-shell--workbench .console-section-heading,
-.app-shell--workbench .workspace-toolbar,
-.app-shell--workbench .data-source-filter,
-.app-shell--workbench .occupation-field-filter,
-.app-shell--workbench .import-task-filters,
-.app-shell--workbench .review-center-filter {
+.app-shell--workbench .console-section-heading {
   border-color: var(--artifex-divider);
   border-radius: 12px;
   color: var(--artifex-text-primary);
@@ -2724,37 +2609,12 @@
   box-shadow: none;
 }
 
-.app-shell--workbench .resource-table-panel,
 .app-shell--workbench .workspace-panel {
   background: var(--artifex-bg-container);
 }
 
-.app-shell--workbench .resource-table-panel__header,
-.app-shell--workbench .console-section-heading,
-.app-shell--workbench .workspace-toolbar,
-.app-shell--workbench .data-source-filter,
-.app-shell--workbench .occupation-field-filter,
-.app-shell--workbench .import-task-filters,
-.app-shell--workbench .review-center-filter {
+.app-shell--workbench .console-section-heading {
   background: var(--artifex-bg-subtle);
-}
-
-.app-shell--workbench .resource-table th {
-  color: var(--artifex-text-placeholder);
-  background: var(--artifex-bg-subtle);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.app-shell--workbench .resource-table td {
-  color: var(--artifex-text-secondary);
-  border-bottom-color: var(--artifex-divider);
-}
-
-.app-shell--workbench .resource-table tbody tr:hover td {
-  background: var(--n-25);
 }
 
 .app-shell--workbench .rw-drawer {

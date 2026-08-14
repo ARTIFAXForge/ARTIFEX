@@ -272,8 +272,7 @@
   gap: 7px;
 }
 
-.login-field-group label,
-.login-password-label {
+.login-field-group label {
   color: var(--login-ink);
   font-size: 12px;
   font-weight: 650;

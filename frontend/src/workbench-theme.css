@@ -112,21 +112,18 @@ option {
   -webkit-backdrop-filter: none;
 }
 
-.app-navigation-toggle,
-.mobile-navigation-toggle {
+.app-navigation-toggle {
   color: var(--artifex-text-secondary);
 }
 
 .app-navigation-toggle:hover,
-.app-navigation-toggle[aria-expanded='true'],
-.mobile-navigation-toggle:hover {
+.app-navigation-toggle[aria-expanded='true'] {
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-subtle);
   border-color: var(--artifex-divider);
 }
 
 .app-navigation-toggle:focus-visible,
-.mobile-navigation-toggle:focus-visible,
 .app-brand__home:focus-visible {
   outline-color: var(--artifex-brand);
 }
@@ -158,12 +155,6 @@ option {
 
 .app-brand__product {
   color: var(--artifex-text-secondary);
-}
-
-.app-brand__edition {
-  color: var(--artifex-brand);
-  background: var(--artifex-brand-light);
-  border-color: var(--accent-line);
 }
 
 .service-indicator {
@@ -335,8 +326,7 @@ option {
 
 /* Navigation layers */
 .global-navigation-backdrop,
-.recent-navigation-backdrop,
-.mobile-navigation-backdrop {
+.recent-navigation-backdrop {
   background: rgb(var(--ink-rgb) / 0.28);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -492,15 +482,12 @@ option {
   background: var(--accent-line);
 }
 
-.app-sidebar,
-.app-sidebar__heading {
+.app-sidebar {
   color: var(--artifex-text-secondary);
   background: var(--artifex-bg-subtle);
   border-color: var(--artifex-divider);
 }
 
-.app-sidebar__heading span,
-.workspace-nav > p,
 .app-sidebar__user-identity small,
 .app-sidebar__footer,
 .app-sidebar__version small,
@@ -508,38 +495,8 @@ option {
   color: var(--artifex-text-secondary);
 }
 
-.app-sidebar__heading strong,
 .app-sidebar__user-identity strong {
   color: var(--artifex-text-primary);
-}
-
-.workspace-nav button,
-.workspace-nav .global-navigation-trigger,
-.workspace-nav .recent-navigation-trigger {
-  color: var(--artifex-text-secondary);
-  border-color: var(--artifex-divider);
-}
-
-.workspace-nav button:hover {
-  color: var(--artifex-text-primary);
-  background: rgba(255, 253, 249, 0.7);
-}
-
-.workspace-nav button[aria-current='page'],
-.workspace-nav .global-navigation-trigger[aria-expanded='true'],
-.workspace-nav .recent-navigation-trigger[aria-expanded='true'] {
-  color: var(--artifex-text-primary);
-  background: var(--artifex-sidebar-item-bg);
-}
-
-.workspace-nav button[aria-current='page']::before {
-  background: var(--artifex-brand);
-}
-
-.global-navigation-trigger i,
-.recent-navigation-trigger i,
-.recent-navigation-trigger small {
-  color: var(--artifex-text-placeholder);
 }
 
 .app-sidebar__user,
@@ -571,25 +528,8 @@ option {
   color: var(--artifex-brand-hover);
 }
 
-.workspace-page {
-  gap: 16px;
-}
-
-.workspace-page__header,
 .workspace-panel,
-.import-job-form-section,
-.data-source-pagination,
-.import-task-pagination,
-.occupation-field-pagination,
-.review-center-pagination,
-.import-task-empty,
-.workspace-page > p[role='status'],
-.data-source-error,
-.import-task-error,
-.import-job-form__source-error,
-.occupation-field-error,
-.review-center-loading,
-.review-center-error {
+.import-job-form-section {
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
   border: 1px solid var(--artifex-divider);
@@ -597,88 +537,20 @@ option {
   box-shadow: var(--motion-shadow);
 }
 
-.workspace-page__header {
-  padding: 22px 24px;
-}
-
-.workspace-page__header > p:first-child,
-.workspace-page__header > div > p:first-child,
-.console-page-header__copy > p:first-child,
-.source-imports-header > div:first-child > p:first-child {
-  color: var(--artifex-brand);
-}
-
-.workspace-page__header h2,
-.console-page-header__copy h2,
-.workspace-toolbar__lead strong,
-.console-section-heading h3,
-.resource-table-panel__header h3 {
+.console-section-heading h3 {
   color: var(--artifex-text-primary);
 }
 
-.workspace-page__header > p:last-child,
-.console-page-header__copy > p:last-child,
-.source-imports-header > div:first-child > p:last-child,
-.console-section-heading p,
-.resource-table-panel__header p,
-.workspace-toolbar__lead small {
+.console-section-heading p {
   color: var(--artifex-text-secondary);
-}
-
-.console-page-header__icon,
-.console-section-heading__icon,
-.workspace-toolbar__icon {
-  color: var(--artifex-brand);
-  background: var(--artifex-brand-light);
-  border-color: var(--accent-line);
-  box-shadow: none;
-}
-
-.console-flow-steps li {
-  color: var(--artifex-text-secondary);
-}
-
-.console-flow-steps li > span {
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-container);
-  border-color: var(--artifex-border);
-}
-
-.console-flow-steps li + li::before {
-  background: var(--artifex-border);
-}
-
-.console-flow-steps li.is-active {
-  color: var(--artifex-brand);
-}
-
-.console-flow-steps li.is-active > span {
-  color: var(--n-0);
-  background: var(--artifex-brand);
-  border-color: var(--artifex-brand);
 }
 
 .console-section-heading,
-.resource-table-panel__header,
-.console-section-heading--plain,
-.workspace-toolbar,
-.data-source-filter,
-.occupation-field-filter,
-.import-task-filters,
-.review-center-filter,
-.import-task-filter-summary {
+.console-section-heading--plain {
   background: var(--artifex-bg-subtle);
   border-color: var(--artifex-divider);
 }
 
-.console-section-heading__badge,
-.resource-table-panel__count {
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-container);
-  border-color: var(--artifex-border);
-}
-
-.source-imports-header__id code,
 .import-job-form__target,
 .import-job-form__target code {
   color: var(--artifex-text-primary);
@@ -714,19 +586,14 @@ option {
   box-shadow: none;
 }
 
-.data-source-filter select,
 .data-source-form input,
 .data-source-form select,
 .data-source-form textarea,
 .import-job-form input,
 .import-job-form select,
 .import-job-form textarea,
-.import-task-filters input,
-.import-task-filters select,
-.occupation-field-filter select,
 .occupation-field-form__field input,
 .occupation-field-form__field textarea,
-.review-center-filter__field select,
 .import-task-detail-dialog__section-heading select,
 .batch-import-panel > textarea {
   color: var(--artifex-text-primary);
@@ -736,37 +603,27 @@ option {
   box-shadow: none;
 }
 
-.data-source-filter select:hover,
 .data-source-form input:hover,
 .data-source-form select:hover,
 .data-source-form textarea:hover,
 .import-job-form input:hover,
 .import-job-form select:hover,
 .import-job-form textarea:hover,
-.import-task-filters input:hover,
-.import-task-filters select:hover,
-.occupation-field-filter select:hover,
 .occupation-field-form__field input:hover,
 .occupation-field-form__field textarea:hover,
-.review-center-filter__field select:hover,
 .import-task-detail-dialog__section-heading select:hover {
   border-color: var(--n-400);
   box-shadow: none;
 }
 
-.data-source-filter select:focus,
 .data-source-form input:focus,
 .data-source-form select:focus,
 .data-source-form textarea:focus,
 .import-job-form input:focus,
 .import-job-form select:focus,
 .import-job-form textarea:focus,
-.import-task-filters input:focus,
-.import-task-filters select:focus,
-.occupation-field-filter select:focus,
 .occupation-field-form__field input:focus,
 .occupation-field-form__field textarea:focus,
-.review-center-filter__field select:focus,
 .import-task-detail-dialog__section-heading select:focus {
   border-color: var(--artifex-brand);
   box-shadow: var(--motion-focus);
@@ -778,8 +635,6 @@ option {
 .import-job-form input:disabled,
 .import-job-form select:disabled,
 .import-job-form textarea:disabled,
-.import-task-filters input:disabled,
-.import-task-filters select:disabled,
 .import-job-form input[readonly],
 .occupation-field-form__field input:read-only {
   color: var(--artifex-text-disabled);
@@ -789,8 +644,6 @@ option {
 
 .data-source-form button[type='submit'],
 .import-job-form button[type='submit'],
-.import-task-filters button[type='submit'],
-.occupation-fields-page__create,
 .occupation-field-form__footer button:last-child {
   color: var(--n-0);
   background: var(--artifex-brand);
@@ -801,8 +654,6 @@ option {
 
 .data-source-form button[type='submit']:hover:not(:disabled),
 .import-job-form button[type='submit']:hover:not(:disabled),
-.import-task-filters button[type='submit']:hover:not(:disabled),
-.occupation-fields-page__create:hover,
 .occupation-field-form__footer button:last-child:hover:not(:disabled) {
   color: var(--n-0);
   background: var(--artifex-brand-hover);
@@ -812,34 +663,17 @@ option {
 
 .data-source-form button[type='submit']:disabled,
 .import-job-form button[type='submit']:disabled,
-.import-task-filters button[type='submit']:disabled,
 .occupation-field-form__footer button:last-child:disabled {
   color: var(--n-0);
   background: var(--n-400);
   border-color: var(--n-400);
 }
 
-.source-imports-header__tools button,
-.import-task-center-notice button,
-.data-source-error button,
-.import-task-error button,
-.import-job-form__source-error button,
-.import-task-catalog-warning button,
-.import-task-filter-summary button,
-.import-task-pagination button,
-.data-source-pagination button,
-.occupation-field-filter__refresh,
-.occupation-field-error button,
-.occupation-field-pagination button,
 .occupation-field-detail__header button,
 .occupation-field-detail__error button,
 .occupation-field-detail__action-buttons button,
 .occupation-field-form__header button,
 .occupation-field-form__footer button:first-child,
-.review-center-filter__refresh,
-.review-center-error button,
-.review-center-pagination button,
-.import-task-polling-status button,
 .import-task-detail-dialog__polling button,
 .import-task-detail-dialog__header button,
 .import-task-detail-dialog__error button,
@@ -854,27 +688,11 @@ option {
   box-shadow: none;
 }
 
-.source-imports-header__tools button:hover,
-.import-task-center-notice button:hover,
-.data-source-error button:hover,
-.import-task-error button:hover,
-.import-job-form__source-error button:hover,
-.import-task-catalog-warning button:hover,
-.import-task-filter-summary button:hover,
-.import-task-pagination button:hover:not(:disabled),
-.data-source-pagination button:hover:not(:disabled),
-.occupation-field-filter__refresh:hover,
-.occupation-field-error button:hover,
-.occupation-field-pagination button:hover:not(:disabled),
 .occupation-field-detail__header button:hover,
 .occupation-field-detail__error button:hover,
 .occupation-field-detail__action-buttons button:hover,
 .occupation-field-form__header button:hover,
 .occupation-field-form__footer button:first-child:hover,
-.review-center-filter__refresh:hover,
-.review-center-error button:hover,
-.review-center-pagination button:hover:not(:disabled),
-.import-task-polling-status button:hover,
 .import-task-detail-dialog__polling button:hover,
 .import-task-detail-dialog__header button:hover,
 .import-task-detail-dialog__error button:hover,
@@ -905,9 +723,7 @@ option {
   box-shadow: var(--motion-focus);
 }
 
-.batch-import-template summary,
-.resource-table__action,
-.resource-table__link {
+.batch-import-template summary {
   color: var(--artifex-brand);
 }
 
@@ -920,18 +736,14 @@ option {
 }
 
 /* Feedback uses color only where state is real. */
-.import-job-form__success,
-.occupation-field-feedback {
+.import-job-form__success {
   color: var(--state-success);
   background: var(--state-success-soft);
   border-color: var(--state-success-line);
   border-left-color: var(--artifex-success);
 }
 
-.import-task-center-notice,
-.review-center-notice,
 .occupation-field-form__notice,
-.import-task-polling-status,
 .import-task-detail-dialog__polling,
 .import-task-detail-dialog__confirm {
   color: var(--artifex-text-secondary);
@@ -942,18 +754,6 @@ option {
   box-shadow: none;
 }
 
-.import-task-catalog-warning {
-  color: var(--artifex-text-primary);
-  background: var(--state-warning-soft);
-  border-color: var(--state-warning-line);
-  border-left-color: var(--artifex-warning);
-}
-
-.data-source-error,
-.import-task-error,
-.import-job-form__source-error,
-.occupation-field-error,
-.review-center-error,
 .occupation-field-form__error,
 .import-task-detail-dialog__action-error,
 .import-task-detail-dialog__items-error {
@@ -963,62 +763,7 @@ option {
 }
 
 /* Tables and compact state tags */
-.resource-table-panel {
-  overflow: hidden;
-  background: var(--artifex-bg-container);
-  border-color: var(--artifex-divider);
-  border-radius: 12px;
-  box-shadow: var(--motion-shadow);
-}
 
-.resource-table-panel__header {
-  background: var(--artifex-bg-subtle);
-  border-bottom-color: var(--artifex-divider);
-}
-
-.resource-table-shell {
-  background: var(--artifex-bg-container);
-}
-
-.resource-table th {
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-subtle);
-  border-color: var(--artifex-divider);
-}
-
-.resource-table td {
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-container);
-  border-color: var(--artifex-divider);
-}
-
-.resource-table tbody tr:hover td {
-  background: var(--accent-soft);
-}
-
-.resource-table__primary strong {
-  color: var(--artifex-text-primary);
-}
-
-.resource-table__identity-icon {
-  color: var(--artifex-brand);
-  background: var(--artifex-brand-light);
-  border: 1px solid var(--accent-line);
-  border-radius: 8px;
-}
-
-.resource-table__identity-icon--task {
-  color: var(--state-warning);
-  background: var(--state-warning-soft);
-  border-color: var(--state-warning-line);
-}
-
-.resource-table__action:hover {
-  color: var(--artifex-brand-hover);
-}
-
-.data-source-status--active,
-.trust-level-tag--high,
 .import-task-status--succeeded,
 .occupation-field-status--published,
 .review-status--approved,
@@ -1029,7 +774,6 @@ option {
   border-color: var(--state-success-line);
 }
 
-.trust-level-tag--medium,
 .import-task-status--running,
 .occupation-field-status--draft,
 .review-status--draft,
@@ -1058,8 +802,6 @@ option {
   border-color: var(--state-error-line);
 }
 
-.data-source-status--inactive,
-.trust-level-tag--low,
 .import-task-status--pending,
 .import-task-status--cancelled,
 .occupation-field-status--archived,
@@ -1070,27 +812,15 @@ option {
   border-color: var(--n-200);
 }
 
-.review-resource-type,
-.review-action-list span {
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-subtle);
-  border-color: var(--artifex-border);
-  border-radius: 5px;
-}
-
-.import-task-progress progress,
 .import-task-detail-dialog progress,
-.import-task-progress progress::-webkit-progress-bar,
 .import-task-detail-dialog progress::-webkit-progress-bar {
   background: var(--n-200);
 }
 
-.import-task-progress progress::-webkit-progress-value,
 .import-task-detail-dialog progress::-webkit-progress-value {
   background: var(--artifex-brand);
 }
 
-.import-task-progress progress::-moz-progress-bar,
 .import-task-detail-dialog progress::-moz-progress-bar {
   background: var(--artifex-brand);
 }
@@ -1137,147 +867,23 @@ option {
 }
 
 /* Review center has a feature stylesheet with higher-specificity decoration. */
-.review-center-page > .workspace-page__header {
-  padding: 22px 24px;
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 12px;
-  box-shadow: var(--motion-shadow);
-}
-
-.review-center-page > .workspace-page__header::before,
-.review-center-page .review-center-filter::before,
-.review-center-page .review-center-filter .workspace-toolbar__lead::before {
-  display: none;
-  content: none;
-}
-
-.review-center-page .review-center-notice {
-  color: var(--artifex-text-secondary);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-left: 3px solid var(--artifex-brand);
-  border-radius: 10px;
-  box-shadow: none;
-}
-
-.review-center-page .review-center-notice strong {
-  color: var(--artifex-brand);
-}
-
-.review-center-page .review-center-filter {
-  background: var(--artifex-bg-subtle);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 12px;
-  box-shadow: none;
-}
-
-.review-center-page .review-center-filter .workspace-toolbar__lead {
-  padding-left: 0;
-}
-
-.review-center-page .review-center-filter__field select,
-.review-center-page .review-center-filter__field select:hover {
-  color: var(--artifex-text-primary);
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-border);
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.review-center-page .review-center-filter__field select:focus {
-  border-color: var(--artifex-brand);
-  box-shadow: var(--motion-focus);
-}
-
-.review-center-page .review-center-filter__refresh,
-.review-center-page .review-center-error button,
-.review-center-page .review-center-pagination button {
-  color: var(--artifex-text-primary);
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-border);
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.review-center-page .review-center-filter__refresh:hover,
-.review-center-page .review-center-error button:hover,
-.review-center-page .review-center-pagination button:hover:not(:disabled) {
-  color: var(--artifex-brand-hover);
-  background: var(--artifex-brand-light);
-  border-color: var(--accent-line);
-  box-shadow: none;
-  transform: none;
-}
-
-.review-center-page .review-center-loading,
-.review-center-page .review-center-pagination {
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 10px;
-  box-shadow: none;
-}
-
-.review-center-page .review-center-error {
-  background: var(--state-error-soft);
-  border: 1px solid var(--state-error-line);
-  border-left: 3px solid var(--artifex-error);
-  box-shadow: none;
-}
-
-.review-center-page > .workspace-empty-state,
-.review-center-page > .resource-table-panel {
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 12px;
-  box-shadow: var(--motion-shadow);
-}
-
-.review-center-page .resource-table-panel__header,
-.review-center-page .resource-table-shell {
-  background: var(--artifex-bg-subtle);
-  border-color: var(--artifex-divider);
-}
-
-.review-center-page .review-center-pagination button:disabled {
-  color: var(--artifex-text-disabled);
-  background: var(--artifex-bg-subtle);
-}
-
-.review-center-page .review-center-filter__refresh:focus-visible,
-.review-center-page .review-center-error button:focus-visible,
-.review-center-page .review-center-pagination button:focus-visible {
-  outline-color: var(--artifex-brand);
-}
-
-.review-center-table__identity code {
-  color: var(--n-700);
-}
 
 /* New contract-backed resources share the same control and panel language. */
-.audit-filter,
 .graphs-query-panel,
 .graphs-result-panel,
-.graphs-snapshot-panel,
-.jobs-page__filters,
-.skills-filter {
+.graphs-snapshot-panel {
   background: var(--artifex-bg-subtle);
   border-color: var(--artifex-divider);
   border-radius: 10px;
   box-shadow: none;
 }
 
-.audit-filter__field input,
 .graphs-query-form input,
 .graphs-query-form select,
 .graphs-snapshot-form input,
-.jobs-page__filters input,
-.jobs-page__filters select,
 .jobs-page__dialog input,
 .jobs-page__dialog select,
 .jobs-page__dialog textarea,
-.skills-filter input,
-.skills-filter select,
 .skill-form input,
 .skill-form select,
 .skill-form textarea {
@@ -1288,17 +894,12 @@ option {
   box-shadow: none;
 }
 
-.audit-filter__field input:focus,
 .graphs-query-form input:focus,
 .graphs-query-form select:focus,
 .graphs-snapshot-form input:focus,
-.jobs-page__filters input:focus,
-.jobs-page__filters select:focus,
 .jobs-page__dialog input:focus,
 .jobs-page__dialog select:focus,
 .jobs-page__dialog textarea:focus,
-.skills-filter input:focus,
-.skills-filter select:focus,
 .skill-form input:focus,
 .skill-form select:focus,
 .skill-form textarea:focus {
@@ -1307,17 +908,12 @@ option {
   box-shadow: var(--motion-focus);
 }
 
-.audit-filter__actions button,
-.audit-feedback button,
-.audit-pagination button,
 .graphs-query-form button,
 .graphs-snapshot-form > button,
 .graphs-rebuild-confirmation button,
 .graphs-snapshot-result > button,
 .graphs-export-result button,
 .jobs-page__primary,
-.jobs-page__filters > button,
-.jobs-page__pagination button,
 .jobs-page__dialog button,
 .jobs-page__error button,
 .skill-button {
@@ -1325,21 +921,7 @@ option {
   box-shadow: none;
 }
 
-.graphs-contract-note,
-.graphs-feedback,
-.audit-feedback,
-.jobs-page__feedback {
-  color: var(--artifex-text-secondary);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-left: 3px solid var(--artifex-brand);
-  border-radius: 10px;
-}
-
-.audit-feedback--error,
-.graphs-feedback--error,
 .jobs-page__error,
-.skills-page__error,
 .skill-form__request-error {
   color: var(--state-error);
   background: var(--state-error-soft);
@@ -1375,16 +957,8 @@ option {
   box-shadow: 0 22px 60px rgb(var(--ink-rgb) / 0.16);
 }
 
-.jobs-page__dialog-backdrop,
 .skill-drawer::backdrop {
   background: rgb(var(--ink-rgb) / 0.3);
-}
-
-.skills-empty > span,
-.skills-table__category {
-  color: var(--artifex-brand);
-  background: var(--artifex-brand-light);
-  border-color: var(--accent-line);
 }
 
 .skill-drawer {
@@ -1443,18 +1017,11 @@ option {
   }
 
   .app-navigation-toggle,
-  .mobile-navigation-toggle,
   .global-navigation-close,
   .recent-navigation-close,
   .recent-navigation-actions__trigger {
     min-width: 44px;
     min-height: 44px;
-  }
-
-  .app-sidebar__mobile-close {
-    color: var(--artifex-text-secondary);
-    background: var(--artifex-bg-container);
-    border-color: var(--artifex-border);
   }
 
   .global-navigation-panel,
@@ -1473,50 +1040,22 @@ option {
     padding: 12px 12px 28px;
   }
 
-  .workspace-page__header,
-  .review-center-page > .workspace-page__header {
-    padding: 19px 18px;
-  }
-
   .workspace-panel,
-  .import-job-form-section,
-  .review-center-page .review-center-filter {
+  .import-job-form-section {
     border-radius: 10px;
   }
 
-  .data-source-filter select,
   .data-source-form input,
   .data-source-form select,
   .data-source-form textarea,
   .import-job-form input,
   .import-job-form select,
   .import-job-form textarea,
-  .import-task-filters input,
-  .import-task-filters select,
-  .occupation-field-filter select,
   .occupation-field-form__field input,
   .occupation-field-form__field textarea,
-  .review-center-filter__field select,
   .import-task-detail-dialog__section-heading select,
   .data-source-form button[type='submit'],
-  .import-job-form button[type='submit'],
-  .import-task-filters button[type='submit'],
-  .occupation-fields-page__create,
-  .source-imports-header__tools button,
-  .import-task-center-notice button,
-  .data-source-error button,
-  .import-task-error button,
-  .import-job-form__source-error button,
-  .import-task-catalog-warning button,
-  .import-task-filter-summary button,
-  .import-task-pagination button,
-  .data-source-pagination button,
-  .occupation-field-filter__refresh,
-  .occupation-field-error button,
-  .occupation-field-pagination button,
-  .review-center-filter__refresh,
-  .review-center-error button,
-  .review-center-pagination button {
+  .import-job-form button[type='submit'] {
     min-height: 44px;
   }
 
@@ -1528,10 +1067,6 @@ option {
   .import-task-detail-dialog__action-buttons button,
   .import-task-detail-dialog__confirm button,
   .import-task-detail-dialog__item-pagination button,
-  .audit-filter__field input,
-  .audit-filter__actions button,
-  .audit-feedback button,
-  .audit-pagination button,
   .graphs-query-form input,
   .graphs-query-form select,
   .graphs-query-form button,
@@ -1541,16 +1076,10 @@ option {
   .graphs-snapshot-result > button,
   .graphs-export-result button,
   .jobs-page__primary,
-  .jobs-page__filters input,
-  .jobs-page__filters select,
-  .jobs-page__filters > button,
-  .jobs-page__pagination button,
   .jobs-page__dialog input,
   .jobs-page__dialog select,
   .jobs-page__dialog textarea,
   .jobs-page__dialog button,
-  .skills-filter input,
-  .skills-filter select,
   .skill-button,
   .skill-form input,
   .skill-form select,
@@ -1576,9 +1105,7 @@ option {
     forced-color-adjust: auto;
   }
 
-  .workspace-page__header,
   .workspace-panel,
-  .resource-table-panel,
   .global-navigation-panel,
   .recent-navigation-panel {
     border: 1px solid CanvasText;

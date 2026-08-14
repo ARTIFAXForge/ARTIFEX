@@ -2,150 +2,6 @@
   gap: 18px;
 }
 
-.audit-filter {
-  display: grid;
-  grid-template-columns: minmax(190px, 0.7fr) repeat(2, minmax(220px, 1fr)) auto;
-  align-items: end;
-  gap: 14px;
-  padding: 20px;
-}
-
-.audit-filter .workspace-toolbar__lead {
-  min-width: 0;
-  margin-left: 0;
-}
-
-.audit-filter__field {
-  min-width: 0;
-  display: grid;
-  gap: 6px;
-}
-
-.audit-filter__field > span {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.audit-filter__field input {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  color: var(--artifex-text-primary);
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-border);
-  border-radius: 4px;
-  outline: none;
-}
-
-.audit-filter__field input:focus {
-  border-color: var(--artifex-brand);
-  box-shadow: 0 0 0 2px var(--artifex-brand-light);
-}
-
-.audit-filter__actions {
-  display: flex;
-  gap: 8px;
-}
-
-.audit-filter__actions button,
-.audit-feedback button,
-.audit-pagination button {
-  min-height: 40px;
-  padding: 8px 14px;
-  color: var(--artifex-brand);
-  background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-brand);
-  border-radius: 4px;
-  cursor: pointer;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.audit-filter__actions button:first-child {
-  color: #ffffff;
-  background: var(--artifex-brand);
-}
-
-.audit-filter__actions button:hover,
-.audit-feedback button:hover,
-.audit-pagination button:hover:not(:disabled) {
-  color: #ffffff;
-  background: var(--artifex-brand-hover);
-}
-
-.audit-feedback {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 0;
-  padding: 13px 16px;
-  background: var(--artifex-bg-container);
-  border-left: 3px solid var(--artifex-brand);
-}
-
-.audit-feedback p {
-  margin: 0;
-}
-
-.audit-feedback--error {
-  background: var(--state-error-soft);
-  border-left-color: var(--artifex-error);
-}
-
-.audit-table {
-  min-width: 1120px;
-}
-
-.audit-table th:nth-child(1) {
-  width: 19%;
-}
-
-.audit-table th:nth-child(2) {
-  width: 18%;
-}
-
-.audit-table th:nth-child(3) {
-  width: 14%;
-}
-
-.audit-table th:nth-child(4) {
-  width: 17%;
-}
-
-.audit-table th:nth-child(5) {
-  width: 32%;
-}
-
-.audit-table__event time,
-.audit-table__event code,
-.audit-table__resource code,
-.audit-request-id {
-  color: var(--artifex-text-secondary);
-  font-family: var(--artifex-font-mono);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-
-.audit-table__resource,
-.audit-table__actor {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.audit-table__resource > span {
-  width: fit-content;
-  padding: 2px 7px;
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-subtle);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 3px;
-  font-size: 11px;
-}
-
-.audit-table__actor small,
-.audit-table__empty,
 .audit-json-empty {
   color: var(--artifex-text-placeholder);
   font-size: 12px;
@@ -184,79 +40,17 @@
   word-break: break-word;
 }
 
-.audit-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.audit-pagination span {
-  color: var(--artifex-text-secondary);
-  font-size: 12px;
-}
-
-.audit-pagination button:disabled {
-  color: var(--artifex-text-disabled);
-  background: var(--artifex-bg-subtle);
-  border-color: var(--artifex-border);
-  cursor: not-allowed;
-}
-
 @media (max-width: 1080px) {
-  .audit-filter {
-    grid-template-columns: minmax(180px, 0.7fr) repeat(2, 1fr);
-  }
-
-  .audit-filter__actions {
-    grid-column: 3;
-    justify-content: flex-end;
-  }
 }
 
 @media (max-width: 767px) {
-  .audit-filter {
-    grid-template-columns: 1fr;
-    padding: 16px;
-  }
-
-  .audit-filter__actions {
-    grid-column: auto;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .audit-filter__field input,
-  .audit-filter__actions button,
-  .audit-feedback button,
-  .audit-pagination button {
-    min-height: 44px;
-  }
-
-  .audit-feedback {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .audit-table {
-    min-width: 0;
-  }
 
   .audit-json-details pre {
     max-width: 100%;
   }
-
-  .audit-pagination {
-    justify-content: space-between;
-  }
 }
 
 @media (forced-colors: active) {
-  .audit-filter,
-  .audit-feedback,
-  .audit-table-panel,
-  .audit-filter__field input,
   .audit-json-details pre {
     border: 1px solid CanvasText;
   }

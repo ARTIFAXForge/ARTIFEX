@@ -665,62 +665,15 @@
   min-width: 0;
 }
 
-.resume-result-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-  padding-bottom: 17px;
-  border-bottom: 1px solid var(--rw-line);
-}
-
-.resume-result-header > div:first-child {
-  min-width: 0;
-}
-
 .resumes-page .rw-pill.resume-status,
 .resumes-page .rw-pill.resume-resolution {
   font-size: 11px;
-}
-
-.resume-result-header__kicker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.resume-result-header__kicker > span:first-child {
-  color: var(--rw-ink-soft);
-  font-size: 12px;
-  font-weight: 650;
 }
 
 .resume-refresh-icon.is-spinning {
   animation: resume-refresh-spin 900ms linear infinite;
 }
 
-.resume-result-header h2 {
-  margin-top: 8px;
-  overflow-wrap: anywhere;
-  font-size: 18px;
-  line-height: 25px;
-}
-
-.resume-result-header__metadata {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 6px;
-}
-
-.resume-result-header__metadata > span {
-  color: var(--rw-ink-soft);
-  font-size: 12px;
-}
-
-.resume-result-header__metadata code,
 .resume-id-copy > code {
   font-family: var(--artifex-font-mono);
   font-size: 11px;
@@ -759,13 +712,6 @@
   color: var(--artifex-error);
 }
 
-.resume-result-header__actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
 .resumes-page .rw-button.is-busy {
   cursor: progress;
   opacity: 0.68;
@@ -773,29 +719,6 @@
 
 .resume-operation-spinner {
   animation: resume-refresh-spin 900ms linear infinite;
-}
-
-.resume-result-context {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 0;
-  color: var(--rw-ink-soft);
-  border-bottom: 1px solid var(--rw-line);
-  font-size: 11px;
-}
-
-.resume-result-context > span {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 5px;
-  color: var(--rw-ink);
-  font-weight: 650;
-}
-
-.resume-result-context svg {
-  color: var(--rw-success);
 }
 
 .resume-failure-code {
@@ -1063,14 +986,6 @@
 .resume-skill-row__identity small {
   color: var(--rw-ink-soft);
   font-size: 12px;
-}
-
-.resume-skill-row__summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--rw-ink-soft);
-  font-size: 11px;
 }
 
 .resume-skill-row__body {
@@ -1390,20 +1305,9 @@
 }
 
 @media (min-width: 901px) and (max-width: 1279px) {
-  .resume-workspace {
-    grid-template-columns: 248px minmax(0, 1fr);
-  }
 }
 
 @media (min-width: 960px) and (max-width: 1024px) {
-  .resume-result-header {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .resume-result-header__actions {
-    flex: 1 1 auto;
-  }
 }
 
 @media (max-width: 959px) {
@@ -1417,25 +1321,15 @@
 }
 
 @media (max-width: 900px) {
-  .resume-workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .resume-upload-panel {
-    border-right: 0;
-    border-bottom: 1px solid var(--rw-line);
-  }
 
   .resource-page.resumes-page .resume-hero__text,
   .resource-page.resumes-page .resume-hero__idtoggle,
   .resource-page.resumes-page .resume-hero__idclose,
-  .resource-page.resumes-page .resume-upload-slot .rw-button,
   .resource-page.resumes-page .resume-review-summary .rw-button,
   .resource-page.resumes-page .resume-open-form-disclosure > summary,
   .resource-page.resumes-page .resume-upload-submit,
   .resource-page.resumes-page .resume-open-form input,
   .resource-page.resumes-page .resume-open-form .rw-button,
-  .resource-page.resumes-page .resume-result-header__actions .rw-button,
   .resource-page.resumes-page .resume-id-copy .rw-button,
   .resource-page.resumes-page .resume-skill-filters button,
   .resource-page.resumes-page .resume-skill-filter-empty button,
@@ -1536,33 +1430,14 @@
     width: 100%;
   }
 
-  .resume-workspace {
-    margin-top: 14px;
-    border-radius: var(--rw-radius-md);
-  }
-
-  .resume-upload-panel,
   .resume-result-panel {
     padding: 16px;
   }
 
-  .resume-open-form > div,
-  .resume-result-header,
-  .resume-result-context {
+  .resume-open-form > div {
     align-items: stretch;
     grid-template-columns: 1fr;
     flex-direction: column;
-  }
-
-  .resume-result-header__actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .resume-result-header__actions .rw-button--danger {
-    width: auto;
-    grid-column: 1 / -1;
-    justify-self: end;
   }
 
   .resume-profile-summary {
@@ -1572,14 +1447,6 @@
   .resume-skill-row > summary {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 7px;
-  }
-
-  .resume-skill-row__summary {
-    grid-column: 1 / -1;
-  }
-
-  .resume-skill-row__summary {
-    justify-content: space-between;
   }
 
   .resume-skill-row__body {
@@ -1623,8 +1490,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .resume-hero,
-  .resume-upload-slot {
+  .resume-hero {
     transition: none;
   }
 
@@ -1649,8 +1515,6 @@
 }
 
 @media (forced-colors: active) {
-  .resume-workspace,
-  .resume-upload-slot,
   .resume-drop-overlay,
   .resume-selected-file,
   .resume-review-mode label,
