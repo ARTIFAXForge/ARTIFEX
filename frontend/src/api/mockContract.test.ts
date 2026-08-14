@@ -1478,3 +1478,155 @@ test('preview matching preserves evidence, derived results and budgeted learning
   assert.equal(pathMismatch.response.status, 409)
   assert.equal(pathMismatch.payload.error?.code, 'TARGET_JOB_MISMATCH')
 })
+
+type ResumeSkillCandidateData = {
+  candidate_id: string
+  proposed_name: string
+  normalized_name: string
+  proposed_category: string | null
+  confidence: number
+  status: 'pending' | 'approved' | 'rejected'
+  occurrence_count: number
+  evidence_examples: Array<{
+    resume_id: string
+    parse_run_id: string
+    skill_name: string
+    confidence: number
+    evidence_text: string
+  }>
+  approved_resume_skill_id: string | null
+  reviewed_by: string | null
+  review_note: string | null
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+type ResumeSkillCandidatePageData = {
+  items: ResumeSkillCandidateData[]
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+}
+
+test('preview resume skill candidates enforce review permission, validate payloads and settle once', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const dataManager = await loginPreview(baseUrl, previewDataManager)
+
+  const queue = await businessRequest<ResumeSkillCandidatePageData>(
+    baseUrl,
+    '/resume-skill-candidates?page=1&page_size=20&status=pending',
+    owner.auth,
+  )
+  assert.equal(queue.response.status, 200)
+  const candidate = queue.payload.data.items[0]
+  assert.ok(candidate)
+  assert.equal(candidate.status, 'pending')
+  assert.ok(candidate.evidence_examples.length > 0)
+
+  // data_manager holds catalog.edit but not catalog.review.
+  const forbidden = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/reject`,
+    dataManager.auth,
+    { method: 'POST', body: JSON.stringify({ note: '证据不足' }) },
+  )
+  assert.equal(forbidden.response.status, 403)
+  assert.equal(forbidden.payload.error?.code, 'HTTP_403')
+
+  const missingNote = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/reject`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ note: '   ' }) },
+  )
+  assert.equal(missingNote.response.status, 400)
+  assert.equal(missingNote.payload.error?.code, 'VALIDATION_ERROR')
+
+  const invalidCategory = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/approve`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        canonical_name: 'LangGraph',
+        // The retired frontend taxonomy must not be accepted any more.
+        category: 'ai_application',
+      }),
+    },
+  )
+  assert.equal(invalidCategory.response.status, 400)
+  assert.equal(invalidCategory.payload.error?.code, 'VALIDATION_ERROR')
+
+  const duplicateAliases = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/approve`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        canonical_name: 'LangGraph',
+        category: 'data_ai',
+        aliases: ['LangGraph', 'langgraph'],
+      }),
+    },
+  )
+  assert.equal(duplicateAliases.response.status, 400)
+  assert.equal(duplicateAliases.payload.error?.code, 'VALIDATION_ERROR')
+
+  const unknownCandidate = await businessRequest<unknown>(
+    baseUrl,
+    '/resume-skill-candidates/rscand_missing/approve',
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({ canonical_name: 'X', category: 'data_ai' }),
+    },
+  )
+  assert.equal(unknownCandidate.response.status, 404)
+  assert.equal(
+    unknownCandidate.payload.error?.code,
+    'RESUME_SKILL_CANDIDATE_NOT_FOUND',
+  )
+
+  const approved = await businessRequest<ResumeSkillCandidateData>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/approve`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        canonical_name: 'LangGraph',
+        category: 'data_ai',
+        aliases: ['Lang Graph'],
+        note: '证据充分',
+      }),
+    },
+  )
+  assert.equal(approved.response.status, 200)
+  assert.equal(approved.payload.data.status, 'approved')
+  assert.ok(approved.payload.data.approved_resume_skill_id)
+  assert.equal(approved.payload.data.review_note, '证据充分')
+  assert.equal(approved.payload.data.reviewed_by, owner.data.user_id)
+
+  const settled = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/reject`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ note: '重复处理' }) },
+  )
+  assert.equal(settled.response.status, 409)
+  assert.equal(settled.payload.error?.code, 'RESUME_SKILL_REVIEW_CONFLICT')
+
+  const pendingAfter = await businessRequest<ResumeSkillCandidatePageData>(
+    baseUrl,
+    '/resume-skill-candidates?page=1&page_size=20&status=pending',
+    owner.auth,
+  )
+  assert.equal(pendingAfter.payload.data.total, 0)
+})

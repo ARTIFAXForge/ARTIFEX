@@ -64,6 +64,7 @@ import {
   describeMissingPermission,
   roleHasPermission,
 } from './features/auth/permissions'
+import { ResumeSkillReviewPage } from './features/resume-skill-reviews/ResumeSkillReviewPage'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import { ResumesPage } from './features/resumes/ResumesPage'
 import { SkillsPage } from './features/skills'
@@ -415,6 +416,9 @@ function WorkbenchApp({
             onStartMatch={(resumeId) =>
               commitRoute({ section: 'matching', resumeId })
             }
+            onOpenSkillReviews={() =>
+              selectSection('resume-skill-reviews')
+            }
             onUploadPendingChange={handleResumeUploadPendingChange}
           />
         )
@@ -547,6 +551,8 @@ function WorkbenchApp({
         return <GraphsPage canRebuild={can('knowledge.rebuild')} />
       case 'reviews':
         return <ReviewCenterPage />
+      case 'resume-skill-reviews':
+        return <ResumeSkillReviewPage canReview={can('catalog.review')} />
       case 'audit':
         return <AuditLogsPage />
     }

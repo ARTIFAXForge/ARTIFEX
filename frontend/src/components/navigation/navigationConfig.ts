@@ -11,6 +11,7 @@ export type WorkspaceSection =
   | 'data-sources'
   | 'imports'
   | 'resumes'
+  | 'resume-skill-reviews'
   | 'matching'
   | 'jobs'
   | 'fields'
@@ -46,6 +47,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'data-sources': '数据源',
   imports: '导入运行',
   resumes: '简历解析',
+  'resume-skill-reviews': '简历技能复核',
   matching: '人岗匹配',
   jobs: '岗位库',
   fields: '领域字典',
@@ -60,6 +62,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   'data-sources': '数据与导入',
   imports: '数据与导入',
   resumes: '数据与导入',
+  'resume-skill-reviews': '治理',
   matching: '分析与提升',
   jobs: '岗位知识',
   fields: '岗位知识',
@@ -180,6 +183,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'review',
         status: 'available',
         section: 'reviews',
+      },
+      {
+        id: 'resume-skill-reviews',
+        label: '简历技能复核',
+        description: '裁决简历解析提出的候选技能并写入技能库',
+        icon: 'quality',
+        status: 'available',
+        section: 'resume-skill-reviews',
       },
       {
         id: 'audit',

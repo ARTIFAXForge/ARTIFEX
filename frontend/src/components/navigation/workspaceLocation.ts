@@ -21,6 +21,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'data-sources',
   'imports',
   'resumes',
+  'resume-skill-reviews',
   'matching',
   'jobs',
   'fields',
@@ -148,6 +149,13 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   if (segments[1] === 'reviews' && segments.length === 2) {
     return { section: 'reviews' }
   }
+  if (
+    segments[1] === 'reviews'
+    && segments[2] === 'resume-skills'
+    && segments.length === 3
+  ) {
+    return { section: 'resume-skill-reviews' }
+  }
   if (segments[1] === 'audit' && segments.length === 2) {
     return { section: 'audit' }
   }
@@ -169,6 +177,7 @@ export function getWorkspaceHref(
     skills: '/app/resources/skills',
     graphs: '/app/graphs',
     reviews: '/app/reviews',
+    'resume-skill-reviews': '/app/reviews/resume-skills',
     audit: '/app/audit',
   }
 

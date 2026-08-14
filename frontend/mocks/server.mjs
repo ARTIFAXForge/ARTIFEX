@@ -10,7 +10,7 @@ async function loadExample(name) {
   return JSON.parse(await readFile(url, 'utf8'))
 }
 
-const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample] = await Promise.all([
+const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample] = await Promise.all([
   loadExample('data-source-list.json'),
   loadExample('import-task-list.json'),
   loadExample('import-task-items.json'),
@@ -20,6 +20,7 @@ const [sourceExample, importExample, importItemExample, jobExample, jobDetailExa
   loadExample('review-item-list.json'),
   loadExample('audit-logs.json'),
   loadExample('resume-parse.json'),
+  loadExample('resume-skill-candidate-list.json'),
 ])
 
 const now = () => new Date().toISOString()
@@ -326,6 +327,7 @@ const evidenceQualityReports = new Map([
   }],
 ])
 const skills = [...skillExample.data.items]
+const resumeSkillCandidates = resumeSkillCandidateExample.data.items.map((item) => ({ ...item }))
 const imports = [...importExample.data.items]
 const importItemsByTask = new Map(
   imports.map((task, index) => [
@@ -385,6 +387,16 @@ const learningPathRequestFields = new Set([
   'weekly_hours',
 ])
 const reviewRoles = new Set(['owner', 'admin', 'reviewer'])
+// Mirrors the SkillCategory schema in contracts/api/openapi.yaml.
+const skillCategories = new Set([
+  'software_development', 'data_ai', 'digital_tools', 'infrastructure_network',
+  'cybersecurity_privacy', 'hardware_automation', 'science_engineering',
+  'quantitative_methods', 'business_finance', 'sales_marketing',
+  'operations_supply_chain', 'service_customer', 'law_policy_compliance',
+  'quality_safety', 'domain_knowledge', 'design_creative', 'education_training',
+  'language_communication', 'interpersonal', 'management_leadership',
+  'physical_practical',
+])
 const reviewEditRoles = new Set(['owner', 'admin', 'data_manager'])
 const analysisRoles = new Set([
   'owner',
@@ -1976,6 +1988,75 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'draft', merged_into_skill_id: null }
       skills.unshift(item)
       return { status: 201, body: ok({ skill_id: item.skill_id, status: item.status }, 'req_preview_skill_created') }
+    }
+  }
+
+  if (parts[0] === 'resume-skill-candidates') {
+    if (method === 'GET' && parts.length === 1) {
+      const status = requestUrl.searchParams.get('status')
+      const filtered = status
+        ? resumeSkillCandidates.filter((item) => item.status === status)
+        : resumeSkillCandidates
+      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_resume_skill_candidates') }
+    }
+
+    if (method === 'POST' && parts[1] && (parts[2] === 'approve' || parts[2] === 'reject') && parts.length === 3) {
+      if (!reviewRoles.has(access.workspace.role)) {
+        return fail(403, 'HTTP_403', '当前角色不能复核候选技能')
+      }
+
+      const candidate = resumeSkillCandidates.find((item) => item.candidate_id === parts[1])
+      if (!candidate) return fail(404, 'RESUME_SKILL_CANDIDATE_NOT_FOUND', '候选技能不存在')
+      if (candidate.status !== 'pending') {
+        return fail(409, 'RESUME_SKILL_REVIEW_CONFLICT', '候选技能已被复核')
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+
+      if (parts[2] === 'reject') {
+        if (Object.keys(body).some((field) => field !== 'note') || typeof body.note !== 'string' || !body.note.trim()) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        candidate.status = 'rejected'
+        candidate.review_note = body.note.trim()
+        candidate.reviewed_by = access.user.user_id
+        candidate.reviewed_at = now()
+        candidate.updated_at = now()
+        return { status: 200, body: ok({ ...candidate }, 'req_preview_resume_skill_reject') }
+      }
+
+      const approveFields = new Set(['canonical_name', 'category', 'aliases', 'description', 'note'])
+      const aliases = body.aliases ?? []
+      if (
+        Object.keys(body).some((field) => !approveFields.has(field)) ||
+        typeof body.canonical_name !== 'string' || !body.canonical_name.trim() ||
+        typeof body.category !== 'string' || !skillCategories.has(body.category) ||
+        !Array.isArray(aliases) ||
+        aliases.some((alias) => typeof alias !== 'string' || !alias.trim()) ||
+        new Set(aliases.map((alias) => alias.toLowerCase())).size !== aliases.length
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+
+      const approvedSkillId = nextId('skill')
+      skills.push({
+        skill_id: approvedSkillId,
+        skill_name: body.canonical_name.trim(),
+        normalized_name: candidate.normalized_name,
+        category: body.category,
+        description: body.description ?? null,
+        aliases,
+        status: 'draft',
+        merged_into_skill_id: null,
+      })
+      candidate.status = 'approved'
+      candidate.approved_resume_skill_id = approvedSkillId
+      candidate.review_note = body.note?.trim() ?? null
+      candidate.reviewed_by = access.user.user_id
+      candidate.reviewed_at = now()
+      candidate.updated_at = now()
+      return { status: 200, body: ok({ ...candidate }, 'req_preview_resume_skill_approve') }
     }
   }
 

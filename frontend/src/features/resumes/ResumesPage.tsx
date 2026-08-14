@@ -143,6 +143,8 @@ type ResumesPageProps = {
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
   onStartMatch?: (resumeId: string) => void
+  /** Omitted when the current role lacks catalog.read on the review queue. */
+  onOpenSkillReviews?: () => void
   onUploadPendingChange?: (isPending: boolean) => void
 }
 
@@ -1111,6 +1113,7 @@ function ResumeResult({
   onRefresh,
   onDelete,
   onStartMatch,
+  onOpenSkillReviews,
 }: {
   state: ActiveResumeDetailState
   uploadNotice: string | null
@@ -1126,6 +1129,7 @@ function ResumeResult({
   onRefresh: () => void
   onDelete: (detail: ResumeDetail) => void
   onStartMatch?: (resumeId: string) => void
+  onOpenSkillReviews?: () => void
 }) {
   const detail = state.status === 'success' ? state.data : null
 
@@ -1179,6 +1183,15 @@ function ResumeResult({
                   ? '识别为待审核的新技能会进入候选队列，可由具备权限的人员后续复核。'
                   : '本次解析跳过新技能候选的人工复核流程。'}
               </p>
+              {detail.skill_review_mode === 'manual' && onOpenSkillReviews && (
+                <button
+                  className="rw-button rw-button--quiet"
+                  type="button"
+                  onClick={onOpenSkillReviews}
+                >
+                  打开技能复核队列
+                </button>
+              )}
             </section>
           )}
 
@@ -1203,6 +1216,7 @@ export function ResumesPage({
   onResumeSelected,
   onResumeClosed,
   onStartMatch,
+  onOpenSkillReviews,
   onUploadPendingChange,
 }: ResumesPageProps) {
   const activeResumeId = initialResumeId?.trim() || null
@@ -2200,6 +2214,7 @@ export function ResumesPage({
                   }}
                   onDelete={openDeleteDialog}
                   onStartMatch={onStartMatch}
+                  onOpenSkillReviews={onOpenSkillReviews}
                 />
               </section>
             </div>
