@@ -1,8 +1,7 @@
-"""Reclassify JD fields and skill categories with a compact, resumable LLM flow.
+"""使用紧凑且可恢复的 LLM 流程重新分类 JD 字段和技能类别。
 
-Only a small classification DTO is sent to the model.  Successful record-level
-results are persisted in a versioned SQLite cache, while the final training and
-audit JSONL files are written and validated before a paired atomic commit.
+只向模型发送精简的分类 DTO。记录级成功结果会持久化到带版本的 SQLite 缓存中，最终
+训练文件和审计 JSONL 文件会在成对原子提交前写入并验证。
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Requeue every JD import task and release ImportWorker leases.
+"""重新排队所有 JD 导入任务，并释放 ImportWorker 租约。
 
 在 ``backend/`` 目录执行::
 

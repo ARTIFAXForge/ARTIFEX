@@ -1,4 +1,4 @@
-"""Export dataset candidates and optionally sync them to Label Studio.
+"""导出数据集候选记录，并可选择将其同步到 Label Studio。
 
 使用方法（在 ``backend/`` 目录执行）::
 

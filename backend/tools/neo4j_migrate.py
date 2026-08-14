@@ -1,4 +1,4 @@
-"""Manage ARTIFEX Neo4j schema migrations.
+"""管理 ARTIFEX Neo4j 架构迁移。
 
 使用方法（在 ``backend/`` 目录执行）::
 

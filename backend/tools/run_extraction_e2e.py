@@ -2,13 +2,13 @@
 
 可用输入格式：岗位 ``.jsonl``、``.json``；简历 ``.pdf``、``.docx``、``.txt``、``.md``、``.markdown``。
 
-Run the real ARTIFEX import-to-graph pipeline and export both databases.
+运行真实的 ARTIFEX 导入到图谱流程，并导出两个数据库。
 
-The tool exercises the public HTTP contract while the application's real
-ImportWorker and GraphSyncWorker run in the FastAPI lifespan:
+该工具会验证公开 HTTP 契约，同时让应用中的真实 ImportWorker 和 GraphSyncWorker
+在 FastAPI 生命周期中运行：
 
-DataSource -> raw JD import -> LLM extraction -> review/publish ->
-transactional outbox -> Neo4j projection -> PostgreSQL/Neo4j export.
+DataSource -> 原始 JD 导入 -> LLM 抽取 -> 审核/发布 ->
+事务型 outbox -> Neo4j 投影 -> PostgreSQL/Neo4j 导出。
 
 使用方法（在 ``backend/`` 目录执行，以加载常规 ``.env``）::
 

@@ -1,4 +1,4 @@
-"""Create or reuse the ARTIFEX Label Studio review projects.
+"""创建或复用 ARTIFEX Label Studio 审核项目。
 
 使用方法（在 ``backend/`` 目录执行）::
 

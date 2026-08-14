@@ -1,4 +1,4 @@
-"""Import job description JSON through the ARTIFEX HTTP API.
+"""通过 ARTIFEX HTTP API 导入职位描述 JSON。
 
 使用方法（在 ``backend/`` 目录执行）::
 

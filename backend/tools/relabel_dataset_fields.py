@@ -1,4 +1,4 @@
-"""Relabel only the field-related values in completed dataset records.
+"""仅重新标注已完成数据集记录中的字段相关值。
 
 使用方法（在 ``backend/`` 目录执行）::
 

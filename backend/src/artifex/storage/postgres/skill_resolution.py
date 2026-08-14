@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
-from artifex.models.skill import Skill
+from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_resolver import SkillObservation, SkillProfile
 
 
@@ -184,6 +184,20 @@ class SkillResolutionRepository:
         if not skills:
             return ()
 
+        alias_rows = (
+            await self._session.execute(
+                select(SkillAlias.skill_id, SkillAlias.alias)
+                .where(
+                    SkillAlias.workspace_id == skills[0].workspace_id,
+                    SkillAlias.skill_id.in_({skill.skill_id for skill in skills}),
+                )
+                .order_by(SkillAlias.skill_id, SkillAlias.alias_id)
+            )
+        ).all()
+        aliases_by_skill_id: dict[str, list[str]] = defaultdict(list)
+        for skill_id, alias in alias_rows:
+            aliases_by_skill_id[str(skill_id)].append(str(alias))
+
         skill_id_set = {skill.skill_id for skill in skills}
         rows = (
             await self._session.execute(
@@ -262,6 +276,7 @@ class SkillResolutionRepository:
                 normalized_name=skill.normalized_name,
                 category=skill.category,
                 status=skill.status,
+                aliases=tuple(aliases_by_skill_id.get(skill.skill_id, ())),
                 observations=tuple(observations_by_skill.get(skill.skill_id, ())),
             )
             for skill in skills

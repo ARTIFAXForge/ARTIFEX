@@ -40,6 +40,7 @@ def make_profile(
     fields: tuple[str, ...] = (),
     job_prefix: str | None = None,
     evidence_prefix: str | None = None,
+    aliases: tuple[str, ...] = (),
 ) -> SkillProfile:
     prefix = job_prefix or normalize_ontology_name(name).replace(" ", "_")
     observations = tuple(
@@ -59,6 +60,7 @@ def make_profile(
         normalized_name=normalize_ontology_name(name),
         category=category,
         status=status,
+        aliases=aliases,
         observations=observations,
     )
 
@@ -77,6 +79,23 @@ def decision_for(
         ),
         None,
     )
+
+
+def test_database_alias_creates_exact_candidate_and_merge() -> None:
+    profiles = [
+        make_profile("JSON Web Token", skill_id="skill_jwt", fields=("technical_skill",)),
+        make_profile(
+            "jsonwebtoken",
+            skill_id="skill_jsonwebtoken",
+            fields=("technical_skill",),
+            aliases=("JSON Web Token",),
+        ),
+    ]
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_jwt", "skill_jsonwebtoken")
+    assert decision is not None
+    assert decision.relation is SkillRelation.EXACT
+    assert "alias_exact" in decision.features.rules
 
 
 @pytest.mark.parametrize(

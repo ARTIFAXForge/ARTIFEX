@@ -1,12 +1,12 @@
-"""Plan or apply automatic Joint open-world skill repair.
+"""规划或应用自动化的 Joint 开放世界技能修复。
 
-Run from ``backend/``::
+从 ``backend/`` 目录运行：
 
     uv run python tools/resolve_skills.py --dry-run
     uv run python tools/resolve_skills.py --apply
 
-The default exercises the full merge path in one rolled-back transaction per
-cluster. ``--apply`` revalidates every cluster before committing it.
+默认会在每个集群的一次回滚事务中执行完整合并流程。``--apply`` 会在提交前重新验证
+每个集群。
 """
 
 from __future__ import annotations

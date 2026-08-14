@@ -1,4 +1,4 @@
-"""Shared implementation for the two resume parsing E2E entry points."""
+"""两个简历解析 E2E 入口共用的实现。"""
 
 from __future__ import annotations
 

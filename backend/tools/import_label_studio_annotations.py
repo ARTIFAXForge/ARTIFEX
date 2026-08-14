@@ -1,4 +1,4 @@
-"""Pull, preserve and validate Label Studio annotations.
+"""拉取、保留并验证 Label Studio 标注。
 
 使用方法（在 ``backend/`` 目录执行）::
 

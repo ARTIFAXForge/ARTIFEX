@@ -73,7 +73,9 @@ def test_repository_loads_one_observation_with_all_evidence_ids() -> None:
             "ev_002",
         ),
     ]
-    session.execute = AsyncMock(return_value=rows)
+    alias_rows = MagicMock()
+    alias_rows.all.return_value = []
+    session.execute = AsyncMock(side_effect=[alias_rows, rows])
 
     profiles = asyncio.run(SkillResolutionRepository(session).load_profiles())
 
@@ -82,7 +84,7 @@ def test_repository_loads_one_observation_with_all_evidence_ids() -> None:
     observation = profiles[0].observations[0]
     assert observation.job_version_id == "jobv_001"
     assert observation.evidence_ids == {"ev_001", "ev_002"}
-    query = session.execute.await_args.args[0]
+    query = session.execute.await_args_list[-1].args[0]
     assert "job_versions.version = jobs.current_version" in str(query)
     assert "jobs.status IN" in str(query)
     assert "job_versions.review_status IN" in str(query)

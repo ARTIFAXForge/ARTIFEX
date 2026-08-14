@@ -103,6 +103,7 @@ _ABILITY_TRAIT_SUFFIXES = (
 )
 _SAFE_ALIAS_RULES = {
     "compact_exact",
+    "alias_exact",
     "vendor_exact",
     "component_set_exact",
     "parenthetical_alias",
@@ -163,6 +164,7 @@ class SkillProfile:
     normalized_name: str
     category: str
     status: str
+    aliases: tuple[str, ...] = ()
     observations: tuple[SkillObservation, ...] = ()
 
     @property
@@ -560,6 +562,7 @@ def _profile_fingerprint_payload(profile: SkillProfile) -> dict[str, object]:
         "normalized_name": profile.normalized_name,
         "category": profile.category,
         "status": profile.status,
+        "aliases": sorted(profile.aliases),
         "observations": observations,
     }
 
@@ -768,8 +771,28 @@ def _conjunction_signature(value: str) -> tuple[str, ...]:
     return tuple(sorted(parts)) if len(parts) == 2 else ()
 
 
-def _name_rules(left: str, right: str) -> set[str]:
+def _name_rules(
+    left: str,
+    right: str,
+    left_aliases: Sequence[str] = (),
+    right_aliases: Sequence[str] = (),
+) -> set[str]:
     rules: set[str] = set()
+    left_normalized = normalize_ontology_name(left)
+    right_normalized = normalize_ontology_name(right)
+    left_terms = {
+        left_normalized,
+        *(normalize_ontology_name(value) for value in left_aliases),
+    }
+    right_terms = {
+        right_normalized,
+        *(normalize_ontology_name(value) for value in right_aliases),
+    }
+    if (
+        left_normalized in right_terms - {right_normalized}
+        or right_normalized in left_terms - {left_normalized}
+    ):
+        rules.add("alias_exact")
     left_compact = _compact_name(left)
     right_compact = _compact_name(right)
     if left_compact and left_compact == right_compact:
@@ -845,6 +868,14 @@ def _lexical_score(left: str, right: str) -> float:
     return max(sequence, bigram, containment)
 
 
+def _profile_lexical_score(left: SkillProfile, right: SkillProfile) -> float:
+    return max(
+        _lexical_score(left_term, right_term)
+        for left_term in (left.name, *left.aliases)
+        for right_term in (right.name, *right.aliases)
+    )
+
+
 def _candidate_keys(profile: SkillProfile) -> dict[str, str]:
     value = profile.name
     grams = sorted(_char_ngrams(value))
@@ -887,11 +918,10 @@ def _generate_candidates(
         rules = _name_rules(
             profiles[pair_left].name,
             profiles[pair_right].name,
+            profiles[pair_left].aliases,
+            profiles[pair_right].aliases,
         )
-        lexical = _lexical_score(
-            profiles[pair_left].name,
-            profiles[pair_right].name,
-        )
+        lexical = _profile_lexical_score(profiles[pair_left], profiles[pair_right])
         if rules or lexical >= policy.lexical_candidate_threshold:
             candidate_by_pair[pair] = _Candidate(
                 left_skill_id=pair_left,
@@ -899,6 +929,16 @@ def _generate_candidates(
                 cheap_score=lexical,
                 rules=tuple(sorted(rules)),
             )
+
+    canonical_by_alias = {
+        profile.normalized_name: skill_id
+        for skill_id, profile in profiles.items()
+    }
+    for skill_id, profile in profiles.items():
+        for alias in profile.aliases:
+            other = canonical_by_alias.get(normalize_ontology_name(alias))
+            if other is not None and other != skill_id:
+                consider(skill_id, other)
 
     for pass_name in next(iter(keys_by_id.values())):
         ordered = sorted(

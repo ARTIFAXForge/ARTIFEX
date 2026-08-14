@@ -1,4 +1,4 @@
-"""Merge human review submissions without overwriting model annotations.
+"""合并人工审核提交结果，同时不覆盖模型标注。
 
 使用方法（在 ``backend/`` 目录执行）::
 
