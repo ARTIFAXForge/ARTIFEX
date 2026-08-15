@@ -8,6 +8,9 @@ const sharedEnvironment = {
   ...process.env,
   ARTIFEX_PREVIEW_PORT: mockPort,
   ARTIFEX_API_PROXY_TARGET: `http://127.0.0.1:${mockPort}`,
+  // 人工预览需要看到 Agent 从排队走到结构化追问；契约测试不开这个开关，
+  // 以免 Run 状态在断言之间被定时器推着走。
+  ARTIFEX_PREVIEW_AGENT_AUTOPLAY: process.env.ARTIFEX_PREVIEW_AGENT_AUTOPLAY ?? '1',
 }
 
 const mock = spawn(process.execPath, ['mocks/server.mjs', mockPort], {

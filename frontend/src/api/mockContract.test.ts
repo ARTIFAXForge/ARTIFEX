@@ -1084,12 +1084,42 @@ test('preview API keeps write, list, detail and child-item state aligned', async
     method: 'POST',
     body: JSON.stringify({ rebuild: false, label: '交付快照' }),
   })
-  const exported = await businessRequest<{ label: string | null }>(
+  const exported = await businessRequest<{
+    label: string | null
+    nodes: { element_id?: string; labels: string[] }[]
+    edges: { source_element_id: string; target_element_id: string; rel_type: string }[]
+    stats: Record<string, number>
+  }>(
     baseUrl,
     `/graphs/snapshots/${snapshot.payload.data.snapshot_id}/export`,
     auth,
   )
   assert.equal(exported.payload.data.label, '交付快照')
+
+  // 导出必须是可绘制的图：统计数字要和实际内容对得上，
+  // 每条边的两个端点都要能在节点里找到，否则界面画不出关系。
+  const { nodes, edges, stats } = exported.payload.data
+  assert.ok(nodes.length > 0, '快照导出不能是空节点集')
+  assert.ok(edges.length > 0, '快照导出不能是空关系集')
+  assert.equal(stats.edge_count, edges.length)
+  const countLabel = (label: string) =>
+    nodes.filter((node) => node.labels.includes(label)).length
+  assert.equal(stats.job_count, countLabel('Job'))
+  assert.equal(stats.skill_count, countLabel('Skill'))
+  assert.equal(stats.field_count, countLabel('Field'))
+  assert.equal(stats.evidence_count, countLabel('Evidence'))
+  assert.equal(stats.source_count, countLabel('Source'))
+
+  const elementIds = new Set(nodes.map((node) => node.element_id))
+  assert.equal(elementIds.has(undefined), false, '每个节点都必须带 element_id')
+  for (const edge of edges) {
+    assert.ok(elementIds.has(edge.source_element_id), `关系起点悬空：${edge.rel_type}`)
+    assert.ok(elementIds.has(edge.target_element_id), `关系终点悬空：${edge.rel_type}`)
+  }
+  // 必备与加分技能在图里是两种关系，合并成一种就丢掉了岗位定义的关键区分。
+  const relTypes = new Set(edges.map((edge) => edge.rel_type))
+  assert.ok(relTypes.has('REQUIRES'))
+  assert.ok(relTypes.has('PREFERS'))
 })
 
 test('preview job evidence quality is workspace scoped and preserves auditable evidence', async (context) => {
@@ -1998,11 +2028,26 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
   assert.equal(firstPage.payload.data.next_after_sequence, 1)
   assert.equal(firstPage.payload.data.has_more, false)
 
+  // 真实后端把 Idempotency-Key 声明为无默认值的必填 Header
+  // （backend/src/artifex/api/routers/agent.py 的 pause/resume/cancel），缺失即 400。
+  const pausedWithoutKey = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(pausedWithoutKey.response.status, 400)
+  assert.equal(pausedWithoutKey.payload.error?.code, 'VALIDATION_ERROR')
+
   const paused = await businessRequest<AgentRunData>(
     baseUrl,
     `/agent/runs/${runId}/pause`,
     owner.auth,
-    { method: 'POST', body: JSON.stringify({ reason: '需要人工核对' }) },
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-pause-1' },
+      body: JSON.stringify({ reason: '需要人工核对' }),
+    },
   )
   assert.equal(paused.response.status, 200)
   assert.equal(paused.payload.data.status, 'paused')
@@ -2011,7 +2056,11 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
     baseUrl,
     `/agent/runs/${runId}/pause`,
     owner.auth,
-    { method: 'POST', body: JSON.stringify({}) },
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-pause-2' },
+      body: JSON.stringify({}),
+    },
   )
   assert.equal(pausedTwice.response.status, 409)
 
@@ -2029,7 +2078,11 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
     baseUrl,
     `/agent/runs/${runId}/resume`,
     owner.auth,
-    { method: 'POST', body: JSON.stringify({}) },
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-resume-1' },
+      body: JSON.stringify({}),
+    },
   )
   assert.equal(resumed.payload.data.status, 'running')
 
@@ -2037,7 +2090,11 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
     baseUrl,
     `/agent/runs/${runId}/cancel`,
     owner.auth,
-    { method: 'POST', body: JSON.stringify({ reason: '不再需要' }) },
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-cancel-1' },
+      body: JSON.stringify({ reason: '不再需要' }),
+    },
   )
   assert.equal(cancelled.payload.data.status, 'cancelled')
   assert.equal(cancelled.payload.data.terminal_reason, '不再需要')
@@ -2046,7 +2103,11 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
     baseUrl,
     `/agent/runs/${runId}/cancel`,
     owner.auth,
-    { method: 'POST', body: JSON.stringify({}) },
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-cancel-2' },
+      body: JSON.stringify({}),
+    },
   )
   assert.equal(cancelledTwice.response.status, 409)
 
