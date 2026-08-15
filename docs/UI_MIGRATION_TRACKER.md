@@ -51,8 +51,15 @@
 
 - **审核队列**：自有的全高双栏布局 + 1734 行独立 CSS，只跟着令牌走了，版式未重排，是目前与新语言最不一致的一页。
 - **证据质量**、**任务工作台内部**：同为自有版式，只吃到令牌红利。
-- **本地 Mock**（`frontend/mocks/server.mjs`）停留在旧 Agent 契约：缺 messages / workspace events / WebSocket，Run 对象缺 pending 三字段，事件缺 `stream_sequence`，控制接口不校验 `Idempotency-Key`。`npm run dev:mock` 下 Agent 控制台会一直显示「连接已断开」，追问表单出不来。
-- 侧边栏两个禁用按钮的文案「Agent 任务接口尚未提供」「服务端 Session / Run 尚未提供」已过期——Run 接口早已接通。
+
+### 0.4-A 已完成（2026-08-15）
+
+- **本地 Mock 的 Agent 契约**已补齐：session messages、workspace events（含 `stream_sequence` 与 `head_sequence`）、只下行 WebSocket（手写 RFC 6455 帧，不引入 `ws` 依赖）、Run 的 `pending_input_id` / `pending_input_version` / `checkpoint_version` 三字段，以及控制接口与追问回答的 `Idempotency-Key` 校验。`npm run dev:mock` 下 Agent 控制台可以连上并走通「排队 → 运行 → 结构化追问 → 回答 → 完成」。
+  预览用的运行自动推进由 `ARTIFEX_PREVIEW_AGENT_AUTOPLAY=1` 控制，`dev:mock` 默认打开，契约测试默认关闭以保持断言确定性。
+- **图谱快照导出**：mock 过去把 `nodes` / `edges` 硬编码成空数组，`stats` 却按其他集合长度拼出数字，两者互相矛盾；现在按 `replace_job_projection.cypher` 的真实投影生成 Job / Field / Skill / Evidence / Source 节点与 `BELONGS_TO_FIELD` / `REQUIRES` / `PREFERS` / `SUPPORTED_BY` / `FROM_SOURCE` 关系，`stats` 由实际内容统计得出。
+- **能力图谱可视化**：新增 `GraphCanvas`，接快照导出，提供力导向关系图、节点/关系类型筛选、**技术栈与岗位级别切换视图**、搜索、节点详情侧栏和表格替代视图。布局逻辑在 `graphModel.ts`，由 10 条 Node 原生测试覆盖。
+- **岗位详情**：必备技能与加分技能改为分区呈现并显示服务端返回的权重与置信度；此前两个数组被 spread 合并，丢失了岗位定义中「必备 vs 加分」的区分。
+- 侧边栏两个纯图标按钮补上 `aria-label`（此前只有 `title`，无障碍名称计算里是最后兜底）；过期的「服务端 Session / Run 尚未提供」注释一并更正。
 
 ### 0.5 本地预览
 

@@ -169,4 +169,49 @@ describe('JobsPage detail actions', () => {
     await user.click(evidenceAction)
     expect(onOpenEvidenceQuality).toHaveBeenCalledWith(jobDetail.job_id)
   })
+
+  it('renders required and preferred skills as separate groups with server weights', async () => {
+    const detail = {
+      ...jobDetail,
+      preferred_skills: [{
+        skill_id: 'skill_langgraph',
+        skill_name: 'LangGraph',
+        weight: 0.6,
+        confidence: 0.86,
+        evidence_ids: ['ev_003'],
+      }],
+    }
+    mockedGetJob.mockResolvedValue(detail)
+
+    render(
+      <JobsPage
+        initialJobId={detail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+        onOpenEvidenceQuality={vi.fn()}
+      />,
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: detail.job_name }),
+    ).toBeVisible()
+    const dialog = screen.getByRole('dialog', { name: detail.job_name })
+
+    // 合并两个数组会让岗位定义丢掉「必备 vs 加分」的区分，这里钉住分组渲染。
+    const requiredGroup = within(dialog)
+      .getByRole('heading', { name: /必备技能/ })
+      .closest('section') as HTMLElement
+    const preferredGroup = within(dialog)
+      .getByRole('heading', { name: /加分技能/ })
+      .closest('section') as HTMLElement
+
+    expect(within(requiredGroup).getByText('Python')).toBeVisible()
+    expect(within(requiredGroup).queryByText('LangGraph')).toBeNull()
+    expect(within(preferredGroup).getByText('LangGraph')).toBeVisible()
+    expect(within(preferredGroup).queryByText('Python')).toBeNull()
+
+    // 权重与置信度由服务端返回，界面必须原样呈现而不是丢弃。
+    expect(within(requiredGroup).getByText(/权重 80% · 置信度 90%/)).toBeVisible()
+    expect(within(preferredGroup).getByText(/权重 60% · 置信度 86%/)).toBeVisible()
+  })
 })

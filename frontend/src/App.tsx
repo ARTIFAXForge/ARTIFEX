@@ -716,19 +716,23 @@ function WorkbenchApp({
             <span className="task-workbench__workspace-mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
             <span><strong>{currentWorkspace.workspace_name}</strong><small>{currentWorkspace.organization_name}</small></span>
             <div className="workspace-resource-rail__tools" aria-label="工作区工具">
-              <button className="workspace-resource-rail__tool" type="button" disabled title="命令搜索暂未接入">
+              {/*
+                * 纯图标按钮必须自带 aria-label：title 在无障碍名称计算里是最后兜底，
+                * 读屏与键盘用户不能只靠它识别控件。
+                */}
+              <button className="workspace-resource-rail__tool" type="button" disabled aria-label="命令搜索（暂未接入）" title="命令搜索暂未接入">
                 <Search aria-hidden="true" size={15} />
               </button>
-              <button className="workspace-resource-rail__tool" type="button" disabled title="Agent 任务接口尚未提供">
+              <button className="workspace-resource-rail__tool" type="button" disabled aria-label="新建 Agent 任务（请从任务工作台发起）" title="新建 Agent 任务请从任务工作台发起">
                 <Plus aria-hidden="true" size={16} />
               </button>
             </div>
           </div>
           {/*
             * 任务工作台是两类工作共同的入口，所以放在模式切换器之上、不随标签
-            * 页切换。它同时接管了原来「发起岗位任务」那个常驻主位——那个按钮
-            * 的提示还停在「服务端 Session / Run 尚未提供」，而 Run 接口早已接
-            * 通，留着只会误导。
+            * 页切换。它同时接管了原来「发起岗位任务」那个常驻主位；那个按钮当年
+            * 的提示停在「服务端 Session / Run 尚未提供」，而 Run 接口早已接通，
+            * 所以按钮连同过期提示一并移除，不再保留会误导的入口。
             */}
           {modelessNavigationGroups.map((group) => (
             <div className="workspace-resource-rail__pinned" key={group.id}>
