@@ -1,9 +1,30 @@
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 
 const frontendRoot = fileURLToPath(new URL('..', import.meta.url))
-const mockPort = process.env.ARTIFEX_PREVIEW_PORT ?? '4010'
-const vitePort = process.env.ARTIFEX_FRONTEND_PORT ?? '5173'
+
+/**
+ * 让系统分配一个空闲端口。并行 worktree 或多个会话同时预览时，固定端口会
+ * 直接撞车，而预览服务没有 OAuth 回调、webhook 之类必须固定端口的依赖。
+ */
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer()
+    probe.unref()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => resolve(String(port)))
+    })
+  })
+}
+
+// 显式配置优先；PORT 由启动预览的工具分配；都没有时再自动挑一个空闲端口。
+const mockPort = process.env.ARTIFEX_PREVIEW_PORT ?? await findFreePort()
+const vitePort = process.env.ARTIFEX_FRONTEND_PORT
+  ?? process.env.PORT
+  ?? await findFreePort()
 const sharedEnvironment = {
   ...process.env,
   ARTIFEX_PREVIEW_PORT: mockPort,

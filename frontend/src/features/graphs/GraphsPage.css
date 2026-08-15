@@ -100,25 +100,45 @@
 }
 
 .graphs-query-form button,
+/*
+ * 每个面板只保留一个主操作。此前查询、创建快照、读取快照、读取 JSON、下载 JSON
+ * 全是纯黑实心按钮，四五个黑块叠在一栏里，既看不出主次也压过了页面内容。
+ */
 .graphs-snapshot-form > button,
-.graphs-rebuild-confirmation button,
-.graphs-snapshot-result > button,
-.graphs-export-result button {
-  min-height: 40px;
-  padding: 8px 15px;
+.graphs-rebuild-confirmation button {
+  min-height: 34px;
+  padding: 7px 14px;
   color: var(--btn-primary-ink);
   background: var(--btn-primary-face);
   border: 1px solid var(--btn-primary-face);
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 500;
+}
+
+/* 次级操作：中性面 + 发丝线，不与主操作抢视觉重量。 */
+.graphs-snapshot-result > button,
+.graphs-export-result button {
+  min-height: 30px;
+  padding: 5px 12px;
+  color: var(--btn-ink);
+  background: var(--n-0);
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 400;
+  font-size: var(--text-xs);
+}
+
+.graphs-snapshot-result > button:hover,
+.graphs-export-result button:hover {
+  border-color: var(--btn-line-hover);
+  background: var(--n-50);
 }
 
 .graphs-query-form button:hover:not(:disabled),
 .graphs-snapshot-form > button:hover:not(:disabled),
-.graphs-rebuild-confirmation button:hover,
-.graphs-snapshot-result > button:hover,
-.graphs-export-result button:hover {
+.graphs-rebuild-confirmation button:hover {
   background: var(--artifex-brand-hover);
 }
 
@@ -326,10 +346,37 @@
   border-radius: 4px;
 }
 
-.graphs-snapshot-form__check input {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
+/*
+ * 与图谱筛选用同一个自绘方块，避免同一页里出现两种 checkbox 观感。
+ * min-height / padding 必须显式归零：.resource-page :is(input, select)
+ * 的文本框默认值会把它撑成一个大方块。
+ */
+.graphs-snapshot-form__check input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 3px 0 0;
+  border: 1px solid var(--n-300);
+  border-radius: 3px;
+  background: var(--n-0);
+  cursor: pointer;
+}
+
+.graphs-snapshot-form__check input[type='checkbox']:checked {
+  border-color: var(--n-800);
+  background: var(--n-800);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.graphs-snapshot-form__check input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .graphs-snapshot-form__check span {

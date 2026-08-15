@@ -6,18 +6,9 @@
       "runtimeExecutable": "node",
       "runtimeArgs": [
         "-e",
-        "process.env.ARTIFEX_FRONTEND_PORT='5193';process.env.ARTIFEX_PREVIEW_PORT='4030';import('./frontend/scripts/dev-with-mock.mjs')"
+        "import('./frontend/scripts/dev-with-mock.mjs')"
       ],
-      "port": 5193
-    },
-    {
-      "name": "frontend-mock-alt",
-      "runtimeExecutable": "node",
-      "runtimeArgs": [
-        "-e",
-        "process.env.ARTIFEX_FRONTEND_PORT='5195';process.env.ARTIFEX_PREVIEW_PORT='4032';import('./frontend/scripts/dev-with-mock.mjs')"
-      ],
-      "port": 5195
+      "autoPort": true
     }
   ]
 }
