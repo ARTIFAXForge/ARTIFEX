@@ -23,3 +23,5 @@ node_modules/
 .idea/
 .vscode/
 /CLAUDE.md
+/.impeccable/live/config.json
+/PRODUCT.md
