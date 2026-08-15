@@ -237,6 +237,7 @@ Content-Type: application/json
   "workflow_version": "1",
   "purpose": "分析候选人与岗位的匹配情况",
   "mode": "ask_me",
+  "reasoning_effort": "high",
   "user_message": "请分析这个候选人是否适合该岗位",
   "budget": {
     "max_turns": 8,
@@ -247,7 +248,12 @@ Content-Type: application/json
 }
 ```
 
-当前只支持 `mode: "ask_me"`。返回 `202`，`data` 为当前 `AgentRun` 快照。创建 Run、首条用户消息、`run.created` 和 Outbox 唤醒事件在同一事务中完成。
+当前只支持 `mode: "ask_me"`。`reasoning_effort` 可省略，或使用
+`off/minimal/low/medium/high/xhigh/max`；配置的 Agent Provider/模型必须明确支持
+所选档位，不支持时返回 `409`，不会静默降档。Run 快照返回
+`requested_reasoning_effort` 与 `effective_reasoning_effort`；显式 requested 值进入
+请求摘要，effective 值随图状态进入 Checkpoint。返回 `202`，创建 Run、首条用户
+消息、`run.created` 和 Outbox 唤醒事件在同一事务中完成。
 
 同一个 `Idempotency-Key` 重试相同请求会返回同一个 Run；同一个 Key 携带不同请求会返回：
 

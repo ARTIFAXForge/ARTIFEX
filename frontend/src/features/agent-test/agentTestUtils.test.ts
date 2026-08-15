@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  buildAgentRunRequest,
   buildAgentWebSocketUrl,
   readInputQuestions,
   toIntegerAtLeast,
@@ -9,6 +10,38 @@ import {
 } from './agentTestUtils.ts'
 
 describe('agent test utilities', () => {
+  it('matches the Agent run contract with optional reasoning effort', () => {
+    const base = {
+      workflowName: 'person_job_matching',
+      workflowVersion: '1',
+      purpose: '测试思考强度',
+      userMessage: '分析候选人',
+      budget: {
+        max_turns: 8,
+        max_llm_requests: 12,
+        max_tool_calls: 16,
+        max_repeated_action: 2,
+      },
+    }
+
+    assert.deepEqual(
+      buildAgentRunRequest({ ...base, reasoningEffort: '' }),
+      {
+        workflow_name: 'person_job_matching',
+        workflow_version: '1',
+        purpose: '测试思考强度',
+        mode: 'ask_me',
+        user_message: '分析候选人',
+        budget: base.budget,
+      },
+    )
+    assert.equal(
+      buildAgentRunRequest({ ...base, reasoningEffort: 'high' })
+        .reasoning_effort,
+      'high',
+    )
+  })
+
   it('builds a same-origin websocket URL from the API base path', () => {
     assert.equal(
       buildAgentWebSocketUrl(

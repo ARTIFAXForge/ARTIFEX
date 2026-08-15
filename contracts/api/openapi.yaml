@@ -2575,6 +2575,14 @@ components:
       type: string
       enum: [ask_me]
 
+    AgentReasoningEffort:
+      type: string
+      description: >-
+        Provider-neutral reasoning level. The configured Agent model must
+        advertise the exact level; unsupported values are rejected instead of
+        being silently remapped.
+      enum: ["off", minimal, low, medium, high, xhigh, max]
+
     AgentRunStatus:
       type: string
       enum:
@@ -2685,6 +2693,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/AgentSupervisionMode"
           default: ask_me
+        reasoning_effort:
+          oneOf:
+            - $ref: "#/components/schemas/AgentReasoningEffort"
+            - type: "null"
+          default: null
         user_message:
           type: string
           minLength: 1
@@ -2774,6 +2787,8 @@ components:
         - purpose
         - requested_mode
         - effective_mode
+        - requested_reasoning_effort
+        - effective_reasoning_effort
         - status
         - revision
         - command_sequence
@@ -2808,6 +2823,14 @@ components:
           $ref: "#/components/schemas/AgentSupervisionMode"
         effective_mode:
           $ref: "#/components/schemas/AgentSupervisionMode"
+        requested_reasoning_effort:
+          oneOf:
+            - $ref: "#/components/schemas/AgentReasoningEffort"
+            - type: "null"
+        effective_reasoning_effort:
+          oneOf:
+            - $ref: "#/components/schemas/AgentReasoningEffort"
+            - type: "null"
         status:
           $ref: "#/components/schemas/AgentRunStatus"
         revision:

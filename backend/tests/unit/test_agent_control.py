@@ -21,6 +21,7 @@ from artifex.agent.control import (
     SubmitAgentMessageCommand,
 )
 from artifex.agent.events import agent_message_content_hash, agent_run_event_hash
+from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
     AgentMessage,
     AgentMessageRole,
@@ -70,8 +71,16 @@ def _service(
     outbox: MagicMock,
     *,
     readiness: AgentRuntimeReadiness = READY,
+    default_reasoning_effort: ReasoningEffort | None = None,
+    supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None,
 ) -> RunControlService:
-    return RunControlService(repository, outbox, readiness)
+    return RunControlService(
+        repository,
+        outbox,
+        readiness,
+        default_reasoning_effort=default_reasoning_effort,
+        supported_reasoning_efforts=supported_reasoning_efforts,
+    )
 
 
 def _run_command(**overrides: object) -> CreateAgentRunCommand:
@@ -347,6 +356,75 @@ def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
         actor_id="user_001",
         for_update=True,
     )
+
+
+def test_create_run_persists_requested_and_effective_reasoning_effort() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    repository.get_session_for_owner.return_value = _session()
+    service = _service(
+        repository,
+        outbox,
+        default_reasoning_effort=ReasoningEffort.HIGH,
+        supported_reasoning_efforts=(
+            ReasoningEffort.OFF,
+            ReasoningEffort.HIGH,
+            ReasoningEffort.MAX,
+        ),
+    )
+
+    result = asyncio.run(
+        service.create_run(_run_command(reasoning_effort=ReasoningEffort.MAX))
+    )
+
+    run, _, _, event = _capture_bundle(repository)
+    assert run.requested_reasoning_effort == "max"
+    assert run.effective_reasoning_effort == "max"
+    assert result.requested_reasoning_effort is ReasoningEffort.MAX
+    assert result.effective_reasoning_effort is ReasoningEffort.MAX
+    assert event.payload["requested_reasoning_effort"] == "max"
+    assert event.payload["effective_reasoning_effort"] == "max"
+
+
+def test_create_run_uses_profile_reasoning_default_without_changing_request_digest() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    repository.get_session_for_owner.return_value = _session()
+    service = _service(
+        repository,
+        outbox,
+        default_reasoning_effort=ReasoningEffort.HIGH,
+        supported_reasoning_efforts=(ReasoningEffort.HIGH,),
+    )
+
+    asyncio.run(service.create_run(_run_command()))
+
+    run, _, _, _ = _capture_bundle(repository)
+    assert run.requested_reasoning_effort is None
+    assert run.effective_reasoning_effort == "high"
+
+
+def test_create_run_rejects_unsupported_reasoning_effort_before_writes() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    repository.get_session_for_owner.return_value = _session()
+    service = _service(
+        repository,
+        outbox,
+        supported_reasoning_efforts=(
+            ReasoningEffort.OFF,
+            ReasoningEffort.HIGH,
+            ReasoningEffort.MAX,
+        ),
+    )
+
+    with pytest.raises(AgentRunConflictError, match="不支持思考强度 low"):
+        asyncio.run(
+            service.create_run(_run_command(reasoning_effort=ReasoningEffort.LOW))
+        )
+
+    repository.add_run_bundle.assert_not_called()
+    outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 
 def test_create_run_idempotent_replay_returns_existing_without_new_writes() -> None:

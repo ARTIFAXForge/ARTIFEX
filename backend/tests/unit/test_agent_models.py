@@ -143,10 +143,15 @@ def test_agent_run_enforces_tenant_idempotency_digest_and_authoritative_heads() 
     assert table.c.request_idempotency_key.nullable is False
     assert table.c.request_digest.nullable is False
     assert table.c.request_digest.type.length == 64
+    assert table.c.requested_reasoning_effort.nullable is True
+    assert table.c.requested_reasoning_effort.type.length == 20
+    assert table.c.effective_reasoning_effort.nullable is True
+    assert table.c.effective_reasoning_effort.type.length == 20
     assert isinstance(table.c.budget_limits.type, JSONB)
     assert isinstance(table.c.budget_state.type, JSONB)
     assert {
         "ck_agent_runs_ask_me_mode",
+        "ck_agent_runs_reasoning_effort",
         "ck_agent_runs_status",
         "ck_agent_runs_request_digest",
         "ck_agent_runs_event_head",
@@ -157,6 +162,11 @@ def test_agent_run_enforces_tenant_idempotency_digest_and_authoritative_heads() 
     assert "^[0-9a-f]{64}$" in str(
         checks["ck_agent_runs_request_digest"].sqltext
     )
+    reasoning_check = str(checks["ck_agent_runs_reasoning_effort"].sqltext)
+    assert "requested_reasoning_effort" in reasoning_check
+    assert "effective_reasoning_effort" in reasoning_check
+    assert "requested_reasoning_effort = effective_reasoning_effort" in reasoning_check
+    assert "'max'" in reasoning_check
     assert {index.name for index in table.indexes} == {
         "ix_agent_runs_workspace_id",
         "ix_agent_runs_recovery_due",

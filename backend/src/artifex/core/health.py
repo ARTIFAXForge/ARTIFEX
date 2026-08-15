@@ -11,7 +11,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from artifex.core.settings import Settings
-from artifex.llm import StructuredLLMRuntime, build_llm_model_settings
+from artifex.core.reasoning import ReasoningEffort
+from artifex.llm import (
+    StructuredLLMRuntime,
+    build_llm_model_settings,
+    model_reasoning_profile,
+)
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.qdrant import QdrantClientManager
 
@@ -43,9 +48,17 @@ class HealthCheckService:
         self._neo4j_driver = neo4j_driver
         self._qdrant_manager = qdrant_manager
         self._llm_runtime = llm_runtime
+        agent_llm_config = settings.llm_profile("agent")
+        reasoning_profile = model_reasoning_profile(agent_llm_config)
+        health_reasoning_effort = (
+            ReasoningEffort.OFF
+            if ReasoningEffort.OFF in reasoning_profile.supported_efforts
+            else None
+        )
         self._llm_health_model_settings = build_llm_model_settings(
-            settings.llm_profile("agent"),
+            agent_llm_config,
             temperature=0.0,
+            reasoning_effort=health_reasoning_effort,
         )
         self._neo4j_database = settings.neo4j_db
         self._llm_health_cache_ttl_seconds = settings.llm_health_cache_ttl_seconds

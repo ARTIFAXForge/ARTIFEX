@@ -82,6 +82,7 @@ from artifex.agent.stream import (
     cursor_requires_resync,
 )
 from artifex.agent.worker import AgentWorker
+from artifex.core.reasoning import ReasoningEffort
 from artifex.agent.tools import (
     DeclaredRiskClassifier,
     RegisteredTool,
@@ -151,6 +152,7 @@ __all__ = [
     "ProposedInputRequest",
     "ReconciliationStrategy",
     "RedactionPolicy",
+    "ReasoningEffort",
     "RegisteredTool",
     "RiskLevel",
     "RunControlCommand",

@@ -84,6 +84,7 @@ ARTIFEX_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_LLM_MAX_RETRIES=2
 ARTIFEX_LLM_TEMPERATURE=0.0
 ARTIFEX_LLM_THINKING_ENABLED=
+ARTIFEX_LLM_REASONING_EFFORT=
 ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
 
@@ -95,6 +96,7 @@ ARTIFEX_JOB_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_JOB_LLM_MAX_RETRIES=2
 ARTIFEX_JOB_LLM_TEMPERATURE=0.0
 ARTIFEX_JOB_LLM_THINKING_ENABLED=false
+ARTIFEX_JOB_LLM_REASONING_EFFORT=
 
 # 简历抽取与 Skill 合并/ABSTAIN 复核（两者共用此 profile）
 ARTIFEX_RESUME_LLM_BASE_URL=https://api.deepseek.com
@@ -104,6 +106,7 @@ ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_RESUME_LLM_MAX_RETRIES=2
 ARTIFEX_RESUME_LLM_TEMPERATURE=0.0
 ARTIFEX_RESUME_LLM_THINKING_ENABLED=false
+ARTIFEX_RESUME_LLM_REASONING_EFFORT=
 
 # Agent Planner / durable Agent Run
 ARTIFEX_AGENT_LLM_BASE_URL=https://api.deepseek.com
@@ -113,6 +116,7 @@ ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_AGENT_LLM_MAX_RETRIES=2
 ARTIFEX_AGENT_LLM_TEMPERATURE=0.0
 ARTIFEX_AGENT_LLM_THINKING_ENABLED=false
+ARTIFEX_AGENT_LLM_REASONING_EFFORT=off
 
 # Import worker
 ARTIFEX_EXTRACTION_TASK_CONCURRENCY=200
@@ -185,6 +189,7 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 | `ARTIFEX_LLM_MAX_RETRIES`     | 请求失败后的最大重试次数          | `2`                        |
 | `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
 | `ARTIFEX_LLM_THINKING_ENABLED` | 可选的模型思考模式开关；留空时使用服务默认值 | 留空 |
+| `ARTIFEX_LLM_REASONING_EFFORT` | 可选思考强度；支持 `off/minimal/low/medium/high/xhigh/max`，优先于旧开关 | 留空 |
 | `ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS` | LLM 健康检查成功结果缓存秒数 | `300` |
 | `ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS` | LLM 健康检查失败结果缓存秒数 | `30` |
 
@@ -195,7 +200,7 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 - `AGENT`：Agent Planner 和 durable Agent Run。
 
 每组支持相同的 `BASE_URL`、`API_KEY`、`MODEL`、`TIMEOUT_SECONDS`、`MAX_RETRIES`、
-`TEMPERATURE`、`THINKING_ENABLED` 后缀。profile 未填写的字段回退到对应的
+`TEMPERATURE`、`THINKING_ENABLED`、`REASONING_EFFORT` 后缀。profile 未填写的字段回退到对应的
 `ARTIFEX_LLM_*` 旧配置，因此可以逐组迁移。健康检查使用 `AGENT` profile。
 
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
@@ -227,11 +232,35 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 校验。通用兼容网关、百炼非 Qwen 3.5 模型等保守使用 `prompted_json`。Kimi
 K2.5/K2.6/K2.7/K3 的固定温度不会被
 `ARTIFEX_LLM_TEMPERATURE=0` 覆盖；GLM 在温度为 `0` 时也会省略该参数，让
-服务使用合法默认值。`ARTIFEX_LLM_THINKING_ENABLED` 会分别映射为百炼的
+服务使用合法默认值。新的 `*_LLM_REASONING_EFFORT` 使用 Provider-neutral
+`off/minimal/low/medium/high/xhigh/max` 契约。每个 Provider/模型只公布自己确切
+支持的子集，不支持的显式档位会在 Provider I/O 前失败，不会被静默降级；Agent Run
+还可以通过 `reasoning_effort` 覆盖 `AGENT` profile 默认值。显式 requested 值参与
+Run 请求摘要，requested/effective 值都持久化到 Run，effective 值随图状态进入
+Checkpoint。`ARTIFEX_LLM_THINKING_ENABLED` 继续作为兼容开关，会分别映射为百炼的
 `enable_thinking`、SiliconFlow 支持模型的 `enable_thinking`、Together 的
 `reasoning.enabled`、OpenRouter/Ollama/Z.AI 的统一 thinking 设置，以及其他
 兼容服务的 `thinking.type`。Kimi K2.7、Kimi K3 和 SiliconFlow 上的
 DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁用参数。
+
+当前精确能力表如下。表中未列出的档位会被拒绝；“开关”表示该 Provider 只暴露
+`off/high` 两个有效状态，并不伪装成可调 token 强度。
+契约形状参考 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)：
+使用统一档位词汇，由具体模型公布可选子集，并在请求发出前拒绝未公布的档位。
+
+| Provider / 模型族 | 可选档位 | Wire 参数 |
+| --- | --- | --- |
+| DeepSeek 官方 | `off/high/max` | `thinking.type` + `reasoning_effort` |
+| OpenAI 官方 reasoning 模型 | 模型允许关闭时含 `off`，其余为 `low/medium/high`；Pro 仅 `high` | `reasoning_effort` |
+| OpenRouter 已识别 reasoning 模型 | 全部七档 | `reasoning.effort`（`off` 映射为 `none`） |
+| Ollama 的 DeepSeek-R1/GPT-OSS/Qwen3/QwQ | `off/low/medium/high` | `reasoning_effort` |
+| Together GPT-OSS | `low/medium/high` | `reasoning_effort` |
+| 百炼 Qwen3.8 Max Preview | `off/low/medium/xhigh` | `enable_thinking` + `reasoning_effort` |
+| Z.AI、SiliconFlow hybrid、百炼普通 hybrid、其他已识别开关模型 | `off/high` | Provider 原生 thinking 开关 |
+
+未知自建 OpenAI-compatible 网关不会仅凭模型名猜测多档能力；已识别 Provider
+上的未知模型族也不会继承整个 Provider 的思考能力。此时可以继续使用旧的
+`THINKING_ENABLED` 兼容开关，或先为该路由补充并验证精确能力映射。
 
 未命中的地址仍使用通用 OpenAI 兼容 Provider 和 `prompted_json`。因此 One API、LiteLLM 和企业
 自建网关无需登记域名即可继续使用；此时项目无法从任意自定义域名可靠推断其

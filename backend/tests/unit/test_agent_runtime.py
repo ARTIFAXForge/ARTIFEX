@@ -36,6 +36,7 @@ from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.models.agent import (
@@ -140,8 +141,24 @@ def _run(
     *,
     actor_type: str = "user",
     actor_id: str = "user-1",
+    requested_reasoning_effort: ReasoningEffort | None = None,
+    effective_reasoning_effort: ReasoningEffort | None = None,
 ) -> AgentRun:
     budget = AgentBudget()
+    request_payload: dict[str, object] = {
+        "workspace_id": "ws-1",
+        "actor_type": actor_type,
+        "actor_id": actor_id,
+        "session_id": "session-1",
+        "workflow_name": "general",
+        "workflow_version": "1.0",
+        "purpose": "answer the user",
+        "mode": SupervisionMode.ASK_ME,
+        "user_message": "hello",
+        "budget": budget,
+    }
+    if requested_reasoning_effort is not None:
+        request_payload["reasoning_effort"] = requested_reasoning_effort
     return AgentRun(
         run_id="run-1",
         workspace_id="ws-1",
@@ -154,21 +171,18 @@ def _run(
         purpose="answer the user",
         requested_mode=SupervisionMode.ASK_ME.value,
         effective_mode=SupervisionMode.ASK_ME.value,
-        status=AgentRunStatus.RUNNING.value,
-        request_digest=agent_run_request_digest(
-            {
-                "workspace_id": "ws-1",
-                "actor_type": actor_type,
-                "actor_id": actor_id,
-                "session_id": "session-1",
-                "workflow_name": "general",
-                "workflow_version": "1.0",
-                "purpose": "answer the user",
-                "mode": SupervisionMode.ASK_ME,
-                "user_message": "hello",
-                "budget": budget,
-            }
+        requested_reasoning_effort=(
+            requested_reasoning_effort.value
+            if requested_reasoning_effort is not None
+            else None
         ),
+        effective_reasoning_effort=(
+            effective_reasoning_effort.value
+            if effective_reasoning_effort is not None
+            else None
+        ),
+        status=AgentRunStatus.RUNNING.value,
+        request_digest=agent_run_request_digest(request_payload),
         budget_schema_version="artifex-agent-budget/1.0",
         budget_limits=budget.model_dump(mode="json"),
         created_at=NOW,
@@ -842,6 +856,17 @@ def test_persisted_run_request_digest_mismatch_is_rejected() -> None:
 
     with pytest.raises(AgentRuntimeContextError, match="request digest"):
         runtime_module._run_request(run, _message(), _claim())
+
+
+def test_persisted_run_restores_effective_reasoning_effort() -> None:
+    run = _run(
+        requested_reasoning_effort=ReasoningEffort.MAX,
+        effective_reasoning_effort=ReasoningEffort.MAX,
+    )
+
+    request = runtime_module._run_request(run, _message(), _claim())
+
+    assert request.reasoning_effort is ReasoningEffort.MAX
 
 
 def test_input_response_checkpoint_binding_allows_retry_but_not_future_head() -> None:

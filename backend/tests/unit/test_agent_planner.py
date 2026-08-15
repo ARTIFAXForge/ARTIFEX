@@ -19,9 +19,13 @@ from artifex.agent.contracts import (
     ToolCatalogEntry,
 )
 from artifex.agent.planner import StructuredAgentTurnPlanner
+from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import Permission
 from artifex.agent.planner import PlannerExecutionError
-from artifex.llm import LLMCapacityLimiter
+from artifex.llm import (
+    LLMCapacityLimiter,
+    UnsupportedReasoningEffortError,
+)
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -136,10 +140,65 @@ def test_structured_planner_maps_provider_response_validation_error() -> None:
     assert raised.value.usage.requests == 1
 
 
+def test_structured_planner_applies_run_reasoning_override() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        model_settings={"temperature": 0.0, "reasoning_effort": "off"},
+        reasoning_settings_factory=lambda effort: {
+            "reasoning_effort": effort.value
+        },
+    )
+
+    asyncio.run(
+        planner.plan(
+            _request("find job-1", reasoning_effort=ReasoningEffort.HIGH)
+        )
+    )
+
+    assert runtime.calls[0]["model_settings"] == {"reasoning_effort": "high"}
+    assert "reasoning_effort" not in runtime.calls[0]["prompt"]
+
+
+def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+
+    def unsupported(effort: ReasoningEffort) -> dict[str, object]:
+        raise UnsupportedReasoningEffortError(
+            backend="deepseek",
+            model_name="deepseek-v4-flash",
+            effort=effort,
+            supported_efforts=(
+                ReasoningEffort.OFF,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+        )
+
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        reasoning_settings_factory=unsupported,
+    )
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(
+            planner.plan(
+                _request("find job-1", reasoning_effort=ReasoningEffort.LOW)
+            )
+        )
+
+    assert raised.value.error_code == "PLANNER_REASONING_EFFORT_UNSUPPORTED"
+    assert raised.value.usage.requests == 0
+    assert runtime.calls == []
+
+
 def _request(
     user_message: str,
     *,
     remaining_llm_requests: int = 3,
+    reasoning_effort: ReasoningEffort | None = None,
 ) -> PlannerRequest:
     return PlannerRequest(
         run_id="run-1",
@@ -149,6 +208,7 @@ def _request(
         workflow_version="1",
         purpose="Answer a bounded analysis question",
         mode=SupervisionMode.ASK_ME,
+        reasoning_effort=reasoning_effort,
         user_message=user_message,
         observations=(),
         input_exchanges=(

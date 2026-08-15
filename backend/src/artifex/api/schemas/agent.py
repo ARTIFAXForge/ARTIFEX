@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from artifex.agent.contracts import AgentBudget, SupervisionMode
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
@@ -69,6 +70,7 @@ class CreateAgentRunRequest(StrictAgentRequest):
     workflow_version: ToolVersion
     purpose: NonEmptyText
     mode: Literal[SupervisionMode.ASK_ME] = SupervisionMode.ASK_ME
+    reasoning_effort: ReasoningEffort | None = None
     user_message: NonEmptyText
     budget: AgentBudget = Field(default_factory=AgentBudget)
 
@@ -135,6 +137,8 @@ class AgentRunData(BaseModel):
     purpose: str
     requested_mode: SupervisionMode
     effective_mode: SupervisionMode
+    requested_reasoning_effort: ReasoningEffort | None
+    effective_reasoning_effort: ReasoningEffort | None
     status: AgentRunStatus
     revision: int = Field(ge=1)
     command_sequence: int = Field(ge=0)

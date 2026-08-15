@@ -1,3 +1,50 @@
+export type ReasoningEffort =
+  | 'off'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max'
+
+export const REASONING_EFFORTS: readonly ReasoningEffort[] = [
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+]
+
+export type AgentRunBudget = {
+  max_turns: number
+  max_llm_requests: number
+  max_tool_calls: number
+  max_repeated_action: number
+}
+
+export function buildAgentRunRequest(input: {
+  workflowName: string
+  workflowVersion: string
+  purpose: string
+  reasoningEffort: ReasoningEffort | ''
+  userMessage: string
+  budget: AgentRunBudget
+}): Record<string, unknown> {
+  return {
+    workflow_name: input.workflowName,
+    workflow_version: input.workflowVersion,
+    purpose: input.purpose,
+    mode: 'ask_me',
+    ...(input.reasoningEffort
+      ? { reasoning_effort: input.reasoningEffort }
+      : {}),
+    user_message: input.userMessage,
+    budget: input.budget,
+  }
+}
+
 export type AgentQuestionOption = {
   label: string
   description?: string

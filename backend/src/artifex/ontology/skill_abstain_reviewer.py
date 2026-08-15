@@ -141,6 +141,7 @@ class SkillAbstainReviewer:
             prompt_version=self.prompt_version,
             exact_threshold=self._exact_threshold,
             thinking_enabled=llm_config.thinking_enabled,
+            reasoning_effort=llm_config.reasoning_effort,
             batch_size=self._batch_size,
             contexts_per_skill=self._contexts_per_skill,
             max_prompt_chars=self._max_prompt_chars,
@@ -490,6 +491,7 @@ def _policy_fingerprint(
     prompt_version: str,
     exact_threshold: float,
     thinking_enabled: bool | None,
+    reasoning_effort: str | None,
     batch_size: int,
     contexts_per_skill: int,
     max_prompt_chars: int,
@@ -500,7 +502,7 @@ def _policy_fingerprint(
 ) -> str:
     """Hash only non-secret settings that can change a cached review."""
     payload = {
-        "schema_version": "2",
+        "schema_version": "3",
         "model_name": model_name,
         "runtime_model_name": runtime_model_name,
         "runtime_provider": runtime_provider,
@@ -513,6 +515,7 @@ def _policy_fingerprint(
         "exact_reason_codes": sorted(_EXACT_REASON_CODES),
         "strategy_version": SKILL_PAIR_REVIEW_STRATEGY_VERSION,
         "thinking_enabled": thinking_enabled,
+        "reasoning_effort": reasoning_effort,
         "batch_size": batch_size,
         "contexts_per_skill": contexts_per_skill,
         "max_prompt_chars": max_prompt_chars,

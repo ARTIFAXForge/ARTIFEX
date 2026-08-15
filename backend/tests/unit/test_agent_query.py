@@ -45,6 +45,7 @@ from artifex.agent.contracts import (
 )
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.tools import ToolCallPipeline
+from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import Permission
 
 
@@ -131,6 +132,22 @@ def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
     assert result.budget_state.turns == 2
     assert result.budget_state.llm_requests == 2
     assert result.budget_state.tool_calls == 1
+
+
+def test_query_graph_passes_effective_reasoning_effort_to_planner() -> None:
+    planner = SequencePlanner(
+        [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="done")]
+    )
+    engine = AgentRunEngine(planner, ToolRegistry())
+
+    asyncio.run(
+        engine.run(
+            _request(reasoning_effort=ReasoningEffort.MAX),
+            _authorization(),
+        )
+    )
+
+    assert planner.requests[0].reasoning_effort is ReasoningEffort.MAX
 
 
 def test_query_reloads_authorization_before_each_external_boundary() -> None:
@@ -530,6 +547,7 @@ def _request(
     *,
     mode: SupervisionMode = SupervisionMode.ASK_ME,
     budget: AgentBudget | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
 ) -> AgentRunRequest:
     return AgentRunRequest(
         run_id="run-1",
@@ -538,6 +556,7 @@ def _request(
         workflow_version="1",
         purpose="Answer a bounded analysis question",
         mode=mode,
+        reasoning_effort=reasoning_effort,
         user_message="Find job-1",
         budget=budget or AgentBudget(),
     )

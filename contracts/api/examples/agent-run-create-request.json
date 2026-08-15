@@ -3,6 +3,7 @@
   "workflow_version": "1",
   "purpose": "分析候选人与岗位的匹配情况",
   "mode": "ask_me",
+  "reasoning_effort": "high",
   "user_message": "请分析这位候选人是否适合目标岗位",
   "budget": {
     "max_turns": 8,

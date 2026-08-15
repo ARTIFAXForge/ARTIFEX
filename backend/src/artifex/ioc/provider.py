@@ -67,6 +67,7 @@ from artifex.llm import (
     StructuredLLMRuntime,
     build_llm_model_settings,
     create_llm_runtime,
+    model_reasoning_profile,
 )
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
@@ -505,8 +506,16 @@ class AppProvider(Provider):
         repository: AgentControlRepository,
         outbox_repository: OutboxRepository,
         readiness: AgentRuntimeReadiness,
+        settings: Settings,
     ) -> RunControlService:
-        return RunControlService(repository, outbox_repository, readiness)
+        reasoning_profile = model_reasoning_profile(settings, profile="agent")
+        return RunControlService(
+            repository,
+            outbox_repository,
+            readiness,
+            default_reasoning_effort=reasoning_profile.default_effort,
+            supported_reasoning_efforts=reasoning_profile.supported_efforts,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_agent_workspace_event_query_service(
@@ -759,6 +768,10 @@ class AppProvider(Provider):
             timeout_seconds=llm_config.timeout_seconds,
             retries=llm_config.max_retries,
             model_settings=build_llm_model_settings(llm_config),
+            reasoning_settings_factory=lambda effort: build_llm_model_settings(
+                llm_config,
+                reasoning_effort=effort,
+            ),
         )
 
     @provide(scope=Scope.APP)

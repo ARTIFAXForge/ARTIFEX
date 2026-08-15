@@ -11,12 +11,15 @@ import { ApiRequestError, apiRequest } from '../../api/client'
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
 import {
   buildAgentWebSocketUrl,
+  buildAgentRunRequest,
   createAgentId,
   formatJson,
+  REASONING_EFFORTS,
   readInputQuestions,
   toIntegerAtLeast,
   updatePendingMessagesByRun,
   type AgentInputQuestion,
+  type ReasoningEffort,
 } from './agentTestUtils'
 import './AgentTestPage.css'
 
@@ -38,6 +41,8 @@ type AgentRun = {
   workflow_version: string
   purpose: string
   mode: string
+  requested_reasoning_effort: ReasoningEffort | null
+  effective_reasoning_effort: ReasoningEffort | null
   status: string
   revision: number
   command_sequence: number
@@ -259,6 +264,9 @@ export function AgentTestPage({
   const [userMessage, setUserMessage] = useState(
     '请分析这个候选人是否适合该岗位',
   )
+  const [reasoningEffort, setReasoningEffort] = useState<
+    ReasoningEffort | ''
+  >('')
   const [maxTurns, setMaxTurns] = useState(8)
   const [maxLlmRequests, setMaxLlmRequests] = useState(12)
   const [maxToolCalls, setMaxToolCalls] = useState(16)
@@ -735,19 +743,19 @@ export function AgentTestPage({
         'POST',
         `/agent/sessions/${encodePathPart(activeSession.session_id)}/runs`,
         202,
-        {
-          workflow_name: workflowName.trim(),
-          workflow_version: workflowVersion.trim(),
+        buildAgentRunRequest({
+          workflowName: workflowName.trim(),
+          workflowVersion: workflowVersion.trim(),
           purpose: purpose.trim(),
-          mode: 'ask_me',
-          user_message: userMessage,
+          reasoningEffort,
+          userMessage,
           budget: {
             max_turns: maxTurns,
             max_llm_requests: maxLlmRequests,
             max_tool_calls: maxToolCalls,
             max_repeated_action: maxRepeatedAction,
           },
-        },
+        }),
         { 'Idempotency-Key': createAgentId('run') },
       )
       setRun(data)
@@ -760,6 +768,7 @@ export function AgentTestPage({
     maxToolCalls,
     maxTurns,
     purpose,
+    reasoningEffort,
     runBusyAction,
     session,
     sessionTitle,
@@ -1091,6 +1100,27 @@ export function AgentTestPage({
                     onChange={(event) => setUserMessage(event.target.value)}
                   />
                 </label>
+                <label className="agent-test-field">
+                  <span>reasoning_effort</span>
+                  <select
+                    value={reasoningEffort}
+                    onChange={(event) =>
+                      setReasoningEffort(
+                        event.target.value as ReasoningEffort | '',
+                      )
+                    }
+                  >
+                    <option value="">profile default</option>
+                    {REASONING_EFFORTS.map((effort) => (
+                      <option key={effort} value={effort}>
+                        {effort}
+                      </option>
+                    ))}
+                  </select>
+                  <small>
+                    留空使用 Agent profile 默认值；显式档位必须由模型原生支持，且不会自动降档。
+                  </small>
+                </label>
               </div>
               <div className="agent-test-budget-grid">
                 <label className="agent-test-field">
@@ -1169,6 +1199,10 @@ export function AgentTestPage({
               <div>
                 <span>run event seq</span>
                 <strong>{run?.last_event_sequence ?? '—'}</strong>
+              </div>
+              <div>
+                <span>reasoning effort</span>
+                <strong>{run?.effective_reasoning_effort ?? 'provider default'}</strong>
               </div>
             </div>
             <div className="agent-test-button-row">

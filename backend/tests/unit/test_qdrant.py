@@ -381,6 +381,47 @@ def test_llm_health_check_disables_siliconflow_thinking() -> None:
     asyncio.run(run())
 
 
+def test_llm_health_check_does_not_inherit_agent_reasoning_strength() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            llm_runtime,
+            _settings,
+        ) = _mock_health_service_dependencies()
+        settings = qdrant_settings(
+            agent_llm_base_url="https://api.deepseek.com",
+            agent_llm_api_key="agent-secret",
+            agent_llm_model="deepseek-v4-flash",
+            agent_llm_reasoning_effort="max",
+        )
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,
+        )
+
+        result = await service.check_llm()
+
+        assert result["status"] == "ok"
+        assert llm_runtime.calls == [
+            {
+                "prompt": "Reply with exactly: OK",
+                "model_settings": {
+                    "temperature": 0.0,
+                    "extra_body": {"thinking": {"type": "disabled"}},
+                    "max_tokens": 16,
+                    "timeout": 10.0,
+                },
+            }
+        ]
+
+    asyncio.run(run())
+
+
 def test_check_qdrant_returns_error_on_timeout() -> None:
     async def run() -> None:
         (

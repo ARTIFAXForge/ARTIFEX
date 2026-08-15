@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
 
@@ -12,6 +13,7 @@ from artifex.core.settings import (
     LLMProfileSettings,
     Settings,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.llm.runtime import (
     ModelRequestCapabilities,
     OpenAICompatibleRuntime,
@@ -73,6 +75,74 @@ _OPENAI_REASONING_SUPPORT: tuple[
     ("gpt-5", (True, False)),
     ("o", (True, False)),
 )
+
+_FULL_REASONING_EFFORTS = tuple(ReasoningEffort)
+_STANDARD_REASONING_EFFORTS = (
+    ReasoningEffort.OFF,
+    ReasoningEffort.LOW,
+    ReasoningEffort.MEDIUM,
+    ReasoningEffort.HIGH,
+)
+_TOGGLE_REASONING_EFFORTS = (
+    ReasoningEffort.OFF,
+    ReasoningEffort.HIGH,
+)
+_DEEPSEEK_REASONING_EFFORTS = (
+    ReasoningEffort.OFF,
+    ReasoningEffort.HIGH,
+    ReasoningEffort.MAX,
+)
+_REASONING_OVERRIDE_UNSET = object()
+
+
+class UnsupportedReasoningEffortError(ValueError):
+    """The exact Provider/model does not advertise the requested level."""
+
+    def __init__(
+        self,
+        *,
+        backend: LLMBackend,
+        model_name: str,
+        effort: ReasoningEffort,
+        supported_efforts: tuple[ReasoningEffort, ...],
+    ) -> None:
+        supported = ", ".join(item.value for item in supported_efforts) or "none"
+        super().__init__(
+            f"{backend} model {model_name!r} does not support reasoning effort "
+            f"{effort.value!r}; supported: {supported}"
+        )
+        self.backend = backend
+        self.model_name = model_name
+        self.effort = effort
+        self.supported_efforts = supported_efforts
+
+
+@dataclass(frozen=True, slots=True)
+class ModelReasoningProfile:
+    """Exact reasoning capability snapshot for one configured model route."""
+
+    backend: LLMBackend
+    model_name: str
+    supported_efforts: tuple[ReasoningEffort, ...]
+    default_effort: ReasoningEffort | None
+
+    def resolve(
+        self,
+        requested_effort: ReasoningEffort | None,
+    ) -> ReasoningEffort | None:
+        effective = (
+            requested_effort
+            if requested_effort is not None
+            else self.default_effort
+        )
+        if effective is not None and effective not in self.supported_efforts:
+            raise UnsupportedReasoningEffortError(
+                backend=self.backend,
+                model_name=self.model_name,
+                effort=effective,
+                supported_efforts=self.supported_efforts,
+            )
+        return effective
 
 
 def _endpoint_hostname(base_url: str) -> str:
@@ -191,13 +261,8 @@ def model_request_capabilities(
     ):
         return ModelRequestCapabilities()
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
-    reasoning_enabled_by_default, reasoning_can_be_disabled = next(
-        (
-            support
-            for prefix, support in _OPENAI_REASONING_SUPPORT
-            if normalized_name.startswith(prefix)
-        ),
-        (False, False),
+    reasoning_enabled_by_default, reasoning_can_be_disabled = (
+        _openai_reasoning_support(normalized_name)
     )
     return ModelRequestCapabilities(
         max_tokens_parameter="max_completion_tokens",
@@ -207,6 +272,183 @@ def model_request_capabilities(
         system_prompt_role=(
             "user" if normalized_name.startswith("o1-mini") else "system"
         ),
+    )
+
+
+def _openai_reasoning_support(model_name: str) -> tuple[bool, bool]:
+    normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
+    return next(
+        (
+            support
+            for prefix, support in _OPENAI_REASONING_SUPPORT
+            if normalized_name.startswith(prefix)
+        ),
+        (False, False),
+    )
+
+
+def model_reasoning_profile(
+    settings: Settings | LLMProfileSettings,
+    *,
+    profile: LLMProfileName = "default",
+) -> ModelReasoningProfile:
+    """Resolve exact selectable levels for the configured Provider/model.
+
+    Like DeepSeek Harness, this advertises an explicit subset and rejects
+    unsupported requests instead of silently clamping them.
+    """
+
+    config = _resolve_llm_profile(settings, profile)
+    backend = detect_llm_backend(config.base_url)
+    supported_efforts = _supported_reasoning_efforts(
+        backend,
+        config.model,
+        endpoint_hostname=_endpoint_hostname(config.base_url),
+    )
+    resolved = ModelReasoningProfile(
+        backend=backend,
+        model_name=config.model,
+        supported_efforts=supported_efforts,
+        default_effort=config.reasoning_effort,
+    )
+    resolved.resolve(None)
+    return resolved
+
+
+def _supported_reasoning_efforts(
+    backend: LLMBackend,
+    model_name: str,
+    *,
+    endpoint_hostname: str,
+) -> tuple[ReasoningEffort, ...]:
+    normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
+    normalized_model = model_name.lower()
+
+    if backend == "deepseek":
+        return _DEEPSEEK_REASONING_EFFORTS
+    if backend == "openrouter":
+        return (
+            _FULL_REASONING_EFFORTS
+            if _is_known_reasoning_model(normalized_model)
+            else ()
+        )
+    if backend == "openai" and _is_official_openai_hostname(endpoint_hostname):
+        enabled_by_default, can_disable = _openai_reasoning_support(normalized_name)
+        if not enabled_by_default and not can_disable:
+            return ()
+        if "-pro" in normalized_name:
+            return (ReasoningEffort.HIGH,)
+        efforts = (
+            ReasoningEffort.LOW,
+            ReasoningEffort.MEDIUM,
+            ReasoningEffort.HIGH,
+        )
+        return (ReasoningEffort.OFF, *efforts) if can_disable else efforts
+    if backend == "ollama":
+        return (
+            _STANDARD_REASONING_EFFORTS
+            if normalized_name.startswith(
+                ("deepseek-r1", "gpt-oss", "qwen3", "qwq")
+            )
+            else ()
+        )
+    if backend == "zai":
+        return (
+            _TOGGLE_REASONING_EFFORTS
+            if normalized_name.startswith(("glm-5", "glm-4.7", "glm-4.6", "glm-4.5"))
+            else ()
+        )
+    if backend == "alibaba":
+        if normalized_name.startswith("qwen3.8-max"):
+            return (
+                ReasoningEffort.OFF,
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.XHIGH,
+            )
+        if normalized_name.startswith(("deepseek-v4", "glm-5", "kimi-k3")):
+            return _DEEPSEEK_REASONING_EFFORTS
+        return (
+            _TOGGLE_REASONING_EFFORTS
+            if normalized_name.startswith(
+                ("qwen3", "qwq", "deepseek", "glm-", "kimi-")
+            )
+            else ()
+        )
+    if backend == "together":
+        if "gpt-oss" in normalized_model:
+            return (
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.HIGH,
+            )
+        if "deepseek-v4" in normalized_model:
+            return _DEEPSEEK_REASONING_EFFORTS
+        return (
+            _TOGGLE_REASONING_EFFORTS
+            if _is_known_reasoning_model(normalized_model)
+            else ()
+        )
+    if backend == "siliconflow":
+        if normalized_model.startswith("deepseek-ai/deepseek-r1"):
+            return (ReasoningEffort.HIGH,)
+        supports_toggle = normalized_model.startswith(
+            (
+                "deepseek-ai/deepseek-v3.1",
+                "deepseek-ai/deepseek-v3.2",
+                "qwen/qwen3",
+                "tencent/hunyuan-a13b",
+                "zai-org/glm-",
+            )
+        )
+        return _TOGGLE_REASONING_EFFORTS if supports_toggle else ()
+    if backend == "moonshotai":
+        if normalized_name.startswith(("kimi-k2.7", "kimi-k3")):
+            return (ReasoningEffort.HIGH,)
+        return (
+            _TOGGLE_REASONING_EFFORTS
+            if normalized_name.startswith("kimi-")
+            else ()
+        )
+    if backend in {"fireworks", "nebius", "sambanova"}:
+        return (
+            _TOGGLE_REASONING_EFFORTS
+            if _is_known_reasoning_model(normalized_model)
+            else ()
+        )
+    return ()
+
+
+def _is_known_reasoning_model(model_name: str) -> bool:
+    """Recognize only model families with a documented reasoning surface."""
+    normalized = model_name.lower()
+    leaf = normalized.rsplit("/", maxsplit=1)[-1]
+    return leaf.startswith(
+        (
+            "claude-3.7",
+            "claude-4",
+            "claude-opus-4",
+            "claude-sonnet-4",
+            "deepseek-r1",
+            "deepseek-v3",
+            "deepseek-v4",
+            "gemini-2.5",
+            "glm-4.5",
+            "glm-4.6",
+            "glm-4.7",
+            "glm-5",
+            "gpt-5",
+            "gpt-oss",
+            "grok-3-mini",
+            "kimi-k2",
+            "kimi-k3",
+            "magistral",
+            "o1",
+            "o3",
+            "o4",
+            "qwen3",
+            "qwq",
+        )
     )
 
 
@@ -283,15 +525,95 @@ def _thinking_model_settings(
     }
 
 
+def _reasoning_effort_model_settings(
+    backend: LLMBackend,
+    model_name: str,
+    effort: ReasoningEffort,
+    *,
+    endpoint_hostname: str,
+) -> dict[str, Any]:
+    supported_efforts = _supported_reasoning_efforts(
+        backend,
+        model_name,
+        endpoint_hostname=endpoint_hostname,
+    )
+    if effort not in supported_efforts:
+        raise UnsupportedReasoningEffortError(
+            backend=backend,
+            model_name=model_name,
+            effort=effort,
+            supported_efforts=supported_efforts,
+        )
+
+    enabled = effort is not ReasoningEffort.OFF
+    wire_effort = "none" if not enabled else effort.value
+    normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
+    normalized_model = model_name.lower()
+
+    if backend == "openai":
+        return {"reasoning_effort": wire_effort}
+    if backend == "deepseek":
+        settings: dict[str, Any] = {
+            "extra_body": {
+                "thinking": {"type": "enabled" if enabled else "disabled"}
+            }
+        }
+        if enabled:
+            settings["reasoning_effort"] = effort.value
+        return settings
+    if backend == "openrouter":
+        return {"extra_body": {"reasoning": {"effort": wire_effort}}}
+    if backend == "ollama":
+        return {"extra_body": {"reasoning_effort": wire_effort}}
+    if backend == "alibaba":
+        body: dict[str, Any] = {"enable_thinking": enabled}
+        if enabled and (
+            normalized_name.startswith("qwen3.8-max")
+            or normalized_name.startswith(("deepseek-v4", "glm-5", "kimi-k3"))
+        ):
+            body["reasoning_effort"] = effort.value
+        return {"extra_body": body}
+    if backend == "together":
+        if "gpt-oss" in normalized_model:
+            return {"reasoning_effort": effort.value}
+        if "deepseek-v4" in normalized_model:
+            settings = {
+                "extra_body": {"reasoning": {"enabled": enabled}},
+            }
+            if enabled:
+                settings["reasoning_effort"] = effort.value
+            return settings
+        return {"extra_body": {"reasoning": {"enabled": enabled}}}
+    if backend == "siliconflow":
+        if normalized_model.startswith("deepseek-ai/deepseek-r1"):
+            return {}
+        return {"extra_body": {"enable_thinking": enabled}}
+    if backend == "moonshotai":
+        if normalized_name.startswith("kimi-k3"):
+            return {}
+        if normalized_name.startswith("kimi-k2.7"):
+            return {
+                "extra_body": {
+                    "thinking": {
+                        "type": "enabled",
+                        "keep": "all",
+                    }
+                }
+            }
+    return _thinking_model_settings(backend, model_name, enabled)
+
+
 def build_llm_model_settings(
     settings: Settings | LLMProfileSettings,
     *,
     temperature: float | None = None,
     profile: LLMProfileName = "default",
+    reasoning_effort: ReasoningEffort | None | object = _REASONING_OVERRIDE_UNSET,
 ) -> dict[str, Any]:
     """Build request settings while honoring backend-specific constraints."""
     config = _resolve_llm_profile(settings, profile)
     backend = detect_llm_backend(config.base_url)
+    endpoint_hostname = _endpoint_hostname(config.base_url)
     resolved_temperature = config.temperature if temperature is None else temperature
     model_settings: dict[str, Any] = {}
 
@@ -300,9 +622,28 @@ def build_llm_model_settings(
     ):
         model_settings["temperature"] = resolved_temperature
 
-    if config.thinking_enabled is not None:
+    effective_reasoning_effort = (
+        config.reasoning_effort
+        if reasoning_effort is _REASONING_OVERRIDE_UNSET
+        else reasoning_effort
+    )
+    if effective_reasoning_effort is not None:
+        if not isinstance(effective_reasoning_effort, ReasoningEffort):
+            raise TypeError("reasoning_effort must be a ReasoningEffort or None")
+        model_settings.update(
+            _reasoning_effort_model_settings(
+                backend,
+                config.model,
+                effective_reasoning_effort,
+                endpoint_hostname=endpoint_hostname,
+            )
+        )
+    elif (
+        reasoning_effort is _REASONING_OVERRIDE_UNSET
+        and config.thinking_enabled is not None
+    ):
         if backend == "openai" and _is_official_openai_hostname(
-            _endpoint_hostname(config.base_url)
+            endpoint_hostname
         ):
             model_settings["thinking"] = config.thinking_enabled
         else:
@@ -364,11 +705,14 @@ __all__ = [
     "LLM_AGENT_COMPONENT",
     "LLM_JOB_COMPONENT",
     "LLM_RESUME_COMPONENT",
+    "ModelReasoningProfile",
+    "UnsupportedReasoningEffortError",
     "build_llm_model_settings",
     "create_llm_runtime",
     "detect_llm_backend",
     "is_alibaba_llm_endpoint",
     "is_qwen_model",
     "model_request_capabilities",
+    "model_reasoning_profile",
     "structured_output_strategy",
 ]

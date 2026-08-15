@@ -41,9 +41,11 @@ from artifex.api.schemas.agent import (
     CreateAgentSessionRequest,
     SubmitAgentMessageRequest,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.types import Principal, WorkspaceContext
 from artifex.main import create_app
+from artifex.storage.postgres.agent import AgentControlRepository
 
 
 NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
@@ -77,6 +79,8 @@ def _run(**overrides: object) -> SimpleNamespace:
         "purpose": "分析人岗匹配",
         "requested_mode": SupervisionMode.ASK_ME,
         "effective_mode": SupervisionMode.ASK_ME,
+        "requested_reasoning_effort": None,
+        "effective_reasoning_effort": None,
         "status": "queued",
         "revision": 1,
         "command_sequence": 0,
@@ -101,6 +105,7 @@ def _run_payload() -> CreateAgentRunRequest:
         workflow_version="1",
         purpose="分析人岗匹配",
         mode="ask_me",
+        reasoning_effort=ReasoningEffort.HIGH,
         user_message="请分析候选人与目标岗位",
     )
 
@@ -199,6 +204,7 @@ def test_create_run_passes_idempotency_and_trusted_identity() -> None:
     assert command.actor_id == "user_001"
     assert command.idempotency_key == "create-run-001"
     assert command.mode is SupervisionMode.ASK_ME
+    assert command.reasoning_effort is ReasoningEffort.HIGH
     assert result["data"]["requested_mode"] == "ask_me"
 
 
@@ -663,6 +669,19 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     assert {"terminal_reason", "error_code"} <= set(
         components["AgentRunData"]["required"]
     )
+    assert components["ReasoningEffort"]["enum"] == [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    ]
+    assert {
+        "requested_reasoning_effort",
+        "effective_reasoning_effort",
+    } <= set(components["AgentRunData"]["required"])
     assert components["AgentRunEventData"]["properties"]["stream_sequence"][
         "minimum"
     ] == 1
@@ -688,6 +707,15 @@ def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
     assert operation["security"] == [{"SessionCookie": [], "WorkspaceHeader": []}]
     assert all("ApiKeyBearer" not in item for item in operation["security"])
     assert schema["components"]["schemas"]["AgentSupervisionMode"]["enum"] == ["ask_me"]
+    assert schema["components"]["schemas"]["AgentReasoningEffort"]["enum"] == [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    ]
     assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AgentRunResponse"
     }
@@ -797,6 +825,11 @@ def test_local_dev_agent_route_reaches_validation_without_credentials(
 def test_f1a_runtime_route_rejects_valid_run_before_database_io(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        AgentControlRepository,
+        "get_idempotent_run",
+        AsyncMock(return_value=None),
+    )
     monkeypatch.setenv("ARTIFEX_ENV", "development")
     monkeypatch.setenv("ARTIFEX_AUTH_MODE", "dev_auto_login")
     monkeypatch.setenv("ARTIFEX_AUTH_DEV_WORKSPACE_ID", "ws_default")

@@ -15,6 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from artifex.core.auth_error_codes import AuthErrorCode
 from artifex.core.auth_methods import AuthMethod, parse_auth_methods
+from artifex.core.reasoning import ReasoningEffort
 
 
 _SETTINGS_CONFIG = SettingsConfigDict(
@@ -57,6 +58,7 @@ class LLMProfileSettings(BaseModel):
     max_retries: int = Field(ge=0)
     temperature: float
     thinking_enabled: bool | None = None
+    reasoning_effort: ReasoningEffort | None = None
 
 
 class LoggingSettings(BaseSettings):
@@ -90,6 +92,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = 2
     llm_temperature: float = 0.0
     llm_thinking_enabled: bool | None = None
+    llm_reasoning_effort: ReasoningEffort | None = None
     # Role-specific overrides.  When omitted, the legacy llm_* value is used
     # so existing deployments can migrate one role at a time.
     job_llm_base_url: str | None = None
@@ -99,6 +102,7 @@ class Settings(BaseSettings):
     job_llm_max_retries: int | None = Field(default=None, ge=0)
     job_llm_temperature: float | None = None
     job_llm_thinking_enabled: bool | None = None
+    job_llm_reasoning_effort: ReasoningEffort | None = None
     resume_llm_base_url: str | None = None
     resume_llm_api_key: SecretStr | None = None
     resume_llm_model: str | None = None
@@ -106,6 +110,7 @@ class Settings(BaseSettings):
     resume_llm_max_retries: int | None = Field(default=None, ge=0)
     resume_llm_temperature: float | None = None
     resume_llm_thinking_enabled: bool | None = None
+    resume_llm_reasoning_effort: ReasoningEffort | None = None
     agent_llm_base_url: str | None = None
     agent_llm_api_key: SecretStr | None = None
     agent_llm_model: str | None = None
@@ -113,6 +118,7 @@ class Settings(BaseSettings):
     agent_llm_max_retries: int | None = Field(default=None, ge=0)
     agent_llm_temperature: float | None = None
     agent_llm_thinking_enabled: bool | None = None
+    agent_llm_reasoning_effort: ReasoningEffort | None = None
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
     extraction_task_concurrency: int = Field(
@@ -477,6 +483,9 @@ class Settings(BaseSettings):
             thinking_enabled=scalar_value(
                 "thinking_enabled", self.llm_thinking_enabled
             ),
+            reasoning_effort=scalar_value(
+                "reasoning_effort", self.llm_reasoning_effort
+            ),
         )
 
     @property
@@ -529,6 +538,7 @@ __all__ = [
     "AuthMode",
     "LLMProfileName",
     "LLMProfileSettings",
+    "ReasoningEffort",
     "LoggingSettings",
     "Settings",
 ]

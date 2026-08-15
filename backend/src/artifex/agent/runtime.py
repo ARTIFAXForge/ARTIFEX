@@ -55,6 +55,7 @@ from artifex.agent.worker import (
     AttemptOutcomeStatus,
     GraphAttemptRunner,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 from artifex.identity.permissions import (
     Permission,
@@ -490,20 +491,23 @@ def _run_request(
     try:
         budget = AgentBudget.model_validate(run.budget_limits)
         requested_mode = SupervisionMode(run.requested_mode)
-        request_digest = agent_run_request_digest(
-            {
-                "workspace_id": run.workspace_id,
-                "actor_type": run.created_by_actor_type,
-                "actor_id": run.created_by_actor_id,
-                "session_id": run.session_id,
-                "workflow_name": run.workflow_name,
-                "workflow_version": run.workflow_version,
-                "purpose": run.purpose,
-                "mode": requested_mode,
-                "user_message": text,
-                "budget": budget,
-            }
-        )
+        request_payload: dict[str, object] = {
+            "workspace_id": run.workspace_id,
+            "actor_type": run.created_by_actor_type,
+            "actor_id": run.created_by_actor_id,
+            "session_id": run.session_id,
+            "workflow_name": run.workflow_name,
+            "workflow_version": run.workflow_version,
+            "purpose": run.purpose,
+            "mode": requested_mode,
+            "user_message": text,
+            "budget": budget,
+        }
+        if run.requested_reasoning_effort is not None:
+            request_payload["reasoning_effort"] = ReasoningEffort(
+                run.requested_reasoning_effort
+            )
+        request_digest = agent_run_request_digest(request_payload)
         if run.request_digest != request_digest:
             raise AgentRuntimeContextError(
                 "Persisted Agent Run request digest does not match"
@@ -515,6 +519,11 @@ def _run_request(
             workflow_version=run.workflow_version,
             purpose=run.purpose,
             mode=SupervisionMode(run.effective_mode),
+            reasoning_effort=(
+                ReasoningEffort(run.effective_reasoning_effort)
+                if run.effective_reasoning_effort is not None
+                else None
+            ),
             user_message=text,
             budget=budget,
         )

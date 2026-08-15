@@ -15,6 +15,7 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_MAX_RETRIES",
     "ARTIFEX_LLM_TEMPERATURE",
     "ARTIFEX_LLM_THINKING_ENABLED",
+    "ARTIFEX_LLM_REASONING_EFFORT",
     "ARTIFEX_JOB_LLM_BASE_URL",
     "ARTIFEX_JOB_LLM_API_KEY",
     "ARTIFEX_JOB_LLM_MODEL",
@@ -22,6 +23,7 @@ LLM_ENV_KEYS = (
     "ARTIFEX_JOB_LLM_MAX_RETRIES",
     "ARTIFEX_JOB_LLM_TEMPERATURE",
     "ARTIFEX_JOB_LLM_THINKING_ENABLED",
+    "ARTIFEX_JOB_LLM_REASONING_EFFORT",
     "ARTIFEX_RESUME_LLM_BASE_URL",
     "ARTIFEX_RESUME_LLM_API_KEY",
     "ARTIFEX_RESUME_LLM_MODEL",
@@ -29,6 +31,7 @@ LLM_ENV_KEYS = (
     "ARTIFEX_RESUME_LLM_MAX_RETRIES",
     "ARTIFEX_RESUME_LLM_TEMPERATURE",
     "ARTIFEX_RESUME_LLM_THINKING_ENABLED",
+    "ARTIFEX_RESUME_LLM_REASONING_EFFORT",
     "ARTIFEX_AGENT_LLM_BASE_URL",
     "ARTIFEX_AGENT_LLM_API_KEY",
     "ARTIFEX_AGENT_LLM_MODEL",
@@ -36,6 +39,7 @@ LLM_ENV_KEYS = (
     "ARTIFEX_AGENT_LLM_MAX_RETRIES",
     "ARTIFEX_AGENT_LLM_TEMPERATURE",
     "ARTIFEX_AGENT_LLM_THINKING_ENABLED",
+    "ARTIFEX_AGENT_LLM_REASONING_EFFORT",
     "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_CONCURRENCY",
@@ -209,6 +213,7 @@ def test_settings_read_namespaced_llm_environment(
     monkeypatch.setenv("ARTIFEX_LLM_MAX_RETRIES", "4")
     monkeypatch.setenv("ARTIFEX_LLM_TEMPERATURE", "0.2")
     monkeypatch.setenv("ARTIFEX_LLM_THINKING_ENABLED", "false")
+    monkeypatch.setenv("ARTIFEX_LLM_REASONING_EFFORT", "high")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED", "false")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS", "32")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE", "8")
@@ -231,6 +236,7 @@ def test_settings_read_namespaced_llm_environment(
     assert settings.llm_max_retries == 4
     assert settings.llm_temperature == 0.2
     assert settings.llm_thinking_enabled is False
+    assert settings.llm_reasoning_effort == "high"
     assert settings.skill_resolution_llm_enabled is False
     assert settings.skill_resolution_llm_max_pairs == 32
     assert settings.skill_resolution_llm_batch_size == 8
@@ -261,6 +267,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_max_retries == 2
     assert settings.llm_temperature == 0.0
     assert settings.llm_thinking_enabled is None
+    assert settings.llm_reasoning_effort is None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
@@ -321,6 +328,7 @@ def test_settings_resolve_three_llm_profiles() -> None:
         job_llm_max_retries=1,
         job_llm_temperature=0.1,
         job_llm_thinking_enabled=False,
+        job_llm_reasoning_effort="low",
         resume_llm_base_url="https://resume.example/v1",
         resume_llm_api_key="resume-key",
         resume_llm_model="resume-model",
@@ -328,6 +336,7 @@ def test_settings_resolve_three_llm_profiles() -> None:
         resume_llm_max_retries=2,
         resume_llm_temperature=0.2,
         resume_llm_thinking_enabled=True,
+        resume_llm_reasoning_effort="medium",
         agent_llm_base_url="https://agent.example/v1",
         agent_llm_api_key="agent-key",
         agent_llm_model="agent-model",
@@ -335,6 +344,7 @@ def test_settings_resolve_three_llm_profiles() -> None:
         agent_llm_max_retries=3,
         agent_llm_temperature=0.3,
         agent_llm_thinking_enabled=None,
+        agent_llm_reasoning_effort="high",
     )
 
     job = settings.llm_profile("job")
@@ -356,6 +366,9 @@ def test_settings_resolve_three_llm_profiles() -> None:
         "agent-model",
         33.0,
     )
+    assert job.reasoning_effort == "low"
+    assert resume.reasoning_effort == "medium"
+    assert agent.reasoning_effort == "high"
     assert settings.llm_profile("default").model == "example-model"
 
 
@@ -845,6 +858,7 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_LLM_MAX_RETRIES=" in example
     assert "ARTIFEX_LLM_TEMPERATURE=" in example
     assert "ARTIFEX_LLM_THINKING_ENABLED=" in example
+    assert "ARTIFEX_LLM_REASONING_EFFORT=" in example
     for prefix in ("JOB", "RESUME", "AGENT"):
         for suffix in (
             "BASE_URL",
@@ -854,6 +868,7 @@ def test_llm_environment_example_documents_all_settings() -> None:
             "MAX_RETRIES",
             "TEMPERATURE",
             "THINKING_ENABLED",
+            "REASONING_EFFORT",
         ):
             assert f"ARTIFEX_{prefix}_LLM_{suffix}=" in example
     assert "ARTIFEX_EXTRACTION_TASK_CONCURRENCY=" in example

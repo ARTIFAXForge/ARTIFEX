@@ -230,6 +230,7 @@ class AgentQueryGraph:
             workflow_version=request.workflow_version,
             purpose=request.purpose,
             mode=request.mode,
+            reasoning_effort=request.reasoning_effort,
             user_message=request.user_message,
             observations=observations,
             input_exchanges=input_exchanges,

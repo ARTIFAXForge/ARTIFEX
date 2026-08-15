@@ -325,6 +325,7 @@ async def create_agent_run(
                 workflow_version=payload.workflow_version,
                 purpose=payload.purpose,
                 mode=payload.mode,
+                reasoning_effort=payload.reasoning_effort,
                 user_message=payload.user_message,
                 request_id=request_id_var.get() or None,
                 budget=payload.budget,
