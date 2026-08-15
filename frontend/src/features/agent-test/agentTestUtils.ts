@@ -9,6 +9,17 @@ export type AgentInputQuestion = {
   options: AgentQuestionOption[]
 }
 
+export type RunScopedAgentMessage = {
+  run_id: string | null
+  message_type: string
+}
+
+export type RunScopedAgentEvent<TMessage extends RunScopedAgentMessage> = {
+  run_id: string | null
+  event_type: string
+  message: TMessage | null
+}
+
 export function buildAgentWebSocketUrl(
   apiBaseUrl: string,
   origin: string,
@@ -64,6 +75,40 @@ export function readInputQuestions(
 
     return [{ questionId, prompt, options }]
   })
+}
+
+export function updatePendingMessagesByRun<
+  TMessage extends RunScopedAgentMessage,
+>(
+  current: ReadonlyMap<string, TMessage>,
+  event: RunScopedAgentEvent<TMessage>,
+  terminalEventTypes: ReadonlySet<string>,
+): Map<string, TMessage> {
+  const next = new Map(current)
+  if (!event.run_id) return next
+
+  if (terminalEventTypes.has(event.event_type)) {
+    next.delete(event.run_id)
+    return next
+  }
+
+  if (
+    event.message?.message_type === 'input_request' &&
+    event.message.run_id === event.run_id
+  ) {
+    next.set(event.run_id, event.message)
+  }
+  return next
+}
+
+export function toIntegerAtLeast(
+  value: unknown,
+  fallback: number,
+  minimum: number,
+): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  const integer = Number.isFinite(parsed) ? Math.trunc(parsed) : fallback
+  return Math.max(minimum, integer)
 }
 
 export function formatJson(value: unknown): string {

@@ -296,10 +296,23 @@ class RunControlService:
         self,
         command: CreateAgentRunCommand,
     ) -> AgentRunSnapshot:
-        self._require_run_processing_available()
         if command.mode is not SupervisionMode.ASK_ME:
             raise AgentRunConflictError("F1a 只允许 ask_me 监督模式")
 
+        request_digest = _create_run_request_digest(command)
+        existing = await self._repository.get_idempotent_run(
+            workspace_id=command.workspace_id,
+            session_id=command.session_id,
+            idempotency_key=command.idempotency_key,
+            actor_type=command.actor_type,
+            actor_id=command.actor_id,
+        )
+        if existing is not None:
+            if existing.request_digest != request_digest:
+                raise AgentRunIdempotencyConflictError(command.idempotency_key)
+            return await self._run_result(existing)
+
+        self._require_run_processing_available()
         agent_session = await self._repository.get_session_for_owner(
             workspace_id=command.workspace_id,
             session_id=command.session_id,
@@ -310,7 +323,9 @@ class RunControlService:
         if agent_session is None:
             raise AgentSessionNotFoundError(command.session_id)
 
-        request_digest = _create_run_request_digest(command)
+        # The owner-row lock serializes creates within one Session. Recheck the
+        # key after acquiring it so two concurrent first attempts cannot both
+        # materialize the same command.
         existing = await self._repository.get_idempotent_run(
             workspace_id=command.workspace_id,
             session_id=command.session_id,

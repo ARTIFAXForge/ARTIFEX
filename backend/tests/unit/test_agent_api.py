@@ -511,6 +511,8 @@ def test_workspace_event_replay_uses_stream_sequence_cursor() -> None:
 
     service.list_events.assert_awaited_once_with(
         workspace_id="ws_default",
+        actor_type="user",
+        actor_id="user_001",
         after_sequence=1041,
         limit=100,
     )
@@ -635,6 +637,9 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
         operation["security"] == [{"SessionCookie": [], "WorkspaceHeader": []}]
         for operation in operations
     )
+    workspace_events = paths["/api/v1/agent/events"]["get"]
+    assert "当前登录主体" in workspace_events["description"]
+    assert "next_after_sequence" in workspace_events["description"]
     assert paths["/api/v1/agent/sessions/{session_id}/runs"]["post"]["responses"][
         "202"
     ]["content"]["application/json"]["schema"] == {
@@ -741,6 +746,9 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
     assert runtime_websocket["direction"] == "server-to-client"
     assert runtime_websocket["clientMessages"] is False
     assert runtime_websocket["security"] == [{"SessionCookie": []}]
+    assert "周期复核" in runtime_websocket["description"]
+    assert "4401" in runtime_websocket["description"]
+    assert "周期复核" in static_websocket["description"]
     assert runtime_websocket["messages"]["oneOf"] == static_websocket["messages"][
         "oneOf"
     ]

@@ -190,11 +190,13 @@ paths:
   /agent/events:
     get:
       tags: [agent]
-      summary: 按 Workspace 全局序号重放 Agent 事件
+      summary: 按 Workspace 全局序号重放本人 Agent 事件
       description: >-
-        首次加载、WebSocket 断线恢复和事件缺失修复接口。事件严格按
-        stream_sequence 升序排列；该游标在 Workspace 内全局递增，不能用
-        Run 内 sequence 替代。该接口不用于周期轮询。
+        首次加载、WebSocket 断线恢复和事件缺失修复接口。仅返回当前登录主体
+        创建的 Run 事件；事件严格按 stream_sequence 升序排列。该游标仍在
+        Workspace 内全局递增，因此跳过其他主体事件的页面可以 items 为空但
+        next_after_sequence 继续前进。调用方必须持久化返回游标，且不能用 Run
+        内 sequence 替代。该接口不用于周期轮询。
       operationId: listAgentWorkspaceEvents
       security:
         - SessionCookie: []
@@ -235,8 +237,9 @@ paths:
       operationId: streamAgentWorkspaceEvents
       summary: 订阅 Workspace Agent 实时事件
       description: >-
-        只下行 WebSocket。浏览器使用现有 Session Cookie，服务端重新校验
-        Origin、Workspace 成员关系和 AGENT_RUN 权限；不允许 API Key。
+        只下行当前登录主体创建的 Run 事件。浏览器使用现有 Session Cookie，
+        服务端在连接期间周期复核 Session、Origin、Workspace 成员关系和
+        AGENT_RUN 权限；不允许 API Key。身份或权限失效后以 4401/4403 关闭。
         客户端业务写入继续使用 HTTP，发送任意业务消息会以 1008 关闭连接。
       direction: server-to-client
       security:
@@ -245,7 +248,7 @@ paths:
         - name: workspace_id
           in: query
           required: true
-          description: 服务端会重新校验成员权限，不能作为可信授权信息
+          description: 服务端会周期复核成员权限，不能作为可信授权信息
           schema:
             type: string
             minLength: 1

@@ -82,8 +82,11 @@ class AgentWorkspaceEventQueryService:
         self,
         *,
         workspace_id: str,
+        actor_type: str,
+        actor_id: str,
         after_sequence: int,
         limit: int,
+        include_bounds: bool = True,
     ) -> AgentWorkspaceEventPage:
         records = await self._repository.list_workspace_events(
             workspace_id=workspace_id,
@@ -91,7 +94,13 @@ class AgentWorkspaceEventQueryService:
             limit=limit + 1,
         )
         has_more = len(records) > limit
-        selected = records[:limit]
+        scanned = records[:limit]
+        selected = tuple(
+            record.event
+            for record in scanned
+            if record.owner_actor_type == actor_type
+            and record.owner_actor_id == actor_id
+        )
         messages = await self._messages_for_events(
             workspace_id=workspace_id,
             events=selected,
@@ -99,15 +108,20 @@ class AgentWorkspaceEventQueryService:
         items = tuple(
             _workspace_event(event, messages=messages) for event in selected
         )
-        bounds = await self.bounds(workspace_id=workspace_id)
         next_after_sequence = (
-            items[-1].stream_sequence if items else after_sequence
+            scanned[-1].event.stream_sequence if scanned else after_sequence
         )
+        head_sequence = next_after_sequence
+        if include_bounds:
+            bounds = await self.bounds(workspace_id=workspace_id)
+            head_sequence = bounds.head_sequence
+        else:
+            head_sequence = max(after_sequence, next_after_sequence)
         return AgentWorkspaceEventPage(
             items=items,
             next_after_sequence=next_after_sequence,
             has_more=has_more,
-            head_sequence=bounds.head_sequence,
+            head_sequence=head_sequence,
         )
 
     async def _messages_for_events(
@@ -149,6 +163,8 @@ class AgentWorkspaceEventReader:
         self,
         *,
         workspace_id: str,
+        actor_type: str,
+        actor_id: str,
         after_sequence: int,
         limit: int,
     ) -> AgentWorkspaceEventPage:
@@ -157,8 +173,11 @@ class AgentWorkspaceEventReader:
             service = AgentWorkspaceEventQueryService(AgentControlRepository(session))
             result = await service.list_events(
                 workspace_id=workspace_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
                 after_sequence=after_sequence,
                 limit=limit,
+                include_bounds=False,
             )
             await session.rollback()
             return result

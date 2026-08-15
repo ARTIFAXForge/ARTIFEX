@@ -86,6 +86,7 @@ class RunLeaseClaim:
     locked_until: datetime
     reclaimed: bool
     recovery_count: int
+    budget_state: Mapping[str, Any]
     status: AgentRunStatus
     checkpoint_head: CheckpointHead | None
     supervision_status: AgentSupervisionStatus = AgentSupervisionStatus.ACTIVE
@@ -128,6 +129,13 @@ class AgentAttemptSettlementResult:
 class AgentWorkspaceEventStreamBounds:
     head_sequence: int
     available_from_sequence: int
+
+
+@dataclass(frozen=True, slots=True)
+class AgentWorkspaceEventRecord:
+    event: AgentRunEvent
+    owner_actor_type: str
+    owner_actor_id: str
 
 
 @dataclass(slots=True)
@@ -400,9 +408,18 @@ class AgentControlRepository:
         workspace_id: str,
         after_sequence: int,
         limit: int,
-    ) -> tuple[AgentRunEvent, ...]:
-        result = await self._session.scalars(
-            select(AgentRunEvent)
+    ) -> tuple[AgentWorkspaceEventRecord, ...]:
+        result = await self._session.execute(
+            select(
+                AgentRunEvent,
+                AgentRun.created_by_actor_type,
+                AgentRun.created_by_actor_id,
+            )
+            .join(
+                AgentRun,
+                (AgentRun.workspace_id == AgentRunEvent.workspace_id)
+                & (AgentRun.run_id == AgentRunEvent.run_id),
+            )
             .where(
                 AgentRunEvent.workspace_id == workspace_id,
                 AgentRunEvent.stream_sequence > after_sequence,
@@ -410,7 +427,14 @@ class AgentControlRepository:
             .order_by(AgentRunEvent.stream_sequence)
             .limit(limit)
         )
-        return tuple(result.all())
+        return tuple(
+            AgentWorkspaceEventRecord(
+                event=event,
+                owner_actor_type=owner_actor_type,
+                owner_actor_id=owner_actor_id,
+            )
+            for event, owner_actor_type, owner_actor_id in result.all()
+        )
 
     async def list_messages_by_ids(
         self,
@@ -516,6 +540,48 @@ class AgentRunLeaseRepository:
             worker_id=worker_id,
             lease_duration=lease_duration,
             recovery_scan=True,
+            max_recoveries=max_recoveries,
+        )
+
+    async def settle_next_exhausted_recovery(
+        self,
+        *,
+        max_recoveries: int = 10,
+    ) -> AgentAttemptSettlementResult | None:
+        """Reconcile the oldest due expired Run that can no longer be recovered."""
+
+        _validate_max_recoveries(max_recoveries)
+        database_clock = func.clock_timestamp()
+        run = await self._session.scalar(
+            select(AgentRun)
+            .join(
+                AgentRunLease,
+                (AgentRunLease.workspace_id == AgentRun.workspace_id)
+                & (AgentRunLease.run_id == AgentRun.run_id),
+            )
+            .where(
+                AgentRun.status.in_(_RUNNABLE_RUN_STATUSES),
+                AgentRun.next_attempt_at.is_not(None),
+                AgentRun.next_attempt_at <= database_clock,
+                AgentRun.recovery_count >= max_recoveries,
+                or_(
+                    AgentRunLease.locked_until.is_(None),
+                    AgentRunLease.locked_until <= database_clock,
+                ),
+            )
+            .order_by(
+                AgentRun.next_attempt_at,
+                AgentRun.created_at,
+                AgentRun.run_id,
+            )
+            .with_for_update(of=AgentRun, skip_locked=True)
+            .limit(1)
+        )
+        if run is None:
+            return None
+        return await self.settle_exhausted_recovery(
+            workspace_id=run.workspace_id,
+            run_id=run.run_id,
             max_recoveries=max_recoveries,
         )
 
@@ -1754,6 +1820,7 @@ def _build_lease_claim(
         locked_until=locked_until,
         reclaimed=reclaimed,
         recovery_count=locked.run.recovery_count,
+        budget_state=dict(locked.run.budget_state),
         status=AgentRunStatus(locked.run.status),
         checkpoint_head=checkpoint_head,
         supervision_status=AgentSupervisionStatus(locked.supervision.status),
@@ -1768,6 +1835,7 @@ __all__ = [
     "AgentRunLeaseRepository",
     "AgentRunSettlementConflictError",
     "AgentWorkspaceEventStreamBounds",
+    "AgentWorkspaceEventRecord",
     "CheckpointHead",
     "RunLeaseClaim",
     "RunWakeupClassification",

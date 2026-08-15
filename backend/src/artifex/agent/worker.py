@@ -60,6 +60,12 @@ class AgentRunRuntimeRepository(Protocol):
         max_recoveries: int,
     ) -> RunLeaseClaim | None: ...
 
+    async def settle_next_exhausted_recovery(
+        self,
+        *,
+        max_recoveries: int,
+    ) -> AgentAttemptSettlementResult | None: ...
+
     async def classify_wakeup_run(
         self,
         *,
@@ -129,6 +135,7 @@ class AttemptOutcomeStatus(StrEnum):
     COMPLETED = "completed"
     WAITING = "waiting"
     FAILED = "failed"
+    PAUSED = "paused"
     CANCELLED = "cancelled"
     RETRY = "retry"
 
@@ -322,12 +329,18 @@ class AgentWorker:
         return True
 
     async def recover_once(self) -> bool:
-        """Claim and run at most one due Run that has no active lease owner."""
+        """Reconcile or run at most one due Run with no active lease owner."""
 
         async with self._session_factory() as session:
             set_workspace_scope_bypass(session)
             repository = self._runtime_repository_factory(session)
             try:
+                exhausted = await repository.settle_next_exhausted_recovery(
+                    max_recoveries=self._max_recoveries,
+                )
+                if exhausted is not None:
+                    await session.commit()
+                    return True
                 claim = await repository.claim_recoverable_run(
                     worker_id=self._worker_id,
                     lease_duration=self._run_lease_duration,
@@ -464,6 +477,17 @@ class AgentWorker:
 
     async def _execute_claim(self, claim: RunLeaseClaim) -> AttemptOutcome:
         """Run the graph while an independent guard renews its fenced lease."""
+
+        if claim.supervision_status is AgentSupervisionStatus.PAUSE_REQUESTED:
+            outcome = AttemptOutcome(
+                status=AttemptOutcomeStatus.PAUSED,
+                budget=dict(claim.budget_state),
+            )
+            if not await self._settle_attempt(claim, outcome):
+                raise AgentRunLeaseLostError(
+                    f"Run {claim.run_id} lost lease before pause settlement"
+                )
+            return outcome
 
         graph_task = asyncio.create_task(
             self._graph_runner.run_attempt(claim),
@@ -682,6 +706,13 @@ class AgentWorker:
                 AgentAttemptOutcome.FAILED,
                 None,
                 "AGENT_UNEXPECTED_CANCELLATION",
+                "failed",
+            )
+        if result.status is AttemptOutcomeStatus.PAUSED:
+            return (
+                AgentAttemptOutcome.FAILED,
+                None,
+                "AGENT_UNEXPECTED_PAUSE",
                 "failed",
             )
         retry_delay = min(

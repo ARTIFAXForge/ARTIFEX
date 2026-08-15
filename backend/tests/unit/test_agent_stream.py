@@ -4,6 +4,10 @@ import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+from fastapi import HTTPException
+
+import artifex.api.routers.agent as agent_router_module
 from artifex.agent.stream import (
     AgentStreamRun,
     AgentWorkspaceEvent,
@@ -23,6 +27,7 @@ from artifex.models.agent import (
 )
 from artifex.storage.postgres.agent import (
     AgentControlRepository,
+    AgentWorkspaceEventRecord,
     AgentWorkspaceEventStreamBounds,
 )
 
@@ -76,7 +81,15 @@ def _message() -> AgentMessage:
 
 def test_workspace_event_query_uses_global_cursor_and_durable_projections() -> None:
     repository = MagicMock(spec=AgentControlRepository)
-    repository.list_workspace_events = AsyncMock(return_value=(_event(),))
+    repository.list_workspace_events = AsyncMock(
+        return_value=(
+            AgentWorkspaceEventRecord(
+                event=_event(),
+                owner_actor_type="user",
+                owner_actor_id="user_001",
+            ),
+        )
+    )
     repository.list_messages_by_ids = AsyncMock(return_value=(_message(),))
     repository.get_workspace_event_stream_bounds = AsyncMock(
         return_value=AgentWorkspaceEventStreamBounds(
@@ -88,6 +101,8 @@ def test_workspace_event_query_uses_global_cursor_and_durable_projections() -> N
     page = asyncio.run(
         AgentWorkspaceEventQueryService(repository).list_events(
             workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
             after_sequence=1041,
             limit=100,
         )
@@ -114,6 +129,41 @@ def test_workspace_event_query_uses_global_cursor_and_durable_projections() -> N
         workspace_id="ws_001",
         message_ids=("agmsg_013",),
     )
+
+
+def test_workspace_event_query_hides_other_owners_but_advances_global_cursor() -> None:
+    repository = MagicMock(spec=AgentControlRepository)
+    repository.list_workspace_events = AsyncMock(
+        return_value=(
+            AgentWorkspaceEventRecord(
+                event=_event(),
+                owner_actor_type="user",
+                owner_actor_id="user_other",
+            ),
+        )
+    )
+    repository.list_messages_by_ids = AsyncMock(return_value=())
+    repository.get_workspace_event_stream_bounds = AsyncMock()
+
+    page = asyncio.run(
+        AgentWorkspaceEventQueryService(repository).list_events(
+            workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
+            after_sequence=1041,
+            limit=100,
+            include_bounds=False,
+        )
+    )
+
+    assert page.items == ()
+    assert page.next_after_sequence == 1042
+    assert page.head_sequence == 1042
+    repository.list_messages_by_ids.assert_awaited_once_with(
+        workspace_id="ws_001",
+        message_ids=(),
+    )
+    repository.get_workspace_event_stream_bounds.assert_not_awaited()
 
 
 def test_cursor_gap_detection_rejects_pruned_and_future_cursors() -> None:
@@ -171,6 +221,8 @@ def test_websocket_downlink_replays_events_and_rejects_client_messages() -> None
             websocket,  # type: ignore[arg-type]
             reader=reader,
             workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
             after_sequence=1041,
         )
     )
@@ -182,6 +234,13 @@ def test_websocket_downlink_replays_events_and_rejects_client_messages() -> None
     ]
     assert websocket.sent[1]["event"]["stream_sequence"] == 1042
     assert websocket.closed == (1008, "downlink only")
+    reader.list_events.assert_awaited_once_with(
+        workspace_id="ws_001",
+        actor_type="user",
+        actor_id="user_001",
+        after_sequence=1041,
+        limit=200,
+    )
 
 
 def test_websocket_downlink_emits_resync_frame_for_cursor_gap() -> None:
@@ -199,6 +258,8 @@ def test_websocket_downlink_emits_resync_frame_for_cursor_gap() -> None:
             websocket,  # type: ignore[arg-type]
             reader=reader,
             workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
             after_sequence=1000,
         )
     )
@@ -215,6 +276,96 @@ def test_websocket_downlink_emits_resync_frame_for_cursor_gap() -> None:
     ]
     assert websocket.closed == (1008, "cursor resync required")
     reader.list_events.assert_not_awaited()
+
+
+def test_websocket_downlink_closes_when_periodic_authorization_is_revoked() -> None:
+    reader = MagicMock(spec=AgentWorkspaceEventReader)
+    reader.bounds = AsyncMock(
+        return_value=AgentWorkspaceEventStreamBounds(
+            head_sequence=0,
+            available_from_sequence=1,
+        )
+    )
+    reader.list_events = AsyncMock()
+    reauthorize = AsyncMock(
+        side_effect=HTTPException(status_code=403, detail="permission revoked")
+    )
+    websocket = _FakeWebSocket(receive_messages=[])
+
+    asyncio.run(
+        _serve_agent_event_downlink(
+            websocket,  # type: ignore[arg-type]
+            reader=reader,
+            workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
+            after_sequence=0,
+            reauthorize=reauthorize,
+            authorization_interval_seconds=0,
+        )
+    )
+
+    reauthorize.assert_awaited_once_with()
+    reader.list_events.assert_not_awaited()
+    assert websocket.closed == (4403, "permission revoked")
+
+
+def test_websocket_downlink_backs_off_idle_database_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = MagicMock(spec=AgentWorkspaceEventReader)
+    reader.bounds = AsyncMock(
+        return_value=AgentWorkspaceEventStreamBounds(
+            head_sequence=0,
+            available_from_sequence=1,
+        )
+    )
+    reader.list_events = AsyncMock(
+        return_value=AgentWorkspaceEventPage(
+            items=(),
+            next_after_sequence=0,
+            has_more=False,
+            head_sequence=0,
+        )
+    )
+    timeouts: list[float] = []
+    messages = iter(
+        (
+            None,
+            None,
+            {"type": "websocket.disconnect"},
+        )
+    )
+
+    async def receive_message(
+        _websocket: object,
+        *,
+        timeout: float,
+    ) -> dict[str, object] | None:
+        timeouts.append(timeout)
+        return next(messages)
+
+    monkeypatch.setattr(
+        agent_router_module,
+        "_receive_websocket_message",
+        receive_message,
+    )
+
+    asyncio.run(
+        _serve_agent_event_downlink(
+            _FakeWebSocket(receive_messages=[]),  # type: ignore[arg-type]
+            reader=reader,
+            workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
+            after_sequence=0,
+            poll_interval_seconds=0.25,
+            maximum_poll_interval_seconds=1.0,
+        )
+    )
+
+    assert timeouts == [0.25, 0.5, 1.0]
+    assert reader.list_events.await_count == 3
 
 
 class _FakeWebSocket:

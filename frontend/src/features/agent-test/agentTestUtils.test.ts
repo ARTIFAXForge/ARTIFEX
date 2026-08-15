@@ -4,6 +4,8 @@ import { describe, it } from 'node:test'
 import {
   buildAgentWebSocketUrl,
   readInputQuestions,
+  toIntegerAtLeast,
+  updatePendingMessagesByRun,
 } from './agentTestUtils.ts'
 
 describe('agent test utilities', () => {
@@ -52,5 +54,50 @@ describe('agent test utilities', () => {
         },
       ],
     )
+  })
+
+  it('keeps pending input isolated by run and only clears the target run', () => {
+    type Message = {
+      run_id: string | null
+      message_type: string
+      message_id: string
+    }
+    const terminalTypes = new Set(['run.input_received', 'run.completed'])
+    const runA: Message = {
+      run_id: 'run-a',
+      message_type: 'input_request',
+      message_id: 'message-a',
+    }
+    const runB: Message = {
+      run_id: 'run-b',
+      message_type: 'input_request',
+      message_id: 'message-b',
+    }
+
+    let pending = updatePendingMessagesByRun(
+      new Map<string, Message>(),
+      { run_id: 'run-a', event_type: 'run.input_requested', message: runA },
+      terminalTypes,
+    )
+    pending = updatePendingMessagesByRun(
+      pending,
+      { run_id: 'run-b', event_type: 'run.input_requested', message: runB },
+      terminalTypes,
+    )
+    pending = updatePendingMessagesByRun(
+      pending,
+      { run_id: 'run-b', event_type: 'run.completed', message: null },
+      terminalTypes,
+    )
+
+    assert.equal(pending.get('run-a'), runA)
+    assert.equal(pending.has('run-b'), false)
+  })
+
+  it('enforces the backend integer lower bound', () => {
+    assert.equal(toIntegerAtLeast('0', 1, 1), 1)
+    assert.equal(toIntegerAtLeast('-4', 1, 1), 1)
+    assert.equal(toIntegerAtLeast('3.9', 1, 1), 3)
+    assert.equal(toIntegerAtLeast('invalid', 2, 1), 2)
   })
 })

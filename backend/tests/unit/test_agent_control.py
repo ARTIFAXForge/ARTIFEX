@@ -246,7 +246,7 @@ def _capture_bundle(repository: MagicMock) -> tuple[object, object, object, obje
     )
 
 
-def test_f1a_readiness_is_not_operator_config_and_fails_closed_before_io() -> None:
+def test_f1a_readiness_fails_closed_after_idempotency_read_before_writes() -> None:
     repository = _repository()
     outbox = _outbox()
     service = _service(repository, outbox, readiness=F1A_RUNTIME_NOT_READY)
@@ -257,6 +257,13 @@ def test_f1a_readiness_is_not_operator_config_and_fails_closed_before_io() -> No
     ):
         asyncio.run(service.create_run(_run_command()))
 
+    repository.get_idempotent_run.assert_awaited_once_with(
+        workspace_id="ws_001",
+        session_id="agsess_001",
+        idempotency_key="create-001",
+        actor_type="user",
+        actor_id="user_001",
+    )
     repository.get_session_for_owner.assert_not_awaited()
     repository.add_run_bundle.assert_not_called()
     outbox.enqueue_agent_run_wakeup.assert_not_called()
@@ -353,7 +360,11 @@ def test_create_run_idempotent_replay_returns_existing_without_new_writes() -> N
     repository.get_idempotent_run.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    replay = asyncio.run(service.create_run(_run_command()))
+    replay = asyncio.run(
+        _service(repository, outbox, readiness=AgentRuntimeReadiness()).create_run(
+            _run_command()
+        )
+    )
 
     assert replay.run_id == first.run_id
     assert repository.add_run_bundle.call_count == 1

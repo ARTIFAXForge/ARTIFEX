@@ -14,6 +14,8 @@ import {
   createAgentId,
   formatJson,
   readInputQuestions,
+  toIntegerAtLeast,
+  updatePendingMessagesByRun,
   type AgentInputQuestion,
 } from './agentTestUtils'
 import './AgentTestPage.css'
@@ -282,7 +284,10 @@ export function AgentTestPage({
 
   const cursorRef = useRef(0)
   const socketRef = useRef<WebSocket | null>(null)
+  const socketWorkspaceIdRef = useRef<string | null>(null)
   const socketConnectPromiseRef = useRef<Promise<void> | null>(null)
+  const activeRunIdRef = useRef<string | null>(null)
+  const pendingMessagesByRunRef = useRef<Map<string, AgentMessage>>(new Map())
 
   const pendingQuestions = useMemo<AgentInputQuestion[]>(
     () => readInputQuestions(pendingMessage?.content),
@@ -301,6 +306,14 @@ export function AgentTestPage({
       return next
     })
   }, [pendingQuestionKey, pendingQuestions])
+
+  useEffect(() => {
+    const runId = run?.run_id ?? null
+    activeRunIdRef.current = runId
+    setPendingMessage(
+      runId ? (pendingMessagesByRunRef.current.get(runId) ?? null) : null,
+    )
+  }, [run?.run_id])
 
   const appendSocketFrame = useCallback((frame: unknown) => {
     setSocketFrames((current) => [
@@ -321,9 +334,16 @@ export function AgentTestPage({
     setEvents((current) => mergeEvent(current, event))
     if (event.message) {
       setMessages((current) => mergeMessage(current, event.message as AgentMessage))
-      if (event.message.message_type === 'input_request') {
-        setPendingMessage(event.message)
-      }
+    }
+    const pendingByRun = updatePendingMessagesByRun(
+      pendingMessagesByRunRef.current,
+      event,
+      terminalEventTypes,
+    )
+    pendingMessagesByRunRef.current = pendingByRun
+    const activeRunId = activeRunIdRef.current
+    if (activeRunId && event.run_id === activeRunId) {
+      setPendingMessage(pendingByRun.get(activeRunId) ?? null)
     }
     if (event.run) {
       setRun((current) => {
@@ -335,9 +355,6 @@ export function AgentTestPage({
           last_event_sequence: event.run.last_event_sequence,
         }
       })
-    }
-    if (terminalEventTypes.has(event.event_type)) {
-      setPendingMessage(null)
     }
   }, [])
 
@@ -356,9 +373,15 @@ export function AgentTestPage({
       }
 
       if (type === 'connection.heartbeat') {
-        setHeadSequence((current) =>
-          Math.max(current, toInteger(frame.head_sequence, current)),
+        const heartbeatHead = toInteger(
+          frame.head_sequence,
+          cursorRef.current,
         )
+        setHeadSequence((current) => Math.max(current, heartbeatHead))
+        if (heartbeatHead > cursorRef.current) {
+          cursorRef.current = heartbeatHead
+          setLastStreamSequence(heartbeatHead)
+        }
         return
       }
 
@@ -438,14 +461,29 @@ export function AgentTestPage({
   )
 
   const connectSocket = useCallback((): Promise<void> => {
-    if (!workspaceId.trim()) {
+    const requestedWorkspaceId = workspaceId.trim()
+    if (!requestedWorkspaceId) {
       return Promise.reject(new Error('Workspace ID 不能为空'))
     }
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
+    if (
+      socketRef.current?.readyState === WebSocket.OPEN &&
+      socketWorkspaceIdRef.current === requestedWorkspaceId
+    ) {
       return Promise.resolve()
     }
-    if (socketConnectPromiseRef.current) {
+    if (
+      socketConnectPromiseRef.current &&
+      socketWorkspaceIdRef.current === requestedWorkspaceId
+    ) {
       return socketConnectPromiseRef.current
+    }
+
+    const previousSocket = socketRef.current
+    socketRef.current = null
+    socketConnectPromiseRef.current = null
+    socketWorkspaceIdRef.current = null
+    if (previousSocket && previousSocket.readyState !== WebSocket.CLOSED) {
+      previousSocket.close()
     }
 
     setSocketState('connecting')
@@ -455,13 +493,18 @@ export function AgentTestPage({
         buildAgentWebSocketUrl(
           API_BASE_URL,
           window.location.origin,
-          workspaceId.trim(),
+          requestedWorkspaceId,
           cursorRef.current,
         ),
       )
       socketRef.current = socket
+      socketWorkspaceIdRef.current = requestedWorkspaceId
 
       socket.onopen = () => {
+        if (socketRef.current !== socket) {
+          socket.close()
+          return
+        }
         settled = true
         setSocketState('open')
         resolve()
@@ -479,15 +522,18 @@ export function AgentTestPage({
         }
       }
       socket.onerror = () => {
-        setSocketState('error')
+        if (socketRef.current === socket) setSocketState('error')
         if (!settled) {
           settled = true
           reject(new Error('WebSocket 连接失败'))
         }
       }
       socket.onclose = (event) => {
-        setSocketState('closed')
-        if (socketRef.current === socket) socketRef.current = null
+        if (socketRef.current === socket) {
+          setSocketState('closed')
+          socketRef.current = null
+          socketWorkspaceIdRef.current = null
+        }
         if (!settled) {
           settled = true
           reject(
@@ -516,6 +562,7 @@ export function AgentTestPage({
 
   const closeSocket = useCallback(() => {
     socketConnectPromiseRef.current = null
+    socketWorkspaceIdRef.current = null
     const socket = socketRef.current
     socketRef.current = null
     if (socket && socket.readyState !== WebSocket.CLOSED) socket.close()
@@ -526,6 +573,7 @@ export function AgentTestPage({
     return () => {
       const socket = socketRef.current
       socketRef.current = null
+      socketWorkspaceIdRef.current = null
       socketConnectPromiseRef.current = null
       if (socket && socket.readyState !== WebSocket.CLOSED) socket.close()
     }
@@ -534,6 +582,7 @@ export function AgentTestPage({
   const loadSessionMessages = useCallback(async () => {
     if (!session) throw new Error('请先创建或选择会话')
     let afterSequence = 0
+    let latestPendingMessage: AgentMessage | null = null
     for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
       const query = new URLSearchParams({
         after_sequence: String(afterSequence),
@@ -547,13 +596,27 @@ export function AgentTestPage({
       )
       for (const message of page.items) {
         setMessages((current) => mergeMessage(current, message))
-        if (message.message_type === 'input_request') setPendingMessage(message)
+        if (message.run_id !== run?.run_id) continue
+        if (message.message_type === 'input_request') {
+          latestPendingMessage = message
+        } else if (message.message_type === 'input_response') {
+          latestPendingMessage = null
+        }
       }
       const nextAfter = toInteger(page.next_after_sequence, afterSequence)
       if (!page.has_more || nextAfter <= afterSequence) break
       afterSequence = nextAfter
     }
-  }, [executeRequest, session])
+    if (run) {
+      if (run.status === 'waiting_input' && latestPendingMessage) {
+        pendingMessagesByRunRef.current.set(run.run_id, latestPendingMessage)
+        setPendingMessage(latestPendingMessage)
+      } else {
+        pendingMessagesByRunRef.current.delete(run.run_id)
+        setPendingMessage(null)
+      }
+    }
+  }, [executeRequest, run, session])
 
   const loadRunEvents = useCallback(async () => {
     if (!run) throw new Error('请先创建 Run')
@@ -593,6 +656,10 @@ export function AgentTestPage({
       finalHead = page.head_sequence
       for (const event of page.items) applyEvent(event)
       const nextAfter = toInteger(page.next_after_sequence, afterSequence)
+      if (nextAfter > cursorRef.current) {
+        cursorRef.current = nextAfter
+        setLastStreamSequence(nextAfter)
+      }
       if (!page.has_more || nextAfter <= afterSequence) break
       afterSequence = nextAfter
     }
@@ -639,6 +706,8 @@ export function AgentTestPage({
       setSession(data)
       setRun(null)
       setPendingMessage(null)
+      activeRunIdRef.current = null
+      pendingMessagesByRunRef.current = new Map()
       setMessages([])
       setEvents([])
       cursorRef.current = 0
@@ -739,6 +808,13 @@ export function AgentTestPage({
         },
         { 'Idempotency-Key': createAgentId('answer') },
       )
+      const currentPending = pendingMessagesByRunRef.current.get(run.run_id)
+      if (currentPending?.message_id === pendingMessage.message_id) {
+        pendingMessagesByRunRef.current.delete(run.run_id)
+      }
+      setPendingMessage(
+        pendingMessagesByRunRef.current.get(run.run_id) ?? null,
+      )
       setRun(data)
     })
   }, [answers, executeRequest, pendingMessage, pendingQuestions, run, runBusyAction])
@@ -775,6 +851,8 @@ export function AgentTestPage({
     setSession(null)
     setRun(null)
     setPendingMessage(null)
+    activeRunIdRef.current = null
+    pendingMessagesByRunRef.current = new Map()
     setAnswers({})
     setMessages([])
     setEvents([])
@@ -786,6 +864,30 @@ export function AgentTestPage({
     cursorRef.current = 0
     setActionError(null)
   }, [closeSocket])
+
+  const handleWorkspaceChange = useCallback(
+    (nextWorkspaceId: string) => {
+      if (nextWorkspaceId === workspaceId) return
+      closeSocket()
+      setWorkspaceId(nextWorkspaceId)
+      setSession(null)
+      setRun(null)
+      setPendingMessage(null)
+      activeRunIdRef.current = null
+      pendingMessagesByRunRef.current = new Map()
+      setAnswers({})
+      setMessages([])
+      setEvents([])
+      setRequestLogs([])
+      setSocketFrames([])
+      setConnectionId(null)
+      setHeadSequence(0)
+      setLastStreamSequence(0)
+      cursorRef.current = 0
+      setActionError(null)
+    },
+    [closeSocket, workspaceId],
+  )
 
   function preventSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -847,7 +949,7 @@ export function AgentTestPage({
                 <input
                   list="agent-test-workspaces"
                   value={workspaceId}
-                  onChange={(event) => setWorkspaceId(event.target.value)}
+                  onChange={(event) => handleWorkspaceChange(event.target.value)}
                   spellCheck={false}
                 />
                 <datalist id="agent-test-workspaces">
@@ -997,7 +1099,9 @@ export function AgentTestPage({
                     type="number"
                     min={1}
                     value={maxTurns}
-                    onChange={(event) => setMaxTurns(toInteger(event.target.value, 1))}
+                    onChange={(event) =>
+                      setMaxTurns(toIntegerAtLeast(event.target.value, 1, 1))
+                    }
                   />
                 </label>
                 <label className="agent-test-field">
@@ -1007,7 +1111,9 @@ export function AgentTestPage({
                     min={1}
                     value={maxLlmRequests}
                     onChange={(event) =>
-                      setMaxLlmRequests(toInteger(event.target.value, 1))
+                      setMaxLlmRequests(
+                        toIntegerAtLeast(event.target.value, 1, 1),
+                      )
                     }
                   />
                 </label>
@@ -1018,7 +1124,7 @@ export function AgentTestPage({
                     min={0}
                     value={maxToolCalls}
                     onChange={(event) =>
-                      setMaxToolCalls(toInteger(event.target.value, 0))
+                      setMaxToolCalls(toIntegerAtLeast(event.target.value, 0, 0))
                     }
                   />
                 </label>
@@ -1026,10 +1132,12 @@ export function AgentTestPage({
                   <span>max_repeated_action</span>
                   <input
                     type="number"
-                    min={0}
+                    min={1}
                     value={maxRepeatedAction}
                     onChange={(event) =>
-                      setMaxRepeatedAction(toInteger(event.target.value, 0))
+                      setMaxRepeatedAction(
+                        toIntegerAtLeast(event.target.value, 1, 1),
+                      )
                     }
                   />
                 </label>

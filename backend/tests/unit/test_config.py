@@ -468,6 +468,7 @@ def test_settings_read_runtime_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
+    clear_agent_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_ENV", "production")

@@ -37,7 +37,10 @@ from artifex.agent.contracts import (
     TerminalReason,
     VersionedRef,
 )
-from artifex.agent.events import agent_message_content_hash
+from artifex.agent.events import (
+    agent_message_content_hash,
+    agent_run_request_digest,
+)
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.planner import AgentTurnPlanner
 from artifex.agent.query import (
@@ -470,12 +473,41 @@ def _run_request(
         raise AgentRuntimeContextError("Agent message actor binding mismatch")
     if message.content_schema_version != _AGENT_MESSAGE_SCHEMA_VERSION:
         raise AgentRuntimeContextError("Agent message contract version is unsupported")
-    text = message.content.get("text") if isinstance(message.content, dict) else None
+    if not isinstance(message.content, dict):
+        raise AgentRuntimeContextError("Agent first user message is invalid")
+    content = dict(message.content)
+    if message.content_hash != agent_message_content_hash(
+        schema_version=_AGENT_MESSAGE_SCHEMA_VERSION,
+        content=content,
+    ):
+        raise AgentRuntimeContextError(
+            "Persisted Agent first user message content hash does not match"
+        )
+    text = content.get("text")
     if not isinstance(text, str) or not text.strip():
         raise AgentRuntimeContextError("Agent first user message is invalid")
 
     try:
         budget = AgentBudget.model_validate(run.budget_limits)
+        requested_mode = SupervisionMode(run.requested_mode)
+        request_digest = agent_run_request_digest(
+            {
+                "workspace_id": run.workspace_id,
+                "actor_type": run.created_by_actor_type,
+                "actor_id": run.created_by_actor_id,
+                "session_id": run.session_id,
+                "workflow_name": run.workflow_name,
+                "workflow_version": run.workflow_version,
+                "purpose": run.purpose,
+                "mode": requested_mode,
+                "user_message": text,
+                "budget": budget,
+            }
+        )
+        if run.request_digest != request_digest:
+            raise AgentRuntimeContextError(
+                "Persisted Agent Run request digest does not match"
+            )
         return AgentRunRequest(
             run_id=run.run_id,
             session_id=run.session_id,
@@ -486,7 +518,7 @@ def _run_request(
             user_message=text,
             budget=budget,
         )
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         raise AgentRuntimeContextError(
             "Persisted Agent Run command is invalid"
         ) from error
