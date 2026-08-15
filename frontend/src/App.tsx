@@ -15,9 +15,14 @@ import { RecentNavigationPanel } from './components/navigation/RecentNavigationP
 import { getAppSurface } from './components/navigation/appSurface'
 import {
   canRoleReachSection,
+  getModeForSection,
+  getModelessNavigationGroups,
+  getNavigationGroupsForMode,
   getNavigationGroupsForRole,
   navigationItemBySection,
+  navigationModes,
   workspaceSectionLabels,
+  type NavigationModeId,
   type WorkspaceSection,
 } from './components/navigation/navigationConfig'
 import {
@@ -34,6 +39,7 @@ import {
   type WorkspaceRoute,
 } from './components/navigation/workspaceLocation'
 import { AppErrorBoundary } from './components/shell/AppErrorBoundary'
+import { ThemeToggle } from './components/shell/ThemeToggle'
 import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import { AuditLogsPage } from './features/audit/AuditLogsPage'
 import { AuthProvider } from './features/auth/AuthProvider'
@@ -153,6 +159,31 @@ function WorkbenchApp({
   const visibleNavigationGroups = useMemo(
     () => getNavigationGroupsForRole(role),
     [role],
+  )
+  /*
+   * 导航模式默认跟着当前区域走。用户点了标签页就停在那一侧，但只要导航到另一
+   * 侧的区域（深链、面包屑、最近访问都会），模式立刻跟过去——否则当前项藏在
+   * 另一个标签页里，看起来像什么都没选中。
+   *
+   * 记住「这次选择是针对哪个 section 做的」，就能在渲染期直接推导出结果，不用
+   * 靠 effect 去同步两份状态。
+   */
+  const sectionMode = getModeForSection(activeSection)
+  const [pickedMode, setPickedMode] = useState<{
+    mode: NavigationModeId
+    forSection: WorkspaceSection
+  } | null>(null)
+  const activeNavigationMode =
+    pickedMode && pickedMode.forSection === activeSection
+      ? pickedMode.mode
+      : sectionMode
+  const modeNavigationGroups = useMemo(
+    () => getNavigationGroupsForMode(visibleNavigationGroups, activeNavigationMode),
+    [visibleNavigationGroups, activeNavigationMode],
+  )
+  const modelessNavigationGroups = useMemo(
+    () => getModelessNavigationGroups(visibleNavigationGroups),
+    [visibleNavigationGroups],
   )
   const can = useCallback(
     (permission: Parameters<typeof roleHasPermission>[1]) =>
@@ -633,6 +664,7 @@ function WorkbenchApp({
             <span>检查器</span>
           </button>
           <span className="service-indicator"><span aria-hidden="true" />真实资源工作台</span>
+          <ThemeToggle />
           <UserMenu
             user={user}
             currentWorkspace={currentWorkspace}
@@ -692,14 +724,76 @@ function WorkbenchApp({
               </button>
             </div>
           </div>
-          <button className="workspace-resource-rail__new-task" type="button" disabled title="服务端 Session / Run 尚未提供">
-            <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
-            发起岗位任务
-          </button>
+          {/*
+            * 任务工作台是两类工作共同的入口，所以放在模式切换器之上、不随标签
+            * 页切换。它同时接管了原来「发起岗位任务」那个常驻主位——那个按钮
+            * 的提示还停在「服务端 Session / Run 尚未提供」，而 Run 接口早已接
+            * 通，留着只会误导。
+            */}
+          {modelessNavigationGroups.map((group) => (
+            <div className="workspace-resource-rail__pinned" key={group.id}>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`workspace-resource-rail__nav-item workspace-resource-rail__nav-item--pinned${item.section === activeSection ? ' is-active' : ''}`}
+                  aria-current={item.section === activeSection ? 'page' : undefined}
+                  disabled={item.status !== 'available' || !item.section}
+                  onClick={() => item.section && selectSection(item.section)}
+                >
+                  <NavigationIcon name={item.icon} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+          <div className="workspace-resource-rail__modes" role="tablist" aria-label="导航模式">
+            {navigationModes.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                role="tab"
+                aria-selected={mode.id === activeNavigationMode}
+                className={`workspace-resource-rail__mode${mode.id === activeNavigationMode ? ' is-active' : ''}`}
+                onClick={() =>
+                  setPickedMode({ mode: mode.id, forSection: activeSection })
+                }
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
           <nav>
-            {visibleNavigationGroups.map((group) => {
+            {modeNavigationGroups.map((group) => {
               const contentId = `workspace-resource-rail-group-${group.id}`
               const isExpanded = !collapsedRailSections.has(group.id)
+              const items = group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`workspace-resource-rail__nav-item${item.section === activeSection ? ' is-active' : ''}`}
+                  aria-current={item.section === activeSection ? 'page' : undefined}
+                  disabled={item.status !== 'available' || !item.section}
+                  onClick={() => item.section && selectSection(item.section)}
+                >
+                  <NavigationIcon name={item.icon} />
+                  <span>{item.label}</span>
+                </button>
+              ))
+
+              // 没有标题的组是置顶常驻区：不给分组头，也不可折叠。
+              if (!group.label) {
+                return (
+                  <section
+                    key={group.id}
+                    className="workspace-resource-rail__pinned"
+                  >
+                    <div className="workspace-resource-rail__group-items">
+                      {items}
+                    </div>
+                  </section>
+                )
+              }
 
               return (
                 <section key={group.id}>
@@ -720,19 +814,7 @@ function WorkbenchApp({
                     className="workspace-resource-rail__group-items"
                     hidden={!isExpanded}
                   >
-                    {group.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`workspace-resource-rail__nav-item${item.section === activeSection ? ' is-active' : ''}`}
-                        aria-current={item.section === activeSection ? 'page' : undefined}
-                        disabled={item.status !== 'available' || !item.section}
-                        onClick={() => item.section && selectSection(item.section)}
-                      >
-                        <NavigationIcon name={item.icon} />
-                        <span>{item.label}</span>
-                      </button>
-                    ))}
+                    {items}
                   </div>
                 </section>
               )
@@ -953,6 +1035,7 @@ function NoWorkspacePage() {
           <span className="app-brand__name">ARTIFEX</span>
         </a>
         <div className="app-topbar__meta">
+          <ThemeToggle />
           <UserMenu
             user={user}
             currentWorkspace={currentWorkspace}

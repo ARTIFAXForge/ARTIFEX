@@ -11,12 +11,16 @@
   margin-block-start: 0;
 }
 
+/*
+ * 三个主面板此前各画一个带底色的圆角框，框里再分栏、再套小框，一屏能数出
+ * 七八个矩形。现在它们只是内容的分区：无描边、无底色，靠间距和标题分组。
+ */
 .matching-composer,
 .matching-history,
 .matching-detail-panel {
-  border: 1px solid var(--matching-line-soft);
-  border-radius: 12px;
-  background: var(--matching-warm-panel);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .matching-composer {
@@ -45,9 +49,9 @@
 }
 
 .matching-composer__header {
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--matching-line-soft);
-  background: var(--matching-warm-wash);
+  padding: 0 0 var(--space-2);
+  border-bottom: 0;
+  background: transparent;
 }
 
 .matching-composer__header h2,
@@ -78,18 +82,18 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 0;
+  gap: var(--space-8);
 }
 
 .matching-composer__group {
   min-width: 0;
   margin: 0;
-  padding: 20px;
+  padding: var(--space-5) 0 0;
   border: 0;
 }
 
 .matching-composer__group + .matching-composer__group {
-  border-left: 1px solid var(--matching-line-soft);
+  border-left: 0;
 }
 
 .matching-composer__group > legend {
@@ -186,15 +190,16 @@
   min-height: 64px;
   padding: 11px 12px;
   gap: 9px;
-  border: 1px solid var(--matching-line-strong);
-  border-radius: 9px;
-  background: var(--matching-warm-panel);
+  border: 1px solid var(--matching-line-soft);
+  border-radius: var(--radius-md);
+  background: transparent;
   cursor: pointer;
 }
 
+/* 选中态用同族浅填充 + 描边加深，不着色 */
 .matching-source-options > label:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--rw-accent-soft, var(--accent-soft));
+  border-color: var(--n-400);
+  background: var(--selected-face);
 }
 
 .matching-source-options > label:has(input:disabled) {
@@ -211,7 +216,7 @@
   min-height: 16px;
   margin: 2px 0 0;
   padding: 0;
-  accent-color: var(--accent);
+  accent-color: var(--n-600);
 }
 
 .matching-source-options strong,
@@ -307,9 +312,9 @@
   align-items: center;
   justify-content: flex-end;
   gap: 16px;
-  padding: 14px 20px;
+  padding: var(--space-4) 0 0;
   border-top: 1px solid var(--matching-line-soft);
-  background: var(--matching-warm-wash);
+  background: transparent;
 }
 
 .matching-composer__footer p {
@@ -351,9 +356,9 @@
 }
 
 .matching-history__header {
-  padding: 15px 16px;
+  padding: 0 0 var(--space-3);
   border-bottom: 1px solid var(--matching-line-soft);
-  background: var(--matching-warm-wash);
+  background: transparent;
 }
 
 .matching-history__header h2 {
@@ -599,12 +604,12 @@
 
 .matching-page meter::-webkit-meter-optimum-value {
   border-radius: 99px;
-  background: var(--accent);
+  background: var(--n-500);
 }
 
 .matching-page meter::-moz-meter-bar {
   border-radius: 99px;
-  background: var(--accent);
+  background: var(--n-500);
 }
 
 .matching-result > .rw-feedback {

@@ -10,8 +10,8 @@
   left: 12px;
   z-index: 100;
   padding: 8px 12px;
-  color: #ffffff;
-  background: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
   border-radius: 3px;
   transform: translateY(-160%);
 }
@@ -40,9 +40,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
-  color: rgba(255, 255, 255, 0.86);
-  background: var(--n-900);
-  border-bottom: 1px solid var(--n-800);
+  color: rgb(255 255 255 / 0.86);
+  background: var(--surface-inverse);
+  border-bottom: 1px solid var(--surface-inverse-raised);
 }
 
 .app-topbar__primary {
@@ -50,6 +50,30 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.theme-toggle {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  color: var(--n-600);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.theme-toggle:hover {
+  color: var(--n-900);
+  background: var(--n-100);
+  border-color: var(--n-200);
 }
 
 .app-navigation-toggle {
@@ -138,8 +162,8 @@
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  color: #ffffff;
-  background: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
   border-radius: 3px;
   font-size: 14px;
   font-weight: 700;
@@ -152,7 +176,7 @@
 }
 
 .app-brand__name {
-  color: #ffffff;
+  color: var(--surface-inverse-ink);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -242,9 +266,10 @@
   gap: 8px;
   margin-top: 8px;
   padding: 8px 13px;
-  color: var(--artifex-text-primary);
-  background: var(--artifex-brand);
-  border: 1px solid var(--artifex-brand-active);
+  /* 蓝底上必须用主按钮墨色；此前用正文色，在强调色上只有 2.4:1 */
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
+  border: 1px solid var(--btn-primary-face);
   border-radius: 8px;
   cursor: pointer;
   font: inherit;
@@ -264,7 +289,7 @@
 }
 
 .auth-empty-workspace__refresh:hover:not(:disabled) {
-  background: var(--artifex-brand-hover);
+  background: var(--btn-primary-face-hover);
 }
 
 .auth-empty-workspace__refresh:focus-visible {
@@ -317,9 +342,9 @@
   display: flex;
   flex: 0 0 224px;
   flex-direction: column;
-  color: rgba(255, 255, 255, 0.76);
-  background: var(--n-900);
-  border-right: 1px solid var(--n-900);
+  color: rgb(255 255 255 / 0.76);
+  background: var(--surface-inverse);
+  border-right: 1px solid var(--surface-inverse);
 }
 
 .app-sidebar__user {
@@ -470,8 +495,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  color: rgba(255, 255, 255, 0.82);
-  background: var(--n-900);
+  color: rgb(255 255 255 / 0.82);
+  background: var(--surface-inverse);
 }
 
 .global-navigation-panel__rail-heading {
@@ -489,8 +514,8 @@
   flex: 0 0 auto;
   display: inline-grid;
   place-items: center;
-  color: #ffffff;
-  background: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
 }
 
 .global-navigation-panel__rail-icon svg {
@@ -505,7 +530,7 @@
 }
 
 .global-navigation-panel__rail-heading strong {
-  color: #ffffff;
+  color: var(--surface-inverse-ink);
   font-size: 14px;
 }
 
@@ -534,12 +559,12 @@
 }
 
 .global-navigation-panel__rail-menu > button.is-active {
-  color: #ffffff;
+  color: var(--surface-inverse-ink);
   background: rgba(255, 255, 255, 0.08);
 }
 
 .global-navigation-panel__rail-menu > button:hover {
-  color: #ffffff;
+  color: var(--surface-inverse-ink);
   background: rgba(255, 255, 255, 0.055);
 }
 
@@ -640,7 +665,7 @@
 
 .global-navigation-search:focus-within {
   color: var(--artifex-brand);
-  border-color: var(--artifex-brand);
+  border-color: var(--btn-primary-face);
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.1);
 }
 
@@ -803,9 +828,9 @@
 
 .global-navigation-item:hover .global-navigation-item__icon,
 .global-navigation-item[aria-current='page'] .global-navigation-item__icon {
-  color: #ffffff;
-  background: var(--artifex-brand);
-  border-color: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
+  border-color: var(--btn-primary-face);
 }
 
 .global-navigation-item:hover .global-navigation-item__arrow {
@@ -1101,9 +1126,9 @@
 
 .recent-navigation-groups li button:hover .recent-navigation-entry__icon,
 .recent-navigation-groups li button[aria-current='page'] .recent-navigation-entry__icon {
-  color: #ffffff;
-  background: var(--artifex-brand);
-  border-color: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
+  border-color: var(--btn-primary-face);
 }
 
 .recent-navigation-entry__body {
@@ -1184,14 +1209,14 @@
   padding: 5px 14px;
   color: var(--artifex-brand);
   background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-brand);
+  border: 1px solid var(--btn-primary-face);
   border-radius: 3px;
   cursor: pointer;
 }
 
 .recent-navigation-privacy-state button:hover {
-  color: #ffffff;
-  background: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
 }
 
 .workspace-content {
@@ -1509,7 +1534,7 @@
   padding: 5px 12px;
   color: var(--artifex-brand);
   background: var(--artifex-bg-container);
-  border: 1px solid var(--artifex-brand);
+  border: 1px solid var(--btn-primary-face);
   border-radius: 3px;
   cursor: pointer;
   font-size: 13px;
@@ -1523,7 +1548,7 @@
 }
 
 .batch-import-file-picker:focus-within {
-  border-color: var(--artifex-brand);
+  border-color: var(--btn-primary-face);
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.12);
 }
 
@@ -1697,7 +1722,7 @@
 .import-job-form input:focus,
 .import-job-form select:focus,
 .import-job-form textarea:focus {
-  border-color: var(--artifex-brand);
+  border-color: var(--btn-primary-face);
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.12);
 }
 
@@ -1725,9 +1750,9 @@
   min-height: 36px;
   justify-self: end;
   padding: 6px 18px;
-  color: #ffffff;
-  background: var(--artifex-brand);
-  border: 1px solid var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
+  border: 1px solid var(--btn-primary-face);
   border-radius: 3px;
   cursor: pointer;
 }
@@ -1739,7 +1764,7 @@
 
 .data-source-form button[type='submit']:hover:not(:disabled),
 .import-job-form button[type='submit']:hover:not(:disabled) {
-  background: var(--artifex-brand-hover);
+  background: var(--btn-primary-face-hover);
   border-color: var(--artifex-brand-hover);
 }
 

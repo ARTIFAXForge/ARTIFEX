@@ -18,7 +18,7 @@
 }
 
 .audit-json-details > summary {
-  color: var(--artifex-brand);
+  color: var(--artifex-text-secondary);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -34,8 +34,8 @@
   background: var(--n-50);
   border-radius: 3px;
   font-family: var(--artifex-font-mono);
-  font-size: 11px;
-  line-height: 17px;
+  font-size: var(--text-xs);
+  line-height: 18px;
   white-space: pre-wrap;
   word-break: break-word;
 }

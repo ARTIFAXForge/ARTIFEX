@@ -230,20 +230,21 @@
   justify-content: center;
   gap: 8px;
   padding: 0 22px;
-  color: var(--btn-ink);
-  font-size: 14px;
-  font-weight: 650;
-  border: 1px solid var(--btn-line);
-  border-radius: 11px;
-  background: var(--btn-face);
+  /* 这是整页唯一的主操作，之前和次级按钮同为白底描边，落不到视线上 */
+  color: var(--btn-primary-ink);
+  font-size: var(--text-base);
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--btn-primary-face);
   box-shadow: var(--btn-lift);
   cursor: pointer;
 }
 
 .resumes-page .resume-hero__pick:hover:not(:disabled),
 .resumes-page .resume-hero .resume-upload-submit:hover:not(:disabled) {
-  border-color: var(--btn-line-hover);
-  background: var(--btn-face-hover);
+  border-color: transparent;
+  background: var(--btn-primary-face-hover);
 }
 
 .resumes-page .resume-hero__pick:disabled,

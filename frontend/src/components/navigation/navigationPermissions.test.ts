@@ -6,8 +6,13 @@ import { workspaceRoles } from '../../features/auth/permissions.ts'
 import {
   availableNavigationItems,
   canRoleReachSection,
+  getModeForSection,
+  getModelessNavigationGroups,
+  getNavigationGroupsForMode,
   getNavigationGroupsForRole,
+  navigationGroups,
   navigationItemBySection,
+  navigationModes,
   type WorkspaceSection,
 } from './navigationConfig.ts'
 
@@ -73,12 +78,81 @@ describe('navigation permission gating', () => {
   })
 
   it('drops groups that end up empty for a role', () => {
-    // Only analysis-and-improvement holds matching, so a viewer loses the group.
-    const viewerGroups = getNavigationGroupsForRole('viewer').map(
-      (group) => group.id,
+    /*
+     * 真实配置里每个分组都至少有一条不受权限限制的入口，所以「整组被清空」
+     * 这条分支要用合成数据来验：一个只放受限入口的组，对读不到它的角色应当
+     * 整组消失，而不是留一个空标题。
+     */
+    const groups = getNavigationGroupsForRole('viewer', [
+      {
+        id: 'gated-only',
+        label: '只有受限入口',
+        items: [navigationItemBySection.matching],
+      },
+      {
+        id: 'open',
+        label: '公开入口',
+        items: [navigationItemBySection.dashboard],
+      },
+    ])
+
+    assert.deepEqual(groups.map((group) => group.id), ['open'])
+  })
+
+  /*
+   * 顶层二分把导航切成两个标签页，所以「某个区域解析出的模式必须真的包含它」
+   * 是硬约束：一旦不成立，深链进来时当前项会藏在另一个标签页里，界面看起来
+   * 像什么都没选中。
+   */
+  it('resolves every moded section to a mode that actually lists it', () => {
+    const modedSections = getNavigationGroupsForRole('owner')
+      .filter((group) => group.label !== undefined)
+      .flatMap((group) => group.items)
+      .flatMap((item) => (item.section ? [item.section] : []))
+
+    for (const section of modedSections) {
+      const mode = getModeForSection(section)
+      const listed = getNavigationGroupsForMode(navigationGroups, mode)
+        .flatMap((group) => group.items)
+        .map((entry) => entry.section)
+
+      assert.ok(listed.includes(section), `${section} → ${mode}`)
+    }
+  })
+
+  it('splits every labelled group into exactly one mode', () => {
+    const grouped = navigationModes.flatMap((mode) => mode.groupIds)
+    const labelled = navigationGroups
+      .filter((group) => group.label !== undefined)
+      .map((group) => group.id)
+
+    assert.deepEqual([...grouped].sort(), [...labelled].sort())
+    assert.equal(new Set(grouped).size, grouped.length, '分组不能同时属于两个模式')
+  })
+
+  /*
+   * 任务工作台是两类工作共同的入口，渲染在模式切换器之上。它一旦被划进某个
+   * 模式，切到另一侧就会消失——而那是任何时候都要能点到的地方。
+   */
+  it('keeps the shared entry outside both modes', () => {
+    const modeless = getModelessNavigationGroups(navigationGroups)
+
+    assert.deepEqual(
+      modeless.flatMap((group) => group.items).map((item) => item.section),
+      ['dashboard'],
     )
-    assert.ok(!viewerGroups.includes('analysis'))
-    assert.ok(getNavigationGroupsForRole('analyst').map((g) => g.id).includes('analysis'))
+    for (const group of modeless) {
+      assert.equal(group.label, undefined, `${group.id} 不应有分组头`)
+    }
+  })
+
+  it('hides matching from a role without analysis.run', () => {
+    const sections = getNavigationGroupsForRole('viewer')
+      .flatMap((group) => group.items)
+      .map((item) => item.section)
+
+    assert.ok(!sections.includes('matching'))
+    assert.ok(sections.includes('dashboard'))
   })
 
   it('denies every gated section when no workspace is selected', () => {

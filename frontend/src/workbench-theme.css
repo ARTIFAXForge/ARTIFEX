@@ -14,15 +14,19 @@
    */
 
   /* 侧栏：冻结主界面 rail 与资源页 rail 共用 */
-  --artifex-sidebar-bg: var(--n-50);
-  --artifex-sidebar-border: var(--n-200);
-  --artifex-sidebar-text: var(--n-800);
-  --artifex-sidebar-muted: var(--n-600);
-  --artifex-sidebar-subtle: var(--n-600);
+  /*
+   * 侧边栏走独立令牌：暗色下它比主内容更深，文字带一点棕米黄，和纯中性的
+   * 工作区拉开材质差别。挂中性阶梯会让明度关系在暗色下反过来。
+   */
+  --artifex-sidebar-bg: var(--sidebar-bg);
+  --artifex-sidebar-border: var(--sidebar-line);
+  --artifex-sidebar-text: var(--sidebar-ink);
+  --artifex-sidebar-muted: var(--sidebar-ink-soft);
+  --artifex-sidebar-subtle: var(--sidebar-ink-soft);
   --artifex-sidebar-disabled: var(--n-400);
-  --artifex-sidebar-active: var(--n-900);
-  --artifex-sidebar-item-bg: var(--n-0);
-  --artifex-sidebar-item-border: var(--n-200);
+  --artifex-sidebar-active: var(--sidebar-ink-strong);
+  --artifex-sidebar-item-bg: var(--sidebar-item-hover);
+  --artifex-sidebar-item-border: transparent;
 
   /*
    * `motion-*` 是早期方案留下的命名。其中 --motion-blue / --motion-violet /
@@ -52,7 +56,7 @@
   --motion-radius-lg: var(--radius-lg);
   --motion-shadow: var(--elevation-raised);
   --motion-shadow-hover: var(--elevation-float);
-  --motion-focus: 0 0 0 3px rgba(143, 85, 70, 0.16);
+  --motion-focus: var(--focus-glow);
 }
 
 html,
@@ -282,8 +286,8 @@ option {
 .workspace-resource-rail nav .workspace-resource-rail__nav-item:hover:not(:disabled),
 .workspace-resource-rail nav .workspace-resource-rail__nav-item.is-active {
   color: var(--artifex-text-primary);
-  background: rgba(255, 253, 249, 0.72);
-  border-color: var(--artifex-divider);
+  background: var(--artifex-sidebar-item-bg);
+  border-color: transparent;
 }
 
 .workspace-resource-rail nav .workspace-resource-rail__nav-item.is-active {

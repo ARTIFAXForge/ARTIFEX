@@ -13,11 +13,11 @@
 }
 
 .import-task-detail-dialog progress::-webkit-progress-value {
-  background: var(--artifex-brand);
+  background: var(--n-500);
 }
 
 .import-task-detail-dialog progress::-moz-progress-bar {
-  background: var(--artifex-brand);
+  background: var(--n-500);
 }
 
 .import-task-detail-dialog {

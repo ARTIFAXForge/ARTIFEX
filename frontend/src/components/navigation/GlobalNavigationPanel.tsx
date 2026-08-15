@@ -167,7 +167,8 @@ export function GlobalNavigationPanel({
             <div className="global-navigation-groups">
               {filteredGroups.map((group) => (
                 <section key={group.id}>
-                  <h3>{group.label}</h3>
+                  {/* 无标题的组是置顶常驻区，抽屉里同样不给分组头 */}
+                  {group.label && <h3>{group.label}</h3>}
                   <ul>
                     {group.items.map((item) => (
                       <li key={item.id}>

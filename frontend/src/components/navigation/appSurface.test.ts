@@ -57,7 +57,7 @@ describe('resource workspace presentation safeguards', () => {
     assert.doesNotMatch(resourceWorkspaceStyles, /\.rw-run-card__metrics\s*\{/)
   })
 
-  it('keeps solid focus outlines when color-mix is unsupported', () => {
+  it('draws focus rings from tokens rather than color-mix', () => {
     const interactiveFocusRule = resourceWorkspaceStyles.match(
       /\.resource-page :is\(button, input, select, textarea, summary, a\):focus-visible,\s*\.rw-drawer :is\(button, input, select, textarea, summary, a\):focus-visible\s*\{([^}]*)\}/,
     )
@@ -67,13 +67,14 @@ describe('resource workspace presentation safeguards', () => {
 
     assert.ok(interactiveFocusRule)
     assert.ok(fieldFocusRule)
+    // 焦点必须可见，且不能依赖 color-mix 支持——令牌只用 rgb() 通道语法。
+    assert.match(interactiveFocusRule[1], /outline\s*:\s*var\(--focus-ring\)/)
     assert.match(
       interactiveFocusRule[1],
-      /outline\s*:\s*2px solid var\(--rw-accent\);\s*outline\s*:\s*2px solid color-mix/,
+      /outline-offset\s*:\s*var\(--focus-offset\)/,
     )
-    assert.match(
-      fieldFocusRule[1],
-      /outline\s*:\s*3px solid var\(--rw-accent-soft\);\s*outline\s*:\s*3px solid color-mix/,
-    )
+    assert.match(fieldFocusRule[1], /box-shadow\s*:\s*var\(--focus-glow\)/)
+    assert.doesNotMatch(interactiveFocusRule[1], /color-mix/)
+    assert.doesNotMatch(fieldFocusRule[1], /color-mix/)
   })
 })
