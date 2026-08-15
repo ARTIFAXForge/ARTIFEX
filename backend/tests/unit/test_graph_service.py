@@ -189,8 +189,16 @@ def test_read_field_graph_raises_when_missing() -> None:
 def test_read_full_graph_returns_nodes_edges_and_stats() -> None:
     transaction = _FakeNeoTransaction()
     transaction.script_result(_FakeNeoResult(records=[
-        {"labels": ["Job"], "properties": {"job_id": "j1"}},
-        {"labels": ["Skill"], "properties": {"skill_id": "s1"}},
+        {
+            "element_id": "4:xxx:1",
+            "labels": ["Job"],
+            "properties": {"job_id": "j1"},
+        },
+        {
+            "element_id": "4:xxx:2",
+            "labels": ["Skill"],
+            "properties": {"skill_id": "s1"},
+        },
     ]))
     transaction.script_result(_FakeNeoResult(records=[
         {
@@ -222,6 +230,13 @@ def test_read_full_graph_returns_nodes_edges_and_stats() -> None:
     assert result["edges"][0]["rel_type"] == "REQUIRES"
     assert result["edges"][0]["properties"]["type"] == "REQUIRES"
     assert result["stats"]["job_count"] == 1
+
+    # 每个节点必须带 element_id，否则边的两个端点无法关联回节点，导出图无法绘制。
+    node_element_ids = {node["element_id"] for node in result["nodes"]}
+    assert node_element_ids == {"4:xxx:1", "4:xxx:2"}
+    edge = result["edges"][0]
+    assert edge["source_element_id"] in node_element_ids
+    assert edge["target_element_id"] in node_element_ids
 
 
 def _make_service() -> tuple[GraphService, MagicMock, MagicMock]:
