@@ -22,6 +22,7 @@ import {
   getGraphSnapshotExport,
   getJobGraph,
 } from './api'
+import { GraphCanvas } from './GraphCanvas'
 import {
   getSnapshotDownloadFileName,
   serializeSnapshotExport,
@@ -784,6 +785,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
                     <div><dt>关系</dt><dd>{snapshotExportState.data.edges.length}</dd></div>
                     <div><dt>创建时间</dt><dd>{formatDateTime(snapshotExportState.data.created_at)}</dd></div>
                   </dl>
+                  <GraphCanvas snapshot={snapshotExportState.data} />
                   <div className="graphs-export-collections">
                     <details>
                       <summary>节点列表（{snapshotExportState.data.nodes.length}）</summary>

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  applyGraphFilters,
+  buildGraphModel,
+  emptyGraphFilters,
+  layoutGraph,
+  summariseGraph,
+} from './graphModel.ts'
+import type { GraphSnapshotExport } from './types.ts'
+
+function snapshot(
+  overrides: Partial<GraphSnapshotExport> = {},
+): GraphSnapshotExport {
+  return {
+    snapshot_id: 'snapshot_test',
+    label: null,
+    created_at: '2026-08-15T00:00:00Z',
+    nodes: [
+      {
+        element_id: 'n1',
+        labels: ['Job'],
+        properties: { job_id: 'job_ai', name: 'AI 应用工程师', level: 'junior' },
+      },
+      {
+        element_id: 'n2',
+        labels: ['Skill'],
+        properties: { skill_id: 'skill_python', name: 'Python', category: 'software_development' },
+      },
+      {
+        element_id: 'n3',
+        labels: ['Skill'],
+        properties: { skill_id: 'skill_rag', name: 'RAG', category: 'data_ai' },
+      },
+      {
+        element_id: 'n4',
+        labels: ['Field'],
+        properties: { code: 'artificial_intelligence', display_name: '人工智能' },
+      },
+    ],
+    edges: [
+      { source_element_id: 'n1', target_element_id: 'n2', relationship_id: 'r1', rel_type: 'REQUIRES', properties: { weight: 0.9 } },
+      { source_element_id: 'n1', target_element_id: 'n3', relationship_id: 'r2', rel_type: 'PREFERS', properties: { weight: 0.6 } },
+      { source_element_id: 'n1', target_element_id: 'n4', relationship_id: 'r3', rel_type: 'BELONGS_TO_FIELD', properties: {} },
+    ],
+    stats: {
+      job_count: 1, skill_count: 2, field_count: 1,
+      evidence_count: 0, source_count: 0, edge_count: 3,
+    },
+    ...overrides,
+  }
+}
+
+test('buildGraphModel 按标签分类并取每类节点的展示名', () => {
+  const model = buildGraphModel(snapshot())
+  assert.equal(model.nodes.length, 4)
+  assert.deepEqual(
+    model.nodes.map((node) => [node.kind, node.label]),
+    [
+      ['Job', 'AI 应用工程师'],
+      ['Skill', 'Python'],
+      ['Skill', 'RAG'],
+      ['Field', '人工智能'],
+    ],
+  )
+  assert.equal(model.edges.length, 3)
+  assert.equal(model.danglingEdgeCount, 0)
+})
+
+test('buildGraphModel 把技术栈与级别提到节点上供切换视图使用', () => {
+  const model = buildGraphModel(snapshot())
+  const job = model.nodes.find((node) => node.kind === 'Job')
+  const python = model.nodes.find((node) => node.label === 'Python')
+  assert.equal(job?.jobLevel, 'junior')
+  assert.equal(job?.skillCategory, null)
+  assert.equal(python?.skillCategory, 'software_development')
+  assert.equal(python?.jobLevel, null)
+})
+
+test('节点缺少 element_id 时边无法关联，必须计入 danglingEdgeCount 而不是静默丢弃', () => {
+  const broken = snapshot({
+    nodes: snapshot().nodes.map(({ labels, properties }) => ({ labels, properties })),
+  })
+  const model = buildGraphModel(broken)
+  assert.equal(model.nodes.length, 4)
+  assert.equal(model.edges.length, 0)
+  assert.equal(model.danglingEdgeCount, 3)
+})
+
+test('applyGraphFilters 按技术栈筛选只影响技能，不连带隐藏岗位与领域', () => {
+  const model = buildGraphModel(snapshot())
+  const filters = emptyGraphFilters(model)
+  filters.skillCategories = new Set(['data_ai'])
+  const filtered = applyGraphFilters(model, filters)
+  assert.deepEqual(
+    filtered.nodes.map((node) => node.label).sort(),
+    ['AI 应用工程师', 'RAG', '人工智能'],
+  )
+  // Python 被筛掉后，指向它的 REQUIRES 边也必须一起消失。
+  assert.deepEqual(filtered.edges.map((edge) => edge.relType).sort(), ['BELONGS_TO_FIELD', 'PREFERS'])
+})
+
+test('applyGraphFilters 按级别筛选只影响岗位', () => {
+  const model = buildGraphModel(snapshot())
+  const filters = emptyGraphFilters(model)
+  filters.jobLevels = new Set(['senior'])
+  const filtered = applyGraphFilters(model, filters)
+  assert.equal(filtered.nodes.some((node) => node.kind === 'Job'), false)
+  assert.equal(filtered.nodes.filter((node) => node.kind === 'Skill').length, 2)
+  // 岗位没了，所有以岗位为端点的边都不该保留。
+  assert.equal(filtered.edges.length, 0)
+})
+
+test('applyGraphFilters 取消勾选关系类型只隐藏边，不隐藏节点', () => {
+  const model = buildGraphModel(snapshot())
+  const filters = emptyGraphFilters(model)
+  filters.relTypes = new Set(['REQUIRES'])
+  const filtered = applyGraphFilters(model, filters)
+  assert.equal(filtered.nodes.length, 4)
+  assert.deepEqual(filtered.edges.map((edge) => edge.relType), ['REQUIRES'])
+})
+
+test('applyGraphFilters 搜索匹配展示名与属性值', () => {
+  const model = buildGraphModel(snapshot())
+  const filters = emptyGraphFilters(model)
+  filters.search = 'rag'
+  assert.deepEqual(
+    applyGraphFilters(model, filters).nodes.map((node) => node.label),
+    ['RAG'],
+  )
+  filters.search = 'artificial_intelligence'
+  assert.deepEqual(
+    applyGraphFilters(model, filters).nodes.map((node) => node.label),
+    ['人工智能'],
+  )
+})
+
+test('layoutGraph 结果可复现且全部落在画布内', () => {
+  const model = buildGraphModel(snapshot())
+  const first = layoutGraph(model, { width: 800, height: 600, iterations: 60 })
+  const second = layoutGraph(model, { width: 800, height: 600, iterations: 60 })
+  assert.equal(first.size, 4)
+  for (const node of model.nodes) {
+    const a = first.get(node.id)!
+    const b = second.get(node.id)!
+    assert.deepEqual(a, b)
+    assert.ok(Number.isFinite(a.x) && Number.isFinite(a.y))
+    assert.ok(a.x >= 24 && a.x <= 800 - 24)
+    assert.ok(a.y >= 24 && a.y <= 600 - 24)
+  }
+})
+
+test('layoutGraph 处理空图与单节点图', () => {
+  const empty = buildGraphModel(snapshot({ nodes: [], edges: [] }))
+  assert.equal(layoutGraph(empty, { width: 400, height: 300 }).size, 0)
+
+  const single = buildGraphModel(snapshot({
+    nodes: [{ element_id: 'n1', labels: ['Job'], properties: { name: '独立岗位' } }],
+    edges: [],
+  }))
+  const positions = layoutGraph(single, { width: 400, height: 300 })
+  assert.equal(positions.size, 1)
+  assert.ok(Number.isFinite(positions.get('n1')!.x))
+})
+
+test('summariseGraph 按数量倒序统计节点类型与关系类型', () => {
+  const model = buildGraphModel(snapshot())
+  const summary = summariseGraph(model)
+  assert.deepEqual(summary.kinds[0], { kind: 'Skill', count: 2 })
+  assert.equal(summary.relTypes.length, 3)
+  assert.equal(
+    summary.relTypes.reduce((total, item) => total + item.count, 0),
+    3,
+  )
+})
