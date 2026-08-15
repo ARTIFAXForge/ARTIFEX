@@ -33,6 +33,7 @@ import {
 } from './components/navigation/workspaceLocation'
 import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import { AuditLogsPage } from './features/audit/AuditLogsPage'
+import { AgentTestPage } from './features/agent-test/AgentTestPage'
 import { AuthProvider } from './features/auth/AuthProvider'
 import { isSSOBindingCallback } from './features/auth/accountApi'
 import { useAuth } from './features/auth/authContext'
@@ -756,6 +757,36 @@ function WorkbenchRoute() {
   )
 }
 
+function AgentTestRoute() {
+  const auth = useAuth()
+
+  useEffect(() => {
+    if (
+      auth.status !== 'unauthenticated' &&
+      auth.status !== 'bootstrap-required' &&
+      auth.status !== 'unavailable'
+    ) {
+      return
+    }
+
+    const destination = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    replaceLocation(buildLoginHref(destination))
+  }, [auth.status])
+
+  if (auth.status !== 'authenticated' || !auth.user) {
+    return <AuthLoadingPage />
+  }
+  if (!auth.currentWorkspace) return <NoWorkspacePage />
+
+  return (
+    <AgentTestPage
+      key={`${auth.currentWorkspace.workspace_id}:${auth.contextVersion}`}
+      user={auth.user}
+      currentWorkspace={auth.currentWorkspace}
+    />
+  )
+}
+
 function App() {
   const [pathname, setPathname] = useState(() => window.location.pathname)
 
@@ -770,7 +801,9 @@ function App() {
   const surface = getAppSurface(pathname)
   return (
     <AuthProvider>
-      {surface === 'workbench' ? (
+      {surface === 'agent-test' ? (
+        <AgentTestRoute />
+      ) : surface === 'workbench' ? (
         <WorkbenchRoute />
       ) : surface === 'invitation' ? (
         <InvitationRoute />

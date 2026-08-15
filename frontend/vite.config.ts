@@ -65,6 +65,14 @@ export default defineConfig(({ mode }) => {
             env.ARTIFEX_API_PROXY_TARGET ??
             'http://127.0.0.1:8000',
           changeOrigin: true,
+          ws: true,
+          configure(proxy) {
+            proxy.on('proxyReqWs', (proxyRequest, request) => {
+              if (request.headers.host) {
+                proxyRequest.setHeader('Host', request.headers.host)
+              }
+            })
+          },
         },
       },
     },
