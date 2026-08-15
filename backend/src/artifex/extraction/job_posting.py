@@ -343,17 +343,27 @@ class JobExtractionError(RuntimeError):
 
 
 class JobPostingExtractor:
-    def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        settings: Settings,
+        *,
+        prompt_instructions: str | None = None,
+        prompt_version: str | None = None,
+    ) -> None:
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname
         self.output_strategy = runtime.output_strategy
         self.runtime_version = RUNTIME_VERSION
         self.graph_version = GRAPH_VERSION
-        self.prompt_version = PROMPT_VERSION
+        self.prompt_version = prompt_version or PROMPT_VERSION
         self.schema_version = SCHEMA_VERSION
         self.extractor_version = EXTRACTOR_VERSION
         self._runtime = runtime
+        self._prompt_instructions = (
+            prompt_instructions or JOB_POSTING_EXTRACTION_INSTRUCTIONS
+        )
         self._model_settings = build_llm_model_settings(settings)
         self._retries = settings.llm_max_retries
         self._run_timeout_seconds = settings.llm_timeout_seconds * max(
@@ -410,7 +420,7 @@ class JobPostingExtractor:
             async with asyncio.timeout(self._run_timeout_seconds):
                 run_result = await self._runtime.run(
                     output_type=JobExtractionResult,
-                    instructions=JOB_POSTING_EXTRACTION_INSTRUCTIONS,
+                    instructions=self._prompt_instructions,
                     prompt=render_job_posting_extraction_prompt(prompt_payload),
                     validation_context=self._validation_context(dependencies),
                     output_validator=_canonicalize_extracted_skills,

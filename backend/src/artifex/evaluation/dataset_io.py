@@ -12,7 +12,20 @@ from artifex.evaluation.dataset_models import DatasetRecord
 
 
 def load_json_records(path: Path, *, limit: int | None = None) -> list[DatasetRecord]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() == ".jsonl":
+        items: list[Any] = []
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"{path}:{line_number} 涓嶆槸鍚堟硶 JSONL") from error
+            items.append(item)
+        value: Any = items
+    else:
+        value = json.loads(text)
     if isinstance(value, dict):
         items = value.get("items")
     else:
