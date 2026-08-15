@@ -7,7 +7,11 @@ from urllib.parse import urlparse
 
 from openai import AsyncOpenAI
 
-from artifex.core.settings import Settings
+from artifex.core.settings import (
+    LLMProfileName,
+    LLMProfileSettings,
+    Settings,
+)
 from artifex.llm.runtime import (
     ModelRequestCapabilities,
     OpenAICompatibleRuntime,
@@ -29,6 +33,10 @@ LLMBackend = Literal[
     "together",
     "zai",
 ]
+
+LLM_JOB_COMPONENT = "llm.job"
+LLM_RESUME_COMPONENT = "llm.resume"
+LLM_AGENT_COMPONENT = "llm.agent"
 
 _JSON_OBJECT_BACKENDS: frozenset[LLMBackend] = frozenset(
     {
@@ -276,72 +284,86 @@ def _thinking_model_settings(
 
 
 def build_llm_model_settings(
-    settings: Settings,
+    settings: Settings | LLMProfileSettings,
     *,
     temperature: float | None = None,
+    profile: LLMProfileName = "default",
 ) -> dict[str, Any]:
     """Build request settings while honoring backend-specific constraints."""
-    backend = detect_llm_backend(settings.llm_base_url)
-    resolved_temperature = (
-        settings.llm_temperature if temperature is None else temperature
-    )
+    config = _resolve_llm_profile(settings, profile)
+    backend = detect_llm_backend(config.base_url)
+    resolved_temperature = config.temperature if temperature is None else temperature
     model_settings: dict[str, Any] = {}
 
-    if not _uses_fixed_kimi_temperature(backend, settings.llm_model) and not (
+    if not _uses_fixed_kimi_temperature(backend, config.model) and not (
         backend == "zai" and resolved_temperature == 0
     ):
         model_settings["temperature"] = resolved_temperature
 
-    if settings.llm_thinking_enabled is not None:
-        if (
-            backend == "openai"
-            and _is_official_openai_hostname(
-                _endpoint_hostname(settings.llm_base_url)
-            )
+    if config.thinking_enabled is not None:
+        if backend == "openai" and _is_official_openai_hostname(
+            _endpoint_hostname(config.base_url)
         ):
-            model_settings["thinking"] = settings.llm_thinking_enabled
+            model_settings["thinking"] = config.thinking_enabled
         else:
             model_settings.update(
                 _thinking_model_settings(
                     backend,
-                    settings.llm_model,
-                    settings.llm_thinking_enabled,
+                    config.model,
+                    config.thinking_enabled,
                 )
             )
 
     return model_settings
 
 
-def create_llm_runtime(settings: Settings) -> OpenAICompatibleRuntime:
-    """Create the application-scoped LangGraph LLM runtime."""
+def create_llm_runtime(
+    settings: Settings | LLMProfileSettings,
+    *,
+    profile: LLMProfileName = "default",
+) -> OpenAICompatibleRuntime:
+    """Create one application-scoped runtime for a resolved LLM profile."""
+    config = _resolve_llm_profile(settings, profile)
     client = AsyncOpenAI(
-        api_key=settings.llm_api_key.get_secret_value(),
-        base_url=settings.llm_base_url,
-        timeout=settings.llm_timeout_seconds,
-        max_retries=settings.llm_max_retries,
+        api_key=config.api_key.get_secret_value(),
+        base_url=config.base_url,
+        timeout=config.timeout_seconds,
+        max_retries=config.max_retries,
     )
-    backend = detect_llm_backend(settings.llm_base_url)
-    endpoint_hostname = _endpoint_hostname(settings.llm_base_url) or "openai-compatible"
+    backend = detect_llm_backend(config.base_url)
+    endpoint_hostname = _endpoint_hostname(config.base_url) or "openai-compatible"
     return OpenAICompatibleRuntime(
         client,
-        model_name=settings.llm_model,
+        model_name=config.model,
         provider=backend,
         endpoint_hostname=endpoint_hostname,
         output_strategy=structured_output_strategy(
             backend,
-            settings.llm_model,
+            config.model,
             endpoint_hostname=endpoint_hostname,
         ),
         request_capabilities=model_request_capabilities(
             backend,
-            settings.llm_model,
+            config.model,
             endpoint_hostname=endpoint_hostname,
         ),
     )
 
 
+def _resolve_llm_profile(
+    settings: Settings | LLMProfileSettings,
+    profile: LLMProfileName,
+) -> LLMProfileSettings:
+    if isinstance(settings, LLMProfileSettings):
+        return settings
+    return settings.llm_profile(profile)
+
+
 __all__ = [
     "LLMBackend",
+    "LLM_AGENT_COMPONENT",
+    "LLM_JOB_COMPONENT",
+    "LLM_RESUME_COMPONENT",
     "build_llm_model_settings",
     "create_llm_runtime",
     "detect_llm_backend",

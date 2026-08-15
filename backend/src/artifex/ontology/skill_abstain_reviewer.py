@@ -124,6 +124,7 @@ class SkillAbstainReviewer:
         settings: Settings,
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
+        llm_config = settings.llm_profile("resume")
         self.model_name = runtime.model_name
         self.prompt_version = SKILL_PAIR_REVIEW_PROMPT_VERSION
         self.enabled = settings.skill_resolution_llm_enabled
@@ -133,13 +134,13 @@ class SkillAbstainReviewer:
         self._contexts_per_skill = settings.skill_resolution_llm_contexts_per_skill
         self._max_prompt_chars = settings.skill_resolution_llm_max_prompt_chars
         self.policy_fingerprint = _policy_fingerprint(
-            model_name=settings.llm_model,
+            model_name=llm_config.model,
             runtime_model_name=runtime.model_name,
             runtime_provider=runtime.provider,
-            base_url=settings.llm_base_url,
+            base_url=llm_config.base_url,
             prompt_version=self.prompt_version,
             exact_threshold=self._exact_threshold,
-            thinking_enabled=settings.llm_thinking_enabled,
+            thinking_enabled=llm_config.thinking_enabled,
             batch_size=self._batch_size,
             contexts_per_skill=self._contexts_per_skill,
             max_prompt_chars=self._max_prompt_chars,
@@ -156,14 +157,14 @@ class SkillAbstainReviewer:
         self._capacity_limiter = capacity_limiter or LLMCapacityLimiter(
             settings.llm_concurrency
         )
-        self._run_timeout_seconds = settings.llm_timeout_seconds * max(
-            settings.llm_max_retries + 1,
+        self._run_timeout_seconds = llm_config.timeout_seconds * max(
+            llm_config.max_retries + 1,
             1,
         )
         self._runtime = runtime
-        self._retries = settings.llm_max_retries
+        self._retries = llm_config.max_retries
         self._model_settings = build_llm_model_settings(
-            settings,
+            llm_config,
             temperature=0.0,
         )
         self._model_settings["max_tokens"] = (

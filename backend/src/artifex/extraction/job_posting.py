@@ -344,6 +344,7 @@ class JobExtractionError(RuntimeError):
 
 class JobPostingExtractor:
     def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
+        llm_config = settings.llm_profile("job")
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname
@@ -354,10 +355,10 @@ class JobPostingExtractor:
         self.schema_version = SCHEMA_VERSION
         self.extractor_version = EXTRACTOR_VERSION
         self._runtime = runtime
-        self._model_settings = build_llm_model_settings(settings)
-        self._retries = settings.llm_max_retries
-        self._run_timeout_seconds = settings.llm_timeout_seconds * max(
-            settings.llm_max_retries + 1,
+        self._model_settings = build_llm_model_settings(llm_config)
+        self._retries = llm_config.max_retries
+        self._run_timeout_seconds = llm_config.timeout_seconds * max(
+            llm_config.max_retries + 1,
             1,
         )
 

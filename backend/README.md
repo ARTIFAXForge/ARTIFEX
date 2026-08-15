@@ -76,6 +76,7 @@ cp .env.example .env
 
 ```dotenv
 # LLM
+# 兼容回退配置；未填写某个业务 profile 的字段时使用。
 ARTIFEX_LLM_BASE_URL=https://api.deepseek.com
 ARTIFEX_LLM_API_KEY=your_llm_api_key
 ARTIFEX_LLM_MODEL=deepseek-v4-flash
@@ -85,6 +86,33 @@ ARTIFEX_LLM_TEMPERATURE=0.0
 ARTIFEX_LLM_THINKING_ENABLED=
 ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
+
+# JD 岗位抽取与岗位字段重分类
+ARTIFEX_JOB_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_JOB_LLM_API_KEY=your_job_llm_api_key
+ARTIFEX_JOB_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_JOB_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_JOB_LLM_MAX_RETRIES=2
+ARTIFEX_JOB_LLM_TEMPERATURE=0.0
+ARTIFEX_JOB_LLM_THINKING_ENABLED=false
+
+# 简历抽取与 Skill 合并/ABSTAIN 复核（两者共用此 profile）
+ARTIFEX_RESUME_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_RESUME_LLM_API_KEY=your_resume_llm_api_key
+ARTIFEX_RESUME_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_RESUME_LLM_MAX_RETRIES=2
+ARTIFEX_RESUME_LLM_TEMPERATURE=0.0
+ARTIFEX_RESUME_LLM_THINKING_ENABLED=false
+
+# Agent Planner / durable Agent Run
+ARTIFEX_AGENT_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_AGENT_LLM_API_KEY=your_agent_llm_api_key
+ARTIFEX_AGENT_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_AGENT_LLM_MAX_RETRIES=2
+ARTIFEX_AGENT_LLM_TEMPERATURE=0.0
+ARTIFEX_AGENT_LLM_THINKING_ENABLED=false
 
 # Import worker
 ARTIFEX_EXTRACTION_TASK_CONCURRENCY=200
@@ -160,14 +188,24 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 | `ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS` | LLM 健康检查成功结果缓存秒数 | `300` |
 | `ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS` | LLM 健康检查失败结果缓存秒数 | `30` |
 
+业务调用已经按三个 runtime component 分流：
+
+- `JOB`：岗位 JD 抽取、岗位字段重分类；
+- `RESUME`：简历抽取，Skill 合并/ABSTAIN 复核也固定使用这一组；
+- `AGENT`：Agent Planner 和 durable Agent Run。
+
+每组支持相同的 `BASE_URL`、`API_KEY`、`MODEL`、`TIMEOUT_SECONDS`、`MAX_RETRIES`、
+`TEMPERATURE`、`THINKING_ENABLED` 后缀。profile 未填写的字段回退到对应的
+`ARTIFEX_LLM_*` 旧配置，因此可以逐组迁移。健康检查使用 `AGENT` profile。
+
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
 `GET /api/v1/health/dependencies` 会真实检查 LLM，但会按上述窗口缓存结果，并对
 缓存过期后的并发探针做单次合并，避免常规健康检查反复消耗 Token。
 
 #### 自动选择 LLM 后端
 
-运行时会根据 `ARTIFEX_LLM_BASE_URL` 的 hostname 标记 Provider，并选择请求参数与
-结构化输出策略，无需新增 `ARTIFEX_LLM_BACKEND`。目前识别：
+运行时会根据每个 profile 的 `*_LLM_BASE_URL` hostname 标记 Provider，并选择请求参数与
+结构化输出策略，无需新增 backend 变量。当前仍识别：
 
 | 后端 | 自动识别的基础地址 | 模型名示例 |
 | --- | --- | --- |
@@ -207,10 +245,10 @@ DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁�
 阿里云百炼的 Qwen 使用 OpenAI 兼容 Chat Completions 接口，例如：
 
 ```dotenv
-ARTIFEX_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-ARTIFEX_LLM_API_KEY=your_dashscope_api_key
-ARTIFEX_LLM_MODEL=qwen3.5-plus
-ARTIFEX_LLM_THINKING_ENABLED=false
+ARTIFEX_JOB_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+ARTIFEX_JOB_LLM_API_KEY=your_dashscope_api_key
+ARTIFEX_JOB_LLM_MODEL=qwen3.5-plus
+ARTIFEX_JOB_LLM_THINKING_ENABLED=false
 ```
 
 运行时会识别百炼中国站、国际站、美国站及工作空间地域域名。Qwen 3.5 使用
@@ -957,7 +995,7 @@ JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一
 失败时，脚本默认最多执行 3 次 import attempt，后续只重试失败项，已成功项不会重复
 调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
 可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
-`ARTIFEX_LLM_TIMEOUT_SECONDS * (ARTIFEX_LLM_MAX_RETRIES + 1)`，避免流式响应持续
+`ARTIFEX_JOB_LLM_TIMEOUT_SECONDS * (ARTIFEX_JOB_LLM_MAX_RETRIES + 1)`，避免流式响应持续
 回传时无限阻塞整批任务。
 
 每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：

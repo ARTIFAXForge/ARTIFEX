@@ -44,7 +44,7 @@ class HealthCheckService:
         self._qdrant_manager = qdrant_manager
         self._llm_runtime = llm_runtime
         self._llm_health_model_settings = build_llm_model_settings(
-            settings,
+            settings.llm_profile("agent"),
             temperature=0.0,
         )
         self._neo4j_database = settings.neo4j_db

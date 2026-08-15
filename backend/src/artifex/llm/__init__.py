@@ -6,6 +6,9 @@ from artifex.llm.embeddings import (
 )
 from artifex.llm.model import (
     LLMBackend,
+    LLM_AGENT_COMPONENT,
+    LLM_JOB_COMPONENT,
+    LLM_RESUME_COMPONENT,
     build_llm_model_settings,
     create_llm_runtime,
     detect_llm_backend,
@@ -30,6 +33,9 @@ from artifex.llm.runtime import (
 
 __all__ = [
     "LLMCapacityLimiter",
+    "LLM_AGENT_COMPONENT",
+    "LLM_JOB_COMPONENT",
+    "LLM_RESUME_COMPONENT",
     "EmbeddingError",
     "EmbeddingProvider",
     "OpenAIEmbeddingProvider",

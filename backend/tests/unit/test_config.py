@@ -15,6 +15,27 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_MAX_RETRIES",
     "ARTIFEX_LLM_TEMPERATURE",
     "ARTIFEX_LLM_THINKING_ENABLED",
+    "ARTIFEX_JOB_LLM_BASE_URL",
+    "ARTIFEX_JOB_LLM_API_KEY",
+    "ARTIFEX_JOB_LLM_MODEL",
+    "ARTIFEX_JOB_LLM_TIMEOUT_SECONDS",
+    "ARTIFEX_JOB_LLM_MAX_RETRIES",
+    "ARTIFEX_JOB_LLM_TEMPERATURE",
+    "ARTIFEX_JOB_LLM_THINKING_ENABLED",
+    "ARTIFEX_RESUME_LLM_BASE_URL",
+    "ARTIFEX_RESUME_LLM_API_KEY",
+    "ARTIFEX_RESUME_LLM_MODEL",
+    "ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS",
+    "ARTIFEX_RESUME_LLM_MAX_RETRIES",
+    "ARTIFEX_RESUME_LLM_TEMPERATURE",
+    "ARTIFEX_RESUME_LLM_THINKING_ENABLED",
+    "ARTIFEX_AGENT_LLM_BASE_URL",
+    "ARTIFEX_AGENT_LLM_API_KEY",
+    "ARTIFEX_AGENT_LLM_MODEL",
+    "ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS",
+    "ARTIFEX_AGENT_LLM_MAX_RETRIES",
+    "ARTIFEX_AGENT_LLM_TEMPERATURE",
+    "ARTIFEX_AGENT_LLM_THINKING_ENABLED",
     "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_CONCURRENCY",
@@ -289,6 +310,79 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.postgres_max_overflow == 5
     assert settings.postgres_pool_timeout_seconds == 30.0
     assert settings.postgres_pool_recycle_seconds == 1800
+
+
+def test_settings_resolve_three_llm_profiles() -> None:
+    settings = _settings_for_auth(
+        job_llm_base_url="https://job.example/v1",
+        job_llm_api_key="job-key",
+        job_llm_model="job-model",
+        job_llm_timeout_seconds=11,
+        job_llm_max_retries=1,
+        job_llm_temperature=0.1,
+        job_llm_thinking_enabled=False,
+        resume_llm_base_url="https://resume.example/v1",
+        resume_llm_api_key="resume-key",
+        resume_llm_model="resume-model",
+        resume_llm_timeout_seconds=22,
+        resume_llm_max_retries=2,
+        resume_llm_temperature=0.2,
+        resume_llm_thinking_enabled=True,
+        agent_llm_base_url="https://agent.example/v1",
+        agent_llm_api_key="agent-key",
+        agent_llm_model="agent-model",
+        agent_llm_timeout_seconds=33,
+        agent_llm_max_retries=3,
+        agent_llm_temperature=0.3,
+        agent_llm_thinking_enabled=None,
+    )
+
+    job = settings.llm_profile("job")
+    resume = settings.llm_profile("resume")
+    agent = settings.llm_profile("agent")
+
+    assert (job.base_url, job.model, job.api_key.get_secret_value()) == (
+        "https://job.example/v1",
+        "job-model",
+        "job-key",
+    )
+    assert (resume.base_url, resume.model, resume.max_retries) == (
+        "https://resume.example/v1",
+        "resume-model",
+        2,
+    )
+    assert (agent.base_url, agent.model, agent.timeout_seconds) == (
+        "https://agent.example/v1",
+        "agent-model",
+        33.0,
+    )
+    assert settings.llm_profile("default").model == "example-model"
+
+
+def test_settings_accept_role_only_llm_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    for profile, model in (
+        ("JOB", "job-model"),
+        ("RESUME", "resume-model"),
+        ("AGENT", "agent-model"),
+    ):
+        monkeypatch.setenv(
+            f"ARTIFEX_{profile}_LLM_BASE_URL",
+            f"https://{profile.lower()}.example/v1",
+        )
+        monkeypatch.setenv(f"ARTIFEX_{profile}_LLM_API_KEY", f"{profile.lower()}-key")
+        monkeypatch.setenv(f"ARTIFEX_{profile}_LLM_MODEL", model)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.llm_model == "job-model"
+    assert settings.llm_profile("job").model == "job-model"
+    assert settings.llm_profile("resume").model == "resume-model"
+    assert settings.llm_profile("agent").model == "agent-model"
 
 
 def test_settings_read_ocr_limits(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -751,6 +845,17 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_LLM_MAX_RETRIES=" in example
     assert "ARTIFEX_LLM_TEMPERATURE=" in example
     assert "ARTIFEX_LLM_THINKING_ENABLED=" in example
+    for prefix in ("JOB", "RESUME", "AGENT"):
+        for suffix in (
+            "BASE_URL",
+            "API_KEY",
+            "MODEL",
+            "TIMEOUT_SECONDS",
+            "MAX_RETRIES",
+            "TEMPERATURE",
+            "THINKING_ENABLED",
+        ):
+            assert f"ARTIFEX_{prefix}_LLM_{suffix}=" in example
     assert "ARTIFEX_EXTRACTION_TASK_CONCURRENCY=" in example
     assert "ARTIFEX_LLM_CONCURRENCY=" in example
     assert "ARTIFEX_DB_OPERATION_CONCURRENCY=" in example
