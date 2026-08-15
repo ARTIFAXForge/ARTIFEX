@@ -186,16 +186,81 @@
 
 /* ---- 画布 ---- */
 
-.graph-canvas__stage {
+.graph-canvas__pivot-bar {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  min-block-size: 24px;
+}
+
+.graph-canvas__pivot-empty {
+  color: var(--n-400);
+  font-size: var(--text-2xs);
+}
+
+.graph-canvas__pivot-chip {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2);
+  padding: 3px var(--space-2) 3px var(--space-3);
+  border-radius: 999px;
+  background: var(--n-50);
+  color: var(--n-600);
+  font-size: var(--text-2xs);
+}
+
+.graph-canvas__pivot-chip strong {
+  color: var(--n-900);
+}
+
+.graph-canvas__pivot-chip button {
+  display: inline-flex;
+  min-block-size: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--n-500);
+  cursor: pointer;
+}
+
+.graph-canvas__pivot-chip button:hover {
+  background: var(--n-150);
+}
+
+.graph-canvas__hops {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--n-400);
+  font-size: var(--text-2xs);
+}
+
+.graph-canvas__hops button {
+  min-block-size: 0;
+  padding: 3px var(--space-2);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--n-500);
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}
+
+.graph-canvas__hops button:hover {
+  background: var(--n-50);
+}
+
+.graph-canvas__hops button.is-active {
+  background: var(--n-100);
+  color: var(--n-900);
 }
 
 .graph-canvas__svg {
   inline-size: 100%;
   block-size: auto;
-  aspect-ratio: 1200 / 760;
+  aspect-ratio: 1100 / 700;
   border-radius: 10px;
   background: var(--n-25);
 }
@@ -206,28 +271,31 @@
   font-size: var(--text-2xs);
 }
 
+/* 跳数环：给“离支点多远”一个可读的刻度，不参与交互。 */
+.graph-canvas__ring {
+  fill: none;
+  stroke: var(--n-150);
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+}
+
 .graph-canvas__edge {
   stroke: var(--n-300);
-  stroke-width: 0.7;
-  opacity: 0.55;
+  stroke-width: 0.8;
+  opacity: 0.5;
 }
 
-/* 有聚焦时，无关连线退到背景里，只留下这一层邻接关系。 */
-.graph-canvas__svg.has-focus .graph-canvas__edge {
-  opacity: 0.16;
-}
-
-.graph-canvas__svg.has-focus .graph-canvas__edge.is-active {
-  stroke: #3f7fd0;
-  stroke-width: 1.6;
-  opacity: 0.9;
+/* 支点的辐条是星状图的主结构，必须比其余连线明显。 */
+.graph-canvas__edge.is-spoke {
+  stroke: #6f9ce0;
+  stroke-width: 1.5;
+  opacity: 0.85;
 }
 
 .graph-canvas__node circle {
   cursor: pointer;
   stroke: var(--n-0);
   stroke-width: 1.2;
-  transition: fill 120ms ease;
 }
 
 .graph-canvas__node circle:focus-visible {
@@ -235,28 +303,26 @@
   outline-offset: 2px;
 }
 
-/* 常态用柔色，避免整张图刺眼。 */
-.graph-canvas__node--job circle { fill: #b9d0ee; }
-.graph-canvas__node--field circle { fill: #d3c7ee; }
-.graph-canvas__node--skill circle { fill: #b4ddc9; }
-.graph-canvas__node--evidence circle { fill: #ecd9b4; }
-.graph-canvas__node--source circle { fill: #dedad4; }
-.graph-canvas__node--unknown circle { fill: var(--n-200); }
+.graph-canvas__node--job circle { fill: #6f9ce0; }
+.graph-canvas__node--field circle { fill: #a892dd; }
+.graph-canvas__node--skill circle { fill: #74bfa0; }
+.graph-canvas__node--evidence circle { fill: #d9b273; }
+.graph-canvas__node--source circle { fill: #b9b3aa; }
+.graph-canvas__node--unknown circle { fill: var(--n-300); }
 
-.graph-canvas__svg.has-focus .graph-canvas__node circle {
-  opacity: 0.35;
-}
+/*
+ * 强度随跳数递减，这是 ego 网络可视化的通行做法：距离既编码在半径上，
+ * 也编码在视觉强度上，越外圈越退到背景里。
+ */
+.graph-canvas__svg.is-ego .graph-canvas__node.is-hop-1 circle { opacity: 1; }
+.graph-canvas__svg.is-ego .graph-canvas__node.is-hop-2 circle { opacity: 0.55; }
+.graph-canvas__svg.is-ego .graph-canvas__node.is-hop-3 circle { opacity: 0.3; }
 
-/* 聚焦节点与它的直接邻居：恢复不透明并加重颜色。 */
-.graph-canvas__svg.has-focus .graph-canvas__node.is-neighbour circle,
-.graph-canvas__svg.has-focus .graph-canvas__node.is-focus circle {
+.graph-canvas__node.is-pivot circle {
+  fill: #1f4a89;
+  stroke: var(--n-0);
+  stroke-width: 3;
   opacity: 1;
-  fill: #2f6fd0;
-}
-
-.graph-canvas__node.is-focus circle {
-  stroke: var(--n-900);
-  stroke-width: 2.5;
 }
 
 .graph-canvas__node text {
@@ -270,6 +336,12 @@
   stroke: var(--n-0);
   stroke-width: 3.5px;
   stroke-linejoin: round;
+}
+
+.graph-canvas__node.is-pivot text {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--n-900);
 }
 
 .graph-canvas__empty {
@@ -376,6 +448,26 @@
 }
 
 .graph-canvas__dialog-body header button:hover {
+  background: var(--n-50);
+}
+
+.graph-canvas__pivot-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  min-block-size: 0;
+  padding: 5px var(--space-3);
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  background: var(--n-0);
+  color: var(--btn-ink);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.graph-canvas__pivot-action:hover {
+  border-color: var(--btn-line-hover);
   background: var(--n-50);
 }
 

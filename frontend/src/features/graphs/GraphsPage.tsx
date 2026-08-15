@@ -9,6 +9,7 @@ import {
   Download,
   Network,
   Search,
+  X,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
 import {
@@ -448,6 +449,9 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
   const [workspaceMode, setWorkspaceMode] = useState<GraphWorkspaceMode>('explore')
   const [queryKind, setQueryKind] = useState<GraphQueryKind>('job')
   const [identifierInput, setIdentifierInput] = useState('')
+  const [isQueryResultOpen, setIsQueryResultOpen] = useState(false)
+  const queryDialogRef = useRef<HTMLDialogElement>(null)
+  const queryBackdropPressRef = useRef(false)
   const [queryState, setQueryState] = useState<GraphQueryState>({
     status: 'idle',
   })
@@ -462,6 +466,14 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
   const [snapshotExportState, setSnapshotExportState] =
     useState<SnapshotExportState>({ status: 'idle' })
   const graphControllerRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const dialog = queryDialogRef.current
+    if (!dialog) return
+    const shouldOpen = isQueryResultOpen && queryState.status === 'success'
+    if (shouldOpen && !dialog.open) dialog.showModal()
+    if (!shouldOpen && dialog.open) dialog.close()
+  }, [isQueryResultOpen, queryState.status])
   const snapshotControllerRef = useRef<AbortController | null>(null)
   const exportControllerRef = useRef<AbortController | null>(null)
 
@@ -510,6 +522,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
           identifier,
           result,
         })
+        setIsQueryResultOpen(true)
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
@@ -742,13 +755,19 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
               {queryState.status === 'loading' && <ResourceFeedback tone="loading">正在读取图谱结构……</ResourceFeedback>}
               {queryState.status === 'error' && <ResourceFeedback tone="error" title="图谱查询失败">{queryState.message}</ResourceFeedback>}
               {queryState.status === 'success' && (
-                <section className="graphs-result-panel">
-                  <div className="graphs-section-heading">
-                    <div><p>{queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}</p><h3>{queryState.identifier}</h3></div>
-                    <span>结构化视图 · 原始属性可展开</span>
-                  </div>
-                  {queryState.result.kind === 'job' ? <JobGraphResult data={queryState.result.data} /> : <FieldGraphResult data={queryState.result.data} />}
-                </section>
+                <ResourceEmpty
+                  title={`${queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}已就绪`}
+                  description={`${queryState.identifier} 的投影结果在弹窗中查看；关闭后可继续查询其他标识。`}
+                  action={(
+                    <button
+                      type="button"
+                      className="graphs-result-reopen"
+                      onClick={() => setIsQueryResultOpen(true)}
+                    >
+                      查看查询结果
+                    </button>
+                  )}
+                />
               )}
             </>
           ) : (
@@ -802,6 +821,47 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
           )}
         </main>
       </div>
+
+      <dialog
+        className="graphs-query-dialog"
+        ref={queryDialogRef}
+        aria-label="图谱查询结果"
+        onClose={() => setIsQueryResultOpen(false)}
+        /*
+         * 与节点详情弹窗同一套遮罩判定：打开弹窗的那次 click 会继续传播到刚出现
+         * 的遮罩上，只看 click.target 会让弹窗一开即关，必须用 mousedown 配对。
+         */
+        onMouseDown={(event) => {
+          queryBackdropPressRef.current = event.target === queryDialogRef.current
+        }}
+        onClick={(event) => {
+          if (queryBackdropPressRef.current && event.target === queryDialogRef.current) {
+            setIsQueryResultOpen(false)
+          }
+          queryBackdropPressRef.current = false
+        }}
+      >
+        {queryState.status === 'success' && (
+          <article className="graphs-query-dialog__body">
+            <header>
+              <div>
+                <p>{queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}</p>
+                <h3>{queryState.identifier}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="关闭查询结果"
+                onClick={() => setIsQueryResultOpen(false)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </header>
+            {queryState.result.kind === 'job'
+              ? <JobGraphResult data={queryState.result.data} />
+              : <FieldGraphResult data={queryState.result.data} />}
+          </article>
+        )}
+      </dialog>
     </section>
   )
 }
