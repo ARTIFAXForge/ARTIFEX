@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  buildAgentActionDecisionPath,
+  buildAgentActionPath,
   buildRunControlPath,
   buildRunEventsPath,
   buildSessionMessagesPath,
@@ -63,6 +65,8 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     last_event_sequence: 1,
     pending_input_id: null,
     pending_input_version: null,
+    pending_action_id: null,
+    pending_action_version: null,
     checkpoint_version: null,
     budget_limits: {
       max_turns: 8,
@@ -167,6 +171,14 @@ function makeWorkspaceEvent(
 }
 
 describe('agent request paths', () => {
+  it('builds encoded Action query and decision paths', () => {
+    assert.equal(buildAgentActionPath('action/1'), '/agent/actions/action%2F1')
+    assert.equal(
+      buildAgentActionDecisionPath('action/1'),
+      '/agent/actions/action%2F1/decision',
+    )
+  })
+
   it('builds the event cursor path with stable defaults', () => {
     assert.equal(
       buildRunEventsPath('run_1'),
@@ -324,10 +336,17 @@ describe('agent timeline events', () => {
     assert.equal(getAgentEventLabel('run.created'), '运行已创建')
     assert.equal(getAgentEventLabel('run.input_requested'), '请求补充信息')
     assert.equal(getAgentEventLabel('run.completed'), '运行已完成')
+    assert.equal(getAgentEventLabel('run.action_requested'), '等待 Action 决策')
+    assert.equal(getAgentEventLabel('run.action_decided'), 'Action 决策已提交')
+    assert.equal(getAgentEventLabel('run.tool_succeeded'), '工具执行成功')
+    assert.equal(getAgentEventLabel('run.tool_failed'), '工具执行失败')
   })
 
-  it('shows an unknown event type rather than dropping it', () => {
-    assert.equal(getAgentEventLabel('run.tool_called'), 'run.tool_called')
+  it('labels the safe progress and tool events', () => {
+    assert.equal(getAgentEventLabel('run.progress'), 'Agent 进度')
+    assert.equal(getAgentEventLabel('run.tool_called'), '正在调用工具')
+    assert.equal(getAgentEventLabel('run.tool_result'), '工具结果已返回')
+    assert.equal(getAgentEventLabel('run.future_event'), 'run.future_event')
   })
 
   it('surfaces a reason from the event payload when present', () => {
@@ -581,10 +600,11 @@ describe('idempotency keys', () => {
     assert.equal(keys.size, 20)
   })
 
-  it('separates the run, answer and control scopes', () => {
+  it('separates the run, answer, control and decision scopes', () => {
     assert.ok(createIdempotencyKey('run').startsWith('artifex-run-'))
     assert.ok(createIdempotencyKey('answer').startsWith('artifex-answer-'))
     assert.ok(createIdempotencyKey('control').startsWith('artifex-control-'))
+    assert.ok(createIdempotencyKey('decision').startsWith('artifex-decision-'))
   })
 
   it('stays inside the server length limit', () => {

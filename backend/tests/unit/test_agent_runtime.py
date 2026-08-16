@@ -18,6 +18,7 @@ from artifex.agent.contracts import (
     TerminalReason,
 )
 from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.progress import PostgresAgentProgressSink
 from artifex.agent.events import (
     agent_message_content_hash,
     agent_run_request_digest,
@@ -450,6 +451,7 @@ def _install_execution_fakes(
             *,
             checkpointer: object,
             authorization_port: object,
+            progress_sink: object,
         ) -> None:
             captures.setdefault("graphs", []).append(
                 (
@@ -459,6 +461,7 @@ def _install_execution_fakes(
                     capabilities,
                     checkpointer,
                     authorization_port,
+                    progress_sink,
                 )
             )
 
@@ -517,14 +520,15 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     assert outcome.budget == _completed_state()["budget_state"]
     assert factory.sessions[0].rollback_count == 1
     assert factory.sessions[0].exited is True
-    graph_planner, registry, _, capabilities, _, authorization_port = captures[
-        "graphs"
-    ][0]
+    graph_planner, registry, _, capabilities, _, authorization_port, progress_sink = (
+        captures["graphs"][0]
+    )
     assert graph_planner is planner
     assert registry is F1B_TOOL_REGISTRY
     assert len(registry) == 1
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
+    assert isinstance(progress_sink, PostgresAgentProgressSink)
     request, authorization, checkpoint_config, resume, resume_input = captures["calls"][
         0
     ]

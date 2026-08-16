@@ -180,7 +180,12 @@ class AgentRunEventData(BaseModel):
     sequence: int = Field(ge=1)
     stream_sequence: int = Field(ge=1)
     event_type: AgentRunEventType
-    payload: dict[str, JsonValue]
+    payload: dict[str, JsonValue] = Field(
+        description=(
+            "run.progress/run.tool_called/run.tool_result 仅包含高层摘要、工具版本、"
+            "风险/状态和 hash；不包含隐藏思维链、原始工具参数或工具结果正文。"
+        )
+    )
     created_at: datetime
 
 
@@ -255,7 +260,12 @@ class AgentWorkspaceEventData(BaseModel):
     event_type: AgentRunEventType
     run: AgentStreamRunData | None
     message: AgentMessageData | None
-    payload: dict[str, JsonValue]
+    payload: dict[str, JsonValue] = Field(
+        description=(
+            "与 Run 事件相同的安全摘要载荷；Workspace 流不下发隐藏思维链、"
+            "原始工具参数或工具结果正文。"
+        )
+    )
     occurred_at: datetime
 
 

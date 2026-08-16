@@ -394,6 +394,7 @@ function WorkbenchApp({
           <TaskWorkbenchPage
             embedded
             canRunAgent={can('agent.run')}
+            canDecideAgentAction={can('data.manage')}
             workspaceId={currentWorkspace.workspace_id}
             onNavigate={selectSection}
             onOpenImportTask={(taskId) =>

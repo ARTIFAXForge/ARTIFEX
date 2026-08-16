@@ -196,7 +196,10 @@ paths:
         创建的 Run 事件；事件严格按 stream_sequence 升序排列。该游标仍在
         Workspace 内全局递增，因此跳过其他主体事件的页面可以 items 为空但
         next_after_sequence 继续前进。调用方必须持久化返回游标，且不能用 Run
-        内 sequence 替代。该接口不用于周期轮询。
+        内 sequence 替代。除生命周期事件外，事件流还会推送
+        `run.progress`、`run.tool_called` 和 `run.tool_result`，用于展示 Agent
+        当前在做什么。它们只包含短摘要、工具版本、风险、状态和 hash，不包含
+        隐藏思维链、原始工具参数或工具返回正文。该接口不用于周期轮询。
       operationId: listAgentWorkspaceEvents
       security:
         - SessionCookie: []
@@ -447,7 +450,11 @@ paths:
     get:
       tags: [agent]
       summary: 按序号重放本人 Agent Run 事件
-      description: Run 级首次加载和断线恢复接口，不用于周期轮询。
+      description: >-
+        Run 级首次加载和断线恢复接口，不用于周期轮询。事件流包含安全的
+        `run.progress`、`run.tool_called`、`run.tool_result` 摘要，可用于构建
+        Codex 式“正在分析/调用工具/整理结果”展示；原始思维链、参数和结果正文
+        永不通过该接口下发。
       operationId: listAgentRunEvents
       security:
         - SessionCookie: []
@@ -2709,6 +2716,9 @@ components:
       enum:
         - run.created
         - run.started
+        - run.progress
+        - run.tool_called
+        - run.tool_result
         - run.retry_scheduled
         - run.input_requested
         - run.input_received
@@ -3094,6 +3104,12 @@ components:
           $ref: "#/components/schemas/AgentRunEventType"
         payload:
           type: object
+          description: >-
+            对 `run.progress`、`run.tool_called`、`run.tool_result`，至少包含
+            phase/summary；工具事件还可包含 call_id、tool_name、tool_version、
+            status、risk_level、input_digest、output_digest、error_code、
+            action_id/action_version、approval_required 和 result_keys。服务端
+            会拒绝原始 arguments/output；客户端应把未知字段视为不可用。
           additionalProperties: true
         created_at:
           type: string
@@ -3238,6 +3254,9 @@ components:
             - type: "null"
         payload:
           type: object
+          description: >-
+            与 Run 事件相同的安全摘要载荷。Workspace 流只用于恢复和实时展示，
+            不包含隐藏思维链、原始工具参数或工具结果正文。
           additionalProperties: true
         occurred_at:
           type: string

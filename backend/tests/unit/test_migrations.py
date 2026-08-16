@@ -13,7 +13,9 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260816_0033"]
+    assert script.get_heads() == ["20260816_0035"]
+    assert script.get_revision("20260816_0035").down_revision == "20260816_0034"
+    assert script.get_revision("20260816_0034").down_revision == "20260816_0033"
     assert script.get_revision("20260816_0033").down_revision == "20260815_0032"
     assert script.get_revision("20260814_0031").down_revision == "20260813_0030"
     assert script.get_revision("20260813_0030").down_revision == "20260813_0029"
@@ -139,6 +141,26 @@ def test_agent_action_plane_migration_is_tenant_bound_and_reversible() -> None:
     assert downgrade.index(
         '"fk_agent_action_requests_current_decision"'
     ) < downgrade.index('op.drop_table("agent_action_decisions")')
+
+
+def test_agent_authz_revision_migration_widens_timestamp_revision_to_bigint() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0034_widen_agent_authz_revision.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"authorization_snapshot_revision"' in upgrade
+    assert "type_=sa.BigInteger()" in upgrade
+    assert "existing_type=sa.Integer()" in upgrade
+    assert "type_=sa.Integer()" in downgrade
+    assert "existing_type=sa.BigInteger()" in downgrade
 
 
 def test_agent_run_lease_migration_is_additive_and_backfills_existing_runs() -> None:

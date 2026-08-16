@@ -68,6 +68,9 @@ class AgentMessageType(StrEnum):
 class AgentRunEventType(StrEnum):
     RUN_CREATED = "run.created"
     RUN_STARTED = "run.started"
+    RUN_PROGRESS = "run.progress"
+    RUN_TOOL_CALLED = "run.tool_called"
+    RUN_TOOL_RESULT = "run.tool_result"
     RUN_RETRY_SCHEDULED = "run.retry_scheduled"
     RUN_INPUT_REQUESTED = "run.input_requested"
     RUN_INPUT_RECEIVED = "run.input_received"

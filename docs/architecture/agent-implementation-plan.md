@@ -4,7 +4,7 @@
 >
 > 初始审计基线：2026-08-12，feature/migrate-pydantic-ai-langgraph（基于 61b564d）。当前 checkout 校准见 [agent-foundation-framework.md](./agent-foundation-framework.md)，不应将本行当作实时 HEAD。
 >
-> 状态说明：四条结构化 AI 叶子流程的 LangGraph 迁移、Agent F0 与 F1a–F1d 已实现。2026-08-16 又完成 F2a 基础写入切片：`data_sources.create@1`、durable decision wait、不可变 Invocation/Action、append-only Human Decision、执行前重新鉴权、事务型 DataSource+Receipt+Event 和幂等重放。隔离 PostgreSQL 已通过完整迁移链、0033 降级/再升级和真实 Action 执行链；目标部署库仍需执行 Alembic 0033 与 checkpoint setup 后才能开启 Worker。完整 `matching.create_match`、Artifact、前端审批卡与 D9 AI Authority/Grant 仍属于后续 F2/F3。
+> 状态说明：四条结构化 AI 叶子流程的 LangGraph 迁移、Agent F0、F1a–F1e 已实现。2026-08-16 又完成 F2a 基础写入切片：`data_sources.create@1`、durable decision wait、不可变 Invocation/Action、append-only Human Decision、执行前重新鉴权、事务型 DataSource+Receipt+Event 和幂等重放。隔离 PostgreSQL 已通过完整迁移链、0033 降级/再升级和真实 Action 执行链；0034/0035 已增加授权 revision 与进度/工具事件约束，目标部署库仍需执行当前 Alembic head 与 checkpoint setup 后才能开启 Worker。完整 `matching.create_match`、Artifact、前端审批卡与 D9 AI Authority/Grant 仍属于后续 F2/F3。
 >
 > 首个纵向切片：`ask_me` 人岗匹配审批闭环；首期唯一 R2 Tool 为 `matching.create_match`。
 >
@@ -41,7 +41,7 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 
 ### 2.2 尚未实现
 
-- 仓库已有 F0、F1a–F1d，以及 F2a `data_sources.create@1` 的 decision wait、Human Runtime Approval 和真实 R2 写 Tool；尚未完成完整人岗匹配 Workflow、AI Approval 或前端审批交互。
+- 仓库已有 F0、F1a–F1e，以及 F2a `data_sources.create@1` 的 decision wait、Human Runtime Approval 和真实 R2 写 Tool；尚未完成完整人岗匹配 Workflow、AI Approval 或前端审批交互。
 - `agent.run` 已被 Agent Router 使用，`agent.configure` 仍仅预留，也没有 `agent.supervise`。
 - `create_match` 尚无 `action_digest`、调用方幂等键、ActionRequest 或 ToolReceipt，不能直接视为安全的 Agent Tool。
 - AuditLog 仍是业务变更摘要；AgentRunEvent 已成为独立可重放日志，并通过 Workspace 全局游标提供恢复与实时下行。
@@ -562,6 +562,7 @@ Run Event 记录可观察事实，不保存隐藏思维链。至少包含：
 - 启用检索后记录 Grep / RAG 的 query hash、filters、知识 ID 与版本、分数和引用；
 - 启用长期记忆后记录读取的 memory_id@revision；
 - ActionRequest、决定来源、action_digest 和 ToolReceipt；
+- `run.progress`、`run.tool_called`、`run.tool_result` 只记录高层进度摘要、精确工具版本、风险/状态和输入输出 hash；不得记录隐藏思维链、原始参数或工具返回正文；
 - 重试、降级、取消、失败分类和局部结果；
 - previous_event_hash，用于检测事件缺失或篡改。
 
@@ -618,7 +619,7 @@ retrieval_experiments
 retrieval_observations
 ~~~
 
-其中 F1a–F1d 的 Session、Run、Supervision、Message、RunEvent、RunLease、WorkspaceEventStream、RunControlReceipt，以及 F2a 的 ToolInvocation、ActionRequest、ActionDecision、ToolReceipt 已落库；Artifact、Authority/Grant、Memory 与 Knowledge 名称仍是规划契约。所有 Workspace 业务表继续使用 WorkspaceScoped。`agent_supervision_sessions.run_id` 必须唯一且非空；Workspace 事件序号由数据库触发器在写事件的同一事务中分配，并保证 `UNIQUE(workspace_id, stream_sequence)`；pause/resume/cancel 的幂等键由独立回执表约束。ActionRequest 的动作主体不可变，ActionDecision 只追加，ToolReceipt 记录执行结果；幂等键、action_digest、sequence 与同 Run 复合外键由数据库约束。D9 / F3 启用 Authority 和 Grant 三层委托，详细字段以基础框架文档为准。Qdrant 与 Neo4j 不保存这些对象的权威状态。
+其中 F1a–F1e 的 Session、Run、Supervision、Message、RunEvent、RunLease、WorkspaceEventStream、RunControlReceipt，以及 F2a 的 ToolInvocation、ActionRequest、ActionDecision、ToolReceipt 已落库；Artifact、Authority/Grant、Memory 与 Knowledge 名称仍是规划契约。所有 Workspace 业务表继续使用 WorkspaceScoped。`agent_supervision_sessions.run_id` 必须唯一且非空；Workspace 事件序号由数据库触发器在写事件的同一事务中分配，并保证 `UNIQUE(workspace_id, stream_sequence)`；pause/resume/cancel 的幂等键由独立回执表约束。ActionRequest 的动作主体不可变，ActionDecision 只追加，ToolReceipt 记录执行结果；幂等键、action_digest、sequence 与同 Run 复合外键由数据库约束。D9 / F3 启用 Authority 和 Grant 三层委托，详细字段以基础框架文档为准。Qdrant 与 Neo4j 不保存这些对象的权威状态。
 
 ### 13.2 已实现的后端 API
 
@@ -649,7 +650,7 @@ retrieval_observations
 
 回答请求绑定 pending_input_id 与预期 Run / Checkpoint 版本，重复提交幂等，过期问题返回冲突。Action 决定请求只提交 decision、expected_action_digest 和可选原因，actor 从可信 Principal 注入；本人决定或 `agent.supervise` + Tool 业务权限才能提交。重复提交相同决定幂等；摘要已经变化时返回冲突并要求刷新。浏览器 WebSocket 使用现有 Session Cookie；因浏览器不能自定义 `X-Workspace-ID`，Workspace ID 通过查询参数传递，但服务端必须重新校验成员关系与 `agent.run` 权限，并校验同源 Origin。WebSocket 不接受 API Key，也不接收业务上行消息；创建、回答、暂停、恢复和取消继续使用 HTTP。
 
-当前引擎仍以 `ainvoke` 产生完整回答，因此 F1d 只推送持久化状态、消息和事件，不伪造 token chunk。未来改为真实流式运行后可以增加 `assistant.delta` 与 `assistant.completed`；完整助手消息仍必须持久化，断线恢复不能依赖临时 chunk。
+当前引擎仍以 `ainvoke` 产生完整回答，因此 F1d/F1e 推送持久化状态、消息和高层进度/工具事件，不伪造 token chunk。未来改为真实流式运行后可以增加 `assistant.delta` 与 `assistant.completed`；完整助手消息仍必须持久化，断线恢复不能依赖临时 chunk。
 
 记忆 API、Mode Grant / RunDecisionGrant API、Workspace DecisionAuthority 和 AI Approval Reviewer 均不属于 F2 `ask_me` 契约，它们属于 D9 / F3 扩展。
 
@@ -674,7 +675,7 @@ retrieval_observations
 
 ### P1：产品根图与 Run Control Plane，2 周
 
-当前进度：F1a–F1d 与 F2a `data_sources.create@1` 已完成；固定 Rubric 人岗匹配编排、版本化业务资源、Artifact 与 AI Authority/Grant 尚未完成。
+当前进度：F1a–F1e 与 F2a `data_sources.create@1` 已完成；固定 Rubric 人岗匹配编排、版本化业务资源、Artifact 与 AI Authority/Grant 尚未完成。
 
 交付：
 

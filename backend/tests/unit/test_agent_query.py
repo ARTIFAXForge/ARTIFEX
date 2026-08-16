@@ -7,6 +7,7 @@ import json
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.pregel._loop import NULL_TASK_ID
 from pydantic import BaseModel, ConfigDict
 
 from artifex.agent import (
@@ -52,6 +53,7 @@ from artifex.agent.query import AgentQueryGraph
 from artifex.agent.tools import ToolCallPipeline
 from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import Permission
+from artifex.models.agent import AgentRunEventType
 
 
 class ReadInput(BaseModel):
@@ -163,6 +165,59 @@ class DurableActionPort:
             output={"value": "created"},
             input_digest=pending.input_digest,
         )
+
+
+class RecordingProgressSink:
+    def __init__(self) -> None:
+        self.events: list[tuple[AgentRunEventType, dict[str, object], str | None]] = []
+
+    async def emit(
+        self,
+        *,
+        event_type: AgentRunEventType,
+        payload,
+        node: str | None = None,
+    ) -> None:
+        self.events.append((event_type, dict(payload), node))
+
+
+def test_query_graph_emits_safe_progress_and_tool_events() -> None:
+    async def run() -> None:
+        progress = RecordingProgressSink()
+        handler = ReadHandler()
+        registry = ToolRegistry([_read_tool(handler)])
+        graph = AgentQueryGraph(
+            SequencePlanner(
+                [
+                    _tool_turn("call-1"),
+                    PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="完成"),
+                ]
+            ),
+            registry,
+            ToolCallPipeline(registry, ToolAdmissionService()),
+            AgentRuntimeCapabilities(),
+            progress_sink=progress,
+        )
+
+        result = await graph.ainvoke(_request(), _authorization())
+
+        assert result["terminal_reason"] == TerminalReason.COMPLETED.value
+        assert [event[0] for event in progress.events] == [
+            AgentRunEventType.RUN_PROGRESS,
+            AgentRunEventType.RUN_TOOL_CALLED,
+            AgentRunEventType.RUN_TOOL_RESULT,
+            AgentRunEventType.RUN_PROGRESS,
+            AgentRunEventType.RUN_PROGRESS,
+        ]
+        called = progress.events[1][1]
+        assert called["tool_name"] == "analysis.read"
+        assert called["status"] == "started"
+        assert "arguments" not in called
+        assert "key" not in called
+        assert len(progress.events[2][1]["output_digest"]) == 64
+        assert progress.events[-1][1]["summary"] == "正在整理最终结果"
+
+    asyncio.run(run())
 
 
 def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
@@ -436,6 +491,83 @@ def test_durable_action_interrupt_resumes_exact_decision_without_replanning() ->
         assert len(port.executions) == 1
         assert len(planner.requests) == 2
         assert planner.requests[1].observations[-1].status is ObservationStatus.SUCCEEDED
+
+    asyncio.run(run())
+
+
+def test_durable_decision_resume_does_not_duplicate_pending_authorization_write() -> None:
+    class PendingAuthorizationSaver(InMemorySaver):
+        inject_authorization_write = False
+
+        async def aget_tuple(self, config):
+            checkpoint = await super().aget_tuple(config)
+            if checkpoint is None or not self.inject_authorization_write:
+                return checkpoint
+            self.inject_authorization_write = False
+            return checkpoint._replace(
+                pending_writes=[
+                    (
+                        NULL_TASK_ID,
+                        "authorization",
+                        _authorization().model_dump(mode="json"),
+                    ),
+                    *(checkpoint.pending_writes or ()),
+                ]
+            )
+
+    async def run() -> None:
+        saver = PendingAuthorizationSaver()
+        planner = SequencePlanner(
+            [
+                _tool_turn("call-1"),
+                PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="数据源已创建"),
+            ]
+        )
+        port = DurableActionPort()
+        tool = _write_tool(ReadHandler())
+        registry = ToolRegistry((tool,))
+        graph = AgentQueryGraph(
+            planner,
+            registry,
+            ToolCallPipeline(registry, ToolAdmissionService(), port),
+            AgentRuntimeCapabilities(
+                enabled_decision_sources=(DecisionSource.HUMAN,),
+            ),
+            checkpointer=saver,
+        )
+        config = {
+            "configurable": {
+                "thread_id": "run-pending-authorization",
+                "checkpoint_ns": "",
+            }
+        }
+
+        interrupted = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=config,
+        )
+        pending = AgentPendingAction.model_validate(interrupted["pending_action"])
+        checkpoint = await saver.aget_tuple(config)
+        assert checkpoint is not None
+        saver.inject_authorization_write = True
+
+        resumed = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=checkpoint.config,
+            resume=True,
+            resume_decision=AgentDecisionResume(
+                decision_id="decision-1",
+                action_id=pending.action_id,
+                action_version=pending.action_version,
+                action_digest=pending.action_digest,
+                outcome=DecisionOutcome.APPROVE,
+            ).model_dump(mode="json"),
+        )
+
+        assert resumed["terminal_reason"] == TerminalReason.COMPLETED.value
+        assert len(port.executions) == 1
 
     asyncio.run(run())
 

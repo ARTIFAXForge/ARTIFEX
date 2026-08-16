@@ -9,6 +9,7 @@ import {
 
 import { ApiRequestError, apiRequest } from '../../api/client'
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
+import { roleHasPermission } from '../auth/permissions'
 import {
   buildAgentWebSocketUrl,
   buildAgentRunRequest,
@@ -49,11 +50,42 @@ type AgentRun = {
   last_event_sequence: number
   pending_input_id: string | null
   pending_input_version: number | null
+  pending_action_id: string | null
+  pending_action_version: number | null
   checkpoint_version: number | null
   budget_limits: JsonObject
   budget_usage: JsonObject
   terminal_reason: string | null
   error_code: string | null
+  created_at: string
+  updated_at: string
+}
+
+type AgentActionStatus =
+  | 'waiting_decision'
+  | 'approved'
+  | 'denied'
+  | 'executing'
+  | 'succeeded'
+  | 'failed'
+  | 'invalidated'
+  | 'manual_repair'
+
+type AgentAction = {
+  action_id: string
+  run_id: string
+  invocation_id: string
+  tool_name: string
+  tool_version: string
+  action_version: number
+  action_digest: string
+  input_digest: string
+  risk_level: number
+  status: AgentActionStatus
+  summary: JsonObject
+  current_decision_id: string | null
+  current_decision_source: string | null
+  current_decision_outcome: string | null
   created_at: string
   updated_at: string
 }
@@ -176,6 +208,56 @@ function toInteger(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? Math.trunc(parsed) : fallback
 }
 
+function readPayloadString(payload: JsonObject, key: string): string | null {
+  const value = payload[key]
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function readPayloadInteger(payload: JsonObject, key: string): number | null {
+  const value = payload[key]
+  return typeof value === 'number' && Number.isInteger(value) ? value : null
+}
+
+function actionStatusForEvent(
+  eventType: string,
+  payload: JsonObject,
+): AgentActionStatus | null {
+  const status = readPayloadString(payload, 'status')
+  if (
+    status === 'waiting_decision' ||
+    status === 'approved' ||
+    status === 'denied' ||
+    status === 'executing' ||
+    status === 'succeeded' ||
+    status === 'failed' ||
+    status === 'invalidated' ||
+    status === 'manual_repair'
+  ) return status
+  if (eventType === 'run.tool_succeeded') return 'succeeded'
+  if (eventType === 'run.tool_failed') return 'failed'
+  if (eventType === 'run.action_decided') {
+    return readPayloadString(payload, 'decision_outcome') === 'approve'
+      ? 'approved'
+      : 'denied'
+  }
+  return null
+}
+
+const actionStatusLabels: Record<AgentActionStatus, string> = {
+  waiting_decision: '等待决策',
+  approved: '已批准，等待执行',
+  denied: '已拒绝',
+  executing: '执行中',
+  succeeded: '执行成功',
+  failed: '执行失败',
+  invalidated: '已失效',
+  manual_repair: '需人工修复',
+}
+
+function actionRiskLabel(level: number): string {
+  return `R${level} ${level === 0 ? '只读' : level === 1 ? '低副作用' : level === 2 ? '外部副作用' : '高风险'}`
+}
+
 function getErrorDescription(error: unknown): JsonObject {
   if (error instanceof ApiRequestError) {
     return {
@@ -257,6 +339,13 @@ export function AgentTestPage({
   currentWorkspace,
 }: AgentTestPageProps) {
   const [workspaceId, setWorkspaceId] = useState(currentWorkspace.workspace_id)
+  const selectedWorkspace = user.workspaces.find(
+    (workspace) => workspace.workspace_id === workspaceId,
+  )
+  const canDecideAction = roleHasPermission(
+    selectedWorkspace?.role,
+    'data.manage',
+  )
   const [sessionTitle, setSessionTitle] = useState('Agent API 一次性测试')
   const [workflowName, setWorkflowName] = useState('person_job_matching')
   const [workflowVersion, setWorkflowVersion] = useState('1')
@@ -274,11 +363,13 @@ export function AgentTestPage({
 
   const [session, setSession] = useState<AgentSession | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
+  const [agentAction, setAgentAction] = useState<AgentAction | null>(null)
   const [pendingMessage, setPendingMessage] = useState<AgentMessage | null>(
     null,
   )
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [controlReason, setControlReason] = useState('用户主动操作')
+  const [decisionReason, setDecisionReason] = useState('测试台人工审批')
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [events, setEvents] = useState<AgentEvent[]>([])
   const [requestLogs, setRequestLogs] = useState<RequestLogEntry[]>([])
@@ -363,6 +454,58 @@ export function AgentTestPage({
           last_event_sequence: event.run.last_event_sequence,
         }
       })
+    }
+    const eventActionId = readPayloadString(event.payload, 'action_id')
+    if (activeRunId && event.run_id === activeRunId && eventActionId) {
+      if (event.event_type === 'run.action_requested') {
+        const actionVersion = readPayloadInteger(event.payload, 'action_version')
+        setRun((current) => {
+          if (!current || current.run_id !== activeRunId) return current
+          if (event.run && event.run.revision < current.revision) return current
+          return {
+            ...current,
+            status: 'waiting_decision',
+            pending_action_id: eventActionId,
+            pending_action_version: actionVersion,
+          }
+        })
+        setAgentAction((current) => (
+          current?.action_id === eventActionId ? current : null
+        ))
+      } else {
+        const nextStatus = actionStatusForEvent(event.event_type, event.payload)
+        if (nextStatus) {
+          setAgentAction((current) => (
+            current && current.action_id === eventActionId
+              ? {
+                  ...current,
+                  status: nextStatus,
+                  current_decision_id:
+                    readPayloadString(event.payload, 'decision_id') ??
+                    current.current_decision_id,
+                  current_decision_source:
+                    readPayloadString(event.payload, 'decision_source') ??
+                    current.current_decision_source,
+                  current_decision_outcome:
+                    readPayloadString(event.payload, 'decision_outcome') ??
+                    current.current_decision_outcome,
+                }
+              : current
+          ))
+        }
+        if (
+          event.event_type === 'run.action_decided' ||
+          event.event_type === 'run.tool_succeeded' ||
+          event.event_type === 'run.tool_failed'
+        ) {
+          setRun((current) => (
+            current && current.run_id === activeRunId &&
+            current.pending_action_id === eventActionId
+              ? { ...current, pending_action_id: null, pending_action_version: null }
+              : current
+          ))
+        }
+      }
     }
   }, [])
 
@@ -467,6 +610,33 @@ export function AgentTestPage({
     },
     [appendRequestLog, workspaceId],
   )
+
+  const loadAgentAction = useCallback(
+    (actionId: string) => executeRequest<AgentAction>(
+        '加载待决策 Action',
+        'GET',
+        `/agent/actions/${encodePathPart(actionId)}`,
+        200,
+      ),
+    [executeRequest],
+  )
+
+  useEffect(() => {
+    const actionId = run?.pending_action_id
+    if (!actionId || run.status !== 'waiting_decision') return
+    if (agentAction?.action_id === actionId) return
+    let cancelled = false
+    void loadAgentAction(actionId)
+      .then((data) => {
+        if (!cancelled) setAgentAction(data)
+      })
+      .catch((error) => {
+        if (!cancelled) setActionError(getErrorDescription(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [agentAction?.action_id, loadAgentAction, run])
 
   const connectSocket = useCallback((): Promise<void> => {
     const requestedWorkspaceId = workspaceId.trim()
@@ -713,6 +883,7 @@ export function AgentTestPage({
       )
       setSession(data)
       setRun(null)
+      setAgentAction(null)
       setPendingMessage(null)
       activeRunIdRef.current = null
       pendingMessagesByRunRef.current = new Map()
@@ -759,6 +930,7 @@ export function AgentTestPage({
         { 'Idempotency-Key': createAgentId('run') },
       )
       setRun(data)
+      setAgentAction(null)
     })
   }, [
     connectSocket,
@@ -828,6 +1000,39 @@ export function AgentTestPage({
     })
   }, [answers, executeRequest, pendingMessage, pendingQuestions, run, runBusyAction])
 
+  const handleActionDecision = useCallback(
+    (outcome: 'approve' | 'deny') => {
+      void runBusyAction(`action-${outcome}`, async () => {
+        if (!run || !agentAction) throw new Error('当前没有待决策 Action')
+        if (agentAction.status !== 'waiting_decision') {
+          throw new Error('该 Action 已经有决策，不能重复提交')
+        }
+        const data = await executeRequest<AgentAction>(
+          outcome === 'approve' ? '批准 Agent Action' : '拒绝 Agent Action',
+          'POST',
+          `/agent/actions/${encodePathPart(agentAction.action_id)}/decision`,
+          202,
+          {
+            outcome,
+            expected_action_digest: agentAction.action_digest,
+            expected_action_version: agentAction.action_version,
+            ...(decisionReason.trim() ? { reason: decisionReason.trim() } : {}),
+          },
+          { 'Idempotency-Key': createAgentId('decision') },
+        )
+        setAgentAction(data)
+        const refreshed = await executeRequest<AgentRun>(
+          '刷新决策后的 Run',
+          'GET',
+          `/agent/runs/${encodePathPart(run.run_id)}`,
+          200,
+        )
+        setRun(refreshed)
+      })
+    },
+    [agentAction, decisionReason, executeRequest, run, runBusyAction],
+  )
+
   const handleControl = useCallback(
     (action: 'pause' | 'resume' | 'cancel') => {
       void runBusyAction(action, async () => {
@@ -859,6 +1064,7 @@ export function AgentTestPage({
     closeSocket()
     setSession(null)
     setRun(null)
+    setAgentAction(null)
     setPendingMessage(null)
     activeRunIdRef.current = null
     pendingMessagesByRunRef.current = new Map()
@@ -881,6 +1087,7 @@ export function AgentTestPage({
       setWorkspaceId(nextWorkspaceId)
       setSession(null)
       setRun(null)
+      setAgentAction(null)
       setPendingMessage(null)
       activeRunIdRef.current = null
       pendingMessagesByRunRef.current = new Map()
@@ -1337,6 +1544,92 @@ export function AgentTestPage({
               ) : (
                 <p className="agent-test-empty">
                   收到 <code>run.input_requested</code> 后，追问会在这里出现。
+                </p>
+              )}
+            </div>
+
+            <div
+              className={`agent-test-action-box${agentAction?.status ? ` agent-test-action-box--${agentAction.status}` : ''}`}
+              aria-live="polite"
+            >
+              <div className="agent-test-action-box__heading">
+                <div>
+                  <span className="agent-test-panel__kicker">ACTION / DECISION</span>
+                  <h3>
+                    {run?.status === 'waiting_decision'
+                      ? agentAction
+                        ? '等待下一步行为'
+                        : '正在加载待决策 Action…'
+                      : agentAction
+                        ? '最近一次 Action'
+                        : '当前没有待决策 Action'}
+                  </h3>
+                </div>
+                {agentAction && (
+                  <strong>{actionStatusLabels[agentAction.status]}</strong>
+                )}
+              </div>
+              {agentAction ? (
+                <>
+                  <div className="agent-test-action-meta">
+                    <span>
+                      工具 <code>{agentAction.tool_name}@{agentAction.tool_version}</code>
+                    </span>
+                    <span>风险 {actionRiskLabel(agentAction.risk_level)}</span>
+                    <span>版本 <code>v{agentAction.action_version}</code></span>
+                    <span className="agent-test-action-meta__digest">
+                      digest <code>{agentAction.action_digest}</code>
+                    </span>
+                  </div>
+                  <pre className="agent-test-action-summary">
+                    {formatJson(agentAction.summary)}
+                  </pre>
+                  {agentAction.status === 'waiting_decision' ? (
+                    <>
+                      <label className="agent-test-field agent-test-field--wide">
+                        <span>决策 reason（可选）</span>
+                        <input
+                          value={decisionReason}
+                          maxLength={1000}
+                          onChange={(event) => setDecisionReason(event.target.value)}
+                        />
+                      </label>
+                      <div className="agent-test-button-row">
+                        {!canDecideAction && (
+                          <p className="agent-test-panel__note">
+                            当前角色没有 data.manage，服务端不会接受 Action 决策。
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          className="agent-test-button agent-test-button--danger"
+                          disabled={busyAction !== null || !canDecideAction}
+                          onClick={() => handleActionDecision('deny')}
+                        >
+                          拒绝 Action
+                        </button>
+                        <button
+                          type="button"
+                          className="agent-test-button agent-test-button--primary"
+                          disabled={busyAction !== null || !canDecideAction}
+                          onClick={() => handleActionDecision('approve')}
+                        >
+                          批准并继续执行
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="agent-test-panel__note">
+                      当前决策：{agentAction.current_decision_outcome ?? agentAction.status}
+                      {agentAction.current_decision_source
+                        ? `（${agentAction.current_decision_source}）`
+                        : ''}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="agent-test-empty">
+                  收到 <code>run.action_requested</code> 后会在这里加载安全摘要，并提供批准或拒绝按钮。
                 </p>
               )}
             </div>

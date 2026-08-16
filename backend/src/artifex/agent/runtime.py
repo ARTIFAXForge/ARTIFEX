@@ -50,6 +50,7 @@ from artifex.agent.events import (
     agent_run_request_digest,
 )
 from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.progress import PostgresAgentProgressSink
 from artifex.agent.planner import AgentTurnPlanner
 from artifex.agent.query import (
     AgentGraphState,
@@ -317,6 +318,10 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 self._session_factory,
                 claim,
                 self._settings,
+            ),
+            progress_sink=PostgresAgentProgressSink(
+                self._session_factory,
+                claim,
             ),
         )
         invoke_arguments: dict[str, Any] = {
