@@ -20,9 +20,11 @@ from artifex.agent.budgets import (
 )
 from artifex.agent.contracts import (
     AgentAuthorizationSnapshot,
+    AgentDecisionResume,
     AgentInputExchange,
     AgentInputRequest,
     AgentInputResponse,
+    AgentPendingAction,
     AgentRunRequest,
     AgentRuntimeCapabilities,
     BudgetState,
@@ -41,7 +43,7 @@ from artifex.agent.errors import ToolNotFoundError
 from artifex.identity.permissions import Permission
 
 
-AGENT_GRAPH_VERSION = "agent-query-graph/1.1.0"
+AGENT_GRAPH_VERSION = "agent-query-graph/1.2.0"
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -54,6 +56,7 @@ class AgentGraphState(TypedDict, total=False):
     observations: list[dict[str, Any]]
     input_exchanges: list[dict[str, Any]]
     pending_input: dict[str, Any] | None
+    pending_action: dict[str, Any] | None
     pending_calls: list[dict[str, Any]]
     final_response: str | None
     pending_call_id: str | None
@@ -112,6 +115,7 @@ class AgentQueryGraph:
         checkpoint_config: RunnableConfig | None,
         resume: bool = False,
         resume_input: Mapping[str, object] | None = None,
+        resume_decision: Mapping[str, object] | None = None,
     ) -> AgentGraphState:
         """Start or resume one attempt without ever selecting Saver ``latest``.
 
@@ -123,6 +127,10 @@ class AgentQueryGraph:
 
         if resume_input is not None and not resume:
             raise ValueError("Agent input resume requires resume=True")
+        if resume_decision is not None and not resume:
+            raise ValueError("Agent Decision resume requires resume=True")
+        if resume_input is not None and resume_decision is not None:
+            raise ValueError("Agent resume accepts one durable boundary at a time")
         if resume and not _has_exact_checkpoint(checkpoint_config):
             raise ValueError("durable Agent resume requires an exact checkpoint id")
         graph_config: RunnableConfig = dict(checkpoint_config or {})
@@ -143,6 +151,8 @@ class AgentQueryGraph:
             }
             if resume_input is not None:
                 command_arguments["resume"] = dict(resume_input)
+            if resume_decision is not None:
+                command_arguments["resume"] = dict(resume_decision)
             graph_input = Command(**command_arguments)
         else:
             graph_input = self.initial_state(request, authorization)
@@ -164,6 +174,7 @@ class AgentQueryGraph:
             "observations": [],
             "input_exchanges": [],
             "pending_input": None,
+            "pending_action": None,
             "pending_calls": [],
             "final_response": None,
             "pending_call_id": None,
@@ -177,6 +188,7 @@ class AgentQueryGraph:
         builder = StateGraph(AgentGraphState)
         builder.add_node("plan", self._plan_node)
         builder.add_node("wait_input", self._wait_input_node)
+        builder.add_node("wait_decision", self._wait_decision_node)
         builder.add_node("execute_tools", self._execute_tools_node)
         builder.add_edge(START, "plan")
         builder.add_conditional_edges(
@@ -192,6 +204,11 @@ class AgentQueryGraph:
         builder.add_conditional_edges(
             "execute_tools",
             self._route_after_tools,
+            {"plan": "plan", "decision": "wait_decision", "done": END},
+        )
+        builder.add_conditional_edges(
+            "wait_decision",
+            self._route_after_decision,
             {"plan": "plan", "done": END},
         )
         return builder.compile(
@@ -294,6 +311,7 @@ class AgentQueryGraph:
                 "terminal_reason": TerminalReason.COMPLETED.value,
                 "pending_calls": [],
                 "pending_input": None,
+                "pending_action": None,
             }
         if turn.kind is PlannerTurnKind.INPUT_REQUEST:
             proposed = turn.input_request
@@ -304,6 +322,7 @@ class AgentQueryGraph:
                     "error_code": "PLANNER_OUTPUT_INVALID",
                     "pending_calls": [],
                     "pending_input": None,
+                    "pending_action": None,
                 }
             pending = AgentInputRequest(
                 pending_input_id=f"input_{uuid4().hex}",
@@ -314,11 +333,13 @@ class AgentQueryGraph:
                 **base,
                 "pending_calls": [],
                 "pending_input": pending.model_dump(mode="json"),
+                "pending_action": None,
             }
         return {
             **base,
             "pending_calls": [call.model_dump(mode="json") for call in turn.tool_calls],
             "pending_input": None,
+            "pending_action": None,
         }
 
     @staticmethod
@@ -452,6 +473,18 @@ class AgentQueryGraph:
             observation = await self._pipeline.execute(call, context=context)
             observations.append(observation.model_dump(mode="json"))
             if observation.status is ObservationStatus.WAITING_HUMAN:
+                if observation.pending_action is not None:
+                    return {
+                        **authorization_update,
+                        "budget_state": budget_state.model_dump(mode="json"),
+                        "observations": observations,
+                        "pending_calls": [],
+                        "pending_call_id": call.call_id,
+                        "pending_action": observation.pending_action.model_dump(
+                            mode="json"
+                        ),
+                        "terminal_reason": None,
+                    }
                 return {
                     **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
@@ -461,6 +494,18 @@ class AgentQueryGraph:
                     "terminal_reason": TerminalReason.WAITING_HUMAN.value,
                 }
             if observation.status is ObservationStatus.WAITING_AI:
+                if observation.pending_action is not None:
+                    return {
+                        **authorization_update,
+                        "budget_state": budget_state.model_dump(mode="json"),
+                        "observations": observations,
+                        "pending_calls": [],
+                        "pending_call_id": call.call_id,
+                        "pending_action": observation.pending_action.model_dump(
+                            mode="json"
+                        ),
+                        "terminal_reason": None,
+                    }
                 return {
                     **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
@@ -474,6 +519,72 @@ class AgentQueryGraph:
             "budget_state": budget_state.model_dump(mode="json"),
             "observations": observations,
             "pending_calls": [],
+        }
+
+    async def _wait_decision_node(self, state: AgentGraphState) -> AgentGraphState:
+        """Interrupt once, then execute only the exact persisted Decision."""
+
+        try:
+            pending = AgentPendingAction.model_validate(state.get("pending_action"))
+        except ValueError:
+            return {
+                "terminal_reason": TerminalReason.FAILED.value,
+                "error_code": "AGENT_PENDING_ACTION_INVALID",
+                "pending_calls": [],
+                "pending_action": None,
+            }
+        raw_decision = interrupt(pending.model_dump(mode="json"))
+        try:
+            decision = AgentDecisionResume.model_validate(raw_decision)
+        except ValueError:
+            return {
+                "terminal_reason": TerminalReason.FAILED.value,
+                "error_code": "AGENT_DECISION_RESUME_INVALID",
+                "pending_calls": [],
+                "pending_action": None,
+            }
+
+        request = AgentRunRequest.model_validate(state["request"])
+        authorization = await self._current_authorization(
+            request,
+            AgentAuthorizationSnapshot.model_validate(state["authorization"]),
+        )
+        authorization_update = _authorization_update(authorization)
+        denied = self._runtime_preflight(request, authorization)
+        if denied is not None:
+            return {
+                **authorization_update,
+                **denied,
+                "pending_action": None,
+            }
+        context = ToolExecutionContext(
+            run_id=request.run_id,
+            authorization_snapshot_ref=authorization.snapshot_ref,
+            workspace_id=authorization.workspace_id,
+            actor_id=authorization.actor_id,
+            purpose=request.purpose,
+            mode=request.mode,
+            permissions=authorization.permissions,
+            enabled_decision_sources=self._capabilities.enabled_decision_sources,
+            maximum_tool_risk=self._capabilities.maximum_tool_risk,
+        )
+        observation = await self._pipeline.resume_action(
+            pending,
+            decision,
+            context=context,
+        )
+        observations = list(state.get("observations", []))
+        if observations and observations[-1].get("call_id") == pending.call_id:
+            observations.pop()
+        observations.append(observation.model_dump(mode="json"))
+        return {
+            **authorization_update,
+            "observations": observations,
+            "pending_calls": [],
+            "pending_call_id": None,
+            "pending_action": None,
+            "terminal_reason": None,
+            "error_code": None,
         }
 
     @staticmethod
@@ -493,7 +604,17 @@ class AgentQueryGraph:
         return "plan"
 
     @staticmethod
-    def _route_after_tools(state: AgentGraphState) -> Literal["plan", "done"]:
+    def _route_after_tools(
+        state: AgentGraphState,
+    ) -> Literal["plan", "decision", "done"]:
+        if state.get("terminal_reason") is not None:
+            return "done"
+        if state.get("pending_action") is not None:
+            return "decision"
+        return "plan"
+
+    @staticmethod
+    def _route_after_decision(state: AgentGraphState) -> Literal["plan", "done"]:
         if state.get("terminal_reason") is not None:
             return "done"
         return "plan"

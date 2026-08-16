@@ -211,6 +211,8 @@ class AgentRunSnapshot:
     last_event_sequence: int
     pending_input_id: str | None
     pending_input_version: int | None
+    pending_action_id: str | None
+    pending_action_version: int | None
     checkpoint_version: int | None
     budget_limits: AgentBudget
     budget_usage: BudgetState
@@ -713,6 +715,8 @@ class RunControlService:
         supervision.command_sequence += 1
         supervision.pending_input_id = None
         supervision.pending_input_version = None
+        supervision.pending_action_id = None
+        supervision.pending_action_version = None
         supervision.updated_at = now
 
         event_payload = {
@@ -916,6 +920,8 @@ class RunControlService:
         supervision.status = AgentSupervisionStatus.CANCELLED.value
         supervision.pending_input_id = None
         supervision.pending_input_version = None
+        supervision.pending_action_id = None
+        supervision.pending_action_version = None
         supervision.closed_at = now
         return await self._record_control_event(
             run=run,
@@ -1144,6 +1150,8 @@ def _build_run_result(
         last_event_sequence=run.event_sequence,
         pending_input_id=supervision.pending_input_id,
         pending_input_version=supervision.pending_input_version,
+        pending_action_id=supervision.pending_action_id,
+        pending_action_version=supervision.pending_action_version,
         checkpoint_version=run.checkpoint_head_version,
         budget_limits=AgentBudget.model_validate(run.budget_limits),
         budget_usage=BudgetState.model_validate(run.budget_state),

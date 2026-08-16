@@ -22,6 +22,12 @@ from artifex.models.agent import (
     AgentSupervisionStatus,
     AgentWorkspaceEventStream,
 )
+from artifex.models.agent_action import (
+    AgentActionDecision,
+    AgentActionRequest,
+    AgentToolInvocation,
+    AgentToolReceipt,
+)
 from artifex.models.base import Base, WorkspaceScoped
 
 
@@ -56,6 +62,10 @@ def test_agent_models_are_workspace_scoped_and_exported() -> None:
         "agent_run_events": AgentRunEvent,
         "agent_run_control_receipts": AgentRunControlReceipt,
         "agent_workspace_event_streams": AgentWorkspaceEventStream,
+        "agent_tool_invocations": AgentToolInvocation,
+        "agent_action_requests": AgentActionRequest,
+        "agent_action_decisions": AgentActionDecision,
+        "agent_tool_receipts": AgentToolReceipt,
     }
 
     assert expected.keys() <= Base.metadata.tables.keys()
@@ -108,6 +118,10 @@ def test_agent_enums_are_fail_closed_to_f1a_protocol_values() -> None:
         "run.retry_scheduled",
         "run.input_requested",
         "run.input_received",
+        "run.action_requested",
+        "run.action_decided",
+        "run.tool_succeeded",
+        "run.tool_failed",
         "run.pause_requested",
         "run.pause_cancelled",
         "run.paused",
@@ -239,6 +253,18 @@ def test_agent_supervision_has_one_tenant_bound_controller_per_run() -> None:
         "agent_runs.run_id",
     )
     assert run_fk.ondelete == "CASCADE"
+    pending_action_fk = foreign_keys["fk_agent_supervision_pending_action"]
+    assert _column_names(pending_action_fk.columns) == (
+        "workspace_id",
+        "run_id",
+        "pending_action_id",
+    )
+    assert _target_names(pending_action_fk) == (
+        "agent_action_requests.workspace_id",
+        "agent_action_requests.run_id",
+        "agent_action_requests.action_id",
+    )
+    assert pending_action_fk.deferrable is True
     assert "pause_requested" in str(checks["ck_agent_supervision_status"].sqltext)
     assert {
         "ck_agent_supervision_pending_input_pair",
@@ -362,3 +388,60 @@ def test_agent_workspace_event_stream_has_one_monotonic_head_per_workspace() -> 
     assert table.primary_key.columns.keys() == ["workspace_id"]
     assert table.c.head_sequence.nullable is False
     assert "ck_agent_workspace_event_streams_head_sequence" in checks
+
+
+def test_agent_action_plane_binds_every_record_to_one_exact_run_lineage() -> None:
+    invocation = AgentToolInvocation.__table__
+    action = AgentActionRequest.__table__
+    decision = AgentActionDecision.__table__
+    receipt = AgentToolReceipt.__table__
+
+    invocation_uniques = _named_constraints(invocation, UniqueConstraint)
+    assert _column_names(
+        invocation_uniques[
+            "uq_agent_tool_invocations_workspace_run_invocation"
+        ].columns
+    ) == ("workspace_id", "run_id", "invocation_id")
+
+    action_fks = _named_constraints(action, ForeignKeyConstraint)
+    assert _target_names(
+        action_fks["fk_agent_action_requests_workspace_run_invocation"]
+    ) == (
+        "agent_tool_invocations.workspace_id",
+        "agent_tool_invocations.run_id",
+        "agent_tool_invocations.invocation_id",
+    )
+    current_fk = action_fks["fk_agent_action_requests_current_decision"]
+    assert _target_names(current_fk) == (
+        "agent_action_decisions.workspace_id",
+        "agent_action_decisions.run_id",
+        "agent_action_decisions.action_id",
+        "agent_action_decisions.decision_id",
+    )
+    assert current_fk.deferrable is True
+
+    decision_fks = _named_constraints(decision, ForeignKeyConstraint)
+    assert _target_names(
+        decision_fks["fk_agent_action_decisions_workspace_run_action"]
+    ) == (
+        "agent_action_requests.workspace_id",
+        "agent_action_requests.run_id",
+        "agent_action_requests.action_id",
+    )
+
+    receipt_fks = _named_constraints(receipt, ForeignKeyConstraint)
+    assert _target_names(
+        receipt_fks["fk_agent_tool_receipts_workspace_run_invocation"]
+    ) == (
+        "agent_tool_invocations.workspace_id",
+        "agent_tool_invocations.run_id",
+        "agent_tool_invocations.invocation_id",
+    )
+    assert _target_names(
+        receipt_fks["fk_agent_tool_receipts_workspace_run_action_decision"]
+    ) == (
+        "agent_action_decisions.workspace_id",
+        "agent_action_decisions.run_id",
+        "agent_action_decisions.action_id",
+        "agent_action_decisions.decision_id",
+    )

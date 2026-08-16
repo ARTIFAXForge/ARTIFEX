@@ -4,7 +4,7 @@
 >
 > 初始审计基线：2026-08-12，feature/migrate-pydantic-ai-langgraph（基于 61b564d）。当前 checkout 校准见 [agent-foundation-framework.md](./agent-foundation-framework.md)，不应将本行当作实时 HEAD。
 >
-> 状态说明：四条结构化 AI 叶子流程的 LangGraph 结构迁移与 Agent F0 纯内核已经实现。2026-08-13 已完成 F1a 持久化控制面与 F1b 可恢复执行骨架；2026-08-14 已完成 F1c 结构化追问、durable input wait、消息重放、回答幂等提交、精确 Checkpoint 恢复和 assistant 最终消息投影，并完成 F1d Workspace 持久事件日志、全局 `stream_sequence`、恢复 GET、只下行 WebSocket、控制命令幂等回执和运行状态事件。隔离 PostgreSQL 17 已通过完整迁移链、0031 降级/再升级和控制面事务测试；目标部署库仍需执行 Alembic 0031 与显式 checkpoint setup 后才能开启 Worker，未就绪时创建/恢复 Run 继续 fail-closed 返回 503。当前交付只修改后端，前端从轮询迁移到 WebSocket 仍是独立工作。Action/Decision 审批闭环仍属于 F2/F3。
+> 状态说明：四条结构化 AI 叶子流程的 LangGraph 迁移、Agent F0 与 F1a–F1d 已实现。2026-08-16 又完成 F2a 基础写入切片：`data_sources.create@1`、durable decision wait、不可变 Invocation/Action、append-only Human Decision、执行前重新鉴权、事务型 DataSource+Receipt+Event 和幂等重放。隔离 PostgreSQL 已通过完整迁移链、0033 降级/再升级和真实 Action 执行链；目标部署库仍需执行 Alembic 0033 与 checkpoint setup 后才能开启 Worker。完整 `matching.create_match`、Artifact、前端审批卡与 D9 AI Authority/Grant 仍属于后续 F2/F3。
 >
 > 首个纵向切片：`ask_me` 人岗匹配审批闭环；首期唯一 R2 Tool 为 `matching.create_match`。
 >
@@ -41,7 +41,7 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 
 ### 2.2 尚未实现
 
-- 仓库已有 F0 内部 AgentRunEngine、F1a Session/持久 Run/监督会话/Router、F1b RunLease/Checkpoint/Worker，以及 F1c durable input wait 与 Message 恢复；尚无 decision wait、Runtime Approval 或真实业务 Tool。
+- 仓库已有 F0、F1a–F1d，以及 F2a `data_sources.create@1` 的 decision wait、Human Runtime Approval 和真实 R2 写 Tool；尚未完成完整人岗匹配 Workflow、AI Approval 或前端审批交互。
 - `agent.run` 已被 Agent Router 使用，`agent.configure` 仍仅预留，也没有 `agent.supervise`。
 - `create_match` 尚无 `action_digest`、调用方幂等键、ActionRequest 或 ToolReceipt，不能直接视为安全的 Agent Tool。
 - AuditLog 仍是业务变更摘要；AgentRunEvent 已成为独立可重放日志，并通过 Workspace 全局游标提供恢复与实时下行。
@@ -618,7 +618,7 @@ retrieval_experiments
 retrieval_observations
 ~~~
 
-其中 F1a/F1b/F1c/F1d 的 Session、Run、Supervision、Message、RunEvent、RunLease、WorkspaceEventStream 与 RunControlReceipt 已落库；Action、Decision、Invocation、ToolReceipt、Artifact、Authority/Grant、Memory 与 Knowledge 名称仍是规划契约。所有 Workspace 业务表继续使用 WorkspaceScoped。`agent_supervision_sessions.run_id` 必须唯一且非空；Workspace 事件序号由数据库触发器在写事件的同一事务中分配，并保证 `UNIQUE(workspace_id, stream_sequence)`；pause/resume/cancel 的幂等键由独立回执表约束。ActionRequest 不可变，ActionDecision 只追加，ToolReceipt 保留尝试历史；幂等键、action_digest、sequence 和关键资源版本设置数据库唯一性或并发约束。D9 / F3 启用 Authority 和 Grant 三层委托，详细字段以基础框架文档为准。Qdrant 与 Neo4j 不保存这些对象的权威状态。
+其中 F1a–F1d 的 Session、Run、Supervision、Message、RunEvent、RunLease、WorkspaceEventStream、RunControlReceipt，以及 F2a 的 ToolInvocation、ActionRequest、ActionDecision、ToolReceipt 已落库；Artifact、Authority/Grant、Memory 与 Knowledge 名称仍是规划契约。所有 Workspace 业务表继续使用 WorkspaceScoped。`agent_supervision_sessions.run_id` 必须唯一且非空；Workspace 事件序号由数据库触发器在写事件的同一事务中分配，并保证 `UNIQUE(workspace_id, stream_sequence)`；pause/resume/cancel 的幂等键由独立回执表约束。ActionRequest 的动作主体不可变，ActionDecision 只追加，ToolReceipt 记录执行结果；幂等键、action_digest、sequence 与同 Run 复合外键由数据库约束。D9 / F3 启用 Authority 和 Grant 三层委托，详细字段以基础框架文档为准。Qdrant 与 Neo4j 不保存这些对象的权威状态。
 
 ### 13.2 已实现的后端 API
 
@@ -633,6 +633,8 @@ retrieval_observations
 | POST | /agent/runs/{run_id}/pause | 携带 Idempotency-Key 暂停 |
 | POST | /agent/runs/{run_id}/resume | 携带 Idempotency-Key 重新鉴权后恢复 |
 | POST | /agent/runs/{run_id}/cancel | 携带 Idempotency-Key 取消 |
+| GET | /agent/actions/{action_id} | 查看本人待审批 Action 的安全摘要和精确摘要绑定 |
+| POST | /agent/actions/{action_id}/decision | 提交绑定 Action 版本与摘要的正式 Human Decision |
 | GET | /agent/events?after_sequence= | Workspace 全局 `stream_sequence` 历史恢复 |
 | WebSocket | /agent/events?workspace_id=&after_sequence= | 使用 Session Cookie 的只下行实时事件 |
 
@@ -641,8 +643,7 @@ retrieval_observations
 | Method | Path | 用途 |
 | --- | --- | --- |
 | GET | /agent/runs/{run_id}/supervision | 查看监督状态与待处理动作 |
-| GET | /agent/runs/{run_id}/actions | 查看动作、决定与执行状态 |
-| POST | /agent/actions/{action_id}/decision | 提交人工决定 |
+| GET | /agent/runs/{run_id}/actions | 批量查看一个 Run 的动作、决定与执行状态 |
 
 创建 Run 需要请求幂等键，只接受 `ask_me`，并返回 requested_mode、effective_mode 和 supervision_session_id；首期两个 mode 字段都为 `ask_me`。其他模式必须校验失败，不能静默降级或创建占位 Run。
 
@@ -673,7 +674,7 @@ retrieval_observations
 
 ### P1：产品根图与 Run Control Plane，2 周
 
-当前进度：F1a 持久化控制面、F1b 可恢复执行骨架与 F1c 结构化消息追问/durable input wait 已完成；固定 Rubric 业务编排、Action/Decision 与业务 Tool 属于后续 F2/F3，尚未完成。
+当前进度：F1a–F1d 与 F2a `data_sources.create@1` 已完成；固定 Rubric 人岗匹配编排、版本化业务资源、Artifact 与 AI Authority/Grant 尚未完成。
 
 交付：
 

@@ -305,6 +305,86 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /agent/actions/{action_id}:
+    get:
+      tags: [agent]
+      summary: 查询本人 Agent Action
+      description: 返回待审批 Tool 调用的脱敏摘要、精确版本和摘要绑定；不暴露原始内部载荷。
+      operationId: getAgentAction
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentActionId"
+      responses:
+        "200":
+          description: Agent Action 当前快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentActionResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-action-waiting.json
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /agent/actions/{action_id}/decision:
+    post:
+      tags: [agent]
+      summary: 审批本人 Agent Action
+      description: >-
+        提交正式 Human Decision。请求必须绑定当前 Action 版本和 SHA-256 摘要；
+        服务端重新校验本人身份、agent.run、Tool 业务权限和持久化契约后，
+        在同一事务写入 Decision、RunEvent 与 Outbox。审批成功不直接在 HTTP 请求中执行 Tool。
+      operationId: decideAgentAction
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentActionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HumanActionDecisionRequest"
+            examples:
+              default:
+                externalValue: ./examples/agent-action-decision-request.json
+      responses:
+        "202":
+          description: Human Decision 已持久化，Run 已重新排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentActionResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-action-approved.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: Agent 暂停接收新的 Action Decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /agent/runs/{run_id}/messages:
     post:
       tags: [agent]
@@ -2383,6 +2463,13 @@ components:
       schema:
         type: string
         minLength: 1
+    AgentActionId:
+      name: action_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     Page:
       name: page
       in: query
@@ -2597,6 +2684,26 @@ components:
         - failed
         - manual_repair
 
+    DecisionSource:
+      type: string
+      enum: [human, ai, policy]
+
+    DecisionOutcome:
+      type: string
+      enum: [approve, deny, escalate, abstain]
+
+    AgentActionStatus:
+      type: string
+      enum:
+        - waiting_decision
+        - approved
+        - denied
+        - executing
+        - succeeded
+        - failed
+        - invalidated
+        - manual_repair
+
     AgentRunEventType:
       type: string
       enum:
@@ -2605,6 +2712,10 @@ components:
         - run.retry_scheduled
         - run.input_requested
         - run.input_received
+        - run.action_requested
+        - run.action_decided
+        - run.tool_succeeded
+        - run.tool_failed
         - run.pause_requested
         - run.pause_cancelled
         - run.paused
@@ -2747,6 +2858,25 @@ components:
             minLength: 1
             maxLength: 20000
 
+    HumanActionDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [outcome, expected_action_digest, expected_action_version]
+      properties:
+        outcome:
+          type: string
+          enum: [approve, deny]
+        expected_action_digest:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        expected_action_version:
+          type: integer
+          minimum: 1
+        reason:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 1000
+
     AgentSessionData:
       type: object
       additionalProperties: false
@@ -2795,6 +2925,8 @@ components:
         - last_event_sequence
         - pending_input_id
         - pending_input_version
+        - pending_action_id
+        - pending_action_version
         - checkpoint_version
         - budget_limits
         - budget_usage
@@ -2847,6 +2979,11 @@ components:
         pending_input_version:
           type: [integer, "null"]
           minimum: 0
+        pending_action_id:
+          type: [string, "null"]
+        pending_action_version:
+          type: [integer, "null"]
+          minimum: 1
         checkpoint_version:
           type: [integer, "null"]
           minimum: 0
@@ -2858,6 +2995,72 @@ components:
           type: [string, "null"]
         error_code:
           type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AgentActionData:
+      type: object
+      additionalProperties: false
+      required:
+        - action_id
+        - run_id
+        - invocation_id
+        - tool_name
+        - tool_version
+        - action_version
+        - action_digest
+        - input_digest
+        - risk_level
+        - status
+        - summary
+        - current_decision_id
+        - current_decision_source
+        - current_decision_outcome
+        - created_at
+        - updated_at
+      properties:
+        action_id:
+          type: string
+        run_id:
+          type: string
+        invocation_id:
+          type: string
+        tool_name:
+          type: string
+        tool_version:
+          type: string
+        action_version:
+          type: integer
+          minimum: 1
+        action_digest:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        input_digest:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        risk_level:
+          type: integer
+          minimum: 0
+          maximum: 3
+        status:
+          $ref: "#/components/schemas/AgentActionStatus"
+        summary:
+          type: object
+          additionalProperties: true
+        current_decision_id:
+          type: [string, "null"]
+        current_decision_source:
+          oneOf:
+            - $ref: "#/components/schemas/DecisionSource"
+            - type: "null"
+        current_decision_outcome:
+          oneOf:
+            - $ref: "#/components/schemas/DecisionOutcome"
+            - type: "null"
         created_at:
           type: string
           format: date-time
@@ -3175,6 +3378,14 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentRunData"
+
+    AgentActionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentActionData"
 
     AgentRunEventPageResponse:
       allOf:

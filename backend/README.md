@@ -753,8 +753,10 @@ uv run alembic downgrade -1
 
 ## Agent 设置与验收
 
-Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox 和
-Workspace 事件流。LangGraph PostgreSQL Checkpoint 使用同一个 PostgreSQL 目标，但
+Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox、
+Workspace 事件流，以及 ToolInvocation、ActionRequest、ActionDecision 和 ToolReceipt。
+当前首个生产 Tool 是需要正式 Human Decision 的 `data_sources.create@1`；LangGraph
+PostgreSQL Checkpoint 使用同一个 PostgreSQL 目标，但
 其官方 checkpoint 表由独立的运维命令初始化；应用启动和 Agent Worker 不会自动调用
 `AsyncPostgresSaver.setup()`。
 
@@ -839,7 +841,7 @@ curl http://127.0.0.1:8000/api/v1/health/dependencies
 uv run python tools/test_agent_api.py
 ```
 
-它会检查健康状态、运行时 OpenAPI 中的 10 个 Agent HTTP 路由及 operationId/鉴权声明、
+它会检查健康状态、运行时 OpenAPI 中的 12 个 Agent HTTP 路由及 operationId/鉴权声明、
 成功和错误 envelope、查询参数及请求体校验、幂等键缺失、未知资源 404、无效 Session/API
 Key、跨 Workspace、Workspace 事件分页与精确游标恢复、WebSocket `connection.ready`、
 未来游标 resync、无效 Origin、只下行约束和断线重放。默认不等待 30 秒 heartbeat；如需
@@ -861,6 +863,8 @@ Checkpoint schema 未就绪而退出，脚本会 fail-fast 报告服务不可达
 | HTTP | `POST /api/v1/agent/runs/{run_id}/pause` | 暂停 Run |
 | HTTP | `POST /api/v1/agent/runs/{run_id}/resume` | 恢复 Run |
 | HTTP | `POST /api/v1/agent/runs/{run_id}/cancel` | 取消 Run |
+| GET | `/api/v1/agent/actions/{action_id}` | 查看本人 Action 的安全摘要、版本与摘要绑定 |
+| HTTP | `POST /api/v1/agent/actions/{action_id}/decision` | 提交正式 Human approve/deny；只唤醒 Run，不在 HTTP 内执行 Tool |
 | GET | `/api/v1/agent/sessions/{session_id}/messages`、`/agent/runs/{run_id}`、`/agent/runs/{run_id}/events` | 首次加载和断线恢复 |
 | GET | `/api/v1/agent/events?after_sequence=` | Workspace 事件历史恢复 |
 | WebSocket | `/api/v1/agent/events?workspace_id=&after_sequence=` | 实时事件下行 |

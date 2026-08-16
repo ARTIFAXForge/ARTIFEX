@@ -71,6 +71,10 @@ class AgentRunEventType(StrEnum):
     RUN_RETRY_SCHEDULED = "run.retry_scheduled"
     RUN_INPUT_REQUESTED = "run.input_requested"
     RUN_INPUT_RECEIVED = "run.input_received"
+    RUN_ACTION_REQUESTED = "run.action_requested"
+    RUN_ACTION_DECIDED = "run.action_decided"
+    RUN_TOOL_SUCCEEDED = "run.tool_succeeded"
+    RUN_TOOL_FAILED = "run.tool_failed"
     RUN_PAUSE_REQUESTED = "run.pause_requested"
     RUN_PAUSE_CANCELLED = "run.pause_cancelled"
     RUN_PAUSED = "run.paused"
@@ -462,6 +466,18 @@ class AgentSupervisionSession(WorkspaceScoped, Base):
             name="fk_agent_supervision_workspace_run",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "run_id", "pending_action_id"],
+            [
+                "agent_action_requests.workspace_id",
+                "agent_action_requests.run_id",
+                "agent_action_requests.action_id",
+            ],
+            name="fk_agent_supervision_pending_action",
+            deferrable=True,
+            initially="DEFERRED",
+            use_alter=True,
+        ),
         CheckConstraint(
             "requested_mode = 'ask_me' AND effective_mode = 'ask_me'",
             name="ck_agent_supervision_ask_me_mode",
@@ -480,13 +496,31 @@ class AgentSupervisionSession(WorkspaceScoped, Base):
             name="ck_agent_supervision_pending_input_pair",
         ),
         CheckConstraint(
+            "(pending_action_id IS NULL AND pending_action_version IS NULL) OR "
+            "(pending_action_id IS NOT NULL AND pending_action_version IS NOT NULL)",
+            name="ck_agent_supervision_pending_action_pair",
+        ),
+        CheckConstraint(
             "pending_input_version IS NULL OR pending_input_version >= 0",
             name="ck_agent_supervision_pending_input_version",
+        ),
+        CheckConstraint(
+            "pending_action_version IS NULL OR pending_action_version > 0",
+            name="ck_agent_supervision_pending_action_version",
         ),
         CheckConstraint(
             "(status = 'waiting_input' AND pending_input_id IS NOT NULL) OR "
             "(status <> 'waiting_input' AND pending_input_id IS NULL)",
             name="ck_agent_supervision_pending_input_state",
+        ),
+        CheckConstraint(
+            "(status = 'waiting_decision' AND pending_action_id IS NOT NULL) OR "
+            "(status <> 'waiting_decision' AND pending_action_id IS NULL)",
+            name="ck_agent_supervision_pending_action_state",
+        ),
+        CheckConstraint(
+            "pending_input_id IS NULL OR pending_action_id IS NULL",
+            name="ck_agent_supervision_single_pending_boundary",
         ),
         CheckConstraint(
             f"(status IN ({_TERMINAL_SUPERVISION_STATUS_VALUES}) "
@@ -532,6 +566,8 @@ class AgentSupervisionSession(WorkspaceScoped, Base):
     )
     pending_input_id: Mapped[str | None] = mapped_column(String(64))
     pending_input_version: Mapped[int | None] = mapped_column(Integer)
+    pending_action_id: Mapped[str | None] = mapped_column(String(64))
+    pending_action_version: Mapped[int | None] = mapped_column(Integer)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

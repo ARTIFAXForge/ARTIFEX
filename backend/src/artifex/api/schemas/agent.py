@@ -5,7 +5,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
-from artifex.agent.contracts import AgentBudget, SupervisionMode
+from artifex.agent.contracts import (
+    AgentBudget,
+    DecisionOutcome,
+    DecisionSource,
+    SupervisionMode,
+)
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
@@ -14,6 +19,7 @@ from artifex.models.agent import (
     AgentRunStatus,
     AgentRunEventType,
 )
+from artifex.models.agent_action import AgentActionStatus
 
 
 Identifier = Annotated[
@@ -103,6 +109,16 @@ class SubmitAgentMessageRequest(StrictAgentRequest):
     )
 
 
+class HumanActionDecisionRequest(StrictAgentRequest):
+    outcome: Literal[DecisionOutcome.APPROVE, DecisionOutcome.DENY]
+    expected_action_digest: Annotated[
+        str,
+        StringConstraints(pattern=r"^[0-9a-f]{64}$"),
+    ]
+    expected_action_version: int = Field(ge=1, strict=True)
+    reason: OptionalReason | None = None
+
+
 class AgentSessionData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -145,6 +161,8 @@ class AgentRunData(BaseModel):
     last_event_sequence: int = Field(ge=0)
     pending_input_id: str | None
     pending_input_version: int | None = Field(ge=0)
+    pending_action_id: str | None
+    pending_action_version: int | None = Field(ge=1)
     checkpoint_version: int | None = Field(ge=0)
     budget_limits: AgentBudget
     budget_usage: AgentBudgetUsage
@@ -193,6 +211,27 @@ class AgentMessagePageData(BaseModel):
     after_sequence: int = Field(ge=0)
     next_after_sequence: int = Field(ge=0)
     has_more: bool
+
+
+class AgentActionData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    action_id: str
+    run_id: str
+    invocation_id: str
+    tool_name: str
+    tool_version: str
+    action_version: int = Field(ge=1)
+    action_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    risk_level: int = Field(ge=0, le=3)
+    status: AgentActionStatus
+    summary: dict[str, JsonValue]
+    current_decision_id: str | None
+    current_decision_source: DecisionSource | None
+    current_decision_outcome: DecisionOutcome | None
+    created_at: datetime
+    updated_at: datetime
 
 
 class AgentStreamRunData(BaseModel):
@@ -282,6 +321,13 @@ class AgentRunResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentActionResponse(BaseModel):
+    success: Literal[True]
+    data: AgentActionData
+    error: None
+    meta: ApiMeta
+
+
 class AgentRunEventPageResponse(BaseModel):
     success: Literal[True]
     data: AgentRunEventPageData
@@ -304,6 +350,8 @@ class AgentWorkspaceEventPageResponse(BaseModel):
 
 
 __all__ = [
+    "AgentActionData",
+    "AgentActionResponse",
     "AgentMessageData",
     "AgentMessagePageData",
     "AgentMessagePageResponse",
@@ -326,5 +374,6 @@ __all__ = [
     "AgentWorkspaceEventPageResponse",
     "CreateAgentRunRequest",
     "CreateAgentSessionRequest",
+    "HumanActionDecisionRequest",
     "SubmitAgentMessageRequest",
 ]

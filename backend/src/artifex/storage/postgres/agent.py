@@ -27,6 +27,7 @@ from artifex.models.agent import (
     AgentSupervisionStatus,
     AgentWorkspaceEventStream,
 )
+from artifex.models.agent_action import AgentActionRequest, AgentActionStatus
 
 
 _RUNNABLE_RUN_STATUSES = (
@@ -49,6 +50,7 @@ class AgentRunSettlementConflictError(RuntimeError):
 class AgentAttemptOutcome(StrEnum):
     COMPLETED = "completed"
     WAITING_INPUT = "waiting_input"
+    WAITING_DECISION = "waiting_decision"
     FAILED = "failed"
     PAUSED = "paused"
     CANCELLED = "cancelled"
@@ -744,6 +746,7 @@ class AgentRunLeaseRepository:
         pending_input_id: str | None = None,
         pending_input_version: int | None = None,
         pending_input: Mapping[str, Any] | None = None,
+        pending_action: Mapping[str, Any] | None = None,
         checkpoint_head_version: int | None = None,
         final_response: str | None = None,
         max_recoveries: int = 10,
@@ -761,6 +764,9 @@ class AgentRunLeaseRepository:
             pending_input_id=pending_input_id,
             pending_input_version=pending_input_version,
         )
+        normalized_action_id, normalized_action_version = _pending_action_identity(
+            pending_action
+        )
         _validate_settlement_arguments(
             outcome=requested_outcome,
             retry_at=retry_at,
@@ -769,6 +775,9 @@ class AgentRunLeaseRepository:
             pending_input_id=normalized_pending_id,
             pending_input_version=normalized_pending_version,
             pending_input=pending_input,
+            pending_action_id=normalized_action_id,
+            pending_action_version=normalized_action_version,
+            pending_action=pending_action,
             checkpoint_head_version=checkpoint_head_version,
             final_response=final_response,
         )
@@ -804,12 +813,15 @@ class AgentRunLeaseRepository:
             terminal_reason=terminal_reason,
             pending_input_id=normalized_pending_id,
             pending_input_version=normalized_pending_version,
+            pending_action_id=normalized_action_id,
+            pending_action_version=normalized_action_version,
         )
         await self._project_attempt_boundary(
             locked,
             outcome=actual_outcome,
             attempt_count=attempt_count,
             pending_input=pending_input,
+            pending_action=pending_action,
             checkpoint_head_version=checkpoint_head_version,
             final_response=final_response,
         )
@@ -880,6 +892,8 @@ class AgentRunLeaseRepository:
             terminal_reason=terminal_reason,
             pending_input_id=None,
             pending_input_version=None,
+            pending_action_id=None,
+            pending_action_version=None,
         )
         await self._append_boundary_event(
             locked,
@@ -1150,6 +1164,7 @@ class AgentRunLeaseRepository:
         outcome: AgentAttemptOutcome,
         attempt_count: int,
         pending_input: Mapping[str, Any] | None,
+        pending_action: Mapping[str, Any] | None,
         checkpoint_head_version: int | None,
         final_response: str | None,
     ) -> None:
@@ -1168,6 +1183,17 @@ class AgentRunLeaseRepository:
             await self._append_input_request_boundary(
                 locked,
                 pending_input=pending_input,
+                checkpoint_head_version=checkpoint_head_version,
+            )
+            return
+        if outcome is AgentAttemptOutcome.WAITING_DECISION:
+            if pending_action is None or checkpoint_head_version is None:
+                raise AgentRunLeaseIntegrityError(
+                    "waiting_decision boundary is missing its durable projection"
+                )
+            await self._append_action_request_boundary(
+                locked,
+                pending_action=pending_action,
                 checkpoint_head_version=checkpoint_head_version,
             )
             return
@@ -1208,6 +1234,83 @@ class AgentRunLeaseRepository:
             event_type=event_type_by_outcome[outcome].value,
             node="runtime",
             payload=payload,
+        )
+
+    async def _append_action_request_boundary(
+        self,
+        locked: _LockedRunLease,
+        *,
+        pending_action: Mapping[str, Any],
+        checkpoint_head_version: int,
+    ) -> None:
+        from artifex.agent.contracts import AgentPendingAction
+        from artifex.agent.digest import action_digest
+        from artifex.agent.contracts import ActionDigestPayload
+
+        run = locked.run
+        supervision = locked.supervision
+        if (
+            run.checkpoint_head_version != checkpoint_head_version
+            or supervision.pending_action_id is None
+            or supervision.pending_action_version is None
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision boundary does not match the checkpoint"
+            )
+        try:
+            pending = AgentPendingAction.model_validate(pending_action)
+        except ValueError as error:
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision projection violates the Action contract"
+            ) from error
+        action = await self._session.scalar(
+            select(AgentActionRequest)
+            .where(
+                AgentActionRequest.workspace_id == run.workspace_id,
+                AgentActionRequest.run_id == run.run_id,
+                AgentActionRequest.action_id == pending.action_id,
+            )
+            .with_for_update()
+        )
+        if action is None:
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision projection has no persisted ActionRequest"
+            )
+        try:
+            payload = ActionDigestPayload.model_validate(action.action_payload)
+        except ValueError as error:
+            raise AgentRunLeaseIntegrityError(
+                "persisted ActionRequest payload is invalid"
+            ) from error
+        if (
+            action_digest(payload) != action.action_digest
+            or action.action_id != pending.action_id
+            or action.action_version != pending.action_version
+            or action.action_digest != pending.action_digest
+            or action.input_digest != pending.input_digest
+            or action.status != AgentActionStatus.WAITING_DECISION.value
+            or supervision.pending_action_id != pending.action_id
+            or supervision.pending_action_version != pending.action_version
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision projection differs from its ActionRequest"
+            )
+        await self._append_boundary_event(
+            locked,
+            event_type=AgentRunEventType.RUN_ACTION_REQUESTED.value,
+            node="wait_decision",
+            payload={
+                "status": AgentRunStatus.WAITING_DECISION.value,
+                "revision": run.state_version,
+                "action_id": pending.action_id,
+                "action_version": pending.action_version,
+                "action_digest": pending.action_digest,
+                "tool_name": pending.tool_name,
+                "tool_version": pending.tool_version,
+                "risk_level": int(pending.risk_level),
+                "summary": pending.summary,
+                "checkpoint_version": checkpoint_head_version,
+            },
         )
 
     async def _append_input_request_boundary(
@@ -1510,6 +1613,9 @@ def _validate_settlement_arguments(
     pending_input_id: str | None,
     pending_input_version: int | None,
     pending_input: Mapping[str, Any] | None,
+    pending_action_id: str | None,
+    pending_action_version: int | None,
+    pending_action: Mapping[str, Any] | None,
     checkpoint_head_version: int | None,
     final_response: str | None,
 ) -> None:
@@ -1585,6 +1691,38 @@ def _validate_settlement_arguments(
     elif pending_input is not None:
         raise ValueError("Only waiting_input settlement accepts pending input")
 
+    pending_action_pair = (
+        pending_action_id is not None and pending_action_version is not None
+    )
+    if (pending_action_id is None) != (pending_action_version is None):
+        raise ValueError("Agent pending Action ID and version must be set together")
+    if outcome is AgentAttemptOutcome.WAITING_DECISION:
+        if not pending_action_pair or pending_action is None:
+            raise ValueError(
+                "Agent waiting_decision settlement requires pending Action"
+            )
+        if not pending_action_id or len(pending_action_id) > 64:
+            raise ValueError("Agent pending_action_id must contain 1..64 characters")
+        if pending_action_version is None or pending_action_version < 1:
+            raise ValueError("Agent pending_action_version must be positive")
+        if error_code is not None or terminal_reason is not None:
+            raise ValueError(
+                "Agent waiting_decision settlement cannot set terminal metadata"
+            )
+        if checkpoint_head_version is None or checkpoint_head_version < 1:
+            raise ValueError(
+                "Agent waiting_decision settlement requires checkpoint_head_version"
+            )
+        if final_response is not None:
+            raise ValueError(
+                "Agent waiting_decision settlement cannot set final_response"
+            )
+    elif pending_action_pair or pending_action is not None:
+        raise ValueError("Only waiting_decision settlement accepts pending Action")
+
+    if pending_input is not None and pending_action is not None:
+        raise ValueError("Agent settlement accepts one pending boundary")
+
     if outcome is AgentAttemptOutcome.COMPLETED:
         if final_response is None or not final_response.strip():
             raise ValueError("Agent completed settlement requires final_response")
@@ -1630,6 +1768,23 @@ def _pending_input_identity(
     return mapped_id, mapped_version
 
 
+def _pending_action_identity(
+    pending_action: Mapping[str, Any] | None,
+) -> tuple[str | None, int | None]:
+    if pending_action is None:
+        return None, None
+    action_id = pending_action.get("action_id")
+    action_version = pending_action.get("action_version")
+    if (
+        not isinstance(action_id, str)
+        or not action_id
+        or isinstance(action_version, bool)
+        or not isinstance(action_version, int)
+    ):
+        raise ValueError("Agent pending Action requires string ID and integer version")
+    return action_id, action_version
+
+
 def _new_agent_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex}"
 
@@ -1671,6 +1826,8 @@ def _apply_attempt_settlement(
     terminal_reason: str | None,
     pending_input_id: str | None,
     pending_input_version: int | None,
+    pending_action_id: str | None,
+    pending_action_version: int | None,
 ) -> None:
     run = locked.run
     supervision = locked.supervision
@@ -1680,6 +1837,8 @@ def _apply_attempt_settlement(
     supervision.updated_at = locked.database_now
     supervision.pending_input_id = None
     supervision.pending_input_version = None
+    supervision.pending_action_id = None
+    supervision.pending_action_version = None
 
     if outcome is AgentAttemptOutcome.WAITING_INPUT:
         if (
@@ -1698,6 +1857,26 @@ def _apply_attempt_settlement(
         supervision.status = AgentSupervisionStatus.WAITING_INPUT.value
         supervision.pending_input_id = pending_input_id
         supervision.pending_input_version = pending_input_version
+        supervision.closed_at = None
+        return
+
+    if outcome is AgentAttemptOutcome.WAITING_DECISION:
+        if (
+            pending_action_id is None
+            or pending_action_version is None
+            or run.checkpoint_head_version is None
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision settlement requires a published checkpoint head"
+            )
+        run.status = AgentRunStatus.WAITING_DECISION.value
+        run.next_attempt_at = None
+        run.error_code = None
+        run.terminal_reason = None
+        run.finished_at = None
+        supervision.status = AgentSupervisionStatus.WAITING_DECISION.value
+        supervision.pending_action_id = pending_action_id
+        supervision.pending_action_version = pending_action_version
         supervision.closed_at = None
         return
 

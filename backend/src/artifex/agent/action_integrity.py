@@ -1,0 +1,127 @@
+"""Fail-closed integrity checks for the first production Agent Action."""
+
+from __future__ import annotations
+
+from artifex.agent.contracts import (
+    ActionDigestPayload,
+    ProposedToolCall,
+    RiskClassificationStatus,
+    RiskLevel,
+    SupervisionMode,
+)
+from artifex.agent.digest import action_digest
+from artifex.agent.decisions import ActionDecisionContract
+from artifex.agent.tools.data_sources import (
+    CreateDataSourceToolInput,
+    DATA_SOURCE_CREATE_TOOL,
+    data_source_create_safe_summary,
+)
+from artifex.agent.tools.execution import invocation_signature
+from artifex.models.agent_action import (
+    AgentActionDecision,
+    AgentActionRequest,
+    AgentDecisionStatus,
+    AgentToolInvocation,
+)
+
+
+class AgentActionIntegrityError(RuntimeError):
+    """A persisted invocation/action pair no longer matches its frozen contract."""
+
+
+def validate_data_source_create_action(
+    invocation: AgentToolInvocation,
+    action: AgentActionRequest,
+) -> tuple[CreateDataSourceToolInput, ActionDigestPayload]:
+    """Recompute every executable binding before approval or execution."""
+
+    try:
+        value = CreateDataSourceToolInput.model_validate(invocation.canonical_input)
+        payload = ActionDigestPayload.model_validate(action.action_payload)
+        recomputed_input_digest = invocation_signature(
+            ProposedToolCall(
+                call_id=invocation.call_id,
+                tool_name=invocation.tool_name,
+                tool_version=invocation.tool_version,
+                arguments=value.model_dump(mode="json"),
+            )
+        )
+        recomputed_action_digest = action_digest(payload)
+    except (TypeError, ValueError) as error:
+        raise AgentActionIntegrityError(
+            "Persisted Agent Action violates its canonical contract"
+        ) from error
+
+    exact_tool = DATA_SOURCE_CREATE_TOOL.spec
+    if (
+        action.workspace_id != invocation.workspace_id
+        or action.run_id != invocation.run_id
+        or action.invocation_id != invocation.invocation_id
+        or action.action_version != 1
+        or action.input_digest != invocation.input_digest
+        or invocation.input_digest != recomputed_input_digest
+        or invocation.tool_name != exact_tool.name
+        or invocation.tool_version != exact_tool.version
+        or invocation.tool_spec_digest != exact_tool.digest
+        or action.safe_summary != data_source_create_safe_summary(value)
+        or payload.action_id != action.action_id
+        or payload.invocation_id != invocation.invocation_id
+        or payload.workspace_id != invocation.workspace_id
+        or payload.run_id != invocation.run_id
+        or payload.on_behalf_of_actor_id != invocation.actor_id
+        or payload.effective_mode is not SupervisionMode.ASK_ME
+        or payload.tool != exact_tool.exact_ref
+        or payload.canonical_input_digest != invocation.input_digest
+        or payload.purpose != invocation.purpose
+        or payload.required_permissions != exact_tool.contract.required_permissions
+        or payload.resource_bindings
+        or payload.risk.status is not RiskClassificationStatus.CLASSIFIED
+        or payload.risk.declared_risk is not RiskLevel.R2
+        or payload.risk.classified_risk is not RiskLevel.R2
+        or payload.risk.effective_risk is not RiskLevel.R2
+        or payload.risk.classifier_ref.id != "declared_risk_classifier"
+        or payload.risk.classifier_ref.revision != 1
+        or action.action_digest != recomputed_action_digest
+    ):
+        raise AgentActionIntegrityError(
+            "Persisted Agent Action binding no longer matches data_sources.create@1"
+        )
+    return value, payload
+
+
+def validate_persisted_action_decision(
+    decision: AgentActionDecision,
+    action: AgentActionRequest,
+) -> ActionDecisionContract:
+    """Revalidate signed content and its relational column projection."""
+
+    try:
+        contract = ActionDecisionContract.model_validate(decision.decision_contract)
+    except ValueError as error:
+        raise AgentActionIntegrityError(
+            "Persisted Agent Decision violates its canonical contract"
+        ) from error
+    if (
+        decision.workspace_id != action.workspace_id
+        or decision.run_id != action.run_id
+        or decision.action_id != action.action_id
+        or decision.source != contract.actor.source.value
+        or decision.outcome != contract.outcome.value
+        or decision.decision_path != contract.decision_path.value
+        or decision.decision_binding_digest != contract.decision_binding_digest
+        or decision.decision_digest != contract.decision_digest
+        or decision.valid_until != contract.valid_until
+        or decision.status != AgentDecisionStatus.CURRENT.value
+        or action.current_decision_id != decision.decision_id
+    ):
+        raise AgentActionIntegrityError(
+            "Persisted Agent Decision columns violate its signed contract"
+        )
+    return contract
+
+
+__all__ = [
+    "AgentActionIntegrityError",
+    "validate_data_source_create_action",
+    "validate_persisted_action_decision",
+]

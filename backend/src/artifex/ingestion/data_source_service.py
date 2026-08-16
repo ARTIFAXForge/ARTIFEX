@@ -73,6 +73,18 @@ class DataSourceService:
         )
 
     async def create(self, command: CreateDataSourceCommand) -> DataSourceResult:
+        try:
+            return await self.create_in_transaction(command)
+        except IntegrityError as error:
+            await self._session.rollback()
+            raise DataSourceAlreadyExistsError from error
+
+    async def create_in_transaction(
+        self,
+        command: CreateDataSourceCommand,
+    ) -> DataSourceResult:
+        """Create without owning rollback so a caller can compose one transaction."""
+
         item = DataSource(
             source_id=f"src_{uuid4().hex}",
             name=command.name,
@@ -83,12 +95,8 @@ class DataSourceService:
             description=command.description,
             status=DataSourceStatus.ACTIVE.value,
         )
-        try:
-            self._repository.add(item)
-            await self._repository.flush()
-        except IntegrityError as error:
-            await self._session.rollback()
-            raise DataSourceAlreadyExistsError from error
+        self._repository.add(item)
+        await self._repository.flush()
         return self._result(item)
 
     async def list(

@@ -31,6 +31,14 @@ from artifex.agent.control import (
     RunControlService,
     SubmitAgentMessageCommand,
 )
+from artifex.agent.action_service import (
+    AgentActionConflictError,
+    AgentActionIdempotencyConflictError,
+    AgentActionNotFoundError,
+    AgentActionPermissionError,
+    AgentActionService,
+    HumanActionDecisionCommand,
+)
 from artifex.agent.stream import (
     AgentWorkspaceEventQueryService,
     AgentWorkspaceEventReader,
@@ -39,6 +47,8 @@ from artifex.agent.stream import (
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.agent import (
+    AgentActionData,
+    AgentActionResponse,
     AgentMessageData,
     AgentMessagePageData,
     AgentMessagePageResponse,
@@ -59,6 +69,7 @@ from artifex.api.schemas.agent import (
     AgentWorkspaceEventPageResponse,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
+    HumanActionDecisionRequest,
     SubmitAgentMessageRequest,
 )
 from artifex.api.schemas.data_source import ErrorResponse
@@ -97,6 +108,10 @@ conflict_response = {
 unavailable_response = {
     "model": ErrorResponse,
     "description": "Agent 暂停接收新的 Run",
+}
+action_unavailable_response = {
+    "model": ErrorResponse,
+    "description": "Agent 暂停接收新的 Action Decision",
 }
 input_conflict_response = {
     "model": ErrorResponse,
@@ -386,6 +401,133 @@ async def get_agent_run(
             status.HTTP_404_NOT_FOUND, "AGENT_RUN_NOT_FOUND", "Agent Run 不存在"
         )
     return _run_response(result)
+
+
+@router.get(
+    "/actions/{action_id}",
+    operation_id="getAgentAction",
+    summary="查询本人 Agent Action",
+    description=(
+        "返回待审批 Tool 调用的脱敏摘要、精确版本和摘要绑定；不暴露原始内部载荷。"
+    ),
+    response_model=AgentActionResponse,
+    responses={status.HTTP_404_NOT_FOUND: not_found_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_action(
+    action_id: str,
+    request: Request,
+    service: FromDishka[AgentActionService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.get_action(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            action_id=action_id,
+        )
+    except AgentActionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_ACTION_NOT_FOUND",
+            "Agent Action 不存在",
+        )
+    data = AgentActionData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/actions/{action_id}/decision",
+    operation_id="decideAgentAction",
+    summary="审批本人 Agent Action",
+    description=(
+        "提交正式 Human Decision。请求必须绑定当前 Action 版本和 SHA-256 摘要；"
+        "服务端重新校验本人身份、agent.run、Tool 业务权限和持久化契约后，"
+        "在同一事务写入 Decision、RunEvent 与 Outbox。审批成功不直接在 HTTP 请求中执行 Tool。"
+    ),
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AgentActionResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: not_found_response,
+        status.HTTP_409_CONFLICT: conflict_response,
+        status.HTTP_503_SERVICE_UNAVAILABLE: action_unavailable_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    Permission.DATA_MANAGE,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def decide_agent_action(
+    action_id: str,
+    payload: HumanActionDecisionRequest,
+    request: Request,
+    service: FromDishka[AgentActionService],
+    idempotency_key: Annotated[
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=200,
+            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        ),
+    ],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.decide(
+            HumanActionDecisionCommand(
+                workspace_id=workspace.workspace_id,
+                actor_type=principal.audit_actor_type,
+                actor_id=principal.actor_id,
+                action_id=action_id,
+                outcome=payload.outcome,
+                expected_action_digest=payload.expected_action_digest,
+                expected_action_version=payload.expected_action_version,
+                idempotency_key=idempotency_key,
+                reason=payload.reason,
+                request_id=request_id_var.get() or None,
+            )
+        )
+    except AgentActionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_ACTION_NOT_FOUND",
+            "Agent Action 不存在",
+        )
+    except AgentActionIdempotencyConflictError:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_DECISION_IDEMPOTENCY_CONFLICT",
+            "幂等键已用于不同的 Action Decision",
+        )
+    except AgentActionConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_ACTION_STATE_CONFLICT",
+            str(error) or "Action 当前状态不允许审批",
+        )
+    except AgentActionPermissionError as error:
+        return _error(
+            status.HTTP_403_FORBIDDEN,
+            "AGENT_ACTION_PERMISSION_DENIED",
+            str(error) or "当前主体无权审批该 Action",
+        )
+    except AgentRunsUnavailableError:
+        return _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "AGENT_RUNS_UNAVAILABLE",
+            "Agent 当前暂停接收 Action Decision",
+        )
+    data = AgentActionData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.post(

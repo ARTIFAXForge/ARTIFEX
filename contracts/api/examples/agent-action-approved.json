@@ -1,0 +1,33 @@
+{
+  "success": true,
+  "data": {
+    "action_id": "agact_001",
+    "run_id": "agent_run_001",
+    "invocation_id": "aginv_001",
+    "tool_name": "data_sources.create",
+    "tool_version": "1",
+    "action_version": 1,
+    "action_digest": "9b7ec284b3f641aba569356e3062d422081b349e539095691428f66e923ff14a",
+    "input_digest": "65355137326177231706302646997e08ee4d2d2c92384c792092f3464527c6a0",
+    "risk_level": 2,
+    "status": "approved",
+    "summary": {
+      "name": "示例招聘站",
+      "source_type": "job_board",
+      "base_url": "https://jobs.example.com/",
+      "license": "authorized",
+      "trust_level": "high",
+      "description": "经授权的职位数据源"
+    },
+    "current_decision_id": "agdec_001",
+    "current_decision_source": "human",
+    "current_decision_outcome": "approve",
+    "created_at": "2026-08-16T08:00:00Z",
+    "updated_at": "2026-08-16T08:01:00Z"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_agent_decision_001",
+    "timestamp": "2026-08-16T08:01:00Z"
+  }
+}
