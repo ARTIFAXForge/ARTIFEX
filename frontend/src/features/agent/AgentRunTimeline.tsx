@@ -1,5 +1,12 @@
 import { useState } from 'react'
-import { CirclePause, CirclePlay, CircleX, SendHorizontal } from 'lucide-react'
+import {
+  CirclePause,
+  CirclePlay,
+  CircleX,
+  SendHorizontal,
+  ShieldCheck,
+  ShieldX,
+} from 'lucide-react'
 import {
   canCancelAgentRun,
   canPauseAgentRun,
@@ -16,12 +23,28 @@ import {
   isAgentStreamDegraded,
 } from './agentLogic'
 import type {
+  AgentAction,
   AgentMessage,
   AgentPendingInput,
   AgentRun,
   AgentStreamStatus,
   AgentTimelineEvent,
 } from './types'
+
+const actionStatusLabels: Record<AgentAction['status'], string> = {
+  waiting_decision: '等待决策',
+  approved: '已批准，等待执行',
+  denied: '已拒绝',
+  executing: '执行中',
+  succeeded: '执行成功',
+  failed: '执行失败',
+  invalidated: '已失效',
+  manual_repair: '需人工修复',
+}
+
+function actionRiskLabel(level: number): string {
+  return `R${level} ${level === 0 ? '只读' : level === 1 ? '低副作用' : level === 2 ? '外部副作用' : '高风险'}`
+}
 
 function formatEventTime(value: string): string {
   const parsed = new Date(value)
@@ -158,12 +181,16 @@ export type AgentRunTimelineProps = {
   events: AgentTimelineEvent[]
   messages: AgentMessage[]
   pendingInput: AgentPendingInput | null
+  action: AgentAction | null
+  canDecideAction: boolean
   answerErrors: Record<string, string>
   isControlPending: boolean
   isAnswering: boolean
+  isDeciding: boolean
   streamStatus: AgentStreamStatus
   onControl: (action: 'pause' | 'resume' | 'cancel') => void
   onAnswer: (answers: Record<string, string>) => void
+  onDecision: (outcome: 'approve' | 'deny', reason?: string) => void
 }
 
 export function AgentRunTimeline({
@@ -171,13 +198,29 @@ export function AgentRunTimeline({
   events,
   messages,
   pendingInput,
+  action,
+  canDecideAction,
   answerErrors,
   isControlPending,
   isAnswering,
+  isDeciding,
   streamStatus,
   onControl,
   onAnswer,
+  onDecision,
 }: AgentRunTimelineProps) {
+  const [decisionReason, setDecisionReason] = useState('')
+  const progressEvent = [...events]
+    .reverse()
+    .find((event) => (
+      event.event_type === 'run.progress' ||
+      event.event_type === 'run.tool_called' ||
+      event.event_type === 'run.tool_result'
+    ) && typeof event.payload.summary === 'string')
+  const progressSummary = progressEvent
+    ? String(progressEvent.payload.summary)
+    : null
+
   return (
     <section className="agent-run" aria-label="Agent 运行">
       <header className="agent-run__head">
@@ -196,10 +239,109 @@ export function AgentRunTimeline({
         </span>
       </header>
 
+      {progressSummary && !isAgentRunTerminal(run.status) && (
+        <div className="agent-run__progress" role="status" aria-live="polite">
+          <span className="agent-run__progress-dot" aria-hidden="true" />
+          <span>{progressSummary}</span>
+          {progressEvent?.event_type === 'run.tool_called' && (
+            <span className="agent-run__progress-kind">工具调用</span>
+          )}
+        </div>
+      )}
+
       {run.status === 'waiting_decision' && (
-        <p className="agent-run__notice" role="status">
-          该运行正在等待人工决策。服务端尚未开放提交决策的接口，目前只能暂停或取消。
-        </p>
+        action ? (
+          <section
+            className={`agent-run__action agent-run__action--${action.status}`}
+            aria-label="Agent Action 决策"
+          >
+            <div className="agent-run__action-head">
+              <div>
+                <p className="agent-run__action-kicker">ACTION / DECISION</p>
+                <h3>Agent 请求执行一个工具动作</h3>
+              </div>
+              <span className="agent-run__action-status">
+                {actionStatusLabels[action.status] ?? action.status}
+              </span>
+            </div>
+            <dl className="agent-run__action-meta">
+              <div>
+                <dt>工具</dt>
+                <dd><code>{action.tool_name}@{action.tool_version}</code></dd>
+              </div>
+              <div>
+                <dt>风险</dt>
+                <dd>{actionRiskLabel(action.risk_level)}</dd>
+              </div>
+              <div>
+                <dt>版本</dt>
+                <dd><code>v{action.action_version}</code></dd>
+              </div>
+              <div>
+                <dt>Action digest</dt>
+                <dd><code>{action.action_digest}</code></dd>
+              </div>
+            </dl>
+            <pre className="agent-run__action-summary">
+              {JSON.stringify(action.summary, null, 2)}
+            </pre>
+            {action.status === 'waiting_decision' ? (
+              <form
+                className="agent-run__decision-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  onDecision('approve', decisionReason)
+                }}
+              >
+                <label>
+                  <span>决策备注（可选）</span>
+                  <textarea
+                    rows={2}
+                    value={decisionReason}
+                    disabled={isDeciding}
+                    maxLength={1000}
+                    onChange={(event) => setDecisionReason(event.target.value)}
+                  />
+                </label>
+                <div className="agent-run__decision-actions">
+                  {!canDecideAction && (
+                    <p className="agent-run__action-permission" role="status">
+                      当前角色没有 data.manage，无法提交 Action 决策。
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="agent-run__decision-button agent-run__decision-button--deny"
+                    disabled={isDeciding || !canDecideAction}
+                    onClick={() => onDecision('deny', decisionReason)}
+                  >
+                    <ShieldX size={15} aria-hidden="true" />
+                    {isDeciding ? '提交中…' : '拒绝并停止动作'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="agent-run__decision-button agent-run__decision-button--approve"
+                    disabled={isDeciding || !canDecideAction}
+                  >
+                    <ShieldCheck size={15} aria-hidden="true" />
+                    {isDeciding ? '提交中…' : '批准并继续'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="agent-run__action-result" role="status">
+                当前决策：{action.current_decision_outcome ?? action.status}
+                {action.current_decision_source
+                  ? `（${action.current_decision_source}）`
+                  : ''}
+              </p>
+            )}
+          </section>
+        ) : (
+          <p className="agent-run__notice" role="status">
+            该运行正在等待人工决策，正在加载待决策 Action…
+          </p>
+        )
       )}
 
       {isAgentStreamDegraded(streamStatus) && (
@@ -287,7 +429,7 @@ export function AgentRunTimeline({
       </ol>
 
       <p className="agent-run__footnote">
-        时间线只呈现服务端真实下发的运行事件；工具调用与思考过程的事件契约尚未提供，因此不做展示。
+        时间线只呈现服务端真实下发的运行事件；Action 只展示服务端提供的脱敏摘要，不展示原始工具载荷。
       </p>
     </section>
   )

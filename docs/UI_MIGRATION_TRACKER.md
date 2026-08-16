@@ -181,7 +181,7 @@
   Artifacts 图谱快照等可独立成果
 ```
 
-AI 入口的实现边界：前端不应从输入框直接串联所有领域 API。Agent 后端应接收任务意图、创建可审计 Run，并在服务端调用固定工具；现阶段没有 Session / Run / Event 接口，所以输入框必须保留但发送继续禁用。资源页仍可直接使用现有领域 API，作为客户完成真实流程的确定性路径。
+AI 入口的实现边界：前端不应从输入框直接串联所有领域 API。Agent 后端接收任务意图、创建可审计 Run，并在服务端调用固定工具；当前 Session / Run / Event 已落地，输入框可创建真实 Run，运行过程通过事件流展示。资源页仍可直接使用现有领域 API，作为客户完成真实流程的确定性路径。
 
 ## 5. 本阶段真实接口边界
 
@@ -253,7 +253,7 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 
 - **运行时 Approval**：`CreateAgentRunRequest.mode` 固定为 `ask_me`，但服务端没有提交决策的接口（`agent/decisions.py` 明确“deliberately enables no decision source at runtime”）。因此 `waiting_decision` / `waiting_input` 状态只能展示说明并提供暂停/取消，不得制作审批表单。
 - **Workflow 目录**：`workflow_name` / `workflow_version` 只有格式校验，没有枚举接口。前端当前固定使用 `job_research` v1，不得伪造工作流选择器。
-- **工具调用与思考过程**：服务端只下发 `run.created` / `run.pause_requested` / `run.paused` / `run.pause_cancelled` / `run.resumed` / `run.cancel_requested` / `run.cancelled` 七类生命周期事件，没有 step/tool 事件契约，时间线不得虚构工具步骤。
+- **工具调用与思考过程**：服务端已下发 `run.progress` / `run.tool_called` / `run.tool_result`，前端可据此展示“正在分析、调用工具、整理结果”等安全摘要。事件只含短摘要、工具版本、风险、状态和 hash；不下发隐藏思维链、原始参数或工具结果正文，时间线不得自行推断未收到的步骤。
 - 模型选择器、模型名称、运行百分比和会话历史。
 - 主界面的真实上下文选择器；「添加真实上下文」保持禁用，等待资源引用契约。
 - 独立运营概况的新页面结构；旧方案已清理，等待按真实接口重新设计。

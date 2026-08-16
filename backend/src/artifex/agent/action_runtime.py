@@ -32,7 +32,7 @@ from artifex.agent.decisions import (
     DecisionCapabilities,
     decision_authorizes_execution,
 )
-from artifex.agent.digest import action_digest, canonical_digest
+from artifex.agent.digest import action_digest, tool_output_digest
 from artifex.agent.events import agent_run_event_hash
 from artifex.agent.errors import AgentFoundationError
 from artifex.agent.tools.data_sources import (
@@ -76,7 +76,6 @@ from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
-_TOOL_OUTPUT_DOMAIN = "artifex.tool-output.v1"
 
 
 @dataclass(slots=True)
@@ -450,7 +449,7 @@ class PostgresToolActionPort:
             decision_id=decision.decision_id,
             status=AgentToolReceiptStatus.SUCCEEDED.value,
             output=output,
-            output_digest=canonical_digest(_TOOL_OUTPUT_DOMAIN, output),
+            output_digest=tool_output_digest(output),
             error_code=None,
             authorization_snapshot=_receipt_authorization(context, live),
             attempt_count=self._claim.attempt_count,
@@ -807,8 +806,8 @@ def _receipt_observation(
     receipt: AgentToolReceipt,
 ) -> ToolObservation:
     if receipt.status == AgentToolReceiptStatus.SUCCEEDED.value:
-        if receipt.output is None or receipt.output_digest != canonical_digest(
-            _TOOL_OUTPUT_DOMAIN, receipt.output
+        if receipt.output is None or receipt.output_digest != tool_output_digest(
+            receipt.output
         ):
             raise RuntimeError("Agent Tool Receipt output digest is invalid")
         output = CreateDataSourceToolOutput.model_validate(receipt.output)

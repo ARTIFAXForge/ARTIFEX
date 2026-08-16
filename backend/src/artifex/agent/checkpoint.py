@@ -39,6 +39,7 @@ _NAMESPACE_SEPARATOR = "|"
 _SEED_METADATA_KEY = "artifex_seed"
 _SEED_SCHEMA_VERSION = "artifex-checkpoint-seed/1.0"
 _ROOT_CANDIDATE_WAIT_SECONDS = 5.0
+_LANGGRAPH_NULL_TASK_ID = "00000000-0000-0000-0000-000000000000"
 
 
 class CheckpointContractError(RuntimeError):
@@ -623,7 +624,9 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
                     "source_metadata": copy.deepcopy(source_tuple.metadata),
                 },
             }
-            pending_writes = copy.deepcopy(source_tuple.pending_writes or [])
+            pending_writes = _normalize_agent_pending_writes(
+                copy.deepcopy(source_tuple.pending_writes or [])
+            )
 
         if source_tuple is None:
             checkpoint["id"] = str(uuid6())
@@ -633,7 +636,6 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
             cast(CheckpointMetadata, metadata),
             pending_writes,
         )
-
     async def _copy_pending_writes(
         self,
         seed_config: RunnableConfig,
@@ -852,6 +854,34 @@ class FencedCheckpointAdapter(BaseCheckpointSaver[str]):
             digest.update(len(payload).to_bytes(8, "big"))
             digest.update(payload)
         return digest.hexdigest()
+
+
+def _normalize_agent_pending_writes(
+    pending_writes: list[tuple[str, str, Any]],
+) -> list[tuple[str, str, Any]]:
+    """Collapse stale null-task writes for the Agent LastValue channel.
+
+    Older workers added the refreshed authorization snapshot as a Command
+    update while resuming an interrupt. If that attempt crashed, the
+    checkpoint could carry several NULL_TASK_ID writes for the same
+    ``authorization`` channel. LangGraph correctly rejects those values as a
+    concurrent LastValue update. The latest snapshot is the only meaningful
+    value, so retain its position and discard stale duplicates while keeping
+    all other pending writes untouched.
+    """
+
+    latest_index: int | None = None
+    normalized: list[tuple[str, str, Any]] = []
+    for task_id, channel, value in pending_writes:
+        if task_id == _LANGGRAPH_NULL_TASK_ID and channel == "authorization":
+            if latest_index is None:
+                latest_index = len(normalized)
+                normalized.append((task_id, channel, value))
+            else:
+                normalized[latest_index] = (task_id, channel, value)
+            continue
+        normalized.append((task_id, channel, value))
+    return normalized
 
 
 @dataclass(frozen=True, slots=True)

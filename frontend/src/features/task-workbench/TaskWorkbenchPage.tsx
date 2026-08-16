@@ -41,6 +41,8 @@ type TaskWorkbenchPageProps = {
   embedded?: boolean
   /** Mirrors the server's agent.run guard on every /agent route. */
   canRunAgent?: boolean
+  /** Action Decision also requires data.manage on the server. */
+  canDecideAgentAction?: boolean
   /**
    * Scopes the Agent event stream. The socket cannot send the workspace
    * header, so the id has to travel with the connection instead.
@@ -182,6 +184,7 @@ export function TaskWorkbenchPage({
   onOpenImportTask,
   embedded = false,
   canRunAgent = false,
+  canDecideAgentAction = false,
   workspaceId,
 }: TaskWorkbenchPageProps) {
   const [taskDraft, setTaskDraft] = useState('')
@@ -496,12 +499,16 @@ export function TaskWorkbenchPage({
                 events={agent.events}
                 messages={agent.messages}
                 pendingInput={agent.pendingInput}
+                action={agent.action}
+                canDecideAction={canDecideAgentAction}
                 answerErrors={agent.answerErrors}
                 isControlPending={agent.isControlPending}
                 isAnswering={agent.isAnswering}
+                isDeciding={agent.isDeciding}
                 streamStatus={agent.streamStatus}
                 onControl={(action) => void agent.control(action)}
                 onAnswer={(answers) => void agent.answer(answers)}
+                onDecision={(outcome, reason) => void agent.decide(outcome, reason)}
               />
             ) : (
               <p className="task-workbench__composer-note">

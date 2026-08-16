@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
+    BigInteger,
     Index,
     Integer,
     String,
@@ -115,7 +116,7 @@ class AgentToolInvocation(WorkspaceScoped, Base):
     actor_id: Mapped[str] = mapped_column(String(200), nullable=False)
     authorization_snapshot_id: Mapped[str] = mapped_column(String(200), nullable=False)
     authorization_snapshot_revision: Mapped[int] = mapped_column(
-        Integer, nullable=False
+        BigInteger, nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

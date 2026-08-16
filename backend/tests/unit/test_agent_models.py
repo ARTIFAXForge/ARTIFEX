@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKeyConstraint, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql.schema import Table
 
@@ -115,6 +115,9 @@ def test_agent_enums_are_fail_closed_to_f1a_protocol_values() -> None:
     assert {event_type.value for event_type in AgentRunEventType} == {
         "run.created",
         "run.started",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
         "run.retry_scheduled",
         "run.input_requested",
         "run.input_received",
@@ -445,3 +448,9 @@ def test_agent_action_plane_binds_every_record_to_one_exact_run_lineage() -> Non
         "agent_action_decisions.action_id",
         "agent_action_decisions.decision_id",
     )
+
+
+def test_agent_invocation_authz_revision_uses_bigint_for_timestamp_revisions() -> None:
+    column = AgentToolInvocation.__table__.c.authorization_snapshot_revision
+
+    assert isinstance(column.type, BigInteger)

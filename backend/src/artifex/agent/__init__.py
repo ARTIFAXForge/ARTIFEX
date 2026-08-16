@@ -73,6 +73,13 @@ from artifex.agent.planner import (
     PlannerExecutionError,
     StructuredAgentTurnPlanner,
 )
+from artifex.agent.progress import (
+    AgentProgressLeaseLostError,
+    AgentProgressPayload,
+    AgentProgressSink,
+    NullAgentProgressSink,
+    PostgresAgentProgressSink,
+)
 from artifex.agent.runtime import DurableAgentGraphRunner
 from artifex.agent.stream import (
     AgentStreamMessage,
@@ -110,6 +117,9 @@ __all__ = [
     "AgentInputRequest",
     "AgentInputResponse",
     "AgentPendingAction",
+    "AgentProgressLeaseLostError",
+    "AgentProgressPayload",
+    "AgentProgressSink",
     "AgentMessagePageResult",
     "AgentMessageResult",
     "AgentRunEngine",
@@ -161,6 +171,8 @@ __all__ = [
     "RiskLevel",
     "RunControlCommand",
     "RunControlService",
+    "NullAgentProgressSink",
+    "PostgresAgentProgressSink",
     "SideEffectKind",
     "StructuredAgentTurnPlanner",
     "SubmitAgentMessageCommand",

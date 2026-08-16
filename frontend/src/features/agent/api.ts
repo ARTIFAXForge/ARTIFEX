@@ -1,5 +1,7 @@
 import { apiRequest } from '../../api/client.ts'
 import type {
+  AgentAction,
+  AgentActionDecisionInput,
   AgentMessagePage,
   AgentRun,
   AgentRunEventPage,
@@ -16,6 +18,7 @@ import type {
 const sessionsPath = '/agent/sessions'
 const runsPath = '/agent/runs'
 const workspaceEventsPath = '/agent/events'
+const actionsPath = '/agent/actions'
 
 function buildCursorQuery(
   afterSequence: number | undefined,
@@ -95,6 +98,35 @@ export function getAgentRun(
   signal?: AbortSignal,
 ): Promise<AgentRun> {
   return apiRequest<AgentRun>(`${runsPath}/${encodeURIComponent(runId)}`, {
+    signal,
+  })
+}
+
+export function buildAgentActionPath(actionId: string): string {
+  return `${actionsPath}/${encodeURIComponent(actionId)}`
+}
+
+export function buildAgentActionDecisionPath(actionId: string): string {
+  return `${buildAgentActionPath(actionId)}/decision`
+}
+
+export function getAgentAction(
+  actionId: string,
+  signal?: AbortSignal,
+): Promise<AgentAction> {
+  return apiRequest<AgentAction>(buildAgentActionPath(actionId), { signal })
+}
+
+export function decideAgentAction(
+  actionId: string,
+  input: AgentActionDecisionInput,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<AgentAction> {
+  return apiRequest<AgentAction>(buildAgentActionDecisionPath(actionId), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(input),
     signal,
   })
 }
@@ -196,6 +228,9 @@ export function cancelAgentRun(
 }
 
 export type {
+  AgentAction,
+  AgentActionDecisionInput,
+  AgentActionStatus,
   AgentBudget,
   AgentBudgetUsage,
   AgentMessage,

@@ -4,6 +4,8 @@ import {
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
+  decideAgentAction,
+  getAgentAction,
   getAgentRun,
   listAgentRunEvents,
   listAgentSessionMessages,
@@ -32,6 +34,8 @@ import {
   writeAgentStreamCursor,
 } from './agentStream'
 import type {
+  AgentAction,
+  AgentActionStatus,
   AgentMessage,
   AgentPendingInput,
   AgentRun,
@@ -50,16 +54,67 @@ export type AgentRunControllerState = {
   events: AgentTimelineEvent[]
   messages: AgentMessage[]
   pendingInput: AgentPendingInput | null
+  action: AgentAction | null
   answerErrors: Record<string, string>
   streamStatus: AgentStreamStatus
   isSubmitting: boolean
   isControlPending: boolean
   isAnswering: boolean
+  isDeciding: boolean
   error: string | null
+}
+
+function readEventString(
+  payload: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = payload[key]
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function readEventInteger(
+  payload: Record<string, unknown>,
+  key: string,
+): number | null {
+  const value = payload[key]
+  return typeof value === 'number' && Number.isInteger(value) ? value : null
+}
+
+function actionStatusForEvent(
+  eventType: AgentWorkspaceEvent['event_type'],
+  payload: Record<string, unknown>,
+): AgentActionStatus | null {
+  const status = readEventString(payload, 'status')
+  if (
+    status === 'waiting_decision' ||
+    status === 'approved' ||
+    status === 'denied' ||
+    status === 'executing' ||
+    status === 'succeeded' ||
+    status === 'failed' ||
+    status === 'invalidated' ||
+    status === 'manual_repair'
+  ) {
+    return status
+  }
+  if (eventType === 'run.tool_succeeded') return 'succeeded'
+  if (eventType === 'run.tool_failed') return 'failed'
+  if (eventType === 'run.action_decided') {
+    return readEventString(payload, 'decision_outcome') === 'approve'
+      ? 'approved'
+      : 'denied'
+  }
+  return null
 }
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
+    if (error.code === 'AGENT_ACTION_PERMISSION_DENIED') {
+      return '当前角色没有 data.manage，无法提交 Agent Action 决策。'
+    }
+    if (error.code === 'AGENT_ACTION_STATE_CONFLICT') {
+      return '该 Action 已被其他决策更新，请刷新运行后重试。'
+    }
     if (error.status === 403) {
       return '当前角色没有 Agent 运行权限，请联系工作区管理员。'
     }
@@ -103,12 +158,14 @@ export function useAgentRun({
 
   const [session, setSession] = useState<AgentSession | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
+  const [action, setAction] = useState<AgentAction | null>(null)
   const [events, setEvents] = useState<AgentTimelineEvent[]>([])
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [streamStatus, setStreamStatus] = useState<AgentStreamStatus>('idle')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isControlPending, setIsControlPending] = useState(false)
   const [isAnswering, setIsAnswering] = useState(false)
+  const [isDeciding, setIsDeciding] = useState(false)
   const [answerErrors, setAnswerErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
 
@@ -128,6 +185,13 @@ export function useAgentRun({
   const applyRun = useCallback((next: AgentRun) => {
     runIdRef.current = next.run_id
     setRun(next)
+    setAction((current) => (
+      current &&
+      current.run_id === next.run_id &&
+      current.action_id === next.pending_action_id
+        ? current
+        : null
+    ))
   }, [])
 
   const applyMessages = useCallback((incoming: AgentMessage[]) => {
@@ -156,6 +220,71 @@ export function useAgentRun({
       setEvents((current) => (
         mergeAgentTimelineEvents(current, [toTimelineEventFromWorkspace(event)])
       ))
+
+      const actionId = readEventString(event.payload, 'action_id')
+      if (event.event_type === 'run.action_requested' && actionId) {
+        const actionVersion = readEventInteger(event.payload, 'action_version')
+        setRun((current) => {
+          if (!current || current.run_id !== event.run_id) return current
+          if (event.run && event.run.revision < current.revision) return current
+          const projected = event.run
+            ? mergeStreamRun(current, event.run)
+            : current
+          if (!projected) return current
+          return {
+            ...projected,
+            status: 'waiting_decision',
+            pending_action_id: actionId,
+            pending_action_version: actionVersion,
+          }
+        })
+      } else if (actionId) {
+        const nextStatus = actionStatusForEvent(event.event_type, event.payload)
+        if (nextStatus) {
+          setAction((current) => (
+            current && current.action_id === actionId
+              ? {
+                  ...current,
+                  status: nextStatus,
+                  current_decision_id:
+                    readEventString(event.payload, 'decision_id') ??
+                    current.current_decision_id,
+                  current_decision_source:
+                    (readEventString(event.payload, 'decision_source') as
+                      | AgentAction['current_decision_source']) ??
+                    current.current_decision_source,
+                  current_decision_outcome:
+                    (readEventString(event.payload, 'decision_outcome') as
+                      | AgentAction['current_decision_outcome']) ??
+                    current.current_decision_outcome,
+                }
+              : current
+          ))
+        }
+        if (
+          event.event_type === 'run.action_decided' ||
+          event.event_type === 'run.tool_succeeded' ||
+          event.event_type === 'run.tool_failed'
+        ) {
+          setRun((current) => (
+            current && current.run_id === event.run_id &&
+            current.pending_action_id === actionId
+              ? (() => {
+                  const projected = event.run
+                    ? mergeStreamRun(current, event.run)
+                    : current
+                  return projected
+                    ? {
+                        ...projected,
+                        pending_action_id: null,
+                        pending_action_version: null,
+                      }
+                    : current
+                })()
+              : current
+          ))
+        }
+      }
     }
 
     const cursorWorkspaceId = workspaceId
@@ -163,6 +292,23 @@ export function useAgentRun({
       writeAgentStreamCursor(cursorWorkspaceId, event.stream_sequence)
     }
   }, [applyMessages, workspaceId])
+
+  useEffect(() => {
+    const actionId = run?.pending_action_id
+    if (!actionId || run.status !== 'waiting_decision') return
+    if (action?.action_id === actionId && action.run_id === run.run_id) return
+    let active = true
+    void getAgentAction(actionId)
+      .then((loaded) => {
+        if (active && isMountedRef.current) setAction(loaded)
+      })
+      .catch((caught) => {
+        if (active && isMountedRef.current) setError(getErrorMessage(caught))
+      })
+    return () => {
+      active = false
+    }
+  }, [action, run?.pending_action_id, run?.run_id, run?.status])
 
   /**
    * Reads the authoritative snapshot after a gap. Events older than the
@@ -278,6 +424,7 @@ export function useAgentRun({
         if (!isMountedRef.current) return false
 
         setEvents([])
+        setAction(null)
         setAnswerErrors({})
         applyRun(created)
         void hydrateRun(created).catch(() => {
@@ -386,9 +533,45 @@ export function useAgentRun({
     [applyRun, isAnswering, pendingInput, reconcileFromHttp],
   )
 
+  const decide = useCallback(
+    async (outcome: 'approve' | 'deny', reason?: string) => {
+      const runId = runIdRef.current
+      const currentAction = action
+      if (!runId || !currentAction || isDeciding) return false
+
+      setIsDeciding(true)
+      setError(null)
+      try {
+        const updated = await decideAgentAction(
+          currentAction.action_id,
+          {
+            outcome,
+            expected_action_digest: currentAction.action_digest,
+            expected_action_version: currentAction.action_version,
+            ...(reason?.trim() ? { reason: reason.trim() } : {}),
+          },
+          createIdempotencyKey('decision'),
+        )
+        if (!isMountedRef.current) return false
+        setAction(updated)
+        const refreshed = await getAgentRun(runId)
+        if (!isMountedRef.current) return false
+        applyRun(refreshed)
+        return true
+      } catch (caught) {
+        if (isMountedRef.current) setError(getErrorMessage(caught))
+        return false
+      } finally {
+        if (isMountedRef.current) setIsDeciding(false)
+      }
+    },
+    [action, applyRun, isDeciding],
+  )
+
   const reset = useCallback(() => {
     runIdRef.current = null
     setRun(null)
+    setAction(null)
     setEvents([])
     setAnswerErrors({})
     setError(null)
@@ -400,11 +583,13 @@ export function useAgentRun({
     events,
     messages: runMessages,
     pendingInput,
+    action,
     answerErrors,
     streamStatus,
     isSubmitting,
     isControlPending,
     isAnswering,
+    isDeciding,
     error,
   }
 
@@ -413,6 +598,7 @@ export function useAgentRun({
     submit,
     control,
     answer,
+    decide,
     reset,
     dismissError: () => setError(null),
   }

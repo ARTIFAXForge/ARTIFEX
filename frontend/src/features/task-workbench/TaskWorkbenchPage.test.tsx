@@ -7,6 +7,9 @@ import {
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
+  decideAgentAction,
+  getAgentAction,
+  getAgentRun,
   listAgentRunEvents,
   listAgentSessionMessages,
   pauseAgentRun,
@@ -22,6 +25,8 @@ vi.mock('../agent/api', async () => {
     createAgentSession: vi.fn(),
     createAgentRun: vi.fn(),
     getAgentRun: vi.fn(),
+    getAgentAction: vi.fn(),
+    decideAgentAction: vi.fn(),
     listAgentRunEvents: vi.fn(),
     listAgentSessionMessages: vi.fn(),
     listAgentWorkspaceEvents: vi.fn(),
@@ -85,6 +90,8 @@ const run = {
   last_event_sequence: 1,
   pending_input_id: null,
   pending_input_version: null,
+  pending_action_id: null,
+  pending_action_version: null,
   checkpoint_version: null,
   budget_limits: {
     max_turns: 8,
@@ -158,10 +165,61 @@ const inputRequestedFrame = {
   },
 }
 
+const action = {
+  action_id: 'agact_1',
+  run_id: 'run_1',
+  invocation_id: 'aginvoke_1',
+  tool_name: 'matching.create_match',
+  tool_version: '1.0.0',
+  action_version: 1,
+  action_digest: 'a'.repeat(64),
+  input_digest: 'b'.repeat(64),
+  risk_level: 1,
+  status: 'waiting_decision' as const,
+  summary: { purpose: '创建匹配结果', candidate_count: 1 },
+  current_decision_id: null,
+  current_decision_source: null,
+  current_decision_outcome: null,
+  created_at: '2026-08-14T00:02:00Z',
+  updated_at: '2026-08-14T00:02:00Z',
+}
+
+const actionRequestedFrame = {
+  type: 'agent.event',
+  schema_version: 'artifex-agent-stream/1.0',
+  event: {
+    event_id: 'agevt_action_1',
+    stream_sequence: 1_003,
+    session_id: 'sess_1',
+    run_id: 'run_1',
+    run_sequence: 3,
+    event_type: 'run.action_requested',
+    run: {
+      run_id: 'run_1',
+      session_id: 'sess_1',
+      status: 'waiting_decision',
+      revision: 3,
+      last_event_sequence: 3,
+    },
+    message: null,
+    payload: {
+      action_id: action.action_id,
+      action_version: action.action_version,
+      action_digest: action.action_digest,
+      tool_name: action.tool_name,
+      tool_version: action.tool_version,
+      risk_level: action.risk_level,
+      summary: action.summary,
+    },
+    occurred_at: '2026-08-14T00:02:00Z',
+  },
+}
+
 function renderPage(canRunAgent: boolean, workspaceId?: string) {
   return render(
     <TaskWorkbenchPage
       canRunAgent={canRunAgent}
+      canDecideAgentAction
       workspaceId={workspaceId}
       onNavigate={vi.fn()}
     />,
@@ -191,6 +249,21 @@ describe('TaskWorkbenchPage', () => {
     } as never)
     vi.mocked(createAgentSession).mockResolvedValue(session)
     vi.mocked(createAgentRun).mockResolvedValue(run)
+    vi.mocked(getAgentAction).mockResolvedValue(action)
+    vi.mocked(decideAgentAction).mockResolvedValue({
+      ...action,
+      status: 'approved',
+      current_decision_id: 'agdec_1',
+      current_decision_source: 'human',
+      current_decision_outcome: 'approve',
+    })
+    vi.mocked(getAgentRun).mockResolvedValue({
+      ...run,
+      status: 'running',
+      revision: 4,
+      pending_action_id: null,
+      pending_action_version: null,
+    })
     vi.mocked(listAgentRunEvents).mockResolvedValue({
       items: [createdEvent],
       after_sequence: 0,
@@ -302,6 +375,34 @@ describe('TaskWorkbenchPage', () => {
       answers: { target_job: '软件工程师' },
     })
     expect(answerKey).toMatch(/^artifex-answer-/)
+  })
+
+  it('renders an action request and submits a bound approve decision', async () => {
+    const user = userEvent.setup()
+    renderPage(true, 'ws_1')
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1))
+
+    const timeline = await startRun(user)
+    MockWebSocket.instances[0].emit(actionRequestedFrame)
+
+    await waitFor(() =>
+      expect(within(timeline).getByText('Agent 请求执行一个工具动作')).toBeInTheDocument(),
+    )
+    expect(within(timeline).getByText('matching.create_match@1.0.0')).toBeInTheDocument()
+    expect(within(timeline).getByText('批准并继续')).toBeInTheDocument()
+
+    await user.click(within(timeline).getByRole('button', { name: '批准并继续' }))
+
+    await waitFor(() => expect(decideAgentAction).toHaveBeenCalledTimes(1))
+    const [actionId, payload, idempotencyKey] = vi.mocked(decideAgentAction).mock.calls[0]
+    expect(actionId).toBe('agact_1')
+    expect(payload).toMatchObject({
+      outcome: 'approve',
+      expected_action_digest: 'a'.repeat(64),
+      expected_action_version: 1,
+    })
+    expect(idempotencyKey).toMatch(/^artifex-decision-/)
+    await waitFor(() => expect(getAgentRun).toHaveBeenCalled())
   })
 
   it('refuses to submit an empty answer', async () => {

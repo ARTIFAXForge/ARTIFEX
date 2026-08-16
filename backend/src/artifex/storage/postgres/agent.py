@@ -731,6 +731,51 @@ class AgentRunLeaseRepository:
         _clear_run_lease(locked.lease)
         return True
 
+    async def append_runtime_event(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        worker_id: str,
+        attempt_count: int,
+        event_type: AgentRunEventType,
+        node: str | None,
+        payload: Mapping[str, Any],
+    ) -> bool:
+        """Append a live progress/tool event under the exact Run fence.
+
+        Planner and Tool execution happen outside a database transaction.  A
+        progress update therefore re-enters a short transaction, locks
+        ``Run -> Supervision -> Lease`` in the same order as settlement, and
+        refuses to publish after ownership has changed.
+        """
+
+        allowed = {
+            AgentRunEventType.RUN_PROGRESS,
+            AgentRunEventType.RUN_TOOL_CALLED,
+            AgentRunEventType.RUN_TOOL_RESULT,
+        }
+        if event_type not in allowed:
+            raise ValueError("runtime event is not a progress/tool event")
+        locked = await self._lock_exact_active_claim(
+            workspace_id=workspace_id,
+            run_id=run_id,
+            worker_id=worker_id,
+            attempt_count=attempt_count,
+        )
+        if locked is None:
+            return False
+        locked.run.state_version += 1
+        locked.run.updated_at = locked.database_now
+        await self._append_boundary_event(
+            locked,
+            event_type=event_type.value,
+            node=node,
+            payload=dict(payload),
+        )
+        await self._session.flush()
+        return True
+
     async def settle_run_attempt(
         self,
         *,
