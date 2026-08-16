@@ -5,10 +5,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
+import artifex.agent.worker as worker_module
 from artifex.agent.worker import (
+    AgentRunCancellationRequestedError,
     AgentRunLeaseLostError,
     AgentWorker,
     AttemptOutcome,
@@ -109,7 +112,9 @@ class FakeOutboxRepository:
         self._state = state
         self._session = session
 
-    async def claim_next_event_with_lease(self, **kwargs: Any) -> OutboxEventClaim | None:
+    async def claim_next_event_with_lease(
+        self, **kwargs: Any
+    ) -> OutboxEventClaim | None:
         assert self._session.active
         self._state.claim_arguments.append(kwargs)
         self._session._factory.trace.append("outbox:claim")
@@ -215,16 +220,13 @@ class FakeRuntimeRepository:
             locked_until=None,
             recovery_count=0,
             recovery_limit_reached=(
-                self._state.classification
-                is RunWakeupDisposition.RECOVERY_EXHAUSTED
+                self._state.classification is RunWakeupDisposition.RECOVERY_EXHAUSTED
             ),
         )
 
     async def validate_run_lease(self, **kwargs: Any) -> RunLeaseClaim | None:
         assert self._session.active
-        return self._state.validated_claim or run_claim(
-            worker_id=kwargs["worker_id"]
-        )
+        return self._state.validated_claim or run_claim(worker_id=kwargs["worker_id"])
 
     async def settle_run_attempt(
         self, **kwargs: Any
@@ -288,7 +290,11 @@ class RecordingRunner:
         assert self._sessions.all_closed
         self._sessions.trace.append("graph:start")
         self.claims.append(claim)
-        return AttemptOutcome(status=AttemptOutcomeStatus.COMPLETED)
+        return AttemptOutcome(
+            status=AttemptOutcomeStatus.COMPLETED,
+            checkpoint_head_version=1,
+            final_response="done",
+        )
 
 
 class BlockingRunner(RecordingRunner):
@@ -307,7 +313,11 @@ class BlockingRunner(RecordingRunner):
         except asyncio.CancelledError:
             self.cancelled.set()
             raise
-        return AttemptOutcome(status=AttemptOutcomeStatus.COMPLETED)
+        return AttemptOutcome(
+            status=AttemptOutcomeStatus.COMPLETED,
+            checkpoint_head_version=1,
+            final_response="done",
+        )
 
 
 class SignallingRunner:
@@ -318,7 +328,29 @@ class SignallingRunner:
     async def run_attempt(self, claim: RunLeaseClaim) -> AttemptOutcome:
         self.claims.append(claim)
         self.completed.set()
-        return AttemptOutcome(status=AttemptOutcomeStatus.COMPLETED)
+        return AttemptOutcome(
+            status=AttemptOutcomeStatus.COMPLETED,
+            checkpoint_head_version=1,
+            final_response="done",
+        )
+
+
+class WaitingRunner:
+    async def run_attempt(self, _claim: RunLeaseClaim) -> AttemptOutcome:
+        return AttemptOutcome(
+            status=AttemptOutcomeStatus.WAITING,
+            pending_input={
+                "pending_input_id": "input-1",
+                "pending_input_version": 1,
+                "questions": [
+                    {
+                        "question_id": "experience",
+                        "prompt": "Years of experience?",
+                    }
+                ],
+            },
+            checkpoint_head_version=9,
+        )
 
 
 class FailingRunner:
@@ -484,14 +516,17 @@ def test_missing_wakeup_is_failed_and_recovery_exhaustion_is_reconciled() -> Non
         runnable_claims=[None],
         classification=RunWakeupDisposition.MISSING,
     )
-    assert asyncio.run(
-        worker(
-            missing_sessions,
-            missing_outbox,
-            missing_runtime,
-            RecordingRunner(missing_sessions),
-        ).run_once()
-    ) is True
+    assert (
+        asyncio.run(
+            worker(
+                missing_sessions,
+                missing_outbox,
+                missing_runtime,
+                RecordingRunner(missing_sessions),
+            ).run_once()
+        )
+        is True
+    )
     assert missing_outbox.failed_error is not None
 
     exhausted_sessions = FakeSessionFactory()
@@ -500,14 +535,17 @@ def test_missing_wakeup_is_failed_and_recovery_exhaustion_is_reconciled() -> Non
         runnable_claims=[None],
         classification=RunWakeupDisposition.RECOVERY_EXHAUSTED,
     )
-    assert asyncio.run(
-        worker(
-            exhausted_sessions,
-            exhausted_outbox,
-            exhausted_runtime,
-            RecordingRunner(exhausted_sessions),
-        ).run_once()
-    ) is True
+    assert (
+        asyncio.run(
+            worker(
+                exhausted_sessions,
+                exhausted_outbox,
+                exhausted_runtime,
+                RecordingRunner(exhausted_sessions),
+            ).run_once()
+        )
+        is True
+    )
     assert exhausted_outbox.processed is True
     assert exhausted_runtime.exhausted_arguments == [
         {
@@ -663,6 +701,113 @@ def test_settlement_rechecks_control_barrier_before_accepting_graph_result(
     asyncio.run(agent_worker._execute_claim(claim))
 
     assert runtime.settlement_arguments[0]["outcome"] is expected_outcome
+    assert runtime.settlement_arguments[0]["final_response"] is None
+    assert runtime.settlement_arguments[0]["checkpoint_head_version"] is None
+
+
+def test_waiting_input_settlement_forwards_exact_durable_projection() -> None:
+    sessions = FakeSessionFactory()
+    claim = run_claim()
+    runtime = FakeRuntimeState(validated_claim=claim)
+    agent_worker = AgentWorker(
+        sessions,  # type: ignore[arg-type]
+        WaitingRunner(),
+        runtime_repository_factory=runtime.repository,  # type: ignore[arg-type]
+        outbox_repository_factory=FakeOutboxState().repository,  # type: ignore[arg-type]
+        worker_id="agent-worker-1",
+        run_lease_duration=timedelta(seconds=30),
+        heartbeat_interval=10,
+    )
+
+    outcome = asyncio.run(agent_worker._execute_claim(claim))
+
+    assert outcome.status is AttemptOutcomeStatus.WAITING
+    settlement = runtime.settlement_arguments[0]
+    assert settlement["outcome"] is AgentAttemptOutcome.WAITING_INPUT
+    assert settlement["pending_input"] == outcome.pending_input
+    assert settlement["checkpoint_head_version"] == 9
+    assert settlement["final_response"] is None
+    assert settlement["error_code"] is None
+    assert settlement["terminal_reason"] is None
+
+
+def test_waiting_without_checkpoint_bound_input_fails_closed() -> None:
+    sessions = FakeSessionFactory()
+    claim = run_claim()
+    runtime = FakeRuntimeState(validated_claim=claim)
+
+    class InvalidWaitingRunner:
+        async def run_attempt(self, _claim: RunLeaseClaim) -> AttemptOutcome:
+            return AttemptOutcome(status=AttemptOutcomeStatus.WAITING)
+
+    agent_worker = AgentWorker(
+        sessions,  # type: ignore[arg-type]
+        InvalidWaitingRunner(),
+        runtime_repository_factory=runtime.repository,  # type: ignore[arg-type]
+        outbox_repository_factory=FakeOutboxState().repository,  # type: ignore[arg-type]
+        worker_id="agent-worker-1",
+        run_lease_duration=timedelta(seconds=30),
+        heartbeat_interval=10,
+    )
+
+    asyncio.run(agent_worker._execute_claim(claim))
+
+    settlement = runtime.settlement_arguments[0]
+    assert settlement["outcome"] is AgentAttemptOutcome.FAILED
+    assert settlement["error_code"] == "AGENT_WAIT_BOUNDARY_INVALID"
+    assert settlement["pending_input"] is None
+    assert settlement["checkpoint_head_version"] is None
+
+
+def test_completed_settlement_forwards_assistant_projection_only() -> None:
+    sessions = FakeSessionFactory()
+    claim = run_claim()
+    runtime = FakeRuntimeState(validated_claim=claim)
+    agent_worker = AgentWorker(
+        sessions,  # type: ignore[arg-type]
+        RecordingRunner(sessions),
+        runtime_repository_factory=runtime.repository,  # type: ignore[arg-type]
+        outbox_repository_factory=FakeOutboxState().repository,  # type: ignore[arg-type]
+        worker_id="agent-worker-1",
+        run_lease_duration=timedelta(seconds=30),
+        heartbeat_interval=10,
+    )
+
+    asyncio.run(agent_worker._execute_claim(claim))
+
+    settlement = runtime.settlement_arguments[0]
+    assert settlement["outcome"] is AgentAttemptOutcome.COMPLETED
+    assert settlement["final_response"] == "done"
+    assert settlement["pending_input"] is None
+    assert settlement["checkpoint_head_version"] == 1
+
+
+def test_completed_without_checkpoint_bound_response_fails_closed() -> None:
+    sessions = FakeSessionFactory()
+    claim = run_claim()
+    runtime = FakeRuntimeState(validated_claim=claim)
+
+    class InvalidCompletedRunner:
+        async def run_attempt(self, _claim: RunLeaseClaim) -> AttemptOutcome:
+            return AttemptOutcome(status=AttemptOutcomeStatus.COMPLETED)
+
+    agent_worker = AgentWorker(
+        sessions,  # type: ignore[arg-type]
+        InvalidCompletedRunner(),
+        runtime_repository_factory=runtime.repository,  # type: ignore[arg-type]
+        outbox_repository_factory=FakeOutboxState().repository,  # type: ignore[arg-type]
+        worker_id="agent-worker-1",
+        run_lease_duration=timedelta(seconds=30),
+        heartbeat_interval=10,
+    )
+
+    asyncio.run(agent_worker._execute_claim(claim))
+
+    settlement = runtime.settlement_arguments[0]
+    assert settlement["outcome"] is AgentAttemptOutcome.FAILED
+    assert settlement["error_code"] == "AGENT_COMPLETION_BOUNDARY_INVALID"
+    assert settlement["final_response"] is None
+    assert settlement["checkpoint_head_version"] is None
 
 
 def test_graph_exception_is_scheduled_for_bounded_recovery() -> None:
@@ -689,6 +834,56 @@ def test_graph_exception_is_scheduled_for_bounded_recovery() -> None:
     assert settlement["error_code"] == "AGENT_ATTEMPT_EXCEPTION"
     delay = settlement["retry_at"] - datetime.now(UTC)
     assert timedelta(seconds=7) < delay <= timedelta(seconds=8)
+
+
+def test_concurrent_cancel_during_graph_refresh_settles_without_error_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        class CancellationRaceRunner:
+            def __init__(self) -> None:
+                self.started = asyncio.Event()
+                self.cancel_requested = asyncio.Event()
+
+            async def run_attempt(self, _claim: RunLeaseClaim) -> AttemptOutcome:
+                self.started.set()
+                await self.cancel_requested.wait()
+                raise AgentRunCancellationRequestedError(
+                    "Run entered cancelling during authorization refresh"
+                )
+
+        sessions = FakeSessionFactory()
+        claimed = run_claim(status=AgentRunStatus.RUNNING)
+        current = run_claim(status=AgentRunStatus.CANCELLING)
+        runtime = FakeRuntimeState(validated_claim=current)
+        runner = CancellationRaceRunner()
+        log = MagicMock()
+        monkeypatch.setattr(worker_module, "logger", log)
+        agent_worker = AgentWorker(
+            sessions,  # type: ignore[arg-type]
+            runner,
+            runtime_repository_factory=runtime.repository,  # type: ignore[arg-type]
+            outbox_repository_factory=FakeOutboxState().repository,  # type: ignore[arg-type]
+            worker_id="agent-worker-1",
+            run_lease_duration=timedelta(seconds=30),
+            heartbeat_interval=10,
+        )
+
+        execution = asyncio.create_task(agent_worker._execute_claim(claimed))
+        await runner.started.wait()
+        runner.cancel_requested.set()
+        outcome = await execution
+
+        assert outcome.status is AttemptOutcomeStatus.CANCELLED
+        settlement = runtime.settlement_arguments[0]
+        assert settlement["outcome"] is AgentAttemptOutcome.CANCELLED
+        assert settlement["error_code"] is None
+        assert settlement["terminal_reason"] == "cancelled"
+        log.info.assert_called_once()
+        log.exception.assert_not_called()
+        assert sessions.all_closed
+
+    asyncio.run(exercise())
 
 
 def test_heartbeat_database_error_also_fails_closed_and_cancels_graph() -> None:

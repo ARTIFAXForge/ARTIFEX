@@ -1,16 +1,17 @@
 .occupation-field-form__footer button:last-child {
   min-height: 34px;
   padding: 6px 16px;
-  color: #fff;
-  background: var(--artifex-brand);
-  border: 1px solid var(--artifex-brand);
-  border-radius: 3px;
+  color: var(--btn-ink);
+  background: var(--btn-face);
+  border: 1px solid var(--btn-line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--btn-lift);
   cursor: pointer;
 }
 
 .occupation-field-form__footer button:last-child:hover {
-  background: #0047bd;
-  border-color: #0047bd;
+  background: var(--btn-face-hover);
+  border-color: var(--btn-line-hover);
 }
 
 .occupation-field-detail__header button,
@@ -19,7 +20,7 @@
   padding: 5px 12px;
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
-  border: 1px solid #c9cdd4;
+  border: 1px solid var(--artifex-border);
   border-radius: 3px;
   cursor: pointer;
 }
@@ -144,46 +145,52 @@
   white-space: nowrap;
 }
 
+/*
+ * 生命周期胶囊统一取自 tokens.css 的状态色族。此前这里是七组各自硬编码的亮色
+ * （亮蓝 var(--state-info)、薄荷 var(--state-success-soft)、纯灰 var(--n-100) 等），明度和色温都不成族。
+ * 归位规则：未进入流程的中间态（草稿、已归档）用中性色，不占用状态色；
+ * 待审核=警告，已通过/已发布=成功，已驳回=失败，未知=警告并显式提示。
+ */
 .occupation-field-status--draft {
-  color: #0047bd;
-  background: var(--artifex-brand-light);
-  border-color: #b5c7ff;
+  color: var(--n-600);
+  background: var(--n-100);
+  border-color: var(--n-200);
 }
 
 .occupation-field-status--needs-review {
-  color: #8f4b00;
-  background: #fff3e2;
-  border-color: #ffd8a8;
+  color: var(--state-warning);
+  background: var(--state-warning-soft);
+  border-color: var(--state-warning-line);
 }
 
 .occupation-field-status--approved {
-  color: #006c63;
-  background: #e5f7f5;
-  border-color: #a8e3dc;
+  color: var(--state-success);
+  background: var(--state-success-soft);
+  border-color: var(--state-success-line);
 }
 
 .occupation-field-status--rejected {
-  color: #b52a20;
-  background: #fff4f2;
-  border-color: #e7a9a1;
+  color: var(--state-error);
+  background: var(--state-error-soft);
+  border-color: var(--state-error-line);
 }
 
 .occupation-field-status--published {
-  color: #177f59;
-  background: #e8f8f2;
-  border-color: #bce9d7;
+  color: var(--state-success);
+  background: var(--state-success-soft);
+  border-color: var(--state-success-line);
 }
 
 .occupation-field-status--archived {
-  color: #686868;
-  background: #f3f3f3;
-  border-color: #dcdcdc;
+  color: var(--n-500);
+  background: var(--n-50);
+  border-color: var(--n-200);
 }
 
 .occupation-field-status--unknown {
-  color: #9a4e00;
-  background: #fff3e2;
-  border-color: #ffd8a8;
+  color: var(--state-warning);
+  background: var(--state-warning-soft);
+  border-color: var(--state-warning-line);
 }
 
 .occupation-field-detail {
@@ -255,7 +262,7 @@
 
 .occupation-field-detail__error {
   padding: 16px;
-  border: 1px solid #ffd8d2;
+  border: 1px solid var(--state-error-line);
   border-left: 3px solid var(--artifex-error);
 }
 
@@ -398,7 +405,7 @@
   padding: 5px 12px;
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
-  border: 1px solid #c9cdd4;
+  border: 1px solid var(--artifex-border);
   border-radius: 3px;
   cursor: pointer;
 }
@@ -407,12 +414,12 @@
   display: grid;
   gap: 3px;
   padding: 12px 20px;
-  background: #f4f7ff;
-  border-bottom: 1px solid #d9e2ff;
+  background: var(--state-info-soft);
+  border-bottom: 1px solid var(--state-info-line);
 }
 
 .occupation-field-form__notice strong {
-  color: #0047bd;
+  color: var(--state-info);
   font-size: 13px;
 }
 
@@ -449,7 +456,7 @@
   padding: 8px 10px;
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
-  border: 1px solid #c9cdd4;
+  border: 1px solid var(--artifex-border);
   border-radius: 3px;
   outline: none;
 }
@@ -465,13 +472,13 @@
 
 .occupation-field-form__field input:hover:not(:read-only),
 .occupation-field-form__field textarea:hover {
-  border-color: #a6a6a6;
+  border-color: var(--n-400);
 }
 
 .occupation-field-form__field input:focus,
 .occupation-field-form__field textarea:focus {
   border-color: var(--artifex-brand);
-  box-shadow: 0 0 0 2px rgba(0, 82, 217, 0.12);
+  box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.12);
 }
 
 .occupation-field-form__field input:read-only {
@@ -498,7 +505,7 @@
 .occupation-field-form__error {
   padding: 10px 12px;
   color: var(--artifex-error);
-  background: #fff4f2;
+  background: var(--state-error-soft);
   border-left: 3px solid var(--artifex-error);
 }
 

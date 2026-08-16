@@ -3,12 +3,16 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from 'react'
 import {
   Archive,
   Download,
+  FolderOpen,
+  Maximize2,
   Network,
   Search,
+  X,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
 import {
@@ -22,6 +26,7 @@ import {
   getGraphSnapshotExport,
   getJobGraph,
 } from './api'
+import { GraphCanvas } from './GraphCanvas'
 import {
   getSnapshotDownloadFileName,
   serializeSnapshotExport,
@@ -41,6 +46,8 @@ import './GraphsPage.css'
 
 type GraphQueryKind = 'job' | 'field'
 type GraphWorkspaceMode = 'explore' | 'snapshots'
+
+const isMockPreview = import.meta.env.VITE_ARTIFEX_PREVIEW_MODE === 'mock'
 
 type GraphQueryState =
   | { status: 'idle' }
@@ -434,10 +441,112 @@ function SnapshotStats({
   )
 }
 
-export function GraphsPage() {
+type GraphsDialogProps = {
+  open: boolean
+  className: string
+  labelledBy: string
+  describedBy?: string
+  onRequestClose: () => void
+  onAfterClose?: () => void
+  initialFocusRef?: { current: HTMLElement | null }
+  children: ReactNode
+}
+
+function GraphsDialog({
+  open,
+  className,
+  labelledBy,
+  describedBy,
+  onRequestClose,
+  onAfterClose,
+  initialFocusRef,
+  children,
+}: GraphsDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const backdropPressRef = useRef(false)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+
+    if (open && !dialog.open) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+      dialog.showModal()
+      initialFocusRef?.current?.focus()
+    } else if (!open && dialog.open) {
+      dialog.close()
+    }
+  }, [initialFocusRef, open])
+
+  useEffect(() => () => {
+    const dialog = dialogRef.current
+    if (dialog?.open) dialog.close()
+  }, [])
+
+  function restoreFocus() {
+    const target = returnFocusRef.current
+    returnFocusRef.current = null
+    if (target?.isConnected) target.focus()
+  }
+
+  return (
+    <dialog
+      className={className}
+      ref={dialogRef}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      onCancel={(event) => {
+        event.preventDefault()
+        onRequestClose()
+      }}
+      onClose={() => {
+        onRequestClose()
+        restoreFocus()
+        onAfterClose?.()
+      }}
+      onPointerDown={(event) => {
+        backdropPressRef.current = event.target === dialogRef.current
+      }}
+      onClick={(event) => {
+        if (
+          backdropPressRef.current
+          && event.target === dialogRef.current
+        ) {
+          onRequestClose()
+        }
+        backdropPressRef.current = false
+      }}
+    >
+      {children}
+    </dialog>
+  )
+}
+
+export type GraphsPageProps = {
+  /**
+   * Mirrors the server's knowledge.rebuild guard on POST /graphs/snapshots.
+   * Reading and exporting a snapshot only needs catalog.read, so those stay
+   * available to every role.
+   */
+  canRebuild?: boolean
+}
+
+export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
   const [workspaceMode, setWorkspaceMode] = useState<GraphWorkspaceMode>('explore')
   const [queryKind, setQueryKind] = useState<GraphQueryKind>('job')
   const [identifierInput, setIdentifierInput] = useState('')
+  const [isQueryResultOpen, setIsQueryResultOpen] = useState(false)
+  const [isCreateSnapshotOpen, setIsCreateSnapshotOpen] = useState(false)
+  const [isOpenSnapshotOpen, setIsOpenSnapshotOpen] = useState(false)
+  const [isGraphViewerOpen, setIsGraphViewerOpen] = useState(false)
+  const [openViewerAfterSnapshotDialog, setOpenViewerAfterSnapshotDialog] =
+    useState(false)
+  const createSnapshotInputRef = useRef<HTMLInputElement>(null)
+  const openSnapshotInputRef = useRef<HTMLInputElement>(null)
+  const graphViewerTitleRef = useRef<HTMLHeadingElement>(null)
   const [queryState, setQueryState] = useState<GraphQueryState>({
     status: 'idle',
   })
@@ -500,6 +609,7 @@ export function GraphsPage() {
           identifier,
           result,
         })
+        setIsQueryResultOpen(true)
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
@@ -516,6 +626,8 @@ export function GraphsPage() {
     const controller = new AbortController()
     snapshotControllerRef.current = controller
     setPendingSnapshot(null)
+    setSnapshotExportState({ status: 'idle' })
+    setIsGraphViewerOpen(false)
     setSnapshotBuildState({ status: 'loading' })
 
     try {
@@ -524,6 +636,7 @@ export function GraphsPage() {
       if (!controller.signal.aborted) {
         setSnapshotBuildState({ status: 'success', data })
         setSnapshotIdInput(data.snapshot_id)
+        setIsCreateSnapshotOpen(false)
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
@@ -550,7 +663,10 @@ export function GraphsPage() {
     void runSnapshotBuild(input)
   }
 
-  async function loadSnapshotExport(snapshotId: string) {
+  async function loadSnapshotExport(
+    snapshotId: string,
+    openViewer = false,
+  ) {
     const normalizedSnapshotId = snapshotId.trim()
 
     if (!normalizedSnapshotId) {
@@ -574,6 +690,14 @@ export function GraphsPage() {
 
       if (!controller.signal.aborted) {
         setSnapshotExportState({ status: 'success', data })
+        if (openViewer) {
+          if (isOpenSnapshotOpen) {
+            setOpenViewerAfterSnapshotDialog(true)
+            setIsOpenSnapshotOpen(false)
+          } else {
+            setIsGraphViewerOpen(true)
+          }
+        }
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
@@ -589,7 +713,7 @@ export function GraphsPage() {
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault()
-    void loadSnapshotExport(snapshotIdInput)
+    void loadSnapshotExport(snapshotIdInput, true)
   }
 
   function downloadSnapshot(snapshot: GraphSnapshotExport) {
@@ -615,25 +739,73 @@ export function GraphsPage() {
         eyebrow="Knowledge projection"
         title="能力图谱"
         description="探索岗位、技能、证据与来源的真实投影，或把当前图谱保存为可复用快照。"
-        actions={
-          <div className="rw-segmented" aria-label="图谱工作模式">
-            <button type="button" className={workspaceMode === 'explore' ? 'is-active' : ''} onClick={() => setWorkspaceMode('explore')}>
-              <Network size={14} aria-hidden="true" /> 探索
-            </button>
-            <button type="button" className={workspaceMode === 'snapshots' ? 'is-active' : ''} onClick={() => setWorkspaceMode('snapshots')}>
-              <Archive size={14} aria-hidden="true" /> 快照
-            </button>
-          </div>
-        }
       />
 
-      <ResourceFeedback tone="notice" title="运行时事实边界">
-        图谱查询按后端实际岗位 / 领域投影展示；快照导出返回内联 JSON，并由浏览器生成下载文件。
-      </ResourceFeedback>
+      <div className="graphs-mode-bar">
+        <div className="rw-segmented" role="group" aria-label="图谱工作模式">
+          <button
+            type="button"
+            aria-pressed={workspaceMode === 'explore'}
+            className={workspaceMode === 'explore' ? 'is-active' : ''}
+            onClick={() => setWorkspaceMode('explore')}
+          >
+            <Network size={14} aria-hidden="true" /> 探索
+          </button>
+          <button
+            type="button"
+            aria-pressed={workspaceMode === 'snapshots'}
+            className={workspaceMode === 'snapshots' ? 'is-active' : ''}
+            onClick={() => setWorkspaceMode('snapshots')}
+          >
+            <Archive size={14} aria-hidden="true" /> 快照
+          </button>
+        </div>
 
-      <div className="rw-graph-studio">
-        <aside className="rw-graph-studio__controls" aria-label="图谱控制区">
-          {workspaceMode === 'explore' ? (
+        {workspaceMode === 'snapshots' && (
+          <div className="graphs-snapshot-actions" aria-label="快照操作">
+            {canRebuild && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingSnapshot(null)
+                  if (snapshotBuildState.status === 'error') {
+                    setSnapshotBuildState({ status: 'idle' })
+                  }
+                  setIsCreateSnapshotOpen(true)
+                }}
+              >
+                <Archive size={14} aria-hidden="true" /> 创建快照
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (snapshotExportState.status === 'error') {
+                  setSnapshotExportState({ status: 'idle' })
+                }
+                setIsOpenSnapshotOpen(true)
+              }}
+            >
+              <FolderOpen size={14} aria-hidden="true" /> 打开快照
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="graphs-runtime-boundary">
+        <ResourceFeedback tone="notice" title="运行时事实边界">
+          <span>查询与快照来自现有图谱接口；JSON 下载由浏览器生成。</span>
+          {isMockPreview && (
+            <span className="graphs-mock-boundary">
+              本地 Mock 额外生成 108 个岗位，只用于百岗布局与筛选验证，不代表真实服务或数据库结果。
+            </span>
+          )}
+        </ResourceFeedback>
+      </div>
+
+      <div className={`rw-graph-studio rw-graph-studio--${workspaceMode}`}>
+        {workspaceMode === 'explore' && (
+          <aside className="rw-graph-studio__controls" aria-label="图谱控制区">
             <section className="graphs-query-panel">
               <div className="graphs-section-heading">
                 <div><p>关系查询</p><h3>定位图谱对象</h3></div>
@@ -665,57 +837,8 @@ export function GraphsPage() {
                 </button>
               </form>
             </section>
-          ) : (
-            <>
-              <section className="graphs-snapshot-panel">
-                <div className="graphs-section-heading"><div><p>持久成果</p><h3>创建快照</h3></div></div>
-                <form className="graphs-snapshot-form" onSubmit={handleSnapshotSubmit}>
-                  <label>
-                    <span>快照标签</span>
-                    <input value={snapshotLabel} maxLength={200} placeholder="可选，便于识别用途" onChange={(event) => setSnapshotLabel(event.target.value)} />
-                  </label>
-                  <label className="graphs-snapshot-form__check">
-                    <input
-                      type="checkbox"
-                      checked={rebuildBeforeSnapshot}
-                      onChange={(event) => {
-                        setRebuildBeforeSnapshot(event.target.checked)
-                        setPendingSnapshot(null)
-                      }}
-                    />
-                    <span><strong>创建前重建业务图谱</strong><small>会从 PostgreSQL 重建 Neo4j 投影。</small></span>
-                  </label>
-                  <button type="submit" disabled={snapshotBuildState.status === 'loading'}>
-                    <Archive size={15} aria-hidden="true" /> {snapshotBuildState.status === 'loading' ? '创建中…' : '创建快照'}
-                  </button>
-                  {pendingSnapshot && (
-                    <div className="graphs-rebuild-confirmation" role="alert">
-                      <strong>确认先重建再创建？</strong>
-                      <p>这会替换 Neo4j 中的业务图谱投影。</p>
-                      <div>
-                        <button type="button" onClick={() => void runSnapshotBuild(pendingSnapshot)}>确认重建</button>
-                        <button type="button" onClick={() => setPendingSnapshot(null)}>取消</button>
-                      </div>
-                    </div>
-                  )}
-                </form>
-              </section>
-              <section className="graphs-snapshot-panel">
-                <div className="graphs-section-heading"><div><p>读取成果</p><h3>打开快照</h3></div></div>
-                <form className="graphs-snapshot-form" onSubmit={handleSnapshotExportSubmit}>
-                  <label>
-                    <span>快照 ID</span>
-                    <input value={snapshotIdInput} placeholder="例如 snapshot_..." onChange={(event) => setSnapshotIdInput(event.target.value)} />
-                  </label>
-                  <p className="graphs-snapshot-form__help">后端暂无快照列表接口，请保留创建返回的 ID。</p>
-                  <button type="submit" disabled={snapshotExportState.status === 'loading'}>
-                    <Download size={15} aria-hidden="true" /> {snapshotExportState.status === 'loading' ? '读取中…' : '读取 JSON'}
-                  </button>
-                </form>
-              </section>
-            </>
-          )}
-        </aside>
+          </aside>
+        )}
 
         <main className="rw-graph-studio__canvas">
           {workspaceMode === 'explore' ? (
@@ -726,65 +849,328 @@ export function GraphsPage() {
               {queryState.status === 'loading' && <ResourceFeedback tone="loading">正在读取图谱结构……</ResourceFeedback>}
               {queryState.status === 'error' && <ResourceFeedback tone="error" title="图谱查询失败">{queryState.message}</ResourceFeedback>}
               {queryState.status === 'success' && (
-                <section className="graphs-result-panel">
-                  <div className="graphs-section-heading">
-                    <div><p>{queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}</p><h3>{queryState.identifier}</h3></div>
-                    <span>结构化视图 · 原始属性可展开</span>
-                  </div>
-                  {queryState.result.kind === 'job' ? <JobGraphResult data={queryState.result.data} /> : <FieldGraphResult data={queryState.result.data} />}
-                </section>
+                <ResourceEmpty
+                  title={`${queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}已就绪`}
+                  description={`${queryState.identifier} 的投影结果在弹窗中查看；关闭后可继续查询其他标识。`}
+                  action={(
+                    <button
+                      type="button"
+                      className="graphs-result-reopen"
+                      onClick={() => setIsQueryResultOpen(true)}
+                    >
+                      查看查询结果
+                    </button>
+                  )}
+                />
               )}
             </>
           ) : (
             <>
-              {snapshotBuildState.status === 'idle' && snapshotExportState.status === 'idle' && (
-                <ResourceEmpty title="创建或打开一个图谱快照" description="快照是当前后端已经实现的可复用图谱成果；此处不模拟快照历史。" />
-              )}
-              {snapshotBuildState.status === 'loading' && <ResourceFeedback tone="loading">正在创建图谱快照……</ResourceFeedback>}
-              {snapshotBuildState.status === 'error' && <ResourceFeedback tone="error" title="快照创建失败">{snapshotBuildState.message}</ResourceFeedback>}
-              {snapshotBuildState.status === 'success' && (
-                <section className="graphs-snapshot-result">
-                  <div className="graphs-snapshot-result__heading">
-                    <div><p>快照已创建</p><h4>{snapshotBuildState.data.snapshot_id}</h4></div>
-                    <div>
-                      <time dateTime={snapshotBuildState.data.created_at}>{formatDateTime(snapshotBuildState.data.created_at)}</time>
-                      <span>{snapshotBuildState.data.rebuild_performed ? '已执行重建' : '使用现有图谱'}</span>
-                    </div>
-                  </div>
-                  <SnapshotStats snapshot={snapshotBuildState.data} />
-                  <button type="button" onClick={() => void loadSnapshotExport(snapshotBuildState.data.snapshot_id)}>读取这个快照</button>
-                </section>
-              )}
-              {snapshotExportState.status === 'loading' && <ResourceFeedback tone="loading">正在读取快照 JSON……</ResourceFeedback>}
-              {snapshotExportState.status === 'error' && <ResourceFeedback tone="error" title="快照读取失败">{snapshotExportState.message}</ResourceFeedback>}
               {snapshotExportState.status === 'success' && (
-                <section className="graphs-export-result">
-                  <div className="graphs-snapshot-result__heading">
-                    <div><p>快照 JSON</p><h4>{snapshotExportState.data.snapshot_id}</h4></div>
-                    <button type="button" onClick={() => downloadSnapshot(snapshotExportState.data)}><Download size={15} aria-hidden="true" /> 下载 JSON</button>
-                  </div>
+                <section className="graphs-snapshot-summary" aria-label="已打开的快照">
+                  <header>
+                    <div>
+                      <span className="graphs-snapshot-summary__state">快照已读取</span>
+                      <h3>{snapshotExportState.data.snapshot_id}</h3>
+                      <p>
+                        {snapshotExportState.data.label ?? '未设置标签'}
+                        <span aria-hidden="true"> · </span>
+                        {formatDateTime(snapshotExportState.data.created_at)}
+                      </p>
+                    </div>
+                    <div className="graphs-snapshot-summary__actions">
+                      <button
+                        type="button"
+                        className="is-primary"
+                        onClick={() => setIsGraphViewerOpen(true)}
+                      >
+                        <Maximize2 size={14} aria-hidden="true" /> 打开图谱
+                      </button>
+                      <button type="button" onClick={() => downloadSnapshot(snapshotExportState.data)}>
+                        <Download size={14} aria-hidden="true" /> 下载 JSON
+                      </button>
+                    </div>
+                  </header>
                   <dl className="graphs-export-summary">
                     <div><dt>标签</dt><dd>{snapshotExportState.data.label ?? '未设置'}</dd></div>
                     <div><dt>节点</dt><dd>{snapshotExportState.data.nodes.length}</dd></div>
                     <div><dt>关系</dt><dd>{snapshotExportState.data.edges.length}</dd></div>
                     <div><dt>创建时间</dt><dd>{formatDateTime(snapshotExportState.data.created_at)}</dd></div>
                   </dl>
-                  <div className="graphs-export-collections">
-                    <details>
-                      <summary>节点列表（{snapshotExportState.data.nodes.length}）</summary>
-                      <ul>{snapshotExportState.data.nodes.map((node, index) => <li key={`${node.labels.join(':')}-${index}`}><strong>{node.labels.join(' / ') || '未标注节点'}</strong><JsonDetails label="节点属性" value={node.properties} /></li>)}</ul>
-                    </details>
-                    <details>
-                      <summary>关系列表（{snapshotExportState.data.edges.length}）</summary>
-                      <ul>{snapshotExportState.data.edges.map((edge) => <li key={edge.relationship_id}><strong>{edge.rel_type}</strong><code>{edge.source_element_id} → {edge.target_element_id}</code><JsonDetails label="关系属性" value={edge.properties} /></li>)}</ul>
-                    </details>
-                  </div>
                 </section>
+              )}
+              {snapshotExportState.status !== 'success'
+                && snapshotBuildState.status === 'success' && (
+                <section className="graphs-snapshot-summary" aria-label="新创建的快照">
+                  <header>
+                    <div>
+                      <span className="graphs-snapshot-summary__state">快照已创建</span>
+                      <h3>{snapshotBuildState.data.snapshot_id}</h3>
+                      <p>
+                        {formatDateTime(snapshotBuildState.data.created_at)}
+                        <span aria-hidden="true"> · </span>
+                        {snapshotBuildState.data.rebuild_performed ? '已执行重建' : '使用现有图谱'}
+                      </p>
+                    </div>
+                    <div className="graphs-snapshot-summary__actions">
+                      <button
+                        type="button"
+                        className="is-primary"
+                        disabled={snapshotExportState.status === 'loading'}
+                        onClick={() => void loadSnapshotExport(snapshotBuildState.data.snapshot_id, true)}
+                      >
+                        <Maximize2 size={14} aria-hidden="true" />
+                        {snapshotExportState.status === 'loading' ? '读取中…' : '读取并打开'}
+                      </button>
+                    </div>
+                  </header>
+                  <SnapshotStats snapshot={snapshotBuildState.data} />
+                </section>
+              )}
+              {snapshotBuildState.status !== 'success'
+                && snapshotExportState.status !== 'success' && (
+                <div className="graphs-snapshot-empty">
+                  <Archive size={21} aria-hidden="true" />
+                  <div>
+                    <h2>从一个快照开始</h2>
+                    <p>
+                      创建当前投影的快照，或输入已有快照 ID。图谱会在独立的大视窗中打开。
+                    </p>
+                    {!canRebuild && (
+                      <small>当前角色没有知识重建权限，只能打开和导出已有快照。</small>
+                    )}
+                  </div>
+                </div>
               )}
             </>
           )}
         </main>
       </div>
+
+      <GraphsDialog
+        open={isQueryResultOpen && queryState.status === 'success'}
+        className="graphs-query-dialog"
+        labelledBy="graphs-query-dialog-title"
+        onRequestClose={() => setIsQueryResultOpen(false)}
+      >
+        {queryState.status === 'success' && (
+          <article className="graphs-query-dialog__body">
+            <header>
+              <div>
+                <p>{queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}</p>
+                <h3 id="graphs-query-dialog-title">{queryState.identifier}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="关闭查询结果"
+                onClick={() => setIsQueryResultOpen(false)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </header>
+            {queryState.result.kind === 'job'
+              ? <JobGraphResult data={queryState.result.data} />
+              : <FieldGraphResult data={queryState.result.data} />}
+          </article>
+        )}
+      </GraphsDialog>
+
+      <GraphsDialog
+        open={isCreateSnapshotOpen}
+        className="graphs-action-dialog"
+        labelledBy="graphs-create-dialog-title"
+        describedBy="graphs-create-dialog-description"
+        initialFocusRef={createSnapshotInputRef}
+        onRequestClose={() => {
+          setIsCreateSnapshotOpen(false)
+          setPendingSnapshot(null)
+        }}
+      >
+        <article className="graphs-action-dialog__body">
+          <header>
+            <div>
+              <h2 id="graphs-create-dialog-title">创建图谱快照</h2>
+              <p id="graphs-create-dialog-description">
+                保存当前业务图谱投影，供后续查看与导出。
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭创建快照"
+              onClick={() => setIsCreateSnapshotOpen(false)}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          </header>
+
+          <form className="graphs-snapshot-form" onSubmit={handleSnapshotSubmit}>
+            <label>
+              <span>快照标签</span>
+              <input
+                ref={createSnapshotInputRef}
+                value={snapshotLabel}
+                maxLength={200}
+                placeholder="可选，便于识别用途"
+                onChange={(event) => setSnapshotLabel(event.target.value)}
+              />
+            </label>
+            <label className="graphs-snapshot-form__check">
+              <input
+                type="checkbox"
+                checked={rebuildBeforeSnapshot}
+                onChange={(event) => {
+                  setRebuildBeforeSnapshot(event.target.checked)
+                  setPendingSnapshot(null)
+                }}
+              />
+              <span>
+                <strong>创建前重建业务图谱</strong>
+                <small>会从 PostgreSQL 重建 Neo4j 投影。</small>
+              </span>
+            </label>
+
+            {snapshotBuildState.status === 'error' && (
+              <p className="graphs-dialog-error" role="alert">
+                {snapshotBuildState.message}
+              </p>
+            )}
+
+            {pendingSnapshot && (
+              <div className="graphs-rebuild-confirmation" role="alert">
+                <strong>确认先重建再创建？</strong>
+                <p>这会替换 Neo4j 中的业务图谱投影。</p>
+                <div>
+                  <button type="button" onClick={() => void runSnapshotBuild(pendingSnapshot)}>
+                    确认重建
+                  </button>
+                  <button type="button" onClick={() => setPendingSnapshot(null)}>取消</button>
+                </div>
+              </div>
+            )}
+
+            <footer className="graphs-dialog-actions">
+              <button type="button" onClick={() => setIsCreateSnapshotOpen(false)}>取消</button>
+              <button
+                type="submit"
+                className="is-primary"
+                disabled={snapshotBuildState.status === 'loading'}
+              >
+                <Archive size={14} aria-hidden="true" />
+                {snapshotBuildState.status === 'loading' ? '创建中…' : '创建快照'}
+              </button>
+            </footer>
+          </form>
+        </article>
+      </GraphsDialog>
+
+      <GraphsDialog
+        open={isOpenSnapshotOpen}
+        className="graphs-action-dialog graphs-action-dialog--open"
+        labelledBy="graphs-open-dialog-title"
+        describedBy="graphs-open-dialog-description"
+        initialFocusRef={openSnapshotInputRef}
+        onRequestClose={() => setIsOpenSnapshotOpen(false)}
+        onAfterClose={() => {
+          if (!openViewerAfterSnapshotDialog) return
+          setOpenViewerAfterSnapshotDialog(false)
+          setIsGraphViewerOpen(true)
+        }}
+      >
+        <article className="graphs-action-dialog__body">
+          <header>
+            <div>
+              <h2 id="graphs-open-dialog-title">打开图谱快照</h2>
+              <p id="graphs-open-dialog-description">
+                输入创建接口返回的快照 ID，读取后直接进入图谱视窗。
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭打开快照"
+              onClick={() => setIsOpenSnapshotOpen(false)}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          </header>
+
+          <form className="graphs-snapshot-form" onSubmit={handleSnapshotExportSubmit}>
+            <label>
+              <span>快照 ID</span>
+              <input
+                ref={openSnapshotInputRef}
+                value={snapshotIdInput}
+                placeholder="例如 snapshot_..."
+                onChange={(event) => setSnapshotIdInput(event.target.value)}
+              />
+            </label>
+            <p className="graphs-snapshot-form__help">
+              后端暂无快照列表接口，请保留创建时返回的 ID。
+            </p>
+            {snapshotExportState.status === 'error' && (
+              <p className="graphs-dialog-error" role="alert">
+                {snapshotExportState.message}
+              </p>
+            )}
+            <footer className="graphs-dialog-actions">
+              <button type="button" onClick={() => setIsOpenSnapshotOpen(false)}>取消</button>
+              <button
+                type="submit"
+                className="is-primary"
+                disabled={snapshotExportState.status === 'loading'}
+              >
+                <FolderOpen size={14} aria-hidden="true" />
+                {snapshotExportState.status === 'loading' ? '读取中…' : '读取并打开'}
+              </button>
+            </footer>
+          </form>
+        </article>
+      </GraphsDialog>
+
+      <GraphsDialog
+        open={isGraphViewerOpen && snapshotExportState.status === 'success'}
+        className="graphs-visualizer-dialog"
+        labelledBy="graphs-visualizer-title"
+        initialFocusRef={graphViewerTitleRef}
+        onRequestClose={() => setIsGraphViewerOpen(false)}
+      >
+        {snapshotExportState.status === 'success' && (
+          <article className="graphs-visualizer">
+            <header className="graphs-visualizer__header">
+              <div className="graphs-visualizer__identity">
+                <span>快照图谱</span>
+                <h2 id="graphs-visualizer-title" ref={graphViewerTitleRef} tabIndex={-1}>
+                  {snapshotExportState.data.snapshot_id}
+                </h2>
+                <p>
+                  {snapshotExportState.data.label ?? '未设置标签'}
+                  <span aria-hidden="true"> · </span>
+                  {snapshotExportState.data.nodes.length.toLocaleString()} 个节点
+                  <span aria-hidden="true"> · </span>
+                  {snapshotExportState.data.edges.length.toLocaleString()} 条关系
+                </p>
+              </div>
+              <div className="graphs-visualizer__actions">
+                <button type="button" onClick={() => downloadSnapshot(snapshotExportState.data)}>
+                  <Download size={14} aria-hidden="true" /> 下载 JSON
+                </button>
+                <button
+                  type="button"
+                  aria-label="关闭图谱视窗"
+                  onClick={() => setIsGraphViewerOpen(false)}
+                >
+                  <X size={17} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+            <div className="graphs-visualizer__canvas">
+              <GraphCanvas
+                key={`${snapshotExportState.data.snapshot_id}:${snapshotExportState.data.created_at}:${snapshotExportState.data.nodes.length}:${snapshotExportState.data.edges.length}`}
+                snapshot={snapshotExportState.data}
+              />
+            </div>
+          </article>
+        )}
+      </GraphsDialog>
     </section>
   )
 }

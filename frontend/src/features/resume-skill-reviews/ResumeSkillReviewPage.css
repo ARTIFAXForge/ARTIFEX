@@ -1,0 +1,287 @@
+/*
+ * A segmented control: the tray is recessed, the selected item is a raised
+ * white pill. Selection is signalled by elevation, not by hue.
+ */
+.resume-skill-review__filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 16px 0 4px;
+  padding: 4px;
+  border: 1px solid var(--rw-btn-line-soft);
+  border-radius: 999px;
+  background: var(--rw-btn-recessed);
+}
+
+.resume-skill-review__filters button {
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rw-btn-ink-soft);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease,
+    border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.resume-skill-review__filters button:hover:not(.is-active) {
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
+}
+
+.resume-skill-review__filters button.is-active {
+  border-color: var(--rw-btn-line);
+  background: var(--rw-btn-face);
+  box-shadow: var(--rw-btn-lift);
+  color: var(--rw-btn-ink);
+  font-weight: 600;
+}
+
+.resume-skill-review__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resume-skill-review__item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  background: var(--rw-surface);
+}
+
+.resume-skill-review__item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.resume-skill-review__item-head h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 650;
+  color: var(--rw-ink);
+}
+
+.resume-skill-review__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--rw-ink-soft);
+}
+
+.resume-skill-review__meta code {
+  font-size: 12px;
+  color: var(--rw-ink-faint);
+}
+
+.resume-skill-review__status {
+  flex: 0 0 auto;
+  padding: 2px 10px;
+  border: 1px solid var(--rw-line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.resume-skill-review__status--pending {
+  border-color: var(--state-warning-line);
+  background: var(--rw-warning-soft);
+  color: var(--rw-warning);
+}
+
+.resume-skill-review__status--approved {
+  border-color: var(--state-success-line);
+  background: var(--rw-success-soft);
+  color: var(--rw-success);
+}
+
+.resume-skill-review__status--rejected {
+  border-color: var(--state-error-line);
+  background: var(--rw-danger-soft);
+  color: var(--rw-danger);
+}
+
+.resume-skill-review__evidence summary {
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--rw-ink-soft);
+  cursor: pointer;
+}
+
+.resume-skill-review__evidence summary:hover {
+  color: var(--rw-accent-hover);
+}
+
+.resume-skill-review__evidence ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resume-skill-review__evidence li {
+  padding: 10px 14px;
+  border-left: 2px solid var(--rw-line-strong);
+  background: var(--rw-surface-muted);
+  border-radius: 0 var(--rw-radius-sm) var(--rw-radius-sm) 0;
+}
+
+.resume-skill-review__evidence li p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--rw-ink);
+}
+
+.resume-skill-review__evidence li small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--rw-ink-faint);
+}
+
+.resume-skill-review__evidence li small code {
+  margin: 0 4px;
+}
+
+.resume-skill-review__note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-muted);
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--rw-ink-soft);
+}
+
+.resume-skill-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.resume-skill-review__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.resume-skill-review__form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--rw-ink-soft);
+}
+
+.resume-skill-review__form label > span {
+  font-weight: 600;
+  color: var(--rw-ink);
+}
+
+.resume-skill-review__form label > span small {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--rw-ink-faint);
+}
+
+.resume-skill-review__form :is(input, select, textarea) {
+  padding: 8px 12px;
+  border: 1px solid var(--rw-line-strong);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface);
+  color: var(--rw-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.resume-skill-review__form :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--rw-accent);
+  outline-offset: 1px;
+}
+
+.resume-skill-review__form :is(input, textarea)[aria-invalid='true'] {
+  border-color: var(--rw-danger);
+}
+
+.resume-skill-review__form label small[role='alert'] {
+  color: var(--rw-danger);
+}
+
+.resume-skill-review__form-error {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--state-error-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-danger-soft);
+  color: var(--rw-danger);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.resume-skill-review__form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Cancel reads as the recessed secondary; the submit carries rw-button--primary. */
+.resume-skill-review__form footer button {
+  min-height: 38px;
+  padding: 8px 18px;
+  border: 1px solid var(--rw-btn-line-soft);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-btn-recessed);
+  color: var(--rw-btn-ink-soft);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.resume-skill-review__form footer button:hover:not(:disabled) {
+  border-color: var(--rw-btn-line);
+  color: var(--rw-btn-ink);
+  background: var(--rw-btn-recessed-hover);
+}
+
+.resume-skill-review__form footer button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  .resume-skill-review__item-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .resume-skill-review__actions button,
+  .resume-skill-review__form footer button {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  .resume-skill-review__form footer {
+    flex-direction: column-reverse;
+  }
+}

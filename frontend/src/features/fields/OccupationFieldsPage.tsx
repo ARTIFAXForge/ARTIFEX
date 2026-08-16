@@ -47,7 +47,14 @@ function getListErrorMessage(error: unknown): string {
   return '加载领域字典时发生未知错误'
 }
 
-export function OccupationFieldsPage() {
+export type OccupationFieldsPageProps = {
+  /** Mirrors the server's catalog.edit guard on POST /fields and PATCH /fields/{code}. */
+  canEdit?: boolean
+}
+
+export function OccupationFieldsPage({
+  canEdit = true,
+}: OccupationFieldsPageProps = {}) {
   const [statusFilter, setStatusFilter] = useState<
     OccupationFieldStatus | ''
   >('')
@@ -143,16 +150,18 @@ export function OccupationFieldsPage() {
         title="领域字典"
         description="用稳定代码组织岗位知识边界；编辑显示信息，生命周期状态交由统一审核。"
         actions={
-          <button
-            className="rw-button rw-button--primary"
-            type="button"
-            onClick={() => {
-              setFeedback(null)
-              setEditor({ mode: 'create' })
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />新建领域
-          </button>
+          canEdit ? (
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setEditor({ mode: 'create' })
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />新建领域
+            </button>
+          ) : undefined
         }
       />
 
@@ -261,15 +270,17 @@ export function OccupationFieldsPage() {
             <div className="field-directory__empty">
               <ResourceEmpty
                 title="当前阶段没有领域"
-                description="切换生命周期，或新建一个领域草稿。"
+                description={canEdit ? '切换生命周期，或新建一个领域草稿。' : '切换生命周期后重试。'}
                 action={
-                  <button
-                    className="rw-button rw-button--primary"
-                    type="button"
-                    onClick={() => setEditor({ mode: 'create' })}
-                  >
-                    <Plus size={16} aria-hidden="true" />新建领域
-                  </button>
+                  canEdit ? (
+                    <button
+                      className="rw-button rw-button--primary"
+                      type="button"
+                      onClick={() => setEditor({ mode: 'create' })}
+                    >
+                      <Plus size={16} aria-hidden="true" />新建领域
+                    </button>
+                  ) : undefined
                 }
               />
             </div>
@@ -387,11 +398,15 @@ export function OccupationFieldsPage() {
           onClose={() => {
             setSelectedFieldCode(null)
           }}
-          onEdit={(field) => {
-            setSelectedFieldCode(null)
-            setFeedback(null)
-            setEditor({ mode: 'edit', field })
-          }}
+          onEdit={
+            canEdit
+              ? (field) => {
+                  setSelectedFieldCode(null)
+                  setFeedback(null)
+                  setEditor({ mode: 'edit', field })
+                }
+              : undefined
+          }
         />
       )}
 

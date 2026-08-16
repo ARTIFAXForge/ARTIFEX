@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Building2,
   ChevronDown,
@@ -14,8 +14,15 @@ import { NavigationIcon } from './components/navigation/NavigationIcon'
 import { RecentNavigationPanel } from './components/navigation/RecentNavigationPanel'
 import { getAppSurface } from './components/navigation/appSurface'
 import {
-  navigationGroups,
+  canRoleReachSection,
+  getModeForSection,
+  getModelessNavigationGroups,
+  getNavigationGroupsForMode,
+  getNavigationGroupsForRole,
+  navigationItemBySection,
+  navigationModes,
   workspaceSectionLabels,
+  type NavigationModeId,
   type WorkspaceSection,
 } from './components/navigation/navigationConfig'
 import {
@@ -31,6 +38,8 @@ import {
   getWorkspaceRoute,
   type WorkspaceRoute,
 } from './components/navigation/workspaceLocation'
+import { AppErrorBoundary } from './components/shell/AppErrorBoundary'
+import { ThemeToggle } from './components/shell/ThemeToggle'
 import { UserAvatarIcon } from './components/shell/UserAvatarIcon'
 import { AuditLogsPage } from './features/audit/AuditLogsPage'
 import { AuthProvider } from './features/auth/AuthProvider'
@@ -58,7 +67,12 @@ import { getImportTasks, type ImportTaskSummary } from './features/imports/api'
 import { JobsPage } from './features/jobs/JobsPage'
 import { DevelopmentPlanPage } from './features/matching/DevelopmentPlanPage'
 import { MatchingPage } from './features/matching/MatchingPage'
-import { canRunMatchingWithResume } from './features/matching/permissions'
+import {
+  describeMissingPermission,
+  roleHasPermission,
+} from './features/auth/permissions'
+import { ResumeSkillReviewPage } from './features/resume-skill-reviews/ResumeSkillReviewPage'
+import { WorkspaceAdminPage } from './features/workspace-admin/WorkspaceAdminPage'
 import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import { ResumesPage } from './features/resumes/ResumesPage'
 import { SkillsPage } from './features/skills'
@@ -104,6 +118,8 @@ type WorkbenchAppProps = {
   isLogoutPending: boolean
   onSwitchWorkspace: (workspaceId: string) => Promise<void>
   onLogout: () => Promise<void>
+  /** Re-reads /auth/me after the workspace is renamed, transferred or deleted. */
+  onWorkspaceChanged: () => Promise<void>
 }
 
 function WorkbenchApp({
@@ -113,6 +129,7 @@ function WorkbenchApp({
   isLogoutPending,
   onSwitchWorkspace,
   onLogout,
+  onWorkspaceChanged,
 }: WorkbenchAppProps) {
   const initialRoute = getWorkspaceRoute(
     window.location.pathname,
@@ -138,6 +155,41 @@ function WorkbenchApp({
   const transitionTimerRef = useRef<number | null>(null)
   const activeSection = route.section
   const isNavigationOpen = isGlobalNavigationOpen || isRecentNavigationOpen
+  const role = currentWorkspace.role
+  const visibleNavigationGroups = useMemo(
+    () => getNavigationGroupsForRole(role),
+    [role],
+  )
+  /*
+   * 导航模式默认跟着当前区域走。用户点了标签页就停在那一侧，但只要导航到另一
+   * 侧的区域（深链、面包屑、最近访问都会），模式立刻跟过去——否则当前项藏在
+   * 另一个标签页里，看起来像什么都没选中。
+   *
+   * 记住「这次选择是针对哪个 section 做的」，就能在渲染期直接推导出结果，不用
+   * 靠 effect 去同步两份状态。
+   */
+  const sectionMode = getModeForSection(activeSection)
+  const [pickedMode, setPickedMode] = useState<{
+    mode: NavigationModeId
+    forSection: WorkspaceSection
+  } | null>(null)
+  const activeNavigationMode =
+    pickedMode && pickedMode.forSection === activeSection
+      ? pickedMode.mode
+      : sectionMode
+  const modeNavigationGroups = useMemo(
+    () => getNavigationGroupsForMode(visibleNavigationGroups, activeNavigationMode),
+    [visibleNavigationGroups, activeNavigationMode],
+  )
+  const modelessNavigationGroups = useMemo(
+    () => getModelessNavigationGroups(visibleNavigationGroups),
+    [visibleNavigationGroups],
+  )
+  const can = useCallback(
+    (permission: Parameters<typeof roleHasPermission>[1]) =>
+      roleHasPermission(role, permission),
+    [role],
+  )
 
   const closeGlobalNavigation = useCallback(() => setIsGlobalNavigationOpen(false), [])
   const closeRecentNavigation = useCallback(() => setIsRecentNavigationOpen(false), [])
@@ -323,11 +375,25 @@ function WorkbenchApp({
   }, [])
 
   function renderWorkspaceContent() {
+    // A deep link can still point at a section this role cannot read. The
+    // server would answer 403; say so here instead of rendering a page whose
+    // every request fails.
+    if (!canRoleReachSection(role, route.section)) {
+      return (
+        <SectionPermissionNotice
+          section={route.section}
+          onBackToWorkbench={() => selectSection('dashboard')}
+        />
+      )
+    }
+
     switch (route.section) {
       case 'dashboard':
         return (
           <TaskWorkbenchPage
             embedded
+            canRunAgent={can('agent.run')}
+            workspaceId={currentWorkspace.workspace_id}
             onNavigate={selectSection}
             onOpenImportTask={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
@@ -340,6 +406,7 @@ function WorkbenchApp({
             sourceId={route.sourceId}
             knownSource={knownSource}
             initialTaskId={route.importTaskId}
+            canManage={can('data.manage')}
             onBack={() => selectSection('data-sources')}
             onTaskSelected={(taskId) =>
               commitRoute({
@@ -353,12 +420,16 @@ function WorkbenchApp({
             }
           />
         ) : (
-          <DataSourcesPage onManageImports={openSourceImports} />
+          <DataSourcesPage
+            canManage={can('data.manage')}
+            onManageImports={openSourceImports}
+          />
         )
       case 'imports':
         return (
           <ImportsPage
             initialTaskId={route.importTaskId}
+            canManage={can('data.manage')}
             onOpenDataSources={() => selectSection('data-sources')}
             onTaskSelected={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
@@ -375,17 +446,16 @@ function WorkbenchApp({
             isSessionTransitionPending={
               isLogoutPending || switchingWorkspaceId !== null
             }
-            canManage={
-              currentWorkspace.role === 'owner' ||
-              currentWorkspace.role === 'admin' ||
-              currentWorkspace.role === 'data_manager'
-            }
+            canManage={can('data.manage')}
             onResumeSelected={(resumeId) =>
               commitRoute({ section: 'resumes', resumeId })
             }
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
             onStartMatch={(resumeId) =>
               commitRoute({ section: 'matching', resumeId })
+            }
+            onOpenSkillReviews={() =>
+              selectSection('resume-skill-reviews')
             }
             onUploadPendingChange={handleResumeUploadPendingChange}
           />
@@ -407,7 +477,7 @@ function WorkbenchApp({
               initialRecommendationId={route.recommendationId}
               initialLearningPathId={route.learningPathId}
               initialView={activeDevelopmentView}
-              canAnalyze={canRunMatchingWithResume(currentWorkspace.role)}
+              canAnalyze={can('analysis.run')}
               onMatchSelected={(matchId) =>
                 commitRoute({
                   section: 'matching',
@@ -456,14 +526,18 @@ function WorkbenchApp({
           <MatchingPage
             initialMatchId={route.matchId}
             initialResumeId={route.matchId ? undefined : route.resumeId}
-            canAnalyze={canRunMatchingWithResume(currentWorkspace.role)}
-            canUseResume={canRunMatchingWithResume(currentWorkspace.role)}
+            canAnalyze={can('analysis.run')}
+            canUseResume={can('analysis.run')}
             onMatchSelected={(matchId) =>
               commitRoute({ section: 'matching', matchId })
             }
             onMatchClosed={() => commitRoute({ section: 'matching' })}
-            onOpenResume={(resumeId) =>
-              commitRoute({ section: 'resumes', resumeId })
+            // Reading a resume needs data.manage, which analysis.run does not
+            // imply. Without it the link is omitted rather than left to 403.
+            onOpenResume={
+              can('data.manage')
+                ? (resumeId) => commitRoute({ section: 'resumes', resumeId })
+                : undefined
             }
             onOpenDevelopmentPlan={(matchId, view, artifactId) =>
               commitRoute(
@@ -491,6 +565,7 @@ function WorkbenchApp({
         return (
           <JobsPage
             initialJobId={route.jobId}
+            canEdit={can('catalog.edit')}
             onJobSelected={(jobId) =>
               commitRoute({ section: 'jobs', jobId })
             }
@@ -507,13 +582,29 @@ function WorkbenchApp({
           />
         )
       case 'fields':
-        return <OccupationFieldsPage />
+        return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
-        return <SkillsPage />
+        return <SkillsPage canEdit={can('catalog.edit')} />
       case 'graphs':
-        return <GraphsPage />
+        return <GraphsPage canRebuild={can('knowledge.rebuild')} />
       case 'reviews':
         return <ReviewCenterPage />
+      case 'resume-skill-reviews':
+        return <ResumeSkillReviewPage canReview={can('catalog.review')} />
+      case 'workspace-admin':
+        return (
+          <WorkspaceAdminPage
+            key={currentWorkspace.workspace_id}
+            workspaceId={currentWorkspace.workspace_id}
+            workspaceName={currentWorkspace.workspace_name}
+            canManageMembers={can('member.manage')}
+            canManageApiKeys={can('api_key.manage')}
+            canConfigure={can('workspace.configure')}
+            canTransfer={can('workspace.transfer')}
+            canDelete={can('workspace.delete')}
+            onWorkspaceChanged={() => void onWorkspaceChanged()}
+          />
+        )
       case 'audit':
         return <AuditLogsPage />
     }
@@ -573,6 +664,7 @@ function WorkbenchApp({
             <span>检查器</span>
           </button>
           <span className="service-indicator"><span aria-hidden="true" />真实资源工作台</span>
+          <ThemeToggle />
           <UserMenu
             user={user}
             currentWorkspace={currentWorkspace}
@@ -588,6 +680,7 @@ function WorkbenchApp({
         {isGlobalNavigationOpen && (
           <GlobalNavigationPanel
             activeSection={activeSection}
+            role={role}
             onClose={closeGlobalNavigation}
             onOpenRecent={() => openNavigationPanel('recent')}
             onSelectSection={selectSection}
@@ -623,22 +716,88 @@ function WorkbenchApp({
             <span className="task-workbench__workspace-mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
             <span><strong>{currentWorkspace.workspace_name}</strong><small>{currentWorkspace.organization_name}</small></span>
             <div className="workspace-resource-rail__tools" aria-label="工作区工具">
-              <button className="workspace-resource-rail__tool" type="button" disabled title="命令搜索暂未接入">
+              {/*
+                * 纯图标按钮必须自带 aria-label：title 在无障碍名称计算里是最后兜底，
+                * 读屏与键盘用户不能只靠它识别控件。
+                */}
+              <button className="workspace-resource-rail__tool" type="button" disabled aria-label="命令搜索（暂未接入）" title="命令搜索暂未接入">
                 <Search aria-hidden="true" size={15} />
               </button>
-              <button className="workspace-resource-rail__tool" type="button" disabled title="Agent 任务接口尚未提供">
+              <button className="workspace-resource-rail__tool" type="button" disabled aria-label="新建 Agent 任务（请从任务工作台发起）" title="新建 Agent 任务请从任务工作台发起">
                 <Plus aria-hidden="true" size={16} />
               </button>
             </div>
           </div>
-          <button className="workspace-resource-rail__new-task" type="button" disabled title="服务端 Session / Run 尚未提供">
-            <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
-            发起岗位任务
-          </button>
+          {/*
+            * 任务工作台是两类工作共同的入口，所以放在模式切换器之上、不随标签
+            * 页切换。它同时接管了原来「发起岗位任务」那个常驻主位；那个按钮当年
+            * 的提示停在「服务端 Session / Run 尚未提供」，而 Run 接口早已接通，
+            * 所以按钮连同过期提示一并移除，不再保留会误导的入口。
+            */}
+          {modelessNavigationGroups.map((group) => (
+            <div className="workspace-resource-rail__pinned" key={group.id}>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`workspace-resource-rail__nav-item workspace-resource-rail__nav-item--pinned${item.section === activeSection ? ' is-active' : ''}`}
+                  aria-current={item.section === activeSection ? 'page' : undefined}
+                  disabled={item.status !== 'available' || !item.section}
+                  onClick={() => item.section && selectSection(item.section)}
+                >
+                  <NavigationIcon name={item.icon} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+          <div className="workspace-resource-rail__modes" role="tablist" aria-label="导航模式">
+            {navigationModes.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                role="tab"
+                aria-selected={mode.id === activeNavigationMode}
+                className={`workspace-resource-rail__mode${mode.id === activeNavigationMode ? ' is-active' : ''}`}
+                onClick={() =>
+                  setPickedMode({ mode: mode.id, forSection: activeSection })
+                }
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
           <nav>
-            {navigationGroups.map((group) => {
+            {modeNavigationGroups.map((group) => {
               const contentId = `workspace-resource-rail-group-${group.id}`
               const isExpanded = !collapsedRailSections.has(group.id)
+              const items = group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`workspace-resource-rail__nav-item${item.section === activeSection ? ' is-active' : ''}`}
+                  aria-current={item.section === activeSection ? 'page' : undefined}
+                  disabled={item.status !== 'available' || !item.section}
+                  onClick={() => item.section && selectSection(item.section)}
+                >
+                  <NavigationIcon name={item.icon} />
+                  <span>{item.label}</span>
+                </button>
+              ))
+
+              // 没有标题的组是置顶常驻区：不给分组头，也不可折叠。
+              if (!group.label) {
+                return (
+                  <section
+                    key={group.id}
+                    className="workspace-resource-rail__pinned"
+                  >
+                    <div className="workspace-resource-rail__group-items">
+                      {items}
+                    </div>
+                  </section>
+                )
+              }
 
               return (
                 <section key={group.id}>
@@ -659,19 +818,7 @@ function WorkbenchApp({
                     className="workspace-resource-rail__group-items"
                     hidden={!isExpanded}
                   >
-                    {group.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`workspace-resource-rail__nav-item${item.section === activeSection ? ' is-active' : ''}`}
-                        aria-current={item.section === activeSection ? 'page' : undefined}
-                        disabled={item.status !== 'available' || !item.section}
-                        onClick={() => item.section && selectSection(item.section)}
-                      >
-                        <NavigationIcon name={item.icon} />
-                        <span>{item.label}</span>
-                      </button>
-                    ))}
+                    {items}
                   </div>
                 </section>
               )
@@ -739,7 +886,11 @@ function WorkbenchApp({
               {route.matchId && <><span aria-hidden="true">/</span><code>{route.matchId}</code></>}
             </nav>
           )}
-          {renderWorkspaceContent()}
+          {/* Scoped to the content column so a page-level throw keeps the
+              shell, rail and workspace switcher usable. */}
+          <AppErrorBoundary resetKey={getWorkspaceRouteHref(route)}>
+            {renderWorkspaceContent()}
+          </AppErrorBoundary>
           {isContentTransitioning && (
             <div className="workspace-content-loading" role="status" aria-label="正在加载内容">
               <div className="workspace-content-loading__column" aria-hidden="true">
@@ -755,6 +906,35 @@ function WorkbenchApp({
           )}
         </main>
       </div>
+    </div>
+  )
+}
+
+type SectionPermissionNoticeProps = {
+  section: WorkspaceSection
+  onBackToWorkbench: () => void
+}
+
+function SectionPermissionNotice({
+  section,
+  onBackToWorkbench,
+}: SectionPermissionNoticeProps) {
+  const permission = navigationItemBySection[section]?.permission
+
+  return (
+    <div className="section-permission-notice" role="status">
+      <h1>无权访问「{workspaceSectionLabels[section]}」</h1>
+      <p>
+        {permission
+          ? describeMissingPermission(permission)
+          : '当前角色没有该权限。'}
+      </p>
+      <p className="section-permission-notice__hint">
+        如果这不符合预期，请让工作区管理员调整你的角色，或切换到有权限的工作区。
+      </p>
+      <button type="button" onClick={onBackToWorkbench}>
+        返回任务工作台
+      </button>
     </div>
   )
 }
@@ -859,6 +1039,7 @@ function NoWorkspacePage() {
           <span className="app-brand__name">ARTIFEX</span>
         </a>
         <div className="app-topbar__meta">
+          <ThemeToggle />
           <UserMenu
             user={user}
             currentWorkspace={currentWorkspace}
@@ -934,6 +1115,7 @@ function WorkbenchRoute() {
       isLogoutPending={auth.isLogoutPending}
       onSwitchWorkspace={auth.switchWorkspace}
       onLogout={auth.logout}
+      onWorkspaceChanged={auth.retry}
     />
   )
 }
@@ -952,13 +1134,16 @@ function App() {
   const surface = getAppSurface(pathname)
   return (
     <AuthProvider>
-      {surface === 'workbench' ? (
-        <WorkbenchRoute />
-      ) : surface === 'invitation' ? (
-        <InvitationRoute />
-      ) : (
-        <LoginRoute />
-      )}
+      {/* Outer net: a throw in the auth shell itself still renders a recovery. */}
+      <AppErrorBoundary resetKey={pathname}>
+        {surface === 'workbench' ? (
+          <WorkbenchRoute />
+        ) : surface === 'invitation' ? (
+          <InvitationRoute />
+        ) : (
+          <LoginRoute />
+        )}
+      </AppErrorBoundary>
     </AuthProvider>
   )
 }

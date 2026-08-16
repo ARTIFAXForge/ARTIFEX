@@ -1084,12 +1084,46 @@ test('preview API keeps write, list, detail and child-item state aligned', async
     method: 'POST',
     body: JSON.stringify({ rebuild: false, label: '交付快照' }),
   })
-  const exported = await businessRequest<{ label: string | null }>(
+  const exported = await businessRequest<{
+    label: string | null
+    nodes: { element_id?: string; labels: string[] }[]
+    edges: { source_element_id: string; target_element_id: string; rel_type: string }[]
+    stats: Record<string, number>
+  }>(
     baseUrl,
     `/graphs/snapshots/${snapshot.payload.data.snapshot_id}/export`,
     auth,
   )
   assert.equal(exported.payload.data.label, '交付快照')
+
+  // 导出必须是可绘制的图：统计数字要和实际内容对得上，
+  // 每条边的两个端点都要能在节点里找到，否则界面画不出关系。
+  const { nodes, edges, stats } = exported.payload.data
+  assert.ok(nodes.length > 0, '快照导出不能是空节点集')
+  assert.ok(edges.length > 0, '快照导出不能是空关系集')
+  assert.equal(stats.edge_count, edges.length)
+  const countLabel = (label: string) =>
+    nodes.filter((node) => node.labels.includes(label)).length
+  assert.equal(stats.job_count, countLabel('Job'))
+  assert.equal(stats.skill_count, countLabel('Skill'))
+  assert.equal(stats.field_count, countLabel('Field'))
+  assert.equal(stats.evidence_count, countLabel('Evidence'))
+  assert.equal(stats.source_count, countLabel('Source'))
+  assert.ok(
+    stats.job_count >= 100,
+    '本地快照需要至少 100 个岗位节点，才能覆盖百岗密度下的画布验收',
+  )
+
+  const elementIds = new Set(nodes.map((node) => node.element_id))
+  assert.equal(elementIds.has(undefined), false, '每个节点都必须带 element_id')
+  for (const edge of edges) {
+    assert.ok(elementIds.has(edge.source_element_id), `关系起点悬空：${edge.rel_type}`)
+    assert.ok(elementIds.has(edge.target_element_id), `关系终点悬空：${edge.rel_type}`)
+  }
+  // 必备与加分技能在图里是两种关系，合并成一种就丢掉了岗位定义的关键区分。
+  const relTypes = new Set(edges.map((edge) => edge.rel_type))
+  assert.ok(relTypes.has('REQUIRES'))
+  assert.ok(relTypes.has('PREFERS'))
 })
 
 test('preview job evidence quality is workspace scoped and preserves auditable evidence', async (context) => {
@@ -1477,4 +1511,615 @@ test('preview matching preserves evidence, derived results and budgeted learning
   })
   assert.equal(pathMismatch.response.status, 409)
   assert.equal(pathMismatch.payload.error?.code, 'TARGET_JOB_MISMATCH')
+})
+
+type ResumeSkillCandidateData = {
+  candidate_id: string
+  proposed_name: string
+  normalized_name: string
+  proposed_category: string | null
+  confidence: number
+  status: 'pending' | 'approved' | 'rejected'
+  occurrence_count: number
+  evidence_examples: Array<{
+    resume_id: string
+    parse_run_id: string
+    skill_name: string
+    confidence: number
+    evidence_text: string
+  }>
+  approved_resume_skill_id: string | null
+  reviewed_by: string | null
+  review_note: string | null
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+type ResumeSkillCandidatePageData = {
+  items: ResumeSkillCandidateData[]
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+}
+
+test('preview resume skill candidates enforce review permission, validate payloads and settle once', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const dataManager = await loginPreview(baseUrl, previewDataManager)
+
+  const queue = await businessRequest<ResumeSkillCandidatePageData>(
+    baseUrl,
+    '/resume-skill-candidates?page=1&page_size=20&status=pending',
+    owner.auth,
+  )
+  assert.equal(queue.response.status, 200)
+  const candidate = queue.payload.data.items[0]
+  assert.ok(candidate)
+  assert.equal(candidate.status, 'pending')
+  assert.ok(candidate.evidence_examples.length > 0)
+
+  // data_manager holds catalog.edit but not catalog.review.
+  const forbidden = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/reject`,
+    dataManager.auth,
+    { method: 'POST', body: JSON.stringify({ note: '证据不足' }) },
+  )
+  assert.equal(forbidden.response.status, 403)
+  assert.equal(forbidden.payload.error?.code, 'HTTP_403')
+
+  const missingNote = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/reject`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ note: '   ' }) },
+  )
+  assert.equal(missingNote.response.status, 400)
+  assert.equal(missingNote.payload.error?.code, 'VALIDATION_ERROR')
+
+  const invalidCategory = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/approve`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        canonical_name: 'LangGraph',
+        // The retired frontend taxonomy must not be accepted any more.
+        category: 'ai_application',
+      }),
+    },
+  )
+  assert.equal(invalidCategory.response.status, 400)
+  assert.equal(invalidCategory.payload.error?.code, 'VALIDATION_ERROR')
+
+  const duplicateAliases = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/approve`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        canonical_name: 'LangGraph',
+        category: 'data_ai',
+        aliases: ['LangGraph', 'langgraph'],
+      }),
+    },
+  )
+  assert.equal(duplicateAliases.response.status, 400)
+  assert.equal(duplicateAliases.payload.error?.code, 'VALIDATION_ERROR')
+
+  const unknownCandidate = await businessRequest<unknown>(
+    baseUrl,
+    '/resume-skill-candidates/rscand_missing/approve',
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({ canonical_name: 'X', category: 'data_ai' }),
+    },
+  )
+  assert.equal(unknownCandidate.response.status, 404)
+  assert.equal(
+    unknownCandidate.payload.error?.code,
+    'RESUME_SKILL_CANDIDATE_NOT_FOUND',
+  )
+
+  const approved = await businessRequest<ResumeSkillCandidateData>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/approve`,
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        canonical_name: 'LangGraph',
+        category: 'data_ai',
+        aliases: ['Lang Graph'],
+        note: '证据充分',
+      }),
+    },
+  )
+  assert.equal(approved.response.status, 200)
+  assert.equal(approved.payload.data.status, 'approved')
+  assert.ok(approved.payload.data.approved_resume_skill_id)
+  assert.equal(approved.payload.data.review_note, '证据充分')
+  assert.equal(approved.payload.data.reviewed_by, owner.data.user_id)
+
+  const settled = await businessRequest<unknown>(
+    baseUrl,
+    `/resume-skill-candidates/${candidate.candidate_id}/reject`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ note: '重复处理' }) },
+  )
+  assert.equal(settled.response.status, 409)
+  assert.equal(settled.payload.error?.code, 'RESUME_SKILL_REVIEW_CONFLICT')
+
+  const pendingAfter = await businessRequest<ResumeSkillCandidatePageData>(
+    baseUrl,
+    '/resume-skill-candidates?page=1&page_size=20&status=pending',
+    owner.auth,
+  )
+  assert.equal(pendingAfter.payload.data.total, 0)
+})
+
+type WorkspaceDetailData = {
+  workspace_id: string
+  organization_id: string
+  name: string
+  slug: string
+  reviewer_can_run_agent: boolean
+  role: string | null
+}
+
+type WorkspaceMemberData = {
+  user_id: string
+  email: string
+  display_name: string
+  role: string
+  joined_at: string
+}
+
+type InvitationIssuedData = {
+  invitation_id: string
+  email: string
+  role: string
+  token: string
+  expires_at: string
+}
+
+type ApiKeyCreatedData = {
+  api_key_id: string
+  name: string
+  token_prefix: string
+  role: string
+  expires_at: string | null
+  revoked_at: string | null
+  token: string
+}
+
+type ApiKeyData = Omit<ApiKeyCreatedData, 'token'>
+
+test('preview workspace governance gates on role, issues one-time secrets and settles once', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+  const workspaceId = owner.auth.workspaceId
+
+  const detail = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+  )
+  assert.equal(detail.response.status, 200)
+  assert.equal(detail.payload.data.role, 'owner')
+  assert.equal(detail.payload.data.reviewer_can_run_agent, false)
+
+  // reviewer holds catalog.review but not member.manage.
+  const forbiddenMembers = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${reviewer.auth.workspaceId}/members`,
+    reviewer.auth,
+  )
+  assert.equal(forbiddenMembers.response.status, 403)
+
+  const renamed = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ name: '岗位研究（改名）' }) },
+  )
+  assert.equal(renamed.response.status, 200)
+  assert.equal(renamed.payload.data.name, '岗位研究（改名）')
+
+  const rejectedUpdate = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ name: '   ' }) },
+  )
+  assert.equal(rejectedUpdate.response.status, 400)
+
+  const members = await businessRequest<WorkspaceMemberData[]>(
+    baseUrl,
+    `/workspaces/${workspaceId}/members`,
+    owner.auth,
+  )
+  assert.equal(members.response.status, 200)
+  const ownerRow = members.payload.data.find(
+    (member) => member.user_id === owner.data.user_id,
+  )
+  assert.ok(ownerRow)
+  assert.equal(ownerRow.role, 'owner')
+
+  // The owner row can never be demoted through the member endpoint.
+  const demoteOwner = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/members/${owner.data.user_id}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) },
+  )
+  assert.equal(demoteOwner.response.status, 409)
+
+  const promoteToOwner = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/members/${owner.data.user_id}`,
+    owner.auth,
+    { method: 'PATCH', body: JSON.stringify({ role: 'owner' }) },
+  )
+  assert.equal(promoteToOwner.response.status, 409)
+
+  const invalidInvite = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ email: 'nope', role: 'analyst' }) },
+  )
+  assert.equal(invalidInvite.response.status, 400)
+
+  const ownerInviteRole = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ email: 'new@example.com', role: 'owner' }) },
+  )
+  assert.equal(ownerInviteRole.response.status, 400)
+
+  const invitation = await businessRequest<InvitationIssuedData>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ email: 'new@example.com', role: 'analyst' }) },
+  )
+  assert.equal(invitation.response.status, 201)
+  assert.ok(invitation.payload.data.token.length > 0)
+  assert.equal(invitation.payload.data.role, 'analyst')
+
+  const adminKeyRole = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ name: '流水线', role: 'admin' }) },
+  )
+  assert.equal(adminKeyRole.response.status, 400)
+
+  const createdKey = await businessRequest<ApiKeyCreatedData>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ name: '导入流水线', role: 'data_manager' }) },
+  )
+  assert.equal(createdKey.response.status, 201)
+  assert.ok(createdKey.payload.data.token.startsWith(createdKey.payload.data.token_prefix))
+
+  const listedKeys = await businessRequest<ApiKeyData[]>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys`,
+    owner.auth,
+  )
+  assert.equal(listedKeys.response.status, 200)
+  const stored = listedKeys.payload.data.find(
+    (key) => key.api_key_id === createdKey.payload.data.api_key_id,
+  )
+  assert.ok(stored)
+  // The plaintext token is never readable again.
+  assert.ok(!('token' in stored))
+
+  // A 204 carries no body, so it is read with a raw fetch.
+  const revoked = await fetch(
+    `${baseUrl}/workspaces/${workspaceId}/api-keys/${createdKey.payload.data.api_key_id}`,
+    authenticatedInit(owner.auth, { method: 'DELETE' }),
+  )
+  assert.equal(revoked.status, 204)
+  assert.equal(await revoked.text(), '')
+
+  const revokedTwice = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/api-keys/${createdKey.payload.data.api_key_id}`,
+    owner.auth,
+    { method: 'DELETE' },
+  )
+  assert.equal(revokedTwice.response.status, 409)
+
+  const selfTransfer = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/transfer`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ target_user_id: owner.data.user_id }) },
+  )
+  assert.equal(selfTransfer.response.status, 409)
+
+  const unknownTransfer = await businessRequest<unknown>(
+    baseUrl,
+    `/workspaces/${workspaceId}/transfer`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ target_user_id: 'usr_missing' }) },
+  )
+  assert.equal(unknownTransfer.response.status, 404)
+})
+
+type AgentSessionData = {
+  session_id: string
+  workspace_id: string
+  created_by_actor_id: string
+  title: string | null
+}
+
+type AgentRunData = {
+  run_id: string
+  session_id: string
+  workflow_name: string
+  workflow_version: string
+  purpose: string
+  requested_mode: string
+  effective_mode: string
+  status: string
+  last_event_sequence: number
+  budget_limits: { max_turns: number; max_llm_requests: number }
+  terminal_reason: string | null
+}
+
+type AgentEventPageData = {
+  items: Array<{
+    event_id: string
+    sequence: number
+    event_type: string
+    payload: Record<string, unknown>
+  }>
+  after_sequence: number
+  next_after_sequence: number
+  has_more: boolean
+}
+
+test('preview agent runs gate on agent.run, honour idempotency and stream cursor events', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+
+  // reviewer is excluded from agent.run unless the workspace opts in.
+  const forbidden = await businessRequest<unknown>(
+    baseUrl,
+    '/agent/sessions',
+    reviewer.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(forbidden.response.status, 403)
+
+  const session = await businessRequest<AgentSessionData>(
+    baseUrl,
+    '/agent/sessions',
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ title: '岗位研究' }) },
+  )
+  assert.equal(session.response.status, 201)
+  assert.equal(session.payload.data.title, '岗位研究')
+
+  const sessionId = session.payload.data.session_id
+  const runBody = JSON.stringify({
+    workflow_name: 'job_research',
+    workflow_version: '1',
+    purpose: '梳理后端工程师岗位要求',
+    mode: 'ask_me',
+    user_message: '梳理后端工程师岗位要求',
+  })
+
+  const missingKey = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    { method: 'POST', body: runBody },
+  )
+  assert.equal(missingKey.response.status, 400)
+
+  const badVersion = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-bad-version' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: 'v1',
+        purpose: 'x',
+        user_message: 'x',
+      }),
+    },
+  )
+  assert.equal(badVersion.response.status, 400)
+
+  const rejectedMode = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-bad-mode' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: 'x',
+        user_message: 'x',
+        // The create endpoint only accepts ask_me today.
+        mode: 'full_access',
+      }),
+    },
+  )
+  assert.equal(rejectedMode.response.status, 400)
+
+  const created = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-run-1' },
+      body: runBody,
+    },
+  )
+  assert.equal(created.response.status, 202)
+  assert.equal(created.payload.data.status, 'queued')
+  assert.equal(created.payload.data.effective_mode, 'ask_me')
+  assert.equal(created.payload.data.budget_limits.max_turns, 8)
+
+  const runId = created.payload.data.run_id
+
+  // Replaying the same key must return the original run, not create a second.
+  const replayed = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-run-1' },
+      body: runBody,
+    },
+  )
+  assert.equal(replayed.response.status, 202)
+  assert.equal(replayed.payload.data.run_id, runId)
+
+  const conflicting = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-run-1' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: '完全不同的目标',
+        user_message: '完全不同的目标',
+      }),
+    },
+  )
+  assert.equal(conflicting.response.status, 409)
+
+  const firstPage = await businessRequest<AgentEventPageData>(
+    baseUrl,
+    `/agent/runs/${runId}/events?after_sequence=0&limit=100`,
+    owner.auth,
+  )
+  assert.equal(firstPage.response.status, 200)
+  assert.equal(firstPage.payload.data.items.length, 1)
+  assert.equal(firstPage.payload.data.items[0].event_type, 'run.created')
+  assert.equal(firstPage.payload.data.next_after_sequence, 1)
+  assert.equal(firstPage.payload.data.has_more, false)
+
+  // 真实后端把 Idempotency-Key 声明为无默认值的必填 Header
+  // （backend/src/artifex/api/routers/agent.py 的 pause/resume/cancel），缺失即 400。
+  const pausedWithoutKey = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  assert.equal(pausedWithoutKey.response.status, 400)
+  assert.equal(pausedWithoutKey.payload.error?.code, 'VALIDATION_ERROR')
+
+  const paused = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-pause-1' },
+      body: JSON.stringify({ reason: '需要人工核对' }),
+    },
+  )
+  assert.equal(paused.response.status, 200)
+  assert.equal(paused.payload.data.status, 'paused')
+
+  const pausedTwice = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-pause-2' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(pausedTwice.response.status, 409)
+
+  // The cursor returns only what the client has not seen yet.
+  const afterFirst = await businessRequest<AgentEventPageData>(
+    baseUrl,
+    `/agent/runs/${runId}/events?after_sequence=1&limit=100`,
+    owner.auth,
+  )
+  assert.equal(afterFirst.payload.data.items.length, 1)
+  assert.equal(afterFirst.payload.data.items[0].event_type, 'run.paused')
+  assert.equal(afterFirst.payload.data.items[0].payload.reason, '需要人工核对')
+
+  const resumed = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/resume`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-resume-1' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(resumed.payload.data.status, 'running')
+
+  const cancelled = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/cancel`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-cancel-1' },
+      body: JSON.stringify({ reason: '不再需要' }),
+    },
+  )
+  assert.equal(cancelled.payload.data.status, 'cancelled')
+  assert.equal(cancelled.payload.data.terminal_reason, '不再需要')
+
+  const cancelledTwice = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/cancel`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-cancel-2' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(cancelledTwice.response.status, 409)
+
+  const foreignRun = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}`,
+    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
+  )
+  assert.equal(foreignRun.response.status, 404)
+  assert.equal(foreignRun.payload.error?.code, 'AGENT_RUN_NOT_FOUND')
 })

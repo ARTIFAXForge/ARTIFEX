@@ -1,10 +1,10 @@
 # ARTIFEX Agent 实施方案
 
-> 文档性质：实施与验收基线
+> 文档性质：实施与验收基线。技术契约以 [agent-foundation-framework.md](./agent-foundation-framework.md) 为准；产品叙事见 [agent-integration-report.md](./agent-integration-report.md)。
 >
 > 初始审计基线：2026-08-12，feature/migrate-pydantic-ai-langgraph（基于 61b564d）。当前 checkout 校准见 [agent-foundation-framework.md](./agent-foundation-framework.md)，不应将本行当作实时 HEAD。
 >
-> 状态说明：四条结构化 AI 叶子流程的 LangGraph 结构迁移与 Agent F0 纯内核已经实现。2026-08-13 已完成 F1a 持久化控制面，并完成 F1b 执行骨架：专属 AgentWorker、RunLease/Recovery Sweep、PostgreSQL Checkpoint 资源、FencedCheckpointAdapter、权威 checkpoint head、逐模型/Tool 调用当前权限重验和三项运行 readiness。真实 PostgreSQL 仍需部署执行 Alembic 0030 与显式 checkpoint setup 后才能开启 Worker；未就绪时创建/恢复 Run 继续 fail-closed 返回 503。Action/Decision 审批闭环仍属于 F2/F3。
+> 状态说明：四条结构化 AI 叶子流程的 LangGraph 结构迁移与 Agent F0 纯内核已经实现。2026-08-13 已完成 F1a 持久化控制面与 F1b 可恢复执行骨架；2026-08-14 已完成 F1c 结构化追问、durable input wait、消息重放、回答幂等提交、精确 Checkpoint 恢复和 assistant 最终消息投影，并完成 F1d Workspace 持久事件日志、全局 `stream_sequence`、恢复 GET、只下行 WebSocket、控制命令幂等回执和运行状态事件。隔离 PostgreSQL 17 已通过完整迁移链、0031 降级/再升级和控制面事务测试；目标部署库仍需执行 Alembic 0031 与显式 checkpoint setup 后才能开启 Worker，未就绪时创建/恢复 Run 继续 fail-closed 返回 503。当前交付只修改后端，前端从轮询迁移到 WebSocket 仍是独立工作。Action/Decision 审批闭环仍属于 F2/F3。
 >
 > 首个纵向切片：`ask_me` 人岗匹配审批闭环；首期唯一 R2 Tool 为 `matching.create_match`。
 >
@@ -18,7 +18,7 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 2. 每个 Agent Run 必须原子创建一个独立的监督会话。首期只实现 `ask_me`；API 不接受尚未实现的 `review_for_me` 或 `full_access`，也不静默降级。
 3. 首个切片保留当前确定性匹配作为 E0，只开放 R0/R1 能力和一个真实 R2 Tool：`matching.create_match`。批准必须绑定动作摘要与资源版本，执行时重新鉴权并保证幂等。
 4. Grep、语义 RAG 和三层长期记忆保留为后续能力，不进入首个切片。Checkpoint 只保存本次运行位置，不算长期记忆。
-5. 首期不建设自由协商的 Multi-Agent，也不实现 AI Approval Reviewer。采用一个根图和边界明确的人岗匹配 Skill 子图。
+5. 首期不建设自由协商的 Multi-Agent，也不启用 AI Approval Reviewer；后者属于 D9/F3 后续切片。首期采用一个根图和边界明确的人岗匹配 Skill 子图。
 
 这份方案的重点不是让模型获得更多自由，而是把模型的判断放进可以暂停、复核、重放和计量的工程流程。
 
@@ -41,12 +41,12 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 
 ### 2.2 尚未实现
 
-- 仓库已有 F0 内部 AgentRunEngine、F1a Session/持久 Run/监督会话/Router，以及 F1b RunLease/Checkpoint/Worker；尚无 durable input/decision wait、Runtime Approval 或真实业务 Tool。
+- 仓库已有 F0 内部 AgentRunEngine、F1a Session/持久 Run/监督会话/Router、F1b RunLease/Checkpoint/Worker，以及 F1c durable input wait 与 Message 恢复；尚无 decision wait、Runtime Approval 或真实业务 Tool。
 - `agent.run` 已被 Agent Router 使用，`agent.configure` 仍仅预留，也没有 `agent.supervise`。
 - `create_match` 尚无 `action_digest`、调用方幂等键、ActionRequest 或 ToolReceipt，不能直接视为安全的 Agent Tool。
-- 当前 AuditLog 是业务变更摘要，不是可重放的 Agent 事件流。
+- AuditLog 仍是业务变更摘要；AgentRunEvent 已成为独立可重放日志，并通过 Workspace 全局游标提供恢复与实时下行。
 - 正式知识库尚未落表；Qdrant 也没有知识索引。
-- 工作台输入仍保持禁用，符合“没有真实 Run 就不伪造执行”的现有前端约束。
+- 本轮没有修改工作台；后端协议已经具备恢复 GET 与只下行 WebSocket，前端接入和停止周期轮询另行实施。
 - 四条叶子流程尚无冻结的语义 golden 验收集；现有测试证明结构、Schema 与公开接口回归，不等同于 old-vs-new 语义等价。
 - StructuredLLMRuntime 已实现结构化输出与 Usage；岗位、简历、Dataset、字段重标恢复和 Skill 复核缓存已绑定 runtime/graph/strategy 身份，跨 Provider 的稳定错误分类与完整能力矩阵仍需验收。
 
@@ -588,6 +588,8 @@ agent_tool_invocations
 agent_action_requests
 agent_action_decisions
 agent_run_events
+agent_workspace_event_streams
+agent_run_control_receipts
 agent_tool_receipts
 agent_artifacts
 ~~~
@@ -616,30 +618,37 @@ retrieval_experiments
 retrieval_observations
 ~~~
 
-其中 F1a/F1b 的 Session、Run、Supervision、Message、RunEvent 与 RunLease 已落库；Action、Decision、Invocation、Receipt、Artifact、Authority/Grant、Memory 与 Knowledge 名称仍是规划契约。所有 Workspace 业务表继续使用 WorkspaceScoped。`agent_supervision_sessions.run_id` 必须唯一且非空；ActionRequest 不可变，ActionDecision 只追加，ToolReceipt 保留尝试历史；幂等键、action_digest、sequence 和关键资源版本设置数据库唯一性或并发约束。D9 / F3 启用 Authority 和 Grant 三层委托，详细字段以基础框架文档为准。Qdrant 与 Neo4j 不保存这些对象的权威状态。
+其中 F1a/F1b/F1c/F1d 的 Session、Run、Supervision、Message、RunEvent、RunLease、WorkspaceEventStream 与 RunControlReceipt 已落库；Action、Decision、Invocation、ToolReceipt、Artifact、Authority/Grant、Memory 与 Knowledge 名称仍是规划契约。所有 Workspace 业务表继续使用 WorkspaceScoped。`agent_supervision_sessions.run_id` 必须唯一且非空；Workspace 事件序号由数据库触发器在写事件的同一事务中分配，并保证 `UNIQUE(workspace_id, stream_sequence)`；pause/resume/cancel 的幂等键由独立回执表约束。ActionRequest 不可变，ActionDecision 只追加，ToolReceipt 保留尝试历史；幂等键、action_digest、sequence 和关键资源版本设置数据库唯一性或并发约束。D9 / F3 启用 Authority 和 Grant 三层委托，详细字段以基础框架文档为准。Qdrant 与 Neo4j 不保存这些对象的权威状态。
 
-### 13.2 首期 API
+### 13.2 已实现的后端 API
 
 | Method | Path | 用途 |
 | --- | --- | --- |
 | POST | /agent/sessions | 创建任务会话 |
-| GET | /agent/sessions/{session_id} | 读取会话 |
-| GET | /agent/sessions/{session_id}/messages?after_sequence= | 重放用户、助手与系统消息 |
+| GET | /agent/sessions/{session_id}/messages?after_sequence= | 首次加载或恢复用户、助手与系统消息，不用于轮询 |
 | POST | /agent/sessions/{session_id}/runs | 原子创建 Run 与监督会话 |
-| GET | /agent/runs/{run_id} | 状态、模式、预算和监督摘要 |
-| GET | /agent/runs/{run_id}/events?after_sequence= | 断线后的事件重放 |
-| GET | /agent/runs/{run_id}/events/stream | SSE / fetch stream |
+| GET | /agent/runs/{run_id} | 首次加载、重连校准或修复 Run 快照 |
+| GET | /agent/runs/{run_id}/events?after_sequence= | Run 内 sequence 的历史恢复 |
 | POST | /agent/runs/{run_id}/messages | 回答追问或补充材料 |
-| POST | /agent/runs/{run_id}/pause | 暂停 |
-| POST | /agent/runs/{run_id}/resume | 重新鉴权后恢复 |
-| POST | /agent/runs/{run_id}/cancel | 幂等请求取消 |
+| POST | /agent/runs/{run_id}/pause | 携带 Idempotency-Key 暂停 |
+| POST | /agent/runs/{run_id}/resume | 携带 Idempotency-Key 重新鉴权后恢复 |
+| POST | /agent/runs/{run_id}/cancel | 携带 Idempotency-Key 取消 |
+| GET | /agent/events?after_sequence= | Workspace 全局 `stream_sequence` 历史恢复 |
+| WebSocket | /agent/events?workspace_id=&after_sequence= | 使用 Session Cookie 的只下行实时事件 |
+
+以下仍属于 F2/F3 规划，不是当前已注册路由：
+
+| Method | Path | 用途 |
+| --- | --- | --- |
 | GET | /agent/runs/{run_id}/supervision | 查看监督状态与待处理动作 |
 | GET | /agent/runs/{run_id}/actions | 查看动作、决定与执行状态 |
 | POST | /agent/actions/{action_id}/decision | 提交人工决定 |
 
 创建 Run 需要请求幂等键，只接受 `ask_me`，并返回 requested_mode、effective_mode 和 supervision_session_id；首期两个 mode 字段都为 `ask_me`。其他模式必须校验失败，不能静默降级或创建占位 Run。
 
-回答请求绑定 pending_input_id 与预期 Run / Checkpoint 版本，重复提交幂等，过期问题返回冲突。Action 决定请求只提交 decision、expected_action_digest 和可选原因，actor 从可信 Principal 注入；本人决定或 `agent.supervise` + Tool 业务权限才能提交。重复提交相同决定幂等；摘要已经变化时返回冲突并要求刷新。浏览器事件流必须携带现有 Cookie 和 X-Workspace-ID；若原生 EventSource 不满足 Header 要求，使用 fetch stream 或先上线分页轮询，不能绕开 Workspace 鉴权。
+回答请求绑定 pending_input_id 与预期 Run / Checkpoint 版本，重复提交幂等，过期问题返回冲突。Action 决定请求只提交 decision、expected_action_digest 和可选原因，actor 从可信 Principal 注入；本人决定或 `agent.supervise` + Tool 业务权限才能提交。重复提交相同决定幂等；摘要已经变化时返回冲突并要求刷新。浏览器 WebSocket 使用现有 Session Cookie；因浏览器不能自定义 `X-Workspace-ID`，Workspace ID 通过查询参数传递，但服务端必须重新校验成员关系与 `agent.run` 权限，并校验同源 Origin。WebSocket 不接受 API Key，也不接收业务上行消息；创建、回答、暂停、恢复和取消继续使用 HTTP。
+
+当前引擎仍以 `ainvoke` 产生完整回答，因此 F1d 只推送持久化状态、消息和事件，不伪造 token chunk。未来改为真实流式运行后可以增加 `assistant.delta` 与 `assistant.completed`；完整助手消息仍必须持久化，断线恢复不能依赖临时 chunk。
 
 记忆 API、Mode Grant / RunDecisionGrant API、Workspace DecisionAuthority 和 AI Approval Reviewer 均不属于 F2 `ask_me` 契约，它们属于 D9 / F3 扩展。
 
@@ -664,13 +673,14 @@ retrieval_observations
 
 ### P1：产品根图与 Run Control Plane，2 周
 
-当前进度：F1a 持久化控制面与 F1b 可恢复执行骨架已完成；消息追问、durable wait、Action/Decision 与业务 Tool 属于 F1c/F2/F3，尚未完成。
+当前进度：F1a 持久化控制面、F1b 可恢复执行骨架与 F1c 结构化消息追问/durable input wait 已完成；固定 Rubric 业务编排、Action/Decision 与业务 Tool 属于后续 F2/F3，尚未完成。
 
 交付：
 
 - 为产品根图引入固定版本的 PostgreSQL checkpointer，复用现有 LangGraph 与 StructuredLLMRuntime；
 - 验收现有 runtime/graph/strategy 缓存隔离，补齐稳定错误分类、Provider 能力矩阵和 Agent Run Trace，不重新实现已经迁移的叶子 runtime；
 - 建立 AgentSession、AgentMessage、AgentRun、SupervisionSession、RunEvent 和 Outbox；
+- 建立 WorkspaceEventStream、RunControlReceipt、Workspace 事件恢复 GET 与只下行 WebSocket；
 - 实现 AgentWorker、RunLease、attempt-scoped namespace、跨 namespace seed 物化、FencedCheckpointAdapter、权威 checkpoint head、暂停、取消、interrupt、恢复和事件重放；
 - 实现过期 RunLease Recovery Sweep，在 Outbox 已 ack 但 Worker 崩溃后按 `next_attempt_at` 重新 claim 可运行状态；
 - 建立 loop budget、progress predicate 和 graceful finalize。
@@ -777,7 +787,7 @@ P2 完成即构成首个可交付版本，不必等待后续阶段。
 - 批准同一个 Action 一次或多次都只产生一个 match_results 记录；
 - Tool 成功但 Receipt 写入失败时先按幂等键对账，无法确认则进入 manual_repair；
 - 未知结果不盲目自动重试；
-- SSE / fetch stream 断线后按 sequence 重放。
+- WebSocket 断线后按 Workspace `stream_sequence` 调用 GET 重放；Run 内 `sequence` 不能作为全局游标。
 
 ### 后续 Grep、RAG、记忆与模式
 

@@ -1,44 +1,57 @@
 @import 'tailwindcss';
+@import './styles/tokens.css';
 
+/*
+ * 界面主体是中文，但此前字体栈里中文只兜到 'Microsoft YaHei'，在 macOS / iOS
+ * 上直接落到系统默认宋体族，字重和西文对不齐，这是「看起来不精致」的一大来源。
+ * 现在西文走 Inter，中文按平台依次落到苹方 / 思源黑 / 微软雅黑。
+ */
 @theme {
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
   --font-display: Inter, ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
   --font-art: 'Noto Serif SC', 'Songti SC', STSong, serif;
 }
 
 :root {
-  --artifex-brand: #8f5546;
-  --artifex-brand-hover: #78483b;
-  --artifex-brand-active: #663d33;
-  --artifex-brand-light: #f4e5de;
-  --artifex-text-primary: #171a18;
-  --artifex-text-secondary: #4c5550;
-  --artifex-text-placeholder: #606963;
-  --artifex-text-disabled: #858c87;
-  --artifex-bg-page: #fbfaf6;
-  --artifex-bg-container: #fffefa;
-  --artifex-bg-subtle: #edece1;
-  --artifex-border: #ccd1cc;
-  --artifex-divider: #dfe2dd;
-  --artifex-success: #3f735b;
-  --artifex-warning: #9a641e;
-  --artifex-error: #a53d49;
-  --artifex-info: #55646e;
+  /*
+   * `--artifex-*` 现在只是 styles/tokens.css 中性阶梯的语义别名，不再自带色值。
+   * 改动颜色请只改 tokens.css；在这里重新写死 hex 会让温度矛盾重新出现。
+   */
+  --artifex-brand: var(--accent);
+  --artifex-brand-hover: var(--accent-hover);
+  --artifex-brand-active: var(--accent-active);
+  --artifex-brand-light: var(--accent-soft);
+  --artifex-text-primary: var(--n-800);
+  --artifex-text-secondary: var(--n-600);
+  --artifex-text-placeholder: var(--n-500);
+  --artifex-text-disabled: var(--n-400);
+  --artifex-bg-page: var(--n-25);
+  --artifex-bg-container: var(--n-0);
+  --artifex-bg-subtle: var(--n-100);
+  --artifex-border: var(--n-300);
+  --artifex-divider: var(--n-200);
+  --artifex-success: var(--state-success);
+  --artifex-warning: var(--state-warning);
+  --artifex-error: var(--state-error);
+  --artifex-info: var(--state-info);
   --artifex-font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  --artifex-font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono',
-    monospace;
+    BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
+  --artifex-font-mono: ui-monospace, 'SFMono-Regular', 'SF Mono',
+    'JetBrains Mono', Consolas, 'Liberation Mono', monospace;
 
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-page);
-  font: 14px/1.5715 var(--artifex-font-sans);
+  font: var(--text-base) / 1.5715 var(--artifex-font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color-scheme: light;
+  /* color-scheme 由 tokens.css 按主题给出，这里不能再写死 light */
 }
 
 *,
@@ -83,8 +96,8 @@ a:hover {
 }
 
 :where(a, button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--artifex-brand);
-  outline-offset: 3px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 h1,
@@ -95,16 +108,68 @@ p {
   margin-top: 0;
 }
 
+/*
+ * 标题取阶梯最暗一档并收紧字距。正文用 --n-800、标题用 --n-900，靠明度而不是
+ * 靠加粗拉开层级；大字号下 Inter 默认字距偏松，不收紧会显得散。
+ */
+h1,
+h2,
+h3 {
+  color: var(--n-900);
+  letter-spacing: -0.011em;
+}
+
+h1 {
+  letter-spacing: -0.019em;
+}
+
 code {
   color: var(--artifex-text-secondary);
   font-family: var(--artifex-font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 
+/* 表格、时间与标识符里的数字必须等宽，否则逐行跳动 */
+code,
+time,
+th,
+td {
+  font-variant-numeric: tabular-nums;
+}
+
 ::selection {
-  color: #fffdf9;
-  background: var(--artifex-brand);
+  color: var(--btn-primary-ink);
+  background: var(--accent);
+}
+
+/*
+ * 滚动条跟随主题。默认的亮色滚动条压在暗色面上是一条白杠，非常显眼。
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--n-300) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--n-300);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--n-400);
+  background-clip: content-box;
 }
 
 #root {

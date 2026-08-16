@@ -65,6 +65,9 @@ export default defineConfig(({ mode }) => {
             env.ARTIFEX_API_PROXY_TARGET ??
             'http://127.0.0.1:8000',
           changeOrigin: true,
+          // The Agent event stream is a WebSocket on the same prefix; without
+          // this the upgrade never reaches the API in development.
+          ws: true,
         },
       },
     },

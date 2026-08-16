@@ -684,6 +684,140 @@ uv run alembic downgrade -1
 
 提交迁移文件前，请检查自动生成的迁移内容是否符合预期。
 
+## Agent 设置与验收
+
+Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox 和
+Workspace 事件流。LangGraph PostgreSQL Checkpoint 使用同一个 PostgreSQL 目标，但
+其官方 checkpoint 表由独立的运维命令初始化；应用启动和 Agent Worker 不会自动调用
+`AsyncPostgresSaver.setup()`。
+
+### 初始化顺序
+
+在 `backend/` 目录、`.env` 已配置且 PostgreSQL 已启动后，按以下顺序执行：
+
+```bash
+# 1. 安装依赖
+uv sync --group dev
+
+# 2. 创建/升级 ARTIFEX 业务表和 Agent 控制面表
+uv run alembic upgrade head
+
+# 3. 初始化或升级 LangGraph PostgreSQL checkpoint 表，并复核 schema
+uv run python tools/setup_agent_checkpoints.py
+
+# 4. 初始化/升级 Neo4j schema
+uv run python tools/neo4j_migrate.py upgrade head
+uv run python tools/neo4j_migrate.py check
+```
+
+`setup_agent_checkpoints.py` 使用当前 ARTIFEX 配置中的 PostgreSQL 连接信息，使用
+PostgreSQL advisory lock 串行化 setup，并在完成后验证 checkpoint schema 版本。该命令
+可以重复执行；如果多个部署进程同时执行，只有持有 setup lock 的进程会修改 schema。
+目标数据库或 `.env` 发生切换后，应重新确认命令连接到预期的 PostgreSQL，而不是只看
+本地默认值。
+
+### 本地开发认证
+
+严格本机开发可以使用 README 前文的 `dev_auto_login` 配置：
+
+```dotenv
+ARTIFEX_ENV=development
+ARTIFEX_AUTH_MODE=dev_auto_login
+ARTIFEX_AUTH_DEV_WORKSPACE_ID=ws_default
+ARTIFEX_AUTH_DEV_ORGANIZATION_ID=org_default
+```
+
+此模式只允许来自 `127.0.0.1` 或 `::1` 的开发请求。HTTP 请求可以使用配置的开发
+Workspace；生产式调用仍建议显式带 `X-Workspace-ID`。WebSocket 的 `workspace_id`
+必须通过查询参数传入，但服务端会重新校验 Workspace 成员关系和 `agent.run` 权限。
+Agent API 不接受 API Key：
+
+- 正式登录的 HTTP 写请求使用 Session Cookie，并在需要时携带 `X-CSRF-Token`；本地
+  `dev_auto_login` 可省略这些凭证；
+- WebSocket 使用现有 Session Cookie，并校验同源 `Origin`；
+- WebSocket 是只下行连接，创建、回答、暂停、恢复和取消都必须使用 HTTP。
+
+非开发环境请使用正式登录 Session，并在所有 Agent HTTP 请求中明确发送
+`X-Workspace-ID`。不要把真实 Cookie、CSRF Token、API Key 或 LLM Key 写入命令行、
+README 或测试报告。
+
+### 启动与健康检查
+
+完成上述初始化后启动 API：
+
+```bash
+uv run uvicorn artifex.main:app --reload
+```
+
+先检查基础服务和依赖：
+
+```bash
+curl http://127.0.0.1:8000/api/v1/health
+curl http://127.0.0.1:8000/api/v1/health/dependencies
+```
+
+`/api/v1/health/dependencies` 应至少报告 PostgreSQL、Neo4j、Vector Store 和 LLM
+为 `ok`。如果 Agent Run 创建返回 checkpoint 未就绪或 `503`，优先确认：
+
+1. `uv run alembic upgrade head` 已连接到应用实际使用的数据库；
+2. `uv run python tools/setup_agent_checkpoints.py` 已成功输出 checkpoint schema 版本；
+3. API 进程重启后读取的 `.env` 与 setup 命令使用的是同一份配置；
+4. Workspace `ws_default` 存在，当前请求的 Workspace 权限包含 `agent.run`。
+
+### Agent API smoke 验收
+
+默认 smoke 测试是只读的，不创建 Session、Run、Message 或控制回执：
+
+```bash
+uv run python tools/test_agent_api.py
+```
+
+它会检查健康状态、运行时 OpenAPI 中的 10 个 Agent HTTP 路由及 operationId/鉴权声明、
+成功和错误 envelope、查询参数及请求体校验、幂等键缺失、未知资源 404、无效 Session/API
+Key、跨 Workspace、Workspace 事件分页与精确游标恢复、WebSocket `connection.ready`、
+未来游标 resync、无效 Origin、只下行约束和断线重放。默认不等待 30 秒 heartbeat；如需
+覆盖 heartbeat：
+
+```bash
+uv run python tools/test_agent_api.py --exercise-heartbeat
+```
+
+前置条件是 API 已成功启动且 `/api/v1/health` 可访问；如果服务在 lifespan 阶段因
+Checkpoint schema 未就绪而退出，脚本会 fail-fast 报告服务不可达，不会把同一个连接问题
+扩散成大量伪失败。当前 HTTP/WS 传输边界是：
+
+| 方向 | 接口 | 用途 |
+| --- | --- | --- |
+| HTTP | `POST /api/v1/agent/sessions` | 创建 Session |
+| HTTP | `POST /api/v1/agent/sessions/{session_id}/runs` | 创建并排队 Run |
+| HTTP | `POST /api/v1/agent/runs/{run_id}/messages` | 提交结构化追问答案 |
+| HTTP | `POST /api/v1/agent/runs/{run_id}/pause` | 暂停 Run |
+| HTTP | `POST /api/v1/agent/runs/{run_id}/resume` | 恢复 Run |
+| HTTP | `POST /api/v1/agent/runs/{run_id}/cancel` | 取消 Run |
+| GET | `/api/v1/agent/sessions/{session_id}/messages`、`/agent/runs/{run_id}`、`/agent/runs/{run_id}/events` | 首次加载和断线恢复 |
+| GET | `/api/v1/agent/events?after_sequence=` | Workspace 事件历史恢复 |
+| WebSocket | `/api/v1/agent/events?workspace_id=&after_sequence=` | 实时事件下行 |
+
+完整写入场景必须显式确认，因为会在目标 Workspace 中留下持久化测试数据，并可能
+调用 LLM：
+
+```bash
+uv run python tools/test_agent_api.py --write --confirm-write
+```
+
+如果要继续测试“结构化提问 → durable wait → HTTP 回答 → 幂等重试”的完整路径：
+
+```bash
+uv run python tools/test_agent_api.py \
+  --write \
+  --confirm-write \
+  --exercise-input
+```
+
+测试脚本不会自动清理写入的 Session、Run 或事件；请只在专用开发 Workspace 执行写入
+模式，并在执行前确认数据库备份和 Workspace 选择。API 的请求/事件 schema、恢复规则
+和鉴权细节见 [`docs/architecture/agent-frontend-api.md`](../docs/architecture/agent-frontend-api.md)。
+
 ## Neo4j Schema migration
 
 项目使用版本化 Cypher 管理 Neo4j 约束、索引和图结构变更：

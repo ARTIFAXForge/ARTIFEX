@@ -33,6 +33,8 @@ const taskStatusLabels: Record<TaskStatus, string> = {
 
 type ImportTaskDetailProps = {
   taskId: string
+  /** Mirrors the server's data.manage guard on /rerun and /retry-failed. */
+  canManage?: boolean
   onClose: () => void
   onTaskCreated: (task: ImportTaskAccepted) => void
 }
@@ -95,6 +97,7 @@ function getProgressPercent(progress: number): number {
 
 export function ImportTaskDetail({
   taskId,
+  canManage = true,
   onClose,
   onTaskCreated,
 }: ImportTaskDetailProps) {
@@ -340,9 +343,12 @@ export function ImportTaskDetail({
                 <div>
                   <h3>任务操作</h3>
                   <p>
-                    操作会创建新的待处理任务，原任务和历史结果保持不变。
+                    {canManage
+                      ? '操作会创建新的待处理任务，原任务和历史结果保持不变。'
+                      : '当前角色为只读，仅数据管理员及以上可以重新运行或重试失败条目。'}
                   </p>
                 </div>
+                {canManage && (
                 <div className="import-task-detail-dialog__action-buttons">
                   <button
                     type="button"
@@ -374,7 +380,8 @@ export function ImportTaskDetail({
                     重试失败条目{failedItemCount > 0 ? `（${failedItemCount}）` : ''}
                   </button>
                 </div>
-                {!canRerun && <small>任务结束后才能重新运行或重试失败条目。</small>}
+                )}
+                {canManage && !canRerun && <small>任务结束后才能重新运行或重试失败条目。</small>}
                 {actionState.status === 'error' && (
                   <p className="import-task-detail-dialog__action-error" role="alert">
                     操作失败：{actionState.message}

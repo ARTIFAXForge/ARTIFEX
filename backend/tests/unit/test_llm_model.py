@@ -6,6 +6,8 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import httpx
+from langchain_core.runnables.config import var_child_runnable_config
+from langgraph.checkpoint.memory import InMemorySaver
 from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 import pytest
@@ -15,6 +17,7 @@ from artifex.llm import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
     LLMUsageAccumulator,
+    OpenAICompatibleRuntime,
     StructuredOutputError,
     StructuredOutputRetry,
     build_llm_model_settings,
@@ -140,6 +143,54 @@ def test_create_llm_runtime_exposes_project_owned_boundary() -> None:
         assert {"call_model", "validate_output", "repair_output"} <= set(graph.nodes)
     finally:
         asyncio.run(runtime.close())
+
+
+def test_structured_runtime_does_not_inherit_agent_checkpoint_context() -> None:
+    """The transient LLM graph must not use the durable Agent saver."""
+
+    class RejectingInheritedSaver(InMemorySaver):
+        async def aget_tuple(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("the transient graph inherited the Agent saver")
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        del request
+        return _completion_response("review-model", {"value": "ok"})
+
+    async def run_scenario() -> str:
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(
+                api_key="secret-key",
+                base_url="https://llm.example.com/v1",
+                http_client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(handle_request)
+                ),
+            ),
+            model_name="review-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="prompted_json",
+        )
+        token = var_child_runnable_config.set(
+            {
+                "configurable": {
+                    "thread_id": "agent-run",
+                    "checkpoint_ns": "run:agent-run:attempt:1",
+                    "__pregel_checkpointer": RejectingInheritedSaver(),
+                }
+            }
+        )
+        try:
+            result = await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+            )
+            return result.output.value
+        finally:
+            var_child_runnable_config.reset(token)
+            await runtime.close()
+
+    assert asyncio.run(run_scenario()) == "ok"
 
 
 @pytest.mark.parametrize(

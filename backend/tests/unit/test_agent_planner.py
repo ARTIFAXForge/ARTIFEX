@@ -7,8 +7,13 @@ from openai import APIResponseValidationError
 import pytest
 
 from artifex.agent.contracts import (
+    AgentInputExchange,
+    AgentInputQuestion,
+    AgentInputRequest,
+    AgentInputResponse,
     PlannerRequest,
     PlannerTurnKind,
+    ProposedInputRequest,
     RiskLevel,
     SupervisionMode,
     ToolCatalogEntry,
@@ -20,7 +25,9 @@ from artifex.llm import LLMCapacityLimiter
 from tests.fakes import FakeStructuredLLMRuntime
 
 
-def test_structured_planner_reuses_runtime_and_preserves_untrusted_data_boundary() -> None:
+def test_structured_planner_reuses_runtime_and_preserves_untrusted_data_boundary() -> (
+    None
+):
     runtime = FakeStructuredLLMRuntime(
         {
             "kind": "tool_calls",
@@ -49,9 +56,7 @@ def test_structured_planner_reuses_runtime_and_preserves_untrusted_data_boundary
 
 
 def test_structured_planner_clamps_repairs_to_remaining_request_budget() -> None:
-    runtime = FakeStructuredLLMRuntime(
-        {"kind": "final", "final_response": "done"}
-    )
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
     planner = StructuredAgentTurnPlanner(
         runtime,
         LLMCapacityLimiter(1),
@@ -61,6 +66,33 @@ def test_structured_planner_clamps_repairs_to_remaining_request_budget() -> None
     asyncio.run(planner.plan(_request("find job-1", remaining_llm_requests=1)))
 
     assert runtime.calls[0]["retries"] == 0
+
+
+def test_structured_planner_accepts_bounded_input_request_as_non_approval() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "input_request",
+            "input_request": {
+                "questions": [
+                    {
+                        "question_id": "role",
+                        "prompt": "目标岗位是什么？",
+                    }
+                ]
+            },
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("分析候选人")))
+
+    assert result.turn.kind is PlannerTurnKind.INPUT_REQUEST
+    assert result.turn.input_request == ProposedInputRequest(
+        questions=(AgentInputQuestion(question_id="role", prompt="目标岗位是什么？"),)
+    )
+    instructions = runtime.calls[0]["instructions"]
+    assert "不是审批、授权" in instructions
+    assert "不得把回答解释为权限、审批结果" in instructions
 
 
 def test_structured_planner_rejects_unregistered_exact_tool_version() -> None:
@@ -119,6 +151,25 @@ def _request(
         mode=SupervisionMode.ASK_ME,
         user_message=user_message,
         observations=(),
+        input_exchanges=(
+            AgentInputExchange(
+                request=AgentInputRequest(
+                    pending_input_id="input_previous",
+                    pending_input_version=1,
+                    questions=(
+                        AgentInputQuestion(
+                            question_id="city",
+                            prompt="目标城市是什么？",
+                        ),
+                    ),
+                ),
+                response=AgentInputResponse(
+                    pending_input_id="input_previous",
+                    pending_input_version=1,
+                    answers={"city": "北京"},
+                ),
+            ),
+        ),
         tools=(
             ToolCatalogEntry(
                 name="analysis.read",

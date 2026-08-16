@@ -8,9 +8,13 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from artifex.models.agent import (
+    AgentMessage,
+    AgentMessageType,
     AgentRun,
+    AgentRunEvent,
     AgentRunLease,
     AgentRunStatus,
+    AgentSession,
     AgentSupervisionSession,
     AgentSupervisionStatus,
 )
@@ -65,6 +69,19 @@ def _supervision() -> AgentSupervisionSession:
         effective_mode="ask_me",
         status="active",
         command_sequence=0,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+
+def _session() -> AgentSession:
+    return AgentSession(
+        session_id="agsess_001",
+        workspace_id="ws_001",
+        owner_actor_type="user",
+        owner_actor_id="user_001",
+        title="test",
+        message_sequence=1,
         created_at=NOW,
         updated_at=NOW,
     )
@@ -148,9 +165,7 @@ def test_run_bundle_initializes_due_time_and_inactive_lease_row() -> None:
 def test_run_lease_readiness_probe_is_read_only_and_fail_closed() -> None:
     ready_session = MagicMock()
     ready_session.execute = AsyncMock()
-    ready = asyncio.run(
-        AgentRunLeaseRepository(ready_session).probe_schema_readiness()
-    )
+    ready = asyncio.run(AgentRunLeaseRepository(ready_session).probe_schema_readiness())
     assert ready is True
     statement = ready_session.execute.await_args.args[0]
     assert "agent_run_leases" in str(statement)
@@ -190,6 +205,14 @@ def test_claim_runnable_run_uses_stable_locks_and_database_clock() -> None:
     assert run.state_version == 1
     assert lease.locked_by == "agent-worker-1"
     assert lease.claimed_at == NOW
+    started = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert started.event_type == "run.started"
+    assert started.payload["status"] == AgentRunStatus.RUNNING.value
+    assert started.payload["attempt_count"] == 1
     statement = session.scalar.await_args_list[0].args[0]
     compiled = _compile(statement)
     assert statement._for_update_arg is not None
@@ -225,6 +248,14 @@ def test_recovery_scan_only_claims_due_runnable_expired_leases() -> None:
     assert claim.recovery_count == 1
     assert run.recovery_count == 1
     assert run.state_version == 1
+    started = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert started.event_type == "run.started"
+    assert started.payload["recovered"] is True
+    assert started.payload["reclaimed"] is True
     compiled = _compile(session.scalar.await_args_list[0].args[0])
     assert "JOIN agent_run_leases" in compiled
     assert "agent_run_leases.locked_until IS NULL" in compiled
@@ -493,15 +524,6 @@ def test_validate_returns_none_when_exact_lease_row_no_longer_exists() -> None:
     ),
     (
         (
-            AgentAttemptOutcome.COMPLETED,
-            AgentRunStatus.RUNNING,
-            AgentSupervisionStatus.ACTIVE,
-            None,
-            AgentRunStatus.COMPLETED,
-            AgentSupervisionStatus.COMPLETED,
-            True,
-        ),
-        (
             AgentAttemptOutcome.FAILED,
             AgentRunStatus.RUNNING,
             AgentSupervisionStatus.ACTIVE,
@@ -592,6 +614,18 @@ def test_settle_run_attempt_atomically_updates_control_state_and_clears_lease(
         for call in session.scalar.await_args_list[:3]
     ]
     assert entities == [AgentRun, AgentSupervisionSession, AgentRunLease]
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == {
+        AgentAttemptOutcome.FAILED: "run.failed",
+        AgentAttemptOutcome.PAUSED: "run.paused",
+        AgentAttemptOutcome.CANCELLED: "run.cancelled",
+        AgentAttemptOutcome.MANUAL_REPAIR: "run.manual_repair",
+    }[outcome]
+    assert event.payload["status"] == expected_run_status.value
 
 
 def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -> None:
@@ -603,7 +637,7 @@ def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -
         locked_until=NOW + timedelta(minutes=1),
     )
     retry_at = NOW + timedelta(minutes=5)
-    repository, _ = _repository(run, supervision, lease, NOW)
+    repository, session = _repository(run, supervision, lease, NOW)
 
     settled = asyncio.run(
         repository.settle_run_attempt(
@@ -628,6 +662,156 @@ def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -
     assert run.terminal_reason is None
     assert run.error_code == "TRANSIENT_PROVIDER_ERROR"
     assert lease.locked_by is None
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == "run.retry_scheduled"
+    assert event.payload["retry_at"] == retry_at.isoformat()
+
+
+def test_waiting_input_settlement_projects_message_event_and_releases_lease() -> None:
+    run = _run(status=AgentRunStatus.RUNNING.value)
+    run.checkpoint_head_namespace = "run:agrun_001:attempt:2"
+    run.checkpoint_head_id = "checkpoint_004"
+    run.checkpoint_head_attempt = 2
+    run.checkpoint_head_version = 4
+    supervision = _supervision()
+    lease = _lease(
+        worker_id="agent-worker-1",
+        attempt_count=2,
+        locked_until=NOW + timedelta(minutes=1),
+    )
+    session_record = _session()
+    repository, db_session = _repository(
+        run,
+        supervision,
+        lease,
+        NOW,
+        session_record,
+    )
+
+    settled = asyncio.run(
+        repository.settle_run_attempt(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            worker_id="agent-worker-1",
+            attempt_count=2,
+            outcome=AgentAttemptOutcome.WAITING_INPUT,
+            budget_state={"steps": 1},
+            pending_input={
+                "pending_input_id": "input_001",
+                "pending_input_version": 1,
+                "questions": [
+                    {
+                        "question_id": "target_job",
+                        "prompt": "目标岗位是什么？",
+                        "options": [],
+                    }
+                ],
+            },
+            checkpoint_head_version=4,
+        )
+    )
+
+    assert settled is not None
+    assert settled.outcome is AgentAttemptOutcome.WAITING_INPUT
+    assert run.status == AgentRunStatus.WAITING_INPUT.value
+    assert run.next_attempt_at is None
+    assert supervision.status == AgentSupervisionStatus.WAITING_INPUT.value
+    assert supervision.pending_input_id == "input_001"
+    assert supervision.pending_input_version == 1
+    assert lease.locked_by is None
+    assert session_record.message_sequence == 2
+    message = next(
+        call.args[0]
+        for call in db_session.add.call_args_list
+        if isinstance(call.args[0], AgentMessage)
+    )
+    event = next(
+        call.args[0]
+        for call in db_session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert message.message_type == AgentMessageType.INPUT_REQUEST.value
+    assert message.pending_input_id == "input_001"
+    assert message.content["checkpoint_version"] == 4
+    assert event.event_type == "run.input_requested"
+    assert "questions" not in event.payload
+    assert event.payload["content_hash"] == message.content_hash
+    assert run.last_event_hash == event.event_hash
+
+
+def test_completed_settlement_projects_assistant_message_and_event() -> None:
+    run = _run(status=AgentRunStatus.RUNNING.value)
+    run.checkpoint_head_namespace = "run:agrun_001:attempt:2"
+    run.checkpoint_head_id = "checkpoint_005"
+    run.checkpoint_head_attempt = 2
+    run.checkpoint_head_version = 5
+    supervision = _supervision()
+    lease = _lease(
+        worker_id="agent-worker-1",
+        attempt_count=2,
+        locked_until=NOW + timedelta(minutes=1),
+    )
+    repository, db_session = _repository(
+        run,
+        supervision,
+        lease,
+        NOW,
+        _session(),
+    )
+
+    settled = asyncio.run(
+        repository.settle_run_attempt(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            worker_id="agent-worker-1",
+            attempt_count=2,
+            outcome=AgentAttemptOutcome.COMPLETED,
+            budget_state={"steps": 2},
+            checkpoint_head_version=5,
+            final_response="分析已完成。",
+        )
+    )
+
+    assert settled is not None
+    assert settled.status is AgentRunStatus.COMPLETED
+    message = next(
+        call.args[0]
+        for call in db_session.add.call_args_list
+        if isinstance(call.args[0], AgentMessage)
+    )
+    event = next(
+        call.args[0]
+        for call in db_session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert message.message_type == AgentMessageType.ASSISTANT_MESSAGE.value
+    assert message.content == {"text": "分析已完成。"}
+    assert event.event_type == "run.completed"
+    assert event.payload["content_hash"] == message.content_hash
+    assert run.event_sequence == 2
+    assert run.last_event_hash == event.event_hash
+
+
+def test_completed_settlement_requires_checkpoint_bound_assistant_response() -> None:
+    repository, session = _repository()
+
+    with pytest.raises(ValueError, match="requires final_response"):
+        asyncio.run(
+            repository.settle_run_attempt(
+                workspace_id="ws_001",
+                run_id="agrun_001",
+                worker_id="agent-worker-1",
+                attempt_count=1,
+                outcome=AgentAttemptOutcome.COMPLETED,
+                budget_state={},
+            )
+        )
+
+    session.scalar.assert_not_awaited()
 
 
 def test_retry_at_recovery_limit_is_atomically_settled_as_manual_repair() -> None:
@@ -639,7 +823,7 @@ def test_retry_at_recovery_limit_is_atomically_settled_as_manual_repair() -> Non
         attempt_count=4,
         locked_until=NOW + timedelta(minutes=1),
     )
-    repository, _ = _repository(run, supervision, lease, NOW)
+    repository, session = _repository(run, supervision, lease, NOW)
 
     settled = asyncio.run(
         repository.settle_run_attempt(
@@ -664,6 +848,12 @@ def test_retry_at_recovery_limit_is_atomically_settled_as_manual_repair() -> Non
     assert run.next_attempt_at is None
     assert run.finished_at == NOW
     assert lease.locked_by is None
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == "run.manual_repair"
 
 
 def test_exhausted_recovery_reconciles_expired_owner_without_worker_fence() -> None:
@@ -701,6 +891,13 @@ def test_exhausted_recovery_reconciles_expired_owner_without_worker_fence() -> N
     assert lease.locked_by is None
     assert lease.locked_until is None
     assert lease.attempt_count == 4
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.event_type == "run.manual_repair"
+    assert event.payload["recovery_count"] == 3
     entities = [
         call.args[0].column_descriptions[0]["entity"]
         for call in session.scalar.await_args_list[:3]
@@ -768,6 +965,8 @@ def test_settlement_barrier_prevents_worker_from_bypassing_pause_or_cancel() -> 
                 attempt_count=2,
                 outcome=AgentAttemptOutcome.COMPLETED,
                 budget_state={},
+                checkpoint_head_version=1,
+                final_response="late completion",
             )
         )
 
@@ -813,6 +1012,8 @@ def test_settlement_returns_none_after_exact_fence_is_lost() -> None:
             attempt_count=1,
             outcome=AgentAttemptOutcome.COMPLETED,
             budget_state={"steps": 1},
+            checkpoint_head_version=1,
+            final_response="stale completion",
         )
     )
 

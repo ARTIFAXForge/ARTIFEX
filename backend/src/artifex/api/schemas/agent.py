@@ -7,7 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from artifex.agent.contracts import AgentBudget, SupervisionMode
 from artifex.api.schemas.data_source import ApiMeta
-from artifex.models.agent import AgentRunStatus
+from artifex.models.agent import (
+    AgentMessageRole,
+    AgentMessageType,
+    AgentRunStatus,
+    AgentRunEventType,
+)
 
 
 Identifier = Annotated[
@@ -16,6 +21,15 @@ Identifier = Annotated[
         strip_whitespace=True,
         min_length=1,
         max_length=200,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+    ),
+]
+PendingInputIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=64,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
     ),
 ]
@@ -63,6 +77,30 @@ class AgentRunControlRequest(StrictAgentRequest):
     reason: OptionalReason | None = None
 
 
+class SubmitAgentMessageRequest(StrictAgentRequest):
+    """Bound answer to the single durable input currently awaited by a Run."""
+
+    pending_input_id: PendingInputIdentifier
+    pending_input_version: int = Field(ge=1, strict=True)
+    expected_checkpoint_version: int = Field(ge=1, strict=True)
+    answers: dict[Identifier, NonEmptyText] = Field(
+        min_length=1,
+        max_length=3,
+        json_schema_extra={
+            "propertyNames": {
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            },
+            "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20_000,
+            },
+        },
+    )
+
+
 class AgentSessionData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,10 +139,13 @@ class AgentRunData(BaseModel):
     revision: int = Field(ge=1)
     command_sequence: int = Field(ge=0)
     last_event_sequence: int = Field(ge=0)
+    pending_input_id: str | None
+    pending_input_version: int | None = Field(ge=0)
+    checkpoint_version: int | None = Field(ge=0)
     budget_limits: AgentBudget
     budget_usage: AgentBudgetUsage
-    terminal_reason: str | None = None
-    error_code: str | None = None
+    terminal_reason: str | None
+    error_code: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -115,7 +156,8 @@ class AgentRunEventData(BaseModel):
     event_id: str
     run_id: str
     sequence: int = Field(ge=1)
-    event_type: str
+    stream_sequence: int = Field(ge=1)
+    event_type: AgentRunEventType
     payload: dict[str, JsonValue]
     created_at: datetime
 
@@ -125,6 +167,101 @@ class AgentRunEventPageData(BaseModel):
     after_sequence: int = Field(ge=0)
     next_after_sequence: int = Field(ge=0)
     has_more: bool
+
+
+class AgentMessageData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    message_id: str
+    session_id: str
+    run_id: str | None
+    sequence: int = Field(ge=1)
+    role: AgentMessageRole
+    message_type: AgentMessageType
+    content_schema_version: str
+    content: dict[str, JsonValue]
+    pending_input_id: str | None
+    created_at: datetime
+
+
+class AgentMessagePageData(BaseModel):
+    items: list[AgentMessageData]
+    after_sequence: int = Field(ge=0)
+    next_after_sequence: int = Field(ge=0)
+    has_more: bool
+
+
+class AgentStreamRunData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    run_id: str
+    session_id: str
+    status: AgentRunStatus
+    revision: int = Field(ge=1)
+    last_event_sequence: int = Field(ge=1)
+
+
+class AgentWorkspaceEventData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    event_id: str
+    stream_sequence: int = Field(ge=1)
+    session_id: str
+    run_id: str
+    run_sequence: int = Field(ge=1)
+    event_type: AgentRunEventType
+    run: AgentStreamRunData | None
+    message: AgentMessageData | None
+    payload: dict[str, JsonValue]
+    occurred_at: datetime
+
+
+class AgentWorkspaceEventPageData(BaseModel):
+    items: list[AgentWorkspaceEventData]
+    after_sequence: int = Field(ge=0)
+    next_after_sequence: int = Field(ge=0)
+    has_more: bool
+    head_sequence: int = Field(ge=0)
+
+
+class AgentConnectionReadyFrame(BaseModel):
+    type: Literal["connection.ready"] = "connection.ready"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    connection_id: str
+    generation: int = Field(ge=1)
+    workspace_id: str
+    head_sequence: int = Field(ge=0)
+    heartbeat_interval_ms: int = Field(ge=1)
+
+
+class AgentEventFrame(BaseModel):
+    type: Literal["agent.event"] = "agent.event"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    event: AgentWorkspaceEventData
+
+
+class AgentResyncRequiredFrame(BaseModel):
+    type: Literal["connection.resync_required"] = "connection.resync_required"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    reason: Literal["cursor_gap"] = "cursor_gap"
+    requested_after_sequence: int = Field(ge=0)
+    available_from_sequence: int = Field(ge=1)
+    head_sequence: int = Field(ge=0)
+
+
+class AgentHeartbeatFrame(BaseModel):
+    type: Literal["connection.heartbeat"] = "connection.heartbeat"
+    schema_version: Literal["artifex-agent-stream/1.0"] = (
+        "artifex-agent-stream/1.0"
+    )
+    head_sequence: int = Field(ge=0)
+    sent_at: datetime
 
 
 class AgentSessionResponse(BaseModel):
@@ -148,7 +285,28 @@ class AgentRunEventPageResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentMessagePageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentMessagePageData
+    error: None
+    meta: ApiMeta
+
+
+class AgentWorkspaceEventPageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentWorkspaceEventPageData
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
+    "AgentMessageData",
+    "AgentMessagePageData",
+    "AgentMessagePageResponse",
+    "AgentConnectionReadyFrame",
+    "AgentEventFrame",
+    "AgentHeartbeatFrame",
+    "AgentResyncRequiredFrame",
     "AgentRunControlRequest",
     "AgentRunData",
     "AgentRunEventData",
@@ -156,8 +314,13 @@ __all__ = [
     "AgentRunEventPageResponse",
     "AgentRunResponse",
     "AgentRunStatus",
+    "AgentStreamRunData",
     "AgentSessionData",
     "AgentSessionResponse",
+    "AgentWorkspaceEventData",
+    "AgentWorkspaceEventPageData",
+    "AgentWorkspaceEventPageResponse",
     "CreateAgentRunRequest",
     "CreateAgentSessionRequest",
+    "SubmitAgentMessageRequest",
 ]

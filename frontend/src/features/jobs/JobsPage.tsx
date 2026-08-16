@@ -35,6 +35,8 @@ import './JobsPage.css'
 
 type JobsPageProps = {
   initialJobId?: string
+  /** Mirrors the server's catalog.edit guard on POST/PATCH /jobs. */
+  canEdit?: boolean
   onJobSelected?: (jobId: string) => void
   onJobClosed?: () => void
   onOpenEvidenceQuality?: (jobId: string) => void
@@ -68,6 +70,60 @@ const statusLabels: Record<ReviewStatus, string> = {
 }
 
 const levels = Object.keys(levelLabels) as JobLevel[]
+
+const percent = (value: number): string => `${Math.round(value * 100)}%`
+
+/**
+ * 必备技能与加分技能分开呈现。服务端在 required_skills / preferred_skills 两个数组里
+ * 返回它们，把两者合并会丢掉岗位定义中「必备 vs 加分」这一关键区分。
+ */
+function JobSkillGroup({
+  title,
+  hint,
+  skills,
+}: {
+  title: string
+  hint: string
+  skills: JobDetail['required_skills']
+}): ReactNode {
+  return (
+    <section className="jobs-page__skill-group">
+      <h4>
+        {title}
+        <span className="jobs-page__skill-count">{skills.length}</span>
+      </h4>
+      <p className="jobs-page__skill-hint">{hint}</p>
+      {skills.length ? (
+        <ul className="jobs-page__skill-list">
+          {skills.map((skill) => (
+            <li key={skill.skill_id}>
+              <div className="jobs-page__skill-head">
+                <strong>{skill.skill_name}</strong>
+                <span className="jobs-page__skill-metrics">
+                  权重 {percent(skill.weight)} · 置信度 {percent(skill.confidence)}
+                </span>
+              </div>
+              <div
+                className="jobs-page__skill-weight"
+                role="img"
+                aria-label={`${skill.skill_name} 权重 ${percent(skill.weight)}`}
+              >
+                <span style={{ inlineSize: percent(skill.weight) }} />
+              </div>
+              <p className="jobs-page__skill-evidence">
+                {skill.evidence_ids.length
+                  ? `证据 ID：${skill.evidence_ids.join('、')}`
+                  : '暂无证据引用'}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>暂无{title}。</p>
+      )}
+    </section>
+  )
+}
 const statuses = Object.keys(statusLabels) as ReviewStatus[]
 const editableStatuses = new Set<ReviewStatus>([
   'draft',
@@ -144,6 +200,7 @@ function JobDialog({
 
 export function JobsPage({
   initialJobId,
+  canEdit = true,
   onJobSelected,
   onJobClosed,
   onOpenEvidenceQuality,
@@ -331,16 +388,18 @@ export function JobsPage({
         title="岗位库"
         description="把岗位定义、层级、版本和技能证据组织成可检索的知识索引。"
         actions={
-          <button
-            type="button"
-            className="rw-button rw-button--primary"
-            onClick={() => {
-              setMutationError(null)
-              setIsCreating(true)
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />新建岗位草稿
-          </button>
+          canEdit ? (
+            <button
+              type="button"
+              className="rw-button rw-button--primary"
+              onClick={() => {
+                setMutationError(null)
+                setIsCreating(true)
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />新建岗位草稿
+            </button>
+          ) : undefined
         }
       />
 
@@ -436,8 +495,8 @@ export function JobsPage({
         (listState.data.items.length === 0 ? (
           <ResourceEmpty
             title="暂无符合条件的岗位"
-            description="调整筛选条件，或创建首个岗位草稿。"
-            action={<button className="rw-button rw-button--primary" type="button" onClick={() => setIsCreating(true)}><Plus size={16} aria-hidden="true" />新建岗位</button>}
+            description={canEdit ? '调整筛选条件，或创建首个岗位草稿。' : '调整筛选条件后重试。'}
+            action={canEdit ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsCreating(true)}><Plus size={16} aria-hidden="true" />新建岗位</button> : undefined}
           />
         ) : (
           <div className="rw-card-grid rw-job-grid">
@@ -540,11 +599,24 @@ export function JobsPage({
               <section><h4>岗位定义</h4><p>{displayedDetailState.data.definition}</p></section>
               <section><h4>核心职责</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
               <section><h4>应用场景</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
-              <section><h4>技能与证据引用</h4>{[...displayedDetailState.data.required_skills, ...displayedDetailState.data.preferred_skills].length ? <ul>{[...displayedDetailState.data.required_skills, ...displayedDetailState.data.preferred_skills].map((skill) => <li key={skill.skill_id}><strong>{skill.skill_name}</strong> · 证据 ID：{skill.evidence_ids.join('、')}</li>)}</ul> : <p>暂无技能关系。</p>}<small>证据 ID 可在证据质量成果中核对来源与引用完整性；引用完整不代表事实正确。</small></section>
-              {!editableStatuses.has(displayedDetailState.data.status) && <p className="jobs-page__contract-note">当前状态不允许创建新版本；后端只允许草稿、已驳回或已发布岗位更新。</p>}
-              <footer className="jobs-page__detail-actions">
-                <button type="button" className="jobs-page__primary" disabled={!editableStatuses.has(displayedDetailState.data.status)} onClick={() => { setMutationError(null); setIsEditing(true) }}>更新岗位版本</button>
-              </footer>
+              <JobSkillGroup
+                title="必备技能"
+                hint="岗位要求必须具备的能力项，对应图谱中的 REQUIRES 关系。"
+                skills={displayedDetailState.data.required_skills}
+              />
+              <JobSkillGroup
+                title="加分技能"
+                hint="具备后更有竞争力但非硬性要求，对应图谱中的 PREFERS 关系。"
+                skills={displayedDetailState.data.preferred_skills}
+              />
+              <small className="jobs-page__evidence-note">证据 ID 可在证据质量成果中核对来源与引用完整性；引用完整不代表事实正确。权重与置信度均由服务端返回，界面不再自行推算。</small>
+              {canEdit && !editableStatuses.has(displayedDetailState.data.status) && <p className="jobs-page__contract-note">当前状态不允许创建新版本；后端只允许草稿、已驳回或已发布岗位更新。</p>}
+              {!canEdit && <p className="jobs-page__contract-note">当前角色为只读，仅数据管理员及以上可以创建岗位版本。</p>}
+              {canEdit && (
+                <footer className="jobs-page__detail-actions">
+                  <button type="button" className="jobs-page__primary" disabled={!editableStatuses.has(displayedDetailState.data.status)} onClick={() => { setMutationError(null); setIsEditing(true) }}>更新岗位版本</button>
+                </footer>
+              )}
             </div>
           )}
           {displayedDetailState?.status === 'success' && isEditing && (

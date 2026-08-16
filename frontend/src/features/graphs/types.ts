@@ -51,6 +51,11 @@ export type GraphSnapshotBuildResult = {
 }
 
 export type GraphSnapshotNode = {
+  /**
+   * 图数据库中的稳定标识，与 GraphSnapshotEdge 的两个端点对应。
+   * 服务端在补上该字段前导出的旧快照没有它，因此保持可选并在模型层降级处理。
+   */
+  element_id?: string
   labels: string[]
   properties: JsonObject
 }

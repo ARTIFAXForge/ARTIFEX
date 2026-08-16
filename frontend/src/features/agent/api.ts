@@ -1,0 +1,217 @@
+import { apiRequest } from '../../api/client.ts'
+import type {
+  AgentMessagePage,
+  AgentRun,
+  AgentRunEventPage,
+  AgentSession,
+  AgentWorkspaceEventPage,
+  CreateAgentRunInput,
+  CreateAgentSessionInput,
+  ListAgentMessagesOptions,
+  ListAgentRunEventsOptions,
+  ListAgentWorkspaceEventsOptions,
+  SubmitAgentAnswersInput,
+} from './types.ts'
+
+const sessionsPath = '/agent/sessions'
+const runsPath = '/agent/runs'
+const workspaceEventsPath = '/agent/events'
+
+function buildCursorQuery(
+  afterSequence: number | undefined,
+  limit: number | undefined,
+): string {
+  return new URLSearchParams({
+    after_sequence: String(afterSequence ?? 0),
+    limit: String(limit ?? 100),
+  }).toString()
+}
+
+export function buildRunEventsPath(
+  runId: string,
+  options: ListAgentRunEventsOptions = {},
+): string {
+  const query = buildCursorQuery(options.afterSequence, options.limit)
+  return `${runsPath}/${encodeURIComponent(runId)}/events?${query}`
+}
+
+export function buildSessionMessagesPath(
+  sessionId: string,
+  options: ListAgentMessagesOptions = {},
+): string {
+  const query = buildCursorQuery(options.afterSequence, options.limit)
+  return `${sessionsPath}/${encodeURIComponent(sessionId)}/messages?${query}`
+}
+
+export function buildWorkspaceEventsPath(
+  options: ListAgentWorkspaceEventsOptions = {},
+): string {
+  const query = buildCursorQuery(options.afterSequence, options.limit)
+  return `${workspaceEventsPath}?${query}`
+}
+
+export function buildRunControlPath(
+  runId: string,
+  action: 'pause' | 'resume' | 'cancel',
+): string {
+  return `${runsPath}/${encodeURIComponent(runId)}/${action}`
+}
+
+export function createAgentSession(
+  input: CreateAgentSessionInput = {},
+  signal?: AbortSignal,
+): Promise<AgentSession> {
+  return apiRequest<AgentSession>(sessionsPath, {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+  })
+}
+
+/**
+ * The server requires an Idempotency-Key so a retried submit re-reads the
+ * original run instead of starting a second one. The caller owns the key so it
+ * survives a retry of the same user action.
+ */
+export function createAgentRun(
+  sessionId: string,
+  input: CreateAgentRunInput,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return apiRequest<AgentRun>(
+    `${sessionsPath}/${encodeURIComponent(sessionId)}/runs`,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ mode: 'ask_me', ...input }),
+      signal,
+    },
+  )
+}
+
+export function getAgentRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return apiRequest<AgentRun>(`${runsPath}/${encodeURIComponent(runId)}`, {
+    signal,
+  })
+}
+
+export function listAgentSessionMessages(
+  sessionId: string,
+  options: ListAgentMessagesOptions = {},
+): Promise<AgentMessagePage> {
+  return apiRequest<AgentMessagePage>(
+    buildSessionMessagesPath(sessionId, options),
+    { signal: options.signal },
+  )
+}
+
+export function listAgentRunEvents(
+  runId: string,
+  options: ListAgentRunEventsOptions = {},
+): Promise<AgentRunEventPage> {
+  return apiRequest<AgentRunEventPage>(buildRunEventsPath(runId, options), {
+    signal: options.signal,
+  })
+}
+
+/**
+ * Workspace-level recovery. Used for the first load and after the stream asks
+ * for a resync; the live channel is the WebSocket, never a poll of this.
+ */
+export function listAgentWorkspaceEvents(
+  options: ListAgentWorkspaceEventsOptions = {},
+): Promise<AgentWorkspaceEventPage> {
+  return apiRequest<AgentWorkspaceEventPage>(buildWorkspaceEventsPath(options), {
+    signal: options.signal,
+  })
+}
+
+/**
+ * Answers a suspension point. The server rejects the payload unless the
+ * pending input and checkpoint still match the run, so the caller must send
+ * the versions it rendered the questions from.
+ */
+export function submitAgentAnswers(
+  runId: string,
+  input: SubmitAgentAnswersInput,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return apiRequest<AgentRun>(
+    `${runsPath}/${encodeURIComponent(runId)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(input),
+      signal,
+    },
+  )
+}
+
+function controlRun(
+  runId: string,
+  action: 'pause' | 'resume' | 'cancel',
+  idempotencyKey: string,
+  reason?: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  const trimmed = reason?.trim()
+  return apiRequest<AgentRun>(buildRunControlPath(runId, action), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(trimmed ? { reason: trimmed } : {}),
+    signal,
+  })
+}
+
+export function pauseAgentRun(
+  runId: string,
+  idempotencyKey: string,
+  reason?: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return controlRun(runId, 'pause', idempotencyKey, reason, signal)
+}
+
+export function resumeAgentRun(
+  runId: string,
+  idempotencyKey: string,
+  reason?: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return controlRun(runId, 'resume', idempotencyKey, reason, signal)
+}
+
+export function cancelAgentRun(
+  runId: string,
+  idempotencyKey: string,
+  reason?: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return controlRun(runId, 'cancel', idempotencyKey, reason, signal)
+}
+
+export type {
+  AgentBudget,
+  AgentBudgetUsage,
+  AgentMessage,
+  AgentMessagePage,
+  AgentRun,
+  AgentRunEvent,
+  AgentRunEventPage,
+  AgentRunStatus,
+  AgentSession,
+  AgentWorkspaceEvent,
+  AgentWorkspaceEventPage,
+  CreateAgentRunInput,
+  CreateAgentSessionInput,
+  ListAgentMessagesOptions,
+  ListAgentRunEventsOptions,
+  ListAgentWorkspaceEventsOptions,
+  SubmitAgentAnswersInput,
+  SupervisionMode,
+} from './types.ts'

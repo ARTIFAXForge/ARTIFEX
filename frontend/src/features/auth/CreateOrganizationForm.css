@@ -5,7 +5,7 @@
   background: var(--artifex-bg-container);
   border: 1px solid var(--artifex-border);
   border-radius: 14px;
-  box-shadow: 0 18px 48px rgba(91, 72, 58, 0.1);
+  box-shadow: var(--elevation-float);
 }
 
 .create-organization-form__header {
@@ -122,7 +122,7 @@
 }
 
 .create-organization-form__field input:focus {
-  border-color: var(--artifex-brand);
+  border-color: var(--btn-primary-face);
   box-shadow: 0 0 0 3px var(--artifex-brand-light);
   outline: none;
 }
@@ -170,7 +170,7 @@
 
 .create-organization-form__button--primary {
   color: var(--artifex-bg-container);
-  background: var(--artifex-brand);
+  background: var(--btn-primary-face);
   border-color: var(--artifex-brand-active);
 }
 
@@ -180,7 +180,7 @@
 }
 
 .create-organization-form__button--primary:hover:not(:disabled) {
-  background: var(--artifex-brand-hover);
+  background: var(--btn-primary-face-hover);
 }
 
 .create-organization-form__button:focus-visible {

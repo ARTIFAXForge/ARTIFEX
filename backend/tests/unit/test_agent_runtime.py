@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
@@ -11,11 +11,14 @@ import pytest
 from artifex.agent import runtime as runtime_module
 from artifex.agent.contracts import (
     AgentBudget,
+    AgentInputQuestion,
+    AgentInputRequest,
     BudgetState,
     SupervisionMode,
     TerminalReason,
 )
 from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.events import agent_message_content_hash
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.runtime import (
     F1B_RUNTIME_CAPABILITIES,
@@ -26,7 +29,10 @@ from artifex.agent.runtime import (
     PostgresCurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline
-from artifex.agent.worker import AttemptOutcomeStatus
+from artifex.agent.worker import (
+    AgentRunCancellationRequestedError,
+    AttemptOutcomeStatus,
+)
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.models.agent import (
@@ -46,15 +52,28 @@ NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
 
 
 class _ExecuteResult:
-    def __init__(self, row: tuple[object, ...] | None) -> None:
+    def __init__(self, row: object | None) -> None:
         self._row = row
 
     def one_or_none(self) -> tuple[object, ...] | None:
+        return cast(tuple[object, ...] | None, self._row)
+
+    def scalar_one_or_none(self) -> object | None:
+        if isinstance(self._row, tuple):
+            assert len(self._row) == 1
+            return self._row[0]
         return self._row
+
+    def all(self) -> list[object]:
+        if self._row is None:
+            return []
+        if isinstance(self._row, list):
+            return list(self._row)
+        return [self._row]
 
 
 class _FakeSession:
-    def __init__(self, row: tuple[object, ...] | None) -> None:
+    def __init__(self, row: object | None) -> None:
         self.info: dict[str, object] = {}
         self.row = row
         self.statement: object | None = None
@@ -76,12 +95,16 @@ class _FakeSession:
         self.statement = statement
         return _ExecuteResult(self.row)
 
+    async def scalars(self, statement: object) -> _ExecuteResult:
+        self.statement = statement
+        return _ExecuteResult(self.row)
+
     async def rollback(self) -> None:
         self.rollback_count += 1
 
 
 class _FakeSessionFactory:
-    def __init__(self, rows: list[tuple[object, ...] | None]) -> None:
+    def __init__(self, rows: list[object | None]) -> None:
         self._rows = iter(rows)
         self.sessions: list[_FakeSession] = []
 
@@ -152,6 +175,83 @@ def _message(
         content={"text": "hello"},
         actor_type=actor_type,
         actor_id=actor_id,
+        created_at=NOW,
+    )
+
+
+def _input_response(
+    *,
+    pending_input_id: str = "input-1",
+    pending_input_version: int = 1,
+    checkpoint_version: int = 7,
+) -> AgentMessage:
+    content = {
+        "pending_input_id": pending_input_id,
+        "pending_input_version": pending_input_version,
+        "checkpoint_version": checkpoint_version,
+        "answers": {"experience": "Five years"},
+    }
+    return AgentMessage(
+        message_id="message-response-1",
+        workspace_id="ws-1",
+        session_id="session-1",
+        run_id="run-1",
+        sequence=3,
+        role=AgentMessageRole.USER.value,
+        message_type=AgentMessageType.INPUT_RESPONSE.value,
+        content_schema_version="artifex-agent-message/1.0",
+        content=content,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-message/1.0",
+            content=content,
+        ),
+        actor_type="user",
+        actor_id="user-1",
+        pending_input_id=pending_input_id,
+        idempotency_key="answer-1",
+        created_at=NOW,
+    )
+
+
+def _pending_input() -> AgentInputRequest:
+    return AgentInputRequest(
+        pending_input_id="input-1",
+        pending_input_version=1,
+        questions=(
+            AgentInputQuestion(
+                question_id="experience",
+                prompt="Years of experience?",
+            ),
+        ),
+    )
+
+
+def _input_request(
+    *,
+    checkpoint_version: int = 7,
+) -> AgentMessage:
+    content = {
+        **_pending_input().model_dump(mode="json"),
+        "checkpoint_version": checkpoint_version,
+    }
+    return AgentMessage(
+        message_id="message-request-1",
+        workspace_id="ws-1",
+        session_id="session-1",
+        run_id="run-1",
+        sequence=2,
+        role=AgentMessageRole.ASSISTANT.value,
+        message_type=AgentMessageType.INPUT_REQUEST.value,
+        content_schema_version="artifex-agent-message/1.0",
+        content=content,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-message/1.0",
+            content=content,
+        ),
+        actor_type=None,
+        actor_id=None,
+        pending_input_id="input-1",
+        idempotency_key="request-1",
         created_at=NOW,
     )
 
@@ -266,6 +366,17 @@ def _install_execution_fakes(
             *,
             expected_head_version: int | None,
         ) -> None:
+            index = len(captures.setdefault("adapters", []))
+            pending_inputs = cast(
+                list[Mapping[str, object] | None],
+                captures.get("checkpoint_pending_inputs", []),
+            )
+            self._pending_input = (
+                pending_inputs[index] if index < len(pending_inputs) else None
+            )
+            self.published_head_version = (
+                1 if expected_head_version is None else expected_head_version + 1
+            )
             captures.setdefault("adapters", []).append(
                 (delegate, port, fence, expected_head_version)
             )
@@ -280,6 +391,16 @@ def _install_execution_fakes(
                     "checkpoint_id": "seed-exact",
                 }
             }
+
+        async def aget_tuple(self, _config: object) -> object:
+            channel_values: dict[str, object] = {}
+            if self._pending_input is not None:
+                channel_values["pending_input"] = dict(self._pending_input)
+                channel_values["budget_state"] = BudgetState(
+                    turns=1,
+                    llm_requests=1,
+                ).model_dump(mode="json")
+            return SimpleNamespace(checkpoint={"channel_values": channel_values})
 
     class _Graph:
         def __init__(
@@ -310,9 +431,16 @@ def _install_execution_fakes(
             *,
             checkpoint_config: object,
             resume: bool,
+            resume_input: Mapping[str, object] | None = None,
         ) -> dict[str, object]:
             captures.setdefault("calls", []).append(
-                (request, authorization, checkpoint_config, resume)
+                (
+                    request,
+                    authorization,
+                    checkpoint_config,
+                    resume,
+                    resume_input,
+                )
             )
             if cancel:
                 raise asyncio.CancelledError
@@ -346,24 +474,29 @@ def test_runner_closes_context_transaction_and_starts_exact_empty_tool_graph(
     assert outcome.status is AttemptOutcomeStatus.COMPLETED
     assert outcome.error is None
     assert outcome.state["final_response"] == "done"
+    assert outcome.final_response == "done"
+    assert outcome.checkpoint_head_version == 1
     assert outcome.budget == _completed_state()["budget_state"]
     assert factory.sessions[0].rollback_count == 1
     assert factory.sessions[0].exited is True
-    graph_planner, registry, _, capabilities, _, authorization_port = (
-        captures["graphs"][0]
-    )
+    graph_planner, registry, _, capabilities, _, authorization_port = captures[
+        "graphs"
+    ][0]
     assert graph_planner is planner
     assert registry is F1B_TOOL_REGISTRY
     assert len(registry) == 0
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
-    request, authorization, checkpoint_config, resume = captures["calls"][0]
+    request, authorization, checkpoint_config, resume, resume_input = captures["calls"][
+        0
+    ]
     assert request.user_message == "hello"
     assert Permission.AGENT_RUN in authorization.permissions
     assert authorization.snapshot_ref.revision > 0
     assert authorization.workspace_authz_epoch > 0
     assert checkpoint_config["configurable"]["checkpoint_id"] == "seed-exact"
     assert resume is False
+    assert resume_input is None
 
 
 def test_recovery_uses_exact_head_and_fresh_current_permissions(
@@ -413,11 +546,278 @@ def test_recovery_uses_exact_head_and_fresh_current_permissions(
     assert Permission.AGENT_RUN in first_authorization.permissions
     assert Permission.AGENT_RUN not in resumed_authorization.permissions
     assert captures["calls"][1][3] is True
+    assert captures["calls"][1][4] is None
     assert captures["adapters"][1][3] == 7
     source = captures["sources"][1]
     assert source.namespace == "run:run-1:attempt:1"
     assert source.checkpoint_id == "checkpoint-1"
     assert source.version == 7
+
+
+def test_recovery_resumes_only_with_response_bound_to_checkpoint_pending_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pending_input = {
+        "pending_input_id": "input-1",
+        "pending_input_version": 1,
+        "questions": [{"question_id": "experience", "prompt": "Years of experience?"}],
+    }
+    factory = _FakeSessionFactory([_row(), [_input_request(), _input_response()]])
+    captures: dict[str, Any] = {
+        "checkpoint_pending_inputs": [pending_input],
+    }
+    _install_execution_fakes(
+        monkeypatch,
+        factory=factory,
+        states=iter([_completed_state()]),
+        captures=captures,
+    )
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, object()),
+        _settings(),
+    )
+
+    outcome = asyncio.run(
+        runner.run_attempt(
+            _claim(
+                attempt_count=2,
+                checkpoint_head=CheckpointHead(
+                    namespace="run:run-1:attempt:1",
+                    checkpoint_id="checkpoint-1",
+                    attempt_count=1,
+                    version=7,
+                ),
+            )
+        )
+    )
+
+    assert outcome.status is AttemptOutcomeStatus.COMPLETED
+    assert captures["calls"][0][3] is True
+    assert captures["calls"][0][4] == {
+        "pending_input_id": "input-1",
+        "pending_input_version": 1,
+        "answers": {"experience": "Five years"},
+    }
+    assert len(factory.sessions) == 2
+    assert factory.sessions[1].rollback_count == 1
+    assert factory.sessions[1].exited is True
+
+
+def test_recovery_before_wait_settlement_rematerializes_pending_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _FakeSessionFactory([_row(), []])
+    captures: dict[str, Any] = {
+        "checkpoint_pending_inputs": [_pending_input().model_dump(mode="json")],
+    }
+    _install_execution_fakes(
+        monkeypatch,
+        factory=factory,
+        states=iter([]),
+        captures=captures,
+    )
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, object()),
+        _settings(),
+    )
+
+    outcome = asyncio.run(
+        runner.run_attempt(
+            _claim(
+                attempt_count=2,
+                checkpoint_head=CheckpointHead(
+                    namespace="run:run-1:attempt:1",
+                    checkpoint_id="checkpoint-1",
+                    attempt_count=1,
+                    version=7,
+                ),
+            )
+        )
+    )
+
+    assert outcome.status is AttemptOutcomeStatus.WAITING
+    assert outcome.pending_input == _pending_input().model_dump(mode="json")
+    assert outcome.checkpoint_head_version == 8
+    assert outcome.budget["llm_requests"] == 1
+    assert captures.get("calls", []) == []
+    assert factory.sessions[1].rollback_count == 1
+
+
+def test_runnable_run_with_materialized_request_but_no_response_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _FakeSessionFactory([_row(), [_input_request()]])
+    captures: dict[str, Any] = {
+        "checkpoint_pending_inputs": [_pending_input().model_dump(mode="json")],
+    }
+    _install_execution_fakes(
+        monkeypatch,
+        factory=factory,
+        states=iter([]),
+        captures=captures,
+    )
+    runner = DurableAgentGraphRunner(
+        cast(AsyncSessionFactory, factory),
+        lambda: cast(Any, object()),
+        cast(Any, object()),
+        _settings(),
+    )
+
+    with pytest.raises(AgentRuntimeContextError, match="has no response"):
+        asyncio.run(
+            runner.run_attempt(
+                _claim(
+                    attempt_count=2,
+                    checkpoint_head=CheckpointHead(
+                        namespace="run:run-1:attempt:1",
+                        checkpoint_id="checkpoint-1",
+                        attempt_count=1,
+                        version=7,
+                    ),
+                )
+            )
+        )
+
+    assert captures.get("calls", []) == []
+
+
+def test_persisted_response_projection_resumes_real_langgraph_interrupt() -> None:
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from artifex.agent.contracts import (
+        AgentInputQuestion,
+        PlannerTurn,
+        PlannerTurnKind,
+        ProposedInputRequest,
+    )
+    from artifex.agent.planner import PlannedTurn
+    from artifex.llm import LLMUsage
+
+    class _InputThenFinalPlanner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def plan(self, _request: object) -> PlannedTurn:
+            self.calls += 1
+            if self.calls == 1:
+                turn = PlannerTurn(
+                    kind=PlannerTurnKind.INPUT_REQUEST,
+                    input_request=ProposedInputRequest(
+                        questions=(
+                            AgentInputQuestion(
+                                question_id="experience",
+                                prompt="Years of experience?",
+                            ),
+                        )
+                    ),
+                )
+            else:
+                turn = PlannerTurn(
+                    kind=PlannerTurnKind.FINAL,
+                    final_response="done after answer",
+                )
+            return PlannedTurn(
+                turn=turn,
+                usage=LLMUsage(requests=1),
+                model_name="fake",
+            )
+
+    async def exercise() -> None:
+        saver = InMemorySaver()
+        planner = _InputThenFinalPlanner()
+        graph = AgentQueryGraph(
+            cast(Any, planner),
+            F1B_TOOL_REGISTRY,
+            ToolCallPipeline(F1B_TOOL_REGISTRY, ToolAdmissionService()),
+            F1B_RUNTIME_CAPABILITIES,
+            checkpointer=saver,
+        )
+        request = runtime_module._run_request(_run(), _message(), _claim())
+        authorization = runtime_module._authorization_snapshot(
+            run=_run(),
+            message=_message(),
+            user=_user(),
+            workspace=_workspace(),
+            membership=_membership(),
+            claim=_claim(),
+            settings=_settings(),
+        )
+        config = {
+            "configurable": {
+                "thread_id": "run-1",
+                "checkpoint_ns": "",
+            }
+        }
+        interrupted = await graph.ainvoke_durable(
+            request,
+            authorization,
+            checkpoint_config=config,
+        )
+        pending = cast(dict[str, object], interrupted["pending_input"])
+        saved = await saver.aget_tuple(config)
+        assert saved is not None
+
+        response = runtime_module._input_response_content(
+            _input_response(
+                pending_input_id=cast(str, pending["pending_input_id"]),
+                pending_input_version=cast(
+                    int,
+                    pending["pending_input_version"],
+                ),
+            ),
+            pending_input=AgentInputRequest.model_validate(pending),
+            maximum_checkpoint_version=7,
+        )
+        assert "checkpoint_version" not in response
+
+        completed = await graph.ainvoke_durable(
+            request,
+            authorization,
+            checkpoint_config=saved.config,
+            resume=True,
+            resume_input=response,
+        )
+
+        assert completed["terminal_reason"] == TerminalReason.COMPLETED.value
+        assert completed["final_response"] == "done after answer"
+        assert planner.calls == 2
+
+    asyncio.run(exercise())
+
+
+def test_persisted_input_response_hash_mismatch_is_rejected() -> None:
+    message = _input_response()
+    message.content = {
+        **message.content,
+        "answers": {"experience": "tampered"},
+    }
+
+    with pytest.raises(AgentRuntimeContextError, match="content hash"):
+        runtime_module._input_response_content(
+            message,
+            pending_input=_pending_input(),
+            maximum_checkpoint_version=7,
+        )
+
+
+def test_input_response_checkpoint_binding_allows_retry_but_not_future_head() -> None:
+    response = runtime_module._input_response_content(
+        _input_response(checkpoint_version=7),
+        pending_input=_pending_input(),
+        maximum_checkpoint_version=9,
+    )
+    assert response["answers"] == {"experience": "Five years"}
+
+    with pytest.raises(AgentRuntimeContextError, match="does not match"):
+        runtime_module._input_response_content(
+            _input_response(checkpoint_version=10),
+            pending_input=_pending_input(),
+            maximum_checkpoint_version=9,
+        )
 
 
 def test_revoked_user_authorization_never_calls_planner() -> None:
@@ -483,6 +883,40 @@ def test_current_authorization_port_observes_role_revocation() -> None:
     assert factory.sessions[0].exited is True
 
 
+def test_current_authorization_port_signals_concurrent_cancel_only() -> None:
+    cancelling_run = _run()
+    cancelling_run.status = AgentRunStatus.CANCELLING.value
+    factory = _FakeSessionFactory([_row(run=cancelling_run)])
+    request = runtime_module._run_request(_run(), _message(), _claim())
+    previous = runtime_module._authorization_snapshot(
+        run=_run(),
+        message=_message(),
+        user=_user(),
+        workspace=_workspace(),
+        membership=_membership(role="owner"),
+        claim=_claim(),
+        settings=_settings(),
+    )
+    port = PostgresCurrentAgentAuthorizationPort(
+        cast(AsyncSessionFactory, factory),
+        _claim(),
+        _settings(),
+    )
+
+    with pytest.raises(
+        AgentRunCancellationRequestedError,
+        match="entered cancelling",
+    ):
+        asyncio.run(port.refresh(request, previous))
+
+    paused_run = _run()
+    paused_run.status = AgentRunStatus.PAUSED.value
+    with pytest.raises(AgentRuntimeContextError, match="status changed"):
+        runtime_module._run_request(paused_run, _message(), _claim())
+    assert factory.sessions[0].rollback_count == 1
+    assert factory.sessions[0].exited is True
+
+
 def test_identity_binding_mismatch_fails_before_graph(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -541,8 +975,18 @@ def test_api_key_and_unconfigured_development_actors_are_rejected() -> None:
     ("terminal_reason", "unsafe_error", "expected_status", "expected_error"),
     [
         (TerminalReason.COMPLETED, None, AttemptOutcomeStatus.COMPLETED, None),
-        (TerminalReason.WAITING_HUMAN, None, AttemptOutcomeStatus.WAITING, None),
-        (TerminalReason.WAITING_AI, None, AttemptOutcomeStatus.WAITING, None),
+        (
+            TerminalReason.WAITING_HUMAN,
+            None,
+            AttemptOutcomeStatus.FAILED,
+            "AGENT_WAIT_BOUNDARY_INVALID",
+        ),
+        (
+            TerminalReason.WAITING_AI,
+            None,
+            AttemptOutcomeStatus.FAILED,
+            "AGENT_WAIT_BOUNDARY_INVALID",
+        ),
         (
             TerminalReason.DENIED,
             "provider said token=secret",
@@ -579,6 +1023,59 @@ def test_terminal_reason_mapping_returns_full_state_and_safe_error(
     assert outcome.error == expected_error
     assert outcome.state == state
     assert outcome.budget == state["budget_state"]
+
+
+def test_interrupt_with_pending_input_returns_checkpoint_bound_waiting_outcome() -> (
+    None
+):
+    state = _completed_state()
+    state.update(
+        {
+            "final_response": None,
+            "terminal_reason": None,
+            "pending_input": {
+                "pending_input_id": "input-1",
+                "pending_input_version": 1,
+                "questions": [
+                    {
+                        "question_id": "experience",
+                        "prompt": "Years of experience?",
+                    }
+                ],
+            },
+            "__interrupt__": [object()],
+        }
+    )
+
+    outcome = runtime_module._attempt_outcome(
+        cast(Any, state),
+        checkpoint_head_version=11,
+    )
+
+    assert outcome.status is AttemptOutcomeStatus.WAITING
+    assert outcome.error is None
+    assert outcome.pending_input == AgentInputRequest.model_validate(
+        state["pending_input"]
+    ).model_dump(mode="json")
+    assert outcome.checkpoint_head_version == 11
+    assert outcome.final_response is None
+
+
+def test_interrupt_without_checkpoint_bound_pending_input_is_rejected() -> None:
+    state = _completed_state()
+    state.update(
+        {
+            "final_response": None,
+            "terminal_reason": None,
+            "__interrupt__": [object()],
+        }
+    )
+
+    with pytest.raises(AgentRuntimeContextError, match="invalid input wait"):
+        runtime_module._attempt_outcome(
+            cast(Any, state),
+            checkpoint_head_version=11,
+        )
 
 
 def test_cancelled_error_propagates_from_graph(

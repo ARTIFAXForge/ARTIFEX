@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 
@@ -10,7 +11,7 @@ async function loadExample(name) {
   return JSON.parse(await readFile(url, 'utf8'))
 }
 
-const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample] = await Promise.all([
+const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample] = await Promise.all([
   loadExample('data-source-list.json'),
   loadExample('import-task-list.json'),
   loadExample('import-task-items.json'),
@@ -20,6 +21,7 @@ const [sourceExample, importExample, importItemExample, jobExample, jobDetailExa
   loadExample('review-item-list.json'),
   loadExample('audit-logs.json'),
   loadExample('resume-parse.json'),
+  loadExample('resume-skill-candidate-list.json'),
 ])
 
 const now = () => new Date().toISOString()
@@ -326,6 +328,7 @@ const evidenceQualityReports = new Map([
   }],
 ])
 const skills = [...skillExample.data.items]
+const resumeSkillCandidates = resumeSkillCandidateExample.data.items.map((item) => ({ ...item }))
 const imports = [...importExample.data.items]
 const importItemsByTask = new Map(
   imports.map((task, index) => [
@@ -385,6 +388,16 @@ const learningPathRequestFields = new Set([
   'weekly_hours',
 ])
 const reviewRoles = new Set(['owner', 'admin', 'reviewer'])
+// Mirrors the SkillCategory schema in contracts/api/openapi.yaml.
+const skillCategories = new Set([
+  'software_development', 'data_ai', 'digital_tools', 'infrastructure_network',
+  'cybersecurity_privacy', 'hardware_automation', 'science_engineering',
+  'quantitative_methods', 'business_finance', 'sales_marketing',
+  'operations_supply_chain', 'service_customer', 'law_policy_compliance',
+  'quality_safety', 'domain_knowledge', 'design_creative', 'education_training',
+  'language_communication', 'interpersonal', 'management_leadership',
+  'physical_practical',
+])
 const reviewEditRoles = new Set(['owner', 'admin', 'data_manager'])
 const analysisRoles = new Set([
   'owner',
@@ -473,6 +486,270 @@ const invitations = new Map([
     },
   ],
 ])
+
+// Workspace governance state: the settings page reads and mutates these.
+const workspaceRecords = new Map([
+  ['ws_preview_primary', {
+    workspace_id: 'ws_preview_primary',
+    organization_id: 'org_preview',
+    name: '岗位研究',
+    slug: 'job-research',
+    reviewer_can_run_agent: false,
+  }],
+  ['ws_preview_sandbox', {
+    workspace_id: 'ws_preview_sandbox',
+    organization_id: 'org_preview',
+    name: '沙盒工作区',
+    slug: 'sandbox',
+    reviewer_can_run_agent: false,
+  }],
+  ['ws_preview_invited', {
+    workspace_id: 'ws_preview_invited',
+    organization_id: 'org_preview_invited',
+    name: '邀请验证区',
+    slug: 'invited',
+    reviewer_can_run_agent: false,
+  }],
+  ['ws_preview_bootstrap', {
+    workspace_id: 'ws_preview_bootstrap',
+    organization_id: 'org_preview_bootstrap',
+    name: '初始化工作区',
+    slug: 'bootstrap',
+    reviewer_can_run_agent: false,
+  }],
+])
+const workspaceApiKeys = new Map()
+const memberRequestFields = new Set(['email', 'role'])
+const apiKeyRequestFields = new Set(['name', 'role', 'expires_at'])
+const workspaceUpdateFields = new Set(['name', 'reviewer_can_run_agent'])
+const assignableRoles = new Set(['admin', 'data_manager', 'reviewer', 'analyst', 'viewer'])
+const apiKeyRoleValues = new Set(['data_manager', 'reviewer', 'analyst', 'viewer'])
+const memberManageRoles = new Set(['owner', 'admin'])
+// Mirrors Permission.AGENT_RUN: reviewer is excluded unless the workspace opts in.
+const agentRunRoles = new Set(['owner', 'admin', 'data_manager', 'analyst'])
+const agentSessions = new Map()
+const agentRuns = new Map()
+const agentRunEvents = new Map()
+const agentIdempotency = new Map()
+// Session 内的消息（含结构化追问与回答），前端首屏和断线恢复都读它。
+const agentSessionMessages = new Map()
+// Workspace 级持久事件日志与游标；WebSocket 只是这份日志的实时下行通道。
+const agentWorkspaceEvents = new Map()
+const agentStreamSequences = new Map()
+const agentStreamClients = new Set()
+const AGENT_STREAM_SCHEMA_VERSION = 'artifex-agent-stream/1.0'
+const AGENT_STREAM_HEARTBEAT_MS = 30000
+const agentAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_AUTOPLAY === '1'
+const agentRunRequestFields = new Set([
+  'workflow_name', 'workflow_version', 'purpose', 'mode', 'user_message', 'budget',
+])
+const defaultAgentBudget = {
+  max_turns: 8,
+  max_llm_requests: 12,
+  max_tool_calls: 16,
+  max_repeated_action: 2,
+}
+
+function canRunAgent(workspaceId, role) {
+  if (agentRunRoles.has(role)) return true
+  const record = workspaceRecords.get(workspaceId)
+  return role === 'reviewer' && Boolean(record?.reviewer_can_run_agent)
+}
+
+function nextWorkspaceStreamSequence(workspaceId) {
+  const next = (agentStreamSequences.get(workspaceId) ?? 0) + 1
+  agentStreamSequences.set(workspaceId, next)
+  return next
+}
+
+function appendAgentMessage(run, { role, messageType, content, pendingInputId = null }) {
+  const messages = agentSessionMessages.get(run.session_id) ?? []
+  const message = {
+    message_id: nextId('msg'),
+    session_id: run.session_id,
+    run_id: run.run_id,
+    sequence: messages.length + 1,
+    role,
+    message_type: messageType,
+    content_schema_version: '1.0',
+    content,
+    pending_input_id: pendingInputId,
+    created_at: now(),
+  }
+  agentSessionMessages.set(run.session_id, [...messages, message])
+  return message
+}
+
+/**
+ * Run 事件同时写入 Run 级序列和 Workspace 级 stream_sequence。前端只能从
+ * stream_sequence 恢复，两者不可互相替代，因此这里必须一次写全，不能只发其中一条。
+ */
+function appendAgentEvent(runId, eventType, payload = {}, message = null) {
+  const events = agentRunEvents.get(runId) ?? []
+  const sequence = events.length + 1
+  const run = agentRuns.get(runId)
+  const createdAt = now()
+  const streamSequence = run ? nextWorkspaceStreamSequence(run.workspace_id) : sequence
+  const event = {
+    event_id: nextId('evt'),
+    run_id: runId,
+    sequence,
+    stream_sequence: streamSequence,
+    event_type: eventType,
+    payload,
+    created_at: createdAt,
+  }
+  agentRunEvents.set(runId, [...events, event])
+  if (!run) return event
+
+  run.last_event_sequence = sequence
+  run.revision += 1
+  run.updated_at = createdAt
+  const workspaceEvent = {
+    event_id: event.event_id,
+    stream_sequence: streamSequence,
+    session_id: run.session_id,
+    run_id: runId,
+    run_sequence: sequence,
+    event_type: eventType,
+    run: {
+      run_id: run.run_id,
+      session_id: run.session_id,
+      status: run.status,
+      revision: run.revision,
+      last_event_sequence: sequence,
+    },
+    message,
+    payload,
+    occurred_at: createdAt,
+  }
+  const log = agentWorkspaceEvents.get(run.workspace_id) ?? []
+  agentWorkspaceEvents.set(run.workspace_id, [...log, workspaceEvent])
+  broadcastAgentEvent(run.workspace_id, workspaceEvent)
+  return event
+}
+
+/**
+ * 预览用的运行推进。真实后端由 AgentWorker 驱动，这里用定时器模拟
+ * queued -> running -> waiting_input -> (回答后) completed，
+ * 让本地预览能走通结构化追问闭环；它不代表真实 LangGraph 已经执行。
+ *
+ * 默认关闭：契约测试需要 Run 停在它显式推进到的状态，定时器会让断言变成时序赛跑。
+ * `npm run dev:mock` 会打开它，因为演示需要看到完整闭环。
+ */
+function scheduleAgentRunProgress(runId) {
+  if (!agentAutoplayEnabled) return
+  setTimeout(() => {
+    const run = agentRuns.get(runId)
+    if (!run || run.status !== 'queued') return
+    run.status = 'running'
+    appendAgentEvent(runId, 'run.started', {})
+
+    setTimeout(() => {
+      const current = agentRuns.get(runId)
+      if (!current || current.status !== 'running') return
+      const pendingInputId = nextId('pin')
+      current.status = 'waiting_input'
+      current.pending_input_id = pendingInputId
+      current.pending_input_version = 1
+      current.checkpoint_version = (current.checkpoint_version ?? 0) + 1
+      const questions = [
+        {
+          question_id: 'scope',
+          prompt: '这次任务要覆盖哪个岗位范围？',
+          options: ['仅当前岗位', '同领域全部岗位'],
+        },
+        {
+          question_id: 'evidence_threshold',
+          prompt: '证据置信度下限是多少？留空表示不额外过滤。',
+          options: [],
+        },
+      ]
+      const message = appendAgentMessage(current, {
+        role: 'assistant',
+        messageType: 'input_request',
+        content: { questions },
+        pendingInputId,
+      })
+      appendAgentEvent(runId, 'run.input_requested', {
+        pending_input_id: pendingInputId,
+        pending_input_version: 1,
+        checkpoint_version: current.checkpoint_version,
+      }, message)
+    }, 1200)
+  }, 600)
+}
+
+function encodeWebSocketFrame(payload) {
+  const data = Buffer.from(payload, 'utf8')
+  const length = data.length
+  let header
+  if (length < 126) {
+    header = Buffer.from([0x81, length])
+  } else if (length < 65536) {
+    header = Buffer.alloc(4)
+    header[0] = 0x81
+    header[1] = 126
+    header.writeUInt16BE(length, 2)
+  } else {
+    header = Buffer.alloc(10)
+    header[0] = 0x81
+    header[1] = 127
+    header.writeBigUInt64BE(BigInt(length), 2)
+  }
+  return Buffer.concat([header, data])
+}
+
+function sendStreamFrame(client, frame) {
+  if (client.socket.destroyed) return
+  try {
+    client.socket.write(encodeWebSocketFrame(JSON.stringify(frame)))
+  } catch {
+    agentStreamClients.delete(client)
+  }
+}
+
+function broadcastAgentEvent(workspaceId, workspaceEvent) {
+  for (const client of agentStreamClients) {
+    if (client.workspaceId !== workspaceId) continue
+    sendStreamFrame(client, {
+      type: 'agent.event',
+      schema_version: AGENT_STREAM_SCHEMA_VERSION,
+      event: workspaceEvent,
+    })
+  }
+}
+
+function workspaceEventHead(workspaceId) {
+  return agentStreamSequences.get(workspaceId) ?? 0
+}
+
+function workspaceMembers(workspaceId) {
+  const members = []
+  for (const user of usersById.values()) {
+    const access = user.workspaces?.find((item) => item.workspace_id === workspaceId)
+    if (!access) continue
+    members.push({
+      user_id: user.user_id,
+      email: user.email,
+      display_name: user.display_name,
+      role: access.role,
+      joined_at: user.created_at ?? '2026-07-01T00:00:00Z',
+    })
+  }
+  return members
+}
+
+function workspaceResponseData(record, role) {
+  return {
+    workspace_id: record.workspace_id,
+    organization_id: record.organization_id,
+    name: record.name,
+    slug: record.slug,
+    reviewer_can_run_agent: record.reviewer_can_run_agent,
+    role: role ?? null,
+  }
+}
 
 function addPreviewUser(user) {
   usersById.set(user.user_id, user)
@@ -862,14 +1139,215 @@ function ssoIdentityItems(user) {
   })
 }
 
+// 这组数据只服务于本地能力图谱的密集场景验证，不进入岗位目录、匹配结果或正式
+// 契约样例。12 个岗位族 × 9 个应用场景形成 108 个确定性岗位节点，加上契约样例
+// 后快照会超过 100 个岗位；它用于验证布局、筛选和 DOI 截断，不代表真实后端数据
+// 或冻结评测集。
+const previewGraphRoleSeeds = [
+  { key: 'ai_platform_engineer', name: 'AI 平台工程师', field: 'artificial_intelligence' },
+  { key: 'llm_application_engineer', name: '大模型应用工程师', field: 'artificial_intelligence' },
+  { key: 'machine_learning_engineer', name: '机器学习工程师', field: 'artificial_intelligence' },
+  { key: 'ai_product_engineer', name: 'AI 产品工程师', field: 'artificial_intelligence' },
+  { key: 'backend_platform_engineer', name: '后端平台工程师', field: 'software_engineering' },
+  { key: 'cloud_native_engineer', name: '云原生工程师', field: 'software_engineering' },
+  { key: 'security_engineer', name: '应用安全工程师', field: 'software_engineering' },
+  { key: 'quality_engineer', name: '质量工程师', field: 'software_engineering' },
+  { key: 'data_platform_engineer', name: '数据平台工程师', field: 'data_engineering' },
+  { key: 'analytics_engineer', name: '分析工程师', field: 'data_engineering' },
+  { key: 'data_governance_engineer', name: '数据治理工程师', field: 'data_engineering' },
+  { key: 'realtime_data_engineer', name: '实时数据工程师', field: 'data_engineering' },
+]
+
+const previewGraphScenarioSeeds = [
+  { key: 'smart_manufacturing', name: '智能制造' },
+  { key: 'financial_services', name: '金融服务' },
+  { key: 'healthcare', name: '医疗健康' },
+  { key: 'energy', name: '能源电力' },
+  { key: 'retail', name: '零售供应链' },
+  { key: 'public_services', name: '公共服务' },
+  { key: 'education', name: '教育培训' },
+  { key: 'transportation', name: '交通物流' },
+  { key: 'enterprise_services', name: '企业服务' },
+]
+
+const previewGraphLevels = ['intern', 'junior', 'intermediate', 'senior', 'expert']
+
+const previewGraphSkills = [
+  { skill_id: 'skill_preview_typescript', name: 'TypeScript', category: 'software_development' },
+  { skill_id: 'skill_preview_fastapi', name: 'FastAPI', category: 'software_development' },
+  { skill_id: 'skill_preview_llm_evaluation', name: '大模型评测', category: 'data_ai' },
+  { skill_id: 'skill_preview_vector_search', name: '向量检索', category: 'data_ai' },
+  { skill_id: 'skill_preview_data_visualization', name: '数据可视化', category: 'digital_tools' },
+  { skill_id: 'skill_preview_kubernetes', name: 'Kubernetes', category: 'infrastructure_network' },
+  { skill_id: 'skill_preview_zero_trust', name: '零信任架构', category: 'cybersecurity_privacy' },
+  { skill_id: 'skill_preview_edge_computing', name: '边缘计算', category: 'hardware_automation' },
+  { skill_id: 'skill_preview_systems_engineering', name: '系统工程', category: 'science_engineering' },
+  { skill_id: 'skill_preview_statistics', name: '统计建模', category: 'quantitative_methods' },
+  { skill_id: 'skill_preview_business_analysis', name: '业务分析', category: 'business_finance' },
+  { skill_id: 'skill_preview_growth_analysis', name: '增长分析', category: 'sales_marketing' },
+  { skill_id: 'skill_preview_supply_chain', name: '供应链优化', category: 'operations_supply_chain' },
+  { skill_id: 'skill_preview_customer_success', name: '客户成功', category: 'service_customer' },
+  { skill_id: 'skill_preview_data_compliance', name: '数据合规', category: 'law_policy_compliance' },
+  { skill_id: 'skill_preview_quality_assurance', name: '质量保障', category: 'quality_safety' },
+  { skill_id: 'skill_preview_industry_research', name: '行业研究', category: 'domain_knowledge' },
+]
+
+const previewGraphJobs = previewGraphScenarioSeeds.flatMap((scenario, scenarioIndex) => (
+  previewGraphRoleSeeds.map((role, roleIndex) => {
+    const index = scenarioIndex * previewGraphRoleSeeds.length + roleIndex
+    const ordinal = String(index + 1).padStart(3, '0')
+    return {
+      job_id: `job_preview_density_${ordinal}`,
+      job_name: `${role.name}（${scenario.name}）`,
+      normalized_name: `preview_${role.key}_${scenario.key}`,
+      field: role.field,
+      level: previewGraphLevels[index % previewGraphLevels.length],
+      status: 'published',
+      confidence: Number((0.78 + (index % 15) * 0.01).toFixed(2)),
+      updated_at: `2026-08-${String((index % 15) + 1).padStart(2, '0')}T08:00:00+08:00`,
+      preview_fixture: true,
+    }
+  })
+))
+
+function previewGraphSkillLinks(index) {
+  const evidenceId = `ev_preview_density_${String(index + 1).padStart(3, '0')}`
+  const offsets = [0, 3, 7, 11]
+  return offsets.map((offset, linkIndex) => {
+    const skill = previewGraphSkills[(index + offset) % previewGraphSkills.length]
+    return {
+      skill_id: skill.skill_id,
+      requirement_type: linkIndex === offsets.length - 1 ? 'preferred' : 'required',
+      weight: Number((0.9 - linkIndex * 0.11).toFixed(2)),
+      confidence: Number((0.94 - ((index + linkIndex) % 8) * 0.02).toFixed(2)),
+      evidence_ids: [evidenceId],
+    }
+  })
+}
+
+// 预览用的技能目录。skill_langgraph 只出现在 job-detail.json 的 preferred_skills 中，
+// 没有进入 skill-list.json，这里补齐它的节点属性，避免图谱出现无属性的悬空技能。
+const graphSkillCatalog = new Map([
+  ...skills.map((skill) => [skill.skill_id, {
+    skill_id: skill.skill_id,
+    name: skill.skill_name,
+    normalized_name: skill.normalized_name,
+    category: skill.category,
+    description: skill.description,
+    status: skill.status,
+  }]),
+  ['skill_langgraph', {
+    skill_id: 'skill_langgraph',
+    name: 'LangGraph',
+    normalized_name: 'langgraph',
+    category: 'data_ai',
+    description: '面向有状态智能体编排的图执行框架。',
+    status: 'published',
+  }],
+  ['skill_spring_boot', {
+    skill_id: 'skill_spring_boot',
+    name: 'Spring Boot',
+    normalized_name: 'spring_boot',
+    category: 'software_development',
+    description: 'Java 生态的应用框架，常用于后端服务开发。',
+    status: 'published',
+  }],
+  ['skill_postgresql', {
+    skill_id: 'skill_postgresql',
+    name: 'PostgreSQL',
+    normalized_name: 'postgresql',
+    category: 'infrastructure_network',
+    description: '开源关系型数据库。',
+    status: 'published',
+  }],
+  ...previewGraphSkills.map((skill) => [skill.skill_id, {
+    ...skill,
+    normalized_name: skill.skill_id.replace(/^skill_preview_/, ''),
+    description: '仅用于本地前端密集图谱预览的技能节点。',
+    status: 'published',
+  }]),
+])
+
+// 证据目录。text_span 与 source 均取自 contracts/api/examples/job-detail.json 的既有样本，
+// 不构造额外的“已核实”事实。
+const graphEvidenceCatalog = new Map([
+  ['ev_001', { evidence_id: 'ev_001', segment_id: 'seg_python_requirement', text_span: '熟悉 Python，有大模型应用开发经验', confidence: 0.94, source_id: 'src_job_board_001', raw_posting_id: 'raw_job_001', external_id: 'jd_001', source_url: 'https://example.com/jobs/001' }],
+  ['ev_002', { evidence_id: 'ev_002', segment_id: 'seg_rag_requirement', text_span: '负责检索增强生成链路的搭建与调优', confidence: 0.92, source_id: 'src_job_board_001', raw_posting_id: 'raw_job_001', external_id: 'jd_001', source_url: 'https://example.com/jobs/001' }],
+  ['ev_003', { evidence_id: 'ev_003', segment_id: 'seg_langgraph_preferred', text_span: '有 LangGraph 等智能体编排框架经验者优先', confidence: 0.86, source_id: 'src_report_001', raw_posting_id: 'raw_job_002', external_id: 'jd_002', source_url: 'https://example.com/reports/001' }],
+  ['ev_004', { evidence_id: 'ev_004', segment_id: 'seg_spring_requirement', text_span: '精通 Spring Boot 微服务开发', confidence: 0.9, source_id: 'src_job_board_001', raw_posting_id: 'raw_job_003', external_id: 'jd_003', source_url: 'https://example.com/jobs/003' }],
+  ['ev_005', { evidence_id: 'ev_005', segment_id: 'seg_pg_requirement', text_span: '熟悉 PostgreSQL 索引与查询优化', confidence: 0.88, source_id: 'src_job_board_001', raw_posting_id: 'raw_job_003', external_id: 'jd_003', source_url: 'https://example.com/jobs/003' }],
+  ...previewGraphJobs.map((job, index) => {
+    const evidenceId = `ev_preview_density_${String(index + 1).padStart(3, '0')}`
+    const source = dataSources[index % dataSources.length]
+    const skillNames = previewGraphSkillLinks(index)
+      .map((link) => graphSkillCatalog.get(link.skill_id)?.name)
+      .filter(Boolean)
+      .join('、')
+    return [evidenceId, {
+      evidence_id: evidenceId,
+      segment_id: `seg_preview_density_${String(index + 1).padStart(3, '0')}`,
+      text_span: `本地密集预览样本：${job.job_name}涉及${skillNames}。`,
+      confidence: job.confidence,
+      source_id: source.source_id,
+      raw_posting_id: `raw_preview_density_${String(index + 1).padStart(3, '0')}`,
+      external_id: `preview-jd-${String(index + 1).padStart(3, '0')}`,
+      source_url: `${source.base_url ?? 'https://example.com'}/preview-density/${index + 1}`,
+    }]
+  }),
+])
+
+// 岗位与技能的关系表。必须区分 required / preferred：真实 Neo4j 分别投影为 REQUIRES 与 PREFERS。
+const graphJobSkillLinks = new Map([
+  ['job_ai_application_engineer', [
+    { skill_id: 'skill_python', requirement_type: 'required', weight: 0.9, confidence: 0.94, evidence_ids: ['ev_001'] },
+    { skill_id: 'skill_rag', requirement_type: 'required', weight: 0.85, confidence: 0.92, evidence_ids: ['ev_002'] },
+    { skill_id: 'skill_langgraph', requirement_type: 'preferred', weight: 0.6, confidence: 0.86, evidence_ids: ['ev_003'] },
+  ]],
+  ['job_java_backend_engineer', [
+    { skill_id: 'skill_spring_boot', requirement_type: 'required', weight: 0.88, confidence: 0.9, evidence_ids: ['ev_004'] },
+    { skill_id: 'skill_postgresql', requirement_type: 'required', weight: 0.76, confidence: 0.88, evidence_ids: ['ev_005'] },
+    { skill_id: 'skill_python', requirement_type: 'preferred', weight: 0.45, confidence: 0.8, evidence_ids: ['ev_001'] },
+  ]],
+  ...previewGraphJobs.map((job, index) => [job.job_id, previewGraphSkillLinks(index)]),
+])
+
+const graphSnapshotJobs = [...jobs, ...previewGraphJobs]
+
+const graphJobVersionId = (jobId) => `jv_${jobId.replace(/^job_/, '')}_current`
+const relationshipTypeForRequirement = (requirementType) => (requirementType === 'preferred' ? 'PREFERS' : 'REQUIRES')
+
+function graphSkillLinksFor(jobId) {
+  return graphJobSkillLinks.get(jobId) ?? []
+}
+
+function graphEvidenceEdgesFor(jobId) {
+  const evidenceIds = [...new Set(graphSkillLinksFor(jobId).flatMap((link) => link.evidence_ids))]
+  return evidenceIds.flatMap((evidenceId) => {
+    const evidence = graphEvidenceCatalog.get(evidenceId)
+    if (!evidence) return []
+    const source = dataSources.find((item) => item.source_id === evidence.source_id) ?? null
+    return [{
+      evidence: { evidence_id: evidence.evidence_id, segment_id: evidence.segment_id, text_span: evidence.text_span, confidence: evidence.confidence },
+      source: source ? { source_id: source.source_id, name: source.name, source_type: source.source_type, trust_level: source.trust_level, status: source.status } : null,
+    }]
+  })
+}
+
 function graphJob(jobId) {
   const job = jobs.find((item) => item.job_id === jobId)
   if (!job) return null
   return {
     job: { job_id: job.job_id, name: job.job_name, field: job.field, level: job.level, status: job.status },
     field: { code: job.field, display_name: fields.find((item) => item.code === job.field)?.display_name ?? job.field },
-    skills: [{ relationship: { type: 'requires_skill', weight: 0.9, confidence: 0.94 }, skill: { skill_id: 'skill_python', name: 'Python' } }, { relationship: { type: 'requires_skill', weight: 0.82, confidence: 0.9 }, skill: { skill_id: 'skill_rag', name: 'RAG' } }],
-    evidences: [{ evidence: { evidence_id: 'ev_preview_001', text_span: '熟悉 Python 与检索增强生成' }, source: { source_id: 'src_job_board_001', name: '示例招聘网站' } }],
+    skills: graphSkillLinksFor(job.job_id).flatMap((link) => {
+      const skill = graphSkillCatalog.get(link.skill_id)
+      if (!skill) return []
+      return [{
+        relationship: { type: relationshipTypeForRequirement(link.requirement_type), weight: link.weight, confidence: link.confidence, evidence_ids: link.evidence_ids },
+        skill: { skill_id: skill.skill_id, name: skill.name, category: skill.category },
+      }]
+    }),
+    evidences: graphEvidenceEdgesFor(job.job_id),
   }
 }
 
@@ -877,11 +1355,150 @@ function graphField(fieldCode) {
   const field = fields.find((item) => item.code === fieldCode)
   if (!field) return null
   const fieldJobs = jobs.filter((item) => item.field === field.code)
+  const seenSkillIds = new Set()
   return {
     field: { code: field.code, display_name: field.display_name, description: field.description },
     jobs: fieldJobs.map((job) => ({ job_id: job.job_id, name: job.job_name, level: job.level, status: job.status })),
-    skill_edges: [{ relationship: { type: 'requires_skill', weight: 0.84, confidence: 0.91 }, skill: { skill_id: 'skill_python', name: 'Python' } }],
-    evidences_by_job: Object.fromEntries(fieldJobs.map((job) => [job.job_id, []])),
+    skill_edges: fieldJobs.flatMap((job) => graphSkillLinksFor(job.job_id).flatMap((link) => {
+      if (seenSkillIds.has(link.skill_id)) return []
+      const skill = graphSkillCatalog.get(link.skill_id)
+      if (!skill) return []
+      seenSkillIds.add(link.skill_id)
+      return [{
+        relationship: { type: relationshipTypeForRequirement(link.requirement_type), weight: link.weight, confidence: link.confidence, job_id: job.job_id },
+        skill: { skill_id: skill.skill_id, name: skill.name, category: skill.category },
+      }]
+    })),
+    evidences_by_job: Object.fromEntries(fieldJobs.map((job) => [job.job_id, graphEvidenceEdgesFor(job.job_id)])),
+  }
+}
+
+// 按真实 Neo4j 投影（database/neo4j/queries/replace_job_projection.cypher）生成快照内容：
+// 节点 Job / Field / Skill / Evidence / Source，关系 BELONGS_TO_FIELD / REQUIRES / PREFERS /
+// SUPPORTED_BY / FROM_SOURCE。stats 必须由实际内容统计得出，不能与 nodes/edges 不一致。
+function buildGraphSnapshotContent() {
+  const nodes = []
+  const edges = []
+  const elementIdByKey = new Map()
+  let elementSeq = 0
+  let relationshipSeq = 0
+
+  const addNode = (key, labels, properties) => {
+    const existing = elementIdByKey.get(key)
+    if (existing) return existing
+    elementSeq += 1
+    const elementId = `4:preview:${elementSeq}`
+    elementIdByKey.set(key, elementId)
+    nodes.push({ element_id: elementId, labels, properties })
+    return elementId
+  }
+
+  const edgeKeys = new Set()
+  const addEdge = (sourceElementId, targetElementId, relType, properties) => {
+    const edgeKey = [
+      sourceElementId,
+      targetElementId,
+      relType,
+      properties.edge_id ?? '',
+      properties.skill_id ?? '',
+      properties.raw_posting_id ?? '',
+    ].join('|')
+    if (edgeKeys.has(edgeKey)) return
+    edgeKeys.add(edgeKey)
+    relationshipSeq += 1
+    edges.push({
+      source_element_id: sourceElementId,
+      target_element_id: targetElementId,
+      relationship_id: `5:preview:${relationshipSeq}`,
+      rel_type: relType,
+      properties: { ...properties, type: relType },
+    })
+  }
+
+  for (const job of graphSnapshotJobs) {
+    const jobVersionId = graphJobVersionId(job.job_id)
+    const jobElementId = addNode(`Job:${job.job_id}`, ['Job'], {
+      job_id: job.job_id,
+      job_version_id: jobVersionId,
+      name: job.job_name,
+      normalized_name: job.normalized_name,
+      field: job.field,
+      level: job.level,
+      status: job.status,
+      confidence: job.confidence,
+      ...(job.preview_fixture ? { preview_fixture: true } : {}),
+    })
+
+    const field = fields.find((item) => item.code === job.field)
+    if (field) {
+      const fieldElementId = addNode(`Field:${field.code}`, ['Field'], {
+        code: field.code,
+        display_name: field.display_name,
+        description: field.description,
+        status: field.status,
+      })
+      addEdge(jobElementId, fieldElementId, 'BELONGS_TO_FIELD', { job_version_id: jobVersionId })
+    }
+
+    for (const link of graphSkillLinksFor(job.job_id)) {
+      const skill = graphSkillCatalog.get(link.skill_id)
+      if (!skill) continue
+      const skillElementId = addNode(`Skill:${skill.skill_id}`, ['Skill'], { ...skill })
+      addEdge(jobElementId, skillElementId, relationshipTypeForRequirement(link.requirement_type), {
+        edge_id: `${jobVersionId}:${link.skill_id}`,
+        job_version_id: jobVersionId,
+        weight: link.weight,
+        confidence: link.confidence,
+        evidence_ids: link.evidence_ids,
+      })
+
+      for (const evidenceId of link.evidence_ids) {
+        const evidence = graphEvidenceCatalog.get(evidenceId)
+        if (!evidence) continue
+        const evidenceElementId = addNode(`Evidence:${evidence.evidence_id}`, ['Evidence'], {
+          evidence_id: evidence.evidence_id,
+          segment_id: evidence.segment_id,
+          text_span: evidence.text_span,
+          confidence: evidence.confidence,
+        })
+        addEdge(jobElementId, evidenceElementId, 'SUPPORTED_BY', {
+          edge_id: `${jobVersionId}:${link.skill_id}:${evidence.evidence_id}`,
+          job_version_id: jobVersionId,
+          job_version_skill_id: `${jobVersionId}:${link.skill_id}`,
+          skill_id: link.skill_id,
+          confidence: evidence.confidence,
+        })
+
+        const source = dataSources.find((item) => item.source_id === evidence.source_id)
+        if (!source) continue
+        const sourceElementId = addNode(`Source:${source.source_id}`, ['Source'], {
+          source_id: source.source_id,
+          name: source.name,
+          source_type: source.source_type,
+          trust_level: source.trust_level,
+          status: source.status,
+        })
+        addEdge(evidenceElementId, sourceElementId, 'FROM_SOURCE', {
+          raw_posting_id: evidence.raw_posting_id,
+          external_id: evidence.external_id,
+          source_url: evidence.source_url,
+        })
+      }
+    }
+  }
+
+  const countLabel = (label) => nodes.filter((node) => node.labels.includes(label)).length
+  return {
+    nodes,
+    edges,
+    stats: {
+      job_count: countLabel('Job'),
+      skill_count: countLabel('Skill'),
+      field_count: countLabel('Field'),
+      evidence_count: countLabel('Evidence'),
+      source_count: countLabel('Source'),
+      edge_count: edges.length,
+    },
   }
 }
 
@@ -1979,6 +2596,519 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
   }
 
+  if (parts[0] === 'agent') {
+    const workspaceId = access.workspace.workspace_id
+    if (!canRunAgent(workspaceId, access.workspace.role)) {
+      return fail(403, 'HTTP_403', '当前角色没有 Agent 运行权限')
+    }
+
+    if (method === 'POST' && parts[1] === 'sessions' && parts.length === 2) {
+      if (body !== null && typeof body === 'object' && !Array.isArray(body) &&
+        Object.keys(body).some((field) => field !== 'title')) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const session = {
+        session_id: nextId('sess'),
+        workspace_id: workspaceId,
+        created_by_actor_id: access.user.user_id,
+        title: typeof body?.title === 'string' && body.title.trim() ? body.title.trim() : null,
+        created_at: now(),
+        updated_at: now(),
+      }
+      agentSessions.set(session.session_id, session)
+      return { status: 201, body: ok(session, 'req_preview_agent_session') }
+    }
+
+    if (method === 'POST' && parts[1] === 'sessions' && parts[3] === 'runs' && parts.length === 4) {
+      const session = agentSessions.get(decodeURIComponent(parts[2]))
+      if (!session || session.workspace_id !== workspaceId) {
+        return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
+      }
+      const idempotencyKey = request.headers['idempotency-key']
+      if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200) {
+        return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key')
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => !agentRunRequestFields.has(field)) ||
+        typeof body.workflow_name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(body.workflow_name) ||
+        typeof body.workflow_version !== 'string' || !/^[1-9][0-9]*(?:\.[0-9]+){0,2}$/.test(body.workflow_version) ||
+        typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 20000 ||
+        typeof body.user_message !== 'string' || !body.user_message.trim() || body.user_message.length > 20000 ||
+        (body.mode !== undefined && body.mode !== 'ask_me')) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+
+      const existingRunId = agentIdempotency.get(idempotencyKey)
+      if (existingRunId) {
+        const existing = agentRuns.get(existingRunId)
+        if (existing) {
+          if (existing.purpose !== body.purpose.trim()) {
+            return fail(409, 'AGENT_RUN_IDEMPOTENCY_CONFLICT', '幂等键已用于不同的请求')
+          }
+          return { status: 202, body: ok(existing, 'req_preview_agent_run_replay') }
+        }
+      }
+
+      const runId = nextId('run')
+      const run = {
+        run_id: runId,
+        session_id: session.session_id,
+        supervision_session_id: nextId('sup'),
+        workspace_id: workspaceId,
+        created_by_actor_id: access.user.user_id,
+        workflow_name: body.workflow_name,
+        workflow_version: body.workflow_version,
+        purpose: body.purpose.trim(),
+        requested_mode: 'ask_me',
+        effective_mode: 'ask_me',
+        status: 'queued',
+        revision: 1,
+        command_sequence: 0,
+        last_event_sequence: 0,
+        pending_input_id: null,
+        pending_input_version: null,
+        checkpoint_version: null,
+        budget_limits: { ...defaultAgentBudget, ...(body.budget ?? {}) },
+        budget_usage: { turns: 0, llm_requests: 0, input_tokens: 0, output_tokens: 0, tool_calls: 0 },
+        terminal_reason: null,
+        error_code: null,
+        created_at: now(),
+        updated_at: now(),
+      }
+      agentRuns.set(runId, run)
+      agentRunEvents.set(runId, [])
+      agentIdempotency.set(idempotencyKey, runId)
+      const userMessage = appendAgentMessage(run, {
+        role: 'user',
+        messageType: 'user_message',
+        content: { text: body.user_message.trim() },
+      })
+      appendAgentEvent(runId, 'run.created', { purpose: run.purpose }, userMessage)
+      scheduleAgentRunProgress(runId)
+      return { status: 202, body: ok(run, 'req_preview_agent_run') }
+    }
+
+    if (method === 'GET' && parts[1] === 'sessions' && parts[3] === 'messages' && parts.length === 4) {
+      const session = agentSessions.get(decodeURIComponent(parts[2]))
+      if (!session || session.workspace_id !== workspaceId) {
+        return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
+      }
+      const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
+      const limit = Math.max(1, Math.min(200, Number(requestUrl.searchParams.get('limit') ?? '100')))
+      const all = agentSessionMessages.get(session.session_id) ?? []
+      const pending = all.filter((item) => item.sequence > afterSequence)
+      const items = pending.slice(0, limit)
+      return {
+        status: 200,
+        body: ok({
+          items,
+          after_sequence: afterSequence,
+          next_after_sequence: items.length > 0 ? items[items.length - 1].sequence : afterSequence,
+          has_more: pending.length > items.length,
+        }, 'req_preview_agent_messages'),
+      }
+    }
+
+    if (method === 'GET' && parts[1] === 'events' && parts.length === 2) {
+      const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
+      const limit = Math.max(1, Math.min(200, Number(requestUrl.searchParams.get('limit') ?? '100')))
+      const all = agentWorkspaceEvents.get(workspaceId) ?? []
+      const pending = all.filter((item) => item.stream_sequence > afterSequence)
+      const items = pending.slice(0, limit)
+      return {
+        status: 200,
+        body: ok({
+          items,
+          after_sequence: afterSequence,
+          next_after_sequence: items.length > 0 ? items[items.length - 1].stream_sequence : afterSequence,
+          has_more: pending.length > items.length,
+          head_sequence: workspaceEventHead(workspaceId),
+        }, 'req_preview_agent_workspace_events'),
+      }
+    }
+
+    if (parts[1] === 'runs' && parts[2]) {
+      const run = agentRuns.get(decodeURIComponent(parts[2]))
+      if (!run || run.workspace_id !== workspaceId) {
+        return fail(404, 'AGENT_RUN_NOT_FOUND', 'Agent Run 不存在')
+      }
+
+      if (method === 'GET' && parts.length === 3) {
+        return { status: 200, body: ok(run, 'req_preview_agent_run_detail') }
+      }
+
+      if (method === 'GET' && parts[3] === 'events' && parts.length === 4) {
+        const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
+        const limit = Math.max(1, Math.min(200, Number(requestUrl.searchParams.get('limit') ?? '100')))
+        const all = agentRunEvents.get(run.run_id) ?? []
+        const pending = all.filter((event) => event.sequence > afterSequence)
+        const items = pending.slice(0, limit)
+        return {
+          status: 200,
+          body: ok({
+            items,
+            after_sequence: afterSequence,
+            next_after_sequence: items.length > 0 ? items[items.length - 1].sequence : afterSequence,
+            has_more: pending.length > items.length,
+          }, 'req_preview_agent_events'),
+        }
+      }
+
+      if (method === 'POST' && parts[3] === 'messages' && parts.length === 4) {
+        const idempotencyKey = request.headers['idempotency-key']
+        if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200) {
+          return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key')
+        }
+        // 幂等重放：同一个键重复提交返回当前 Run，不重复推进状态。
+        if (agentIdempotency.has(idempotencyKey)) {
+          return { status: 202, body: ok(run, 'req_preview_agent_answer_replay') }
+        }
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          typeof body.pending_input_id !== 'string' ||
+          typeof body.pending_input_version !== 'number' ||
+          typeof body.expected_checkpoint_version !== 'number' ||
+          body.answers === null || typeof body.answers !== 'object' || Array.isArray(body.answers)) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        if (run.status !== 'waiting_input' || !run.pending_input_id) {
+          return fail(409, 'AGENT_RUN_CONFLICT', '当前运行没有等待回答的追问')
+        }
+        // 追问身份必须完全匹配，否则说明界面渲染的是过期的挂起点。
+        if (body.pending_input_id !== run.pending_input_id ||
+          body.pending_input_version !== run.pending_input_version ||
+          body.expected_checkpoint_version !== run.checkpoint_version) {
+          return fail(409, 'AGENT_PENDING_INPUT_CONFLICT', '追问已过期，请重新读取运行状态')
+        }
+
+        agentIdempotency.set(idempotencyKey, run.run_id)
+        const answerMessage = appendAgentMessage(run, {
+          role: 'user',
+          messageType: 'input_response',
+          content: { answers: body.answers },
+          pendingInputId: run.pending_input_id,
+        })
+        const answeredInputId = run.pending_input_id
+        run.status = 'running'
+        run.pending_input_id = null
+        run.pending_input_version = null
+        appendAgentEvent(run.run_id, 'run.input_received', { pending_input_id: answeredInputId }, answerMessage)
+
+        setTimeout(() => {
+          const current = agentRuns.get(run.run_id)
+          if (!current || current.status !== 'running') return
+          const summary = appendAgentMessage(current, {
+            role: 'assistant',
+            messageType: 'assistant_message',
+            content: { text: '预览运行已结束。本地预览不执行真实工具调用，也不写入任何业务数据。' },
+          })
+          current.status = 'completed'
+          current.terminal_reason = 'completed'
+          appendAgentEvent(current.run_id, 'run.completed', {}, summary)
+        }, 900)
+
+        return { status: 202, body: ok(run, 'req_preview_agent_answer') }
+      }
+
+      if (method === 'POST' && parts.length === 4) {
+        const terminal = new Set(['completed', 'failed', 'cancelled', 'manual_repair'])
+        const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : null
+        const controlKey = request.headers['idempotency-key']
+        if (typeof controlKey !== 'string' || !controlKey.trim() || controlKey.length > 200) {
+          return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key')
+        }
+        if (body !== null && typeof body === 'object' && !Array.isArray(body) &&
+          Object.keys(body).some((field) => field !== 'reason')) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+
+        if (parts[3] === 'pause') {
+          if (terminal.has(run.status) || run.status === 'paused') {
+            return fail(409, 'AGENT_RUN_CONFLICT', '当前状态不允许暂停')
+          }
+          run.status = 'paused'
+          run.command_sequence += 1
+          appendAgentEvent(run.run_id, 'run.paused', reason ? { reason } : {})
+          return { status: 200, body: ok(run, 'req_preview_agent_pause') }
+        }
+
+        if (parts[3] === 'resume') {
+          if (run.status !== 'paused') {
+            return fail(409, 'AGENT_RUN_CONFLICT', '只有已暂停的运行可以恢复')
+          }
+          run.status = 'running'
+          run.command_sequence += 1
+          appendAgentEvent(run.run_id, 'run.resumed', reason ? { reason } : {})
+          return { status: 200, body: ok(run, 'req_preview_agent_resume') }
+        }
+
+        if (parts[3] === 'cancel') {
+          if (terminal.has(run.status)) {
+            return fail(409, 'AGENT_RUN_CONFLICT', '运行已结束')
+          }
+          run.status = 'cancelled'
+          run.terminal_reason = reason ?? 'cancelled_by_user'
+          run.command_sequence += 1
+          appendAgentEvent(run.run_id, 'run.cancelled', reason ? { reason } : {})
+          return { status: 200, body: ok(run, 'req_preview_agent_cancel') }
+        }
+      }
+    }
+  }
+
+  if (parts[0] === 'workspaces' && parts[1]) {
+    const targetId = decodeURIComponent(parts[1])
+    const record = workspaceRecords.get(targetId)
+    const targetAccess = access.user.workspaces.find(
+      (item) => item.workspace_id === targetId,
+    )
+    if (!record || !targetAccess) {
+      return fail(404, 'HTTP_404', 'Workspace 不存在')
+    }
+    const role = targetAccess.role
+
+    if (method === 'GET' && parts.length === 2) {
+      return { status: 200, body: ok(workspaceResponseData(record, role), 'req_preview_workspace') }
+    }
+
+    if (method === 'PATCH' && parts.length === 2) {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能配置工作区')
+      if (
+        body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => !workspaceUpdateFields.has(field)) ||
+        (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 200)) ||
+        (body.reviewer_can_run_agent !== undefined && typeof body.reviewer_can_run_agent !== 'boolean')
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      if (body.name !== undefined) {
+        record.name = body.name.trim()
+        for (const user of usersById.values()) {
+          const item = user.workspaces?.find((entry) => entry.workspace_id === targetId)
+          if (item) item.workspace_name = record.name
+        }
+      }
+      if (body.reviewer_can_run_agent !== undefined) {
+        record.reviewer_can_run_agent = body.reviewer_can_run_agent
+      }
+      return { status: 200, body: ok(workspaceResponseData(record, role), 'req_preview_workspace_updated') }
+    }
+
+    if (method === 'DELETE' && parts.length === 2) {
+      if (role !== 'owner') return fail(403, 'HTTP_403', '只有所有者可以删除工作区')
+      workspaceRecords.delete(targetId)
+      workspaceApiKeys.delete(targetId)
+      for (const user of usersById.values()) {
+        if (!user.workspaces) continue
+        const index = user.workspaces.findIndex((entry) => entry.workspace_id === targetId)
+        if (index >= 0) user.workspaces.splice(index, 1)
+      }
+      return { status: 204 }
+    }
+
+    if (method === 'POST' && parts[2] === 'transfer' && parts.length === 3) {
+      if (role !== 'owner') return fail(403, 'HTTP_403', '只有所有者可以移交工作区')
+      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => field !== 'target_user_id') ||
+        typeof body.target_user_id !== 'string' || !body.target_user_id.trim()) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const target = usersById.get(body.target_user_id.trim())
+      const targetMembership = target?.workspaces?.find((entry) => entry.workspace_id === targetId)
+      if (!target || !targetMembership) return fail(404, 'HTTP_404', '目标成员不存在')
+      if (target.user_id === access.user.user_id) {
+        return fail(409, 'HTTP_409', '不能把所有权移交给自己')
+      }
+      targetMembership.role = 'owner'
+      targetAccess.role = 'admin'
+      return { status: 204 }
+    }
+
+    if (parts[2] === 'members') {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能管理成员')
+
+      if (method === 'GET' && parts.length === 3) {
+        return { status: 200, body: ok(workspaceMembers(targetId), 'req_preview_members') }
+      }
+
+      if (parts[3] && parts.length === 4) {
+        const memberId = decodeURIComponent(parts[3])
+        const member = usersById.get(memberId)
+        const membership = member?.workspaces?.find((entry) => entry.workspace_id === targetId)
+        if (!member || !membership) return fail(404, 'HTTP_404', '成员不存在')
+        if (membership.role === 'owner') {
+          return fail(409, 'HTTP_409', '所有者角色只能通过移交变更')
+        }
+
+        if (method === 'PATCH') {
+          if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+            Object.keys(body).some((field) => field !== 'role') ||
+            !assignableRoles.has(body.role)) {
+            return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+          }
+          membership.role = body.role
+          return { status: 204 }
+        }
+
+        if (method === 'DELETE') {
+          member.workspaces.splice(member.workspaces.indexOf(membership), 1)
+          return { status: 204 }
+        }
+      }
+    }
+
+    if (method === 'POST' && parts[2] === 'invitations' && parts.length === 3) {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能邀请成员')
+      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((field) => !memberRequestFields.has(field)) ||
+        typeof body.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
+        !assignableRoles.has(body.role)) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const email = body.email.trim()
+      const existing = usersByEmail.get(email.toLowerCase())
+      if (existing?.workspaces?.some((entry) => entry.workspace_id === targetId)) {
+        return fail(409, 'HTTP_409', '该账号已经是工作区成员')
+      }
+      const token = nextId('invitation-token')
+      invitations.set(token, {
+        email,
+        role: body.role,
+        workspace: {
+          organization_id: record.organization_id,
+          organization_name: targetAccess.organization_name,
+          workspace_id: targetId,
+          workspace_name: record.name,
+        },
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        accepted: false,
+      })
+      return {
+        status: 201,
+        body: ok({
+          invitation_id: nextId('inv'),
+          email,
+          role: body.role,
+          token,
+          expires_at: invitations.get(token).expires_at,
+        }, 'req_preview_invitation_created'),
+      }
+    }
+
+    if (parts[2] === 'api-keys') {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能管理 API 密钥')
+      const keys = workspaceApiKeys.get(targetId) ?? []
+
+      if (method === 'GET' && parts.length === 3) {
+        return { status: 200, body: ok(keys, 'req_preview_api_keys') }
+      }
+
+      if (method === 'POST' && parts.length === 3) {
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => !apiKeyRequestFields.has(field)) ||
+          typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 200 ||
+          !apiKeyRoleValues.has(body.role) ||
+          (body.expires_at !== undefined && body.expires_at !== null &&
+            (typeof body.expires_at !== 'string' || Number.isNaN(Date.parse(body.expires_at))))) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        const apiKeyId = nextId('apikey')
+        const created = {
+          api_key_id: apiKeyId,
+          name: body.name.trim(),
+          token_prefix: `ak_preview_${apiKeyId.slice(-6)}`,
+          role: body.role,
+          expires_at: body.expires_at ?? null,
+          revoked_at: null,
+          last_used_at: null,
+          created_at: now(),
+        }
+        workspaceApiKeys.set(targetId, [...keys, created])
+        return {
+          status: 201,
+          body: ok({ ...created, token: `${created.token_prefix}.${nextId('secret')}` }, 'req_preview_api_key_created'),
+        }
+      }
+
+      if (method === 'DELETE' && parts[3] && parts.length === 4) {
+        const apiKeyId = decodeURIComponent(parts[3])
+        const target = keys.find((item) => item.api_key_id === apiKeyId)
+        if (!target) return fail(404, 'HTTP_404', 'API 密钥不存在')
+        if (target.revoked_at) return fail(409, 'HTTP_409', 'API 密钥已吊销')
+        target.revoked_at = now()
+        return { status: 204 }
+      }
+    }
+  }
+
+  if (parts[0] === 'resume-skill-candidates') {
+    if (method === 'GET' && parts.length === 1) {
+      const status = requestUrl.searchParams.get('status')
+      const filtered = status
+        ? resumeSkillCandidates.filter((item) => item.status === status)
+        : resumeSkillCandidates
+      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_resume_skill_candidates') }
+    }
+
+    if (method === 'POST' && parts[1] && (parts[2] === 'approve' || parts[2] === 'reject') && parts.length === 3) {
+      if (!reviewRoles.has(access.workspace.role)) {
+        return fail(403, 'HTTP_403', '当前角色不能复核候选技能')
+      }
+
+      const candidate = resumeSkillCandidates.find((item) => item.candidate_id === parts[1])
+      if (!candidate) return fail(404, 'RESUME_SKILL_CANDIDATE_NOT_FOUND', '候选技能不存在')
+      if (candidate.status !== 'pending') {
+        return fail(409, 'RESUME_SKILL_REVIEW_CONFLICT', '候选技能已被复核')
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+
+      if (parts[2] === 'reject') {
+        if (Object.keys(body).some((field) => field !== 'note') || typeof body.note !== 'string' || !body.note.trim()) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        candidate.status = 'rejected'
+        candidate.review_note = body.note.trim()
+        candidate.reviewed_by = access.user.user_id
+        candidate.reviewed_at = now()
+        candidate.updated_at = now()
+        return { status: 200, body: ok({ ...candidate }, 'req_preview_resume_skill_reject') }
+      }
+
+      const approveFields = new Set(['canonical_name', 'category', 'aliases', 'description', 'note'])
+      const aliases = body.aliases ?? []
+      if (
+        Object.keys(body).some((field) => !approveFields.has(field)) ||
+        typeof body.canonical_name !== 'string' || !body.canonical_name.trim() ||
+        typeof body.category !== 'string' || !skillCategories.has(body.category) ||
+        !Array.isArray(aliases) ||
+        aliases.some((alias) => typeof alias !== 'string' || !alias.trim()) ||
+        new Set(aliases.map((alias) => alias.toLowerCase())).size !== aliases.length
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+
+      const approvedSkillId = nextId('skill')
+      skills.push({
+        skill_id: approvedSkillId,
+        skill_name: body.canonical_name.trim(),
+        normalized_name: candidate.normalized_name,
+        category: body.category,
+        description: body.description ?? null,
+        aliases,
+        status: 'draft',
+        merged_into_skill_id: null,
+      })
+      candidate.status = 'approved'
+      candidate.approved_resume_skill_id = approvedSkillId
+      candidate.review_note = body.note?.trim() ?? null
+      candidate.reviewed_by = access.user.user_id
+      candidate.reviewed_at = now()
+      candidate.updated_at = now()
+      return { status: 200, body: ok({ ...candidate }, 'req_preview_resume_skill_approve') }
+    }
+  }
+
   if (parts[0] === 'review-items') {
     if (method === 'GET' && parts.length === 1) {
       let filtered = reviews
@@ -2062,7 +3192,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
     if (method === 'POST' && parts[1] === 'snapshots') {
       const snapshotId = nextId('snapshot')
-      const snapshot = { snapshot_id: snapshotId, label: body.label ?? null, created_at: now(), nodes: [], edges: [], stats: { job_count: jobs.length, skill_count: skills.length, field_count: fields.length, evidence_count: 2, source_count: dataSources.length, edge_count: 6 } }
+      const content = buildGraphSnapshotContent()
+      const snapshot = { snapshot_id: snapshotId, label: body.label ?? null, created_at: now(), ...content }
       graphSnapshots.set(snapshotId, snapshot)
       return { status: 201, body: ok({ snapshot_id: snapshotId, ...snapshot.stats, created_at: snapshot.created_at, rebuild_performed: body.rebuild === true }, 'req_preview_snapshot') }
     }
@@ -2102,6 +3233,109 @@ const server = createServer(async (request, response) => {
     console.error(error)
     sendJson(response, 400, fail(400, 'PREVIEW_REQUEST_ERROR', '本地演示请求无法解析').body)
   }
+})
+
+/**
+ * Workspace 事件流。真实后端同样是只下行：创建、回答、暂停、恢复和取消一律走 HTTP。
+ * 这里手写 RFC 6455 的服务端帧，避免为预览服务引入 ws 依赖。
+ */
+function rejectUpgrade(socket, status, message) {
+  socket.write(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\n\r\n`)
+  socket.destroy()
+}
+
+server.on('upgrade', (request, socket) => {
+  const requestUrl = new URL(request.url ?? '/', `http://${host}:${port}`)
+  if (requestUrl.pathname !== `${apiPrefix}/agent/events`) {
+    return rejectUpgrade(socket, 404, 'Not Found')
+  }
+  const key = request.headers['sec-websocket-key']
+  if (typeof key !== 'string' || !key) {
+    return rejectUpgrade(socket, 400, 'Bad Request')
+  }
+
+  const auth = currentSession(request)
+  if (auth.status) return rejectUpgrade(socket, 401, 'Unauthorized')
+
+  const workspaceId = requestUrl.searchParams.get('workspace_id')
+  const membership = workspaceId
+    ? auth.user.workspaces?.find((item) => item.workspace_id === workspaceId)
+    : null
+  if (!membership) return rejectUpgrade(socket, 403, 'Forbidden')
+  if (!canRunAgent(workspaceId, membership.role)) {
+    return rejectUpgrade(socket, 403, 'Forbidden')
+  }
+
+  const accept = createHash('sha1')
+    .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+    .digest('base64')
+  socket.write([
+    'HTTP/1.1 101 Switching Protocols',
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Accept: ${accept}`,
+    '\r\n',
+  ].join('\r\n'))
+  socket.setNoDelay(true)
+
+  const client = { socket, workspaceId }
+  agentStreamClients.add(client)
+
+  const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
+  const log = agentWorkspaceEvents.get(workspaceId) ?? []
+  const head = workspaceEventHead(workspaceId)
+  sendStreamFrame(client, {
+    type: 'connection.ready',
+    schema_version: AGENT_STREAM_SCHEMA_VERSION,
+    connection_id: nextId('conn'),
+    generation: 1,
+    workspace_id: workspaceId,
+    head_sequence: head,
+    heartbeat_interval_ms: AGENT_STREAM_HEARTBEAT_MS,
+  })
+
+  if (afterSequence > head) {
+    // 客户端游标超前于服务端，只能让它按 HTTP 重放后重连，不能假装同步。
+    sendStreamFrame(client, {
+      type: 'connection.resync_required',
+      schema_version: AGENT_STREAM_SCHEMA_VERSION,
+      reason: 'cursor_ahead_of_head',
+      requested_after_sequence: afterSequence,
+      available_from_sequence: 0,
+      head_sequence: head,
+    })
+  } else {
+    for (const event of log.filter((item) => item.stream_sequence > afterSequence)) {
+      sendStreamFrame(client, {
+        type: 'agent.event',
+        schema_version: AGENT_STREAM_SCHEMA_VERSION,
+        event,
+      })
+    }
+  }
+
+  const heartbeat = setInterval(() => {
+    sendStreamFrame(client, {
+      type: 'connection.heartbeat',
+      schema_version: AGENT_STREAM_SCHEMA_VERSION,
+      head_sequence: workspaceEventHead(workspaceId),
+      sent_at: now(),
+    })
+  }, AGENT_STREAM_HEARTBEAT_MS)
+
+  const teardown = () => {
+    clearInterval(heartbeat)
+    agentStreamClients.delete(client)
+    socket.destroy()
+  }
+  // 只下行：客户端发来的任何数据帧都会终止连接，与真实后端一致。
+  socket.on('data', (chunk) => {
+    const opcode = chunk.length > 0 ? chunk[0] & 0x0f : 0x8
+    if (opcode === 0x8) return teardown()
+    teardown()
+  })
+  socket.on('error', teardown)
+  socket.on('close', teardown)
 })
 
 server.listen(port, host, () => console.log(`ARTIFEX preview API running at http://${host}:${port}`))

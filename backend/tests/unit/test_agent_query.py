@@ -6,6 +6,7 @@ from collections.abc import Sequence
 import json
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ConfigDict
 
 from artifex.agent import (
@@ -37,6 +38,11 @@ from artifex.agent import (
 )
 from artifex.llm import LLMUsage
 from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.contracts import (
+    AgentInputQuestion,
+    AgentInputResponse,
+    ProposedInputRequest,
+)
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.tools import ToolCallPipeline
 from artifex.identity.permissions import Permission
@@ -162,12 +168,153 @@ def test_query_graph_state_is_json_safe() -> None:
     )
     engine = AgentRunEngine(planner)
 
-    state = asyncio.run(
-        engine.query_graph.ainvoke(_request(), _authorization())
-    )
+    state = asyncio.run(engine.query_graph.ainvoke(_request(), _authorization()))
 
     json.dumps(state, allow_nan=False)
-    assert state["graph_version"] == "agent-query-graph/1.0.0"
+    assert state["graph_version"] == "agent-query-graph/1.1.0"
+
+
+def test_query_graph_interrupts_for_read_only_input_without_replanning() -> None:
+    planner = SequencePlanner([_input_turn()])
+    engine = AgentRunEngine(planner)
+
+    result = asyncio.run(engine.run(_request(), _authorization()))
+
+    assert result.terminal_reason is TerminalReason.WAITING_INPUT
+    assert result.pending_input is not None
+    assert result.pending_input.pending_input_version == 1
+    assert result.pending_input.pending_input_id.startswith("input_")
+    assert result.pending_input.questions[0].question_id == "target_role"
+    assert len(planner.requests) == 1
+
+
+def test_durable_input_resume_binds_exact_response_and_feeds_next_planner_turn() -> (
+    None
+):
+    async def run() -> None:
+        saver = InMemorySaver()
+        planner = SequencePlanner(
+            [
+                _input_turn(),
+                PlannerTurn(
+                    kind=PlannerTurnKind.FINAL,
+                    final_response="已按目标岗位完成分析",
+                ),
+            ]
+        )
+        registry = ToolRegistry()
+        graph = AgentQueryGraph(
+            planner,
+            registry,
+            ToolCallPipeline(registry, ToolAdmissionService()),
+            AgentRuntimeCapabilities(),
+            checkpointer=saver,
+        )
+        config = {
+            "configurable": {
+                "thread_id": "run-1",
+                "checkpoint_ns": "",
+            }
+        }
+
+        interrupted = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=config,
+        )
+
+        assert "__interrupt__" in interrupted
+        pending = interrupted["pending_input"]
+        assert pending is not None
+        assert len(planner.requests) == 1
+        checkpoint = await saver.aget_tuple(config)
+        assert checkpoint is not None
+
+        resumed = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=checkpoint.config,
+            resume=True,
+            resume_input=AgentInputResponse(
+                pending_input_id=pending["pending_input_id"],
+                pending_input_version=pending["pending_input_version"],
+                answers={"target_role": "后端工程师"},
+            ).model_dump(mode="json"),
+        )
+
+        assert resumed["terminal_reason"] == TerminalReason.COMPLETED.value
+        assert resumed["final_response"] == "已按目标岗位完成分析"
+        assert resumed["pending_input"] is None
+        assert len(planner.requests) == 2
+        exchange = planner.requests[1].input_exchanges[0]
+        assert exchange.request.pending_input_id == pending["pending_input_id"]
+        assert exchange.response.answers == {"target_role": "后端工程师"}
+
+    asyncio.run(run())
+
+
+def test_durable_input_resume_fails_closed_on_stale_or_incomplete_answer() -> None:
+    async def run() -> None:
+        saver = InMemorySaver()
+        planner = SequencePlanner([_input_turn()])
+        registry = ToolRegistry()
+        graph = AgentQueryGraph(
+            planner,
+            registry,
+            ToolCallPipeline(registry, ToolAdmissionService()),
+            AgentRuntimeCapabilities(),
+            checkpointer=saver,
+        )
+        config = {
+            "configurable": {
+                "thread_id": "run-1",
+                "checkpoint_ns": "",
+            }
+        }
+        await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=config,
+        )
+        checkpoint = await saver.aget_tuple(config)
+        assert checkpoint is not None
+
+        failed = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=checkpoint.config,
+            resume=True,
+            resume_input={
+                "pending_input_id": "input_stale",
+                "pending_input_version": 1,
+                "answers": {"target_role": "后端工程师"},
+            },
+        )
+
+        assert failed["terminal_reason"] == TerminalReason.FAILED.value
+        assert failed["error_code"] == "AGENT_INPUT_RESPONSE_INVALID"
+        assert failed["pending_input"] is None
+        assert len(planner.requests) == 1
+
+    asyncio.run(run())
+
+
+def test_resume_input_requires_explicit_durable_resume() -> None:
+    graph = AgentRunEngine(SequencePlanner([_input_turn()])).query_graph
+
+    with pytest.raises(ValueError, match="resume=True"):
+        asyncio.run(
+            graph.ainvoke_durable(
+                _request(),
+                _authorization(),
+                checkpoint_config=None,
+                resume_input={
+                    "pending_input_id": "input_1",
+                    "pending_input_version": 1,
+                    "answers": {"target_role": "后端工程师"},
+                },
+            )
+        )
 
 
 def test_durable_resume_requires_an_exact_authoritative_checkpoint() -> None:
@@ -303,9 +450,9 @@ def test_query_rejects_negative_planner_usage_at_boundary() -> None:
 
 def test_query_does_not_mask_programming_errors_as_planner_failures() -> None:
     async def run() -> None:
-        await AgentRunEngine(
-            FailingPlanner(RuntimeError("programming defect"))
-        ).run(_request(), _authorization())
+        await AgentRunEngine(FailingPlanner(RuntimeError("programming defect"))).run(
+            _request(), _authorization()
+        )
 
     try:
         asyncio.run(run())
@@ -422,6 +569,20 @@ def _tool_turn(call_id: str) -> PlannerTurn:
                 tool_version="1",
                 arguments={"key": "job-1"},
             ),
+        ),
+    )
+
+
+def _input_turn() -> PlannerTurn:
+    return PlannerTurn(
+        kind=PlannerTurnKind.INPUT_REQUEST,
+        input_request=ProposedInputRequest(
+            questions=(
+                AgentInputQuestion(
+                    question_id="target_role",
+                    prompt="请提供目标岗位",
+                ),
+            )
         ),
     )
 

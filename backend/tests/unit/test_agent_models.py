@@ -12,12 +12,15 @@ from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
     AgentRun,
+    AgentRunControlReceipt,
     AgentRunEvent,
+    AgentRunEventType,
     AgentRunLease,
     AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
     AgentSupervisionStatus,
+    AgentWorkspaceEventStream,
 )
 from artifex.models.base import Base, WorkspaceScoped
 
@@ -51,6 +54,8 @@ def test_agent_models_are_workspace_scoped_and_exported() -> None:
         "agent_supervision_sessions": AgentSupervisionSession,
         "agent_messages": AgentMessage,
         "agent_run_events": AgentRunEvent,
+        "agent_run_control_receipts": AgentRunControlReceipt,
+        "agent_workspace_event_streams": AgentWorkspaceEventStream,
     }
 
     assert expected.keys() <= Base.metadata.tables.keys()
@@ -96,6 +101,22 @@ def test_agent_enums_are_fail_closed_to_f1a_protocol_values() -> None:
         "system_message",
         "input_request",
         "input_response",
+    }
+    assert {event_type.value for event_type in AgentRunEventType} == {
+        "run.created",
+        "run.started",
+        "run.retry_scheduled",
+        "run.input_requested",
+        "run.input_received",
+        "run.pause_requested",
+        "run.pause_cancelled",
+        "run.paused",
+        "run.resumed",
+        "run.cancel_requested",
+        "run.cancelled",
+        "run.completed",
+        "run.failed",
+        "run.manual_repair",
     }
 
 
@@ -272,6 +293,9 @@ def test_agent_run_event_enforces_tenant_lineage_and_hash_chain() -> None:
         "run_id",
         "event_hash",
     )
+    assert _column_names(
+        uniques["uq_agent_run_events_workspace_stream_sequence"].columns
+    ) == ("workspace_id", "stream_sequence")
     run_fk = foreign_keys["fk_agent_run_events_workspace_run_session"]
     assert _target_names(run_fk) == (
         "agent_runs.workspace_id",
@@ -288,10 +312,43 @@ def test_agent_run_event_enforces_tenant_lineage_and_hash_chain() -> None:
     )
     assert table.c.event_hash.type.length == 64
     assert table.c.previous_event_hash.type.length == 64
+    assert table.c.stream_sequence.nullable is False
     assert {
         "ck_agent_run_events_sequence",
         "ck_agent_run_events_event_hash",
         "ck_agent_run_events_previous_hash",
         "ck_agent_run_events_hash_chain",
         "ck_agent_run_events_actor_pair",
+        "ck_agent_run_events_stream_sequence",
+        "ck_agent_run_events_type",
     } <= checks.keys()
+
+
+def test_agent_control_receipts_bind_one_request_to_one_run_command() -> None:
+    table = AgentRunControlReceipt.__table__
+    uniques = _named_constraints(table, UniqueConstraint)
+    foreign_keys = _named_constraints(table, ForeignKeyConstraint)
+    checks = _named_constraints(table, CheckConstraint)
+
+    assert _column_names(
+        uniques["uq_agent_run_control_receipts_idempotency"].columns
+    ) == ("workspace_id", "run_id", "idempotency_key")
+    assert _target_names(
+        foreign_keys["fk_agent_run_control_receipts_workspace_run"]
+    ) == ("agent_runs.workspace_id", "agent_runs.run_id")
+    assert {
+        "ck_agent_run_control_receipts_command_type",
+        "ck_agent_run_control_receipts_request_digest",
+        "ck_agent_run_control_receipts_event_sequence",
+    } <= checks.keys()
+    assert table.c.idempotency_key.type.length == 200
+    assert table.c.request_digest.type.length == 64
+
+
+def test_agent_workspace_event_stream_has_one_monotonic_head_per_workspace() -> None:
+    table = AgentWorkspaceEventStream.__table__
+    checks = _named_constraints(table, CheckConstraint)
+
+    assert table.primary_key.columns.keys() == ["workspace_id"]
+    assert table.c.head_sequence.nullable is False
+    assert "ck_agent_workspace_event_streams_head_sequence" in checks

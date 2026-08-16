@@ -18,10 +18,10 @@ describe('skills API path builder', () => {
         page: 3,
         pageSize: 50,
         keyword: '  大模型 工程  ',
-        category: 'ai_application',
+        category: 'data_ai',
         status: 'published',
       }),
-      '/skills?page=3&page_size=50&keyword=%E5%A4%A7%E6%A8%A1%E5%9E%8B+%E5%B7%A5%E7%A8%8B&category=ai_application&status=published',
+      '/skills?page=3&page_size=50&keyword=%E5%A4%A7%E6%A8%A1%E5%9E%8B+%E5%B7%A5%E7%A8%8B&category=data_ai&status=published',
     )
   })
 })
@@ -31,7 +31,7 @@ describe('skill form validation', () => {
     assert.deepEqual(
       validateCreateSkillForm({
         skillName: ' Python ',
-        category: 'programming_language',
+        category: 'software_development',
         description: ' ',
         aliasesText: 'Py\nPython 3',
       }),
@@ -39,7 +39,7 @@ describe('skill form validation', () => {
         valid: true,
         input: {
           skill_name: 'Python',
-          category: 'programming_language',
+          category: 'software_development',
           aliases: ['Py', 'Python 3'],
         },
       },
@@ -49,7 +49,7 @@ describe('skill form validation', () => {
   it('rejects duplicate aliases before submitting', () => {
     const result = validateCreateSkillForm({
       skillName: 'Python',
-      category: 'programming_language',
+      category: 'software_development',
       description: '',
       aliasesText: 'Py, Py',
     })

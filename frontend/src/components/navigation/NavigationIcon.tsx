@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   MoreHorizontal,
   Network,
+  Settings2,
   Trash2,
   UsersRound,
   WandSparkles,
@@ -32,6 +33,7 @@ export type NavigationIconName =
   | 'matching'
   | 'evaluation'
   | 'history'
+  | 'settings'
   | 'more'
   | 'eye'
   | 'eye-off'
@@ -54,6 +56,7 @@ const sharedSidebarIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   matching: UsersRound,
   evaluation: ClipboardCheck,
   history: Clock3,
+  settings: Settings2,
   more: MoreHorizontal,
   eye: Eye,
   'eye-off': EyeOff,

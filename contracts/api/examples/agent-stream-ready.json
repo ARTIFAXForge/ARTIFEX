@@ -1,0 +1,9 @@
+{
+  "type": "connection.ready",
+  "schema_version": "artifex-agent-stream/1.0",
+  "connection_id": "agconn_001",
+  "generation": 1,
+  "workspace_id": "ws_default",
+  "head_sequence": 1041,
+  "heartbeat_interval_ms": 30000
+}

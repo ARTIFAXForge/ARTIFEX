@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from artifex.agent.contracts import (
     AgentAuthorizationSnapshot,
+    AgentInputRequest,
     AgentRunRequest,
     AgentRunResult,
     AgentRuntimeCapabilities,
@@ -31,9 +32,7 @@ class AgentRunEngine:
     ) -> None:
         self.registry = registry if registry is not None else ToolRegistry()
         self.capabilities = (
-            capabilities
-            if capabilities is not None
-            else AgentRuntimeCapabilities()
+            capabilities if capabilities is not None else AgentRuntimeCapabilities()
         )
         pipeline = ToolCallPipeline(
             self.registry,
@@ -57,13 +56,21 @@ class AgentRunEngine:
             return _preflight_denied(request, "AGENT_PERMISSION_MISSING")
 
         state = await self.query_graph.ainvoke(request, authorization)
+        terminal_reason = state.get("terminal_reason")
+        if terminal_reason is None and state.get("pending_input") is not None:
+            terminal_reason = TerminalReason.WAITING_INPUT.value
         return AgentRunResult(
             run_id=request.run_id,
             terminal_reason=TerminalReason(
-                state.get("terminal_reason") or TerminalReason.FAILED.value
+                terminal_reason or TerminalReason.FAILED.value
             ),
             final_response=state.get("final_response"),
             pending_call_id=state.get("pending_call_id"),
+            pending_input=(
+                AgentInputRequest.model_validate(state["pending_input"])
+                if state.get("pending_input") is not None
+                else None
+            ),
             error_code=state.get("error_code"),
             observations=tuple(
                 ToolObservation.model_validate(item)
