@@ -13,6 +13,8 @@ type SourceImportsRouteProps = {
   sourceId: string
   knownSource?: DataSource | null
   initialTaskId?: string
+  /** Forwarded to ImportsPage; mirrors the server's data.manage guard. */
+  canManage?: boolean
   onBack: () => void
   onTaskSelected: (taskId: string) => void
   onTaskClosed: () => void
@@ -28,6 +30,7 @@ export function SourceImportsRoute({
   sourceId,
   knownSource,
   initialTaskId,
+  canManage = true,
   onBack,
   onTaskSelected,
   onTaskClosed,
@@ -130,6 +133,7 @@ export function SourceImportsRoute({
     <ImportsPage
       source={renderedState.source}
       initialTaskId={initialTaskId}
+      canManage={canManage}
       onBackToDataSources={onBack}
       onTaskSelected={onTaskSelected}
       onTaskClosed={onTaskClosed}

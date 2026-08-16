@@ -93,3 +93,26 @@ export function getOccupationFieldStatusMeta(
     scope: '未识别的契约状态，请联系后端确认',
   }
 }
+
+export function sortFieldsByLifecycle<
+  T extends { status: string; code: string },
+>(items: readonly T[]): T[] {
+  return [...items].sort((left, right) => {
+    const leftOrder = occupationFieldStatusOrder.indexOf(
+      left.status as OccupationFieldStatus,
+    )
+    const rightOrder = occupationFieldStatusOrder.indexOf(
+      right.status as OccupationFieldStatus,
+    )
+    const normalizedLeft =
+      leftOrder < 0 ? Number.MAX_SAFE_INTEGER : leftOrder
+    const normalizedRight =
+      rightOrder < 0 ? Number.MAX_SAFE_INTEGER : rightOrder
+
+    if (normalizedLeft !== normalizedRight) {
+      return normalizedLeft - normalizedRight
+    }
+
+    return left.code.localeCompare(right.code)
+  })
+}

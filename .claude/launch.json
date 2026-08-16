@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend-mock",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "import('./frontend/scripts/dev-with-mock.mjs')"
+      ],
+      "autoPort": true
+    }
+  ]
+}

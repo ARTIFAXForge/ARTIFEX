@@ -7,6 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field
 class GraphNode(BaseModel):
     model_config = ConfigDict(extra="allow")
 
+    element_id: str | None = Field(
+        default=None,
+        description="节点在图数据库中的稳定标识，用于与 GraphEdge 的端点关联",
+    )
     labels: list[str]
     properties: dict[str, Any]
 

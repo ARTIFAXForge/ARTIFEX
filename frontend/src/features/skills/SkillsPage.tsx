@@ -57,10 +57,12 @@ const emptyFilters: SkillFilters = {
 }
 
 export type SkillsPageProps = {
+  /** Mirrors the server's catalog.edit guard on POST /skills and /skills/merge. */
+  canEdit?: boolean
   onRequestError?: SkillRequestErrorHandler
 }
 
-export function SkillsPage({ onRequestError }: SkillsPageProps) {
+export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) {
   const requestErrorHandlerRef = useRef(onRequestError)
   const [filterForm, setFilterForm] = useState<SkillFilters>(emptyFilters)
   const [activeFilters, setActiveFilters] =
@@ -180,22 +182,24 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
         title="技能库"
         description="检索规范技能、别名和分类；创建新概念，或以可确认的迁移流程收敛重复项。"
         actions={
-          <>
-          <button
-            className="rw-button"
-            type="button"
-            onClick={() => setMergeOpen(true)}
-          >
-            <Merge size={15} aria-hidden="true" />合并技能
-          </button>
-          <button
-            className="rw-button rw-button--primary"
-            type="button"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus size={16} aria-hidden="true" />新建技能
-          </button>
-          </>
+          canEdit ? (
+            <>
+            <button
+              className="rw-button"
+              type="button"
+              onClick={() => setMergeOpen(true)}
+            >
+              <Merge size={15} aria-hidden="true" />合并技能
+            </button>
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus size={16} aria-hidden="true" />新建技能
+            </button>
+            </>
+          ) : undefined
         }
       />
 
@@ -356,7 +360,13 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
         (state.data.items.length === 0 ? (
           <ResourceEmpty
             title={hasActiveFilters ? '没有匹配的技能' : '技能库暂时为空'}
-            description={hasActiveFilters ? '调整或清除筛选条件后重试。' : '创建第一个规范技能，开始沉淀技能知识。'}
+            description={
+              hasActiveFilters
+                ? '调整或清除筛选条件后重试。'
+                : canEdit
+                  ? '创建第一个规范技能，开始沉淀技能知识。'
+                  : '技能库还没有内容，请等待数据管理员创建。'
+            }
             action={hasActiveFilters ? (
               <button
                 className="rw-button"
@@ -365,7 +375,7 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
               >
                 清除筛选
               </button>
-            ) : (
+            ) : canEdit ? (
               <button
                 className="rw-button rw-button--primary"
                 type="button"
@@ -373,7 +383,7 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
               >
                 <Plus size={16} aria-hidden="true" />新建技能
               </button>
-            )}
+            ) : undefined}
           />
         ) : (
           <div className="rw-card-grid rw-skill-grid" aria-live="polite">
