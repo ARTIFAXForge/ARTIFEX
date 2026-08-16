@@ -13,8 +13,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260815_0032"]
-    assert script.get_revision("20260815_0032").down_revision == "20260814_0031"
+    assert script.get_heads() == ["20260816_0033"]
+    assert script.get_revision("20260816_0033").down_revision == "20260815_0032"
     assert script.get_revision("20260814_0031").down_revision == "20260813_0030"
     assert script.get_revision("20260813_0030").down_revision == "20260813_0029"
     assert script.get_revision("20260813_0029").down_revision == "20260809_0028"
@@ -99,6 +99,46 @@ def test_agent_reasoning_effort_migration_is_nullable_and_reversible() -> None:
     assert '"minimal"' in source
     assert 'op.drop_column("agent_runs", "effective_reasoning_effort")' in downgrade
     assert 'op.drop_column("agent_runs", "requested_reasoning_effort")' in downgrade
+
+
+def test_agent_action_plane_migration_is_tenant_bound_and_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0033_create_agent_action_plane.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    create_order = [
+        'op.create_table(\n        "agent_tool_invocations"',
+        'op.create_table(\n        "agent_action_requests"',
+        'op.create_table(\n        "agent_action_decisions"',
+        'op.create_table(\n        "agent_tool_receipts"',
+    ]
+    assert [upgrade.index(statement) for statement in create_order] == sorted(
+        upgrade.index(statement) for statement in create_order
+    )
+    assert "uq_agent_tool_invocations_workspace_run_invocation" in upgrade
+    assert "fk_agent_action_requests_workspace_run_invocation" in upgrade
+    assert "fk_agent_action_decisions_workspace_run_action" in upgrade
+    assert "fk_agent_tool_receipts_workspace_run_action_decision" in upgrade
+    assert "fk_agent_action_requests_current_decision" in upgrade
+    assert "fk_agent_supervision_pending_action" in upgrade
+    assert "deferrable=True" in upgrade
+    assert upgrade.index("agent_action_decisions") < upgrade.index(
+        '"fk_agent_action_requests_current_decision"'
+    )
+    assert downgrade.index('"fk_agent_supervision_pending_action"') < downgrade.index(
+        'op.drop_table("agent_action_requests")'
+    )
+    assert downgrade.index(
+        '"fk_agent_action_requests_current_decision"'
+    ) < downgrade.index('op.drop_table("agent_action_decisions")')
 
 
 def test_agent_run_lease_migration_is_additive_and_backfills_existing_runs() -> None:

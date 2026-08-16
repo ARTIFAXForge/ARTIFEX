@@ -1,0 +1,6 @@
+{
+  "outcome": "approve",
+  "expected_action_digest": "9b7ec284b3f641aba569356e3062d422081b349e539095691428f66e923ff14a",
+  "expected_action_version": 1,
+  "reason": "确认创建该数据源"
+}

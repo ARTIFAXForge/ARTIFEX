@@ -25,6 +25,7 @@ from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
 )
+from artifex.agent.action_service import AgentActionService
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.runtime import DurableAgentGraphRunner
@@ -99,6 +100,7 @@ from artifex.storage.postgres import (
 from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
+from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -461,6 +463,13 @@ class AppProvider(Provider):
         return AgentControlRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_agent_action_repository(
+        self,
+        session: AsyncSession,
+    ) -> AgentActionRepository:
+        return AgentActionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_audit_log_repository(
         self,
         session: AsyncSession,
@@ -515,6 +524,27 @@ class AppProvider(Provider):
             readiness,
             default_reasoning_effort=reasoning_profile.default_effort,
             supported_reasoning_efforts=reasoning_profile.supported_efforts,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_agent_action_service(
+        self,
+        repository: AgentActionRepository,
+        control_repository: AgentControlRepository,
+        outbox_repository: OutboxRepository,
+        session: AsyncSession,
+        readiness: AgentRuntimeReadiness,
+        settings: Settings,
+    ) -> AgentActionService:
+        return AgentActionService(
+            repository,
+            control_repository,
+            outbox_repository,
+            session,
+            readiness,
+            environment=settings.environment,
+            auth_mode=settings.auth_mode,
+            dev_workspace_id=settings.auth_dev_workspace_id,
         )
 
     @provide(scope=Scope.REQUEST)

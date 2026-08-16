@@ -47,6 +47,8 @@ from websockets.sync.client import connect
 
 
 AGENT_HTTP_PATHS = {
+    "/api/v1/agent/actions/{action_id}",
+    "/api/v1/agent/actions/{action_id}/decision",
     "/api/v1/agent/sessions",
     "/api/v1/agent/sessions/{session_id}/messages",
     "/api/v1/agent/sessions/{session_id}/runs",
@@ -59,6 +61,12 @@ AGENT_HTTP_PATHS = {
     "/api/v1/agent/events",
 }
 EXPECTED_AGENT_OPERATIONS = {
+    "/api/v1/agent/actions/{action_id}": ("get", "getAgentAction", 200),
+    "/api/v1/agent/actions/{action_id}/decision": (
+        "post",
+        "decideAgentAction",
+        202,
+    ),
     "/api/v1/agent/sessions": ("post", "createAgentSession", 201),
     "/api/v1/agent/sessions/{session_id}/messages": (
         "get",
@@ -88,6 +96,10 @@ AGENT_EVENT_TYPES = {
     "run.retry_scheduled",
     "run.input_requested",
     "run.input_received",
+    "run.action_requested",
+    "run.action_decided",
+    "run.tool_succeeded",
+    "run.tool_failed",
     "run.pause_requested",
     "run.pause_cancelled",
     "run.paused",
@@ -1013,6 +1025,7 @@ class AgentApiSmoke:
     async def test_unknown_resource_boundaries(self) -> None:
         missing_session = f"agsess_smoke_missing_{uuid4().hex}"
         missing_run = f"agrun_smoke_missing_{uuid4().hex}"
+        missing_action = f"agact_smoke_missing_{uuid4().hex}"
         await self.expect_error(
             "unknown session messages -> 404",
             "GET",
@@ -1027,6 +1040,13 @@ class AgentApiSmoke:
             f"/agent/runs/{missing_run}",
             404,
             "AGENT_RUN_NOT_FOUND",
+        )
+        await self.expect_error(
+            "unknown Action -> 404",
+            "GET",
+            f"/agent/actions/{missing_action}",
+            404,
+            "AGENT_ACTION_NOT_FOUND",
         )
         await self.expect_error(
             "unknown run events -> 404",

@@ -488,7 +488,7 @@ def _install_execution_fakes(
     monkeypatch.setattr(runtime_module, "AgentQueryGraph", _Graph)
 
 
-def test_runner_closes_context_transaction_and_starts_exact_empty_tool_graph(
+def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     factory = _FakeSessionFactory([_row()])
@@ -522,7 +522,7 @@ def test_runner_closes_context_transaction_and_starts_exact_empty_tool_graph(
     ][0]
     assert graph_planner is planner
     assert registry is F1B_TOOL_REGISTRY
-    assert len(registry) == 0
+    assert len(registry) == 1
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
     request, authorization, checkpoint_config, resume, resume_input = captures["calls"][
@@ -1136,7 +1136,7 @@ def test_interrupt_without_checkpoint_bound_pending_input_is_rejected() -> None:
         }
     )
 
-    with pytest.raises(AgentRuntimeContextError, match="invalid input wait"):
+    with pytest.raises(AgentRuntimeContextError, match="invalid durable wait"):
         runtime_module._attempt_outcome(
             cast(Any, state),
             checkpoint_head_version=11,

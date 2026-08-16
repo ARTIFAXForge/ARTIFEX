@@ -22,6 +22,11 @@ from artifex.agent.checkpoint import (
     PostgresRunLeaseCheckpointHeadPort,
     RunLeaseFence,
 )
+from artifex.agent.action_runtime import PostgresToolActionPort
+from artifex.agent.action_integrity import (
+    validate_data_source_create_action,
+    validate_persisted_action_decision,
+)
 from artifex.agent.contracts import (
     AGENT_CONTRACT_VERSION,
     AgentAuthorizationSnapshot,
@@ -29,9 +34,12 @@ from artifex.agent.contracts import (
     AgentInputExchange,
     AgentInputRequest,
     AgentInputResponse,
+    AgentDecisionResume,
+    AgentPendingAction,
     AgentRunRequest,
     AgentRuntimeCapabilities,
     BudgetState,
+    DecisionSource,
     RiskLevel,
     SupervisionMode,
     TerminalReason,
@@ -49,6 +57,7 @@ from artifex.agent.query import (
     CurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
+from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcome,
@@ -69,6 +78,13 @@ from artifex.models.agent import (
     AgentRun,
     AgentRunStatus,
 )
+from artifex.models.agent_action import (
+    AgentActionDecision,
+    AgentActionRequest,
+    AgentActionStatus,
+    AgentDecisionStatus,
+    AgentToolInvocation,
+)
 from artifex.models.identity import User, Workspace, WorkspaceMembership
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
@@ -77,16 +93,16 @@ from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
     enabled_modes=(SupervisionMode.ASK_ME,),
-    enabled_decision_sources=(),
+    enabled_decision_sources=(DecisionSource.HUMAN,),
     maximum_tool_risk=RiskLevel.R2,
 )
-"""The only runtime capability surface enabled in F1b."""
+"""Current runtime: ask_me plus formal Human decisions for R2 Tools."""
 
 F1B_TOOL_REGISTRY = ToolRegistry(
-    (),
+    (DATA_SOURCE_CREATE_TOOL,),
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
-"""F1b has no executable business Tool; its visible catalog is always empty."""
+"""Exact-version production Tool registry; no dynamic discovery or wildcarding."""
 
 _AGENT_BUDGET_SCHEMA_VERSION = "artifex-agent-budget/1.0"
 _AGENT_MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
@@ -210,11 +226,12 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             ),
         )
         checkpoint_config = await checkpoint_adapter.bootstrap_attempt(source_head)
-        pending_input, pending_budget = await _checkpoint_pending_input(
+        pending_input, pending_action, pending_budget = await _checkpoint_pending(
             checkpoint_adapter,
             checkpoint_config,
         )
         resume_input: Mapping[str, object] | None = None
+        resume_decision: Mapping[str, object] | None = None
         if pending_input is not None:
             if source_head is None:
                 raise AgentRuntimeContextError(
@@ -248,8 +265,48 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     pending_input=pending_payload,
                     checkpoint_head_version=head_version,
                 )
+        if pending_action is not None:
+            if source_head is None:
+                raise AgentRuntimeContextError(
+                    "A first Agent attempt cannot contain a pending Action"
+                )
+            resume_decision = await self._load_action_decision(
+                claim,
+                pending_action=pending_action,
+            )
+            if resume_decision is None:
+                if pending_budget is None:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent Action has no checkpointed budget state"
+                    )
+                head_version = checkpoint_adapter.published_head_version
+                if head_version is None or head_version < 1:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent Action has no published checkpoint head"
+                    )
+                pending_payload = pending_action.model_dump(mode="json")
+                budget_payload = pending_budget.model_dump(mode="json")
+                return AttemptOutcome(
+                    status=AttemptOutcomeStatus.WAITING,
+                    state={
+                        "pending_action": pending_payload,
+                        "budget_state": budget_payload,
+                        "__interrupt__": True,
+                    },
+                    budget=budget_payload,
+                    pending_action=pending_payload,
+                    checkpoint_head_version=head_version,
+                )
 
-        pipeline = ToolCallPipeline(F1B_TOOL_REGISTRY, ToolAdmissionService())
+        pipeline = ToolCallPipeline(
+            F1B_TOOL_REGISTRY,
+            ToolAdmissionService(),
+            PostgresToolActionPort(
+                self._session_factory,
+                claim,
+                self._settings,
+            ),
+        )
         graph = AgentQueryGraph(
             self._planner,
             F1B_TOOL_REGISTRY,
@@ -262,12 +319,17 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 self._settings,
             ),
         )
+        invoke_arguments: dict[str, Any] = {
+            "checkpoint_config": checkpoint_config,
+            "resume": source_head is not None,
+            "resume_input": resume_input,
+        }
+        if resume_decision is not None:
+            invoke_arguments["resume_decision"] = resume_decision
         state = await graph.ainvoke_durable(
             request,
             authorization,
-            checkpoint_config=checkpoint_config,
-            resume=source_head is not None,
-            resume_input=resume_input,
+            **invoke_arguments,
         )
         return _attempt_outcome(
             state,
@@ -370,6 +432,105 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 )
                 await session.rollback()
                 return response
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _load_action_decision(
+        self,
+        claim: RunLeaseClaim,
+        *,
+        pending_action: AgentPendingAction,
+    ) -> Mapping[str, object] | None:
+        """Load the current formal Decision bound to an interrupted Action."""
+
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                row = (
+                    await session.execute(
+                        select(AgentActionRequest, AgentActionDecision)
+                        .outerjoin(
+                            AgentActionDecision,
+                            and_(
+                                AgentActionDecision.workspace_id
+                                == AgentActionRequest.workspace_id,
+                                AgentActionDecision.action_id
+                                == AgentActionRequest.action_id,
+                                AgentActionDecision.status
+                                == AgentDecisionStatus.CURRENT.value,
+                            ),
+                        )
+                        .where(
+                            AgentActionRequest.workspace_id == claim.workspace_id,
+                            AgentActionRequest.run_id == claim.run_id,
+                            AgentActionRequest.action_id == pending_action.action_id,
+                        )
+                    )
+                ).one_or_none()
+                if row is None:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent Action has no persisted ActionRequest"
+                    )
+                action, decision = row
+                invocation = await session.scalar(
+                    select(AgentToolInvocation).where(
+                        AgentToolInvocation.workspace_id == claim.workspace_id,
+                        AgentToolInvocation.run_id == claim.run_id,
+                        AgentToolInvocation.invocation_id == action.invocation_id,
+                    )
+                )
+                if invocation is None:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent Action has no persisted ToolInvocation"
+                    )
+                try:
+                    validate_data_source_create_action(invocation, action)
+                except (RuntimeError, ValueError) as error:
+                    raise AgentRuntimeContextError(
+                        "Pending Agent Action violates its persisted Tool binding"
+                    ) from error
+                if (
+                    action.action_version != pending_action.action_version
+                    or action.action_digest != pending_action.action_digest
+                    or action.invocation_id != pending_action.invocation_id
+                    or action.input_digest != pending_action.input_digest
+                ):
+                    raise AgentRuntimeContextError(
+                        "Pending Agent Action differs from its checkpoint"
+                    )
+                if decision is None:
+                    if action.status != AgentActionStatus.WAITING_DECISION.value:
+                        raise AgentRuntimeContextError(
+                            "Pending Agent Action has no current Decision"
+                        )
+                    await session.rollback()
+                    return None
+                try:
+                    contract = validate_persisted_action_decision(decision, action)
+                    resume = AgentDecisionResume(
+                        decision_id=decision.decision_id,
+                        action_id=action.action_id,
+                        action_version=action.action_version,
+                        action_digest=action.action_digest,
+                        outcome=contract.outcome,
+                    )
+                except (RuntimeError, ValueError) as error:
+                    raise AgentRuntimeContextError(
+                        "Persisted Agent Decision violates its contract"
+                    ) from error
+                if (
+                    contract.action_id != action.action_id
+                    or contract.action_digest != action.action_digest
+                    or decision.source != DecisionSource.HUMAN.value
+                    or decision.outcome != contract.outcome.value
+                    or action.current_decision_id != decision.decision_id
+                ):
+                    raise AgentRuntimeContextError(
+                        "Persisted Agent Decision is not current for its Action"
+                    )
+                await session.rollback()
+                return resume.model_dump(mode="json")
             except BaseException:
                 await session.rollback()
                 raise
@@ -658,11 +819,11 @@ def _authoritative_head(
     )
 
 
-async def _checkpoint_pending_input(
+async def _checkpoint_pending(
     checkpoint_adapter: FencedCheckpointAdapter,
     checkpoint_config: Mapping[str, Any],
-) -> tuple[AgentInputRequest | None, BudgetState | None]:
-    """Read pending input only from the exact bootstrapped checkpoint."""
+) -> tuple[AgentInputRequest | None, AgentPendingAction | None, BudgetState | None]:
+    """Read one pending durable boundary from the exact checkpoint."""
 
     saved = await checkpoint_adapter.aget_tuple(cast(Any, checkpoint_config))
     if saved is None:
@@ -675,21 +836,31 @@ async def _checkpoint_pending_input(
         raise AgentRuntimeContextError(
             "The exact Agent checkpoint has invalid channel values"
         )
-    value = channel_values.get("pending_input")
-    if value is None:
-        return None, None
-    if not isinstance(value, Mapping):
+    input_value = channel_values.get("pending_input")
+    action_value = channel_values.get("pending_action")
+    if input_value is not None and action_value is not None:
         raise AgentRuntimeContextError(
-            "The exact Agent checkpoint has an invalid pending input"
+            "The exact Agent checkpoint has multiple pending boundaries"
         )
+    if input_value is None and action_value is None:
+        return None, None, None
     try:
-        pending_input = AgentInputRequest.model_validate(value)
         budget = BudgetState.model_validate(channel_values.get("budget_state"))
+        pending_input = (
+            AgentInputRequest.model_validate(input_value)
+            if input_value is not None
+            else None
+        )
+        pending_action = (
+            AgentPendingAction.model_validate(action_value)
+            if action_value is not None
+            else None
+        )
     except ValueError as error:
         raise AgentRuntimeContextError(
-            "The exact Agent checkpoint has an invalid pending input boundary"
+            "The exact Agent checkpoint has an invalid pending boundary"
         ) from error
-    return pending_input, budget
+    return pending_input, pending_action, budget
 
 
 def _pending_input_identity(
@@ -859,29 +1030,39 @@ def _attempt_outcome(
         ) from error
 
     raw_pending_input = state.get("pending_input")
+    raw_pending_action = state.get("pending_action")
     has_interrupt = bool(state.get("__interrupt__"))
-    if raw_pending_input is not None or has_interrupt:
+    if raw_pending_input is not None or raw_pending_action is not None or has_interrupt:
         if (
-            not isinstance(raw_pending_input, Mapping)
+            (raw_pending_input is None) == (raw_pending_action is None)
             or not has_interrupt
             or checkpoint_head_version is None
             or checkpoint_head_version < 1
         ):
             raise AgentRuntimeContextError(
-                "Agent graph returned an invalid input wait boundary"
+                "Agent graph returned an invalid durable wait boundary"
             )
+        pending_input_payload: dict[str, Any] | None = None
+        pending_action_payload: dict[str, Any] | None = None
         try:
-            pending_input = AgentInputRequest.model_validate(raw_pending_input)
+            if raw_pending_input is not None:
+                pending_input_payload = AgentInputRequest.model_validate(
+                    raw_pending_input
+                ).model_dump(mode="json")
+            if raw_pending_action is not None:
+                pending_action_payload = AgentPendingAction.model_validate(
+                    raw_pending_action
+                ).model_dump(mode="json")
         except ValueError as error:
             raise AgentRuntimeContextError(
-                "Agent graph returned an invalid input wait contract"
+                "Agent graph returned an invalid durable wait contract"
             ) from error
-        pending_payload = pending_input.model_dump(mode="json")
         return AttemptOutcome(
             status=AttemptOutcomeStatus.WAITING,
             state=cast(dict[str, object], dict(state)),
             budget=budget.model_dump(mode="json"),
-            pending_input=pending_payload,
+            pending_input=pending_input_payload,
+            pending_action=pending_action_payload,
             checkpoint_head_version=checkpoint_head_version,
         )
 

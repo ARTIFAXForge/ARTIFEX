@@ -115,6 +115,7 @@ class AgentRunRuntimeRepository(Protocol):
         error_code: str | None,
         terminal_reason: str | None,
         pending_input: Mapping[str, Any] | None,
+        pending_action: Mapping[str, Any] | None,
         checkpoint_head_version: int | None,
         final_response: str | None,
         max_recoveries: int,
@@ -149,6 +150,7 @@ class AttemptOutcome:
     budget: Mapping[str, object] = field(default_factory=dict)
     error: str | None = None
     pending_input: Mapping[str, object] | None = None
+    pending_action: Mapping[str, object] | None = None
     checkpoint_head_version: int | None = None
     final_response: str | None = None
 
@@ -626,11 +628,17 @@ class AgentWorker:
                         if outcome is AgentAttemptOutcome.WAITING_INPUT
                         else None
                     ),
+                    pending_action=(
+                        result.pending_action
+                        if outcome is AgentAttemptOutcome.WAITING_DECISION
+                        else None
+                    ),
                     checkpoint_head_version=(
                         result.checkpoint_head_version
                         if outcome
                         in {
                             AgentAttemptOutcome.WAITING_INPUT,
+                            AgentAttemptOutcome.WAITING_DECISION,
                             AgentAttemptOutcome.COMPLETED,
                         }
                         else None
@@ -691,10 +699,18 @@ class AgentWorker:
             # fails closed.
             if (
                 result.pending_input is not None
+                and result.pending_action is None
                 and result.checkpoint_head_version is not None
                 and result.checkpoint_head_version > 0
             ):
                 return AgentAttemptOutcome.WAITING_INPUT, None, None, None
+            if (
+                result.pending_action is not None
+                and result.pending_input is None
+                and result.checkpoint_head_version is not None
+                and result.checkpoint_head_version > 0
+            ):
+                return AgentAttemptOutcome.WAITING_DECISION, None, None, None
             return (
                 AgentAttemptOutcome.FAILED,
                 None,

@@ -403,6 +403,31 @@ class AgentInputExchange(StrictContract):
         return self
 
 
+class AgentPendingAction(StrictContract):
+    """Checkpoint-safe projection of one immutable ActionRequest."""
+
+    action_id: Identifier
+    action_version: PositiveInt
+    action_digest: Sha256Hex
+    invocation_id: Identifier
+    call_id: Identifier
+    tool_name: ToolName
+    tool_version: ToolVersion
+    input_digest: Sha256Hex
+    risk_level: RiskLevel
+    summary: dict[str, JsonValue]
+
+
+class AgentDecisionResume(StrictContract):
+    """Server-owned resume value for one exact persisted Decision."""
+
+    decision_id: Identifier
+    action_id: Identifier
+    action_version: PositiveInt
+    action_digest: Sha256Hex
+    outcome: DecisionOutcome
+
+
 class PlannerTurn(StrictContract):
     schema_version: Literal["artifex-agent/1.0"] = AGENT_CONTRACT_VERSION
     kind: PlannerTurnKind
@@ -449,15 +474,25 @@ class ToolObservation(StrictContract):
     error_code: Identifier | None = None
     message: NonEmptyString | None = None
     input_digest: Sha256Hex | None = None
+    pending_action: AgentPendingAction | None = None
 
     @model_validator(mode="after")
     def validate_observation_shape(self) -> ToolObservation:
         if self.status is ObservationStatus.SUCCEEDED:
-            if self.output is None or self.error_code is not None:
+            if (
+                self.output is None
+                or self.error_code is not None
+                or self.pending_action is not None
+            ):
                 raise ValueError("successful observation requires output only")
             return self
         if self.error_code is None:
             raise ValueError("non-success observation requires an error_code")
+        if self.status not in {
+            ObservationStatus.WAITING_HUMAN,
+            ObservationStatus.WAITING_AI,
+        } and self.pending_action is not None:
+            raise ValueError("only a decision wait can carry a pending Action")
         return self
 
 
@@ -601,6 +636,8 @@ __all__ = [
     "AgentInputQuestion",
     "AgentInputRequest",
     "AgentInputResponse",
+    "AgentPendingAction",
+    "AgentDecisionResume",
     "AgentAuthorizationSnapshot",
     "AgentBudget",
     "AgentRunRequest",

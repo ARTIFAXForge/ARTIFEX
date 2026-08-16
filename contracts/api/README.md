@@ -12,6 +12,7 @@ contracts/api/
 
 - `openapi.yaml`：接口路径、请求参数、响应结构、错误响应和 schema 定义。
 - `examples/`：前端可直接使用的 mock JSON，所有文件都使用统一响应格式。
+- Agent 前端联调总指南见 [Agent 前端接入 API 文档](../../docs/architecture/agent-frontend-api.md)，包括 HTTP/WS、消息 content、状态机、幂等和断线恢复。
 - `/agent/events` 的 `x-websocket`：描述只下行的 Workspace Agent 事件流、
   鉴权、查询参数、服务端消息和关闭码；WebSocket 不属于 OpenAPI 原生能力，
   因此使用扩展字段记录契约。

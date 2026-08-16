@@ -1,4 +1,14 @@
-from artifex.agent.tools.execution import ToolCallPipeline, invocation_signature
+from artifex.agent.tools.execution import (
+    ToolActionPort,
+    ToolActionPortError,
+    ToolCallPipeline,
+    invocation_signature,
+)
+from artifex.agent.tools.data_sources import (
+    CreateDataSourceToolInput,
+    CreateDataSourceToolOutput,
+    DATA_SOURCE_CREATE_TOOL,
+)
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.agent.tools.spec import (
     DeclaredRiskClassifier,
@@ -12,9 +22,14 @@ from artifex.agent.tools.spec import (
 
 __all__ = [
     "DeclaredRiskClassifier",
+    "CreateDataSourceToolInput",
+    "CreateDataSourceToolOutput",
+    "DATA_SOURCE_CREATE_TOOL",
     "RegisteredTool",
     "RiskClassifier",
     "ToolCallPipeline",
+    "ToolActionPort",
+    "ToolActionPortError",
     "ToolHandler",
     "ToolRegistry",
     "ToolSpec",

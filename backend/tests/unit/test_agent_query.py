@@ -39,9 +39,14 @@ from artifex.agent import (
 from artifex.llm import LLMUsage
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.contracts import (
+    AgentDecisionResume,
     AgentInputQuestion,
     AgentInputResponse,
+    AgentPendingAction,
+    DecisionOutcome,
     ProposedInputRequest,
+    ToolExecutionContext,
+    ToolObservation,
 )
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.tools import ToolCallPipeline
@@ -109,6 +114,55 @@ class SequenceAuthorizationPort:
         del request, previous
         self.calls += 1
         return self._snapshots.popleft()
+
+
+class DurableActionPort:
+    def __init__(self) -> None:
+        self.proposals = 0
+        self.executions: list[tuple[AgentPendingAction, AgentDecisionResume]] = []
+
+    async def propose(
+        self,
+        tool,
+        value,
+        call,
+        *,
+        context,
+        risk,
+        input_digest,
+    ) -> AgentPendingAction:
+        del tool, value, context
+        self.proposals += 1
+        return AgentPendingAction(
+            action_id="action-1",
+            action_version=1,
+            action_digest="a" * 64,
+            invocation_id="invocation-1",
+            call_id=call.call_id,
+            tool_name=call.tool_name,
+            tool_version=call.tool_version,
+            input_digest=input_digest,
+            risk_level=risk.effective_risk,
+            summary={"operation": "test-write"},
+        )
+
+    async def execute(
+        self,
+        pending: AgentPendingAction,
+        decision: AgentDecisionResume,
+        *,
+        context: ToolExecutionContext,
+    ) -> ToolObservation:
+        del context
+        self.executions.append((pending, decision))
+        return ToolObservation(
+            call_id=pending.call_id,
+            tool_name=pending.tool_name,
+            tool_version=pending.tool_version,
+            status=ObservationStatus.SUCCEEDED,
+            output={"value": "created"},
+            input_digest=pending.input_digest,
+        )
 
 
 def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
@@ -188,7 +242,7 @@ def test_query_graph_state_is_json_safe() -> None:
     state = asyncio.run(engine.query_graph.ainvoke(_request(), _authorization()))
 
     json.dumps(state, allow_nan=False)
-    assert state["graph_version"] == "agent-query-graph/1.1.0"
+    assert state["graph_version"] == "agent-query-graph/1.2.0"
 
 
 def test_query_graph_interrupts_for_read_only_input_without_replanning() -> None:
@@ -312,6 +366,76 @@ def test_durable_input_resume_fails_closed_on_stale_or_incomplete_answer() -> No
         assert failed["error_code"] == "AGENT_INPUT_RESPONSE_INVALID"
         assert failed["pending_input"] is None
         assert len(planner.requests) == 1
+
+    asyncio.run(run())
+
+
+def test_durable_action_interrupt_resumes_exact_decision_without_replanning() -> None:
+    async def run() -> None:
+        saver = InMemorySaver()
+        planner = SequencePlanner(
+            [
+                _tool_turn("call-1"),
+                PlannerTurn(
+                    kind=PlannerTurnKind.FINAL,
+                    final_response="数据源已创建",
+                ),
+            ]
+        )
+        port = DurableActionPort()
+        tool = _write_tool(ReadHandler())
+        registry = ToolRegistry((tool,))
+        graph = AgentQueryGraph(
+            planner,
+            registry,
+            ToolCallPipeline(registry, ToolAdmissionService(), port),
+            AgentRuntimeCapabilities(
+                enabled_decision_sources=(DecisionSource.HUMAN,),
+            ),
+            checkpointer=saver,
+        )
+        config = {
+            "configurable": {
+                "thread_id": "run-1",
+                "checkpoint_ns": "",
+            }
+        }
+
+        interrupted = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=config,
+        )
+
+        assert "__interrupt__" in interrupted
+        assert interrupted["pending_action"] is not None
+        assert port.proposals == 1
+        assert not port.executions
+        assert len(planner.requests) == 1
+        checkpoint = await saver.aget_tuple(config)
+        assert checkpoint is not None
+        pending = AgentPendingAction.model_validate(interrupted["pending_action"])
+
+        resumed = await graph.ainvoke_durable(
+            _request(),
+            _authorization(),
+            checkpoint_config=checkpoint.config,
+            resume=True,
+            resume_decision=AgentDecisionResume(
+                decision_id="decision-1",
+                action_id=pending.action_id,
+                action_version=pending.action_version,
+                action_digest=pending.action_digest,
+                outcome=DecisionOutcome.APPROVE,
+            ).model_dump(mode="json"),
+        )
+
+        assert resumed["terminal_reason"] == TerminalReason.COMPLETED.value
+        assert resumed["final_response"] == "数据源已创建"
+        assert resumed["pending_action"] is None
+        assert len(port.executions) == 1
+        assert len(planner.requests) == 2
+        assert planner.requests[1].observations[-1].status is ObservationStatus.SUCCEEDED
 
     asyncio.run(run())
 
