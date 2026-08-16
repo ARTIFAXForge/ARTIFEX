@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Search, Target, X } from 'lucide-react'
+import {
+  ChevronDown,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Target,
+  X,
+} from 'lucide-react'
 import {
   applyGraphFilters,
   buildGraphModel,
@@ -35,6 +42,12 @@ const skillCategoryLabels: Record<string, string> = {
   law_policy_compliance: '法务与合规',
   quality_safety: '质量与安全',
   domain_knowledge: '行业知识',
+  design_creative: '设计与创意',
+  education_training: '教育与培训',
+  language_communication: '语言与沟通',
+  interpersonal: '人际协作',
+  management_leadership: '管理与领导',
+  physical_practical: '体能与实务',
 }
 
 /** 级别标签与后端 JobLevel 枚举一一对应。 */
@@ -56,6 +69,7 @@ const nodeRadius: Record<GraphNodeKind, number> = {
 }
 
 const hopOptions = [1, 2, 3] as const
+const denseOverviewLabelLimit = 48
 
 function toggleInSet<T>(set: Set<T>, value: T): Set<T> {
   const next = new Set(set)
@@ -64,12 +78,52 @@ function toggleInSet<T>(set: Set<T>, value: T): Set<T> {
   return next
 }
 
-function FilterGroup({ title, children }: { title: string; children: ReactNode }): ReactNode {
+function canvasNodeLabel(node: GraphViewNode): string {
+  const characters = Array.from(node.label)
+  const limit = node.kind === 'Evidence' ? 14 : 20
+  return characters.length > limit
+    ? `${characters.slice(0, limit).join('')}…`
+    : node.label
+}
+
+type FilterMenuKey = 'kinds' | 'relations' | 'skills' | 'levels'
+
+function FilterMenu({
+  id,
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string
+  title: string
+  summary: string
+  open: boolean
+  onToggle: (button: HTMLButtonElement) => void
+  children: ReactNode
+}): ReactNode {
   return (
-    <fieldset className="graph-canvas__filter-group">
-      <legend>{title}</legend>
-      {children}
-    </fieldset>
+    <div className={`graph-canvas__filter-menu${open ? ' is-open' : ''}`}>
+      <button
+        type="button"
+        className="graph-canvas__filter-trigger"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-haspopup="true"
+        onClick={(event) => onToggle(event.currentTarget)}
+      >
+        <span>{title}</span>
+        <small>{summary}</small>
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      {open && (
+        <fieldset id={id} className="graph-canvas__filter-panel">
+          <legend>{title}</legend>
+          {children}
+        </fieldset>
+      )}
+    </div>
   )
 }
 
@@ -94,8 +148,53 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const [maxHops, setMaxHops] = useState<number>(2)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [view, setView] = useState<'graph' | 'table'>('graph')
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const backdropPressRef = useRef(false)
+  const [keyboardNodeId, setKeyboardNodeId] = useState<string | null>(null)
+  const [activeFilterMenu, setActiveFilterMenu] =
+    useState<FilterMenuKey | null>(null)
+  const filterDockRef = useRef<HTMLDivElement>(null)
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const detailReturnFocusRef = useRef<SVGCircleElement | null>(null)
+  const inspectorRef = useRef<HTMLElement>(null)
+  const nodeElementRefs = useRef(new Map<string, SVGCircleElement>())
+  const detailOpenTimerRef = useRef<number | null>(null)
+
+  function clearPendingDetail() {
+    if (detailOpenTimerRef.current === null) return
+    window.clearTimeout(detailOpenTimerRef.current)
+    detailOpenTimerRef.current = null
+  }
+
+  function scheduleDetail(nodeId: string, trigger: SVGCircleElement) {
+    clearPendingDetail()
+    detailReturnFocusRef.current = trigger
+    // 等待浏览器确认这不是双击；否则第一次 click 会先打开检查器。
+    detailOpenTimerRef.current = window.setTimeout(() => {
+      detailOpenTimerRef.current = null
+      setDetailId(nodeId)
+    }, 220)
+  }
+
+  function openDetail(nodeId: string, trigger: SVGCircleElement) {
+    clearPendingDetail()
+    detailReturnFocusRef.current = trigger
+    setDetailId(nodeId)
+  }
+
+  function closeDetail() {
+    const returnTarget = detailReturnFocusRef.current
+    setDetailId(null)
+    if (returnTarget?.isConnected) returnTarget.focus()
+  }
+
+  function focusPivot(nodeId: string) {
+    clearPendingDetail()
+    setPivotId(nodeId)
+    setMaxHops(2)
+    // 搜索负责定位节点；设为支点后必须恢复完整数据，才能展开它的真实邻居。
+    setFilters((current) => (
+      current.search ? { ...current, search: '' } : current
+    ))
+  }
 
   const available = useMemo(() => {
     const kinds = [...new Set(model.nodes.map((node) => node.kind))]
@@ -147,6 +246,12 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const visibleEdges = filtered.edges.filter(
     (edge) => positions.has(edge.source) && positions.has(edge.target),
   )
+  const overviewLabelsCollapsed = !ego
+    && visibleNodes.length > denseOverviewLabelLimit
+  const keyboardFocusId = keyboardNodeId
+    && visibleNodes.some((node) => node.id === keyboardNodeId)
+    ? keyboardNodeId
+    : visibleNodes[0]?.id ?? null
 
   const ringRadii = useMemo(() => {
     if (!ego || ego.maxHop < 1) return []
@@ -165,14 +270,78 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
     : null
 
   useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    if (detailNode && !dialog.open) dialog.showModal()
-    if (!detailNode && dialog.open) dialog.close()
+    if (!activeFilterMenu && !detailNode) return
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        event.target instanceof Node
+        && !filterDockRef.current?.contains(event.target)
+      ) {
+        setActiveFilterMenu(null)
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+
+      if (activeFilterMenu) {
+        setActiveFilterMenu(null)
+        filterTriggerRef.current?.focus()
+        return
+      }
+
+      const returnTarget = detailReturnFocusRef.current
+      setDetailId(null)
+      if (returnTarget?.isConnected) returnTarget.focus()
+    }
+
+    if (activeFilterMenu) {
+      document.addEventListener('pointerdown', handlePointerDown)
+    }
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown, true)
+    }
+  }, [activeFilterMenu, detailNode])
+
+  useEffect(() => {
+    if (detailNode) inspectorRef.current?.focus()
   }, [detailNode])
+
+  useEffect(() => () => {
+    if (detailOpenTimerRef.current !== null) {
+      window.clearTimeout(detailOpenTimerRef.current)
+    }
+  }, [])
 
   const hiddenByFilter = model.nodes.length - filtered.nodes.length
   const outsideHops = ego ? filtered.nodes.length - visibleNodes.length : 0
+  const hasCustomFilters = filters.search.length > 0
+    || filters.kinds.size !== available.kinds.length
+    || filters.relTypes.size !== available.relTypes.length
+    || filters.skillCategories.size > 0
+    || filters.jobLevels.size > 0
+
+  function toggleFilterMenu(
+    menu: FilterMenuKey,
+    button: HTMLButtonElement,
+  ) {
+    filterTriggerRef.current = button
+    setActiveFilterMenu((current) => current === menu ? null : menu)
+  }
+
+  function moveKeyboardFocus(nodeId: string, offset: number) {
+    const currentIndex = visibleNodes.findIndex((node) => node.id === nodeId)
+    if (currentIndex < 0 || visibleNodes.length === 0) return
+    const nextIndex = (currentIndex + offset + visibleNodes.length)
+      % visibleNodes.length
+    const nextId = visibleNodes[nextIndex].id
+    setKeyboardNodeId(nextId)
+    nodeElementRefs.current.get(nextId)?.focus()
+  }
 
   return (
     <section className="graph-canvas" aria-label="图谱画布">
@@ -182,6 +351,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
           <strong>{visibleEdges.length.toLocaleString()}</strong> 条关系
           {hiddenByFilter > 0 && <span>· 筛选隐藏 {hiddenByFilter}</span>}
           {outsideHops > 0 && <span>· 超出 {maxHops} 跳 {outsideHops}</span>}
+          {overviewLabelsCollapsed && <span>· 密集总览已收起名称，搜索或悬停可定位节点</span>}
         </p>
         <div className="graph-canvas__toolbar-actions">
           <div className="graph-canvas__search">
@@ -194,14 +364,14 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
               onChange={(event) => setFilters({ ...filters, search: event.target.value })}
             />
           </div>
-          <div className="graph-canvas__views" role="tablist" aria-label="图谱视图">
+          <div className="graph-canvas__views" role="group" aria-label="图谱视图">
             <button
-              type="button" role="tab" aria-selected={view === 'graph'}
+              type="button" aria-pressed={view === 'graph'}
               className={view === 'graph' ? 'is-active' : undefined}
               onClick={() => setView('graph')}
             >关系图</button>
             <button
-              type="button" role="tab" aria-selected={view === 'table'}
+              type="button" aria-pressed={view === 'table'}
               className={view === 'table' ? 'is-active' : undefined}
               onClick={() => setView('table')}
             >表格</button>
@@ -235,14 +405,30 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
             </>
           ) : (
             <span className="graph-canvas__pivot-empty">
-              总览视图。点任意节点将其设为支点，展开它周围的关系。
+              总览视图。搜索定位后双击任意节点，将它设为支点并展开周围关系。
             </span>
           )}
         </div>
       )}
 
-      <div className="graph-canvas__filters" aria-label="图谱筛选">
-        <FilterGroup title="节点类型">
+      <div
+        className="graph-canvas__filter-dock"
+        role="group"
+        aria-label="图谱筛选"
+        ref={filterDockRef}
+      >
+        <span className="graph-canvas__filter-label">
+          <SlidersHorizontal size={13} aria-hidden="true" /> 筛选
+        </span>
+        <FilterMenu
+          id="graph-filter-kinds"
+          title="节点类型"
+          summary={filters.kinds.size === available.kinds.length
+            ? '全部'
+            : `${filters.kinds.size}/${available.kinds.length}`}
+          open={activeFilterMenu === 'kinds'}
+          onToggle={(button) => toggleFilterMenu('kinds', button)}
+        >
           {available.kinds.map((kind) => (
             <label key={kind}>
               <input
@@ -257,9 +443,17 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
               </span>
             </label>
           ))}
-        </FilterGroup>
+        </FilterMenu>
 
-        <FilterGroup title="关系类型">
+        <FilterMenu
+          id="graph-filter-relations"
+          title="关系类型"
+          summary={filters.relTypes.size === available.relTypes.length
+            ? '全部'
+            : `${filters.relTypes.size}/${available.relTypes.length}`}
+          open={activeFilterMenu === 'relations'}
+          onToggle={(button) => toggleFilterMenu('relations', button)}
+        >
           {available.relTypes.map((relType) => (
             <label key={relType}>
               <input
@@ -273,10 +467,19 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
               </span>
             </label>
           ))}
-        </FilterGroup>
+        </FilterMenu>
 
         {available.skillCategories.length > 0 && (
-          <FilterGroup title="技术栈">
+          <FilterMenu
+            id="graph-filter-skills"
+            title="技术栈"
+            summary={filters.skillCategories.size === 0
+              ? '全部'
+              : `${filters.skillCategories.size} 项`}
+            open={activeFilterMenu === 'skills'}
+            onToggle={(button) => toggleFilterMenu('skills', button)}
+          >
+            <p className="graph-canvas__filter-help">未勾选表示全部技术栈。</p>
             {available.skillCategories.map((category) => (
               <label key={category}>
                 <input
@@ -293,11 +496,20 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                 </span>
               </label>
             ))}
-          </FilterGroup>
+          </FilterMenu>
         )}
 
         {available.jobLevels.length > 0 && (
-          <FilterGroup title="岗位级别">
+          <FilterMenu
+            id="graph-filter-levels"
+            title="岗位级别"
+            summary={filters.jobLevels.size === 0
+              ? '全部'
+              : `${filters.jobLevels.size} 项`}
+            open={activeFilterMenu === 'levels'}
+            onToggle={(button) => toggleFilterMenu('levels', button)}
+          >
+            <p className="graph-canvas__filter-help">未勾选表示全部岗位级别。</p>
             {available.jobLevels.map((level) => (
               <label key={level}>
                 <input
@@ -314,7 +526,20 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                 </span>
               </label>
             ))}
-          </FilterGroup>
+          </FilterMenu>
+        )}
+
+        {hasCustomFilters && (
+          <button
+            type="button"
+            className="graph-canvas__filter-reset"
+            onClick={() => {
+              setFilters(emptyGraphFilters(model))
+              setActiveFilterMenu(null)
+            }}
+          >
+            <RotateCcw size={12} aria-hidden="true" /> 重置
+          </button>
         )}
       </div>
 
@@ -325,18 +550,19 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
         </p>
       )}
 
-      {view === 'graph' ? (
-        visibleNodes.length === 0 ? (
-          <p className="graph-canvas__empty">当前筛选条件下没有可显示的节点。</p>
-        ) : (
-          <svg
-            className={`graph-canvas__svg${ego ? ' is-ego' : ''}`}
-            viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
-            role="img"
-            aria-label={pivotNode
-              ? `以 ${pivotNode.label} 为支点的星状关系图，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`
-              : `图谱总览，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`}
-          >
+      <div className={`graph-canvas__stage${detailNode ? ' has-inspector' : ''}`}>
+        {view === 'graph' ? (
+          visibleNodes.length === 0 ? (
+            <p className="graph-canvas__empty">当前筛选条件下没有可显示的节点。</p>
+          ) : (
+            <svg
+              className={`graph-canvas__svg${ego ? ' is-ego' : ''}`}
+              viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
+              role="group"
+              aria-label={pivotNode
+                ? `以 ${pivotNode.label} 为支点的星状关系图，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`
+                : `图谱总览，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`}
+            >
             {/* 跳数环：给"离支点多远"一个可读的刻度 */}
             {ringRadii.map((radius, index) => (
               <circle
@@ -380,81 +606,81 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                     transform={`translate(${point.x} ${point.y})`}
                     className={`graph-canvas__node graph-canvas__node--${node.kind.toLowerCase()}${hopClass}${isPivot ? ' is-pivot' : ''}`}
                   >
+                    <title>{graphNodeKindLabels[node.kind]}：{node.label}</title>
                     <circle
+                      ref={(element) => {
+                        if (element) nodeElementRefs.current.set(node.id, element)
+                        else nodeElementRefs.current.delete(node.id)
+                      }}
                       r={isPivot ? nodeRadius[node.kind] + 3 : nodeRadius[node.kind]}
-                      tabIndex={0}
+                      tabIndex={node.id === keyboardFocusId ? 0 : -1}
                       role="button"
-                      aria-label={`${graphNodeKindLabels[node.kind]}：${node.label}${hop === null ? '' : `，距支点 ${hop} 跳`}。回车查看详情`}
-                      onClick={() => setDetailId(node.id)}
-                      onDoubleClick={() => { setPivotId(node.id); setMaxHops(2) }}
+                      aria-label={`${graphNodeKindLabels[node.kind]}：${node.label}${hop === null ? '' : `，距支点 ${hop} 跳`}。方向键切换节点，回车查看详情，空格设为支点`}
+                      onClick={(event) => scheduleDetail(node.id, event.currentTarget)}
+                      onDoubleClick={() => focusPivot(node.id)}
+                      onFocus={() => setKeyboardNodeId(node.id)}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter') { event.preventDefault(); setDetailId(node.id) }
-                        if (event.key === ' ') { event.preventDefault(); setPivotId(node.id) }
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          openDetail(node.id, event.currentTarget)
+                        }
+                        if (event.key === ' ') { event.preventDefault(); focusPivot(node.id) }
+                        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                          event.preventDefault()
+                          moveKeyboardFocus(node.id, 1)
+                        }
+                        if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                          event.preventDefault()
+                          moveKeyboardFocus(node.id, -1)
+                        }
                       }}
                     />
-                    {(isPivot || hop === null || hop <= 1) && (
-                      <text y={nodeRadius[node.kind] + 14}>{node.label}</text>
+                    {(isPivot
+                      || (hop === null
+                        ? !overviewLabelsCollapsed
+                        : hop <= 1)) && (
+                      <text y={nodeRadius[node.kind] + 14}>{canvasNodeLabel(node)}</text>
                     )}
                   </g>
                 )
               })}
             </g>
-          </svg>
-        )
-      ) : (
-        <div className="graph-canvas__table-wrap">
-          <table className="graph-canvas__table">
-            <caption>关系列表（{visibleEdges.length} 条）</caption>
-            <thead>
-              <tr><th scope="col">起点</th><th scope="col">关系</th><th scope="col">终点</th><th scope="col">属性</th></tr>
-            </thead>
-            <tbody>
-              {visibleEdges.map((edge) => (
-                <tr key={edge.id}>
-                  <td>{nodeById.get(edge.source)?.label ?? edge.source}</td>
-                  <td>{graphRelationLabels[edge.relType] ?? edge.relType}</td>
-                  <td>{nodeById.get(edge.target)?.label ?? edge.target}</td>
-                  <td><code>{JSON.stringify(edge.properties)}</code></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </svg>
+          )
+        ) : (
+          <div className="graph-canvas__table-wrap">
+            <table className="graph-canvas__table">
+              <caption>关系列表（{visibleEdges.length} 条）</caption>
+              <thead>
+                <tr><th scope="col">起点</th><th scope="col">关系</th><th scope="col">终点</th><th scope="col">属性</th></tr>
+              </thead>
+              <tbody>
+                {visibleEdges.map((edge) => (
+                  <tr key={edge.id}>
+                    <td>{nodeById.get(edge.source)?.label ?? edge.source}</td>
+                    <td>{graphRelationLabels[edge.relType] ?? edge.relType}</td>
+                    <td>{nodeById.get(edge.target)?.label ?? edge.target}</td>
+                    <td><code>{JSON.stringify(edge.properties)}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-      {view === 'graph' && visibleNodes.length > 0 && (
-        <p className="graph-canvas__hint">
-          单击节点看详情，双击设为支点{ego ? '；只有支点与第一跳显示名称' : ''}。
-        </p>
-      )}
-
-      <dialog
-        className="graph-canvas__dialog"
-        ref={dialogRef}
-        aria-label={detailNode ? `${graphNodeKindLabels[detailNode.kind]}详情` : '节点详情'}
-        onClose={() => setDetailId(null)}
-        /*
-         * 点遮罩关闭必须用 mousedown 配对判定：打开弹窗的那一次 click 会继续
-         * 传播、落在刚出现的遮罩上，只看 click.target 会让弹窗一开即关。
-         */
-        onMouseDown={(event) => {
-          backdropPressRef.current = event.target === dialogRef.current
-        }}
-        onClick={(event) => {
-          if (backdropPressRef.current && event.target === dialogRef.current) {
-            setDetailId(null)
-          }
-          backdropPressRef.current = false
-        }}
-      >
         {detailNode && (
-          <article className="graph-canvas__dialog-body">
+          <aside
+            className="graph-canvas__inspector"
+            aria-labelledby="graph-node-inspector-title"
+            ref={inspectorRef}
+            tabIndex={-1}
+          >
             <header>
               <div>
                 <p>{graphNodeKindLabels[detailNode.kind]}</p>
-                <h4>{detailNode.label}</h4>
+                <h4 id="graph-node-inspector-title">{detailNode.label}</h4>
               </div>
-              <button type="button" aria-label="关闭节点详情" onClick={() => setDetailId(null)}>
+              <button type="button" aria-label="关闭节点详情" onClick={closeDetail}>
                 <X size={16} aria-hidden="true" />
               </button>
             </header>
@@ -463,7 +689,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
               <button
                 type="button"
                 className="graph-canvas__pivot-action"
-                onClick={() => { setPivotId(detailNode.id); setMaxHops(2); setDetailId(null) }}
+                onClick={() => { focusPivot(detailNode.id); closeDetail() }}
               >
                 <Target size={13} aria-hidden="true" /> 以此为支点展开
               </button>
@@ -501,9 +727,17 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                 <p>当前筛选下没有可见关系。</p>
               )}
             </section>
-          </article>
+          </aside>
         )}
-      </dialog>
+      </div>
+
+      {view === 'graph' && visibleNodes.length > 0 && (
+        <p className="graph-canvas__hint">
+          单击节点看详情，双击设为支点；键盘方向键可切换节点
+          {ego ? '，只有支点与第一跳显示名称' : ''}。
+        </p>
+      )}
+
     </section>
   )
 }

@@ -232,7 +232,7 @@ export type GraphLayoutOptions = {
  */
 export function layoutGraph(
   model: GraphModel,
-  { width, height, iterations = 300 }: GraphLayoutOptions,
+  { width, height, iterations }: GraphLayoutOptions,
 ): Map<string, GraphPoint> {
   const positions = new Map<string, GraphPoint>()
   const count = model.nodes.length
@@ -255,9 +255,13 @@ export function layoutGraph(
   const area = width * height
   const k = Math.sqrt(area / count)
   const neighbours = model.edges.map((edge) => [edge.source, edge.target] as const)
+  // 斥力计算是 O(n²)。小图保留 300 轮收敛质量，大图按节点量降低默认轮数，
+  // 避免百岗快照首次打开时长时间占用主线程；固定输入与轮数仍保证结果可复现。
+  const iterationCount = iterations
+    ?? Math.max(80, Math.min(300, Math.round(24_000 / count)))
   let temperature = Math.min(width, height) / 8
 
-  for (let step = 0; step < iterations; step += 1) {
+  for (let step = 0; step < iterationCount; step += 1) {
     const displacement = new Map<string, GraphPoint>(
       model.nodes.map((node) => [node.id, { x: 0, y: 0 }]),
     )

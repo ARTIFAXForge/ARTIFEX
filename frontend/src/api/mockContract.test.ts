@@ -1109,6 +1109,10 @@ test('preview API keeps write, list, detail and child-item state aligned', async
   assert.equal(stats.field_count, countLabel('Field'))
   assert.equal(stats.evidence_count, countLabel('Evidence'))
   assert.equal(stats.source_count, countLabel('Source'))
+  assert.ok(
+    stats.job_count >= 100,
+    '本地快照需要至少 100 个岗位节点，才能覆盖百岗密度下的画布验收',
+  )
 
   const elementIds = new Set(nodes.map((node) => node.element_id))
   assert.equal(elementIds.has(undefined), false, '每个节点都必须带 element_id')

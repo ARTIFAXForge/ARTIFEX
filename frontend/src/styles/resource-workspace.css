@@ -1197,6 +1197,11 @@
   background: var(--rw-accent);
 }
 
+.rw-run-card__progress progress::-moz-progress-bar {
+  border-radius: 99px;
+  background: var(--rw-accent);
+}
+
 .rw-run-card__progress strong {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -1713,20 +1718,21 @@
   box-shadow: var(--rw-shadow-float);
 }
 
-/* Graph workspace: a query console beside a persistent result canvas. */
+/* Graph workspace: controls stay above the result so the canvas owns the full row. */
 
 .rw-graph-studio {
   display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--space-5);
   margin-top: var(--space-5);
 }
 
 .rw-graph-studio__controls {
-  position: sticky;
-  top: 74px;
+  position: static;
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  min-width: 0;
   gap: var(--space-4);
 }
 
@@ -1742,7 +1748,8 @@
 
 .resource-page.graphs-page .graphs-query-form {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(150px, 0.36fr) minmax(260px, 1fr) auto;
+  align-items: end;
   gap: 12px;
 }
 
@@ -1791,8 +1798,9 @@
  * 大框，里面再套一个虚线空态框，是这页最重的视觉负担。
  */
 .rw-graph-studio__canvas {
-  min-height: 380px;
+  min-height: 420px;
   display: grid;
+  min-width: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -1869,7 +1877,7 @@
 
   .rw-graph-studio__controls {
     position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   }
 }
 
@@ -2172,9 +2180,13 @@
     grid-template-columns: 1fr;
   }
 
+  .resource-page.graphs-page .graphs-query-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .rw-graph-studio__canvas {
     min-height: 360px;
-    padding: 14px;
+    padding: 0;
   }
 
   .rw-graph-studio__canvas > .rw-empty {
@@ -2382,6 +2394,34 @@
  * here.
  */
 .app-shell--workbench {
+  /*
+   * 资源工作台以主界面的暖中性色为唯一强调语言。公开登录页仍保留全局
+   * accent；这里只重映射工作台内的链接、页头、焦点、信息提示与选中态。
+   */
+  --accent: var(--n-700);
+  --accent-hover: var(--n-800);
+  --accent-active: var(--n-900);
+  --accent-soft: var(--selected-face);
+  --accent-line: var(--selected-line);
+  --accent-rgb: var(--workbench-accent-rgb);
+  --artifex-brand: var(--n-700);
+  --artifex-brand-hover: var(--n-800);
+  --artifex-brand-active: var(--n-900);
+  --artifex-brand-light: var(--selected-face);
+  --artifex-info: var(--n-700);
+  --state-info: var(--n-700);
+  --state-info-soft: var(--selected-face);
+  --state-info-line: var(--selected-line);
+  --artifex-selection-text: var(--n-700);
+  --artifex-selection-hover: var(--n-800);
+  --artifex-selection-bg: var(--selected-face);
+  --artifex-selection-border: var(--selected-line);
+  --motion-blue: var(--n-700);
+  --motion-violet: var(--n-800);
+  --motion-info-soft: var(--selected-face);
+  --focus-ring: 2px solid var(--n-700);
+  --focus-glow: 0 0 0 3px rgb(var(--workbench-accent-rgb) / 0.18);
+  --motion-focus: var(--focus-glow);
   --rw-canvas: var(--artifex-bg-page);
   --rw-surface: var(--artifex-bg-container);
   --rw-surface-strong: var(--n-0);
@@ -2393,9 +2433,27 @@
   --rw-line-strong: var(--artifex-border);
   --rw-accent: var(--artifex-brand);
   --rw-accent-hover: var(--artifex-brand-hover);
+  --rw-accent-strong: var(--n-800);
   --rw-accent-soft: var(--artifex-brand-light);
+  --rw-info: var(--n-700);
+  --rw-info-soft: var(--selected-face);
   --rw-shadow-float: 0 18px 48px rgb(var(--ink-rgb) / 0.12);
+  -webkit-tap-highlight-color: rgb(var(--workbench-accent-rgb) / 0.16);
   background: var(--artifex-bg-page);
+}
+
+.app-shell--workbench :is(
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='range'],
+  progress
+) {
+  accent-color: var(--n-700);
+}
+
+.app-shell--workbench ::selection {
+  color: var(--n-0);
+  background: var(--n-700);
 }
 
 .app-shell--workbench .workspace-content--with-rail {

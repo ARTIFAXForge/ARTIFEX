@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import {
@@ -7,7 +8,16 @@ import {
   validateCandidateSkills,
 } from './presentation.ts'
 
+const developmentPlanStyles = readFileSync(
+  new URL('./DevelopmentPlanPage.css', import.meta.url),
+  'utf8',
+)
+
 describe('matching presentation', () => {
+  it('keeps the learning-path checkbox on the workbench palette', () => {
+    assert.match(developmentPlanStyles, /development-auto-budget input\s*\{[^}]*accent-color:\s*var\(--n-700\)/)
+  })
+
   it('formats bounded percentages', () => {
     assert.equal(formatScore(0.756), '76%')
     assert.equal(formatScore(-1), '0%')

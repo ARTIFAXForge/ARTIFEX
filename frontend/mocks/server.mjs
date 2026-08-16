@@ -1139,6 +1139,92 @@ function ssoIdentityItems(user) {
   })
 }
 
+// 这组数据只服务于本地能力图谱的密集场景验证，不进入岗位目录、匹配结果或正式
+// 契约样例。12 个岗位族 × 9 个应用场景形成 108 个确定性岗位节点，加上契约样例
+// 后快照会超过 100 个岗位；它用于验证布局、筛选和 DOI 截断，不代表真实后端数据
+// 或冻结评测集。
+const previewGraphRoleSeeds = [
+  { key: 'ai_platform_engineer', name: 'AI 平台工程师', field: 'artificial_intelligence' },
+  { key: 'llm_application_engineer', name: '大模型应用工程师', field: 'artificial_intelligence' },
+  { key: 'machine_learning_engineer', name: '机器学习工程师', field: 'artificial_intelligence' },
+  { key: 'ai_product_engineer', name: 'AI 产品工程师', field: 'artificial_intelligence' },
+  { key: 'backend_platform_engineer', name: '后端平台工程师', field: 'software_engineering' },
+  { key: 'cloud_native_engineer', name: '云原生工程师', field: 'software_engineering' },
+  { key: 'security_engineer', name: '应用安全工程师', field: 'software_engineering' },
+  { key: 'quality_engineer', name: '质量工程师', field: 'software_engineering' },
+  { key: 'data_platform_engineer', name: '数据平台工程师', field: 'data_engineering' },
+  { key: 'analytics_engineer', name: '分析工程师', field: 'data_engineering' },
+  { key: 'data_governance_engineer', name: '数据治理工程师', field: 'data_engineering' },
+  { key: 'realtime_data_engineer', name: '实时数据工程师', field: 'data_engineering' },
+]
+
+const previewGraphScenarioSeeds = [
+  { key: 'smart_manufacturing', name: '智能制造' },
+  { key: 'financial_services', name: '金融服务' },
+  { key: 'healthcare', name: '医疗健康' },
+  { key: 'energy', name: '能源电力' },
+  { key: 'retail', name: '零售供应链' },
+  { key: 'public_services', name: '公共服务' },
+  { key: 'education', name: '教育培训' },
+  { key: 'transportation', name: '交通物流' },
+  { key: 'enterprise_services', name: '企业服务' },
+]
+
+const previewGraphLevels = ['intern', 'junior', 'intermediate', 'senior', 'expert']
+
+const previewGraphSkills = [
+  { skill_id: 'skill_preview_typescript', name: 'TypeScript', category: 'software_development' },
+  { skill_id: 'skill_preview_fastapi', name: 'FastAPI', category: 'software_development' },
+  { skill_id: 'skill_preview_llm_evaluation', name: '大模型评测', category: 'data_ai' },
+  { skill_id: 'skill_preview_vector_search', name: '向量检索', category: 'data_ai' },
+  { skill_id: 'skill_preview_data_visualization', name: '数据可视化', category: 'digital_tools' },
+  { skill_id: 'skill_preview_kubernetes', name: 'Kubernetes', category: 'infrastructure_network' },
+  { skill_id: 'skill_preview_zero_trust', name: '零信任架构', category: 'cybersecurity_privacy' },
+  { skill_id: 'skill_preview_edge_computing', name: '边缘计算', category: 'hardware_automation' },
+  { skill_id: 'skill_preview_systems_engineering', name: '系统工程', category: 'science_engineering' },
+  { skill_id: 'skill_preview_statistics', name: '统计建模', category: 'quantitative_methods' },
+  { skill_id: 'skill_preview_business_analysis', name: '业务分析', category: 'business_finance' },
+  { skill_id: 'skill_preview_growth_analysis', name: '增长分析', category: 'sales_marketing' },
+  { skill_id: 'skill_preview_supply_chain', name: '供应链优化', category: 'operations_supply_chain' },
+  { skill_id: 'skill_preview_customer_success', name: '客户成功', category: 'service_customer' },
+  { skill_id: 'skill_preview_data_compliance', name: '数据合规', category: 'law_policy_compliance' },
+  { skill_id: 'skill_preview_quality_assurance', name: '质量保障', category: 'quality_safety' },
+  { skill_id: 'skill_preview_industry_research', name: '行业研究', category: 'domain_knowledge' },
+]
+
+const previewGraphJobs = previewGraphScenarioSeeds.flatMap((scenario, scenarioIndex) => (
+  previewGraphRoleSeeds.map((role, roleIndex) => {
+    const index = scenarioIndex * previewGraphRoleSeeds.length + roleIndex
+    const ordinal = String(index + 1).padStart(3, '0')
+    return {
+      job_id: `job_preview_density_${ordinal}`,
+      job_name: `${role.name}（${scenario.name}）`,
+      normalized_name: `preview_${role.key}_${scenario.key}`,
+      field: role.field,
+      level: previewGraphLevels[index % previewGraphLevels.length],
+      status: 'published',
+      confidence: Number((0.78 + (index % 15) * 0.01).toFixed(2)),
+      updated_at: `2026-08-${String((index % 15) + 1).padStart(2, '0')}T08:00:00+08:00`,
+      preview_fixture: true,
+    }
+  })
+))
+
+function previewGraphSkillLinks(index) {
+  const evidenceId = `ev_preview_density_${String(index + 1).padStart(3, '0')}`
+  const offsets = [0, 3, 7, 11]
+  return offsets.map((offset, linkIndex) => {
+    const skill = previewGraphSkills[(index + offset) % previewGraphSkills.length]
+    return {
+      skill_id: skill.skill_id,
+      requirement_type: linkIndex === offsets.length - 1 ? 'preferred' : 'required',
+      weight: Number((0.9 - linkIndex * 0.11).toFixed(2)),
+      confidence: Number((0.94 - ((index + linkIndex) % 8) * 0.02).toFixed(2)),
+      evidence_ids: [evidenceId],
+    }
+  })
+}
+
 // 预览用的技能目录。skill_langgraph 只出现在 job-detail.json 的 preferred_skills 中，
 // 没有进入 skill-list.json，这里补齐它的节点属性，避免图谱出现无属性的悬空技能。
 const graphSkillCatalog = new Map([
@@ -1174,6 +1260,12 @@ const graphSkillCatalog = new Map([
     description: '开源关系型数据库。',
     status: 'published',
   }],
+  ...previewGraphSkills.map((skill) => [skill.skill_id, {
+    ...skill,
+    normalized_name: skill.skill_id.replace(/^skill_preview_/, ''),
+    description: '仅用于本地前端密集图谱预览的技能节点。',
+    status: 'published',
+  }]),
 ])
 
 // 证据目录。text_span 与 source 均取自 contracts/api/examples/job-detail.json 的既有样本，
@@ -1184,6 +1276,24 @@ const graphEvidenceCatalog = new Map([
   ['ev_003', { evidence_id: 'ev_003', segment_id: 'seg_langgraph_preferred', text_span: '有 LangGraph 等智能体编排框架经验者优先', confidence: 0.86, source_id: 'src_report_001', raw_posting_id: 'raw_job_002', external_id: 'jd_002', source_url: 'https://example.com/reports/001' }],
   ['ev_004', { evidence_id: 'ev_004', segment_id: 'seg_spring_requirement', text_span: '精通 Spring Boot 微服务开发', confidence: 0.9, source_id: 'src_job_board_001', raw_posting_id: 'raw_job_003', external_id: 'jd_003', source_url: 'https://example.com/jobs/003' }],
   ['ev_005', { evidence_id: 'ev_005', segment_id: 'seg_pg_requirement', text_span: '熟悉 PostgreSQL 索引与查询优化', confidence: 0.88, source_id: 'src_job_board_001', raw_posting_id: 'raw_job_003', external_id: 'jd_003', source_url: 'https://example.com/jobs/003' }],
+  ...previewGraphJobs.map((job, index) => {
+    const evidenceId = `ev_preview_density_${String(index + 1).padStart(3, '0')}`
+    const source = dataSources[index % dataSources.length]
+    const skillNames = previewGraphSkillLinks(index)
+      .map((link) => graphSkillCatalog.get(link.skill_id)?.name)
+      .filter(Boolean)
+      .join('、')
+    return [evidenceId, {
+      evidence_id: evidenceId,
+      segment_id: `seg_preview_density_${String(index + 1).padStart(3, '0')}`,
+      text_span: `本地密集预览样本：${job.job_name}涉及${skillNames}。`,
+      confidence: job.confidence,
+      source_id: source.source_id,
+      raw_posting_id: `raw_preview_density_${String(index + 1).padStart(3, '0')}`,
+      external_id: `preview-jd-${String(index + 1).padStart(3, '0')}`,
+      source_url: `${source.base_url ?? 'https://example.com'}/preview-density/${index + 1}`,
+    }]
+  }),
 ])
 
 // 岗位与技能的关系表。必须区分 required / preferred：真实 Neo4j 分别投影为 REQUIRES 与 PREFERS。
@@ -1198,7 +1308,10 @@ const graphJobSkillLinks = new Map([
     { skill_id: 'skill_postgresql', requirement_type: 'required', weight: 0.76, confidence: 0.88, evidence_ids: ['ev_005'] },
     { skill_id: 'skill_python', requirement_type: 'preferred', weight: 0.45, confidence: 0.8, evidence_ids: ['ev_001'] },
   ]],
+  ...previewGraphJobs.map((job, index) => [job.job_id, previewGraphSkillLinks(index)]),
 ])
+
+const graphSnapshotJobs = [...jobs, ...previewGraphJobs]
 
 const graphJobVersionId = (jobId) => `jv_${jobId.replace(/^job_/, '')}_current`
 const relationshipTypeForRequirement = (requirementType) => (requirementType === 'preferred' ? 'PREFERS' : 'REQUIRES')
@@ -1280,7 +1393,18 @@ function buildGraphSnapshotContent() {
     return elementId
   }
 
+  const edgeKeys = new Set()
   const addEdge = (sourceElementId, targetElementId, relType, properties) => {
+    const edgeKey = [
+      sourceElementId,
+      targetElementId,
+      relType,
+      properties.edge_id ?? '',
+      properties.skill_id ?? '',
+      properties.raw_posting_id ?? '',
+    ].join('|')
+    if (edgeKeys.has(edgeKey)) return
+    edgeKeys.add(edgeKey)
     relationshipSeq += 1
     edges.push({
       source_element_id: sourceElementId,
@@ -1291,7 +1415,7 @@ function buildGraphSnapshotContent() {
     })
   }
 
-  for (const job of jobs) {
+  for (const job of graphSnapshotJobs) {
     const jobVersionId = graphJobVersionId(job.job_id)
     const jobElementId = addNode(`Job:${job.job_id}`, ['Job'], {
       job_id: job.job_id,
@@ -1302,6 +1426,7 @@ function buildGraphSnapshotContent() {
       level: job.level,
       status: job.status,
       confidence: job.confidence,
+      ...(job.preview_fixture ? { preview_fixture: true } : {}),
     })
 
     const field = fields.find((item) => item.code === job.field)

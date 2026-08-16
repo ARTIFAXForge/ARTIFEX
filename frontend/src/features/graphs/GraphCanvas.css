@@ -8,6 +8,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-block-size: 0;
 }
 
 .graph-canvas__toolbar {
@@ -64,6 +65,11 @@
   outline: none;
 }
 
+.graph-canvas__search:focus-within {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 .graph-canvas__views {
   display: flex;
   gap: 2px;
@@ -85,34 +91,116 @@
   color: var(--n-900);
 }
 
-/* ---- 筛选 ---- */
+/* ---- 紧凑筛选坞 ---- */
 
-.graph-canvas__filters {
+.graph-canvas__filter-dock {
+  position: relative;
+  z-index: 3;
   display: flex;
-  flex-direction: row;
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  padding-block-end: var(--space-1);
+  gap: var(--space-2);
+  min-block-size: 30px;
 }
 
-.graph-canvas__filter-group {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.graph-canvas__filter-group legend {
-  padding: 0 0 var(--space-1);
+.graph-canvas__filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--n-400);
   font-size: var(--text-2xs);
 }
 
-.graph-canvas__filter-group label {
+.graph-canvas__filter-menu {
+  position: relative;
+}
+
+.graph-canvas__filter-trigger,
+.graph-canvas__filter-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  padding: 4px 9px;
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  background: var(--n-0);
+  color: var(--n-600);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.graph-canvas__filter-trigger:hover,
+.graph-canvas__filter-trigger[aria-expanded='true'],
+.graph-canvas__filter-reset:hover {
+  border-color: var(--btn-line-hover);
+  background: var(--n-50);
+  color: var(--n-900);
+}
+
+.graph-canvas__filter-trigger small {
+  color: var(--n-400);
+  font-size: inherit;
+}
+
+.graph-canvas__filter-trigger svg {
+  transition: transform 140ms ease;
+}
+
+.graph-canvas__filter-trigger[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.graph-canvas__filter-reset {
+  border-color: transparent;
+  background: transparent;
+  color: var(--n-500);
+}
+
+.graph-canvas__filter-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 4;
+  inline-size: max-content;
+  min-inline-size: 190px;
+  max-inline-size: min(290px, calc(100vw - 40px));
+  max-block-size: min(360px, 52vh);
+  margin: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  border: 1px solid var(--n-150);
+  border-radius: 8px;
+  background: var(--n-0);
+  box-shadow: 0 12px 30px rgb(var(--ink-rgb) / 0.12);
+}
+
+.graph-canvas__filter-panel legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.graph-canvas__filter-help {
+  margin: 0;
+  padding: 3px var(--space-2) 6px;
+  color: var(--n-400);
+  font-size: var(--text-2xs);
+  line-height: 1.45;
+}
+
+.graph-canvas__filter-panel label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 3px var(--space-2) 3px var(--space-1);
-  margin-inline-start: calc(-1 * var(--space-1));
+  min-inline-size: 0;
+  padding: 5px var(--space-2);
   border-radius: 5px;
   color: var(--n-500);
   font-size: var(--text-2xs);
@@ -121,16 +209,16 @@
   cursor: pointer;
 }
 
-.graph-canvas__filter-group label:hover {
+.graph-canvas__filter-panel label:hover {
   background: var(--n-50);
 }
 
 /* 选中态靠墨色深浅表达，不靠着色。 */
-.graph-canvas__filter-group label:has(input:checked) {
+.graph-canvas__filter-panel label:has(input:checked) {
   color: var(--n-800);
 }
 
-.graph-canvas__filter-group label:has(input:focus-visible) {
+.graph-canvas__filter-panel label:has(input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -140,7 +228,7 @@
  * min-height / padding 必须显式归零：.resource-page :is(input, select)
  * 给文本框设的 38px 高和左右内边距会把它一起撑大。
  */
-.graph-canvas__filter-group input[type='checkbox'] {
+.graph-canvas__filter-panel input[type='checkbox'] {
   appearance: none;
   flex: none;
   inline-size: 12px;
@@ -155,7 +243,7 @@
   cursor: pointer;
 }
 
-.graph-canvas__filter-group input[type='checkbox']:checked {
+.graph-canvas__filter-panel input[type='checkbox']:checked {
   border-color: var(--n-800);
   background: var(--n-800);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -177,7 +265,7 @@
   flex: none;
 }
 
-.graph-canvas__swatch--job { background: #6f9ce0; }
+.graph-canvas__swatch--job { background: var(--n-600); }
 .graph-canvas__swatch--field { background: #a892dd; }
 .graph-canvas__swatch--skill { background: #74bfa0; }
 .graph-canvas__swatch--evidence { background: #d9b273; }
@@ -257,12 +345,20 @@
   color: var(--n-900);
 }
 
-.graph-canvas__svg {
-  inline-size: 100%;
-  block-size: auto;
-  aspect-ratio: 1100 / 700;
+.graph-canvas__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-block-size: 360px;
+  overflow: hidden;
   border-radius: 10px;
   background: var(--n-25);
+}
+
+.graph-canvas__svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 360px;
 }
 
 .graph-canvas__hint {
@@ -287,7 +383,7 @@
 
 /* 支点的辐条是星状图的主结构，必须比其余连线明显。 */
 .graph-canvas__edge.is-spoke {
-  stroke: #6f9ce0;
+  stroke: var(--n-500);
   stroke-width: 1.5;
   opacity: 0.85;
 }
@@ -303,7 +399,7 @@
   outline-offset: 2px;
 }
 
-.graph-canvas__node--job circle { fill: #6f9ce0; }
+.graph-canvas__node--job circle { fill: var(--n-600); }
 .graph-canvas__node--field circle { fill: #a892dd; }
 .graph-canvas__node--skill circle { fill: #74bfa0; }
 .graph-canvas__node--evidence circle { fill: #d9b273; }
@@ -319,7 +415,7 @@
 .graph-canvas__svg.is-ego .graph-canvas__node.is-hop-3 circle { opacity: 0.3; }
 
 .graph-canvas__node.is-pivot circle {
-  fill: #1f4a89;
+  fill: var(--n-900);
   stroke: var(--n-0);
   stroke-width: 3;
   opacity: 1;
@@ -345,7 +441,11 @@
 }
 
 .graph-canvas__empty {
-  padding: var(--space-10) 0;
+  display: grid;
+  min-block-size: 100%;
+  margin: 0;
+  padding: var(--space-10) var(--space-4);
+  place-items: center;
   color: var(--n-500);
   font-size: var(--text-sm);
   text-align: center;
@@ -363,7 +463,10 @@
 }
 
 .graph-canvas__table-wrap {
-  overflow-x: auto;
+  block-size: 100%;
+  overflow: auto;
+  padding: var(--space-3);
+  background: var(--n-0);
 }
 
 .graph-canvas__table {
@@ -391,52 +494,45 @@
   font-weight: 500;
 }
 
-/* ---- 节点详情弹窗 ---- */
+/* ---- 画布内节点检查器 ---- */
 
-.graph-canvas__dialog {
-  inline-size: min(440px, calc(100vw - 32px));
-  max-block-size: min(640px, calc(100vh - 64px));
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: var(--n-0);
-  color: var(--n-800);
-  box-shadow: 0 12px 40px rgb(var(--ink-rgb) / 0.18);
-  overflow: hidden;
-}
-
-.graph-canvas__dialog::backdrop {
-  background: rgb(var(--ink-rgb) / 0.28);
-}
-
-.graph-canvas__dialog-body {
+.graph-canvas__inspector {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  inline-size: min(340px, 38%);
   padding: var(--space-5);
-  max-block-size: inherit;
+  border-inline-start: 1px solid var(--n-150);
+  background: var(--n-0);
+  color: var(--n-800);
+  box-shadow: -12px 0 30px rgb(var(--ink-rgb) / 0.08);
   overflow-y: auto;
+  outline: none;
 }
 
-.graph-canvas__dialog-body header {
+.graph-canvas__inspector header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
 }
 
-.graph-canvas__dialog-body header p {
+.graph-canvas__inspector header p {
   margin: 0 0 2px;
   color: var(--n-500);
   font-size: var(--text-2xs);
 }
 
-.graph-canvas__dialog-body header h4 {
+.graph-canvas__inspector header h4 {
   margin: 0;
   font-size: var(--text-lg);
 }
 
-.graph-canvas__dialog-body header button {
+.graph-canvas__inspector header button {
   flex: none;
   min-block-size: 0;
   padding: var(--space-1);
@@ -447,7 +543,7 @@
   cursor: pointer;
 }
 
-.graph-canvas__dialog-body header button:hover {
+.graph-canvas__inspector header button:hover {
   background: var(--n-50);
 }
 
@@ -471,7 +567,7 @@
   background: var(--n-50);
 }
 
-.graph-canvas__dialog-body dl {
+.graph-canvas__inspector dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-2) var(--space-4);
@@ -479,29 +575,29 @@
   font-size: var(--text-xs);
 }
 
-.graph-canvas__dialog-body dl > div {
+.graph-canvas__inspector dl > div {
   display: contents;
 }
 
-.graph-canvas__dialog-body dt {
+.graph-canvas__inspector dt {
   color: var(--n-500);
   white-space: nowrap;
 }
 
-.graph-canvas__dialog-body dd {
+.graph-canvas__inspector dd {
   margin: 0;
   color: var(--n-800);
   overflow-wrap: anywhere;
 }
 
-.graph-canvas__dialog-body h5 {
+.graph-canvas__inspector h5 {
   margin: 0 0 var(--space-2);
   color: var(--n-500);
   font-size: var(--text-2xs);
   font-weight: 500;
 }
 
-.graph-canvas__dialog-body ul {
+.graph-canvas__inspector ul {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -511,17 +607,17 @@
   font-size: var(--text-xs);
 }
 
-.graph-canvas__dialog-body li {
+.graph-canvas__inspector li {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
 
-.graph-canvas__dialog-body li span {
+.graph-canvas__inspector li span {
   color: var(--n-400);
 }
 
-.graph-canvas__dialog-body li button {
+.graph-canvas__inspector li button {
   min-block-size: 0;
   padding: 0;
   border: 0;
@@ -532,11 +628,11 @@
   cursor: pointer;
 }
 
-.graph-canvas__dialog-body li button:hover {
+.graph-canvas__inspector li button:hover {
   text-decoration: underline;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 767px) {
 
   .graph-canvas__toolbar {
     align-items: stretch;
@@ -544,5 +640,79 @@
 
   .graph-canvas__search input {
     inline-size: 100%;
+  }
+
+  .graph-canvas__toolbar-actions {
+    inline-size: 100%;
+  }
+
+  .graph-canvas__search {
+    flex: 1 1 auto;
+  }
+
+  .graph-canvas__filter-label {
+    inline-size: 100%;
+  }
+
+  .graph-canvas__filter-panel {
+    position: fixed;
+    inset-inline: 12px;
+    inset-block-start: auto;
+    inset-block-end: max(12px, env(safe-area-inset-bottom));
+    inline-size: auto;
+    max-inline-size: none;
+    max-block-size: min(52dvh, 420px);
+    overscroll-behavior: contain;
+  }
+
+  .graph-canvas__stage,
+  .graph-canvas__svg {
+    min-block-size: 320px;
+  }
+
+  .graph-canvas__inspector {
+    inset-block-start: auto;
+    inline-size: 100%;
+    max-block-size: 62%;
+    border-block-start: 1px solid var(--n-150);
+    border-inline-start: 0;
+    box-shadow: 0 -12px 30px rgb(var(--ink-rgb) / 0.1);
+  }
+
+  .graph-canvas__search,
+  .graph-canvas__views button,
+  .graph-canvas__filter-trigger,
+  .graph-canvas__filter-reset,
+  .graph-canvas__filter-panel label,
+  .graph-canvas__hops button,
+  .graph-canvas__pivot-chip,
+  .graph-canvas__pivot-action,
+  .graph-canvas__inspector header button {
+    min-block-size: 44px;
+  }
+
+  .graph-canvas__inspector header button {
+    min-inline-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-canvas__filter-trigger svg {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .graph-canvas__filter-panel input[type='checkbox'] {
+    appearance: auto;
+    border-color: CanvasText;
+    background: Canvas;
+    background-image: none;
+  }
+
+  .graph-canvas__filter-panel,
+  .graph-canvas__inspector,
+  .graph-canvas__stage {
+    border: 1px solid CanvasText;
   }
 }

@@ -127,6 +127,8 @@
   --focus-offset: 2px;
 
   --accent-rgb: 47 111 208;
+  /* 工作台可单独切换为中性色；保留全局 accent-rgb 供登录等公开界面使用。 */
+  --workbench-accent-rgb: 68 64 60;
   --ink-rgb: 28 25 23;
   --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.2);
 
@@ -221,6 +223,7 @@
     --surface-glass: rgb(38 38 36 / 0.85);
 
     --accent-rgb: 122 167 232;
+    --workbench-accent-rgb: 201 195 185;
     --ink-rgb: 0 0 0;
     --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.32);
 
@@ -288,6 +291,7 @@
   --surface-glass: rgb(38 38 36 / 0.85);
 
   --accent-rgb: 122 167 232;
+  --workbench-accent-rgb: 201 195 185;
   --ink-rgb: 0 0 0;
   --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.32);
 

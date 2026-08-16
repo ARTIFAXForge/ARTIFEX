@@ -336,6 +336,7 @@
   min-height: 16px;
   margin: 0;
   padding: 0;
+  accent-color: var(--n-700);
 }
 
 .development-generation-form .development-form-error {

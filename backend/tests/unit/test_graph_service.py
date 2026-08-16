@@ -302,7 +302,11 @@ def test_graph_service_build_snapshot_persists_graph_payload() -> None:
     service, pg_factory, neo_factory = _make_service()
     neo_tx = _FakeNeoTransaction()
     neo_tx.script_result(_FakeNeoResult(records=[
-        {"labels": ["Job"], "properties": {"job_id": "j1"}},
+        {
+            "element_id": "4:xxx:1",
+            "labels": ["Job"],
+            "properties": {"job_id": "j1"},
+        },
     ]))
     neo_tx.script_result(_FakeNeoResult(records=[]))
     neo_tx.script_result(_FakeNeoResult(single_record={
