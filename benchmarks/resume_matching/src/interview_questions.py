@@ -277,7 +277,11 @@ def _check_keyword_stuffing(resume_text: str, skill_claims: list[str]) -> list[s
     # 统计技能关键词密度
     total_skills = len(skill_claims)
     # 检查实际工作经历中用到几个
-    work_section = re.split(r'(?:教育背景|主修课程|证书|语言能力|自我评价)', resume_text)[0] if '工作经历' in resume_text else resume_text
+    # 只统计"工作经历"段落中实际用到的技能（工作经历之后、证书/自我评价之前的文本）
+    if "工作经历" in resume_text:
+        work_section = re.split(r'(?:证书|语言能力|自我评价|技能证书)', resume_text.split("工作经历", 1)[1])[0]
+    else:
+        work_section = resume_text
     used_skills = [s for s in skill_claims if s.lower() in work_section.lower()]
     if total_skills > 10 and len(used_skills) < total_skills * 0.4:
         red_flags.append(f"关键词堆砌：列出了 {total_skills} 项技能，但工作经历中仅涉及 {len(used_skills)} 项")
@@ -318,13 +322,12 @@ def _check_content_depth(text: str) -> float:
     return min(depth_score, 1.0)
 
 
-def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title: str = "") -> CredibilityReport:
+def generate_questions(resume_text: str, resume_name: str = "") -> CredibilityReport:
     """生成简历信度报告与面试问题
     
     Args:
         resume_text: 简历文本
         resume_name: 简历名称（用于报告标识）
-        matched_jd_title: 匹配的岗位名称（可影响问题侧重）
     
     Returns:
         CredibilityReport: 包含信度分数、声明列表、面试问题、警告信号
@@ -414,7 +417,6 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
                 questions.append(q)
     
     # 8b. 针对技能生成分层问题
-    seen_skills = set()
     for skill in detected_skills:
         if skill in SKILL_QUESTION_TEMPLATES:
             for template in SKILL_QUESTION_TEMPLATES[skill]:
@@ -427,7 +429,6 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
                         priority="high" if template["level"] == 3 else "medium",
                     )
                     questions.append(q)
-                    seen_skills.add(skill)
     
     # 只保留前 10 个问题（按优先级排序）
     questions.sort(key=lambda x: (0 if x.priority == "high" else 1 if x.priority == "medium" else 2))
@@ -444,7 +445,8 @@ def generate_questions(resume_text: str, resume_name: str = "", matched_jd_title
         )
         if not any(q2.question.startswith("你在简历中提到自研") for q2 in questions):
             questions.insert(0, q)
-    
+            questions = questions[:10]  # 插入红牌问题后仍保证总数不超过 10
+
     return CredibilityReport(
         resume_name=resume_name,
         overall_score=overall_score,

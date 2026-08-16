@@ -4,7 +4,7 @@ v2: 新增极限难例（夸大、模糊、跨领域、缺技能、关键词碰�
 import json
 from pathlib import Path
 
-BASE = Path(r"C:\Users\asd\Desktop\ARTIFEX\benchmarks\resume_matching")
+BASE = Path(__file__).resolve().parents[1]
 DATA = BASE / "data"
 RESUMES = DATA / "resumes"
 DATA.mkdir(exist_ok=True)
@@ -527,13 +527,6 @@ RELATED_SKILLS = {
     "市场调研": ["竞品分析", "数据分析"],
 }
 
-# 分类标签（A10 监督分类用）
-LABELS = [
-    "财务", "财务", "数据分析", "开发", "市场",
-    "财务数据分析", "开发", "人力资源",
-    # 极限难例标签
-    "开发", "数据分析", "销售", "财务", "财务",
-]
 
 RESUME_LABELS = {
     "baseline": "财务",
@@ -551,6 +544,9 @@ RESUME_LABELS = {
     "huangjie_missing_critical": "财务",
     "zhaowei_fresh_grad": "财务",
 }
+
+# 分类标签（A10 监督分类用）：由 RESUME_LABELS 按写入顺序生成，避免手工平行维护导致顺序错位
+LABELS = list(RESUME_LABELS.values())
 
 # ════════════════════════════════════════════════════════════════════
 # 信度标注（ground truth for credibility assessment testing）

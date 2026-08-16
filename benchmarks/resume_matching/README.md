@@ -21,8 +21,10 @@ benchmarks/resume_matching/
 │   ├── benchmark.py           # 评测运行器（输出 results.json）
 │   └── report_gen.py          # 由 results.json 生成最终对比 .md 报告
 ├── results/
-│   ├── results.json                           # 原始分数矩阵与指标
-│   └── RESUME_MATCHING_ALGORITHM_BENCHMARK.md # 最终对比报告（交付审阅）
+│   └── results.json                           # 原始分数矩阵与指标
+└── 报告交付位置：仓库根目录 docs/research/
+    ├── resume-matching-algorithm-benchmark.md  # 12 算法对比最终报告（report_gen.py 生成）
+    └── a10-production-model-report.md          # A10 生产级分类模型报告（train_a10.py 评测）
 ```
 
 ## 12 种算法
@@ -59,7 +61,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt \
 # 3. 运行基准测试
 .venv/Scripts/python.exe src/benchmark.py
 
-# 4. 生成最终对比报告
+# 4. 生成最终对比报告（输出到 ../../docs/research/resume-matching-algorithm-benchmark.md）
 .venv/Scripts/python.exe src/report_gen.py
 ```
 

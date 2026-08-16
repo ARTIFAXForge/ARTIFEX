@@ -1,0 +1,115 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+
+import { GraphCanvas } from './GraphCanvas'
+import type { GraphSnapshotExport } from './types'
+
+const snapshot: GraphSnapshotExport = {
+  snapshot_id: 'snapshot_canvas_test',
+  label: '组件测试',
+  created_at: '2026-08-16T01:46:00Z',
+  nodes: [
+    {
+      element_id: 'job-1',
+      labels: ['Job'],
+      properties: {
+        job_id: 'job_ai_engineer',
+        name: 'AI 应用工程师',
+        level: 'junior',
+      },
+    },
+    {
+      element_id: 'skill-1',
+      labels: ['Skill'],
+      properties: {
+        skill_id: 'skill_python',
+        name: 'Python',
+        category: 'software_development',
+      },
+    },
+    {
+      element_id: 'field-1',
+      labels: ['Field'],
+      properties: {
+        code: 'artificial_intelligence',
+        display_name: '人工智能',
+      },
+    },
+  ],
+  edges: [
+    {
+      source_element_id: 'job-1',
+      target_element_id: 'skill-1',
+      relationship_id: 'edge-1',
+      rel_type: 'REQUIRES',
+      properties: { weight: 0.9 },
+    },
+    {
+      source_element_id: 'job-1',
+      target_element_id: 'field-1',
+      relationship_id: 'edge-2',
+      rel_type: 'BELONGS_TO_FIELD',
+      properties: {},
+    },
+  ],
+  stats: {
+    job_count: 1,
+    skill_count: 1,
+    field_count: 1,
+    evidence_count: 0,
+    source_count: 0,
+    edge_count: 2,
+  },
+}
+
+describe('GraphCanvas compact controls', () => {
+  it('keeps one filter menu open, closes it with Escape, and resets filters', async () => {
+    const user = userEvent.setup()
+    render(<GraphCanvas snapshot={snapshot} />)
+
+    const kindsTrigger = screen.getByRole('button', { name: /节点类型\s*全部/ })
+    const levelsTrigger = screen.getByRole('button', { name: /岗位级别\s*全部/ })
+
+    expect(kindsTrigger).toHaveAttribute('aria-expanded', 'false')
+    await user.click(kindsTrigger)
+    expect(kindsTrigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('group', { name: '节点类型' })).toBeVisible()
+
+    await user.click(levelsTrigger)
+    expect(kindsTrigger).toHaveAttribute('aria-expanded', 'false')
+    expect(levelsTrigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('group', { name: '节点类型' })).toBeNull()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(levelsTrigger).toHaveAttribute('aria-expanded', 'false')
+    expect(levelsTrigger).toHaveFocus()
+
+    await user.click(kindsTrigger)
+    await user.click(screen.getByRole('checkbox', { name: /岗位/ }))
+    expect(screen.getByRole('button', { name: '重置' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '重置' }))
+    expect(kindsTrigger).toHaveAccessibleName(/节点类型\s*全部/)
+    expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+  })
+
+  it('shows node details in an inline inspector and consumes the first Escape', () => {
+    render(<GraphCanvas snapshot={snapshot} />)
+
+    const graphNodes = screen.getAllByRole('button', { name: /回车查看详情/ })
+    expect(graphNodes.filter((node) => node.tabIndex === 0)).toHaveLength(1)
+    const jobNode = screen.getByRole('button', { name: /AI 应用工程师/ })
+    fireEvent.keyDown(jobNode, { key: 'Enter' })
+
+    const inspector = screen.getByRole('complementary', {
+      name: 'AI 应用工程师',
+    })
+    expect(inspector).toBeVisible()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(inspector).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(jobNode).toHaveFocus()
+  })
+})

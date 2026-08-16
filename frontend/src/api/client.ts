@@ -46,6 +46,23 @@ export function setApiRequestContext(context: ApiRequestContext): void {
   }
 }
 
+export function getApiRequestContext(): Readonly<ApiRequestContext> {
+  return apiRequestContext
+}
+
+/**
+ * Absolute URL for an API path. A browser WebSocket cannot carry the workspace
+ * header, so the stream has to build its own URL from the same base the fetch
+ * calls use instead of assuming the page origin serves the API.
+ */
+export function resolveApiUrl(path: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  return new URL(
+    `${API_BASE_URL}${normalizedPath}`,
+    window.location.href,
+  ).toString()
+}
+
 export function setApiUnauthorizedHandler(
   handler: ApiUnauthorizedHandler | null,
 ): void {

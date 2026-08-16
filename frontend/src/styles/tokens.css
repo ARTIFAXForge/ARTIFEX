@@ -1,0 +1,317 @@
+/*
+ * ARTIFEX 设计令牌 · 唯一事实来源
+ *
+ * 全站 19.6k 行 CSS 几乎全部通过 var() 取值，各 feature 的 --rw-* / --artifex-*
+ * / --review-* 等族都是层层别名回下面这几组原语。因此界面的整体观感由本文件
+ * 决定：改这里的值，全站跟随；令牌名不能改，改名会断掉所有消费端。
+ *
+ * 视觉语言参照 Claude 桌面端：靠留白、字阶和极淡的明度差建立层次，而不是靠
+ * 描边把每一块内容框起来。四条规则：
+ *
+ *   1. 中性阶梯是暖调（R > G > B，色度极低）。全站——面、线、字——都取自这一条
+ *      阶梯，不允许再出现冷灰。暖面配冷线是上一版发闷的根源。
+ *   2. 主界面基本无彩色。强调色只用于链接、聚焦环和极少数点缀控件，按钮一律
+ *      中性，选中态用同族浅填充而不是着色。
+ *   3. 亮色下侧边栏与主内容同为纯白，边界只由一条比常规分割线更深的发丝线
+ *      承担；暗色下侧边栏明显更深、主内容反而更亮。两套主题的明度方向不同，
+ *      所以侧边栏不能挂在中性阶梯上，它有自己的一组令牌（--sidebar-*）。
+ *   4. 描边是最后手段。需要分隔时优先用间距，其次用底色差，实在需要线时用
+ *      --n-200 级别的发丝线，不用 --n-300 以上。
+ */
+
+:root {
+  /* ---- 1. 中性阶梯（暖中性，低 = 面，高 = 字）---- */
+  --n-0: #ffffff;    /* 卡面 */
+  --n-25: #ffffff;   /* 页面底：与卡面、侧边栏同为纯白 */
+  --n-50: #f5f4f1;   /* 凹陷面、次操作按钮 */
+  --n-100: #efedea;  /* 细分填充、代码底 */
+  --n-150: #e8e5e1;  /* 轨道、进度槽 */
+  --n-200: #e3e0db;  /* 发丝线 */
+  --n-300: #d3cfc9;  /* 描边（尽量少用） */
+  --n-400: #a8a29a;  /* 禁用文字 */
+  --n-500: #78716a;  /* 占位文字 4.9:1 */
+  --n-600: #57534e;  /* 次要文字 7.5:1 */
+  --n-700: #44403c;  /* 强调正文 */
+  --n-800: #2c2825;  /* 正文 13.8:1 */
+  --n-900: #1c1917;  /* 标题 */
+
+  /*
+   * ---- 2. 侧边栏（不挂中性阶梯，两套主题的明度方向相反）----
+   * 文字带一点棕米黄，和纯灰的主内容区拉开材质差别。
+   */
+  --sidebar-bg: #ffffff;
+  --sidebar-ink: #4a443d;
+  --sidebar-ink-strong: #1c1917;
+  --sidebar-ink-soft: #857c71;
+  /* 两侧同色，边界只剩这一条线，所以它要比普通分割线更深才立得住 */
+  --sidebar-line: #cfcac1;
+  --sidebar-item-hover: #f2f0ec;
+  --sidebar-item-active: transparent;
+
+  /* ---- 3. 强调色（只用于链接、聚焦环和个别点缀控件）---- */
+  --accent: #2f6fd0;
+  --accent-hover: #275ba8;
+  --accent-active: #1f4a89;
+  --accent-soft: #eaf1fb;
+  --accent-line: #c2d7f2;
+
+  /* ---- 4. 状态色族（ink 在卡面上均 ≥ 4.5:1）---- */
+  --state-success: #3f7d4e;
+  --state-success-soft: #eef5ef;
+  --state-success-line: #c7ddcc;
+
+  --state-warning: #96650f;
+  --state-warning-soft: #f9f2e5;
+  --state-warning-line: #e6d5b3;
+
+  --state-error: #a93636;
+  --state-error-soft: #f8eded;
+  --state-error-line: #e6c9c9;
+
+  --state-info: #3a6ea5;
+  --state-info-soft: #eef2f8;
+  --state-info-line: #cbd9ea;
+
+  /* ---- 5. 组件令牌 ---- */
+
+  /*
+   * 按钮不着色。主操作是抬起的实面，次操作是凹陷的同族浅灰，破坏性操作只在
+   * 文字和描边上带状态色。整个界面里彩色按钮的数量应该接近零。
+   */
+  --btn-primary-face: var(--n-900);
+  --btn-primary-face-hover: var(--n-800);
+  --btn-primary-face-active: var(--n-700);
+  --btn-primary-ink: #faf9f7;
+
+  --btn-face: var(--n-0);
+  --btn-face-hover: var(--n-50);
+  --btn-face-active: var(--n-100);
+  --btn-recessed: var(--n-50);
+  --btn-recessed-hover: var(--n-100);
+  --btn-line: var(--n-300);
+  --btn-line-soft: var(--n-200);
+  --btn-line-hover: var(--n-400);
+  --btn-ink: var(--n-800);
+  --btn-ink-soft: var(--n-600);
+  --btn-lift: 0 1px 2px rgb(var(--ink-rgb) / 0.05);
+
+  /* 选中 / 当前项：同族浅填充，不着色 */
+  --selected-face: var(--n-100);
+  --selected-ink: var(--n-900);
+  --selected-line: var(--n-200);
+
+  /*
+   * 抬升只有两级，且都很轻——层次主要由留白承担，阴影只用来把浮层从底面上
+   * 提起来。
+   */
+  --elevation-raised: 0 1px 2px rgb(var(--ink-rgb) / 0.05);
+  --elevation-float:
+    0 1px 2px rgb(var(--ink-rgb) / 0.06),
+    0 12px 32px -8px rgb(var(--ink-rgb) / 0.14);
+
+  --surface-glass: rgb(255 255 255 / 0.85);
+
+  /* 恒暗表面：全局导航抽屉这类刻意做成深色的浮层，不随主题翻转 */
+  --surface-inverse: #26211c;
+  --surface-inverse-raised: #37312a;
+  --surface-inverse-line: #4a423a;
+  --surface-inverse-ink: #f5f3ef;
+  --surface-inverse-ink-soft: #b8b0a5;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+
+  --accent-rgb: 47 111 208;
+  /* 工作台可单独切换为中性色；保留全局 accent-rgb 供登录等公开界面使用。 */
+  --workbench-accent-rgb: 68 64 60;
+  --ink-rgb: 28 25 23;
+  --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.2);
+
+  /* ---- 6. 排版与节奏 ---- */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 30px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+}
+
+/*
+ * 暗色令牌。注意主内容与侧边栏的明度关系在这里是反过来的：主内容 --n-25 比
+ * 侧边栏 --sidebar-bg 更亮，让工作区浮在更深的导航之上。
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --n-0: #30302d;
+    --n-25: #262624;
+    --n-50: #2c2c29;
+    --n-100: #333330;
+    --n-150: #3a3a36;
+    --n-200: #3d3d39;
+    --n-300: #4c4c47;
+    --n-400: #6d6a63;
+    --n-500: #8d8880;
+    --n-600: #aaa49b;
+    --n-700: #c9c3b9;
+    --n-800: #e2ded7;
+    --n-900: #f5f2ec;
+
+    --sidebar-bg: #1f1e1c;
+    --sidebar-ink: #cdc6b8;
+    --sidebar-ink-strong: #f0eadd;
+    --sidebar-ink-soft: #8a8378;
+    /* 暗色下两侧本就异色，边界线只需勾一下轮廓 */
+    --sidebar-line: #35332f;
+    --sidebar-item-hover: #2b2a27;
+    /* 当前项不铺底色，靠字重和亮度表达——和亮色保持同一套交互语言 */
+    --sidebar-item-active: transparent;
+
+    --accent: #7aa7e8;
+    --accent-hover: #98bcf0;
+    --accent-active: #b6d0f5;
+    --accent-soft: #22303f;
+    --accent-line: #33465c;
+
+    --state-success: #7cc08c;
+    --state-success-soft: #1e2a20;
+    --state-success-line: #2f4636;
+
+    --state-warning: #dbb066;
+    --state-warning-soft: #2b2418;
+    --state-warning-line: #4a3d24;
+
+    --state-error: #e08585;
+    --state-error-soft: #2e1f1f;
+    --state-error-line: #4d3232;
+
+    --state-info: #7fa9d4;
+    --state-info-soft: #1f2833;
+    --state-info-line: #33455a;
+
+    /* 暗色里主操作反过来：亮面配深字 */
+    --btn-primary-face: #e8e3da;
+    --btn-primary-face-hover: #f2eee7;
+    --btn-primary-face-active: #d8d2c7;
+    --btn-primary-ink: #1f1e1c;
+
+    --selected-face: #34332f;
+    --selected-ink: var(--n-900);
+    --selected-line: #3d3d39;
+
+    --surface-glass: rgb(38 38 36 / 0.85);
+
+    --accent-rgb: 122 167 232;
+    --workbench-accent-rgb: 201 195 185;
+    --ink-rgb: 0 0 0;
+    --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.32);
+
+    --elevation-raised: 0 1px 2px rgb(0 0 0 / 0.32);
+    --elevation-float:
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 12px 32px -8px rgb(0 0 0 / 0.55);
+  }
+}
+
+:root[data-theme='dark'] {
+  --n-0: #30302d;
+  --n-25: #262624;
+  --n-50: #2c2c29;
+  --n-100: #333330;
+  --n-150: #3a3a36;
+  --n-200: #3d3d39;
+  --n-300: #4c4c47;
+  --n-400: #6d6a63;
+  --n-500: #8d8880;
+  --n-600: #aaa49b;
+  --n-700: #c9c3b9;
+  --n-800: #e2ded7;
+  --n-900: #f5f2ec;
+
+  --sidebar-bg: #1f1e1c;
+  --sidebar-ink: #cdc6b8;
+  --sidebar-ink-strong: #f0eadd;
+  --sidebar-ink-soft: #8a8378;
+  --sidebar-line: #35332f;
+  --sidebar-item-hover: #2b2a27;
+  --sidebar-item-active: transparent;
+
+  --accent: #7aa7e8;
+  --accent-hover: #98bcf0;
+  --accent-active: #b6d0f5;
+  --accent-soft: #22303f;
+  --accent-line: #33465c;
+
+  --state-success: #7cc08c;
+  --state-success-soft: #1e2a20;
+  --state-success-line: #2f4636;
+
+  --state-warning: #dbb066;
+  --state-warning-soft: #2b2418;
+  --state-warning-line: #4a3d24;
+
+  --state-error: #e08585;
+  --state-error-soft: #2e1f1f;
+  --state-error-line: #4d3232;
+
+  --state-info: #7fa9d4;
+  --state-info-soft: #1f2833;
+  --state-info-line: #33455a;
+
+  --btn-primary-face: #e8e3da;
+  --btn-primary-face-hover: #f2eee7;
+  --btn-primary-face-active: #d8d2c7;
+  --btn-primary-ink: #1f1e1c;
+
+  --selected-face: #34332f;
+  --selected-ink: var(--n-900);
+  --selected-line: #3d3d39;
+
+  --surface-glass: rgb(38 38 36 / 0.85);
+
+  --accent-rgb: 122 167 232;
+  --workbench-accent-rgb: 201 195 185;
+  --ink-rgb: 0 0 0;
+  --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.32);
+
+  --elevation-raised: 0 1px 2px rgb(0 0 0 / 0.32);
+  --elevation-float:
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 12px 32px -8px rgb(0 0 0 / 0.55);
+}
+
+/* 浏览器原生控件（滚动条、表单）跟随当前主题 */
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

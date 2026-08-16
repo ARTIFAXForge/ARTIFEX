@@ -74,6 +74,11 @@ type ImportSource = {
 type ImportsPageProps = {
   source?: ImportSource
   initialTaskId?: string
+  /**
+   * Mirrors the server's data.manage guard on POST /imports/job-postings,
+   * /rerun and /retry-failed. Reading runs and items only needs data.read.
+   */
+  canManage?: boolean
   onBackToDataSources?: () => void
   onOpenDataSources?: () => void
   onTaskSelected?: (taskId: string) => void
@@ -146,6 +151,7 @@ function getProgressPercent(progress: number): number {
 export function ImportsPage({
   source,
   initialTaskId,
+  canManage = true,
   onBackToDataSources,
   onOpenDataSources,
   onTaskSelected,
@@ -418,14 +424,16 @@ export function ImportsPage({
               <button className="rw-button" type="button" onClick={onBackToDataSources}>
                 <ArrowLeft size={15} aria-hidden="true" />返回来源
               </button>
-              <button
-                className="rw-button rw-button--primary"
-                type="button"
-                disabled={source.status !== 'active'}
-                onClick={() => setIsComposerOpen(true)}
-              >
-                <Plus size={16} aria-hidden="true" />新建导入
-              </button>
+              {canManage && (
+                <button
+                  className="rw-button rw-button--primary"
+                  type="button"
+                  disabled={source.status !== 'active'}
+                  onClick={() => setIsComposerOpen(true)}
+                >
+                  <Plus size={16} aria-hidden="true" />新建导入
+                </button>
+              )}
             </>
           ) : (
             <button className="rw-button rw-button--primary" type="button" onClick={onOpenDataSources}>
@@ -543,8 +551,14 @@ export function ImportsPage({
           {state.data.items.length === 0 ? (
             <ResourceEmpty
               title="当前视图没有导入运行"
-              description={source ? '创建一次真实导入，或调整运行状态。' : '从数据源发起导入，或调整当前筛选条件。'}
-              action={source && source.status === 'active' ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsComposerOpen(true)}><Plus size={16} aria-hidden="true" />新建导入</button> : undefined}
+              description={
+                !canManage
+                  ? '调整运行状态或筛选条件后重试。'
+                  : source
+                    ? '创建一次真实导入，或调整运行状态。'
+                    : '从数据源发起导入，或调整当前筛选条件。'
+              }
+              action={canManage && source && source.status === 'active' ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsComposerOpen(true)}><Plus size={16} aria-hidden="true" />新建导入</button> : undefined}
             />
           ) : (
             <div className="rw-run-list" aria-label="导入运行列表">
@@ -627,6 +641,7 @@ export function ImportsPage({
         <ImportTaskDetail
           key={selectedTaskId}
           taskId={selectedTaskId}
+          canManage={canManage}
           onClose={closeTaskDetail}
           onTaskCreated={(task) => {
             reloadFirstPage()

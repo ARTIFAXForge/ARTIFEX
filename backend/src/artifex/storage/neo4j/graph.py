@@ -212,7 +212,11 @@ class Neo4jGraphRepository:
         async for record in nodes_result:
             labels = list(record["labels"])
             props = _clean_properties(dict(record["properties"]))
-            nodes.append({"labels": labels, "properties": props})
+            nodes.append({
+                "element_id": str(record["element_id"]),
+                "labels": labels,
+                "properties": props,
+            })
 
         edges_result = await self._transaction.run(
             load_cypher_query("read_all_relationships"),

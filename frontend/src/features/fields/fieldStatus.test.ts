@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   getOccupationFieldStatusMeta,
   occupationFieldStatusOrder,
+  sortFieldsByLifecycle,
 } from './fieldStatus.ts'
 
 describe('occupation field status presentation', () => {
@@ -46,5 +47,48 @@ describe('occupation field status presentation', () => {
     })
 
     assert.equal(getOccupationFieldStatusMeta('   ').label, '未知状态')
+  })
+
+  it('sorts the current page by lifecycle and code without mutating input', () => {
+    const fields = Object.freeze([
+      Object.freeze({ code: 'zeta', status: 'published' }),
+      Object.freeze({ code: 'beta', status: 'draft' }),
+      Object.freeze({ code: 'alpha', status: 'published' }),
+      Object.freeze({ code: 'future', status: 'future_stage' }),
+      Object.freeze({ code: 'review', status: 'needs_review' }),
+      Object.freeze({ code: 'approved', status: 'approved' }),
+      Object.freeze({ code: 'rejected', status: 'rejected' }),
+      Object.freeze({ code: 'archived', status: 'archived' }),
+    ])
+
+    const sorted = sortFieldsByLifecycle(fields)
+
+    assert.deepEqual(
+      sorted.map((field) => field.code),
+      [
+        'beta',
+        'review',
+        'approved',
+        'rejected',
+        'alpha',
+        'zeta',
+        'archived',
+        'future',
+      ],
+    )
+    assert.notEqual(sorted, fields)
+    assert.deepEqual(
+      fields.map((field) => field.code),
+      [
+        'zeta',
+        'beta',
+        'alpha',
+        'future',
+        'review',
+        'approved',
+        'rejected',
+        'archived',
+      ],
+    )
   })
 })

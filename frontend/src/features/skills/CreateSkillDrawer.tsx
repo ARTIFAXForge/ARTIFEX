@@ -23,7 +23,7 @@ export type CreateSkillDrawerProps = {
 
 const initialValues: CreateSkillFormValues = {
   skillName: '',
-  category: 'programming_language',
+  category: 'software_development',
   description: '',
   aliasesText: '',
 }

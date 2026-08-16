@@ -59,6 +59,8 @@ type DataSourcesState =
   | { status: 'error'; message: string }
 
 type DataSourcesPageProps = {
+  /** Mirrors the server's data.manage guard on POST /data-sources. */
+  canManage?: boolean
   onManageImports: (source: DataSource) => void
 }
 
@@ -86,6 +88,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function DataSourcesPage({
+  canManage = true,
   onManageImports,
 }: DataSourcesPageProps) {
   const [sourceTypeFilter, setSourceTypeFilter] =
@@ -151,17 +154,19 @@ export function DataSourcesPage({
         title="数据源"
         description="把来源身份、可信度与授权信息收进同一目录，再从具体来源启动岗位导入。"
         actions={
-          <button
-            className="rw-button rw-button--primary"
-            type="button"
-            onClick={() => {
-              setFeedback(null)
-              setIsCreateOpen(true)
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            登记数据源
-          </button>
+          canManage ? (
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setIsCreateOpen(true)
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              登记数据源
+            </button>
+          ) : undefined
         }
       />
 
@@ -214,16 +219,18 @@ export function DataSourcesPage({
           {state.data.items.length === 0 ? (
             <ResourceEmpty
               title="当前视图没有数据源"
-              description="调整来源类型，或登记一个新的真实来源。"
+              description={canManage ? '调整来源类型，或登记一个新的真实来源。' : '调整来源类型后重试。'}
               action={
-                <button
-                  className="rw-button rw-button--primary"
-                  type="button"
-                  onClick={() => setIsCreateOpen(true)}
-                >
-                  <Plus size={16} aria-hidden="true" />
-                  登记数据源
-                </button>
+                canManage ? (
+                  <button
+                    className="rw-button rw-button--primary"
+                    type="button"
+                    onClick={() => setIsCreateOpen(true)}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    登记数据源
+                  </button>
+                ) : undefined
               }
             />
           ) : (
