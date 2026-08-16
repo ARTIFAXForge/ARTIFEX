@@ -196,7 +196,7 @@ FastAPI /api/v1/agent/*（新 Router，复用响应信封、RBAC、X-Workspace-I
 | 人岗匹配与差距 | `matching/service.py` | 只读 | analyst 起 |
 | 推荐与学习路径 | `recommendation/service.py` | 只读 | analyst 起 |
 | 技能解析建议 | `ontology/skill_resolution_service.py` | 只读（建议） | reviewer 起 |
-| 审核迁移（发布/归档等） | `api/routers/reviews.py` | 写入（须审核流 + HITL） | `agent.run` + 角色 | 
+| 审核迁移（发布/归档等） | `api/routers/reviews.py` | 写入（须审核流 + HITL） | `agent.run` + 角色 |
 
 ### 3.6 工作分解（体现工作量）
 

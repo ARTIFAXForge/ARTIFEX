@@ -1,9 +1,9 @@
 from collections.abc import AsyncIterator
 from datetime import timedelta
-from typing import cast
+from typing import Annotated, cast
 
 import httpx2
-from dishka import Provider, Scope, provide
+from dishka import FromComponent, Provider, Scope, provide
 from fastapi import Request
 from loguru import logger
 from neo4j import (
@@ -59,10 +59,15 @@ from artifex.identity.sso_providers import (
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
 from artifex.llm import (
+    LLM_AGENT_COMPONENT,
     LLMCapacityLimiter,
+    LLM_JOB_COMPONENT,
+    LLM_RESUME_COMPONENT,
     OpenAIEmbeddingProvider,
     StructuredLLMRuntime,
+    build_llm_model_settings,
     create_llm_runtime,
+    model_reasoning_profile,
 )
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
@@ -501,8 +506,16 @@ class AppProvider(Provider):
         repository: AgentControlRepository,
         outbox_repository: OutboxRepository,
         readiness: AgentRuntimeReadiness,
+        settings: Settings,
     ) -> RunControlService:
-        return RunControlService(repository, outbox_repository, readiness)
+        reasoning_profile = model_reasoning_profile(settings, profile="agent")
+        return RunControlService(
+            repository,
+            outbox_repository,
+            readiness,
+            default_reasoning_effort=reasoning_profile.default_effort,
+            supported_reasoning_efforts=reasoning_profile.supported_efforts,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_agent_workspace_event_query_service(
@@ -625,7 +638,10 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_COMPONENT),
+        ],
         settings: Settings,
     ) -> JobPostingExtractor:
         return JobPostingExtractor(llm_runtime, settings)
@@ -633,7 +649,10 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_resume_extractor(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
         settings: Settings,
     ) -> ResumeExtractor:
         return ResumeExtractor(llm_runtime, settings)
@@ -648,7 +667,10 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_skill_abstain_reviewer(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> SkillAbstainReviewer:
@@ -732,15 +754,24 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_agent_turn_planner(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
         llm_capacity_limiter: LLMCapacityLimiter,
         settings: Settings,
     ) -> AgentTurnPlanner:
+        llm_config = settings.llm_profile("agent")
         return StructuredAgentTurnPlanner(
             llm_runtime,
             llm_capacity_limiter,
-            timeout_seconds=settings.llm_timeout_seconds,
-            retries=settings.llm_max_retries,
+            timeout_seconds=llm_config.timeout_seconds,
+            retries=llm_config.max_retries,
+            model_settings=build_llm_model_settings(llm_config),
+            reasoning_settings_factory=lambda effort: build_llm_model_settings(
+                llm_config,
+                reasoning_effort=effort,
+            ),
         )
 
     @provide(scope=Scope.APP)
@@ -788,6 +819,57 @@ class AppProvider(Provider):
     ) -> AsyncIterator[StructuredLLMRuntime]:
         runtime = create_llm_runtime(settings)
 
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_COMPONENT),
+        ],
+    )
+    async def provide_job_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("job"))
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
+    )
+    async def provide_resume_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("resume"))
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+    )
+    async def provide_agent_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("agent"))
         try:
             yield runtime
         finally:
@@ -875,7 +957,10 @@ class AppProvider(Provider):
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
         settings: Settings,

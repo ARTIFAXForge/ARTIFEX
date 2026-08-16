@@ -13,7 +13,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260814_0031"]
+    assert script.get_heads() == ["20260815_0032"]
+    assert script.get_revision("20260815_0032").down_revision == "20260814_0031"
     assert script.get_revision("20260814_0031").down_revision == "20260813_0030"
     assert script.get_revision("20260813_0030").down_revision == "20260813_0029"
     assert script.get_revision("20260813_0029").down_revision == "20260809_0028"
@@ -76,6 +77,28 @@ def test_agent_control_plane_migration_preserves_f1a_boundaries() -> None:
     assert 'op.create_table(\n        "checkpoints"' not in upgrade
     assert 'op.create_table(\n        "checkpoint_blobs"' not in upgrade
     assert 'op.create_table(\n        "checkpoint_writes"' not in upgrade
+
+
+def test_agent_reasoning_effort_migration_is_nullable_and_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260815_0032_add_agent_reasoning_effort.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'sa.Column("requested_reasoning_effort"' in upgrade
+    assert 'sa.Column("effective_reasoning_effort"' in upgrade
+    assert "ck_agent_runs_reasoning_effort" in upgrade
+    assert "requested_reasoning_effort = effective_reasoning_effort" in upgrade
+    assert '"minimal"' in source
+    assert 'op.drop_column("agent_runs", "effective_reasoning_effort")' in downgrade
+    assert 'op.drop_column("agent_runs", "requested_reasoning_effort")' in downgrade
 
 
 def test_agent_run_lease_migration_is_additive_and_backfills_existing_runs() -> None:

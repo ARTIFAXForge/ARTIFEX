@@ -15,7 +15,13 @@ from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
-from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
+from artifex.llm import (
+    LLM_AGENT_COMPONENT,
+    LLM_JOB_COMPONENT,
+    LLM_RESUME_COMPONENT,
+    LLMCapacityLimiter,
+    StructuredLLMRuntime,
+)
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.resume_skill_review import ResumeSkillReviewService
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
@@ -74,6 +80,57 @@ def test_container_closes_application_scoped_llm_runtime(
 
     assert resolved is runtime
     assert runtime.closed is True
+
+
+def test_container_routes_distinct_llm_profiles_to_components(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARTIFEX_JOB_LLM_MODEL", "job-model")
+    monkeypatch.setenv("ARTIFEX_RESUME_LLM_MODEL", "resume-model")
+    monkeypatch.setenv("ARTIFEX_AGENT_LLM_MODEL", "agent-model")
+    runtimes: dict[str, FakeStructuredLLMRuntime] = {}
+
+    def fake_runtime(config: object) -> FakeStructuredLLMRuntime:
+        model_name = getattr(config, "model")
+        runtime = FakeStructuredLLMRuntime(model_name=model_name)
+        runtimes[model_name] = runtime
+        return runtime
+
+    monkeypatch.setattr("artifex.ioc.provider.create_llm_runtime", fake_runtime)
+
+    async def resolve_profiles() -> tuple[
+        StructuredLLMRuntime,
+        StructuredLLMRuntime,
+        StructuredLLMRuntime,
+    ]:
+        container = create_container()
+        try:
+            return (
+                await container.get(
+                    StructuredLLMRuntime,
+                    component=LLM_JOB_COMPONENT,
+                ),
+                await container.get(
+                    StructuredLLMRuntime,
+                    component=LLM_RESUME_COMPONENT,
+                ),
+                await container.get(
+                    StructuredLLMRuntime,
+                    component=LLM_AGENT_COMPONENT,
+                ),
+            )
+        finally:
+            await container.close()
+
+    job, resume, agent = asyncio.run(resolve_profiles())
+
+    assert (job.model_name, resume.model_name, agent.model_name) == (
+        "job-model",
+        "resume-model",
+        "agent-model",
+    )
+    assert set(runtimes) == {"job-model", "resume-model", "agent-model"}
+    assert all(runtime.closed for runtime in runtimes.values())
 
 
 def test_container_provides_singleton_job_posting_cleaner() -> None:

@@ -22,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from artifex.core.reasoning import ReasoningEffort
 from artifex.models.base import Base, WorkspaceScoped
 
 
@@ -82,6 +83,9 @@ class AgentRunEventType(StrEnum):
 
 
 _RUN_STATUS_VALUES = ", ".join(repr(value.value) for value in AgentRunStatus)
+_REASONING_EFFORT_VALUES = ", ".join(
+    repr(value.value) for value in ReasoningEffort
+)
 _SUPERVISION_STATUS_VALUES = ", ".join(
     repr(value.value) for value in AgentSupervisionStatus
 )
@@ -202,6 +206,15 @@ class AgentRun(WorkspaceScoped, Base):
             name="ck_agent_runs_ask_me_mode",
         ),
         CheckConstraint(
+            "(requested_reasoning_effort IS NULL OR "
+            f"requested_reasoning_effort IN ({_REASONING_EFFORT_VALUES})) AND "
+            "(effective_reasoning_effort IS NULL OR "
+            f"effective_reasoning_effort IN ({_REASONING_EFFORT_VALUES})) AND "
+            "(requested_reasoning_effort IS NULL OR "
+            "requested_reasoning_effort = effective_reasoning_effort)",
+            name="ck_agent_runs_reasoning_effort",
+        ),
+        CheckConstraint(
             f"status IN ({_RUN_STATUS_VALUES})",
             name="ck_agent_runs_status",
         ),
@@ -303,6 +316,8 @@ class AgentRun(WorkspaceScoped, Base):
         default="ask_me",
         server_default=text("'ask_me'"),
     )
+    requested_reasoning_effort: Mapped[str | None] = mapped_column(String(20))
+    effective_reasoning_effort: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,

@@ -12,6 +12,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 import pytest
 
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 from artifex.llm import (
     GRAPH_VERSION,
@@ -20,11 +21,13 @@ from artifex.llm import (
     OpenAICompatibleRuntime,
     StructuredOutputError,
     StructuredOutputRetry,
+    UnsupportedReasoningEffortError,
     build_llm_model_settings,
     create_llm_runtime,
     detect_llm_backend,
     is_alibaba_llm_endpoint,
     is_qwen_model,
+    model_reasoning_profile,
 )
 
 
@@ -543,6 +546,171 @@ def test_build_llm_model_settings_maps_thinking_parameters(
 
 
 @pytest.mark.parametrize(
+    ("base_url", "model_name", "effort", "expected"),
+    [
+        (
+            "https://api.openai.com/v1",
+            "gpt-5.5",
+            ReasoningEffort.HIGH,
+            {"temperature": 0.0, "reasoning_effort": "high"},
+        ),
+        (
+            "https://api.deepseek.com",
+            "deepseek-v4-flash",
+            ReasoningEffort.HIGH,
+            {
+                "temperature": 0.0,
+                "reasoning_effort": "high",
+                "extra_body": {"thinking": {"type": "enabled"}},
+            },
+        ),
+        (
+            "https://api.deepseek.com",
+            "deepseek-v4-flash",
+            ReasoningEffort.OFF,
+            {
+                "temperature": 0.0,
+                "extra_body": {"thinking": {"type": "disabled"}},
+            },
+        ),
+        (
+            "https://openrouter.ai/api/v1",
+            "qwen/qwen3.5-32b",
+            ReasoningEffort.XHIGH,
+            {
+                "temperature": 0.0,
+                "extra_body": {"reasoning": {"effort": "xhigh"}},
+            },
+        ),
+        (
+            "http://localhost:11434/v1",
+            "qwen3.5:9b",
+            ReasoningEffort.LOW,
+            {
+                "temperature": 0.0,
+                "extra_body": {"reasoning_effort": "low"},
+            },
+        ),
+        (
+            "https://api.z.ai/api/paas/v4",
+            "glm-5.2",
+            ReasoningEffort.HIGH,
+            {"thinking": True},
+        ),
+        (
+            "https://api.together.ai/v1",
+            "openai/gpt-oss-120b",
+            ReasoningEffort.MEDIUM,
+            {"temperature": 0.0, "reasoning_effort": "medium"},
+        ),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen3.8-max-preview",
+            ReasoningEffort.XHIGH,
+            {
+                "temperature": 0.0,
+                "extra_body": {
+                    "enable_thinking": True,
+                    "reasoning_effort": "xhigh",
+                },
+            },
+        ),
+        (
+            "https://api.siliconflow.cn/v1",
+            "Qwen/Qwen3-32B",
+            ReasoningEffort.HIGH,
+            {
+                "temperature": 0.0,
+                "extra_body": {"enable_thinking": True},
+            },
+        ),
+    ],
+)
+def test_build_llm_model_settings_maps_exact_reasoning_effort(
+    base_url: str,
+    model_name: str,
+    effort: ReasoningEffort,
+    expected: dict[str, Any],
+) -> None:
+    settings = make_settings(
+        base_url,
+        model_name,
+        llm_reasoning_effort=effort,
+    )
+
+    assert build_llm_model_settings(settings) == expected
+
+
+def test_reasoning_effort_takes_precedence_over_legacy_thinking_switch() -> None:
+    settings = make_settings(
+        "https://api.deepseek.com",
+        "deepseek-v4-flash",
+        llm_thinking_enabled=False,
+        llm_reasoning_effort=ReasoningEffort.MAX,
+    )
+
+    assert build_llm_model_settings(settings) == {
+        "temperature": 0.0,
+        "reasoning_effort": "max",
+        "extra_body": {"thinking": {"type": "enabled"}},
+    }
+
+
+def test_model_reasoning_profile_rejects_unsupported_level_without_clamping() -> None:
+    settings = make_settings(
+        "https://api.deepseek.com",
+        "deepseek-v4-flash",
+        llm_reasoning_effort=ReasoningEffort.LOW,
+    )
+
+    with pytest.raises(UnsupportedReasoningEffortError, match="supported: off, high, max"):
+        model_reasoning_profile(settings)
+
+
+def test_unknown_openai_compatible_gateway_does_not_guess_reasoning_capability() -> None:
+    settings = make_settings(
+        "https://llm.example.com/v1",
+        "deepseek-v4-flash",
+    )
+
+    profile = model_reasoning_profile(settings)
+
+    assert profile.supported_efforts == ()
+    with pytest.raises(UnsupportedReasoningEffortError):
+        build_llm_model_settings(
+            settings,
+            reasoning_effort=ReasoningEffort.HIGH,
+        )
+
+
+@pytest.mark.parametrize(
+    ("base_url", "model_name"),
+    [
+        ("https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct"),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen-plus",
+        ),
+        ("https://api.together.ai/v1", "meta-llama/Llama-3.3-70B-Instruct"),
+        ("https://api.fireworks.ai/inference/v1", "accounts/fireworks/llama-v3"),
+        ("https://api.moonshot.ai/v1", "moonshot-v1-128k"),
+    ],
+)
+def test_known_provider_does_not_imply_reasoning_for_unknown_model_family(
+    base_url: str,
+    model_name: str,
+) -> None:
+    profile = model_reasoning_profile(make_settings(base_url, model_name))
+
+    assert profile.supported_efforts == ()
+    with pytest.raises(UnsupportedReasoningEffortError):
+        build_llm_model_settings(
+            make_settings(base_url, model_name),
+            reasoning_effort=ReasoningEffort.HIGH,
+        )
+
+
+@pytest.mark.parametrize(
     (
         "base_url",
         "model_name",
@@ -760,6 +928,110 @@ def test_openrouter_enabled_thinking_request_contract(
         "effort": "medium",
         "enabled": True,
     }
+
+
+@pytest.mark.parametrize(
+    ("base_url", "model_name", "effort", "expected_values"),
+    [
+        (
+            "https://api.openai.com/v1",
+            "gpt-5.5",
+            ReasoningEffort.HIGH,
+            {"reasoning_effort": "high"},
+        ),
+        (
+            "https://api.deepseek.com",
+            "deepseek-v4-flash",
+            ReasoningEffort.MAX,
+            {
+                "reasoning_effort": "max",
+                "thinking": {"type": "enabled"},
+            },
+        ),
+        (
+            "https://openrouter.ai/api/v1",
+            "qwen/qwen3.5-32b",
+            ReasoningEffort.MINIMAL,
+            {"reasoning": {"effort": "minimal"}},
+        ),
+        (
+            "http://localhost:11434/v1",
+            "qwen3.5:9b",
+            ReasoningEffort.HIGH,
+            {"reasoning_effort": "high"},
+        ),
+        (
+            "https://api.z.ai/api/paas/v4",
+            "glm-5.2",
+            ReasoningEffort.HIGH,
+            {"thinking": {"type": "enabled", "clear_thinking": False}},
+        ),
+        (
+            "https://api.together.ai/v1",
+            "openai/gpt-oss-120b",
+            ReasoningEffort.MEDIUM,
+            {"reasoning_effort": "medium"},
+        ),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen3.8-max-preview",
+            ReasoningEffort.XHIGH,
+            {"enable_thinking": True, "reasoning_effort": "xhigh"},
+        ),
+        (
+            "https://api.siliconflow.cn/v1",
+            "Qwen/Qwen3-32B",
+            ReasoningEffort.HIGH,
+            {"enable_thinking": True},
+        ),
+    ],
+)
+def test_runtime_sends_exact_reasoning_effort_for_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    base_url: str,
+    model_name: str,
+    effort: ReasoningEffort,
+    expected_values: dict[str, object],
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response(model_name, {"value": "ok"})
+
+    async def run_scenario() -> None:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url=base_url,
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            base_url,
+            model_name,
+            llm_reasoning_effort=effort,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+    for key, value in expected_values.items():
+        assert request_payload[key] == value
+    if base_url == "https://api.openai.com/v1":
+        assert "temperature" not in request_payload
 
 
 def test_ollama_enabled_thinking_request_contract(

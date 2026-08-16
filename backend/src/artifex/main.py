@@ -461,8 +461,10 @@ def _agent_events_websocket_contract() -> dict[str, object]:
         "operationId": "streamAgentWorkspaceEvents",
         "summary": "订阅 Workspace Agent 实时事件",
         "description": (
-            "只下行 WebSocket。客户端业务写入仍使用 HTTP；首次加载和断线恢复"
-            "使用 GET /agent/events。"
+            "只下行当前登录主体创建的 Run 事件。服务端会周期复核 Session、"
+            "Origin、Workspace 成员关系和 AGENT_RUN 权限；失效后以 4401 或 "
+            "4403 关闭。客户端业务写入仍使用 HTTP；首次加载和断线恢复使用 "
+            "GET /agent/events。"
         ),
         "direction": "server-to-client",
         "security": [{"SessionCookie": []}],
@@ -471,6 +473,7 @@ def _agent_events_websocket_contract() -> dict[str, object]:
                 "name": "workspace_id",
                 "in": "query",
                 "required": True,
+                "description": "服务端会周期复核成员权限，不能作为可信授权信息",
                 "schema": {"type": "string", "minLength": 1, "maxLength": 200},
             },
             {

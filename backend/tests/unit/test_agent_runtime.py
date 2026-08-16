@@ -18,7 +18,10 @@ from artifex.agent.contracts import (
     TerminalReason,
 )
 from artifex.agent.permissions import ToolAdmissionService
-from artifex.agent.events import agent_message_content_hash
+from artifex.agent.events import (
+    agent_message_content_hash,
+    agent_run_request_digest,
+)
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.runtime import (
     F1B_RUNTIME_CAPABILITIES,
@@ -33,6 +36,7 @@ from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.models.agent import (
@@ -137,7 +141,24 @@ def _run(
     *,
     actor_type: str = "user",
     actor_id: str = "user-1",
+    requested_reasoning_effort: ReasoningEffort | None = None,
+    effective_reasoning_effort: ReasoningEffort | None = None,
 ) -> AgentRun:
+    budget = AgentBudget()
+    request_payload: dict[str, object] = {
+        "workspace_id": "ws-1",
+        "actor_type": actor_type,
+        "actor_id": actor_id,
+        "session_id": "session-1",
+        "workflow_name": "general",
+        "workflow_version": "1.0",
+        "purpose": "answer the user",
+        "mode": SupervisionMode.ASK_ME,
+        "user_message": "hello",
+        "budget": budget,
+    }
+    if requested_reasoning_effort is not None:
+        request_payload["reasoning_effort"] = requested_reasoning_effort
     return AgentRun(
         run_id="run-1",
         workspace_id="ws-1",
@@ -150,9 +171,20 @@ def _run(
         purpose="answer the user",
         requested_mode=SupervisionMode.ASK_ME.value,
         effective_mode=SupervisionMode.ASK_ME.value,
+        requested_reasoning_effort=(
+            requested_reasoning_effort.value
+            if requested_reasoning_effort is not None
+            else None
+        ),
+        effective_reasoning_effort=(
+            effective_reasoning_effort.value
+            if effective_reasoning_effort is not None
+            else None
+        ),
         status=AgentRunStatus.RUNNING.value,
+        request_digest=agent_run_request_digest(request_payload),
         budget_schema_version="artifex-agent-budget/1.0",
-        budget_limits=AgentBudget().model_dump(mode="json"),
+        budget_limits=budget.model_dump(mode="json"),
         created_at=NOW,
         updated_at=NOW + timedelta(seconds=1),
     )
@@ -163,6 +195,7 @@ def _message(
     actor_type: str = "user",
     actor_id: str = "user-1",
 ) -> AgentMessage:
+    content = {"text": "hello"}
     return AgentMessage(
         message_id="message-1",
         workspace_id="ws-1",
@@ -172,7 +205,11 @@ def _message(
         role=AgentMessageRole.USER.value,
         message_type=AgentMessageType.USER_MESSAGE.value,
         content_schema_version="artifex-agent-message/1.0",
-        content={"text": "hello"},
+        content=content,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-message/1.0",
+            content=content,
+        ),
         actor_type=actor_type,
         actor_id=actor_id,
         created_at=NOW,
@@ -304,6 +341,7 @@ def _claim(
         locked_until=NOW + timedelta(minutes=1),
         reclaimed=checkpoint_head is not None,
         recovery_count=max(0, attempt_count - 1),
+        budget_state=BudgetState().model_dump(mode="json"),
         status=AgentRunStatus.RUNNING,
         checkpoint_head=checkpoint_head,
         supervision_status=AgentSupervisionStatus.ACTIVE,
@@ -802,6 +840,33 @@ def test_persisted_input_response_hash_mismatch_is_rejected() -> None:
             pending_input=_pending_input(),
             maximum_checkpoint_version=7,
         )
+
+
+def test_persisted_initial_user_message_hash_mismatch_is_rejected() -> None:
+    message = _message()
+    message.content = {"text": "tampered"}
+
+    with pytest.raises(AgentRuntimeContextError, match="content hash"):
+        runtime_module._run_request(_run(), message, _claim())
+
+
+def test_persisted_run_request_digest_mismatch_is_rejected() -> None:
+    run = _run()
+    run.purpose = "tampered purpose"
+
+    with pytest.raises(AgentRuntimeContextError, match="request digest"):
+        runtime_module._run_request(run, _message(), _claim())
+
+
+def test_persisted_run_restores_effective_reasoning_effort() -> None:
+    run = _run(
+        requested_reasoning_effort=ReasoningEffort.MAX,
+        effective_reasoning_effort=ReasoningEffort.MAX,
+    )
+
+    request = runtime_module._run_request(run, _message(), _claim())
+
+    assert request.reasoning_effort is ReasoningEffort.MAX
 
 
 def test_input_response_checkpoint_binding_allows_retry_but_not_future_head() -> None:

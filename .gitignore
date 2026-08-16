@@ -23,6 +23,8 @@ node_modules/
 .idea/
 .vscode/
 /CLAUDE.md
+/.impeccable/live/config.json
+/PRODUCT.md
 
 # 本地开发文档（.trae/），仅限本地使用，禁止上传合并
 .trae/

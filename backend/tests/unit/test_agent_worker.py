@@ -165,6 +165,8 @@ class FakeRuntimeState:
     classification_arguments: list[dict[str, Any]] = field(default_factory=list)
     settlement_arguments: list[dict[str, Any]] = field(default_factory=list)
     exhausted_arguments: list[dict[str, Any]] = field(default_factory=list)
+    exhausted_sweep_arguments: list[dict[str, Any]] = field(default_factory=list)
+    exhausted_sweep_result: AgentAttemptSettlementResult | None = None
     settlement_result: bool = True
     validated_claim: RunLeaseClaim | None = None
     claim_session: FakeSession | None = None
@@ -193,6 +195,14 @@ class FakeRuntimeRepository:
         if not self._state.recoverable_claims:
             return None
         return self._state.recoverable_claims.pop(0)
+
+    async def settle_next_exhausted_recovery(
+        self, **kwargs: Any
+    ) -> AgentAttemptSettlementResult | None:
+        assert self._session.active
+        self._state.exhausted_sweep_arguments.append(kwargs)
+        self._session._factory.trace.append("run:settle_exhausted_sweep")
+        return self._state.exhausted_sweep_result
 
     async def renew_run_lease(self, **kwargs: Any) -> bool:
         assert self._session.active
@@ -394,6 +404,7 @@ def run_claim(
         locked_until=NOW + timedelta(minutes=2),
         reclaimed=False,
         recovery_count=recovery_count,
+        budget_state={"turns": 2, "llm_requests": 1},
         status=status,
         checkpoint_head=None,
         supervision_status=supervision_status,
@@ -656,6 +667,37 @@ def test_recovery_sweep_commits_claim_before_running_graph() -> None:
     assert sessions.all_closed
 
 
+def test_recovery_sweep_reconciles_exhausted_run_without_a_wakeup() -> None:
+    sessions = FakeSessionFactory()
+    runtime = FakeRuntimeState(
+        exhausted_sweep_result=AgentAttemptSettlementResult(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            attempt_count=4,
+            requested_outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            status=AgentRunStatus.MANUAL_REPAIR,
+            supervision_status=AgentSupervisionStatus.MANUAL_REPAIR,
+            settled_at=NOW,
+            next_attempt_at=None,
+            recovery_count=10,
+        )
+    )
+    runner = RecordingRunner(sessions)
+
+    recovered = asyncio.run(
+        worker(sessions, FakeOutboxState(), runtime, runner).recover_once()
+    )
+
+    assert recovered is True
+    assert runtime.exhausted_sweep_arguments == [{"max_recoveries": 10}]
+    assert runtime.recoverable_arguments == []
+    assert runner.claims == []
+    assert runtime.claim_session is None
+    assert sessions.sessions[0].commits == 1
+    assert sessions.all_closed
+
+
 @pytest.mark.parametrize(
     ("claim", "expected_outcome"),
     (
@@ -703,6 +745,24 @@ def test_settlement_rechecks_control_barrier_before_accepting_graph_result(
     assert runtime.settlement_arguments[0]["outcome"] is expected_outcome
     assert runtime.settlement_arguments[0]["final_response"] is None
     assert runtime.settlement_arguments[0]["checkpoint_head_version"] is None
+
+
+def test_pause_requested_claim_settles_without_starting_graph() -> None:
+    sessions = FakeSessionFactory()
+    claim = run_claim(
+        supervision_status=AgentSupervisionStatus.PAUSE_REQUESTED,
+    )
+    runtime = FakeRuntimeState(validated_claim=claim)
+    runner = RecordingRunner(sessions)
+    agent_worker = worker(sessions, FakeOutboxState(), runtime, runner)
+
+    outcome = asyncio.run(agent_worker._execute_claim(claim))
+
+    assert outcome.status is AttemptOutcomeStatus.PAUSED
+    assert outcome.budget == claim.budget_state
+    assert runner.claims == []
+    assert runtime.settlement_arguments[0]["outcome"] is AgentAttemptOutcome.PAUSED
+    assert runtime.settlement_arguments[0]["budget_state"] == claim.budget_state
 
 
 def test_waiting_input_settlement_forwards_exact_durable_projection() -> None:

@@ -11,6 +11,8 @@
     "purpose": "分析候选人与岗位的匹配情况",
     "requested_mode": "ask_me",
     "effective_mode": "ask_me",
+    "requested_reasoning_effort": "high",
+    "effective_reasoning_effort": "high",
     "status": "queued",
     "revision": 1,
     "command_sequence": 0,

@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import Permission
 
 
@@ -507,6 +508,7 @@ class AgentRunRequest(StrictContract):
     workflow_version: ToolVersion
     purpose: NonEmptyString
     mode: SupervisionMode = SupervisionMode.ASK_ME
+    reasoning_effort: ReasoningEffort | None = None
     user_message: NonEmptyString
     budget: AgentBudget = Field(default_factory=AgentBudget)
 
@@ -550,6 +552,7 @@ class PlannerRequest(StrictContract):
     workflow_version: ToolVersion
     purpose: NonEmptyString
     mode: SupervisionMode
+    reasoning_effort: ReasoningEffort | None = None
     user_message: NonEmptyString
     observations: tuple[ToolObservation, ...]
     input_exchanges: tuple[AgentInputExchange, ...] = ()

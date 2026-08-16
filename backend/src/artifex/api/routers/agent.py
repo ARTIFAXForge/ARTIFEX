@@ -76,6 +76,8 @@ router = APIRouter(
 _STREAM_SCHEMA_VERSION = "artifex-agent-stream/1.0"
 _STREAM_HEARTBEAT_INTERVAL_MS = 30_000
 _STREAM_POLL_INTERVAL_SECONDS = 0.5
+_STREAM_MAX_POLL_INTERVAL_SECONDS = 5.0
+_STREAM_AUTHORIZATION_INTERVAL_SECONDS = 30.0
 _STREAM_PAGE_SIZE = 200
 
 validation_error_response = {
@@ -189,6 +191,12 @@ async def list_agent_session_messages(
 @router.get(
     "/events",
     operation_id="listAgentWorkspaceEvents",
+    summary="按 Workspace 全局序号重放本人 Agent 事件",
+    description=(
+        "仅返回当前登录主体创建的 Run 事件。stream_sequence 仍是 Workspace "
+        "全局游标，因此仅跳过其他主体事件的页面也会推进 next_after_sequence，"
+        "调用方必须按返回游标继续恢复。该接口不用于周期轮询。"
+    ),
     response_model=AgentWorkspaceEventPageResponse,
     responses=validation_error_response,
 )
@@ -203,9 +211,11 @@ async def list_agent_workspace_events(
     after_sequence: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=200),
 ) -> dict[str, object]:
-    _, workspace = _request_identity(request)
+    principal, workspace = _request_identity(request)
     result = await service.list_events(
         workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
         after_sequence=after_sequence,
         limit=limit,
     )
@@ -237,7 +247,7 @@ async def stream_agent_workspace_events(
         allow_development=True,
     )
     try:
-        await authorizer.authorize(
+        principal, _ = await authorizer.authorize(
             websocket,
             requirement,
             workspace_id=workspace_id,
@@ -249,11 +259,29 @@ async def stream_agent_workspace_events(
         )
         return
 
+    async def reauthorize() -> None:
+        current, _ = await authorizer.authorize(
+            websocket,
+            requirement,
+            workspace_id=workspace_id,
+        )
+        if (
+            current.audit_actor_type != principal.audit_actor_type
+            or current.actor_id != principal.actor_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="WebSocket 身份已变化",
+            )
+
     await _serve_agent_event_downlink(
         websocket,
         reader=reader,
         workspace_id=workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
         after_sequence=after_sequence,
+        reauthorize=reauthorize,
     )
 
 
@@ -297,6 +325,7 @@ async def create_agent_run(
                 workflow_version=payload.workflow_version,
                 purpose=payload.purpose,
                 mode=payload.mode,
+                reasoning_effort=payload.reasoning_effort,
                 user_message=payload.user_message,
                 request_id=request_id_var.get() or None,
                 budget=payload.budget,
@@ -631,7 +660,13 @@ async def _serve_agent_event_downlink(
     *,
     reader: AgentWorkspaceEventReader,
     workspace_id: str,
+    actor_type: str,
+    actor_id: str,
     after_sequence: int,
+    reauthorize: Callable[[], Awaitable[None]] | None = None,
+    authorization_interval_seconds: float = _STREAM_AUTHORIZATION_INTERVAL_SECONDS,
+    poll_interval_seconds: float = _STREAM_POLL_INTERVAL_SECONDS,
+    maximum_poll_interval_seconds: float = _STREAM_MAX_POLL_INTERVAL_SECONDS,
 ) -> None:
     try:
         await websocket.accept()
@@ -662,12 +697,23 @@ async def _serve_agent_event_downlink(
 
         cursor = after_sequence
         loop = asyncio.get_running_loop()
+        known_head_sequence = bounds.head_sequence
         next_heartbeat_at = loop.time() + (
             _STREAM_HEARTBEAT_INTERVAL_MS / 1_000
         )
+        next_authorization_at = loop.time() + authorization_interval_seconds
+        current_poll_interval = poll_interval_seconds
         while True:
+            now = loop.time()
+            if reauthorize is not None and now >= next_authorization_at:
+                await reauthorize()
+                next_authorization_at = now + authorization_interval_seconds
+
+            previous_cursor = cursor
             page = await reader.list_events(
                 workspace_id=workspace_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
                 after_sequence=cursor,
                 limit=_STREAM_PAGE_SIZE,
             )
@@ -681,15 +727,21 @@ async def _serve_agent_event_downlink(
                     event=event_data,
                 )
                 await websocket.send_json(frame.model_dump(mode="json"))
-                cursor = event.stream_sequence
+            cursor = page.next_after_sequence
+            known_head_sequence = max(
+                known_head_sequence,
+                page.head_sequence,
+                cursor,
+            )
             if page.has_more:
+                current_poll_interval = poll_interval_seconds
                 continue
 
             now = loop.time()
             if now >= next_heartbeat_at:
                 heartbeat = AgentHeartbeatFrame(
                     schema_version=_STREAM_SCHEMA_VERSION,
-                    head_sequence=page.head_sequence,
+                    head_sequence=known_head_sequence,
                     sent_at=datetime.now(UTC),
                 )
                 await websocket.send_json(heartbeat.model_dump(mode="json"))
@@ -699,9 +751,16 @@ async def _serve_agent_event_downlink(
 
             message = await _receive_websocket_message(
                 websocket,
-                timeout=_STREAM_POLL_INTERVAL_SECONDS,
+                timeout=current_poll_interval,
             )
             if message is None:
+                if page.items or cursor > previous_cursor:
+                    current_poll_interval = poll_interval_seconds
+                else:
+                    current_poll_interval = min(
+                        maximum_poll_interval_seconds,
+                        current_poll_interval * 2,
+                    )
                 continue
             if message.get("type") == "websocket.disconnect":
                 return
@@ -709,6 +768,14 @@ async def _serve_agent_event_downlink(
             return
     except WebSocketDisconnect:
         return
+    except HTTPException as error:
+        try:
+            await websocket.close(
+                code=_websocket_auth_close_code(error.status_code),
+                reason=str(error.detail)[:123],
+            )
+        except RuntimeError:
+            pass
     except Exception:
         try:
             await websocket.close(code=1011, reason="event stream unavailable")

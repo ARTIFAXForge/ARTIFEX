@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 import os
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from artifex.agent.control import (
     RunControlService,
 )
 from artifex.agent.contracts import SupervisionMode
+from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.core.settings import Settings
 from artifex.models.agent import (
     AgentMessage,
@@ -24,6 +26,7 @@ from artifex.models.agent import (
     AgentRunControlReceipt,
     AgentRunEvent,
     AgentRunLease,
+    AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
     AgentWorkspaceEventStream,
@@ -39,7 +42,11 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
-from artifex.storage.postgres.agent import AgentControlRepository
+from artifex.storage.postgres.agent import (
+    AgentAttemptOutcome,
+    AgentControlRepository,
+    AgentRunLeaseRepository,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 
 
@@ -168,13 +175,18 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
         await engine.dispose()
 
 
-def _run_command(session_id: str) -> CreateAgentRunCommand:
+def _run_command(
+    session_id: str,
+    *,
+    actor_id: str = "user_001",
+    idempotency_key: str = "create-run-001",
+) -> CreateAgentRunCommand:
     return CreateAgentRunCommand(
         workspace_id=DEFAULT_WORKSPACE_ID,
         actor_type="user",
-        actor_id="user_001",
+        actor_id=actor_id,
         session_id=session_id,
-        idempotency_key="create-run-001",
+        idempotency_key=idempotency_key,
         workflow_name="person_job_matching",
         workflow_version="1",
         purpose="分析人岗匹配",
@@ -282,5 +294,166 @@ def test_agent_run_bundle_and_wakeup_roll_back_together() -> None:
                     assert await observer.scalar(
                         select(func.count()).select_from(model)
                     ) == 0
+
+    asyncio.run(exercise())
+
+
+def test_workspace_event_replay_filters_owners_but_advances_global_cursor() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            created_run_ids: dict[str, str] = {}
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                service = RunControlService(
+                    AgentControlRepository(session),
+                    OutboxRepository(session),
+                    _TEST_READINESS,
+                )
+                for suffix in ("001", "002"):
+                    actor_id = f"user_{suffix}"
+                    created_session = await service.create_session(
+                        CreateAgentSessionCommand(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            actor_type="user",
+                            actor_id=actor_id,
+                        )
+                    )
+                    created_run = await service.create_run(
+                        _run_command(
+                            created_session.session_id,
+                            actor_id=actor_id,
+                            idempotency_key=f"create-run-{suffix}",
+                        )
+                    )
+                    created_run_ids[actor_id] = created_run.run_id
+                await session.commit()
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                query = AgentWorkspaceEventQueryService(
+                    AgentControlRepository(observer)
+                )
+                page = await query.list_events(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_001",
+                    after_sequence=0,
+                    limit=100,
+                )
+
+                assert [item.run_id for item in page.items] == [
+                    created_run_ids["user_001"]
+                ]
+                assert page.items[0].message is not None
+                assert page.items[0].message.run_id == created_run_ids["user_001"]
+                assert page.next_after_sequence == 2
+                assert page.head_sequence == 2
+                assert page.has_more is False
+
+                hidden_page = await query.list_events(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_002",
+                    after_sequence=0,
+                    limit=1,
+                )
+                assert hidden_page.items == ()
+                assert hidden_page.next_after_sequence == 1
+                assert hidden_page.has_more is True
+
+                visible_page = await query.list_events(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_002",
+                    after_sequence=hidden_page.next_after_sequence,
+                    limit=1,
+                )
+                assert [item.run_id for item in visible_page.items] == [
+                    created_run_ids["user_002"]
+                ]
+                assert visible_page.next_after_sequence == 2
+                assert visible_page.has_more is False
+
+    asyncio.run(exercise())
+
+
+def test_recovery_sweep_reconciles_exhausted_run_in_postgres() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                service = RunControlService(
+                    AgentControlRepository(session),
+                    OutboxRepository(session),
+                    _TEST_READINESS,
+                )
+                created_session = await service.create_session(
+                    CreateAgentSessionCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type="user",
+                        actor_id="user_001",
+                    )
+                )
+                created_run = await service.create_run(
+                    _run_command(created_session.session_id)
+                )
+                run = await session.get(
+                    AgentRun,
+                    created_run.run_id,
+                )
+                lease = await session.get(
+                    AgentRunLease,
+                    created_run.run_id,
+                )
+                assert run is not None
+                assert lease is not None
+                crashed_at = datetime.now(UTC) - timedelta(minutes=2)
+                run.status = AgentRunStatus.RUNNING.value
+                run.recovery_count = 3
+                run.next_attempt_at = crashed_at
+                lease.locked_by = "crashed-worker"
+                lease.attempt_count = 4
+                lease.claimed_at = crashed_at
+                lease.heartbeat_at = crashed_at
+                lease.locked_until = crashed_at + timedelta(minutes=1)
+                await session.commit()
+
+            async with factory() as worker:
+                await _set_search_path(worker, quoted_schema)
+                settled = await AgentRunLeaseRepository(
+                    worker
+                ).settle_next_exhausted_recovery(max_recoveries=3)
+                await worker.commit()
+
+                assert settled is not None
+                assert settled.outcome is AgentAttemptOutcome.MANUAL_REPAIR
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                run = await observer.get(
+                    AgentRun,
+                    created_run.run_id,
+                )
+                lease = await observer.get(
+                    AgentRunLease,
+                    created_run.run_id,
+                )
+                assert run is not None
+                assert run.status == AgentRunStatus.MANUAL_REPAIR.value
+                assert run.next_attempt_at is None
+                assert lease is not None
+                assert lease.locked_by is None
+                assert lease.locked_until is None
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentRunEvent)
+                ) == 2
 
     asyncio.run(exercise())

@@ -1,7 +1,7 @@
 # Agent 前端接入 API 文档
 
 > 版本：`artifex-agent-stream/1.0`  
-> 适用范围：`ask_me` Agent，会话、Run、结构化追问、状态事件和 Workspace 事件流。  
+> 适用范围：`ask_me` Agent，会话、Run、结构化追问、状态事件和 Workspace 事件流。
 > 当前实现：后端已实现；前端接入需要遵循本文的 HTTP + WebSocket 模式。
 
 ## 1. 接入原则
@@ -237,6 +237,7 @@ Content-Type: application/json
   "workflow_version": "1",
   "purpose": "分析候选人与岗位的匹配情况",
   "mode": "ask_me",
+  "reasoning_effort": "high",
   "user_message": "请分析这个候选人是否适合该岗位",
   "budget": {
     "max_turns": 8,
@@ -247,7 +248,12 @@ Content-Type: application/json
 }
 ```
 
-当前只支持 `mode: "ask_me"`。返回 `202`，`data` 为当前 `AgentRun` 快照。创建 Run、首条用户消息、`run.created` 和 Outbox 唤醒事件在同一事务中完成。
+当前只支持 `mode: "ask_me"`。`reasoning_effort` 可省略，或使用
+`off/minimal/low/medium/high/xhigh/max`；配置的 Agent Provider/模型必须明确支持
+所选档位，不支持时返回 `409`，不会静默降档。Run 快照返回
+`requested_reasoning_effort` 与 `effective_reasoning_effort`；显式 requested 值进入
+请求摘要，effective 值随图状态进入 Checkpoint。返回 `202`，创建 Run、首条用户
+消息、`run.created` 和 Outbox 唤醒事件在同一事务中完成。
 
 同一个 `Idempotency-Key` 重试相同请求会返回同一个 Run；同一个 Key 携带不同请求会返回：
 
@@ -396,6 +402,11 @@ GET /api/v1/agent/events?after_sequence=1040&limit=100
 X-Workspace-ID: ws_default
 ```
 
+接口只返回当前登录主体创建的 Run 事件，不会把同一 Workspace 内其他成员的
+Run、消息或事件载荷返回给当前连接。`stream_sequence` 仍是 Workspace 全局游标，
+所以一个页面可能因为只扫描到其他成员的事件而返回空 `items`，但
+`next_after_sequence` 仍然前进；客户端必须保存并继续使用返回游标。
+
 返回：
 
 ```json
@@ -434,7 +445,8 @@ Workspace 事件页中的：
 
 - `stream_sequence`：Workspace 内全局递增游标；
 - `run_sequence`：该 Run 内递增序号；
-- `head_sequence`：服务端当前已提交日志头部。
+- `next_after_sequence`：本页已扫描到的位置，即使 `items` 为空也可能前进；
+- `head_sequence`：服务端当前已提交的 Workspace 全局日志头部。
 
 ## 7. WebSocket 下行协议
 
@@ -451,7 +463,10 @@ const socket = new WebSocket(
 );
 ```
 
-同源页面下，浏览器会自动携带 Session Cookie。不要给 WebSocket 添加业务 Header，也不要发送 API Key。
+同源页面下，浏览器会自动携带 Session Cookie。不要给 WebSocket 添加业务 Header，
+也不要发送 API Key。服务端只下发当前登录主体创建的 Run 事件，并在连接存续期间
+周期复核 Session、Origin、Workspace 成员关系和 `AGENT_RUN` 权限；权限撤销后连接
+会以 `4401` 或 `4403` 关闭。
 
 ### 7.2 `connection.ready`
 
@@ -563,7 +578,10 @@ run.manual_repair
 }
 ```
 
-心跳不需要回复。收到心跳可以更新连接健康状态，但不能把 `head_sequence` 直接当成已处理游标。
+心跳不需要回复。心跳只会在服务端完成此前全局窗口扫描后发送，因此
+`head_sequence` 是安全的恢复游标：即使这段窗口只包含其他成员的事件、客户端没有
+收到 `agent.event`，也应推进本地 Workspace 游标。`connection.ready.head_sequence`
+只是握手时的日志头部，不能在回放完成前直接当作已处理游标。
 
 ### 7.5 `connection.resync_required`
 
@@ -595,8 +613,8 @@ X-Workspace-ID: ws_default
 | --- | --- | --- |
 | `1008` | 客户端发送业务消息，或游标需要恢复 | 停止当前连接；按 resync 流程恢复后重连 |
 | `1011` | 服务端事件流暂时不可用 | 指数退避重连，并保留上次成功游标 |
-| `4401` | Session Cookie 缺失、无效或过期 | 跳转登录或刷新登录态 |
-| `4403` | Origin、Workspace 或权限校验失败 | 停止重连并提示无权访问 |
+| `4401` | Session Cookie 在握手或周期复核时缺失、无效或过期 | 跳转登录或刷新登录态 |
+| `4403` | Origin、Workspace 或权限在握手或周期复核时校验失败 | 停止重连并提示无权访问 |
 | `4400` | 其他握手参数错误 | 修正参数后再连接 |
 
 ## 8. 推荐的前端状态和恢复流程
@@ -666,6 +684,7 @@ function connectAgentStream(workspaceId, afterSequence) {
     }
     if (frame.type === "connection.heartbeat") {
       markStreamHealthy(frame.head_sequence);
+      persistLastStreamSequence(frame.head_sequence);
       return;
     }
     if (frame.type === "connection.resync_required") {
@@ -677,7 +696,9 @@ function connectAgentStream(workspaceId, afterSequence) {
 }
 ```
 
-`recoverWorkspaceEvents()` 应循环读取 `has_more`，每一页成功应用后使用 `next_after_sequence` 请求下一页；全部应用后再建立 WebSocket。重连建议使用指数退避，例如 `1s → 2s → 4s → 8s`，并设置最大退避上限。
+`recoverWorkspaceEvents()` 应循环读取 `has_more`，每一页成功后都保存并使用
+`next_after_sequence` 请求下一页，即使该页 `items` 为空；全部应用后再建立
+WebSocket。重连建议使用指数退避，例如 `1s → 2s → 4s → 8s`，并设置最大退避上限。
 
 ### 8.3 事件和消息的 UI 映射
 
@@ -696,6 +717,10 @@ function connectAgentStream(workspaceId, afterSequence) {
 | `run.completed` | 读取关联的 `assistant_message` 并显示结果 |
 | `run.failed` | 显示失败原因和错误码 |
 | `run.manual_repair` | 显示需要人工修复，不要自动重试 |
+
+待回答消息必须以 `run_id` 分桶保存；某个 Run 的 `run.input_received` 或终态事件
+只能清理该 Run 的问题，不能清理当前页面正在展示的另一个 Run。切换 Workspace 时
+必须关闭旧连接、清空 Workspace 级游标与 Run 状态，再用新 `workspace_id` 建立连接。
 
 ## 9. 常见错误码
 

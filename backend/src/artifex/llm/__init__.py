@@ -6,12 +6,18 @@ from artifex.llm.embeddings import (
 )
 from artifex.llm.model import (
     LLMBackend,
+    LLM_AGENT_COMPONENT,
+    LLM_JOB_COMPONENT,
+    LLM_RESUME_COMPONENT,
+    ModelReasoningProfile,
+    UnsupportedReasoningEffortError,
     build_llm_model_settings,
     create_llm_runtime,
     detect_llm_backend,
     is_alibaba_llm_endpoint,
     is_qwen_model,
     model_request_capabilities,
+    model_reasoning_profile,
     structured_output_strategy,
 )
 from artifex.llm.runtime import (
@@ -30,6 +36,9 @@ from artifex.llm.runtime import (
 
 __all__ = [
     "LLMCapacityLimiter",
+    "LLM_AGENT_COMPONENT",
+    "LLM_JOB_COMPONENT",
+    "LLM_RESUME_COMPONENT",
     "EmbeddingError",
     "EmbeddingProvider",
     "OpenAIEmbeddingProvider",
@@ -37,6 +46,7 @@ __all__ = [
     "LLMUsage",
     "LLMUsageAccumulator",
     "ModelRequestCapabilities",
+    "ModelReasoningProfile",
     "GRAPH_VERSION",
     "RUNTIME_VERSION",
     "OpenAICompatibleRuntime",
@@ -45,11 +55,13 @@ __all__ = [
     "StructuredOutputError",
     "StructuredOutputRetry",
     "TextLLMResult",
+    "UnsupportedReasoningEffortError",
     "build_llm_model_settings",
     "create_llm_runtime",
     "detect_llm_backend",
     "is_alibaba_llm_endpoint",
     "is_qwen_model",
     "model_request_capabilities",
+    "model_reasoning_profile",
     "structured_output_strategy",
 ]

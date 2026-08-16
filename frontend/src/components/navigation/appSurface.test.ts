@@ -23,6 +23,11 @@ const featurePaletteStyles = [
 ] as const
 
 describe('application surface routing', () => {
+  it('keeps the one-off Agent API test console outside the workbench shell', () => {
+    assert.equal(getAppSurface('/agent-test'), 'agent-test')
+    assert.equal(getAppSurface('/agent-test/extra'), 'login')
+  })
+
   it('keeps workspace paths inside the operational console', () => {
     assert.equal(getAppSurface('/app'), 'workbench')
     assert.equal(getAppSurface('/app/imports'), 'workbench')

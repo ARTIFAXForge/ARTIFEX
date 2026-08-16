@@ -115,15 +115,16 @@ class LLMFieldClassifier:
         runtime: StructuredLLMRuntime,
         settings: Settings,
     ) -> None:
+        llm_config = settings.llm_profile("job")
         self.model_name = runtime.model_name
         self.model_provider = runtime.endpoint_hostname
         self.relabel_version = _field_relabel_version(
             runtime.output_strategy,
         )
         self._runtime = runtime
-        self._retries = settings.llm_max_retries
+        self._retries = llm_config.max_retries
         self._model_settings = build_llm_model_settings(
-            settings,
+            llm_config,
             temperature=0.0,
         )
 

@@ -907,6 +907,38 @@ def test_exhausted_recovery_reconciles_expired_owner_without_worker_fence() -> N
         assert call.args[0]._for_update_arg is not None
 
 
+def test_recovery_sweep_selects_and_reconciles_exhausted_expired_run() -> None:
+    run = _run(status=AgentRunStatus.RUNNING.value)
+    run.recovery_count = 3
+    supervision = _supervision()
+    lease = _lease(
+        worker_id="crashed-worker",
+        attempt_count=4,
+        locked_until=NOW - timedelta(seconds=1),
+    )
+    repository, session = _repository(
+        run,
+        run,
+        supervision,
+        lease,
+        NOW,
+    )
+
+    settled = asyncio.run(
+        repository.settle_next_exhausted_recovery(max_recoveries=3)
+    )
+
+    assert settled is not None
+    assert settled.outcome is AgentAttemptOutcome.MANUAL_REPAIR
+    assert run.status == AgentRunStatus.MANUAL_REPAIR.value
+    selection = session.scalar.await_args_list[0].args[0]
+    compiled = _compile(selection)
+    assert "JOIN agent_run_leases" in compiled
+    assert "agent_runs.recovery_count >= 3" in compiled
+    assert "agent_run_leases.locked_until <= clock_timestamp()" in compiled
+    assert selection._for_update_arg.skip_locked is True
+
+
 @pytest.mark.parametrize(
     ("run_status", "recovery_count", "locked_until"),
     (
@@ -1164,6 +1196,12 @@ def test_claim_classification_and_settlement_reject_invalid_recovery_limits(
             repository.claim_recoverable_run(
                 worker_id="worker",
                 lease_duration=timedelta(minutes=1),
+                max_recoveries=max_recoveries,
+            )
+        )
+    with pytest.raises(ValueError, match="max_recoveries"):
+        asyncio.run(
+            repository.settle_next_exhausted_recovery(
                 max_recoveries=max_recoveries,
             )
         )
