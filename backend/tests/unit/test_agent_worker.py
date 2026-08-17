@@ -166,6 +166,8 @@ class FakeRuntimeState:
     settlement_arguments: list[dict[str, Any]] = field(default_factory=list)
     exhausted_arguments: list[dict[str, Any]] = field(default_factory=list)
     exhausted_sweep_arguments: list[dict[str, Any]] = field(default_factory=list)
+    summary_arguments: list[dict[str, Any]] = field(default_factory=list)
+    pending_summary_result: AgentAttemptSettlementResult | None = None
     exhausted_sweep_result: AgentAttemptSettlementResult | None = None
     settlement_result: bool = True
     validated_claim: RunLeaseClaim | None = None
@@ -195,6 +197,15 @@ class FakeRuntimeRepository:
         if not self._state.recoverable_claims:
             return None
         return self._state.recoverable_claims.pop(0)
+
+    async def claim_next_manual_repair_without_summary(
+        self,
+    ) -> AgentAttemptSettlementResult | None:
+        assert self._session.active
+        self._session._factory.trace.append("run:claim_manual_repair_summary")
+        result = self._state.pending_summary_result
+        self._state.pending_summary_result = None
+        return result
 
     async def settle_next_exhausted_recovery(
         self, **kwargs: Any
@@ -283,6 +294,12 @@ class FakeRuntimeRepository:
             next_attempt_at=None,
             recovery_count=kwargs["max_recoveries"],
         )
+
+    async def append_manual_repair_summary(self, **kwargs: Any) -> bool:
+        assert self._session.active
+        self._state.summary_arguments.append(kwargs)
+        self._session._factory.trace.append("run:manual_repair_summary")
+        return True
 
     async def release_run_lease(self, **kwargs: Any) -> bool:
         assert self._session.active
@@ -696,6 +713,33 @@ def test_recovery_sweep_reconciles_exhausted_run_without_a_wakeup() -> None:
     assert runtime.claim_session is None
     assert sessions.sessions[0].commits == 1
     assert sessions.all_closed
+
+
+def test_recovery_sweep_retries_missing_manual_repair_summary_after_restart() -> None:
+    sessions = FakeSessionFactory()
+    runtime = FakeRuntimeState(
+        pending_summary_result=AgentAttemptSettlementResult(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            attempt_count=4,
+            requested_outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            status=AgentRunStatus.MANUAL_REPAIR,
+            supervision_status=AgentSupervisionStatus.MANUAL_REPAIR,
+            settled_at=NOW,
+            next_attempt_at=None,
+            recovery_count=10,
+        )
+    )
+
+    recovered = asyncio.run(
+        worker(sessions, FakeOutboxState(), runtime, RecordingRunner(sessions)).recover_once()
+    )
+
+    assert recovered is True
+    assert runtime.exhausted_sweep_arguments == [{"max_recoveries": 10}]
+    assert runtime.summary_arguments[0]["run_id"] == "agrun_001"
+    assert runtime.recoverable_arguments == []
 
 
 @pytest.mark.parametrize(

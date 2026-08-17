@@ -907,6 +907,51 @@ def test_exhausted_recovery_reconciles_expired_owner_without_worker_fence() -> N
         assert call.args[0]._for_update_arg is not None
 
 
+def test_manual_repair_summary_is_idempotent_and_replayable() -> None:
+    run = _run(status=AgentRunStatus.MANUAL_REPAIR.value)
+    run.error_code = "AGENT_RUN_RECOVERY_EXHAUSTED"
+    run.terminal_reason = "recovery_limit_exceeded"
+    supervision = _supervision()
+    supervision.status = AgentSupervisionStatus.MANUAL_REPAIR.value
+    lease = _lease(attempt_count=4)
+    session_projection = _session()
+    repository, session = _repository(
+        run,
+        supervision,
+        lease,
+        NOW,
+        session_projection,
+        None,
+    )
+
+    published = asyncio.run(
+        repository.append_manual_repair_summary(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            summary="失败信息：AGENT_RUN_RECOVERY_EXHAUSTED\n失败原因：自动恢复耗尽。",
+        )
+    )
+
+    assert published is True
+    assert session_projection.message_sequence == 2
+    message = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentMessage)
+    )
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert message.message_type == AgentMessageType.ASSISTANT_MESSAGE.value
+    assert message.content["text"].startswith("失败信息：")
+    assert event.event_type == "run.manual_repair_summary"
+    assert event.payload["message_id"] == message.message_id
+    assert event.payload["error_code"] == run.error_code
+    assert run.state_version == 1
+
+
 def test_recovery_sweep_selects_and_reconciles_exhausted_expired_run() -> None:
     run = _run(status=AgentRunStatus.RUNNING.value)
     run.recovery_count = 3

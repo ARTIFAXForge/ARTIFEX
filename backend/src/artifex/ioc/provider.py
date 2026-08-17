@@ -27,6 +27,10 @@ from artifex.agent.control import (
 )
 from artifex.agent.action_service import AgentActionService
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
+from artifex.agent.failure_summary import (
+    AgentFailureSummaryGenerator,
+    LLMAgentFailureSummaryGenerator,
+)
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.runtime import DurableAgentGraphRunner
 from artifex.agent.stream import (
@@ -820,10 +824,18 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
+    def provide_agent_failure_summary_generator(
+        self,
+        planner: AgentTurnPlanner,
+    ) -> AgentFailureSummaryGenerator:
+        return LLMAgentFailureSummaryGenerator(planner)
+
+    @provide(scope=Scope.APP)
     def provide_agent_worker(
         self,
         session_factory: AsyncSessionFactory,
         graph_runner: GraphAttemptRunner,
+        failure_summary_generator: AgentFailureSummaryGenerator,
         settings: Settings,
     ) -> AgentWorker:
         return AgentWorker(
@@ -840,6 +852,7 @@ class AppProvider(Provider):
             max_recoveries=settings.agent_run_max_recoveries,
             retry_base_seconds=settings.agent_retry_base_seconds,
             retry_max_seconds=settings.agent_retry_max_seconds,
+            failure_summary_generator=failure_summary_generator,
         )
 
     @provide(scope=Scope.APP)

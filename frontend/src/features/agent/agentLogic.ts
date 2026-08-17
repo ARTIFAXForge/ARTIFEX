@@ -361,6 +361,7 @@ const eventLabels: Record<string, string> = {
   'run.completed': '运行已完成',
   'run.failed': '运行已失败',
   'run.manual_repair': '需人工修复',
+  'run.manual_repair_summary': '失败原因已生成',
   'run.action_requested': '等待 Action 决策',
   'run.action_decided': 'Action 决策已提交',
   'run.tool_succeeded': '工具执行成功',

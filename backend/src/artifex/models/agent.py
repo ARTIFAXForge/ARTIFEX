@@ -87,6 +87,7 @@ class AgentRunEventType(StrEnum):
     RUN_COMPLETED = "run.completed"
     RUN_FAILED = "run.failed"
     RUN_MANUAL_REPAIR = "run.manual_repair"
+    RUN_MANUAL_REPAIR_SUMMARY = "run.manual_repair_summary"
 
 
 _RUN_STATUS_VALUES = ", ".join(repr(value.value) for value in AgentRunStatus)

@@ -428,7 +428,7 @@ class AgentToolReceipt(WorkspaceScoped, Base):
     action_id: Mapped[str] = mapped_column(String(64), nullable=False)
     decision_id: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
-    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     output_digest: Mapped[str | None] = mapped_column(String(64))
     error_code: Mapped[str | None] = mapped_column(String(100))
     authorization_snapshot: Mapped[dict[str, Any]] = mapped_column(

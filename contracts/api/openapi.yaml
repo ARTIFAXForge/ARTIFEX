@@ -2735,6 +2735,7 @@ components:
         - run.completed
         - run.failed
         - run.manual_repair
+        - run.manual_repair_summary
 
     AgentBudget:
       type: object
