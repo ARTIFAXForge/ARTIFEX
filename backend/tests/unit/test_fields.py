@@ -15,6 +15,7 @@ from artifex.api.routers.fields import (
     create_occupation_field,
     get_occupation_field,
     list_occupation_fields,
+    unarchive_occupation_field,
     update_occupation_field,
 )
 from artifex.api.schemas.field import (
@@ -73,7 +74,7 @@ def test_occupation_fields_are_registered_in_metadata() -> None:
     }
 
 
-def test_service_creates_draft_field() -> None:
+def test_service_creates_published_field() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=OccupationFieldRepository)
     repository.flush = AsyncMock()
@@ -88,7 +89,7 @@ def test_service_creates_draft_field() -> None:
         )
     )
 
-    assert result.status == ReviewStatus.DRAFT.value
+    assert result.status == ReviewStatus.PUBLISHED.value
     persisted = repository.add.call_args.args[0]
     assert persisted.code == "cyber_security"
     repository.flush.assert_awaited_once_with()
@@ -116,7 +117,7 @@ def test_service_rolls_back_duplicate_field() -> None:
     session.rollback.assert_awaited_once_with()
 
 
-def test_service_moves_rejected_field_back_to_draft_when_edited() -> None:
+def test_service_publishes_rejected_field_when_edited() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=OccupationFieldRepository)
     field = make_field(status=ReviewStatus.REJECTED.value)
@@ -135,16 +136,16 @@ def test_service_moves_rejected_field_back_to_draft_when_edited() -> None:
         )
     )
 
-    assert result.status == ReviewStatus.DRAFT.value
+    assert result.status == ReviewStatus.PUBLISHED.value
     assert result.display_name == "网络与信息安全"
     repository.flush.assert_awaited_once_with()
 
 
-def test_service_rejects_editing_field_under_review() -> None:
+def test_service_rejects_editing_archived_field() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=OccupationFieldRepository)
     repository.get_for_update = AsyncMock(
-        return_value=make_field(status=ReviewStatus.NEEDS_REVIEW.value)
+        return_value=make_field(status=ReviewStatus.ARCHIVED.value)
     )
 
     with pytest.raises(OccupationFieldTransitionError, match="不能修改"):
@@ -158,6 +159,62 @@ def test_service_rejects_editing_field_under_review() -> None:
                 ),
             )
         )
+
+
+def test_service_unarchives_field() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=OccupationFieldRepository)
+    field = make_field(status=ReviewStatus.ARCHIVED.value)
+    repository.get_for_update = AsyncMock(return_value=field)
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(OccupationFieldService(repository, session).unarchive(field.code))
+
+    assert result.status == ReviewStatus.PUBLISHED.value
+    assert field.status == ReviewStatus.PUBLISHED.value
+    repository.flush.assert_awaited_once_with()
+
+
+def test_service_unarchive_field_is_idempotent_for_published_field() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=OccupationFieldRepository)
+    repository.get_for_update = AsyncMock(
+        return_value=make_field(status=ReviewStatus.PUBLISHED.value)
+    )
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        OccupationFieldService(repository, session).unarchive("cyber_security")
+    )
+
+    assert result.status == ReviewStatus.PUBLISHED.value
+    repository.flush.assert_not_awaited()
+
+
+def test_service_unarchive_field_rejects_non_archived_field() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=OccupationFieldRepository)
+    repository.get_for_update = AsyncMock(
+        return_value=make_field(status=ReviewStatus.DRAFT.value)
+    )
+
+    with pytest.raises(OccupationFieldTransitionError, match="不能取消归档"):
+        asyncio.run(
+            OccupationFieldService(repository, session).unarchive("cyber_security")
+        )
+
+
+def test_unarchive_field_endpoint_maps_transition_conflict() -> None:
+    service = MagicMock(spec=OccupationFieldService)
+    service.unarchive = AsyncMock(
+        side_effect=OccupationFieldTransitionError("领域不能取消归档")
+    )
+
+    response = asyncio.run(unarchive_occupation_field("cyber_security", service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+    assert json.loads(response.body)["error"]["code"] == "FIELD_INVALID_TRANSITION"
 
 
 def test_repository_lists_published_fields_in_code_order() -> None:

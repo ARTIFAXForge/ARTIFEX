@@ -1,0 +1,402 @@
+from __future__ import annotations
+
+from hashlib import sha256
+import json
+from typing import Any, Mapping
+import unicodedata
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from typing_extensions import Annotated
+
+from artifex.models.enums import JobLevel
+
+
+CURRENT_EXTRACTION_SCHEMA_VERSION = "1.3.0"
+NORMALIZER_VERSION = "extraction-normalizer/1.0"
+DIFF_VERSION = "extraction-diff/1.0"
+
+Confidence = Annotated[float, Field(ge=0, le=1)]
+NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExtractionTextSnapshot(_StrictModel):
+    text: NonEmptyString
+    confidence: Confidence = 1.0
+    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+
+
+class ExtractionSkillSnapshot(_StrictModel):
+    skill_id: NonEmptyString
+    name: NonEmptyString
+    required: bool = True
+    weight: Confidence = 1.0
+    confidence: Confidence = 1.0
+    evidence_ids: list[NonEmptyString] = Field(min_length=1)
+    category: NonEmptyString | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_requirement_type(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            return value
+        result = dict(value)
+        if "required" not in result and "requirement_type" in result:
+            result["required"] = result.pop("requirement_type") == "required"
+        return result
+
+    @model_validator(mode="after")
+    def _validate_unique_evidence_ids(self) -> ExtractionSkillSnapshot:
+        if len(self.evidence_ids) != len(set(self.evidence_ids)):
+            raise ValueError("技能 evidence_ids 不能包含重复值")
+        return self
+
+
+class ExtractionPayload(_StrictModel):
+    """Complete extraction-owned snapshot for one Job."""
+
+    title: NonEmptyString
+    field: Annotated[
+        str,
+        StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=64),
+    ]
+    level: JobLevel
+    definition: ExtractionTextSnapshot
+    responsibilities: list[ExtractionTextSnapshot] = Field(default_factory=list)
+    application_scenarios: list[ExtractionTextSnapshot] = Field(default_factory=list)
+    skills: list[ExtractionSkillSnapshot] = Field(default_factory=list)
+    overall_confidence: Confidence = 1.0
+    warnings: list[NonEmptyString] = Field(default_factory=list)
+
+
+def payload_from_job_extraction(
+    result: Any,
+    *,
+    skill_id_by_normalized_name: Mapping[str, str] | None = None,
+    evidence_id_by_segment: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Convert the model output into the revision-owned public snapshot."""
+
+    skill_id_by_normalized_name = skill_id_by_normalized_name or {}
+    evidence_id_by_segment = evidence_id_by_segment or {}
+
+    def evidence_ids(segment_ids: list[str]) -> list[str]:
+        return sorted(
+            {
+                evidence_id_by_segment[segment_id]
+                for segment_id in segment_ids
+                if segment_id in evidence_id_by_segment
+            }
+        )
+
+    def text_snapshot(item: Any) -> dict[str, Any]:
+        return {
+            "text": item.text,
+            "confidence": item.confidence,
+            "evidence_ids": evidence_ids(item.evidence_segment_ids),
+        }
+
+    skills: list[dict[str, Any]] = []
+    for skill in result.skills:
+        normalized_name = _normalize_text(skill.name).casefold()
+        skills.append(
+            {
+                "skill_id": skill_id_by_normalized_name.get(
+                    normalized_name,
+                    f"skill_{sha256(normalized_name.encode('utf-8')).hexdigest()[:32]}",
+                ),
+                "name": skill.name,
+                "required": str(skill.requirement_type) == "required",
+                "weight": skill.weight,
+                "confidence": skill.confidence,
+                "evidence_ids": evidence_ids(skill.evidence_segment_ids),
+                "category": str(skill.category),
+            }
+        )
+
+    return {
+        "title": result.normalized_title,
+        "field": result.field,
+        "level": result.level,
+        "definition": text_snapshot(result.definition),
+        "responsibilities": [text_snapshot(item) for item in result.responsibilities],
+        "application_scenarios": [
+            text_snapshot(item) for item in result.application_scenarios
+        ],
+        "skills": skills,
+        "overall_confidence": result.overall_confidence,
+        "warnings": list(result.warnings),
+    }
+
+
+def upgrade_payload(payload: Mapping[str, Any], schema_version: str) -> dict[str, Any]:
+    """Upgrade known historical snapshot shapes without mutating history."""
+
+    if schema_version == CURRENT_EXTRACTION_SCHEMA_VERSION:
+        return normalize_payload(payload)
+
+    result = dict(payload)
+    if "title" not in result and "normalized_title" in result:
+        result["title"] = result.pop("normalized_title")
+    level = result.get("level")
+    if isinstance(level, Mapping):
+        level = level.get("code") or level.get("label")
+        result["level"] = _level_code(level)
+    result["definition"] = _upgrade_text_item(result.get("definition"))
+    result["responsibilities"] = _upgrade_text_list(result.get("responsibilities", []))
+    result["application_scenarios"] = _upgrade_text_list(
+        result.get("application_scenarios", [])
+    )
+    return normalize_payload(result)
+
+
+def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the deterministic canonical representation used for hashing."""
+
+    parsed = ExtractionPayload.model_validate(payload)
+    data = parsed.model_dump(mode="json", exclude_none=True)
+    data["title"] = _normalize_text(str(data["title"]))
+    data["field"] = _normalize_text(str(data["field"]))
+    data["definition"]["text"] = _normalize_text(data["definition"]["text"])
+    data["definition"]["evidence_ids"] = sorted(
+        set(data["definition"].get("evidence_ids", []))
+    )
+
+    for key in ("responsibilities", "application_scenarios"):
+        for item in data[key]:
+            item["text"] = _normalize_text(item["text"])
+            item["evidence_ids"] = sorted(set(item.get("evidence_ids", [])))
+
+    normalized_skills: list[dict[str, Any]] = []
+    for skill in data["skills"]:
+        skill["name"] = _normalize_text(skill["name"])
+        skill["evidence_ids"] = sorted(set(skill["evidence_ids"]))
+        normalized_skills.append(skill)
+
+    # A model or a human client can repeat the same skill by ID or by
+    # normalized name.  Merge those entries before hashing so the complete
+    # payload, relational projection, and diff all use one deterministic
+    # identity.  Conflicting scalar values resolve conservatively: required,
+    # maximum weight/confidence, unioned evidence, and the lexical name/category.
+    deduplicated_skills: list[dict[str, Any]] = []
+    for skill in normalized_skills:
+        match = next(
+            (
+                existing
+                for existing in deduplicated_skills
+                if existing["skill_id"] == skill["skill_id"]
+                or existing["name"].casefold() == skill["name"].casefold()
+            ),
+            None,
+        )
+        if match is None:
+            deduplicated_skills.append(skill)
+            continue
+        match["skill_id"] = min(match["skill_id"], skill["skill_id"])
+        match["name"] = min(
+            (match["name"], skill["name"]),
+            key=lambda value: value.casefold(),
+        )
+        match["required"] = match["required"] or skill["required"]
+        match["weight"] = max(match["weight"], skill["weight"])
+        match["confidence"] = max(match["confidence"], skill["confidence"])
+        match["evidence_ids"] = sorted(
+            set(match["evidence_ids"]) | set(skill["evidence_ids"])
+        )
+        categories = [
+            category
+            for category in (match.get("category"), skill.get("category"))
+            if category is not None
+        ]
+        if categories:
+            match["category"] = min(categories, key=lambda value: value.casefold())
+
+    data["skills"] = sorted(
+        deduplicated_skills,
+        key=lambda item: (item["skill_id"], item["name"].casefold()),
+    )
+    data["warnings"] = sorted(set(data.get("warnings", [])))
+    return data
+
+
+def payload_digest(payload: Mapping[str, Any]) -> str:
+    canonical = json.dumps(
+        normalize_payload(payload),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(canonical).hexdigest()
+
+
+def build_diff(
+    before: Mapping[str, Any] | None,
+    after: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Build a deterministic scalar and skill-aware diff."""
+
+    normalized_after = normalize_payload(after)
+    if before is None:
+        return {
+            "version": DIFF_VERSION,
+            "changes": [],
+            "skills": {
+                "added": normalized_after["skills"],
+                "removed": [],
+                "updated": [],
+            },
+        }
+
+    normalized_before = normalize_payload(before)
+    changes: list[dict[str, Any]] = []
+    for key in sorted(set(normalized_before) | set(normalized_after)):
+        if key == "skills":
+            continue
+        _append_value_diff(
+            changes,
+            f"/{key}",
+            normalized_before.get(key),
+            normalized_after.get(key),
+        )
+
+    before_skills = {item["skill_id"]: item for item in normalized_before["skills"]}
+    after_skills = {item["skill_id"]: item for item in normalized_after["skills"]}
+    added = [after_skills[key] for key in sorted(set(after_skills) - set(before_skills))]
+    removed = [
+        before_skills[key] for key in sorted(set(before_skills) - set(after_skills))
+    ]
+    updated: list[dict[str, Any]] = []
+    for skill_id in sorted(set(before_skills) & set(after_skills)):
+        skill_changes: list[dict[str, Any]] = []
+        before_skill = before_skills[skill_id]
+        after_skill = after_skills[skill_id]
+        for key in sorted(set(before_skill) | set(after_skill)):
+            if key == "skill_id":
+                continue
+            _append_value_diff(
+                skill_changes,
+                f"/{key}",
+                before_skill.get(key),
+                after_skill.get(key),
+            )
+        if skill_changes:
+            updated.append({"skill_id": skill_id, "changes": skill_changes})
+
+    changes.sort(key=lambda item: (item["path"], item["operation"]))
+    return {
+        "version": DIFF_VERSION,
+        "changes": changes,
+        "skills": {"added": added, "removed": removed, "updated": updated},
+    }
+
+
+def diff_summary(diff: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    labels = {
+        "/title": "岗位名称",
+        "/field": "岗位领域",
+        "/level": "岗位等级",
+        "/definition": "岗位定义",
+        "/responsibilities": "岗位职责",
+        "/application_scenarios": "应用场景",
+        "/overall_confidence": "总体置信度",
+        "/warnings": "警告",
+    }
+    for change in diff.get("changes", []):
+        path = str(change["path"])
+        label = labels.get(path, path)
+        operation = change["operation"]
+        if operation == "add":
+            parts.append(f"新增{label}“{change['after']}”")
+        elif operation == "remove":
+            parts.append(f"移除{label}“{change['before']}”")
+        else:
+            parts.append(
+                f"{label}由“{change['before']}”修改为“{change['after']}”"
+            )
+
+    skills = diff.get("skills", {})
+    added = list(skills.get("added", []))
+    removed = list(skills.get("removed", []))
+    updated = list(skills.get("updated", []))
+    if added:
+        names = "、".join(str(item["name"]) for item in added[:5])
+        suffix = "等" if len(added) > 5 else ""
+        parts.append(f"新增技能 {names}{suffix}")
+    if removed:
+        names = "、".join(str(item["name"]) for item in removed[:5])
+        suffix = "等" if len(removed) > 5 else ""
+        parts.append(f"移除技能 {names}{suffix}")
+    if updated:
+        parts.append(f"更新 {len(updated)} 项技能的属性或证据")
+
+    return "；".join(parts) + "。" if parts else "无实际变化。"
+
+
+def _append_value_diff(
+    changes: list[dict[str, Any]],
+    path: str,
+    before: Any,
+    after: Any,
+) -> None:
+    if before == after:
+        return
+    if before is None:
+        changes.append({"path": path, "operation": "add", "after": after})
+    elif after is None:
+        changes.append({"path": path, "operation": "remove", "before": before})
+    else:
+        changes.append(
+            {
+                "path": path,
+                "operation": "replace",
+                "before": before,
+                "after": after,
+            }
+        )
+
+
+def _normalize_text(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).strip().split())
+
+
+def _level_code(value: Any) -> str:
+    labels = {
+        "实习": JobLevel.INTERN.value,
+        "初级": JobLevel.JUNIOR.value,
+        "中级": JobLevel.INTERMEDIATE.value,
+        "高级": JobLevel.SENIOR.value,
+        "专家": JobLevel.EXPERT.value,
+    }
+    return labels.get(str(value), str(value))
+
+
+def _upgrade_text_list(value: Any) -> list[Any]:
+    if not isinstance(value, list):
+        return []
+    return [item if isinstance(item, Mapping) else {"text": item} for item in value]
+
+
+def _upgrade_text_item(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    return {"text": value}
+
+
+__all__ = [
+    "CURRENT_EXTRACTION_SCHEMA_VERSION",
+    "DIFF_VERSION",
+    "ExtractionPayload",
+    "ExtractionSkillSnapshot",
+    "ExtractionTextSnapshot",
+    "NORMALIZER_VERSION",
+    "build_diff",
+    "diff_summary",
+    "normalize_payload",
+    "payload_digest",
+    "payload_from_job_extraction",
+    "upgrade_payload",
+]

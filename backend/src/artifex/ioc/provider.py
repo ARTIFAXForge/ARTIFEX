@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from typing import Annotated, cast
 
@@ -25,18 +25,17 @@ from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
 )
+from artifex.agent.action_service import AgentActionService
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.runtime import DurableAgentGraphRunner
-from artifex.agent.stream import (
-    AgentWorkspaceEventQueryService,
-    AgentWorkspaceEventReader,
-)
+from artifex.agent.stream import AgentWorkspaceEventReader
 from artifex.agent.worker import AgentWorker, GraphAttemptRunner
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
+from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     AuthService,
@@ -78,9 +77,9 @@ from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
+from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.job_service import JobService
-from artifex.ontology.review_workflow import ReviewWorkflowService
-from artifex.ontology.resume_skill_review import ResumeSkillReviewService
+from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
@@ -99,14 +98,15 @@ from artifex.storage.postgres import (
 from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
+from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
-from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
@@ -355,6 +355,42 @@ class AppProvider(Provider):
             await session.close()
 
     @provide(scope=Scope.REQUEST)
+    def provide_extraction_repository(
+        self,
+        session: AsyncSession,
+    ) -> ExtractionRepository:
+        return ExtractionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_extraction_revision_service(
+        self,
+        session: AsyncSession,
+        repository: ExtractionRepository,
+        audit_repository: AuditLogRepository,
+        outbox_repository: OutboxRepository,
+    ) -> ExtractionRevisionService:
+        return ExtractionRevisionService(
+            session,
+            repository,
+            audit_repository,
+            outbox_repository,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_extraction_revision_service_factory(
+        self,
+    ) -> Callable[[AsyncSession], ExtractionRevisionService]:
+        def factory(session: AsyncSession) -> ExtractionRevisionService:
+            return ExtractionRevisionService(
+                session,
+                ExtractionRepository(session),
+                AuditLogRepository(session),
+                OutboxRepository(session),
+            )
+
+        return factory
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_repository(
         self,
         session: AsyncSession,
@@ -461,6 +497,13 @@ class AppProvider(Provider):
         return AgentControlRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_agent_action_repository(
+        self,
+        session: AsyncSession,
+    ) -> AgentActionRepository:
+        return AgentActionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_audit_log_repository(
         self,
         session: AsyncSession,
@@ -473,13 +516,6 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> SkillRepository:
         return SkillRepository(session)
-
-    @provide(scope=Scope.REQUEST)
-    def provide_review_workflow_repository(
-        self,
-        session: AsyncSession,
-    ) -> ReviewWorkflowRepository:
-        return ReviewWorkflowRepository(session)
 
     @provide(scope=Scope.REQUEST)
     def provide_resume_repository(self, session: AsyncSession) -> ResumeRepository:
@@ -518,11 +554,25 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
-    def provide_agent_workspace_event_query_service(
+    def provide_agent_action_service(
         self,
-        repository: AgentControlRepository,
-    ) -> AgentWorkspaceEventQueryService:
-        return AgentWorkspaceEventQueryService(repository)
+        repository: AgentActionRepository,
+        control_repository: AgentControlRepository,
+        outbox_repository: OutboxRepository,
+        session: AsyncSession,
+        readiness: AgentRuntimeReadiness,
+        settings: Settings,
+    ) -> AgentActionService:
+        return AgentActionService(
+            repository,
+            control_repository,
+            outbox_repository,
+            session,
+            readiness,
+            environment=settings.environment,
+            auth_mode=settings.auth_mode,
+            dev_workspace_id=settings.auth_dev_workspace_id,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_import_service(
@@ -546,8 +596,9 @@ class AppProvider(Provider):
         self,
         repository: JobRepository,
         session: AsyncSession,
+        outbox_repository: OutboxRepository,
     ) -> JobService:
-        return JobService(repository, session)
+        return JobService(repository, session, outbox_repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_matching_service(
@@ -577,19 +628,6 @@ class AppProvider(Provider):
         return SkillService(repository, audit_repository, outbox_repository)
 
     @provide(scope=Scope.REQUEST)
-    def provide_review_workflow_service(
-        self,
-        repository: ReviewWorkflowRepository,
-        audit_repository: AuditLogRepository,
-        outbox_repository: OutboxRepository,
-    ) -> ReviewWorkflowService:
-        return ReviewWorkflowService(
-            repository,
-            audit_repository,
-            outbox_repository,
-        )
-
-    @provide(scope=Scope.REQUEST)
     def provide_audit_log_service(
         self,
         repository: AuditLogRepository,
@@ -614,13 +652,12 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
-    def provide_resume_skill_review_service(
+    def provide_resume_skill_service(
         self,
         repository: ResumeRepository,
-        audit_repository: AuditLogRepository,
         session: AsyncSession,
-    ) -> ResumeSkillReviewService:
-        return ResumeSkillReviewService(repository, audit_repository, session)
+    ) -> ResumeSkillService:
+        return ResumeSkillService(repository, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_graph_service(
@@ -695,6 +732,9 @@ class AppProvider(Provider):
         settings: Settings,
         skill_resolution_worker: SkillResolutionWorker,
         llm_capacity_limiter: LLMCapacityLimiter,
+        extraction_revision_service_factory: Callable[
+            [AsyncSession], ExtractionRevisionService
+        ],
     ) -> ImportWorker:
         return ImportWorker(
             session_factory,
@@ -702,6 +742,7 @@ class AppProvider(Provider):
             settings,
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
+            extraction_revision_service_factory=extraction_revision_service_factory,
         )
 
     @provide(scope=Scope.APP)
@@ -746,6 +787,19 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> GraphSyncWorker:
         return GraphSyncWorker(
+            postgres_session_factory,
+            neo4j_session_factory,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_graph_projection_worker(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+        settings: Settings,
+    ) -> GraphProjectionWorker:
+        return GraphProjectionWorker(
             postgres_session_factory,
             neo4j_session_factory,
             settings,

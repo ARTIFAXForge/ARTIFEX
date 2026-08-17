@@ -23,7 +23,7 @@ from artifex.llm import (
     StructuredLLMRuntime,
 )
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
-from artifex.ontology.resume_skill_review import ResumeSkillReviewService
+from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from tests.fakes import FakeStructuredLLMRuntime
@@ -205,7 +205,7 @@ def test_container_provides_workers_and_extractor(
         ResumeWorker,
         ResumeExtractor,
         ResumeCleaningService,
-        ResumeSkillReviewService,
+        ResumeSkillService,
     ]:
         container = create_container()
         try:
@@ -221,7 +221,7 @@ def test_container_provides_workers_and_extractor(
                     await container.get(ResumeWorker),
                     await container.get(ResumeExtractor),
                     await container.get(ResumeCleaningService),
-                    await request_container.get(ResumeSkillReviewService),
+                    await request_container.get(ResumeSkillService),
                 )
         finally:
             await container.close()
@@ -237,7 +237,7 @@ def test_container_provides_workers_and_extractor(
         resume_worker,
         resume_extractor,
         resume_cleaner,
-        resume_skill_review_service,
+        resume_skill_service,
     ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
@@ -254,4 +254,4 @@ def test_container_provides_workers_and_extractor(
     assert isinstance(resume_worker, ResumeWorker)
     assert isinstance(resume_extractor, ResumeExtractor)
     assert isinstance(resume_cleaner, ResumeCleaningService)
-    assert isinstance(resume_skill_review_service, ResumeSkillReviewService)
+    assert isinstance(resume_skill_service, ResumeSkillService)

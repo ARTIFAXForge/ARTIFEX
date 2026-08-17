@@ -29,6 +29,7 @@ class OutboxStatus(StrEnum):
 
 
 class OutboxEventType(StrEnum):
+    EXTRACTION_REVISION_CHANGED = "extraction.revision.changed"
     JOB_PUBLISHED = "job.published"
     JOB_ARCHIVED = "job.archived"
     SKILL_PUBLISHED = "skill.published"

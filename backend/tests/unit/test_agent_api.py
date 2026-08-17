@@ -13,7 +13,20 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from artifex.agent.contracts import AgentBudget, BudgetState, SupervisionMode
+from artifex.agent.action_service import (
+    AgentActionConflictError,
+    AgentActionIdempotencyConflictError,
+    AgentActionNotFoundError,
+    AgentActionPermissionError,
+    AgentActionService,
+)
+from artifex.agent.contracts import (
+    AgentBudget,
+    BudgetState,
+    DecisionOutcome,
+    DecisionSource,
+    SupervisionMode,
+)
 from artifex.agent.control import (
     AgentRunConflictError,
     AgentRunIdempotencyConflictError,
@@ -27,6 +40,8 @@ from artifex.api.routers.agent import (
     cancel_agent_run,
     create_agent_run,
     create_agent_session,
+    decide_agent_action,
+    get_agent_action,
     get_agent_run,
     list_agent_session_messages,
     list_agent_run_events,
@@ -39,6 +54,7 @@ from artifex.api.schemas.agent import (
     AgentRunControlRequest,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
+    HumanActionDecisionRequest,
     SubmitAgentMessageRequest,
 )
 from artifex.core.reasoning import ReasoningEffort
@@ -87,6 +103,8 @@ def _run(**overrides: object) -> SimpleNamespace:
         "last_event_sequence": 1,
         "pending_input_id": None,
         "pending_input_version": None,
+        "pending_action_id": None,
+        "pending_action_version": None,
         "checkpoint_version": None,
         "budget_limits": AgentBudget(),
         "budget_usage": BudgetState(),
@@ -117,6 +135,29 @@ def _message_payload() -> SubmitAgentMessageRequest:
         expected_checkpoint_version=2,
         answers={"target_job": "软件工程师"},
     )
+
+
+def _action(**overrides: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "action_id": "agact_001",
+        "run_id": "agent_run_001",
+        "invocation_id": "aginv_001",
+        "tool_name": "data_sources.create",
+        "tool_version": "1",
+        "action_version": 1,
+        "action_digest": "a" * 64,
+        "input_digest": "b" * 64,
+        "risk_level": 2,
+        "status": "waiting_decision",
+        "summary": {"name": "示例招聘站", "source_type": "job_board"},
+        "current_decision_id": None,
+        "current_decision_source": None,
+        "current_decision_outcome": None,
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
 
 
 @pytest.mark.parametrize(
@@ -206,6 +247,105 @@ def test_create_run_passes_idempotency_and_trusted_identity() -> None:
     assert command.mode is SupervisionMode.ASK_ME
     assert command.reasoning_effort is ReasoningEffort.HIGH
     assert result["data"]["requested_mode"] == "ask_me"
+
+
+def test_agent_action_read_and_decision_use_server_owned_identity() -> None:
+    service = MagicMock(spec=AgentActionService)
+    service.get_action = AsyncMock(return_value=_action())
+    service.decide = AsyncMock(
+        return_value=_action(
+            status="approved",
+            current_decision_id="agdec_001",
+            current_decision_source=DecisionSource.HUMAN,
+            current_decision_outcome=DecisionOutcome.APPROVE,
+        )
+    )
+
+    read = asyncio.run(
+        get_agent_action(
+            action_id="agact_001",
+            request=_request(),
+            service=service,
+        )
+    )
+    decided = asyncio.run(
+        decide_agent_action(
+            action_id="agact_001",
+            payload=HumanActionDecisionRequest(
+                outcome=DecisionOutcome.APPROVE,
+                expected_action_digest="a" * 64,
+                expected_action_version=1,
+                reason="确认创建",
+            ),
+            request=_request(),
+            service=service,
+            idempotency_key="decision-001",
+        )
+    )
+
+    get_call = service.get_action.await_args.kwargs
+    assert get_call == {
+        "workspace_id": "ws_default",
+        "actor_type": "user",
+        "actor_id": "user_001",
+        "action_id": "agact_001",
+    }
+    command = service.decide.await_args.args[0]
+    assert command.workspace_id == "ws_default"
+    assert command.actor_type == "user"
+    assert command.actor_id == "user_001"
+    assert command.action_id == "agact_001"
+    assert command.outcome is DecisionOutcome.APPROVE
+    assert command.expected_action_digest == "a" * 64
+    assert command.expected_action_version == 1
+    assert command.idempotency_key == "decision-001"
+    assert read["data"]["status"] == "waiting_decision"
+    assert decided["data"]["current_decision_source"] == "human"
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "code"),
+    [
+        (AgentActionNotFoundError(), 404, "AGENT_ACTION_NOT_FOUND"),
+        (
+            AgentActionIdempotencyConflictError(),
+            409,
+            "AGENT_DECISION_IDEMPOTENCY_CONFLICT",
+        ),
+        (AgentActionConflictError("stale"), 409, "AGENT_ACTION_STATE_CONFLICT"),
+        (
+            AgentActionPermissionError("revoked"),
+            403,
+            "AGENT_ACTION_PERMISSION_DENIED",
+        ),
+        (AgentRunsUnavailableError(), 503, "AGENT_RUNS_UNAVAILABLE"),
+    ],
+)
+def test_agent_action_decision_maps_domain_errors(
+    error: Exception,
+    status_code: int,
+    code: str,
+) -> None:
+    service = MagicMock(spec=AgentActionService)
+    service.decide = AsyncMock(side_effect=error)
+
+    response = asyncio.run(
+        decide_agent_action(
+            action_id="agact_001",
+            payload=HumanActionDecisionRequest(
+                outcome=DecisionOutcome.DENY,
+                expected_action_digest="a" * 64,
+                expected_action_version=1,
+            ),
+            request=_request(),
+            service=service,
+            idempotency_key="decision-001",
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == status_code
+    assert json.loads(response.body)["error"]["code"] == code
 
 
 @pytest.mark.parametrize(
@@ -632,6 +772,8 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
         paths["/api/v1/agent/events"]["get"],
         paths["/api/v1/agent/sessions/{session_id}/runs"]["post"],
         paths["/api/v1/agent/runs/{run_id}"]["get"],
+        paths["/api/v1/agent/actions/{action_id}"]["get"],
+        paths["/api/v1/agent/actions/{action_id}/decision"]["post"],
         paths["/api/v1/agent/runs/{run_id}/messages"]["post"],
         paths["/api/v1/agent/runs/{run_id}/events"]["get"],
         paths["/api/v1/agent/runs/{run_id}/pause"]["post"],
@@ -669,6 +811,17 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     assert {"terminal_reason", "error_code"} <= set(
         components["AgentRunData"]["required"]
     )
+    assert {"pending_action_id", "pending_action_version"} <= set(
+        components["AgentRunData"]["required"]
+    )
+    decision = paths["/api/v1/agent/actions/{action_id}/decision"]["post"]
+    assert "不直接在 HTTP 请求中执行 Tool" in decision["description"]
+    assert decision["responses"]["503"]["description"] == (
+        "Agent 暂停接收新的 Action Decision"
+    )
+    assert components["HumanActionDecisionRequest"]["properties"]["outcome"][
+        "enum"
+    ] == ["approve", "deny"]
     assert components["ReasoningEffort"]["enum"] == [
         "off",
         "minimal",
@@ -738,6 +891,16 @@ def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
         "minLength": 1,
         "maxLength": 20_000,
     }
+    decision = schema["paths"]["/agent/actions/{action_id}/decision"]["post"]
+    assert decision["security"] == [{"SessionCookie": [], "WorkspaceHeader": []}]
+    assert "不直接在 HTTP 请求中执行 Tool" in decision["description"]
+    assert any(
+        parameter.get("$ref", "").endswith("/IdempotencyKey")
+        for parameter in decision["parameters"]
+    )
+    assert schema["components"]["schemas"]["HumanActionDecisionRequest"][
+        "properties"
+    ]["outcome"]["enum"] == ["approve", "deny"]
 
 
 def test_static_and_runtime_agent_operation_boundaries_match() -> None:
@@ -754,6 +917,8 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
         ("/agent/events", "get"),
         ("/agent/sessions/{session_id}/runs", "post"),
         ("/agent/runs/{run_id}", "get"),
+        ("/agent/actions/{action_id}", "get"),
+        ("/agent/actions/{action_id}/decision", "post"),
         ("/agent/runs/{run_id}/messages", "post"),
         ("/agent/runs/{run_id}/events", "get"),
         ("/agent/runs/{run_id}/pause", "post"),

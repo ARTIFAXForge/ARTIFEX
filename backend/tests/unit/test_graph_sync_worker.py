@@ -220,7 +220,7 @@ def test_worker_marks_event_processed_only_after_neo4j_write() -> None:
     assert outbox_event.locked_until is None
 
 
-def test_worker_claims_only_graph_projection_events() -> None:
+def test_worker_claims_graph_projection_and_revision_diagnostic_events() -> None:
     outbox_event = event()
     worker, postgres_session, _ = make_worker(outbox_event)
 
@@ -234,6 +234,7 @@ def test_worker_claims_only_graph_projection_events() -> None:
         OutboxEventType.SKILL_PUBLISHED,
         OutboxEventType.SKILL_ARCHIVED,
         OutboxEventType.SKILL_MERGED,
+        OutboxEventType.EXTRACTION_REVISION_CHANGED,
     ):
         assert f"'{event_type.value}'" in compiled
     assert OutboxEventType.SKILL_RESOLUTION_REQUESTED.value not in compiled

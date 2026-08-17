@@ -182,15 +182,6 @@ PERMISSION_PROBES = (
         json_body={},
     ),
     PermissionProbe(
-        Permission.CATALOG_REVIEW,
-        "POST",
-        "/api/v1/resume-skill-candidates/e2e_missing/reject",
-        400,
-        workspace_header=True,
-        csrf=True,
-        json_body={},
-    ),
-    PermissionProbe(
         Permission.KNOWLEDGE_REBUILD,
         "POST",
         "/api/v1/graphs/snapshots",
@@ -1338,15 +1329,6 @@ def run_api_key_probes(
             "POST",
             "/api/v1/data-sources",
             expected_status=400 if api_key.role is ApiKeyRole.DATA_MANAGER else 403,
-            api_key=api_key,
-            workspace_id=workspace_id,
-            json_body={},
-        )
-        driver.request(
-            f"{prefix} catalog.review",
-            "POST",
-            "/api/v1/resume-skill-candidates/e2e_missing/reject",
-            expected_status=400 if api_key.role is ApiKeyRole.REVIEWER else 403,
             api_key=api_key,
             workspace_id=workspace_id,
             json_body={},

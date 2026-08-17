@@ -20,7 +20,6 @@ from artifex.llm import LLMCapacityLimiter
 from artifex.models.resume import (
     ResumeParseStatus,
     ResumeRunSkill,
-    ResumeSkillReviewMode,
 )
 from artifex.ontology.resume_skill import (
     normalize_resume_skill_name,
@@ -171,38 +170,23 @@ class ResumeWorker:
                     resume_skill_id = skill.resume_skill_id
                     resolution_status = skill.resolution_status
                     resolution_method = skill.resolution_method
-                    review_candidate_id = None
-                    if resume_skill_id is None and resolution_status == "needs_review":
-                        if claim.skill_review_mode == ResumeSkillReviewMode.SKIP.value:
-                            resolution_status = "unresolved"
-                            resolution_method = None
-                        else:
-                            review_state = await repository.upsert_review_candidate(
-                                candidate_id=f"rscand_{uuid4().hex}",
-                                proposed_name=skill.name,
+                    if resolution_status == "needs_review":
+                        if resume_skill_id is None:
+                            created = await repository.get_or_create_auto_skill(
+                                resume_skill_id=f"rskill_{uuid4().hex}",
+                                name=skill.name,
                                 normalized_name=normalized,
-                                proposed_category=skill.category,
-                                confidence=skill.confidence,
+                                category=skill.category or "other",
                             )
-                            review_candidate_id = review_state.candidate_id
-                            if review_state.status == "approved":
-                                if review_state.approved_resume_skill_id is None:
-                                    raise RuntimeError(
-                                        "已通过的新技能候选缺少正式 resume_skill_id"
-                                    )
-                                resume_skill_id = review_state.approved_resume_skill_id
-                                resolution_status = "resolved"
-                                resolution_method = "manual_review"
-                            elif review_state.status == "rejected":
-                                resolution_status = "unresolved"
-                                resolution_method = None
+                            resume_skill_id = created.resume_skill_id
+                            resolution_method = "auto_created"
+                        resolution_status = "resolved"
                     rows.append(
                         ResumeRunSkill(
                             resume_run_skill_id=f"rrskill_{uuid4().hex}",
                             parse_run_id=claim.parse_run_id,
                             source_skill_index=index,
                             resume_skill_id=resume_skill_id,
-                            review_candidate_id=review_candidate_id,
                             extracted_name=skill.name,
                             normalized_name=normalized,
                             extracted_category=skill.category,
@@ -228,9 +212,16 @@ class ResumeWorker:
                     prompt_version=run.prompt_version,
                     schema_version=run.schema_version,
                     extractor_version=run.extractor_version,
-                    skill_review_mode=run.skill_review_mode,
                 )
-                run.parsed_result = outcome.result.model_dump(mode="json")
+                parsed_result = outcome.result.model_dump(mode="json")
+                parsed_skills = parsed_result.get("skills")
+                if isinstance(parsed_skills, list):
+                    for row, parsed_skill in zip(rows, parsed_skills, strict=True):
+                        if isinstance(parsed_skill, dict):
+                            parsed_skill["resume_skill_id"] = row.resume_skill_id
+                            parsed_skill["resolution_status"] = row.resolution_status
+                            parsed_skill["resolution_method"] = row.resolution_method
+                run.parsed_result = parsed_result
                 run.overall_confidence = Decimal(str(outcome.result.overall_confidence))
                 run.warnings = list(
                     dict.fromkeys([*cleaning.warnings, *outcome.result.warnings])

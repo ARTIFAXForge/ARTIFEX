@@ -19,6 +19,7 @@ DECISION_BINDING_DIGEST_DOMAIN = "artifex.decision-binding.v1"
 DECISION_DIGEST_DOMAIN = "artifex.decision.v1"
 SCHEMA_DIGEST_DOMAIN = "artifex.schema.v1"
 TOOL_INPUT_DIGEST_DOMAIN = "artifex.tool-input.v1"
+TOOL_OUTPUT_DIGEST_DOMAIN = "artifex.tool-output.v1"
 TOOL_SPEC_DIGEST_DOMAIN = "artifex.tool-spec.v1"
 
 
@@ -65,6 +66,10 @@ def schema_digest(value: object) -> str:
 
 def tool_input_digest(value: object) -> str:
     return canonical_digest(TOOL_INPUT_DIGEST_DOMAIN, value)
+
+
+def tool_output_digest(value: object) -> str:
+    return canonical_digest(TOOL_OUTPUT_DIGEST_DOMAIN, value)
 
 
 def tool_spec_digest(value: object) -> str:
@@ -157,6 +162,7 @@ __all__ = [
     "DECISION_DIGEST_DOMAIN",
     "SCHEMA_DIGEST_DOMAIN",
     "TOOL_INPUT_DIGEST_DOMAIN",
+    "TOOL_OUTPUT_DIGEST_DOMAIN",
     "TOOL_SPEC_DIGEST_DOMAIN",
     "action_digest",
     "canonical_digest",
@@ -165,5 +171,6 @@ __all__ = [
     "decision_digest",
     "schema_digest",
     "tool_input_digest",
+    "tool_output_digest",
     "tool_spec_digest",
 ]

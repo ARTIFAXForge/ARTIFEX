@@ -346,6 +346,9 @@ export function validateAgentAnswers(
 const eventLabels: Record<string, string> = {
   'run.created': '运行已创建',
   'run.started': '运行已开始',
+  'run.progress': 'Agent 进度',
+  'run.tool_called': '正在调用工具',
+  'run.tool_result': '工具结果已返回',
   'run.retry_scheduled': '已安排重试',
   'run.input_requested': '请求补充信息',
   'run.input_received': '已收到补充信息',
@@ -358,6 +361,10 @@ const eventLabels: Record<string, string> = {
   'run.completed': '运行已完成',
   'run.failed': '运行已失败',
   'run.manual_repair': '需人工修复',
+  'run.action_requested': '等待 Action 决策',
+  'run.action_decided': 'Action 决策已提交',
+  'run.tool_succeeded': '工具执行成功',
+  'run.tool_failed': '工具执行失败',
 }
 
 /**
@@ -370,6 +377,8 @@ export function getAgentEventLabel(eventType: string): string {
 }
 
 export function getAgentEventReason(event: AgentTimelineEvent): string | null {
+  const summary = event.payload?.summary
+  if (typeof summary === 'string' && summary.trim()) return summary.trim()
   const reason = event.payload?.reason
   return typeof reason === 'string' && reason.trim() ? reason.trim() : null
 }
@@ -416,7 +425,7 @@ export function validateAgentSubmission(
   }
 }
 
-export type AgentIdempotencyScope = 'run' | 'answer' | 'control'
+export type AgentIdempotencyScope = 'run' | 'answer' | 'control' | 'decision'
 
 /**
  * A stable key per user action. Retrying the same action replays the original

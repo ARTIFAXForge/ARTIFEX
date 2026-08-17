@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from dataclasses import replace
 from hashlib import sha256
 import os
 import socket
@@ -24,10 +25,12 @@ from artifex.extraction import (
     JobPostingExtractor,
     build_extraction_fingerprint,
 )
+from artifex.extraction.revisions import payload_from_job_extraction
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.extraction import (
     Evidence,
     ExtractionRun,
+    ExtractionRevision,
     ExtractionStatus,
 )
 from artifex.models.job import (
@@ -37,6 +40,7 @@ from artifex.models.job import (
     JobVersionSkill,
 )
 from artifex.ontology import normalize_ontology_name
+from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.field import FieldCatalogEntry
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.extractions import ExtractionRepository
@@ -60,6 +64,9 @@ ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
 OccupationFieldRepositoryFactory = Callable[[AsyncSession], OccupationFieldRepository]
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
+ExtractionRevisionServiceFactory = Callable[
+    [AsyncSession], ExtractionRevisionService
+]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
@@ -82,6 +89,8 @@ class ImportWorker:
             OccupationFieldRepository
         ),
         outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
+        extraction_revision_service_factory: ExtractionRevisionServiceFactory
+        | None = None,
         llm_capacity_limiter: LLMCapacityLimiter | None = None,
         skill_resolution_notifier: Callable[[], None] | None = None,
         worker_id: str | None = None,
@@ -99,6 +108,9 @@ class ImportWorker:
         self._job_skill_repository_factory = job_skill_repository_factory
         self._occupation_field_repository_factory = occupation_field_repository_factory
         self._outbox_repository_factory = outbox_repository_factory
+        self._extraction_revision_service_factory = (
+            extraction_revision_service_factory
+        )
         self._skill_resolution_notifier = skill_resolution_notifier
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
@@ -515,6 +527,15 @@ class ImportWorker:
 
             extraction_fingerprint = self._fingerprint(claimed)
             extraction_repository = self._extraction_repository_factory(session)
+            if self._extraction_revision_service_factory is not None:
+                current_revision = await extraction_repository.get_current_revision(
+                    _stable_id("job", claimed.source_id, claimed.external_id)
+                )
+                if isinstance(current_revision, ExtractionRevision):
+                    claimed = replace(
+                        claimed,
+                        base_revision_id=current_revision.revision_id,
+                    )
             existing_run = await extraction_repository.find_succeeded_by_fingerprint(
                 extraction_fingerprint
             )
@@ -592,6 +613,10 @@ class ImportWorker:
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
             extraction_fingerprint=extraction_fingerprint,
+            base_revision_id=item.base_revision_id,
+            source_revision_id=item.cleaned_posting_id,
+            source_content_digest=item.content_hash,
+            normalizer_version="extraction-normalizer/1.0",
             status=ExtractionStatus.SUCCEEDED.value,
             parsed_result=outcome.result.model_dump(mode="json"),
             raw_response=outcome.raw_response,
@@ -729,6 +754,7 @@ class ImportWorker:
                 ),
                 key=lambda item: item[0],
             )
+            skill_id_by_normalized_name: dict[str, str] = {}
             for normalized_skill_name, extracted_skill in normalized_skills:
                 skill = await job_skill_repository.ensure_skill(
                     proposed_skill_id=_stable_id("skill", normalized_skill_name),
@@ -736,6 +762,7 @@ class ImportWorker:
                     normalized_name=normalized_skill_name,
                     category=str(extracted_skill.category),
                 )
+                skill_id_by_normalized_name[normalized_skill_name] = skill.skill_id
                 relation_id = _stable_id(
                     "jobvs",
                     job_version.job_version_id,
@@ -783,6 +810,31 @@ class ImportWorker:
             await job_skill_repository.flush()
             job_skill_repository.add_job_skill_evidences(evidence_links)
             await job_skill_repository.flush()
+            if self._extraction_revision_service_factory is not None:
+                revision_service = self._extraction_revision_service_factory(
+                    session
+                )
+                revision_payload = payload_from_job_extraction(
+                    outcome.result,
+                    skill_id_by_normalized_name=skill_id_by_normalized_name,
+                    evidence_id_by_segment={
+                        segment_id: evidence.evidence_id
+                        for segment_id, evidence in evidence_by_segment.items()
+                    },
+                )
+                await revision_service.create_ai_revision(
+                    job_id=_stable_id(
+                        "job",
+                        item.source_id,
+                        item.external_id,
+                    ),
+                    payload=revision_payload,
+                    base_revision_id=item.base_revision_id,
+                    run_id=run.extraction_id,
+                    source_revision_id=item.cleaned_posting_id,
+                    source_content_digest=item.content_hash,
+                    job_version_id=job_version.job_version_id,
+                )
             completed = await import_repository.record_item_outcome(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,

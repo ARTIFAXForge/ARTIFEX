@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from artifex.storage.postgres.jobs import (
     JobSkillRow,
     JobSummaryRow,
 )
+from artifex.storage.postgres.outbox import OutboxRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,11 +117,21 @@ class JobMutationResult:
     change_log_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class JobArchiveResult:
+    job_id: str
+    status: str
+
+
 class JobNotFoundError(LookupError):
     pass
 
 
 class JobConflictError(ValueError):
+    pass
+
+
+class JobTransitionError(ValueError):
     pass
 
 
@@ -140,9 +152,11 @@ class JobService:
         self,
         repository: JobRepository,
         session: AsyncSession,
+        outbox_repository: OutboxRepository | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
+        self._outbox_repository = outbox_repository
 
     @staticmethod
     def _summary_result(row: JobSummaryRow) -> JobSummaryResult:
@@ -276,8 +290,9 @@ class JobService:
             normalized_name=normalized_name,
             field=field,
             level=level_value,
-            status=ReviewStatus.DRAFT.value,
+            status=ReviewStatus.PUBLISHED.value,
             current_version=1,
+            published_version=1,
         )
 
         version = JobVersion(
@@ -287,8 +302,9 @@ class JobService:
             job_name=job_name,
             definition=definition,
             confidence=Decimal(str(confidence)),
-            review_status=ReviewStatus.DRAFT.value,
+            review_status=ReviewStatus.PUBLISHED.value,
             change_reason="初始创建",
+            published_at=datetime.now(UTC),
         )
 
         self._repository.add_job(job)
@@ -303,6 +319,11 @@ class JobService:
         await self._create_skills(version.job_version_id, req_skill_inputs, pref_skill_inputs)
         await self._create_responsibilities(version.job_version_id, core_responsibilities)
         await self._create_scenarios(version.job_version_id, application_scenarios)
+        if self._outbox_repository is not None:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
+            )
 
         return JobMutationResult(
             job_id=job.job_id,
@@ -377,12 +398,15 @@ class JobService:
             job_name=current_version.job_name,
             definition=definition if definition is not None else current_version.definition,
             confidence=Decimal(str(confidence)),
-            review_status=ReviewStatus.DRAFT.value,
+            review_status=ReviewStatus.PUBLISHED.value,
             change_reason=change_reason,
+            published_at=datetime.now(UTC),
         )
 
         job.current_version = new_version_num
-        job.status = ReviewStatus.DRAFT.value
+        job.published_version = new_version_num
+        job.status = ReviewStatus.PUBLISHED.value
+        current_version.review_status = ReviewStatus.ARCHIVED.value
 
         self._repository.add_version(new_version)
 
@@ -398,6 +422,11 @@ class JobService:
         await self._create_skills(new_version.job_version_id, req_skill_inputs, pref_skill_inputs)
         await self._create_responsibilities(new_version.job_version_id, new_responsibilities)
         await self._create_scenarios(new_version.job_version_id, new_scenarios)
+        if self._outbox_repository is not None:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job.job_id,
+                job_version_id=new_version.job_version_id,
+            )
 
         return JobMutationResult(
             job_id=job.job_id,
@@ -405,6 +434,63 @@ class JobService:
             version=new_version_num,
             change_log_id=change_log_id,
         )
+
+    async def archive_job(self, job_id: str) -> JobArchiveResult:
+        job = await self._repository.get_by_id_for_update(job_id)
+        if job is None:
+            raise JobNotFoundError(job_id)
+        version = await self._repository.get_current_version(job_id)
+        if version is None:
+            raise JobNotFoundError(job_id)
+
+        already_archived = (
+            job.status == ReviewStatus.ARCHIVED.value
+            and version.review_status == ReviewStatus.ARCHIVED.value
+        )
+        job.status = ReviewStatus.ARCHIVED.value
+        job.published_version = None
+        version.review_status = ReviewStatus.ARCHIVED.value
+        if not already_archived and self._outbox_repository is not None:
+            self._outbox_repository.enqueue_job_archived(
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
+            )
+        await self._repository.flush()
+        return JobArchiveResult(job_id=job.job_id, status=job.status)
+
+    async def unarchive_job(self, job_id: str) -> JobArchiveResult:
+        job = await self._repository.get_by_id_for_update(job_id)
+        if job is None:
+            raise JobNotFoundError(job_id)
+        version = await self._repository.get_current_version(job_id)
+        if version is None:
+            raise JobNotFoundError(job_id)
+
+        already_published = (
+            job.status == ReviewStatus.PUBLISHED.value
+            and version.review_status == ReviewStatus.PUBLISHED.value
+            and job.published_version == version.version
+        )
+        if already_published:
+            return JobArchiveResult(job_id=job.job_id, status=job.status)
+        if (
+            job.status != ReviewStatus.ARCHIVED.value
+            or version.review_status != ReviewStatus.ARCHIVED.value
+        ):
+            raise JobTransitionError(
+                f"状态为 {job.status!r} 的岗位不能取消归档"
+            )
+
+        job.status = ReviewStatus.PUBLISHED.value
+        job.published_version = version.version
+        version.review_status = ReviewStatus.PUBLISHED.value
+        if self._outbox_repository is not None:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
+            )
+        await self._repository.flush()
+        return JobArchiveResult(job_id=job.job_id, status=job.status)
 
     @staticmethod
     def _normalize_name(name: str) -> str:
@@ -558,6 +644,7 @@ class JobService:
 __all__ = [
     "CreateJobCommand",
     "JobConflictError",
+    "JobArchiveResult",
     "JobDetailResult",
     "JobMutationResult",
     "JobNotFoundError",
@@ -566,6 +653,7 @@ __all__ = [
     "JobSkillInput",
     "JobSkillResult",
     "JobSummaryResult",
+    "JobTransitionError",
     "SkillConflictError",
     "SkillNotFoundError",
     "UpdateJobCommand",

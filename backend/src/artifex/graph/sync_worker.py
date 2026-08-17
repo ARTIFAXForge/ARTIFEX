@@ -44,6 +44,10 @@ _GRAPH_SYNC_EVENT_TYPES = (
     OutboxEventType.SKILL_PUBLISHED,
     OutboxEventType.SKILL_ARCHIVED,
     OutboxEventType.SKILL_MERGED,
+    # Extraction revisions are consumed here only as a diagnostic outbox
+    # record.  Neo4j writes are performed by GraphProjectionWorker from the
+    # coalescing desired-state table, never once per revision event.
+    OutboxEventType.EXTRACTION_REVISION_CHANGED,
 )
 
 
@@ -198,6 +202,23 @@ class GraphSyncWorker:
         event: OutboxEventClaim,
     ) -> None:
         workspace_id = event.workspace_id or DEFAULT_WORKSPACE_ID
+        if event.event_type == OutboxEventType.EXTRACTION_REVISION_CHANGED.value:
+            job_id = _required_string(event.payload, "job_id")
+            revision_id = _required_string(event.payload, "revision_id")
+            if event.aggregate_type != "job" or event.aggregate_id != job_id:
+                raise NonRetryableGraphSyncError(
+                    "extraction.revision.changed event aggregate does not match "
+                    "its payload"
+                )
+            if not revision_id:
+                raise NonRetryableGraphSyncError(
+                    "extraction.revision.changed event revision_id is empty"
+                )
+            # The event proves that the desired-state row was updated in the
+            # same PostgreSQL transaction.  Do not load or write Neo4j here;
+            # the projection worker coalesces successive revisions.
+            return
+
         if event.event_type == OutboxEventType.JOB_PUBLISHED.value:
             job_id = _required_string(event.payload, "job_id")
             job_version_id = _required_string(

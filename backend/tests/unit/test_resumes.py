@@ -6,11 +6,13 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.api.routers.resumes import get_resume, parse_resume
+from artifex.api.routers.resume_skills import unarchive_resume_skill
+from artifex.api.routers.resumes import get_resume, parse_resume, unarchive_resume
 from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
@@ -28,6 +30,7 @@ from artifex.extraction.resume import (
 from artifex.ingestion.resume_service import (
     ResumeDetailResult,
     ResumeFileTooLargeError,
+    ResumeNotFoundError,
     ResumeService,
 )
 from artifex.ingestion.resume_worker import ResumeWorker
@@ -37,7 +40,7 @@ from artifex.models.resume import (
     Resume,
     ResumeParseRun,
     ResumeRunSkill,
-    ResumeSkillReviewMode,
+    ResumeSkill,
 )
 from artifex.ontology.resume_skill import (
     ResumeSkillCandidate,
@@ -46,6 +49,10 @@ from artifex.ontology.resume_skill import (
     normalize_resume_skill_name,
     recall_resume_skill_candidates,
     resolution_status_for_confidence,
+)
+from artifex.ontology.resume_skill_service import (
+    ResumeSkillService,
+    ResumeSkillTransitionError,
 )
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
@@ -335,7 +342,7 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     assert process_calls == 2
 
 
-def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
+def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
     worker = object.__new__(ResumeWorker)
     worker._worker_id = "worker_001"
     worker._extractor = make_extractor()
@@ -355,7 +362,6 @@ def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
         run_no=1,
         status="running",
         attempt_count=1,
-        skill_review_mode="skip",
         model_name="test-model",
         parser_version="1.0.0",
         prompt_version="1.0.0",
@@ -369,7 +375,16 @@ def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
     repository = MagicMock(spec=ResumeRepository)
     repository.lock_claim = AsyncMock(return_value=run)
     repository.delete_run_skills = AsyncMock()
-    repository.upsert_review_candidate = AsyncMock()
+    repository.get_or_create_auto_skill = AsyncMock(
+        return_value=ResumeSkill(
+            resume_skill_id="rskill_langgraph",
+            name="LangGraph",
+            normalized_name="langgraph",
+            category="data_ai",
+            source="resume_extraction_auto",
+            is_active=True,
+        )
+    )
     repository.flush = AsyncMock()
     claim = ResumeParseClaim(
         parse_run_id="rprun_001",
@@ -378,7 +393,6 @@ def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
         object_key="resumes/resume_001/source.txt",
         file_name="resume.txt",
         media_type="text/plain",
-        skill_review_mode="skip",
     )
     cleaning = ResumeCleaningResult(
         content_hash="b" * 64,
@@ -426,12 +440,17 @@ def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
         saved = asyncio.run(worker._save_success(claim, cleaning, outcome))
 
     assert saved is True
-    repository.upsert_review_candidate.assert_not_awaited()
+    repository.get_or_create_auto_skill.assert_awaited_once()
     row = repository.add_run_skills.call_args.args[0][0]
     assert row.review_candidate_id is None
-    assert row.resume_skill_id is None
-    assert row.resolution_status == "unresolved"
-    assert row.resolution_method is None
+    assert row.resume_skill_id == "rskill_langgraph"
+    assert row.resolution_status == "resolved"
+    assert row.resolution_method == "auto_created"
+    assert run.parsed_result["skills"][0]["resume_skill_id"] == (
+        "rskill_langgraph"
+    )
+    assert run.parsed_result["skills"][0]["resolution_status"] == "resolved"
+    assert run.parsed_result["skills"][0]["resolution_method"] == "auto_created"
     assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
         content_hash=cleaning.content_hash,
         model_name=run.model_name,
@@ -443,7 +462,6 @@ def test_resume_worker_skip_mode_does_not_create_review_candidate() -> None:
         prompt_version=run.prompt_version,
         schema_version=run.schema_version,
         extractor_version=run.extractor_version,
-        skill_review_mode=run.skill_review_mode,
     )
 
 
@@ -679,7 +697,6 @@ def test_resume_extractor_version_invalidates_existing_fingerprint() -> None:
         "graph_version": "test-graph/1.0",
         "prompt_version": "1.0.0",
         "schema_version": "1.0.0",
-        "skill_review_mode": "manual",
     }
 
     assert RESUME_EXTRACTOR_VERSION == "llm-resume-skill-discovery/2.2.0"
@@ -704,7 +721,6 @@ def test_resume_runtime_identity_invalidates_existing_fingerprint() -> None:
         "prompt_version": "1.0.0",
         "schema_version": "1.0.0",
         "extractor_version": RESUME_EXTRACTOR_VERSION,
-        "skill_review_mode": "manual",
     }
     baseline = build_resume_extraction_fingerprint(**inputs)
 
@@ -759,7 +775,6 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     )
 
     assert result.parse_status == "pending"
-    assert result.skill_review_mode == "manual"
     assert result.resume_id.startswith("resume_")
     storage.save.assert_awaited_once()
     resume = repository.add_resume.call_args.args[0]
@@ -768,7 +783,7 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     assert resume.object_key == "resumes/resume_test/source.txt"
     assert run.resume_id == resume.resume_id
     assert run.status == "pending"
-    assert run.skill_review_mode == "manual"
+    assert run.skill_review_mode == "auto"
     extractor = service._extractor
     assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
         content_hash=resume.file_sha256,
@@ -781,7 +796,6 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
         prompt_version=extractor.prompt_version,
         schema_version=extractor.schema_version,
         extractor_version=extractor.extractor_version,
-        skill_review_mode="manual",
     )
     repository.flush.assert_awaited_once_with()
 
@@ -811,23 +825,6 @@ def test_service_accepts_images_with_real_storage(tmp_path: Path) -> None:
         assert resume.detected_content_type == media_type
         assert resume.object_key.endswith(f"/source{suffix}")
         assert (tmp_path / resume.object_key).read_bytes() == content
-
-
-def test_service_persists_skip_review_mode() -> None:
-    service, repository, _, _ = make_service()
-
-    result = asyncio.run(
-        service.create(
-            file_name="candidate.txt",
-            declared_content_type="text/plain",
-            content="使用 LangGraph 开发智能体".encode(),
-            skill_review_mode=ResumeSkillReviewMode.SKIP,
-        )
-    )
-
-    run = repository.add_parse_run.call_args.args[0]
-    assert result.skill_review_mode == "skip"
-    assert run.skill_review_mode == "skip"
 
 
 def test_service_rejects_oversized_resume_before_storage_write() -> None:
@@ -869,7 +866,7 @@ def test_service_gets_enriched_independent_resume_skill() -> None:
             run_no=1,
             status="succeeded",
             attempt_count=1,
-            skill_review_mode="manual",
+            skill_review_mode="auto",
             model_name="test-model",
             parser_version="resume-cleaner/1.0.0",
             prompt_version="1.0.0",
@@ -946,7 +943,6 @@ def test_get_endpoint_returns_nullable_pending_profile() -> None:
             resume_id="resume_001",
             file_name="resume.txt",
             parse_status="pending",
-            skill_review_mode="manual",
             candidate_profile=None,
             warnings=[],
             failure=None,
@@ -957,7 +953,117 @@ def test_get_endpoint_returns_nullable_pending_profile() -> None:
 
     assert result["data"]["candidate_profile"] is None
     assert result["data"]["parse_status"] == "pending"
-    assert result["data"]["skill_review_mode"] == "manual"
+    assert "skill_review_mode" not in result["data"]
+
+
+def test_resume_service_unarchives_resume_and_clears_purge_schedule() -> None:
+    service, repository, _, _ = make_service()
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_001/source.txt",
+        deleted_at=datetime.now(UTC),
+        purge_after=datetime.now(UTC),
+    )
+    repository.get_for_update = AsyncMock(return_value=resume)
+
+    result = asyncio.run(service.unarchive(resume.resume_id))
+
+    assert result.status == "active"
+    assert resume.deleted_at is None
+    assert resume.purge_after is None
+    repository.flush.assert_awaited_once_with()
+
+
+def test_resume_service_unarchive_is_idempotent_for_active_resume() -> None:
+    service, repository, _, _ = make_service()
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_001/source.txt",
+    )
+    repository.get_for_update = AsyncMock(return_value=resume)
+
+    result = asyncio.run(service.unarchive(resume.resume_id))
+
+    assert result.status == "active"
+    repository.flush.assert_not_awaited()
+
+
+def test_unarchive_resume_endpoint_maps_missing_resume() -> None:
+    service = MagicMock(spec=ResumeService)
+    service.unarchive = AsyncMock(side_effect=ResumeNotFoundError("resume_missing"))
+
+    response = asyncio.run(unarchive_resume("resume_missing", service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 404
+    assert json.loads(response.body)["error"]["code"] == "RESUME_NOT_FOUND"
+
+
+def test_resume_skill_service_unarchives_skill() -> None:
+    repository = MagicMock(spec=ResumeRepository)
+    session = MagicMock(spec=AsyncSession)
+    session.flush = AsyncMock()
+    skill = ResumeSkill(
+        resume_skill_id="rskill_python",
+        name="Python",
+        normalized_name="python",
+        category="programming_language",
+        source="resume_extraction_auto",
+        is_active=False,
+    )
+    repository.get_resume_skill_for_update = AsyncMock(return_value=skill)
+
+    result = asyncio.run(
+        ResumeSkillService(repository, session).unarchive(skill.resume_skill_id)
+    )
+
+    assert result.status == "active"
+    assert skill.is_active is True
+    session.flush.assert_awaited_once_with()
+
+
+def test_resume_skill_service_rejects_unarchiving_merged_source() -> None:
+    repository = MagicMock(spec=ResumeRepository)
+    session = MagicMock(spec=AsyncSession)
+    session.flush = AsyncMock()
+    skill = ResumeSkill(
+        resume_skill_id="rskill_source",
+        name="Source",
+        normalized_name="source",
+        category="programming_language",
+        source="resume_extraction_auto",
+        is_active=False,
+        merged_into_skill_id="rskill_target",
+    )
+    repository.get_resume_skill_for_update = AsyncMock(return_value=skill)
+
+    with pytest.raises(ResumeSkillTransitionError, match="合并的来源技能"):
+        asyncio.run(
+            ResumeSkillService(repository, session).unarchive(skill.resume_skill_id)
+        )
+
+    session.flush.assert_not_awaited()
+
+
+def test_unarchive_resume_skill_endpoint_maps_transition_conflict() -> None:
+    service = MagicMock(spec=ResumeSkillService)
+    service.unarchive = AsyncMock(
+        side_effect=ResumeSkillTransitionError("已合并的来源技能不能取消归档")
+    )
+
+    response = asyncio.run(unarchive_resume_skill("rskill_source", service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+    assert json.loads(response.body)["error"]["code"] == "RESUME_SKILL_INVALID_TRANSITION"
 
 
 def test_openapi_declares_async_resume_contract() -> None:
@@ -977,15 +1083,7 @@ def test_openapi_declares_async_resume_contract() -> None:
     multipart_schema = schema["components"]["schemas"][
         multipart["$ref"].rsplit("/", 1)[-1]
     ]
-    assert multipart_schema["properties"]["skill_review_mode"]["$ref"].endswith(
-        "/ResumeSkillReviewMode"
-    )
-    assert multipart_schema["properties"]["skill_review_mode"]["default"] == "manual"
-    assert schema["components"]["schemas"]["ResumeSkillReviewMode"] == {
-        "type": "string",
-        "enum": ["manual", "skip"],
-        "title": "ResumeSkillReviewMode",
-    }
+    assert set(multipart_schema["properties"]) == {"file"}
 
 
 def test_resume_models_are_registered_on_shared_metadata() -> None:

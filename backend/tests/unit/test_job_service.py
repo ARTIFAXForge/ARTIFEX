@@ -12,7 +12,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.api.routers.jobs import create_job, get_job, list_jobs, update_job
+from artifex.api.routers.jobs import (
+    create_job,
+    get_job,
+    list_jobs,
+    unarchive_job,
+    update_job,
+)
 from artifex.api.schemas.job import (
     CreateJobRequest,
     JobSkillInput as JobSkillRequest,
@@ -31,6 +37,7 @@ from artifex.ontology.job_service import (
     JobSkillInput,
     JobSkillResult,
     JobSummaryResult,
+    JobTransitionError,
     SkillConflictError,
     SkillNotFoundError,
 )
@@ -364,7 +371,7 @@ def test_service_creates_complete_draft_graph() -> None:
     persisted_job = repository.add_job.call_args.args[0]
     persisted_version = repository.add_version.call_args.args[0]
     assert result.job_id == persisted_job.job_id
-    assert result.status == ReviewStatus.DRAFT.value
+    assert result.status == ReviewStatus.PUBLISHED.value
     assert result.version == 1
     assert result.change_log_id.startswith("cl_")
     assert persisted_job.job_id.startswith("job_ai_平台工程师_")
@@ -373,7 +380,7 @@ def test_service_creates_complete_draft_graph() -> None:
     assert persisted_job.current_version == 1
     assert persisted_version.job_id == persisted_job.job_id
     assert persisted_version.confidence == Decimal("0.8")
-    assert persisted_version.review_status == ReviewStatus.DRAFT.value
+    assert persisted_version.review_status == ReviewStatus.PUBLISHED.value
     assert persisted_version.change_reason == "初始创建"
     assert [
         call.args[0].requirement_type
@@ -478,14 +485,14 @@ def test_service_update_carries_forward_omitted_children() -> None:
     )
 
     new_version = repository.add_version.call_args.args[0]
-    assert result.status == ReviewStatus.DRAFT.value
+    assert result.status == ReviewStatus.PUBLISHED.value
     assert result.version == 3
     assert result.change_log_id.startswith("cl_")
     assert job.current_version == 3
-    assert job.status == ReviewStatus.DRAFT.value
+    assert job.status == ReviewStatus.PUBLISHED.value
     assert new_version.version == 3
     assert new_version.definition == "负责现有 AI 平台"
-    assert new_version.review_status == ReviewStatus.DRAFT.value
+    assert new_version.review_status == ReviewStatus.PUBLISHED.value
     assert new_version.change_reason == "重新提交审核"
     assert new_version.confidence == Decimal("0.8")
     assert [
@@ -579,7 +586,77 @@ def test_service_update_rejects_job_without_current_version() -> None:
                 job_id="job_ai_platform",
                 change_reason="人工优化",
             )
-        )
+    )
+
+
+def test_service_unarchives_job_and_publishes_current_version() -> None:
+    repository = MagicMock(spec=JobRepository)
+    job = make_job(status=ReviewStatus.ARCHIVED.value, current_version=2)
+    version = make_version(version=2, review_status=ReviewStatus.ARCHIVED.value)
+    repository.get_by_id_for_update = AsyncMock(return_value=job)
+    repository.get_current_version = AsyncMock(return_value=version)
+    repository.flush = AsyncMock()
+    outbox = MagicMock()
+
+    result = asyncio.run(
+        JobService(repository, MagicMock(), outbox).unarchive_job(job.job_id)
+    )
+
+    assert result.status == ReviewStatus.PUBLISHED.value
+    assert job.status == ReviewStatus.PUBLISHED.value
+    assert job.published_version == version.version
+    assert version.review_status == ReviewStatus.PUBLISHED.value
+    repository.flush.assert_awaited_once_with()
+    outbox.enqueue_job_published.assert_called_once_with(
+        job_id=job.job_id,
+        job_version_id=version.job_version_id,
+    )
+
+
+def test_service_unarchive_job_is_idempotent_for_published_job() -> None:
+    repository = MagicMock(spec=JobRepository)
+    job = make_job(status=ReviewStatus.PUBLISHED.value, current_version=2)
+    job.published_version = 2
+    version = make_version(version=2, review_status=ReviewStatus.PUBLISHED.value)
+    repository.get_by_id_for_update = AsyncMock(return_value=job)
+    repository.get_current_version = AsyncMock(return_value=version)
+    repository.flush = AsyncMock()
+    outbox = MagicMock()
+
+    result = asyncio.run(
+        JobService(repository, MagicMock(), outbox).unarchive_job(job.job_id)
+    )
+
+    assert result.status == ReviewStatus.PUBLISHED.value
+    repository.flush.assert_not_awaited()
+    outbox.enqueue_job_published.assert_not_called()
+
+
+def test_service_unarchive_job_rejects_non_archived_job() -> None:
+    repository = MagicMock(spec=JobRepository)
+    job = make_job(status=ReviewStatus.DRAFT.value)
+    version = make_version(review_status=ReviewStatus.DRAFT.value)
+    repository.get_by_id_for_update = AsyncMock(return_value=job)
+    repository.get_current_version = AsyncMock(return_value=version)
+    repository.flush = AsyncMock()
+
+    with pytest.raises(JobTransitionError, match="不能取消归档"):
+        asyncio.run(JobService(repository, MagicMock()).unarchive_job(job.job_id))
+
+    repository.flush.assert_not_awaited()
+
+
+def test_unarchive_job_endpoint_maps_transition_conflict() -> None:
+    service = MagicMock(spec=JobService)
+    service.unarchive_job = AsyncMock(
+        side_effect=JobTransitionError("岗位当前状态不能取消归档")
+    )
+
+    response = asyncio.run(unarchive_job("job_ai_platform", service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+    assert json.loads(response.body)["error"]["code"] == "JOB_INVALID_TRANSITION"
 
 
 def test_service_update_rolls_back_version_conflict() -> None:

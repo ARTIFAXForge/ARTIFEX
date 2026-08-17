@@ -63,7 +63,8 @@ def test_repository_creates_first_extracted_job_version() -> None:
 
     assert version.job_id == job.job_id
     assert version.version == 1
-    assert version.review_status == "draft"
+    assert version.review_status == "published"
+    assert version.published_at is not None
     session.add.assert_called_once_with(version)
     session.flush.assert_awaited_once_with()
     assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
@@ -161,6 +162,7 @@ def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
     )
 
     assert result is skill
+    assert skill.status == "published"
     assert session.execute.await_count == 1
     assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
 
@@ -182,6 +184,7 @@ def test_repository_resolves_existing_alias_before_inserting() -> None:
     )
 
     assert result is skill
+    assert skill.status == "published"
     assert session.execute.await_count == 1
 
 
@@ -202,6 +205,7 @@ def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
     )
 
     assert result is created
+    assert created.status == "published"
     assert session.execute.await_count == 2
     insert_statement = session.execute.await_args_list[1].args[0]
     params = insert_statement.compile().params.values()
@@ -232,6 +236,7 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
     )
 
     assert result is target
+    assert target.status == "published"
 
 
 def test_repository_rejects_archived_skill_without_merge_target() -> None:

@@ -15,6 +15,7 @@ from artifex.agent.worker import AgentWorker
 from artifex.core.health import HealthCheckService
 from artifex.core.logging import redact_log_message
 from artifex.core.settings import Settings
+from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity.bootstrap import (
     BootstrapCredentials,
@@ -368,6 +369,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     skill_resolution_worker.run = AsyncMock()
     graph_sync_worker = MagicMock(spec=GraphSyncWorker)
     graph_sync_worker.run = AsyncMock()
+    graph_projection_worker = MagicMock(spec=GraphProjectionWorker)
+    graph_projection_worker.run = AsyncMock()
     resume_worker = MagicMock(spec=ResumeWorker)
     resume_worker.run = AsyncMock()
     bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
@@ -387,6 +390,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             import_worker,
             skill_resolution_worker,
             graph_sync_worker,
+            graph_projection_worker,
             resume_worker,
         ]
     )
@@ -420,6 +424,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     skill_resolution_worker.stop.assert_called_once_with()
     graph_sync_worker.run.assert_awaited_once_with()
     graph_sync_worker.stop.assert_called_once_with()
+    graph_projection_worker.run.assert_awaited_once_with()
+    graph_projection_worker.stop.assert_called_once_with()
     resume_worker.run.assert_awaited_once_with()
     resume_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
@@ -618,6 +624,8 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
 
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
+        "/api/v1/agent/actions/{action_id}",
+        "/api/v1/agent/actions/{action_id}/decision",
         "/api/v1/agent/events",
         "/api/v1/agent/runs/{run_id}",
         "/api/v1/agent/runs/{run_id}/cancel",
@@ -640,6 +648,8 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/data-sources",
         "/api/v1/fields",
         "/api/v1/fields/{code}",
+        "/api/v1/fields/{code}/archive",
+        "/api/v1/fields/{code}/unarchive",
         "/api/v1/graphs/fields/{field}",
         "/api/v1/graphs/jobs/{job_id}",
         "/api/v1/graphs/snapshots",
@@ -654,6 +664,12 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}/retry-failed",
         "/api/v1/jobs",
         "/api/v1/jobs/{job_id}",
+        "/api/v1/jobs/{job_id}/archive",
+        "/api/v1/jobs/{job_id}/extraction",
+        "/api/v1/jobs/{job_id}/extraction/revisions",
+        "/api/v1/jobs/{job_id}/extraction/revisions/{revision_no}",
+        "/api/v1/jobs/{job_id}/extraction/revisions/{revision_no}/restore",
+        "/api/v1/jobs/{job_id}/unarchive",
         "/api/v1/learning-paths",
         "/api/v1/learning-paths/{learning_path_id}",
         "/api/v1/matches",
@@ -661,15 +677,16 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/organizations",
         "/api/v1/recommendations",
         "/api/v1/recommendations/{recommendation_id}",
-        "/api/v1/resume-skill-candidates",
-        "/api/v1/resume-skill-candidates/{candidate_id}/approve",
-        "/api/v1/resume-skill-candidates/{candidate_id}/reject",
+        "/api/v1/resume-skills/{resume_skill_id}/archive",
+        "/api/v1/resume-skills/{resume_skill_id}/unarchive",
         "/api/v1/resumes/parse",
         "/api/v1/resumes/{resume_id}",
-        "/api/v1/review-items",
-        "/api/v1/review-items/{resource_type}/{resource_id}/transitions",
+        "/api/v1/resumes/{resume_id}/archive",
+        "/api/v1/resumes/{resume_id}/unarchive",
         "/api/v1/skills",
         "/api/v1/skills/merge",
+        "/api/v1/skills/{skill_id}/archive",
+        "/api/v1/skills/{skill_id}/unarchive",
         "/api/v1/users/me/sso-identities",
         "/api/v1/users/me/sso-identities/{provider}",
         "/api/v1/users/me/sso-identities/{provider}/authorize",

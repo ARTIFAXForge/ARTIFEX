@@ -15,6 +15,15 @@ from artifex.models.agent import (
     AgentSupervisionStatus,
     AgentWorkspaceEventStream,
 )
+from artifex.models.agent_action import (
+    AgentActionDecision,
+    AgentActionRequest,
+    AgentActionStatus,
+    AgentDecisionStatus,
+    AgentToolInvocation,
+    AgentToolReceipt,
+    AgentToolReceiptStatus,
+)
 from artifex.models.audit import AuditLog
 from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
@@ -32,9 +41,13 @@ from artifex.models.enums import (
 )
 from artifex.models.extraction import (
     Evidence,
+    ExtractionRevision,
+    ExtractionRevisionIdempotency,
+    ExtractionRevisionSource,
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.import_task import (
@@ -90,6 +103,10 @@ from artifex.models.resume import (
 )
 
 __all__ = [
+    "AgentActionDecision",
+    "AgentActionRequest",
+    "AgentActionStatus",
+    "AgentDecisionStatus",
     "AgentMessage",
     "AgentMessageRole",
     "AgentMessageType",
@@ -102,6 +119,9 @@ __all__ = [
     "AgentSession",
     "AgentSupervisionSession",
     "AgentSupervisionStatus",
+    "AgentToolInvocation",
+    "AgentToolReceipt",
+    "AgentToolReceiptStatus",
     "AgentWorkspaceEventStream",
     "AuditLog",
     "AuthIdentity",
@@ -119,8 +139,13 @@ __all__ = [
     "ReviewStatus",
     "SkillCategory",
     "Evidence",
+    "ExtractionRevision",
+    "ExtractionRevisionIdempotency",
+    "ExtractionRevisionSource",
     "ExtractionRun",
     "ExtractionStatus",
+    "GraphProjectionState",
+    "GraphProjectionStatus",
     "GraphSnapshot",
     "Job",
     "JobSkillEvidence",
