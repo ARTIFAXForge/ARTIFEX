@@ -54,8 +54,10 @@ from artifex.models.agent import (
 from artifex.models.agent_action import (
     AgentActionDecision,
     AgentActionRequest,
+    AgentActionStatus,
     AgentToolInvocation,
     AgentToolReceipt,
+    AgentToolReceiptStatus,
 )
 from artifex.models.base import (
     Base,
@@ -503,7 +505,14 @@ def test_recovery_sweep_reconciles_exhausted_run_in_postgres() -> None:
     asyncio.run(exercise())
 
 
-def test_approved_data_source_action_executes_once_in_postgres() -> None:
+@pytest.mark.parametrize(
+    "source_already_exists",
+    [False, True],
+    ids=["create", "duplicate"],
+)
+def test_approved_data_source_action_persists_terminal_receipt_in_postgres(
+    source_already_exists: bool,
+) -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (engine, quoted_schema):
             factory = create_postgres_session_factory(
@@ -544,6 +553,20 @@ def test_approved_data_source_action_executes_once_in_postgres() -> None:
                         idempotency_key="create-data-source-run",
                     )
                 )
+                if source_already_exists:
+                    request.add(
+                        DataSource(
+                            source_id="src_existing_agent_test",
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            name="Agent 测试招聘源",
+                            source_type="job_board",
+                            base_url="https://existing.example.com",
+                            license="authorized",
+                            trust_level="high",
+                            description="预先存在的数据源",
+                            status="active",
+                        )
+                    )
                 await request.commit()
 
             async with factory() as worker:
@@ -689,7 +712,11 @@ def test_approved_data_source_action_executes_once_in_postgres() -> None:
                 resume,
                 context=context,
             )
-            assert executed.status is ObservationStatus.SUCCEEDED
+            if source_already_exists:
+                assert executed.status is ObservationStatus.FAILED
+                assert executed.error_code == "DATA_SOURCE_ALREADY_EXISTS"
+            else:
+                assert executed.status is ObservationStatus.SUCCEEDED
             assert replayed == executed
 
             async with factory() as observer:
@@ -710,15 +737,35 @@ def test_approved_data_source_action_executes_once_in_postgres() -> None:
                     select(func.count()).select_from(AgentToolReceipt)
                 ) == 1
                 receipt = await observer.scalar(select(AgentToolReceipt))
+                action = await observer.scalar(select(AgentActionRequest))
                 source = await observer.scalar(select(DataSource))
                 assert receipt is not None
+                assert action is not None
                 assert source is not None
-                assert receipt.output is not None
-                assert receipt.output["source_id"] == source.source_id
+                if source_already_exists:
+                    assert source.source_id == "src_existing_agent_test"
+                    assert receipt.status == AgentToolReceiptStatus.FAILED.value
+                    assert receipt.output is None
+                    assert receipt.output_digest is None
+                    assert receipt.error_code == "DATA_SOURCE_ALREADY_EXISTS"
+                    assert action.status == AgentActionStatus.FAILED.value
+                    assert (
+                        await observer.scalar(select(AgentToolReceipt.output.is_(None)))
+                        is True
+                    )
+                    expected_event_type = "run.tool_failed"
+                else:
+                    assert receipt.status == AgentToolReceiptStatus.SUCCEEDED.value
+                    assert receipt.output is not None
+                    assert receipt.output["source_id"] == source.source_id
+                    assert receipt.output_digest is not None
+                    assert receipt.error_code is None
+                    assert action.status == AgentActionStatus.SUCCEEDED.value
+                    expected_event_type = "run.tool_succeeded"
                 tool_events = (
                     await observer.scalars(
                         select(AgentRunEvent).where(
-                            AgentRunEvent.event_type == "run.tool_succeeded"
+                            AgentRunEvent.event_type == expected_event_type
                         )
                     )
                 ).all()

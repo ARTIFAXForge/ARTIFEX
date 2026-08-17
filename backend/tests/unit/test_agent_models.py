@@ -134,6 +134,7 @@ def test_agent_enums_are_fail_closed_to_f1a_protocol_values() -> None:
         "run.completed",
         "run.failed",
         "run.manual_repair",
+        "run.manual_repair_summary",
     }
 
 
@@ -448,6 +449,7 @@ def test_agent_action_plane_binds_every_record_to_one_exact_run_lineage() -> Non
         "agent_action_decisions.action_id",
         "agent_action_decisions.decision_id",
     )
+    assert receipt.c.output.type.none_as_null is True
 
 
 def test_agent_invocation_authz_revision_uses_bigint_for_timestamp_revisions() -> None:

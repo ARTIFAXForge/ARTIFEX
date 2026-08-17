@@ -9,6 +9,7 @@ from artifex.cleaning import (
     RapidOcrDocumentConverter,
     ResumeCleaningService,
 )
+from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.graph.sync_worker import GraphSyncWorker
@@ -53,6 +54,20 @@ def test_container_provides_application_settings(
 
     settings = asyncio.run(resolve_settings())
     assert settings.llm_model == "example-model"
+
+
+def test_container_provides_agent_workspace_event_query_service() -> None:
+    async def resolve_service() -> AgentWorkspaceEventQueryService:
+        container = create_container()
+        try:
+            async with container() as request_container:
+                return await request_container.get(AgentWorkspaceEventQueryService)
+        finally:
+            await container.close()
+
+    service = asyncio.run(resolve_service())
+
+    assert isinstance(service, AgentWorkspaceEventQueryService)
 
 
 def test_container_closes_application_scoped_llm_runtime(

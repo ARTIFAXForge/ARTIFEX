@@ -827,9 +827,16 @@ data 结构：
 ~~~text
 run.created
 run.started
+run.progress
+run.tool_called
+run.tool_result
 run.retry_scheduled
 run.input_requested
 run.input_received
+run.action_requested
+run.action_decided
+run.tool_succeeded
+run.tool_failed
 run.pause_requested
 run.pause_cancelled
 run.paused
@@ -839,6 +846,7 @@ run.cancelled
 run.completed
 run.failed
 run.manual_repair
+run.manual_repair_summary
 ~~~
 
 payload 是 object，不应被当作完整 Run 快照。当前稳定可用的字段如下：
@@ -847,9 +855,16 @@ payload 是 object，不应被当作完整 Run 快照。当前稳定可用的字
 | --- | --- |
 | run.created | workflow_name、workflow_version、requested_mode、effective_mode、requested_reasoning_effort、effective_reasoning_effort、status、revision、message_id |
 | run.started | status、revision、attempt_count、recovered、reclaimed、recovery_count |
+| run.progress | phase、summary、node；可能带 call_id、tool_name、tool_version、status、error_code 等安全摘要 |
+| run.tool_called | phase、summary、node、call_id、tool_name、tool_version、status、input_digest、risk_level |
+| run.tool_result | phase、summary、node、call_id、tool_name、tool_version、status、input_digest、error_code、action_id、action_version、approval_required、result_keys、output_digest |
 | run.retry_scheduled | status、revision、attempt_count、recovery_count、retry_at、error_code |
 | run.input_requested | status、revision、pending_input_id、pending_input_version、checkpoint_version、question_count、message_id |
 | run.input_received | status、revision、pending_input_id、pending_input_version、checkpoint_version、answer_count、message_id |
+| run.action_requested | status、revision、action_id、action_version、action_digest、tool_name、tool_version、risk_level、summary、checkpoint_version |
+| run.action_decided | status、revision、action_id、action_version、action_digest、decision_id、decision_source、decision_outcome |
+| run.tool_succeeded | status、revision、action_id、action_version、decision_id、receipt_id、receipt_status、output_digest |
+| run.tool_failed | status、revision、action_id、action_version、decision_id、receipt_id、receipt_status、output_digest、error_code |
 | run.pause_requested | status、revision、reason_digest（若请求提供 reason） |
 | run.pause_cancelled | status、revision、reason_digest（若请求提供 reason） |
 | run.paused | status、revision；Worker 事件可能还带 attempt_count/recovery_count |
@@ -859,10 +874,13 @@ payload 是 object，不应被当作完整 Run 快照。当前稳定可用的字
 | run.completed | status、revision、message_id、checkpoint_version |
 | run.failed | status、revision、attempt_count、recovery_count、error_code、terminal_reason |
 | run.manual_repair | status、revision、attempt_count、recovery_count、error_code、terminal_reason |
+| run.manual_repair_summary | status、revision、attempt_count、recovery_count、error_code、terminal_reason、message_id、content_hash |
 
 message_id 存在时，Workspace event.message 会带出对应的持久化消息。最终回答
 的 run.completed 通常关联 assistant_message；input_requested 关联
-input_request；input_received 关联 input_response。
+input_request；input_received 关联 input_response；manual_repair_summary 关联
+服务端自动生成的 assistant_message。该事件由服务端在 manual_repair 落库后
+自动产生，不需要也不允许前端追加一个修复 POST。
 
 ## 9. WebSocket 只下行协议
 
@@ -1118,9 +1136,16 @@ artifex:agent-stream-cursor:<workspace_id>
 | --- | --- |
 | run.created | 创建 Run 卡片，记录 run_id |
 | run.started | 显示执行中 |
+| run.progress | 追加进度摘要；不覆盖更高 revision 的 Run 快照 |
+| run.tool_called | 展示工具调用的安全摘要，不展示原始参数 |
+| run.tool_result | 展示工具结果的安全摘要；若关联 Action，更新对应 Action 状态 |
 | run.retry_scheduled | 显示重试中；可展示 retry_at |
 | run.input_requested | 展示 input_request 问题表单 |
 | run.input_received | 清理当前问题提交态，等待下一轮 |
+| run.action_requested | 展示待决策 Action，并绑定 action_id/action_version |
+| run.action_decided | 更新 Action 决策结果并清理待决策绑定 |
+| run.tool_succeeded | 展示 Action 执行成功并清理待决策绑定 |
+| run.tool_failed | 展示 Action 执行失败并清理待决策绑定 |
 | run.pause_requested | 显示暂停请求中 |
 | run.pause_cancelled | 显示暂停已撤回，保持执行中 |
 | run.paused | 禁用执行中的按钮，显示已暂停 |
@@ -1130,6 +1155,7 @@ artifex:agent-stream-cursor:<workspace_id>
 | run.completed | 读取关联 assistant_message 并显示最终回答 |
 | run.failed | 展示失败状态、error_code 和 terminal_reason |
 | run.manual_repair | 展示需要人工修复；不要自动创建新 Run |
+| run.manual_repair_summary | 读取关联 assistant_message，展示服务端生成的失败信息和失败原因 |
 
 事件里的 run 投影可能比当前 HTTP 快照旧。按 revision 合并时，旧投影不能覆盖
 新状态；发生不确定时以 GET /agent/runs/{run_id} 为准。

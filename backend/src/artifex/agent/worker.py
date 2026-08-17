@@ -21,6 +21,12 @@ from uuid import uuid4
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.agent.failure_summary import (
+    AgentFailureSummaryContext,
+    AgentFailureSummaryGenerator,
+    DeterministicAgentFailureSummaryGenerator,
+    deterministic_failure_summary,
+)
 from artifex.models.agent import AgentRunStatus, AgentSupervisionStatus
 from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.storage.postgres import AsyncSessionFactory
@@ -59,6 +65,10 @@ class AgentRunRuntimeRepository(Protocol):
         lease_duration: timedelta,
         max_recoveries: int,
     ) -> RunLeaseClaim | None: ...
+
+    async def claim_next_manual_repair_without_summary(
+        self,
+    ) -> AgentAttemptSettlementResult | None: ...
 
     async def settle_next_exhausted_recovery(
         self,
@@ -128,6 +138,14 @@ class AgentRunRuntimeRepository(Protocol):
         run_id: str,
         max_recoveries: int,
     ) -> AgentAttemptSettlementResult | None: ...
+
+    async def append_manual_repair_summary(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        summary: str,
+    ) -> bool: ...
 
 
 class AttemptOutcomeStatus(StrEnum):
@@ -214,6 +232,7 @@ class AgentWorker:
         max_recoveries: int = 10,
         retry_base_seconds: float = 2.0,
         retry_max_seconds: float = 60.0,
+        failure_summary_generator: AgentFailureSummaryGenerator | None = None,
         sleep: Sleep = asyncio.sleep,
     ) -> None:
         if poll_interval <= 0:
@@ -262,6 +281,10 @@ class AgentWorker:
         self._max_recoveries = max_recoveries
         self._retry_base_seconds = retry_base_seconds
         self._retry_max_seconds = retry_max_seconds
+        self._failure_summary_generator = (
+            failure_summary_generator
+            or DeterministicAgentFailureSummaryGenerator()
+        )
         self._sleep = sleep
         self._stop_event = asyncio.Event()
 
@@ -317,13 +340,23 @@ class AgentWorker:
             return True
 
         try:
-            run_claim, wakeup_consumed = await self._handoff_wakeup(
+            run_claim, wakeup_consumed, manual_repair = await self._handoff_wakeup(
                 outbox_claim,
                 run_id=run_id,
             )
         except BaseException:
             await self._best_effort_outbox_release(outbox_claim)
             raise
+        if manual_repair is not None:
+            await self._publish_manual_repair_summary(
+                manual_repair,
+                error_code=(
+                    manual_repair.error_code or "AGENT_RUN_RECOVERY_EXHAUSTED"
+                ),
+                terminal_reason=(
+                    manual_repair.terminal_reason or "recovery_limit_exceeded"
+                ),
+            )
         if run_claim is None:
             return wakeup_consumed
 
@@ -333,30 +366,49 @@ class AgentWorker:
     async def recover_once(self) -> bool:
         """Reconcile or run at most one due Run with no active lease owner."""
 
+        terminal_summary: AgentAttemptSettlementResult | None = None
+        claim: RunLeaseClaim | None = None
         async with self._session_factory() as session:
             set_workspace_scope_bypass(session)
             repository = self._runtime_repository_factory(session)
             try:
-                exhausted = await repository.settle_next_exhausted_recovery(
+                terminal_summary = await repository.settle_next_exhausted_recovery(
                     max_recoveries=self._max_recoveries,
                 )
-                if exhausted is not None:
+                if terminal_summary is None:
+                    terminal_summary = (
+                        await repository.claim_next_manual_repair_without_summary()
+                    )
+                if terminal_summary is not None:
                     await session.commit()
-                    return True
-                claim = await repository.claim_recoverable_run(
-                    worker_id=self._worker_id,
-                    lease_duration=self._run_lease_duration,
-                    max_recoveries=self._max_recoveries,
-                )
-                if claim is None:
-                    await session.rollback()
-                    return False
-                self._validate_owned_run_claim(claim)
-                await session.commit()
+                else:
+                    claim = await repository.claim_recoverable_run(
+                        worker_id=self._worker_id,
+                        lease_duration=self._run_lease_duration,
+                        max_recoveries=self._max_recoveries,
+                    )
+                    if claim is None:
+                        await session.rollback()
+                    else:
+                        self._validate_owned_run_claim(claim)
+                        await session.commit()
             except BaseException:
                 await session.rollback()
                 raise
 
+        if terminal_summary is not None:
+            await self._publish_manual_repair_summary(
+                terminal_summary,
+                error_code=(
+                    terminal_summary.error_code or "AGENT_RUN_RECOVERY_EXHAUSTED"
+                ),
+                terminal_reason=(
+                    terminal_summary.terminal_reason or "recovery_limit_exceeded"
+                ),
+            )
+            return True
+        if claim is None:
+            return False
         await self._execute_claim(claim)
         return True
 
@@ -411,7 +463,11 @@ class AgentWorker:
         outbox_claim: OutboxEventClaim,
         *,
         run_id: str,
-    ) -> tuple[RunLeaseClaim | None, bool]:
+    ) -> tuple[
+        RunLeaseClaim | None,
+        bool,
+        AgentAttemptSettlementResult | None,
+    ]:
         """Atomically claim the Run lease and exact-ack its claimed wakeup."""
 
         async with self._session_factory() as session:
@@ -427,7 +483,7 @@ class AgentWorker:
                 )
                 if event is None:
                     await session.rollback()
-                    return None, False
+                    return None, False, None
                 if not _locked_wakeup_matches(
                     event,
                     outbox_claim,
@@ -440,7 +496,7 @@ class AgentWorker:
                         ),
                     )
                     await session.commit()
-                    return None, True
+                    return None, True, None
 
                 run_claim = await runtime_repository.claim_runnable_run(
                     workspace_id=outbox_claim.workspace_id,
@@ -455,7 +511,7 @@ class AgentWorker:
                         run_id=run_id,
                         max_recoveries=self._max_recoveries,
                     )
-                    consumed = await self._settle_unclaimable_wakeup(
+                    consumed, settled = await self._settle_unclaimable_wakeup(
                         classification,
                         event=event,
                         outbox_claim=outbox_claim,
@@ -463,7 +519,7 @@ class AgentWorker:
                         runtime_repository=runtime_repository,
                     )
                     await session.commit()
-                    return None, consumed
+                    return None, consumed, settled
 
                 self._validate_owned_run_claim(
                     run_claim,
@@ -472,7 +528,7 @@ class AgentWorker:
                 )
                 outbox_repository.mark_processed(event)
                 await session.commit()
-                return run_claim, True
+                return run_claim, True, None
             except BaseException:
                 await session.rollback()
                 raise
@@ -485,7 +541,8 @@ class AgentWorker:
                 status=AttemptOutcomeStatus.PAUSED,
                 budget=dict(claim.budget_state),
             )
-            if not await self._settle_attempt(claim, outcome):
+            settled = await self._settle_attempt(claim, outcome)
+            if settled is None:
                 raise AgentRunLeaseLostError(
                     f"Run {claim.run_id} lost lease before pause settlement"
                 )
@@ -535,10 +592,23 @@ class AgentWorker:
                     status=AttemptOutcomeStatus.RETRY,
                     error="AGENT_ATTEMPT_EXCEPTION",
                 )
-            settled = await self._settle_attempt(claim, outcome)
-            if not settled:
+            settlement = await self._settle_attempt(claim, outcome)
+            if settlement is None:
                 raise AgentRunLeaseLostError(
                     f"Run {claim.run_id} lost lease before settlement"
+                )
+            settled = True
+            if settlement.outcome is AgentAttemptOutcome.MANUAL_REPAIR:
+                await self._publish_manual_repair_summary(
+                    settlement,
+                    error_code=(
+                        settlement.error_code
+                        or outcome.error
+                        or "AGENT_RUN_RECOVERY_EXHAUSTED"
+                    ),
+                    terminal_reason=(
+                        settlement.terminal_reason or "recovery_limit_exceeded"
+                    ),
                 )
             return outcome
         finally:
@@ -555,20 +625,20 @@ class AgentWorker:
         outbox_claim: OutboxEventClaim,
         outbox_repository: OutboxRepository,
         runtime_repository: AgentRunRuntimeRepository,
-    ) -> bool:
+    ) -> tuple[bool, AgentAttemptSettlementResult | None]:
         disposition = classification.disposition
         if disposition in {
             RunWakeupDisposition.ACTIVE_OR_NOT_DUE,
             RunWakeupDisposition.TERMINAL_OR_WAITING,
         }:
             outbox_repository.mark_processed(event)
-            return True
+            return True, None
         if disposition is RunWakeupDisposition.MISSING:
             outbox_repository.mark_failed(
                 event,
                 error=AgentWakeupHandoffError("Agent wakeup references a missing Run"),
             )
-            return True
+            return True, None
         if disposition is RunWakeupDisposition.RECOVERY_EXHAUSTED:
             settled = await runtime_repository.settle_exhausted_recovery(
                 workspace_id=classification.workspace_id,
@@ -577,7 +647,7 @@ class AgentWorker:
             )
             if settled is not None:
                 outbox_repository.mark_processed(event)
-                return True
+                return True, settled
         # CLAIMABLE means a concurrent lock prevented handoff; a failed
         # exhausted reconciliation means the state changed after the snapshot.
         # In both cases release the exact event for a later fresh classification.
@@ -590,13 +660,13 @@ class AgentWorker:
             raise AgentWakeupHandoffError(
                 "Exact Agent wakeup claim disappeared during handoff"
             )
-        return False
+        return False, None
 
     async def _settle_attempt(
         self,
         claim: RunLeaseClaim,
         result: AttemptOutcome,
-    ) -> bool:
+    ) -> AgentAttemptSettlementResult | None:
         async with self._session_factory() as session:
             set_workspace_scope(session, claim.workspace_id)
             repository = self._runtime_repository_factory(session)
@@ -609,7 +679,7 @@ class AgentWorker:
                 )
                 if current is None:
                     await session.rollback()
-                    return False
+                    return None
                 outcome, retry_at, error_code, terminal_reason = (
                     self._map_attempt_outcome(current, result)
                 )
@@ -652,12 +722,79 @@ class AgentWorker:
                 )
                 if settled is None:
                     await session.rollback()
-                    return False
+                    return None
                 await session.commit()
-                return True
+                return settled
             except BaseException:
                 await session.rollback()
                 raise
+
+    async def _publish_manual_repair_summary(
+        self,
+        settlement: AgentAttemptSettlementResult,
+        *,
+        error_code: str,
+        terminal_reason: str,
+    ) -> None:
+        """Generate and persist the terminal explanation after settlement."""
+
+        if settlement.outcome is not AgentAttemptOutcome.MANUAL_REPAIR:
+            return
+        context = AgentFailureSummaryContext(
+            workspace_id=settlement.workspace_id,
+            run_id=settlement.run_id,
+            attempt_count=settlement.attempt_count,
+            recovery_count=settlement.recovery_count,
+            error_code=error_code.strip() or "AGENT_RUN_RECOVERY_EXHAUSTED",
+            terminal_reason=terminal_reason.strip() or "recovery_limit_exceeded",
+        )
+        try:
+            summary = await self._failure_summary_generator.generate(context)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Manual-repair summary generator escaped its fallback: run_id={}",
+                settlement.run_id,
+            )
+            summary = deterministic_failure_summary(context)
+        if not isinstance(summary, str) or not summary.strip():
+            summary = deterministic_failure_summary(context)
+
+        for attempt in range(2):
+            try:
+                async with self._session_factory() as session:
+                    set_workspace_scope(session, settlement.workspace_id)
+                    repository = self._runtime_repository_factory(session)
+                    try:
+                        published = await repository.append_manual_repair_summary(
+                            workspace_id=settlement.workspace_id,
+                            run_id=settlement.run_id,
+                            summary=summary,
+                        )
+                        if not published:
+                            await session.rollback()
+                            return
+                        await session.commit()
+                    except BaseException:
+                        await session.rollback()
+                        raise
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                if attempt == 0:
+                    logger.warning(
+                        "Manual-repair summary persistence failed; retrying once: "
+                        "run_id={}, error={}",
+                        settlement.run_id,
+                        type(error).__name__,
+                    )
+                else:
+                    logger.exception(
+                        "Manual-repair summary could not be persisted: run_id={}",
+                        settlement.run_id,
+                    )
 
     def _map_attempt_outcome(
         self,

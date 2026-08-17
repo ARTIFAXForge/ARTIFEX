@@ -33,6 +33,7 @@ export type AgentRunEventType =
   | 'run.completed'
   | 'run.failed'
   | 'run.manual_repair'
+  | 'run.manual_repair_summary'
   | 'run.action_requested'
   | 'run.action_decided'
   | 'run.tool_succeeded'

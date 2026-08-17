@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import exists, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.agent import (
@@ -125,6 +125,8 @@ class AgentAttemptSettlementResult:
     settled_at: datetime
     next_attempt_at: datetime | None
     recovery_count: int
+    error_code: str | None = None
+    terminal_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -545,6 +547,51 @@ class AgentRunLeaseRepository:
             max_recoveries=max_recoveries,
         )
 
+    async def claim_next_manual_repair_without_summary(
+        self,
+    ) -> AgentAttemptSettlementResult | None:
+        """Find one terminal Run whose automatic explanation is still missing."""
+
+        summary_exists = exists(
+            select(1).where(
+                AgentMessage.workspace_id == AgentRun.workspace_id,
+                AgentMessage.session_id == AgentRun.session_id,
+                AgentMessage.run_id == AgentRun.run_id,
+                AgentMessage.idempotency_key
+                == ("run:" + AgentRun.run_id + ":manual-repair-summary"),
+            )
+        )
+        run = await self._session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.status == AgentRunStatus.MANUAL_REPAIR.value,
+                ~summary_exists,
+            )
+            .order_by(AgentRun.updated_at, AgentRun.run_id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if run is None:
+            return None
+        supervision = await self._lock_supervision(run)
+        lease = await self._lock_lease_row(run)
+        if supervision.status != AgentSupervisionStatus.MANUAL_REPAIR.value:
+            return None
+        return AgentAttemptSettlementResult(
+            workspace_id=run.workspace_id,
+            run_id=run.run_id,
+            attempt_count=lease.attempt_count,
+            requested_outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            status=AgentRunStatus.MANUAL_REPAIR,
+            supervision_status=AgentSupervisionStatus.MANUAL_REPAIR,
+            settled_at=run.finished_at or run.updated_at,
+            next_attempt_at=None,
+            recovery_count=run.recovery_count,
+            error_code=run.error_code,
+            terminal_reason=run.terminal_reason,
+        )
+
     async def settle_next_exhausted_recovery(
         self,
         *,
@@ -882,6 +929,8 @@ class AgentRunLeaseRepository:
             settled_at=locked.database_now,
             next_attempt_at=locked.run.next_attempt_at,
             recovery_count=locked.run.recovery_count,
+            error_code=locked.run.error_code,
+            terminal_reason=locked.run.terminal_reason,
         )
 
     async def settle_exhausted_recovery(
@@ -965,7 +1014,110 @@ class AgentRunLeaseRepository:
             settled_at=database_now,
             next_attempt_at=None,
             recovery_count=run.recovery_count,
+            error_code=run.error_code,
+            terminal_reason=run.terminal_reason,
         )
+
+    async def append_manual_repair_summary(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        summary: str,
+    ) -> bool:
+        """Persist the automatic terminal explanation exactly once.
+
+        The LLM call is deliberately made after the manual-repair settlement
+        transaction has closed. This method then re-enters through the normal
+        Run -> Supervision -> Lease -> Session lock order and publishes the
+        assistant message together with a replayable stream event.
+        """
+
+        response = summary.strip()
+        if not response:
+            raise AgentRunLeaseIntegrityError(
+                "manual-repair summary requires a non-empty response"
+            )
+        run = await self._session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.run_id == run_id,
+            )
+            .with_for_update()
+        )
+        if run is None or run.status != AgentRunStatus.MANUAL_REPAIR.value:
+            return False
+        supervision = await self._lock_supervision(run)
+        if supervision.status != AgentSupervisionStatus.MANUAL_REPAIR.value:
+            return False
+        lease = await self._lock_lease_row(run)
+        database_now = await self._database_now()
+        locked = _LockedRunLease(
+            run=run,
+            supervision=supervision,
+            lease=lease,
+            database_now=database_now,
+        )
+        projection_session = await self._lock_projection_session(run)
+        idempotency_key = f"run:{run.run_id}:manual-repair-summary"
+        existing = await self._session.scalar(
+            select(AgentMessage)
+            .where(
+                AgentMessage.workspace_id == run.workspace_id,
+                AgentMessage.session_id == run.session_id,
+                AgentMessage.idempotency_key == idempotency_key,
+            )
+            .with_for_update()
+        )
+        if existing is not None:
+            return True
+
+        from artifex.agent.events import agent_message_content_hash
+
+        projection_session.message_sequence += 1
+        projection_session.updated_at = database_now
+        content = {"text": response}
+        message = AgentMessage(
+            message_id=_new_agent_id("agmsg"),
+            workspace_id=run.workspace_id,
+            session_id=run.session_id,
+            run_id=run.run_id,
+            sequence=projection_session.message_sequence,
+            role=AgentMessageRole.ASSISTANT.value,
+            message_type=AgentMessageType.ASSISTANT_MESSAGE.value,
+            content_schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+            content_hash=agent_message_content_hash(
+                schema_version=_MESSAGE_SCHEMA_VERSION,
+                content=content,
+            ),
+            actor_type=None,
+            actor_id=None,
+            pending_input_id=None,
+            idempotency_key=idempotency_key,
+            request_id=None,
+            created_at=database_now,
+        )
+        self._session.add(message)
+        run.state_version += 1
+        run.updated_at = database_now
+        await self._append_boundary_event(
+            locked,
+            event_type=AgentRunEventType.RUN_MANUAL_REPAIR_SUMMARY.value,
+            node="manual_repair_summary",
+            payload={
+                "status": AgentRunStatus.MANUAL_REPAIR.value,
+                "revision": run.state_version,
+                "attempt_count": lease.attempt_count,
+                "recovery_count": run.recovery_count,
+                "error_code": run.error_code,
+                "terminal_reason": run.terminal_reason,
+                "message_id": message.message_id,
+                "content_hash": message.content_hash,
+            },
+        )
+        return True
 
     async def publish_checkpoint_head(
         self,
