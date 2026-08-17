@@ -26,6 +26,10 @@ class SkillValidationError(ValueError):
     pass
 
 
+class SkillTransitionError(ValueError):
+    pass
+
+
 class SkillMergeInProgressError(RuntimeError):
     pass
 
@@ -49,6 +53,12 @@ class CreateSkillCommand:
 
 @dataclass(frozen=True, slots=True)
 class CreateSkillResult:
+    skill_id: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class SkillArchiveResult:
     skill_id: str
     status: str
 
@@ -120,7 +130,7 @@ class SkillService:
             normalized_name=normalized_name,
             category=command.category,
             description=command.description,
-            status=ReviewStatus.DRAFT.value,
+            status=ReviewStatus.PUBLISHED.value,
         )
         alias_rows: list[SkillAlias] = []
         for alias, normalized_alias in zip(
@@ -142,6 +152,36 @@ class SkillService:
             await self._repository.rollback()
             raise SkillConflictError("技能规范名称或别名已被占用") from error
         return CreateSkillResult(skill_id=created.skill_id, status=created.status)
+
+    async def archive_skill(self, skill_id: str) -> SkillArchiveResult:
+        skill = await self._repository.get_skill_for_update(skill_id)
+        if skill is None:
+            raise SkillNotFoundError([skill_id])
+        already_archived = skill.status == ReviewStatus.ARCHIVED.value
+        skill.status = ReviewStatus.ARCHIVED.value
+        if not already_archived and self._outbox_repository is not None:
+            self._outbox_repository.enqueue_skill_archived(skill.skill_id)
+        await self._repository.flush()
+        return SkillArchiveResult(skill_id=skill.skill_id, status=skill.status)
+
+    async def unarchive_skill(self, skill_id: str) -> SkillArchiveResult:
+        skill = await self._repository.get_skill_for_update(skill_id)
+        if skill is None:
+            raise SkillNotFoundError([skill_id])
+        if skill.status == ReviewStatus.PUBLISHED.value:
+            return SkillArchiveResult(skill_id=skill.skill_id, status=skill.status)
+        if skill.status != ReviewStatus.ARCHIVED.value:
+            raise SkillTransitionError(
+                f"状态为 {skill.status!r} 的技能不能取消归档"
+            )
+        if skill.merged_into_skill_id is not None:
+            raise SkillTransitionError("已合并的来源技能不能取消归档")
+
+        skill.status = ReviewStatus.PUBLISHED.value
+        if self._outbox_repository is not None:
+            self._outbox_repository.enqueue_skill_published(skill.skill_id)
+        await self._repository.flush()
+        return SkillArchiveResult(skill_id=skill.skill_id, status=skill.status)
 
     async def merge_skills(
         self,
@@ -200,9 +240,11 @@ __all__ = [
     "MergeSkillsCommand",
     "MergeSkillsResult",
     "SkillConflictError",
+    "SkillArchiveResult",
     "SkillMergeInProgressError",
     "SkillMergeConflictError",
     "SkillNotFoundError",
+    "SkillTransitionError",
     "SkillService",
     "SkillValidationError",
 ]

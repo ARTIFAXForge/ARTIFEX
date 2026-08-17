@@ -1446,9 +1446,10 @@ def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
         "analyst",
         "viewer",
     ]
-    assert "actor_id" not in schema["components"]["schemas"][
-        "ReviewTransitionRequest"
-    ]["properties"]
+    assert "ReviewTransitionRequest" not in schema["components"]["schemas"]
+    assert "/api/v1/review-items" not in schema["paths"]
+    assert "/api/v1/resume-skill-candidates" not in schema["paths"]
+    assert "ArchiveResponse" in schema["components"]["schemas"]
 
 
 def _settings(**overrides: object) -> Settings:

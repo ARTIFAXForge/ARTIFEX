@@ -1,7 +1,23 @@
-from sqlalchemy import func, select
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.models.extraction import Evidence, ExtractionRun, ExtractionStatus
+from artifex.models.extraction import (
+    Evidence,
+    ExtractionRevision,
+    ExtractionRevisionIdempotency,
+    ExtractionRun,
+    ExtractionStatus,
+)
+from artifex.models.graph_projection import (
+    GraphProjectionState,
+    GraphProjectionStatus,
+)
+from artifex.models.job import Job, JobVersion
 
 
 class ExtractionRepository:
@@ -28,8 +44,385 @@ class ExtractionRepository:
             .limit(1)
         )
 
+    async def get_current_revision(self, job_id: str) -> ExtractionRevision | None:
+        return await self._session.scalar(
+            select(ExtractionRevision)
+            .join(Job, Job.current_extraction_revision_id == ExtractionRevision.revision_id)
+            .where(Job.job_id == job_id)
+        )
+
+    async def get_revision(
+        self,
+        *,
+        job_id: str,
+        revision_no: int,
+    ) -> ExtractionRevision | None:
+        return await self._session.scalar(
+            select(ExtractionRevision).where(
+                ExtractionRevision.job_id == job_id,
+                ExtractionRevision.revision_no == revision_no,
+            )
+        )
+
+    async def list_revisions(
+        self,
+        *,
+        job_id: str,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[ExtractionRevision], int]:
+        filters = [ExtractionRevision.job_id == job_id]
+        total = await self._session.scalar(
+            select(func.count()).select_from(ExtractionRevision).where(*filters)
+        )
+        result = await self._session.scalars(
+            select(ExtractionRevision)
+            .where(*filters)
+            .order_by(
+                ExtractionRevision.revision_no.desc(),
+                ExtractionRevision.revision_id.desc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return list(result.all()), int(total or 0)
+
+    async def get_job_for_update(self, job_id: str) -> Job | None:
+        return await self._session.scalar(
+            select(Job).where(Job.job_id == job_id).with_for_update()
+        )
+
+    async def get_current_job_version(self, job_id: str) -> JobVersion | None:
+        return await self._session.scalar(
+            select(JobVersion)
+            .join(Job, Job.job_id == JobVersion.job_id)
+            .where(
+                Job.job_id == job_id,
+                JobVersion.version == Job.current_version,
+            )
+        )
+
+    async def get_idempotency(
+        self,
+        *,
+        job_id: str,
+        idempotency_key: str,
+    ) -> ExtractionRevisionIdempotency | None:
+        return await self._session.scalar(
+            select(ExtractionRevisionIdempotency)
+            .where(
+                ExtractionRevisionIdempotency.job_id == job_id,
+                ExtractionRevisionIdempotency.idempotency_key == idempotency_key,
+            )
+            .with_for_update()
+        )
+
     def add_run(self, run: ExtractionRun) -> None:
         self._session.add(run)
+
+    def add_revision(self, revision: ExtractionRevision) -> None:
+        self._session.add(revision)
+
+    def add_idempotency(self, record: ExtractionRevisionIdempotency) -> None:
+        self._session.add(record)
+
+    async def upsert_graph_projection_state(
+        self,
+        *,
+        job_id: str,
+        revision_no: int,
+        revision_id: str,
+    ) -> GraphProjectionState:
+        state = await self._session.scalar(
+            select(GraphProjectionState)
+            .where(
+                GraphProjectionState.resource_type == "job",
+                GraphProjectionState.resource_id == job_id,
+            )
+            .with_for_update()
+        )
+        now = datetime.now(UTC)
+        if state is None:
+            state = GraphProjectionState(
+                resource_type="job",
+                resource_id=job_id,
+                desired_revision_no=revision_no,
+                desired_revision_id=revision_id,
+                status=GraphProjectionStatus.PENDING.value,
+                updated_at=now,
+            )
+            self._session.add(state)
+        else:
+            if revision_no > state.desired_revision_no:
+                state.desired_revision_no = revision_no
+                state.desired_revision_id = revision_id
+                state.status = GraphProjectionStatus.PENDING.value
+                state.retry_count = 0
+                state.next_retry_at = None
+                state.last_error = None
+            elif revision_no == state.desired_revision_no:
+                state.desired_revision_id = revision_id
+            state.updated_at = now
+        await self._session.flush()
+        return state
+
+    async def claim_graph_projection_states(
+        self,
+        *,
+        limit: int,
+        worker_id: str,
+        lease_duration: timedelta,
+        now: datetime,
+    ) -> tuple[GraphProjectionStateClaim, ...]:
+        if limit < 1:
+            raise ValueError("graph projection batch size must be positive")
+        statement = (
+            select(GraphProjectionState)
+            .where(
+                GraphProjectionState.status == GraphProjectionStatus.PENDING.value,
+                GraphProjectionState.desired_revision_no
+                > GraphProjectionState.synced_revision_no,
+                or_(
+                    GraphProjectionState.next_retry_at.is_(None),
+                    GraphProjectionState.next_retry_at <= now,
+                ),
+                or_(
+                    GraphProjectionState.locked_by.is_(None),
+                    GraphProjectionState.locked_until <= now,
+                ),
+            )
+            .order_by(
+                GraphProjectionState.updated_at.asc(),
+                GraphProjectionState.state_id.asc(),
+            )
+            .with_for_update(skip_locked=True)
+            .limit(limit)
+        )
+        states = list((await self._session.scalars(statement)).all())
+        claims: list[GraphProjectionStateClaim] = []
+        for state in states:
+            reclaimed = state.locked_until is not None
+            state.locked_by = worker_id
+            state.locked_until = now + lease_duration
+            state.attempt_count += 1
+            claims.append(
+                GraphProjectionStateClaim(
+                    state_id=state.state_id,
+                    workspace_id=state.workspace_id,
+                    resource_type=state.resource_type,
+                    resource_id=state.resource_id,
+                    desired_revision_no=state.desired_revision_no,
+                    desired_revision_id=state.desired_revision_id,
+                    worker_id=worker_id,
+                    attempt_count=state.attempt_count,
+                    retry_count=state.retry_count,
+                    reclaimed=reclaimed,
+                )
+            )
+        await self._session.flush()
+        return tuple(claims)
+
+    async def mark_graph_projection_synced(
+        self,
+        claim: GraphProjectionStateClaim,
+        *,
+        synced_revision_no: int | None = None,
+        now: datetime,
+    ) -> bool:
+        target_synced_revision_no = (
+            synced_revision_no
+            if synced_revision_no is not None
+            else claim.desired_revision_no
+        )
+        effective_synced_revision_no = func.greatest(
+            GraphProjectionState.synced_revision_no,
+            target_synced_revision_no,
+        )
+        newer_revision_pending = (
+            GraphProjectionState.desired_revision_no
+            > effective_synced_revision_no
+        )
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(
+                GraphProjectionState.state_id == claim.state_id,
+                GraphProjectionState.locked_by == claim.worker_id,
+                GraphProjectionState.attempt_count == claim.attempt_count,
+            )
+            .values(
+                synced_revision_no=effective_synced_revision_no,
+                status=case(
+                    (
+                        newer_revision_pending,
+                        GraphProjectionStatus.PENDING.value,
+                    ),
+                    else_=GraphProjectionStatus.SYNCED.value,
+                ),
+                last_synced_at=now,
+                retry_count=0,
+                next_retry_at=None,
+                last_error=None,
+                locked_by=None,
+                locked_until=None,
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
+
+    async def renew_graph_projection_claims(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+        *,
+        locked_until: datetime,
+    ) -> int:
+        renewed = 0
+        for claim in claims:
+            result = await self._session.execute(
+                update(GraphProjectionState)
+                .where(
+                    GraphProjectionState.state_id == claim.state_id,
+                    GraphProjectionState.locked_by == claim.worker_id,
+                    GraphProjectionState.attempt_count == claim.attempt_count,
+                )
+                .values(locked_until=locked_until)
+            )
+            renewed += result.rowcount
+        await self._session.flush()
+        return renewed
+
+    async def mark_graph_projection_failure(
+        self,
+        claim: GraphProjectionStateClaim,
+        *,
+        error: BaseException,
+        max_retries: int,
+        next_retry_at: datetime,
+        now: datetime,
+    ) -> bool:
+        if max_retries < 1:
+            raise ValueError("graph projection max_retries must be positive")
+        newer_revision_pending = (
+            GraphProjectionState.desired_revision_no > claim.desired_revision_no
+        )
+        next_retry_count = GraphProjectionState.retry_count + 1
+        retry_limit_reached = next_retry_count >= max_retries
+        error_message = f"{type(error).__name__}: {error}"[:4000]
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(
+                GraphProjectionState.state_id == claim.state_id,
+                GraphProjectionState.locked_by == claim.worker_id,
+                GraphProjectionState.attempt_count == claim.attempt_count,
+            )
+            .values(
+                status=case(
+                    (
+                        newer_revision_pending,
+                        GraphProjectionStatus.PENDING.value,
+                    ),
+                    (
+                        retry_limit_reached,
+                        GraphProjectionStatus.FAILED.value,
+                    ),
+                    else_=GraphProjectionStatus.PENDING.value,
+                ),
+                retry_count=case(
+                    (newer_revision_pending, 0),
+                    else_=next_retry_count,
+                ),
+                next_retry_at=case(
+                    (newer_revision_pending, None),
+                    (retry_limit_reached, None),
+                    else_=next_retry_at,
+                ),
+                last_error=case(
+                    (newer_revision_pending, None),
+                    else_=error_message,
+                ),
+                locked_by=None,
+                locked_until=None,
+                updated_at=now,
+            )
+        )
+        return result.rowcount == 1
+
+    async def fail_exhausted_graph_projection_states(
+        self,
+        *,
+        max_retries: int,
+        now: datetime,
+    ) -> int:
+        if max_retries < 1:
+            raise ValueError("graph projection max_retries must be positive")
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(
+                GraphProjectionState.status == GraphProjectionStatus.PENDING.value,
+                GraphProjectionState.desired_revision_no
+                > GraphProjectionState.synced_revision_no,
+                GraphProjectionState.retry_count >= max_retries,
+                or_(
+                    GraphProjectionState.locked_by.is_(None),
+                    GraphProjectionState.locked_until <= now,
+                ),
+            )
+            .values(
+                status=GraphProjectionStatus.FAILED.value,
+                next_retry_at=None,
+                locked_by=None,
+                locked_until=None,
+                updated_at=now,
+            )
+        )
+        return int(result.rowcount or 0)
+
+    async def requeue_failed_graph_projection_states(
+        self,
+        *,
+        job_ids: tuple[str, ...] | None,
+        now: datetime,
+    ) -> int:
+        if job_ids is not None and not job_ids:
+            return 0
+        filters = [
+            GraphProjectionState.resource_type == "job",
+            GraphProjectionState.status == GraphProjectionStatus.FAILED.value,
+            GraphProjectionState.desired_revision_no
+            > GraphProjectionState.synced_revision_no,
+        ]
+        if job_ids is not None:
+            filters.append(
+                GraphProjectionState.resource_id.in_(tuple(sorted(set(job_ids))))
+            )
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(*filters)
+            .values(
+                status=GraphProjectionStatus.PENDING.value,
+                retry_count=0,
+                next_retry_at=now,
+                last_error=None,
+                locked_by=None,
+                locked_until=None,
+                updated_at=now,
+            )
+        )
+        return int(result.rowcount or 0)
+
+    async def release_graph_projection_claim(
+        self,
+        claim: GraphProjectionStateClaim,
+    ) -> bool:
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(
+                GraphProjectionState.state_id == claim.state_id,
+                GraphProjectionState.locked_by == claim.worker_id,
+                GraphProjectionState.attempt_count == claim.attempt_count,
+            )
+            .values(locked_by=None, locked_until=None)
+        )
+        return result.rowcount == 1
 
     async def flush(self) -> None:
         await self._session.flush()
@@ -38,4 +431,18 @@ class ExtractionRepository:
         self._session.add_all(evidences)
 
 
-__all__ = ["ExtractionRepository"]
+@dataclass(frozen=True, slots=True)
+class GraphProjectionStateClaim:
+    state_id: str
+    workspace_id: str
+    resource_type: str
+    resource_id: str
+    desired_revision_no: int
+    desired_revision_id: str | None
+    worker_id: str
+    attempt_count: int
+    retry_count: int
+    reclaimed: bool
+
+
+__all__ = ["ExtractionRepository", "GraphProjectionStateClaim"]

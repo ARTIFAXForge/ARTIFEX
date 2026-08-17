@@ -1,7 +1,7 @@
 """add the replayable Agent manual-repair summary event
 
 Revision ID: 20260817_0039
-Revises: 20260816_0035
+Revises: 20260816_0038
 Create Date: 2026-08-17
 """
 
@@ -11,7 +11,7 @@ from alembic import op
 
 
 revision: str = "20260817_0039"
-down_revision: str | Sequence[str] | None = "20260816_0035"
+down_revision: str | Sequence[str] | None = "20260816_0038"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

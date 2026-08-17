@@ -78,6 +78,14 @@ class Job(WorkspaceScoped, Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_extraction_revision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("extraction_revisions.revision_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    extraction_revision_no: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -1,0 +1,57 @@
+{
+  "success": true,
+  "data": {
+    "job_id": "job_123",
+    "revision_id": "exrev_7",
+    "revision_no": 7,
+    "source": "ai",
+    "parent_revision_id": "exrev_6",
+    "restored_from_revision_id": null,
+    "run_id": "ext_123",
+    "created_by": null,
+    "created_at": "2026-08-16T12:00:00Z",
+    "change_reason": "AI 抽取自动生效",
+    "payload": {
+      "title": "Python 后端开发工程师",
+      "field": "software_development",
+      "level": "intermediate",
+      "definition": {
+        "text": "负责后端服务设计、开发和维护。",
+        "confidence": 0.94,
+        "evidence_ids": ["ev_1"]
+      },
+      "responsibilities": [],
+      "application_scenarios": [],
+      "skills": [
+        {
+          "skill_id": "skill_python",
+          "name": "Python",
+          "required": true,
+          "weight": 0.9,
+          "confidence": 0.95,
+          "evidence_ids": ["ev_1"],
+          "category": "software_development"
+        }
+      ],
+      "overall_confidence": 0.94,
+      "warnings": []
+    },
+    "schema_version": "1.3.0",
+    "normalizer_version": "extraction-normalizer/1.0",
+    "diff_version": "extraction-diff/1.0",
+    "payload_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "source_revision_id": "cleaned_123",
+    "source_content_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "diff_from_previous": {
+      "version": "extraction-diff/1.0",
+      "changes": [],
+      "skills": {"added": [], "removed": [], "updated": []}
+    },
+    "diff_summary": "新增技能 Python。"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_extraction_001",
+    "timestamp": "2026-08-16T12:00:00Z"
+  }
+}

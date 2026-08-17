@@ -96,7 +96,13 @@ def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
         "204",
         "404",
     }
-    assert "delete" not in paths["/resume-skill-candidates/{candidate_id}/reject"]
+    assert paths["/resumes/{resume_id}/archive"]["post"]["operationId"] == "archiveResume"
+    assert paths["/fields/{code}/unarchive"]["post"]["operationId"] == "unarchiveOccupationField"
+    assert paths["/jobs/{job_id}/unarchive"]["post"]["operationId"] == "unarchiveJob"
+    assert paths["/skills/{skill_id}/unarchive"]["post"]["operationId"] == "unarchiveSkill"
+    assert paths["/resumes/{resume_id}/unarchive"]["post"]["operationId"] == "unarchiveResume"
+    assert paths["/resume-skills/{resume_skill_id}/unarchive"]["post"]["operationId"] == "unarchiveResumeSkill"
+    assert "/resume-skill-candidates" not in paths
 
 
 def test_created_api_key_schema_allows_its_one_time_token() -> None:
@@ -144,6 +150,13 @@ EXAMPLE_CASES = [
     ("resume", "resume.schema.json", "resume-parse.json", ("data",), False),
     ("job_graph", "graph.schema.json", "job-graph.json", ("data",), False),
     ("field_graph", "graph.schema.json", "field-graph.json", ("data",), False),
+    (
+        "extraction_revision",
+        "extraction-revision.schema.json",
+        "extraction-current.json",
+        ("data",),
+        False,
+    ),
 ]
 
 
@@ -457,6 +470,8 @@ OPENAPI_EXAMPLE_CASES = [
     ("CreateJobRequest", "job-create-request.json"),
     ("JobMutationResponse", "job-create-response.json"),
     ("JobDetailResponse", "job-detail.json"),
+    ("ExtractionCurrentResponse", "extraction-current.json"),
+    ("ExtractionMutationRequest", "extraction-update-request.json"),
     (
         "EmergingJobCandidateDetailResponse",
         "emerging-job-candidate-detail.json",
@@ -466,16 +481,6 @@ OPENAPI_EXAMPLE_CASES = [
     ("SkillMutationResponse", "skill-create-response.json"),
     ("MergeSkillsRequest", "skill-merge-request.json"),
     ("MergeSkillsResponse", "skill-merge-response.json"),
-    ("ReviewItemListResponse", "review-item-list.json"),
-    ("ReviewTransitionResponse", "review-transition-response.json"),
-    (
-        "ResumeSkillCandidateListResponse",
-        "resume-skill-candidate-list.json",
-    ),
-    (
-        "ResumeSkillCandidateResponse",
-        "resume-skill-candidate-review-response.json",
-    ),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
 ]

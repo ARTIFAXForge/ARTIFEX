@@ -209,18 +209,23 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 - `POST /imports/{task_id}/rerun`
 - `POST /imports/{task_id}/retry-failed`
 - `GET /fields` 及已实现的领域 CRUD
-- `GET /review-items`
-- `POST /review-items/{resource_type}/{resource_id}/transitions`
 - `GET/POST /jobs`、`GET/PATCH /jobs/{job_id}`
+- `POST /jobs/{job_id}/archive`
+- `POST /jobs/{job_id}/unarchive`
 - `GET/POST /skills`、`POST /skills/merge`
+- `POST /skills/{skill_id}/archive`
+- `POST /skills/{skill_id}/unarchive`
+- `POST /fields/{code}/archive`
+- `POST /fields/{code}/unarchive`
 - `GET /graphs/jobs/{job_id}`、`GET /graphs/fields/{field}`
 - `POST /graphs/snapshots`、`GET /graphs/snapshots/{snapshot_id}/export`
 - `GET /audit-logs`
-- `POST /resumes/parse`、`GET/DELETE /resumes/{resume_id}`
+- `POST /resumes/parse`、`GET/DELETE /resumes/{resume_id}`、`POST /resumes/{resume_id}/archive`、`POST /resumes/{resume_id}/unarchive`
 - `GET/POST /matches`、`GET /matches/{match_id}`
 - `POST /recommendations`、`GET /recommendations/{recommendation_id}`
 - `POST /learning-paths`、`GET /learning-paths/{learning_path_id}`
-- `GET /resume-skill-candidates`、`POST /resume-skill-candidates/{id}/approve`、`POST /resume-skill-candidates/{id}/reject`
+- `POST /resume-skills/{resume_skill_id}/archive`
+- `POST /resume-skills/{resume_skill_id}/unarchive`
 - `GET/PATCH/DELETE /workspaces/{id}`、`POST /workspaces/{id}/transfer`
 - `GET /workspaces/{id}/members`、`POST /workspaces/{id}/invitations`、`PATCH/DELETE /workspaces/{id}/members/{user_id}`
 - `POST/GET /workspaces/{id}/api-keys`、`DELETE /workspaces/{id}/api-keys/{api_key_id}`
@@ -230,7 +235,7 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 
 以上接口均复用单一 `apiRequest` 和各 feature 的手写运行时类型。Graph 页面按真实 Router/Service 形状适配；静态 OpenAPI 漂移已记录在 `frontend/BACKEND_COORDINATION.md`。
 
-审核 transition 已开放真实交互：前端按服务端 `allowed_actions` 与当前角色共同决定动作可见性，请求体只发送 `action`、`expected_status` 和可选 `note`；`actor_id` 由后端从 Cookie Session 的可信 principal 注入。`reject`、`archive` 必填 `note`，界面处理 `403`、`404`、`409`、刷新和防重复提交。客户端不得提交或伪造 `actor_id`。
+资源审核 transition 已移除。前端改为展示直接生效的抽取/目录结果，并在具备写权限时调用各资源的 archive 接口；Agent 的 Human Decision 仍是独立的 `/agent/actions/{action_id}/decision`。
 
 权限收敛规则：服务端始终是唯一权威，每条路由都由 `@require_workspace(Permission.X)` 强制。前端在 `src/features/auth/permissions.ts` 镜像后端 `PERMISSION_ROLES`（16 权限 × 6 角色），由 `permissions.test.ts` 直接解析后端 Python 源码比对，任一侧改动都会让测试失败。界面只用它决定「是否呈现入口」，不用它替代服务端校验：
 

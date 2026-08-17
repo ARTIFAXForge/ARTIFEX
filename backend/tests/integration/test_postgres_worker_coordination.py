@@ -14,6 +14,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.graph.projection import JobGraphProjection
+from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.models import Base
 from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
@@ -30,6 +32,10 @@ from artifex.models.import_task import (
     ImportTaskItem,
     TaskStatus,
 )
+from artifex.models.graph_projection import (
+    GraphProjectionState,
+    GraphProjectionStatus,
+)
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.ontology import skill_resolution_runner
@@ -41,6 +47,7 @@ from artifex.storage.postgres import (
     create_postgres_session_factory,
 )
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import (
     SkillResolutionRepository,
@@ -55,6 +62,7 @@ _TEST_TABLES = (
     User.__table__,
     Organization.__table__,
     Workspace.__table__,
+    GraphProjectionState.__table__,
     DataSource.__table__,
     RawJobPosting.__table__,
     ImportTask.__table__,
@@ -491,6 +499,436 @@ def test_postgres_graph_leases_serialize_each_aggregate_without_row_locks() -> N
                 assert third_claim is not None
                 assert third_claim.event_id == "evt_job_001_archive"
                 await third.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_graph_projection_failure_stops_until_requeued() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            initial_now = datetime(2026, 8, 16, tzinfo=UTC)
+            state_id = "gproj_retry_terminal"
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add(
+                    GraphProjectionState(
+                        state_id=state_id,
+                        resource_type="job",
+                        resource_id="job_projection_retry",
+                        desired_revision_no=1,
+                        desired_revision_id="rev_1",
+                        synced_revision_no=0,
+                        status=GraphProjectionStatus.PENDING.value,
+                        updated_at=initial_now,
+                        created_at=initial_now,
+                    )
+                )
+                await seed_session.commit()
+
+            async with session_factory() as claim_session:
+                await _set_search_path(claim_session, quoted_schema)
+                claims = await ExtractionRepository(
+                    claim_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-1",
+                    lease_duration=timedelta(minutes=5),
+                    now=initial_now,
+                )
+                assert len(claims) == 1
+                claim = claims[0]
+                assert claim.retry_count == 0
+                await claim_session.commit()
+
+            failure_now = initial_now + timedelta(minutes=1)
+            async with session_factory() as failure_session:
+                await _set_search_path(failure_session, quoted_schema)
+                marked = await ExtractionRepository(
+                    failure_session
+                ).mark_graph_projection_failure(
+                    claim,
+                    error=RuntimeError("Neo4j unavailable"),
+                    max_retries=1,
+                    next_retry_at=failure_now + timedelta(seconds=2),
+                    now=failure_now,
+                )
+                assert marked is True
+                await failure_session.commit()
+
+            async with session_factory() as blocked_session:
+                await _set_search_path(blocked_session, quoted_schema)
+                state = await blocked_session.get(GraphProjectionState, state_id)
+                assert state is not None
+                assert state.status == GraphProjectionStatus.FAILED.value
+                assert state.retry_count == 1
+                assert state.next_retry_at is None
+                assert state.locked_by is None
+                assert state.locked_until is None
+                assert state.last_error == "RuntimeError: Neo4j unavailable"
+                assert not await ExtractionRepository(
+                    blocked_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-2",
+                    lease_duration=timedelta(minutes=5),
+                    now=failure_now + timedelta(days=1),
+                )
+                await blocked_session.rollback()
+
+            async with session_factory() as requeue_session:
+                await _set_search_path(requeue_session, quoted_schema)
+                requeued = await ExtractionRepository(
+                    requeue_session
+                ).requeue_failed_graph_projection_states(
+                    job_ids=("job_projection_retry",),
+                    now=failure_now + timedelta(minutes=2),
+                )
+                assert requeued == 1
+                await requeue_session.commit()
+
+            async with session_factory() as resumed_session:
+                await _set_search_path(resumed_session, quoted_schema)
+                claims = await ExtractionRepository(
+                    resumed_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-3",
+                    lease_duration=timedelta(minutes=5),
+                    now=failure_now + timedelta(minutes=2),
+                )
+                assert len(claims) == 1
+                assert claims[0].retry_count == 0
+                await resumed_session.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_graph_projection_newer_revision_resets_terminal_failure() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            now = datetime(2026, 8, 16, tzinfo=UTC)
+            state_id = "gproj_newer_revision"
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add(
+                    GraphProjectionState(
+                        state_id=state_id,
+                        resource_type="job",
+                        resource_id="job_projection_newer_revision",
+                        desired_revision_no=1,
+                        desired_revision_id="rev_1",
+                        synced_revision_no=0,
+                        status=GraphProjectionStatus.FAILED.value,
+                        retry_count=3,
+                        next_retry_at=None,
+                        last_error="RuntimeError: old projection failure",
+                        updated_at=now,
+                        created_at=now,
+                    )
+                )
+                await seed_session.commit()
+
+            async with session_factory() as update_session:
+                await _set_search_path(update_session, quoted_schema)
+                state = await ExtractionRepository(
+                    update_session
+                ).upsert_graph_projection_state(
+                    job_id="job_projection_newer_revision",
+                    revision_no=2,
+                    revision_id="rev_2",
+                )
+                assert state.status == GraphProjectionStatus.PENDING.value
+                assert state.retry_count == 0
+                assert state.next_retry_at is None
+                assert state.last_error is None
+                await update_session.commit()
+
+            async with session_factory() as claim_session:
+                await _set_search_path(claim_session, quoted_schema)
+                state = await claim_session.get(GraphProjectionState, state_id)
+                assert state is not None
+                assert state.desired_revision_no == 2
+                assert state.desired_revision_id == "rev_2"
+                claims = await ExtractionRepository(
+                    claim_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-1",
+                    lease_duration=timedelta(minutes=5),
+                    now=now + timedelta(minutes=1),
+                )
+                assert len(claims) == 1
+                assert claims[0].desired_revision_no == 2
+                assert claims[0].retry_count == 0
+                await claim_session.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_graph_projection_stale_completion_preserves_newer_desired() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            initial_now = datetime(2026, 8, 16, tzinfo=UTC)
+            state_id = "gproj_stale_completion"
+            resource_id = "job_projection_stale_completion"
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add(
+                    GraphProjectionState(
+                        state_id=state_id,
+                        resource_type="job",
+                        resource_id=resource_id,
+                        desired_revision_no=1,
+                        desired_revision_id="rev_1",
+                        synced_revision_no=0,
+                        status=GraphProjectionStatus.PENDING.value,
+                        updated_at=initial_now,
+                        created_at=initial_now,
+                    )
+                )
+                await seed_session.commit()
+
+            async with session_factory() as claim_session:
+                await _set_search_path(claim_session, quoted_schema)
+                claims = await ExtractionRepository(
+                    claim_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-1",
+                    lease_duration=timedelta(minutes=5),
+                    now=initial_now,
+                )
+                assert len(claims) == 1
+                claim = claims[0]
+                await claim_session.commit()
+
+            async with session_factory() as update_session:
+                await _set_search_path(update_session, quoted_schema)
+                await ExtractionRepository(
+                    update_session
+                ).upsert_graph_projection_state(
+                    job_id=resource_id,
+                    revision_no=2,
+                    revision_id="rev_2",
+                )
+                await update_session.commit()
+
+            async with session_factory() as finalize_session:
+                await _set_search_path(finalize_session, quoted_schema)
+                marked = await ExtractionRepository(
+                    finalize_session
+                ).mark_graph_projection_synced(
+                    claim,
+                    synced_revision_no=1,
+                    now=initial_now + timedelta(minutes=1),
+                )
+                assert marked is True
+                await finalize_session.commit()
+
+            async with session_factory() as verification_session:
+                await _set_search_path(verification_session, quoted_schema)
+                state = await verification_session.get(GraphProjectionState, state_id)
+                assert state is not None
+                assert state.desired_revision_no == 2
+                assert state.synced_revision_no == 1
+                assert state.status == GraphProjectionStatus.PENDING.value
+                assert state.retry_count == 0
+                assert state.locked_by is None
+                assert state.locked_until is None
+                claims = await ExtractionRepository(
+                    verification_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-2",
+                    lease_duration=timedelta(minutes=5),
+                    now=initial_now + timedelta(minutes=1),
+                )
+                assert len(claims) == 1
+                assert claims[0].desired_revision_no == 2
+                await verification_session.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_graph_projection_sweep_stops_legacy_exhausted_states() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            now = datetime(2026, 8, 16, tzinfo=UTC)
+            state_id = "gproj_legacy_exhausted"
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add(
+                    GraphProjectionState(
+                        state_id=state_id,
+                        resource_type="job",
+                        resource_id="job_projection_legacy_exhausted",
+                        desired_revision_no=3,
+                        desired_revision_id="rev_3",
+                        synced_revision_no=2,
+                        status=GraphProjectionStatus.PENDING.value,
+                        retry_count=10,
+                        next_retry_at=now - timedelta(seconds=1),
+                        last_error="CypherSyntaxError: old failure",
+                        updated_at=now,
+                        created_at=now,
+                    )
+                )
+                await seed_session.commit()
+
+            async with session_factory() as sweep_session:
+                await _set_search_path(sweep_session, quoted_schema)
+                transitioned = await ExtractionRepository(
+                    sweep_session
+                ).fail_exhausted_graph_projection_states(
+                    max_retries=10,
+                    now=now,
+                )
+                assert transitioned == 1
+                await sweep_session.commit()
+
+            async with session_factory() as verification_session:
+                await _set_search_path(verification_session, quoted_schema)
+                state = await verification_session.get(GraphProjectionState, state_id)
+                assert state is not None
+                assert state.status == GraphProjectionStatus.FAILED.value
+                assert state.next_retry_at is None
+                assert state.last_error == "CypherSyntaxError: old failure"
+                assert not await ExtractionRepository(
+                    verification_session
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-1",
+                    lease_duration=timedelta(minutes=5),
+                    now=now + timedelta(days=1),
+                )
+                await verification_session.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_graph_projection_worker_marks_terminal_failure() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (
+            base_settings,
+            engine,
+            quoted_schema,
+        ):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            now = datetime(2026, 8, 16, tzinfo=UTC)
+            state_id = "gproj_worker_terminal"
+            resource_id = "job_projection_worker_terminal"
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add(
+                    GraphProjectionState(
+                        state_id=state_id,
+                        resource_type="job",
+                        resource_id=resource_id,
+                        desired_revision_no=1,
+                        desired_revision_id="rev_1",
+                        synced_revision_no=0,
+                        status=GraphProjectionStatus.PENDING.value,
+                        updated_at=now,
+                        created_at=now,
+                    )
+                )
+                await seed_session.commit()
+
+            @asynccontextmanager
+            async def worker_session() -> AsyncIterator[AsyncSession]:
+                async with session_factory() as session:
+                    await _set_search_path(session, quoted_schema)
+                    yield session
+
+            class FailingNeo4jSession:
+                async def __aenter__(self) -> FailingNeo4jSession:
+                    return self
+
+                async def __aexit__(self, *_args: object) -> None:
+                    return None
+
+                async def execute_write(self, callback: object) -> None:
+                    await callback(object())  # type: ignore[operator]
+
+            class FailingGraphRepository:
+                async def replace_job_projections_batch(
+                    self,
+                    _projections: tuple[JobGraphProjection, ...],
+                ) -> None:
+                    raise ConnectionError("Neo4j unavailable")
+
+            projection_repository = MagicMock()
+            projection_repository.get_current_job_projection = AsyncMock(
+                return_value=JobGraphProjection(
+                    job_id=resource_id,
+                    job_version_id="jobv_projection_worker_terminal",
+                    version=1,
+                    normalized_name="projection-worker-test",
+                    job_name="Projection Worker Test",
+                    definition="Test graph projection retry boundary.",
+                    field="other",
+                    level="junior",
+                    status="published",
+                    confidence=1.0,
+                    published_at=now,
+                    skills=(),
+                    projection_revision=1,
+                )
+            )
+            worker = GraphProjectionWorker(
+                worker_session,  # type: ignore[arg-type]
+                FailingNeo4jSession,  # type: ignore[arg-type]
+                base_settings.model_copy(
+                    update={
+                        "graph_sync_max_retries": 1,
+                        "graph_projection_batch_size": 1,
+                    }
+                ),
+                projection_repository_factory=lambda _session: projection_repository,
+                graph_repository_factory=lambda _transaction: FailingGraphRepository(),
+                worker_id="projection-worker-terminal",
+            )
+
+            assert await worker.run_once() is True
+            assert await worker.run_once() is False
+
+            async with session_factory() as verification_session:
+                await _set_search_path(verification_session, quoted_schema)
+                state = await verification_session.get(GraphProjectionState, state_id)
+                assert state is not None
+                assert state.status == GraphProjectionStatus.FAILED.value
+                assert state.retry_count == 1
+                assert state.next_retry_at is None
+                assert state.locked_by is None
+                assert state.locked_until is None
+                assert state.last_error == "ConnectionError: Neo4j unavailable"
+                assert worker.metrics == {
+                    "claimed": 1,
+                    "batches": 0,
+                    "succeeded": 0,
+                    "failed": 1,
+                    "lease_reclaimed": 0,
+                }
+                await verification_session.rollback()
 
     asyncio.run(exercise())
 

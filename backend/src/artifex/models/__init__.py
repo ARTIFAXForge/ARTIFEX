@@ -41,9 +41,13 @@ from artifex.models.enums import (
 )
 from artifex.models.extraction import (
     Evidence,
+    ExtractionRevision,
+    ExtractionRevisionIdempotency,
+    ExtractionRevisionSource,
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.import_task import (
@@ -135,8 +139,13 @@ __all__ = [
     "ReviewStatus",
     "SkillCategory",
     "Evidence",
+    "ExtractionRevision",
+    "ExtractionRevisionIdempotency",
+    "ExtractionRevisionSource",
     "ExtractionRun",
     "ExtractionStatus",
+    "GraphProjectionState",
+    "GraphProjectionStatus",
     "GraphSnapshot",
     "Job",
     "JobSkillEvidence",

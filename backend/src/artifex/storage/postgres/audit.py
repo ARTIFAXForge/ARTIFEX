@@ -143,6 +143,41 @@ class AuditLogRepository:
         self._session.add(audit_log)
         return audit_log
 
+    def record_extraction_revision(
+        self,
+        *,
+        job_id: str,
+        revision_id: str,
+        source: str,
+        before_revision_id: str | None,
+        diff: dict[str, Any],
+        change_reason: str | None,
+        actor_id: str | None,
+        request_id: str | None,
+        actor_type: str | None = "user",
+    ) -> AuditLog:
+        audit_log = AuditLog(
+            actor_type=actor_type,
+            actor_id=actor_id,
+            action="extraction_revision.created",
+            resource_type="extraction_revision",
+            resource_id=revision_id,
+            before_data={
+                "job_id": job_id,
+                "revision_id": before_revision_id,
+            },
+            after_data={
+                "job_id": job_id,
+                "revision_id": revision_id,
+                "source": source,
+                "diff": diff,
+                "change_reason": change_reason,
+            },
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
     def record_resume_skill_candidate_review(
         self,
         *,

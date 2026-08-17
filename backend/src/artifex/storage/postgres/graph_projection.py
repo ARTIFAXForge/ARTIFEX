@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -249,6 +250,38 @@ class GraphProjectionRepository:
                     evidences=tuple(evidence_by_relation[str(row["edge_id"])]),
                 )
                 for row in relation_rows
+            ),
+        )
+
+    async def get_current_job_projection(
+        self,
+        job_id: str,
+    ) -> JobGraphProjection:
+        current = (
+            await self._session.execute(
+                select(
+                    Job.current_extraction_revision_id,
+                    Job.extraction_revision_no,
+                    JobVersion.job_version_id,
+                )
+                .join(JobVersion, JobVersion.job_id == Job.job_id)
+                .where(
+                    Job.job_id == job_id,
+                    JobVersion.version == Job.current_version,
+                )
+            )
+        ).mappings().one_or_none()
+        if current is None or current["current_extraction_revision_id"] is None:
+            raise GraphProjectionNotFoundError(
+                f"岗位当前抽取版本不存在: {job_id}"
+            )
+        projection = await self.get_published_job_projection(
+            str(current["job_version_id"])
+        )
+        return replace(
+            projection,
+            projection_revision=int(
+                current["extraction_revision_no"] or projection.version
             ),
         )
 

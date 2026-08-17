@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,8 +56,9 @@ class JobSkillRepository:
                 normalized_name=normalized_name,
                 field=field,
                 level=level,
-                status=ReviewStatus.DRAFT.value,
+                status=ReviewStatus.PUBLISHED.value,
                 current_version=1,
+                published_version=1,
             )
             .on_conflict_do_nothing(index_elements=[Job.job_id])
             .returning(Job.job_id)
@@ -69,10 +72,11 @@ class JobSkillRepository:
             if job.identity_type != "source_posting":
                 raise ValueError(f"岗位 ID {job_id} 已被非导入岗位占用")
             job.current_version += 1
+            job.published_version = job.current_version
             job.normalized_name = normalized_name
             job.field = field
             job.level = level
-            job.status = ReviewStatus.DRAFT.value
+            job.status = ReviewStatus.PUBLISHED.value
 
         version = JobVersion(
             job_version_id=job_version_id,
@@ -81,7 +85,8 @@ class JobSkillRepository:
             job_name=job_name,
             definition=definition,
             confidence=confidence,
-            review_status=ReviewStatus.DRAFT.value,
+            review_status=ReviewStatus.PUBLISHED.value,
+            published_at=datetime.now(UTC),
         )
         self._session.add(version)
         await self._session.flush()
@@ -119,7 +124,7 @@ class JobSkillRepository:
                 name=name,
                 normalized_name=normalized_name,
                 category=category,
-                status=ReviewStatus.DRAFT.value,
+                status=ReviewStatus.PUBLISHED.value,
             )
             .on_conflict_do_nothing()
         )
@@ -145,6 +150,8 @@ class JobSkillRepository:
             if merged_target is None:
                 raise ValueError("抽取技能的合并目标无效")
             skill = merged_target
+        if skill.status != ReviewStatus.PUBLISHED.value:
+            skill.status = ReviewStatus.PUBLISHED.value
         return skill
 
     async def add_job_version_source(

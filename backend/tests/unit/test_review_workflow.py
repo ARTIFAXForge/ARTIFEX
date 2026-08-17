@@ -1,22 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import yaml
-from fastapi.responses import JSONResponse
 
-from artifex.api.routers.reviews import transition_review_item
-from artifex.api.schemas.review import ReviewTransitionRequest
-from artifex.core.middleware import request_id_var
 from artifex.main import create_app
-from artifex.identity.permissions import WorkspaceRole
-from artifex.identity.types import Principal, WorkspaceContext
 from artifex.models.audit import AuditLog
 from artifex.models.enums import (
     ReviewAction,
@@ -27,7 +19,6 @@ from artifex.models.job import Job, JobVersion
 from artifex.models.occupation_field import OccupationField
 from artifex.models.skill import Skill
 from artifex.ontology.review_workflow import (
-    ReviewItemNotFoundError,
     ReviewNoteRequiredError,
     ReviewStatusConflictError,
     ReviewTransitionCommand,
@@ -471,103 +462,21 @@ def test_repository_returns_job_versions_archived_by_new_publication() -> None:
     assert "RETURNING job_versions.job_version_id" in compiled
 
 
-def test_transition_endpoint_returns_shared_contract_and_maps_errors() -> None:
-    service = MagicMock(spec=ReviewWorkflowService)
-    service.transition = AsyncMock(
-        return_value=ReviewTransitionResult(
-            resource_type=ReviewResourceType.SKILL,
-            resource_id="skill_python",
-            action=ReviewAction.APPROVE,
-            from_status=ReviewStatus.NEEDS_REVIEW,
-            status=ReviewStatus.APPROVED,
-            allowed_actions=(ReviewAction.PUBLISH, ReviewAction.WITHDRAW),
-            audit_id="audit_review_001",
-        )
-    )
-    payload = ReviewTransitionRequest(
-        action=ReviewAction.APPROVE,
-        expected_status=ReviewStatus.NEEDS_REVIEW,
-        note="审核通过",
-    )
-    request = SimpleNamespace(
-        state=SimpleNamespace(
-            principal=Principal(
-                auth_kind="session",
-                actor_id="reviewer@example.com",
-                user_id="reviewer@example.com",
-            ),
-            workspace_context=WorkspaceContext(
-                workspace_id="ws_default",
-                organization_id="org_default",
-                role=WorkspaceRole.REVIEWER,
-                reviewer_can_run_agent=False,
-            ),
-        )
-    )
-
-    token = request_id_var.set("req_review_transition_001")
-    try:
-        response = asyncio.run(
-            transition_review_item(
-                ReviewResourceType.SKILL,
-                "skill_python",
-                payload,
-                request,  # type: ignore[arg-type]
-                service,
-            )
-        )
-    finally:
-        request_id_var.reset(token)
-
-    assert response["data"] == {
-        "resource_type": "skill",
-        "resource_id": "skill_python",
-        "action": "approve",
-        "from_status": "needs_review",
-        "status": "approved",
-        "allowed_actions": ["publish", "withdraw"],
-        "audit_id": "audit_review_001",
-    }
-    command = service.transition.await_args.args[0]
-    assert command.request_id == "req_review_transition_001"
-    assert command.actor_id == "reviewer@example.com"
-
-    service.transition = AsyncMock(
-        side_effect=ReviewItemNotFoundError("missing")
-    )
-    missing = asyncio.run(
-        transition_review_item(
-            ReviewResourceType.SKILL,
-            "missing",
-            payload,
-            request,  # type: ignore[arg-type]
-            service,
-        )
-    )
-    assert isinstance(missing, JSONResponse)
-    assert missing.status_code == 404
-    assert json.loads(missing.body)["error"]["code"] == (
-        "REVIEW_ITEM_NOT_FOUND"
-    )
-
-
-def test_runtime_and_static_contract_expose_only_shared_review_routes() -> None:
+def test_runtime_and_static_contract_remove_review_routes() -> None:
     runtime_paths = create_app().openapi()["paths"]
     static_paths = yaml.safe_load(
         (ROOT / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
     )["paths"]
 
-    assert "/api/v1/review-items" in runtime_paths
-    assert (
-        "/api/v1/review-items/{resource_type}/{resource_id}/transitions"
-        in runtime_paths
-    )
-    assert "/review-items" in static_paths
-    assert "/review-items/{resource_type}/{resource_id}/transitions" in static_paths
-    for old_path in (
-        "/api/v1/jobs/{job_id}/publish",
-        "/api/v1/skills/{skill_id}/publish",
-        "/api/v1/fields/{code}/publish",
-        "/api/v1/fields/{code}/archive",
-    ):
-        assert old_path not in runtime_paths
+    assert "/api/v1/review-items" not in runtime_paths
+    assert "/api/v1/review-items/{resource_type}/{resource_id}/transitions" not in runtime_paths
+    assert "/review-items" not in static_paths
+    assert "/review-items/{resource_type}/{resource_id}/transitions" not in static_paths
+    assert "/api/v1/jobs/{job_id}/archive" in runtime_paths
+    assert "/api/v1/jobs/{job_id}/unarchive" in runtime_paths
+    assert "/api/v1/skills/{skill_id}/archive" in runtime_paths
+    assert "/api/v1/skills/{skill_id}/unarchive" in runtime_paths
+    assert "/api/v1/fields/{code}/archive" in runtime_paths
+    assert "/api/v1/fields/{code}/unarchive" in runtime_paths
+    assert "/api/v1/resumes/{resume_id}/unarchive" in runtime_paths
+    assert "/api/v1/resume-skills/{resume_skill_id}/unarchive" in runtime_paths

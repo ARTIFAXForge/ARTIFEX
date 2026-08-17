@@ -45,6 +45,18 @@ class OccupationFieldResult:
 
 
 @dataclass(frozen=True, slots=True)
+class OccupationFieldArchiveResult:
+    code: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class OccupationFieldUnarchiveResult:
+    code: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
 class OccupationFieldPageResult:
     items: list[OccupationFieldResult]
     page: int
@@ -78,7 +90,7 @@ class OccupationFieldService:
             code=command.code,
             display_name=command.display_name,
             description=command.description,
-            status=ReviewStatus.DRAFT.value,
+            status=ReviewStatus.PUBLISHED.value,
         )
         try:
             self._repository.add(field)
@@ -122,10 +134,7 @@ class OccupationFieldService:
         field = await self._repository.get_for_update(code)
         if field is None:
             raise OccupationFieldNotFoundError(code)
-        if field.status not in {
-            ReviewStatus.DRAFT.value,
-            ReviewStatus.REJECTED.value,
-        }:
+        if field.status == ReviewStatus.ARCHIVED.value:
             raise OccupationFieldTransitionError(
                 f"状态为 {field.status!r} 的领域不能修改"
             )
@@ -133,18 +142,47 @@ class OccupationFieldService:
             field.display_name = command.display_name
         if command.description_provided:
             field.description = command.description
-        if field.status == ReviewStatus.REJECTED.value:
-            field.status = ReviewStatus.DRAFT.value
+        field.status = ReviewStatus.PUBLISHED.value
         await self._repository.flush()
         return self._result(field)
+
+    async def archive(self, code: str) -> OccupationFieldArchiveResult:
+        field = await self._repository.get_for_update(code)
+        if field is None:
+            raise OccupationFieldNotFoundError(code)
+        field.status = ReviewStatus.ARCHIVED.value
+        await self._repository.flush()
+        return OccupationFieldArchiveResult(code=field.code, status=field.status)
+
+    async def unarchive(self, code: str) -> OccupationFieldUnarchiveResult:
+        field = await self._repository.get_for_update(code)
+        if field is None:
+            raise OccupationFieldNotFoundError(code)
+        if field.status == ReviewStatus.PUBLISHED.value:
+            return OccupationFieldUnarchiveResult(
+                code=field.code,
+                status=field.status,
+            )
+        if field.status != ReviewStatus.ARCHIVED.value:
+            raise OccupationFieldTransitionError(
+                f"状态为 {field.status!r} 的领域不能取消归档"
+            )
+        field.status = ReviewStatus.PUBLISHED.value
+        await self._repository.flush()
+        return OccupationFieldUnarchiveResult(
+            code=field.code,
+            status=field.status,
+        )
 
 __all__ = [
     "CreateOccupationFieldCommand",
     "OccupationFieldAlreadyExistsError",
+    "OccupationFieldArchiveResult",
     "OccupationFieldNotFoundError",
     "OccupationFieldPageResult",
     "OccupationFieldResult",
     "OccupationFieldService",
     "OccupationFieldTransitionError",
+    "OccupationFieldUnarchiveResult",
     "UpdateOccupationFieldCommand",
 ]

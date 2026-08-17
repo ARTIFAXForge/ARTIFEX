@@ -7,18 +7,24 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
-from artifex.api.routers.skills import merge_skills as merge_skills_endpoint
+from artifex.api.routers.skills import (
+    merge_skills as merge_skills_endpoint,
+    unarchive_skill as unarchive_skill_endpoint,
+)
 from artifex.api.schemas.skill import CreateSkillRequest
 from artifex.api.schemas.skill import MergeSkillsRequest
 from artifex.identity.types import Principal
 from artifex.main import create_app
+from artifex.models.enums import ReviewStatus
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
     MergeSkillsCommand,
     SkillConflictError,
     SkillMergeInProgressError,
+    SkillNotFoundError,
     SkillService,
+    SkillTransitionError,
     SkillValidationError,
 )
 from artifex.storage.postgres.skills import MergeStats, SkillRepository
@@ -39,6 +45,8 @@ class FakeSkillRepository:
         self.created_skill: Skill | None = None
         self.created_aliases: list[SkillAlias] = []
         self.merged: tuple[str, list[str]] | None = None
+        self.skill_for_update: Skill | None = None
+        self.flush_count = 0
 
     async def try_lock_resolution_run(self) -> bool:
         self.resolution_run_lock_attempts += 1
@@ -58,6 +66,12 @@ class FakeSkillRepository:
         self.created_skill = skill
         self.created_aliases = aliases
         return skill
+
+    async def get_skill_for_update(self, _skill_id: str) -> Skill | None:
+        return self.skill_for_update
+
+    async def flush(self) -> None:
+        self.flush_count += 1
 
     async def merge_skills(
         self,
@@ -114,6 +128,14 @@ class FakeAuditLogRepository:
 class FakeOutboxRepository:
     def __init__(self) -> None:
         self.skill_merged: tuple[str, list[str], str] | None = None
+        self.skill_archived: str | None = None
+        self.skill_published: str | None = None
+
+    def enqueue_skill_archived(self, skill_id: str) -> None:
+        self.skill_archived = skill_id
+
+    def enqueue_skill_published(self, skill_id: str) -> None:
+        self.skill_published = skill_id
 
     def enqueue_skill_merged(
         self,
@@ -162,7 +184,7 @@ def test_create_skill_normalizes_names_and_preserves_aliases() -> None:
         )
     )
 
-    assert result.status == "draft"
+    assert result.status == "published"
     assert repository.locked_names == {"python", "py", "python 3"}
     assert repository.created_skill is not None
     assert repository.created_skill.normalized_name == "python"
@@ -170,6 +192,138 @@ def test_create_skill_normalizes_names_and_preserves_aliases() -> None:
         "py",
         "python 3",
     ]
+
+
+def test_archive_skill_sets_archived_status_and_enqueues_outbox_event() -> None:
+    service, repository, _, outbox = make_service()
+    skill = Skill(
+        skill_id="skill_python",
+        name="Python",
+        normalized_name="python",
+        category="software_development",
+        status=ReviewStatus.PUBLISHED.value,
+    )
+    repository.skill_for_update = skill
+
+    result = asyncio.run(service.archive_skill(skill.skill_id))
+
+    assert result.skill_id == skill.skill_id
+    assert result.status == ReviewStatus.ARCHIVED.value
+    assert skill.status == ReviewStatus.ARCHIVED.value
+    assert repository.flush_count == 1
+    assert outbox.skill_archived == skill.skill_id
+
+
+def test_archive_skill_is_idempotent_for_an_already_archived_skill() -> None:
+    service, repository, _, outbox = make_service()
+    skill = Skill(
+        skill_id="skill_archived",
+        name="Archived skill",
+        normalized_name="archived skill",
+        category="software_development",
+        status=ReviewStatus.ARCHIVED.value,
+    )
+    repository.skill_for_update = skill
+
+    result = asyncio.run(service.archive_skill(skill.skill_id))
+
+    assert result.status == ReviewStatus.ARCHIVED.value
+    assert repository.flush_count == 1
+    assert outbox.skill_archived is None
+
+
+def test_archive_skill_rejects_a_missing_skill() -> None:
+    service, _, _, _ = make_service()
+
+    with pytest.raises(SkillNotFoundError):
+        asyncio.run(service.archive_skill("skill_missing"))
+
+
+def test_unarchive_skill_publishes_and_enqueues_outbox_event() -> None:
+    service, repository, _, outbox = make_service()
+    skill = Skill(
+        skill_id="skill_archived",
+        name="Archived skill",
+        normalized_name="archived skill",
+        category="software_development",
+        status=ReviewStatus.ARCHIVED.value,
+    )
+    repository.skill_for_update = skill
+
+    result = asyncio.run(service.unarchive_skill(skill.skill_id))
+
+    assert result.skill_id == skill.skill_id
+    assert result.status == ReviewStatus.PUBLISHED.value
+    assert skill.status == ReviewStatus.PUBLISHED.value
+    assert repository.flush_count == 1
+    assert outbox.skill_published == skill.skill_id
+
+
+def test_unarchive_skill_is_idempotent_for_a_published_skill() -> None:
+    service, repository, _, outbox = make_service()
+    skill = Skill(
+        skill_id="skill_published",
+        name="Published skill",
+        normalized_name="published skill",
+        category="software_development",
+        status=ReviewStatus.PUBLISHED.value,
+    )
+    repository.skill_for_update = skill
+
+    result = asyncio.run(service.unarchive_skill(skill.skill_id))
+
+    assert result.status == ReviewStatus.PUBLISHED.value
+    assert repository.flush_count == 0
+    assert outbox.skill_published is None
+
+
+def test_unarchive_skill_rejects_a_merged_source_skill() -> None:
+    service, repository, _, outbox = make_service()
+    skill = Skill(
+        skill_id="skill_merged_source",
+        name="Merged source",
+        normalized_name="merged source",
+        category="software_development",
+        status=ReviewStatus.ARCHIVED.value,
+        merged_into_skill_id="skill_target",
+    )
+    repository.skill_for_update = skill
+
+    with pytest.raises(SkillTransitionError, match="合并的来源技能"):
+        asyncio.run(service.unarchive_skill(skill.skill_id))
+
+    assert repository.flush_count == 0
+    assert outbox.skill_published is None
+
+
+def test_unarchive_skill_rejects_a_non_archived_skill() -> None:
+    service, repository, _, _ = make_service()
+    skill = Skill(
+        skill_id="skill_draft",
+        name="Draft skill",
+        normalized_name="draft skill",
+        category="software_development",
+        status=ReviewStatus.DRAFT.value,
+    )
+    repository.skill_for_update = skill
+
+    with pytest.raises(SkillTransitionError, match="不能取消归档"):
+        asyncio.run(service.unarchive_skill(skill.skill_id))
+
+
+def test_unarchive_endpoint_maps_transition_conflict() -> None:
+    service = MagicMock()
+    service.unarchive_skill = AsyncMock(
+        side_effect=SkillTransitionError("已合并的来源技能不能取消归档")
+    )
+
+    response = asyncio.run(
+        unarchive_skill_endpoint("skill_source", service)
+    )
+
+    assert response.status_code == 409
+    payload = json.loads(response.body)
+    assert payload["error"]["code"] == "SKILL_INVALID_TRANSITION"
 
 
 @pytest.mark.parametrize(
@@ -364,6 +518,15 @@ def _request_with_principal() -> MagicMock:
         user_id="usr_editor",
     )
     return request
+
+
+def test_skill_repository_flush_delegates_to_session() -> None:
+    session = MagicMock()
+    session.flush = AsyncMock()
+
+    asyncio.run(SkillRepository(session).flush())
+
+    session.flush.assert_awaited_once_with()
 
 
 def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> None:

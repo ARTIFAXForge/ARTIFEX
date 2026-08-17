@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -109,6 +110,35 @@ def test_graph_repository_uses_checked_in_idempotent_query_and_parameters() -> N
     assert parameters["workspace_id"] == "ws_default"
     assert parameters["skills"][0]["evidence_ids"] == ["ev_001"]
     assert transaction.results[0].consumed is True
+
+
+def test_graph_repository_writes_revision_guarded_batches() -> None:
+    transaction = FakeTransaction()
+    batch_projection = replace(projection(), projection_revision=7)
+
+    asyncio.run(
+        Neo4jGraphRepository(transaction).replace_job_projections_batch(
+            (batch_projection,)
+        )
+    )
+
+    query, parameters = transaction.calls[0]
+    assert "UNWIND $jobs AS job_data" in query
+    assert "projection_revision" in query
+    assert "job.projected_at = datetime()\nWITH job, job_data\nCALL (job)" in query
+    assert (
+        "SET field_relationship.job_version_id = job_data.job_version_id\n"
+        "WITH job,\n"
+        "     job_data,\n"
+        "     old_evidence_ids,\n"
+        "     old_field_codes,\n"
+        "     old_source_ids,\n"
+        "     removed_relationship_count\n"
+        "CALL (job, job_data)"
+    ) in query
+    assert parameters["jobs"][0]["workspace_id"] == "ws_default"
+    assert parameters["jobs"][0]["projection_revision"] == 7
+    assert parameters["jobs"][0]["skills"][0]["skill_id"] == "skill_python"
 
 
 def test_graph_repository_can_delete_job_and_skills_and_clear_graph() -> None:

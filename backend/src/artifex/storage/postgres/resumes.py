@@ -34,7 +34,6 @@ class ResumeParseClaim:
     object_key: str
     file_name: str
     media_type: str
-    skill_review_mode: str
     workspace_id: str = DEFAULT_WORKSPACE_ID
 
 
@@ -79,6 +78,13 @@ class ResumeRepository:
                 Resume.resume_id == resume_id,
                 Resume.deleted_at.is_(None),
             )
+        )
+
+    async def get_for_update(self, resume_id: str) -> Resume | None:
+        return await self._session.scalar(
+            select(Resume)
+            .where(Resume.resume_id == resume_id)
+            .with_for_update()
         )
 
     async def get_latest_run(self, resume_id: str) -> ResumeParseRun | None:
@@ -304,6 +310,56 @@ class ResumeRepository:
             select(ResumeSkill).where(ResumeSkill.normalized_name == normalized_name)
         )
 
+    async def get_resume_skill_for_update(
+        self, resume_skill_id: str
+    ) -> ResumeSkill | None:
+        return await self._session.scalar(
+            select(ResumeSkill)
+            .where(ResumeSkill.resume_skill_id == resume_skill_id)
+            .with_for_update()
+        )
+
+    async def get_or_create_auto_skill(
+        self,
+        *,
+        resume_skill_id: str,
+        name: str,
+        normalized_name: str,
+        category: str,
+    ) -> ResumeSkill:
+        insert_statement = (
+            postgresql_insert(ResumeSkill)
+            .values(
+                resume_skill_id=resume_skill_id,
+                name=name,
+                normalized_name=normalized_name,
+                category=category,
+                source="resume_extraction_auto",
+                is_active=True,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[
+                    ResumeSkill.workspace_id,
+                    ResumeSkill.normalized_name,
+                ]
+            )
+            .returning(ResumeSkill.resume_skill_id)
+        )
+        created_id = await self._session.scalar(insert_statement)
+        lookup = (
+            ResumeSkill.resume_skill_id == created_id
+            if created_id is not None
+            else ResumeSkill.normalized_name == normalized_name
+        )
+        skill = await self._session.scalar(
+            select(ResumeSkill).where(lookup).with_for_update()
+        )
+        if skill is None:
+            raise RuntimeError(
+                "自动创建简历技能后无法读取技能记录: " f"{normalized_name}"
+            )
+        return skill
+
     def add_skill(self, skill: ResumeSkill) -> None:
         self._session.add(skill)
 
@@ -386,7 +442,6 @@ class ResumeRepository:
             object_key=resume.object_key,
             file_name=resume.original_file_name,
             media_type=resume.detected_content_type,
-            skill_review_mode=run.skill_review_mode,
             workspace_id=resume.workspace_id or DEFAULT_WORKSPACE_ID,
         )
 
@@ -462,7 +517,5 @@ __all__ = [
     "ResumeParseClaim",
     "ResumeRepository",
     "ResumeSkillCandidateEvidenceRow",
-    "ResumeSkillReviewCandidateRow",
-    "ResumeSkillReviewCandidateState",
     "_owns_claim",
 ]
