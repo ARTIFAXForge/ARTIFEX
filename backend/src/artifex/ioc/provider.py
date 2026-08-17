@@ -29,10 +29,7 @@ from artifex.agent.action_service import AgentActionService
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.runtime import DurableAgentGraphRunner
-from artifex.agent.stream import (
-    AgentWorkspaceEventQueryService,
-    AgentWorkspaceEventReader,
-)
+from artifex.agent.stream import AgentWorkspaceEventReader
 from artifex.agent.worker import AgentWorker, GraphAttemptRunner
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
@@ -576,13 +573,6 @@ class AppProvider(Provider):
             auth_mode=settings.auth_mode,
             dev_workspace_id=settings.auth_dev_workspace_id,
         )
-
-    @provide(scope=Scope.REQUEST)
-    def provide_agent_workspace_event_query_service(
-        self,
-        repository: AgentControlRepository,
-    ) -> AgentWorkspaceEventQueryService:
-        return AgentWorkspaceEventQueryService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_import_service(
