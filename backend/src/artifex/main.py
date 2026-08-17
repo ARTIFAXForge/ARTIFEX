@@ -41,6 +41,7 @@ from artifex.core.middleware import (
     RequestLoggingMiddleware,
 )
 from artifex.core.settings import Settings
+from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     BootstrapCredentialsLogHandler,
@@ -63,6 +64,7 @@ async def lifespan(
     import_worker: ImportWorker | None = None
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
+    graph_projection_worker: GraphProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
     agent_worker: AgentWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
@@ -192,6 +194,7 @@ async def lifespan(
             import_worker = await container.get(ImportWorker)
             skill_resolution_worker = await container.get(SkillResolutionWorker)
             graph_sync_worker = await container.get(GraphSyncWorker)
+            graph_projection_worker = await container.get(GraphProjectionWorker)
             resume_worker = await container.get(ResumeWorker)
             worker_tasks.extend(
                 (
@@ -206,6 +209,10 @@ async def lifespan(
                     asyncio.create_task(
                         graph_sync_worker.run(),
                         name="artifex-graph-sync-worker",
+                    ),
+                    asyncio.create_task(
+                        graph_projection_worker.run(),
+                        name="artifex-graph-projection-worker",
                     ),
                     asyncio.create_task(
                         resume_worker.run(),
@@ -232,6 +239,8 @@ async def lifespan(
                 skill_resolution_worker.stop()
             if graph_sync_worker is not None:
                 graph_sync_worker.stop()
+            if graph_projection_worker is not None:
+                graph_projection_worker.stop()
             if resume_worker is not None:
                 resume_worker.stop()
             for worker_task in worker_tasks:

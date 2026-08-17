@@ -21,15 +21,15 @@ tags:
   - name: fields
     description: 动态岗位领域字典
   - name: jobs
-    description: 岗位定义、人工优化和发布
+    description: 岗位定义、人工优化、即时生效和归档
+  - name: extraction
+    description: AI 抽取完整快照、人工修订、历史版本与恢复；不包含逐字段审核
   - name: emerging-jobs
     description: 新岗位发现
   - name: evolution
     description: 既有岗位能力动态演化
   - name: skills
     description: 技能词典和同义归一
-  - name: review
-    description: 岗位版本、技能和领域共用的审核工作流
   - name: graphs
     description: 岗位能力图谱、全景图谱和快照
   - name: resumes
@@ -1284,7 +1284,7 @@ paths:
           $ref: "#/components/responses/ValidationError"
     post:
       tags: [fields]
-      summary: 创建领域草稿
+      summary: 创建领域并立即生效
       operationId: createOccupationField
       requestBody:
         required: true
@@ -1294,7 +1294,7 @@ paths:
               $ref: "#/components/schemas/CreateOccupationFieldRequest"
       responses:
         "201":
-          description: 领域草稿创建成功
+          description: 领域创建并生效成功
           content:
             application/json:
               schema:
@@ -1356,80 +1356,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /review-items:
-    get:
-      tags: [review]
-      summary: 查询统一审核队列
-      operationId: listReviewItems
-      parameters:
-        - $ref: "#/components/parameters/Page"
-        - $ref: "#/components/parameters/PageSize"
-        - name: resource_type
-          in: query
-          schema:
-            $ref: "#/components/schemas/ReviewResourceType"
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/ReviewStatus"
-      responses:
-        "200":
-          description: 审核资源分页列表
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReviewItemListResponse"
-              examples:
-                default:
-                  externalValue: ./examples/review-item-list.json
-        "400":
-          $ref: "#/components/responses/ValidationError"
-
-  /review-items/{resource_type}/{resource_id}/transitions:
+  /fields/{code}/archive:
     post:
-      tags: [review]
-      summary: 执行一次审核状态迁移
-      operationId: transitionReviewItem
+      tags: [fields]
+      summary: 归档领域
+      operationId: archiveOccupationField
       parameters:
-        - name: resource_type
-          in: path
-          required: true
-          schema:
-            $ref: "#/components/schemas/ReviewResourceType"
-        - name: resource_id
-          in: path
-          required: true
-          schema:
-            type: string
-            minLength: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ReviewTransitionRequest"
-            examples:
-              approve:
-                value:
-                  action: approve
-                  expected_status: needs_review
-                  note: 证据完整，审核通过
+        - $ref: "#/components/parameters/FieldCode"
       responses:
         "200":
-          description: 状态迁移成功
+          description: 领域已归档
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReviewTransitionResponse"
-              examples:
-                default:
-                  externalValue: ./examples/review-transition-response.json
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                $ref: "#/components/schemas/ArchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /fields/{code}/unarchive:
+    post:
+      tags: [fields]
+      summary: 取消归档领域
+      operationId: unarchiveOccupationField
+      parameters:
+        - $ref: "#/components/parameters/FieldCode"
+      responses:
+        "200":
+          description: 领域已恢复发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnarchiveResponse"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: expected_status 已过期、资源版本不是当前版本或迁移不合法
+          description: 领域当前状态不允许取消归档
           content:
             application/json:
               schema:
@@ -1592,7 +1553,7 @@ paths:
                   externalValue: ./examples/job-list.json
     post:
       tags: [jobs]
-      summary: 创建岗位草稿
+      summary: 创建岗位并立即生效
       operationId: createJob
       requestBody:
         required: true
@@ -1605,7 +1566,7 @@ paths:
                 externalValue: ./examples/job-create-request.json
       responses:
         "201":
-          description: 岗位草稿创建成功
+          description: 岗位创建并生效成功
           content:
             application/json:
               schema:
@@ -1676,6 +1637,205 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: 请求引用已归档技能或产生岗位技能关系冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /jobs/{job_id}/archive:
+    post:
+      tags: [jobs]
+      summary: 归档岗位
+      operationId: archiveJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 岗位已归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/unarchive:
+    post:
+      tags: [jobs]
+      summary: 取消归档岗位
+      operationId: unarchiveJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 岗位已恢复发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnarchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 岗位当前状态不允许取消归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /jobs/{job_id}/extraction:
+    get:
+      tags: [extraction]
+      summary: 查询岗位当前生效抽取版本
+      operationId: getCurrentExtraction
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 当前完整抽取快照
+          headers:
+            ETag:
+              $ref: "#/components/headers/RevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionCurrentResponse"
+              examples:
+                default:
+                  externalValue: ./examples/extraction-current.json
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [extraction]
+      summary: 提交完整人工抽取修订并立即生效
+      description: >-
+        提交完整 JD 快照。If-Match 必须是当前 revision_no；实际内容无变化时返回
+        changed=false 且不创建空 Revision。该接口不执行 pending/approve/reject/publish
+        审核流程，Agent Human Decision 仍由 /agent/actions/{action_id}/decision 负责。
+      operationId: updateCurrentExtraction
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/IfMatchRevision"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtractionMutationRequest"
+            examples:
+              default:
+                externalValue: ./examples/extraction-update-request.json
+      responses:
+        "200":
+          description: 人工修订已提交或请求为幂等重放
+          headers:
+            ETag:
+              $ref: "#/components/headers/RevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Current Revision、源数据或 Idempotency-Key 冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: 缺少 If-Match
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /jobs/{job_id}/extraction/revisions:
+    get:
+      tags: [extraction]
+      summary: 查询抽取 Revision 历史元数据
+      operationId: listExtractionRevisions
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Revision 元数据分页列表，不默认返回 payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionRevisionListResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/extraction/revisions/{revision_no}:
+    get:
+      tags: [extraction]
+      summary: 查询指定抽取 Revision 完整快照
+      operationId: getExtractionRevision
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/ExtractionRevisionNo"
+      responses:
+        "200":
+          description: 指定 Revision 的完整 payload、结构化 diff 和摘要
+          headers:
+            ETag:
+              $ref: "#/components/headers/RevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionRevisionResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/extraction/revisions/{revision_no}/restore:
+    post:
+      tags: [extraction]
+      summary: 从历史 Revision 创建新的恢复版本并立即生效
+      operationId: restoreExtractionRevision
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/ExtractionRevisionNo"
+        - $ref: "#/components/parameters/IfMatchRevision"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtractionRestoreRequest"
+      responses:
+        "200":
+          description: 恢复已提交或请求为幂等重放
+          headers:
+            ETag:
+              $ref: "#/components/headers/RevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Current Revision、源数据或 Idempotency-Key 冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: 缺少 If-Match
           content:
             application/json:
               schema:
@@ -1890,6 +2050,56 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /skills/{skill_id}/archive:
+    post:
+      tags: [skills]
+      summary: 归档全局 canonical Skill
+      operationId: archiveSkill
+      parameters:
+        - name: skill_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: 技能已归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /skills/{skill_id}/unarchive:
+    post:
+      tags: [skills]
+      summary: 取消归档全局 canonical Skill
+      operationId: unarchiveSkill
+      parameters:
+        - name: skill_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: 技能已恢复发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnarchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 技能当前状态不允许取消归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /skills/merge:
     post:
       tags: [skills]
@@ -2041,8 +2251,6 @@ paths:
                 file:
                   type: string
                   format: binary
-                skill_review_mode:
-                  $ref: "#/components/schemas/ResumeSkillReviewMode"
       responses:
         "202":
           description: 简历解析任务已受理
@@ -2093,106 +2301,89 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /resume-skill-candidates:
-    get:
+  /resumes/{resume_id}/archive:
+    post:
       tags: [resumes]
-      summary: 查询简历新技能待审核队列
-      operationId: listResumeSkillCandidates
+      summary: 归档简历
+      operationId: archiveResume
       parameters:
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/ResumeSkillReviewStatus"
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: page_size
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
+        - $ref: "#/components/parameters/ResumeId"
       responses:
         "200":
-          description: 简历新技能候选分页
+          description: 简历已归档
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResumeSkillCandidateListResponse"
-              examples:
-                default:
-                  externalValue: ./examples/resume-skill-candidate-list.json
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                $ref: "#/components/schemas/ArchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
-  /resume-skill-candidates/{candidate_id}/approve:
+  /resumes/{resume_id}/unarchive:
     post:
       tags: [resumes]
-      summary: 审核通过简历新技能并写入正式目录
-      operationId: approveResumeSkillCandidate
+      summary: 取消归档简历
+      operationId: unarchiveResume
       parameters:
-        - name: candidate_id
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 简历已恢复为有效状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnarchiveResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resume-skills/{resume_skill_id}/archive:
+    post:
+      tags: [resume-skills]
+      summary: 归档简历技能
+      operationId: archiveResumeSkill
+      parameters:
+        - name: resume_skill_id
           in: path
           required: true
           schema:
             type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ApproveResumeSkillCandidateRequest"
+            minLength: 1
       responses:
         "200":
-          description: 审核通过后的候选技能
+          description: 简历技能已归档
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResumeSkillCandidateResponse"
-              examples:
-                default:
-                  externalValue: ./examples/resume-skill-candidate-review-response.json
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                $ref: "#/components/schemas/ArchiveResponse"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
 
-  /resume-skill-candidates/{candidate_id}/reject:
+  /resume-skills/{resume_skill_id}/unarchive:
     post:
-      tags: [resumes]
-      summary: 驳回简历新技能候选
-      operationId: rejectResumeSkillCandidate
+      tags: [resume-skills]
+      summary: 取消归档简历技能
+      operationId: unarchiveResumeSkill
       parameters:
-        - name: candidate_id
+        - name: resume_skill_id
           in: path
           required: true
           schema:
             type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RejectResumeSkillCandidateRequest"
+            minLength: 1
       responses:
         "200":
-          description: 已驳回的候选技能
+          description: 简历技能已恢复为有效状态
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResumeSkillCandidateResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                $ref: "#/components/schemas/UnarchiveResponse"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          description: 简历技能当前状态不允许取消归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /matches:
     post:
@@ -2456,6 +2647,21 @@ components:
         type: string
         minLength: 1
         maxLength: 200
+    IfMatchRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: 当前抽取 Revision 的 revision_no，例如 "7"；用于 CAS 并发控制
+      schema:
+        type: string
+        pattern: '^(W/)?"?[1-9][0-9]*"?$'
+    ExtractionRevisionNo:
+      name: revision_no
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
     AgentSessionId:
       name: session_id
       in: path
@@ -2566,6 +2772,13 @@ components:
         type: string
         enum: [job, stack, skill, skill_point]
         default: skill_point
+
+  headers:
+    RevisionETag:
+      description: 当前返回内容对应的完整抽取 Revision 编号
+      schema:
+        type: string
+        pattern: '^"[1-9][0-9]*"$'
 
   responses:
     Unauthorized:
@@ -4036,76 +4249,47 @@ components:
       type: string
       enum: [draft, needs_review, published, archived, approved, rejected]
 
-    ReviewResourceType:
-      type: string
-      enum: [job_version, skill, occupation_field]
-
-    ReviewAction:
-      type: string
-      enum: [submit, approve, reject, withdraw, publish, archive]
-
-    ReviewItem:
+    ArchiveData:
       type: object
-      additionalProperties: false
-      required: [resource_type, resource_id, title, status, created_at, allowed_actions]
+      required: [resource_type, resource_id, status]
       properties:
         resource_type:
-          $ref: "#/components/schemas/ReviewResourceType"
+          type: string
+          enum: [job, skill, occupation_field, resume, resume_skill]
         resource_id:
           type: string
-          minLength: 1
-        title:
-          type: string
-          minLength: 1
         status:
-          $ref: "#/components/schemas/ReviewStatus"
-        created_at:
           type: string
-          format: date-time
-        allowed_actions:
-          type: array
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/ReviewAction"
+          const: archived
 
-    ReviewTransitionRequest:
-      type: object
-      additionalProperties: false
-      required: [action, expected_status]
-      properties:
-        action:
-          $ref: "#/components/schemas/ReviewAction"
-        expected_status:
-          $ref: "#/components/schemas/ReviewStatus"
-        note:
-          type: [string, "null"]
-          minLength: 1
-          description: reject 和 archive 动作必填
+    ArchiveResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ArchiveData"
 
-    ReviewTransitionResult:
+    UnarchiveData:
       type: object
-      additionalProperties: false
-      required: [resource_type, resource_id, action, from_status, status, allowed_actions, audit_id]
+      required: [resource_type, resource_id, status]
       properties:
         resource_type:
-          $ref: "#/components/schemas/ReviewResourceType"
+          type: string
+          enum: [job, skill, occupation_field, resume, resume_skill]
         resource_id:
           type: string
-          minLength: 1
-        action:
-          $ref: "#/components/schemas/ReviewAction"
-        from_status:
-          $ref: "#/components/schemas/ReviewStatus"
         status:
-          $ref: "#/components/schemas/ReviewStatus"
-        allowed_actions:
-          type: array
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/ReviewAction"
-        audit_id:
           type: string
-          minLength: 1
+          enum: [published, active]
+
+    UnarchiveResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/UnarchiveData"
 
     TaskStatus:
       type: string
@@ -4556,6 +4740,228 @@ components:
           type: string
           minLength: 1
 
+    ExtractionRevisionSource:
+      type: string
+      enum: [ai, human, import, restore]
+
+    ExtractionText:
+      type: object
+      additionalProperties: false
+      required: [text, confidence, evidence_ids]
+      properties:
+        text:
+          type: string
+          minLength: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+
+    ExtractionSkill:
+      type: object
+      additionalProperties: false
+      required: [skill_id, name, required, weight, confidence, evidence_ids]
+      properties:
+        skill_id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        required:
+          type: boolean
+        weight:
+          type: number
+          minimum: 0
+          maximum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+        category:
+          type: [string, "null"]
+          minLength: 1
+
+    ExtractionPayload:
+      type: object
+      additionalProperties: false
+      required: [title, field, level, definition, responsibilities, application_scenarios, skills, overall_confidence, warnings]
+      properties:
+        title:
+          type: string
+          minLength: 1
+        field:
+          $ref: "#/components/schemas/Field"
+        level:
+          $ref: "#/components/schemas/JobLevel"
+        definition:
+          $ref: "#/components/schemas/ExtractionText"
+        responsibilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractionText"
+        application_scenarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractionText"
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractionSkill"
+        overall_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        warnings:
+          type: array
+          items:
+            type: string
+            minLength: 1
+
+    ExtractionRevisionMetadata:
+      type: object
+      required: [job_id, revision_id, revision_no, source, created_at, schema_version, normalizer_version, diff_version, payload_digest, diff_summary]
+      properties:
+        job_id:
+          type: string
+        revision_id:
+          type: string
+        revision_no:
+          type: integer
+          minimum: 1
+        source:
+          $ref: "#/components/schemas/ExtractionRevisionSource"
+        parent_revision_id:
+          type: [string, "null"]
+        restored_from_revision_id:
+          type: [string, "null"]
+        run_id:
+          type: [string, "null"]
+        created_by:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        change_reason:
+          type: [string, "null"]
+        schema_version:
+          type: string
+        normalizer_version:
+          type: string
+        diff_version:
+          type: string
+        payload_digest:
+          type: string
+          minLength: 64
+          maxLength: 64
+        source_revision_id:
+          type: [string, "null"]
+        source_content_digest:
+          type: [string, "null"]
+        diff_from_previous:
+          type: [object, "null"]
+          additionalProperties: true
+        diff_summary:
+          type: string
+
+    ExtractionRevisionData:
+      allOf:
+        - $ref: "#/components/schemas/ExtractionRevisionMetadata"
+        - type: object
+          required: [payload]
+          properties:
+            payload:
+              $ref: "#/components/schemas/ExtractionPayload"
+
+    ExtractionRevisionPage:
+      allOf:
+        - $ref: "#/components/schemas/Pagination"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/ExtractionRevisionMetadata"
+
+    ExtractionMutationRequest:
+      type: object
+      additionalProperties: false
+      required: [payload, reason]
+      properties:
+        payload:
+          $ref: "#/components/schemas/ExtractionPayload"
+        reason:
+          type: string
+          minLength: 1
+
+    ExtractionRestoreRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: [string, "null"]
+          minLength: 1
+
+    ExtractionMutationData:
+      type: object
+      additionalProperties: false
+      required: [changed, current, revision]
+      properties:
+        changed:
+          type: boolean
+        current:
+          $ref: "#/components/schemas/ExtractionRevisionData"
+        revision:
+          oneOf:
+            - $ref: "#/components/schemas/ExtractionRevisionData"
+            - type: "null"
+
+    ExtractionCurrentResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRevisionData"
+
+    ExtractionRevisionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRevisionData"
+
+    ExtractionRevisionListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRevisionPage"
+
+    ExtractionMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionMutationData"
+
     EmergingJobCandidate:
       type: object
       required: [candidate_id, proposed_name, field, confidence, evidence_count, status]
@@ -4930,7 +5336,7 @@ components:
           enum: [resolved, needs_review, unresolved, ambiguous]
         resolution_method:
           type: [string, "null"]
-          enum: [exact_name, alias, normalized_name, fuzzy, manual_review, null]
+          enum: [exact_name, alias, normalized_name, fuzzy, manual_review, auto_created, null]
         mapped_job_skills:
           type: array
           items:
@@ -4949,137 +5355,6 @@ components:
           type: number
           minimum: 0
           maximum: 1
-
-    ResumeSkillReviewStatus:
-      type: string
-      enum: [pending, approved, rejected]
-
-    ResumeSkillReviewMode:
-      type: string
-      enum: [manual, skip]
-      default: manual
-
-    ResumeSkillCandidateEvidence:
-      type: object
-      required: [resume_id, parse_run_id, skill_name, confidence, evidence_text]
-      properties:
-        resume_id:
-          type: string
-        parse_run_id:
-          type: string
-        skill_name:
-          type: string
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-        evidence_text:
-          type: string
-
-    ResumeSkillReviewCandidate:
-      type: object
-      required: [candidate_id, proposed_name, normalized_name, proposed_category, confidence, status, occurrence_count, evidence_examples, approved_resume_skill_id, reviewed_by, review_note, reviewed_at, created_at, updated_at]
-      properties:
-        candidate_id:
-          type: string
-        proposed_name:
-          type: string
-        normalized_name:
-          type: string
-        proposed_category:
-          oneOf:
-            - $ref: "#/components/schemas/SkillCategory"
-            - type: "null"
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-        status:
-          $ref: "#/components/schemas/ResumeSkillReviewStatus"
-        occurrence_count:
-          type: integer
-          minimum: 0
-        evidence_examples:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeSkillCandidateEvidence"
-        approved_resume_skill_id:
-          type: [string, "null"]
-        reviewed_by:
-          type: [string, "null"]
-        review_note:
-          type: [string, "null"]
-        reviewed_at:
-          type: [string, "null"]
-          format: date-time
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-
-    ApproveResumeSkillCandidateRequest:
-      type: object
-      additionalProperties: false
-      required: [canonical_name, category]
-      properties:
-        canonical_name:
-          type: string
-          minLength: 1
-          maxLength: 200
-        category:
-          $ref: "#/components/schemas/SkillCategory"
-        aliases:
-          type: array
-          uniqueItems: true
-          items:
-            type: string
-            minLength: 1
-            maxLength: 200
-        description:
-          type: [string, "null"]
-        note:
-          type: [string, "null"]
-
-    RejectResumeSkillCandidateRequest:
-      type: object
-      additionalProperties: false
-      required: [note]
-      properties:
-        note:
-          type: string
-          minLength: 1
-
-    ResumeSkillCandidateListResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              type: object
-              required: [items, page, page_size, total, has_next]
-              properties:
-                items:
-                  type: array
-                  items:
-                    $ref: "#/components/schemas/ResumeSkillReviewCandidate"
-                page:
-                  type: integer
-                page_size:
-                  type: integer
-                total:
-                  type: integer
-                has_next:
-                  type: boolean
-
-    ResumeSkillCandidateResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeSkillReviewCandidate"
 
     CreateMatchRequest:
       type: object
@@ -5421,29 +5696,6 @@ components:
             data:
               $ref: "#/components/schemas/JobDetail"
 
-    ReviewItemListResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              allOf:
-                - $ref: "#/components/schemas/Pagination"
-                - type: object
-                  properties:
-                    items:
-                      type: array
-                      items:
-                        $ref: "#/components/schemas/ReviewItem"
-
-    ReviewTransitionResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ReviewTransitionResult"
-
     JobMutationResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -5655,7 +5907,7 @@ components:
           properties:
             data:
               type: object
-              required: [resume_id, file_name, parse_status, skill_review_mode]
+              required: [resume_id, file_name, parse_status]
               properties:
                 resume_id:
                   type: string
@@ -5664,8 +5916,6 @@ components:
                 parse_status:
                   type: string
                   const: pending
-                skill_review_mode:
-                  $ref: "#/components/schemas/ResumeSkillReviewMode"
 
     ResumeParseResponse:
       allOf:
@@ -5674,7 +5924,7 @@ components:
           properties:
             data:
               type: object
-              required: [resume_id, file_name, parse_status, skill_review_mode, candidate_profile, warnings, failure]
+              required: [resume_id, file_name, parse_status, candidate_profile, warnings, failure]
               properties:
                 resume_id:
                   type: string
@@ -5682,8 +5932,6 @@ components:
                   type: string
                 parse_status:
                   $ref: "#/components/schemas/TaskStatus"
-                skill_review_mode:
-                  $ref: "#/components/schemas/ResumeSkillReviewMode"
                 candidate_profile:
                   oneOf:
                     - $ref: "#/components/schemas/CandidateProfile"

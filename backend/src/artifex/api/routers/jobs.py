@@ -6,6 +6,12 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.archive import (
+    ArchiveData,
+    ArchiveResponse,
+    UnarchiveData,
+    UnarchiveResponse,
+)
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.field import FieldCode
 from artifex.api.schemas.job import (
@@ -27,6 +33,7 @@ from artifex.ontology.job_service import (
     JobConflictError,
     JobNotFoundError,
     JobService,
+    JobTransitionError,
     SkillConflictError,
     SkillNotFoundError,
 )
@@ -116,7 +123,7 @@ async def create_job(
     payload: CreateJobRequest,
     service: FromDishka[JobService],
 ) -> Any:
-    """创建岗位草稿。"""
+    """创建岗位并立即生效。"""
     try:
         result = await service.create_draft(
             job_name=payload.job_name,
@@ -154,6 +161,66 @@ async def create_job(
         status=result.status,
         version=result.version,
         change_log_id=result.change_log_id,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{job_id}/archive",
+    operation_id="archiveJob",
+    response_model=ArchiveResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def archive_job(
+    job_id: str,
+    service: FromDishka[JobService],
+) -> Any:
+    try:
+        result = await service.archive_job(job_id)
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    data = ArchiveData(
+        resource_type="job",
+        resource_id=result.job_id,
+        status="archived",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{job_id}/unarchive",
+    operation_id="unarchiveJob",
+    response_model=UnarchiveResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def unarchive_job(
+    job_id: str,
+    service: FromDishka[JobService],
+) -> Any:
+    try:
+        result = await service.unarchive_job(job_id)
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except JobTransitionError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("JOB_INVALID_TRANSITION", str(error)),
+        )
+    data = UnarchiveData(
+        resource_type="job",
+        resource_id=result.job_id,
+        status="published",
     )
     return api_success(data.model_dump(mode="json"))
 
@@ -301,4 +368,12 @@ async def update_job(
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["create_job", "get_job", "list_jobs", "router", "update_job"]
+__all__ = [
+    "archive_job",
+    "create_job",
+    "get_job",
+    "list_jobs",
+    "router",
+    "unarchive_job",
+    "update_job",
+]

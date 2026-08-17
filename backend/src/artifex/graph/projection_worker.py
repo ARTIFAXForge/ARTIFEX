@@ -1,0 +1,350 @@
+from __future__ import annotations
+
+import asyncio
+from collections import defaultdict
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+import os
+import socket
+from typing import Any
+from uuid import uuid4
+
+from loguru import logger
+from neo4j import AsyncTransaction
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.core.settings import Settings
+from artifex.graph.projection import JobGraphProjection
+from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.storage.neo4j import Neo4jSessionFactory
+from artifex.storage.neo4j.graph import Neo4jGraphRepository
+from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.extractions import (
+    ExtractionRepository,
+    GraphProjectionStateClaim,
+)
+from artifex.storage.postgres.graph_projection import GraphProjectionRepository
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
+
+
+ProjectionRepositoryFactory = Callable[[AsyncSession], GraphProjectionRepository]
+GraphRepositoryFactory = Callable[[AsyncTransaction], Neo4jGraphRepository]
+
+
+@dataclass(frozen=True, slots=True)
+class _LoadedProjection:
+    claim: GraphProjectionStateClaim
+    projection: JobGraphProjection | None
+    error: BaseException | None = None
+
+
+class GraphProjectionWorker:
+    """Coalescing, batch, desired-state projection worker for extraction revisions."""
+
+    def __init__(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+        settings: Settings,
+        *,
+        projection_repository_factory: ProjectionRepositoryFactory = (
+            GraphProjectionRepository
+        ),
+        graph_repository_factory: GraphRepositoryFactory = Neo4jGraphRepository,
+        worker_id: str | None = None,
+    ) -> None:
+        self._postgres_session_factory = postgres_session_factory
+        self._neo4j_session_factory = neo4j_session_factory
+        self._poll_interval = settings.graph_projection_poll_interval_seconds
+        self._batch_size = settings.graph_projection_batch_size
+        self._lease_duration = timedelta(seconds=settings.graph_sync_lease_seconds)
+        self._lease_renew_interval = (
+            settings.graph_sync_lease_renew_interval_seconds
+        )
+        self._max_retries = settings.graph_sync_max_retries
+        self._retry_base = settings.graph_sync_retry_base_seconds
+        self._retry_max = settings.graph_sync_retry_max_seconds
+        self._projection_repository_factory = projection_repository_factory
+        self._graph_repository_factory = graph_repository_factory
+        self._worker_id = worker_id or (
+            f"{socket.gethostname()}:{os.getpid()}:projection:{uuid4().hex[:8]}"
+        )
+        self._stop_event = asyncio.Event()
+        self._metrics: dict[str, int] = {
+            "claimed": 0,
+            "batches": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "lease_reclaimed": 0,
+        }
+
+    @property
+    def metrics(self) -> dict[str, int]:
+        return dict(self._metrics)
+
+    async def run(self) -> None:
+        logger.info(
+            "Graph projection worker started: worker_id={}, batch_size={}",
+            self._worker_id,
+            self._batch_size,
+        )
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    processed = await self.run_once()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Graph projection worker iteration failed")
+                    processed = False
+                if not processed:
+                    await self._wait_for_next_poll()
+        finally:
+            logger.info("Graph projection worker stopped")
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    async def run_once(self) -> bool:
+        claims = await self._claim_states()
+        if not claims:
+            return False
+        self._metrics["claimed"] += len(claims)
+        if any(claim.reclaimed for claim in claims):
+            self._metrics["lease_reclaimed"] += sum(
+                claim.reclaimed for claim in claims
+            )
+
+        heartbeat = asyncio.create_task(
+            self._maintain_claim_lease(claims),
+            name=f"artifex-graph-projection-lease-{self._worker_id}",
+        )
+        try:
+            loaded = await self._load_projections(claims)
+            writable = tuple(
+                item for item in loaded if item.projection is not None
+            )
+            if writable:
+                await self._write_batch(
+                    tuple(item.projection for item in writable if item.projection)
+                )
+                self._metrics["batches"] += 1
+            await self._finalize(loaded)
+        except asyncio.CancelledError:
+            await self._cancel_background_task(heartbeat)
+            await self._shield_cleanup(self._release_claims(claims))
+            raise
+        except Exception as error:
+            await self._cancel_background_task(heartbeat)
+            logger.exception(
+                "Graph projection batch failed: worker_id={}, batch_size={}, error_type={}",
+                self._worker_id,
+                len(claims),
+                type(error).__name__,
+            )
+            await self._record_batch_failure(claims, error)
+        else:
+            await self._cancel_background_task(heartbeat)
+        return True
+
+    async def _claim_states(self) -> tuple[GraphProjectionStateClaim, ...]:
+        async with self._postgres_session_factory() as session:
+            set_workspace_scope_bypass(session)
+            repository = ExtractionRepository(session)
+            try:
+                await repository.fail_exhausted_graph_projection_states(
+                    max_retries=self._max_retries,
+                    now=datetime.now(UTC),
+                )
+                claims = await repository.claim_graph_projection_states(
+                    limit=self._batch_size,
+                    worker_id=self._worker_id,
+                    lease_duration=self._lease_duration,
+                    now=datetime.now(UTC),
+                )
+                await session.commit()
+                return claims
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _load_projections(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+    ) -> tuple[_LoadedProjection, ...]:
+        loaded: list[_LoadedProjection] = []
+        for claim in claims:
+            workspace_id = claim.workspace_id or DEFAULT_WORKSPACE_ID
+            try:
+                async with self._postgres_session_factory() as session:
+                    set_workspace_scope(session, workspace_id)
+                    projection = await self._projection_repository_factory(
+                        session
+                    ).get_current_job_projection(claim.resource_id)
+                    await session.rollback()
+                loaded.append(_LoadedProjection(claim, projection))
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                loaded.append(_LoadedProjection(claim, None, error))
+        return tuple(loaded)
+
+    async def _write_batch(
+        self,
+        projections: tuple[JobGraphProjection, ...],
+    ) -> None:
+        async def write(transaction: AsyncTransaction) -> None:
+            repository = self._graph_repository_factory(transaction)
+            await repository.replace_job_projections_batch(projections)
+
+        async with self._neo4j_session_factory() as session:
+            await session.execute_write(write)
+
+    async def _finalize(self, loaded: tuple[_LoadedProjection, ...]) -> None:
+        now = datetime.now(UTC)
+        grouped: dict[str, list[_LoadedProjection]] = defaultdict(list)
+        for item in loaded:
+            grouped[item.claim.workspace_id or DEFAULT_WORKSPACE_ID].append(item)
+
+        for workspace_id, items in grouped.items():
+            async with self._postgres_session_factory() as session:
+                set_workspace_scope(session, workspace_id)
+                repository = ExtractionRepository(session)
+                try:
+                    for item in items:
+                        if item.error is not None:
+                            await repository.mark_graph_projection_failure(
+                                item.claim,
+                                error=item.error,
+                                max_retries=self._max_retries,
+                                next_retry_at=now + self._retry_delay(item.claim),
+                                now=now,
+                            )
+                            self._metrics["failed"] += 1
+                            continue
+                        projection_revision = (
+                            item.projection.projection_revision
+                            if item.projection is not None
+                            else None
+                        )
+                        synced = await repository.mark_graph_projection_synced(
+                            item.claim,
+                            synced_revision_no=projection_revision,
+                            now=now,
+                        )
+                        if synced:
+                            self._metrics["succeeded"] += 1
+                    await session.commit()
+                except BaseException:
+                    await session.rollback()
+                    raise
+
+    async def _record_batch_failure(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+        error: BaseException,
+    ) -> None:
+        now = datetime.now(UTC)
+        grouped: dict[str, list[GraphProjectionStateClaim]] = defaultdict(list)
+        for claim in claims:
+            grouped[claim.workspace_id or DEFAULT_WORKSPACE_ID].append(claim)
+        for workspace_id, workspace_claims in grouped.items():
+            async with self._postgres_session_factory() as session:
+                set_workspace_scope(session, workspace_id)
+                repository = ExtractionRepository(session)
+                try:
+                    for claim in workspace_claims:
+                        await repository.mark_graph_projection_failure(
+                            claim,
+                            error=error,
+                            max_retries=self._max_retries,
+                            next_retry_at=now + self._retry_delay(claim),
+                            now=now,
+                        )
+                        self._metrics["failed"] += 1
+                    await session.commit()
+                except BaseException:
+                    await session.rollback()
+                    raise
+
+    async def _release_claims(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+    ) -> None:
+        grouped: dict[str, list[GraphProjectionStateClaim]] = defaultdict(list)
+        for claim in claims:
+            grouped[claim.workspace_id or DEFAULT_WORKSPACE_ID].append(claim)
+        for workspace_id, workspace_claims in grouped.items():
+            async with self._postgres_session_factory() as session:
+                set_workspace_scope(session, workspace_id)
+                repository = ExtractionRepository(session)
+                try:
+                    for claim in workspace_claims:
+                        await repository.release_graph_projection_claim(claim)
+                    await session.commit()
+                except BaseException:
+                    await session.rollback()
+                    raise
+
+    async def _maintain_claim_lease(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+    ) -> None:
+        while True:
+            await asyncio.sleep(self._lease_renew_interval)
+            async with self._postgres_session_factory() as session:
+                set_workspace_scope_bypass(session)
+                repository = ExtractionRepository(session)
+                try:
+                    renewed = await repository.renew_graph_projection_claims(
+                        claims,
+                        locked_until=datetime.now(UTC) + self._lease_duration,
+                    )
+                    await session.commit()
+                except BaseException:
+                    await session.rollback()
+                    raise
+            if renewed != len(claims):
+                logger.warning(
+                    "Graph projection lease ownership changed: worker_id={}, "
+                    "claimed={}, renewed={}",
+                    self._worker_id,
+                    len(claims),
+                    renewed,
+                )
+                return
+
+    def _retry_delay(self, claim: GraphProjectionStateClaim) -> timedelta:
+        seconds = min(
+            self._retry_base * (2**claim.retry_count),
+            self._retry_max,
+        )
+        return timedelta(seconds=seconds)
+
+    async def _wait_for_next_poll(self) -> None:
+        try:
+            await asyncio.wait_for(
+                self._stop_event.wait(),
+                timeout=self._poll_interval,
+            )
+        except TimeoutError:
+            pass
+
+    @staticmethod
+    async def _cancel_background_task(task: asyncio.Task[None]) -> None:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    @staticmethod
+    async def _shield_cleanup(cleanup: Any) -> None:
+        with suppress(TimeoutError):
+            await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+__all__ = ["GraphProjectionWorker"]

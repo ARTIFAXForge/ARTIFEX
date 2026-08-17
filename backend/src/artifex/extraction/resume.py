@@ -158,7 +158,14 @@ class ResumeExtractedSkill(_StrictModel):
     evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
     resolution_status: Literal["resolved", "needs_review", "unresolved", "ambiguous"]
     resolution_method: (
-        Literal["exact_name", "alias", "normalized_name", "fuzzy", "manual_review"]
+        Literal[
+            "exact_name",
+            "alias",
+            "normalized_name",
+            "fuzzy",
+            "manual_review",
+            "auto_created",
+        ]
         | None
     )
 
@@ -441,7 +448,6 @@ def build_resume_extraction_fingerprint(
     prompt_version: str,
     schema_version: str,
     extractor_version: str,
-    skill_review_mode: str,
 ) -> str:
     value = "\x1f".join(
         (
@@ -455,7 +461,6 @@ def build_resume_extraction_fingerprint(
             prompt_version,
             schema_version,
             extractor_version,
-            skill_review_mode,
         )
     )
     return sha256(value.encode("utf-8")).hexdigest()

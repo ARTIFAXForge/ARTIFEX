@@ -26,16 +26,25 @@ from artifex.models.data_source import Base
 
 
 class ExtractionStatus(StrEnum):
+    QUEUED = "queued"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class ExtractionRevisionSource(StrEnum):
+    AI = "ai"
+    HUMAN = "human"
+    IMPORT = "import"
+    RESTORE = "restore"
 
 
 class ExtractionRun(WorkspaceScoped, Base):
     __tablename__ = "extraction_runs"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('running', 'succeeded', 'failed')",
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')",
             name="ck_extraction_runs_status",
         ),
         CheckConstraint(
@@ -89,6 +98,10 @@ class ExtractionRun(WorkspaceScoped, Base):
     extraction_fingerprint: Mapped[str] = mapped_column(
         String(64), nullable=False
     )
+    base_revision_id: Mapped[str | None] = mapped_column(String)
+    source_revision_id: Mapped[str | None] = mapped_column(String)
+    source_content_digest: Mapped[str | None] = mapped_column(String(64))
+    normalizer_version: Mapped[str | None] = mapped_column(String(50))
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     parsed_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
@@ -100,6 +113,110 @@ class ExtractionRun(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExtractionRevision(WorkspaceScoped, Base):
+    __tablename__ = "extraction_revisions"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "resource_type",
+            "resource_id",
+            "revision_no",
+            name="uq_extraction_revisions_workspace_job_revision",
+        ),
+        CheckConstraint(
+            "resource_type = 'job'",
+            name="ck_extraction_revisions_resource_type",
+        ),
+        CheckConstraint(
+            "revision_no > 0",
+            name="ck_extraction_revisions_revision_no",
+        ),
+        CheckConstraint(
+            "source IN ('ai', 'human', 'import', 'restore')",
+            name="ck_extraction_revisions_source",
+        ),
+        CheckConstraint(
+            "char_length(payload_digest) = 64",
+            name="ck_extraction_revisions_payload_digest",
+        ),
+        Index(
+            "ix_extraction_revisions_workspace_job_created",
+            "workspace_id",
+            "resource_type",
+            "resource_id",
+            "created_at",
+        ),
+        Index(
+            "ix_extraction_revisions_workspace_job_digest",
+            "workspace_id",
+            "resource_type",
+            "resource_id",
+            "payload_digest",
+        ),
+    )
+
+    revision_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("jobs.job_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    resource_type: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="job", server_default="job"
+    )
+    resource_id: Mapped[str] = mapped_column(String, nullable=False)
+    revision_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    parent_revision_id: Mapped[str | None] = mapped_column(String)
+    restored_from_revision_id: Mapped[str | None] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("extraction_runs.extraction_id", ondelete="SET NULL")
+    )
+    created_by: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    change_reason: Mapped[str | None] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    normalizer_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    diff_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_revision_id: Mapped[str | None] = mapped_column(String)
+    source_content_digest: Mapped[str | None] = mapped_column(String(64))
+    diff_from_parent: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    diff_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class ExtractionRevisionIdempotency(WorkspaceScoped, Base):
+    __tablename__ = "extraction_revision_idempotency"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "idempotency_key",
+            name="uq_extraction_revision_idempotency_workspace_job_key",
+        ),
+        Index(
+            "ix_extraction_revision_idempotency_revision",
+            "revision_id",
+        ),
+    )
+
+    request_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("jobs.job_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    revision_id: Mapped[str | None] = mapped_column(String)
+    changed: Mapped[bool] = mapped_column(nullable=False)
+    response: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class Evidence(WorkspaceScoped, Base):
@@ -153,4 +270,11 @@ class Evidence(WorkspaceScoped, Base):
     )
 
 
-__all__ = ["Evidence", "ExtractionRun", "ExtractionStatus"]
+__all__ = [
+    "Evidence",
+    "ExtractionRevision",
+    "ExtractionRevisionIdempotency",
+    "ExtractionRevisionSource",
+    "ExtractionRun",
+    "ExtractionStatus",
+]
