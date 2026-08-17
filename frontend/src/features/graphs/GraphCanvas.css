@@ -40,6 +40,51 @@
   gap: var(--space-2);
 }
 
+.graph-canvas__zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-block-size: 28px;
+  padding: 2px;
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  background: var(--n-0);
+}
+
+.graph-canvas__zoom button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 25px;
+  min-block-size: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-600);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.graph-canvas__zoom button:hover {
+  background: var(--n-50);
+  color: var(--n-900);
+}
+
+.graph-canvas__zoom button:disabled {
+  color: var(--n-300);
+  cursor: not-allowed;
+}
+
+.graph-canvas__zoom output {
+  min-inline-size: 42px;
+  color: var(--n-500);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .graph-canvas__search {
   display: flex;
   align-items: center;
@@ -266,10 +311,10 @@
 }
 
 .graph-canvas__swatch--job { background: var(--n-600); }
-.graph-canvas__swatch--field { background: #a892dd; }
-.graph-canvas__swatch--skill { background: #74bfa0; }
-.graph-canvas__swatch--evidence { background: #d9b273; }
-.graph-canvas__swatch--source { background: #b9b3aa; }
+.graph-canvas__swatch--field { background: var(--n-500); }
+.graph-canvas__swatch--skill { background: var(--n-600); }
+.graph-canvas__swatch--evidence { background: var(--n-400); }
+.graph-canvas__swatch--source { background: var(--n-300); }
 .graph-canvas__swatch--unknown { background: var(--n-300); }
 
 /* ---- 画布 ---- */
@@ -359,6 +404,12 @@
   inline-size: 100%;
   block-size: 100%;
   min-block-size: 360px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.graph-canvas__svg.is-panning {
+  cursor: grabbing;
 }
 
 .graph-canvas__hint {
@@ -388,6 +439,18 @@
   opacity: 0.85;
 }
 
+/* 有当前支点或悬停节点时，把视觉重量留给它和直接邻接关系。 */
+.graph-canvas__edge.is-focused {
+  stroke: var(--n-500);
+  stroke-width: 1.25;
+  opacity: 0.88;
+}
+
+.graph-canvas__edge.is-muted {
+  stroke: var(--n-200);
+  opacity: 0.08;
+}
+
 .graph-canvas__node circle {
   cursor: pointer;
   stroke: var(--n-0);
@@ -400,10 +463,10 @@
 }
 
 .graph-canvas__node--job circle { fill: var(--n-600); }
-.graph-canvas__node--field circle { fill: #a892dd; }
-.graph-canvas__node--skill circle { fill: #74bfa0; }
-.graph-canvas__node--evidence circle { fill: #d9b273; }
-.graph-canvas__node--source circle { fill: #b9b3aa; }
+.graph-canvas__node--field circle { fill: var(--n-500); }
+.graph-canvas__node--skill circle { fill: var(--n-600); }
+.graph-canvas__node--evidence circle { fill: var(--n-400); }
+.graph-canvas__node--source circle { fill: var(--n-300); }
 .graph-canvas__node--unknown circle { fill: var(--n-300); }
 
 /*
@@ -419,6 +482,15 @@
   stroke: var(--n-0);
   stroke-width: 3;
   opacity: 1;
+}
+
+.graph-canvas__node.is-focused:not(.is-pivot) circle {
+  stroke: var(--n-900);
+  stroke-width: 1.8;
+}
+
+.graph-canvas__node.is-muted {
+  opacity: 0.22;
 }
 
 .graph-canvas__node text {
@@ -681,6 +753,7 @@
 
   .graph-canvas__search,
   .graph-canvas__views button,
+  .graph-canvas__zoom button,
   .graph-canvas__filter-trigger,
   .graph-canvas__filter-reset,
   .graph-canvas__filter-panel label,

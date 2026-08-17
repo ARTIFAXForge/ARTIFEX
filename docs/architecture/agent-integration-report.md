@@ -4,9 +4,9 @@
 >
 > 文档性质：架构与产品方案
 >
-> 代码基线：2026-08-16，`feature/agent-foundation` 当前 checkout
+> 代码基线：2026-08-14，`feature/agent-foundation` 当前 checkout
 >
-> 状态说明：F1a–F1e 已实现；截至 2026-08-16，F2a 又交付 `data_sources.create@1`、Action/Decision durable wait、Human 正式审批和 ToolReceipt 幂等执行。完整人岗匹配、Artifact、AI Authority/Grant、RAG 与前端产品闭环仍为待实现内容。
+> 状态说明：正文中的“现状”已经代码核对；截至 2026-08-14，F1a 控制面、F1b 可恢复执行骨架、F1c 结构化 input wait/消息恢复与 F1d Workspace 事件恢复/WebSocket 下行已实现。后文目标方案中 Action/Decision、真实 Tool、RAG 与完整产品闭环仍为待实现内容。
 >
 > 阅读方式：汇报重点看方案摘要、人岗匹配案例、权限、价值与路线图；运行时契约和详细验收请转读基础框架与实施方案，不在本文重复维护。
 
@@ -39,7 +39,7 @@ ARTIFEX 下一阶段应建设面向招聘和职业发展的“人才智能 Agent
 
 ### 2.1 当前 AI 能力
 
-项目已经在岗位抽取、简历抽取、Skill ABSTAIN 复核和字段重分类四条流程中使用项目自有 StructuredLLMRuntime 和 LangGraph，完成结构化输出、上下文校验与有界修复。F1a–F1e 已提供持久 Run、监督、RunLease、精确 Checkpoint、恢复 Worker、结构化追问、事件下行和安全进度/工具事件；F2a 已用 `data_sources.create@1` 打通 Action/Decision/Receipt 的首条真实写链路。代码职责见 [Agent 基础框架](./agent-foundation-framework.md)，迁移验收见 [Agent 实施方案](./agent-implementation-plan.md)。
+项目已经在岗位抽取、简历抽取、Skill ABSTAIN 复核和字段重分类四条流程中使用项目自有 StructuredLLMRuntime 和 LangGraph，完成结构化输出、上下文校验与有界修复。F1a/F1b 已提供持久 Run、监督、RunLease、精确 Checkpoint 与恢复 Worker；F1c 已提供可恢复的结构化用户追问，但可审批的 Action/Decision wait 与真实业务 Tool 尚未完成。代码职责见 [Agent 基础框架](./agent-foundation-framework.md)，迁移验收见 [Agent 实施方案](./agent-implementation-plan.md)。
 
 产品规划要求工作流能够识别证据不足、向用户追问、跨进程恢复，并在授权后安全写回结果。首个切片会把这些步骤显式拆成业务状态图，同时保留现有领域校验；知识检索放到后续对照试验。Provider 差异和模型预算已进入项目自有运行时，稳定错误分类仍待补齐和验收。
 
@@ -60,7 +60,7 @@ ARTIFEX 已有多项基础能力可以继续使用：
 
 以下内容目前仍处于规划状态：
 
-- 仓库已有 Agent Router、持久 Run、Checkpoint、结构化 input/decision wait、AgentWorker，以及只含 `data_sources.create@1` 的审查型生产 Tool Registry；完整 matching Workflow 与 AI Approval 尚未实现。
+- 仓库已有 Agent Router、持久 Run、Checkpoint、结构化 durable input wait、空生产 Tool Registry 与 AgentWorker；尚无 Approval/Receipt、decision wait 或真实业务 Tool。
 - matching 和 recommendation 已有 Router、Service 与公开 API；尚未接入可中断、可审批的产品 Agent 根图。
 - Qdrant 已有客户端生命周期、健康检查和 OpenAI-compatible embedding 基础；尚未建设产品级 collection、upsert、Workspace filter、检索调用方和索引 Worker。
 - RBAC 的 `agent.run` 已用于 Agent Router/Service；`agent.configure` 仍为后续配置入口预留。
@@ -367,7 +367,7 @@ interrupt 节点只负责暂停，副作用在恢复后的独立节点执行。C
 
 ### 8.3 AI 行为记录
 
-系统记录可观察的决定和动作，不保存隐藏思维过程。记录分为运行上下文、模型调用、知识检索、审批与工具执行、终止与恢复五类。`run.progress`、`run.tool_called`、`run.tool_result` 是 Codex 式高层进度事件，只保存短摘要、工具版本、风险/状态和 hash，不保存原始 Prompt、隐藏思维链、工具参数或工具结果正文。原始检索 query 可能包含简历隐私，只保存脱敏摘要和 hash；确需复盘时，通过短期加密 Artifact 引用。具体事件与持久化边界见 [Agent 基础框架](./agent-foundation-framework.md) 第 12 节。
+系统记录可观察的决定和动作，不保存隐藏思维过程。记录分为运行上下文、模型调用、知识检索、审批与工具执行、终止与恢复五类。原始检索 query 可能包含简历隐私，只保存脱敏摘要和 hash；确需复盘时，通过短期加密 Artifact 引用。具体事件与持久化边界见 [Agent 基础框架](./agent-foundation-framework.md) 第 12 节。
 
 四类存储各自承担不同职责：
 
@@ -465,7 +465,6 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 
 #### 工作包 B：`ask_me` 人岗匹配纵向切片
 
-- F2a 前置能力已完成：不可变 Invocation/Action、正式 Human Decision、Receipt、执行前重新鉴权和 `data_sources.create@1` 本地事务写入。
 - 建立 AgentSession、Run、SupervisionSession、Checkpoint、事件与 Outbox。
 - 复用现有 MatchingService 生成 E0 预览，精确加载固定 Rubric 并展示两到三个追问。
 - 实现 `ask_me` ActionRequest、action_digest、重新鉴权、幂等 `matching.create_match` 与 ToolReceipt。
@@ -487,7 +486,7 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 
 ### 当前未裁决的冲突
 
-1. 后端公共契约已经统一为 `/agent`、`agent_*`，并增加 `/agent/events` 的恢复 GET 与只下行 WebSocket；前端已接入 HTTP 游标恢复、WebSocket 重连和 `run.progress` / `run.tool_called` / `run.tool_result` 安全摘要展示。
+1. 后端公共契约已经统一为 `/agent`、`agent_*`，并增加 `/agent/events` 的恢复 GET 与只下行 WebSocket；前端仍需在后续联调中迁移旧 `/sessions`、`ai_*` 与轮询实现，本次没有修改前端。
 2. `ask_me` 首期明确不启用 AI Reviewer，但 D9/F3 设计允许受委托的 AI Reviewer 形成正式 `approve`/`deny`。这是阶段范围差异，不是同一阶段的实现结论；后续文档必须继续同时标注“首期关闭、后续可实现”。
 
 当前事实摘要：
@@ -495,10 +494,10 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 | 范围 | 当前状态 |
 | --- | --- |
 | LangGraph 叶子流程 | 已迁移；语义 golden、Provider 能力矩阵和稳定错误模型仍需专项验收 |
-| Agent F0/F1a/F1b/F1c/F1d/F1e | 纯内核、持久控制面、可恢复执行骨架、结构化 input wait/消息恢复、Workspace 事件恢复与 WebSocket 下行、安全进度和工具事件已实现 |
-| F2a Action/Decision、真实业务 Tool | `data_sources.create@1` 的 Human Decision 与幂等 Receipt 链已实现；完整 matching 产品闭环未实现 |
+| Agent F0/F1a/F1b/F1c/F1d | 纯内核、持久控制面、可恢复执行骨架、结构化 input wait/消息恢复、Workspace 事件恢复与 WebSocket 下行已实现 |
+| Action/Decision、真实业务 Tool | 尚未接入产品闭环 |
 | RAG、长期记忆、`review_for_me`、`full_access` | 后续独立评测和安全评审，不属于首个 `ask_me` 切片 |
-| PostgreSQL Agent 验收 | 隔离库已通过全迁移链、0033 downgrade/upgrade、控制面提交/回滚和首个 Tool 审批执行重放；0034/0035 的授权 revision 与进度/工具事件已通过静态/单元验证；目标库迁移、checkpoint setup 与 Worker 并发/恢复仍待部署验收 |
+| PostgreSQL Agent 验收 | 隔离库已通过全迁移链、0031 downgrade/upgrade 和控制面提交/回滚；目标库迁移、checkpoint setup 与 Worker 并发/恢复仍待部署验收 |
 
 这份报告中的“已实现”只表示当前代码和单测已有对应路径；不能把静态 OpenAPI、架构草图或结构回归当作线上可用或语义质量已证明。
 

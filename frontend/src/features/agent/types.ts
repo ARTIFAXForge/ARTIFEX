@@ -14,13 +14,10 @@ export type AgentRunStatus =
   | 'cancelling'
   | 'cancelled'
 
-/** Mirrors AgentRunEventType; action and Tool outcomes are stream events too. */
+/** Mirrors AgentRunEventType; the stream carries no other event types today. */
 export type AgentRunEventType =
   | 'run.created'
   | 'run.started'
-  | 'run.progress'
-  | 'run.tool_called'
-  | 'run.tool_result'
   | 'run.retry_scheduled'
   | 'run.input_requested'
   | 'run.input_received'
@@ -33,11 +30,6 @@ export type AgentRunEventType =
   | 'run.completed'
   | 'run.failed'
   | 'run.manual_repair'
-  | 'run.manual_repair_summary'
-  | 'run.action_requested'
-  | 'run.action_decided'
-  | 'run.tool_succeeded'
-  | 'run.tool_failed'
 
 /** Mirrors AgentBudget; the server applies these defaults when omitted. */
 export type AgentBudget = {
@@ -86,8 +78,6 @@ export type AgentRun = {
    */
   pending_input_id: string | null
   pending_input_version: number | null
-  pending_action_id: string | null
-  pending_action_version: number | null
   checkpoint_version: number | null
   budget_limits: AgentBudget
   budget_usage: AgentBudgetUsage
@@ -95,45 +85,6 @@ export type AgentRun = {
   error_code: string | null
   created_at: string
   updated_at: string
-}
-
-export type AgentActionStatus =
-  | 'waiting_decision'
-  | 'approved'
-  | 'denied'
-  | 'executing'
-  | 'succeeded'
-  | 'failed'
-  | 'invalidated'
-  | 'manual_repair'
-
-export type AgentDecisionSource = 'human' | 'ai' | 'policy'
-export type AgentDecisionOutcome = 'approve' | 'deny' | 'escalate' | 'abstain'
-
-export type AgentAction = {
-  action_id: string
-  run_id: string
-  invocation_id: string
-  tool_name: string
-  tool_version: string
-  action_version: number
-  action_digest: string
-  input_digest: string
-  risk_level: number
-  status: AgentActionStatus
-  summary: Record<string, unknown>
-  current_decision_id: string | null
-  current_decision_source: AgentDecisionSource | null
-  current_decision_outcome: AgentDecisionOutcome | null
-  created_at: string
-  updated_at: string
-}
-
-export type AgentActionDecisionInput = {
-  outcome: 'approve' | 'deny'
-  expected_action_digest: string
-  expected_action_version: number
-  reason?: string
 }
 
 export type AgentMessageRole = 'user' | 'assistant' | 'system'

@@ -12,9 +12,11 @@ const recentNavigationHiddenStorageKey =
 const maximumRecentEntries = 12
 const workspaceSections = new Set<WorkspaceSection>([
   'dashboard',
+  'agent',
   'data-sources',
   'imports',
   'resumes',
+  'resume-skill-reviews',
   'matching',
   'jobs',
   'fields',
@@ -22,6 +24,7 @@ const workspaceSections = new Set<WorkspaceSection>([
   'graphs',
   'reviews',
   'audit',
+  'workspace-admin',
 ])
 
 function isWorkspaceSection(value: unknown): value is WorkspaceSection {

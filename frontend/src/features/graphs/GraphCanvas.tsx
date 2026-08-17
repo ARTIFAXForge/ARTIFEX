@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type WheelEvent as ReactWheelEvent,
+} from 'react'
 import {
   ChevronDown,
   RotateCcw,
@@ -22,8 +30,11 @@ import {
 import type { GraphSnapshotExport } from './types'
 import './GraphCanvas.css'
 
-const canvasWidth = 1100
-const canvasHeight = 700
+const defaultCanvasWidth = 1100
+const defaultCanvasHeight = 700
+const minZoom = 0.65
+const maxZoom = 2.4
+const zoomStep = 0.15
 
 /** 技术栈标签与后端 SkillCategory 枚举一一对应，未登记的值原样显示。 */
 const skillCategoryLabels: Record<string, string> = {
@@ -70,6 +81,25 @@ const nodeRadius: Record<GraphNodeKind, number> = {
 
 const hopOptions = [1, 2, 3] as const
 const denseOverviewLabelLimit = 48
+
+type CanvasSize = {
+  width: number
+  height: number
+}
+
+type CanvasViewport = {
+  scale: number
+  x: number
+  y: number
+}
+
+type CanvasDrag = {
+  pointerId: number
+  clientX: number
+  clientY: number
+  panX: number
+  panY: number
+}
 
 function toggleInSet<T>(set: Set<T>, value: T): Set<T> {
   const next = new Set(set)
@@ -152,11 +182,51 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const [activeFilterMenu, setActiveFilterMenu] =
     useState<FilterMenuKey | null>(null)
   const filterDockRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const filterTriggerRef = useRef<HTMLButtonElement | null>(null)
   const detailReturnFocusRef = useRef<SVGCircleElement | null>(null)
   const inspectorRef = useRef<HTMLElement>(null)
   const nodeElementRefs = useRef(new Map<string, SVGCircleElement>())
   const detailOpenTimerRef = useRef<number | null>(null)
+  const dragRef = useRef<CanvasDrag | null>(null)
+  const [canvasSize, setCanvasSize] = useState<CanvasSize>({
+    width: defaultCanvasWidth,
+    height: defaultCanvasHeight,
+  })
+  const [viewport, setViewport] = useState<CanvasViewport>({
+    scale: 1,
+    x: 0,
+    y: 0,
+  })
+  const [isPanning, setIsPanning] = useState(false)
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
+
+  const canvasWidth = canvasSize.width
+  const canvasHeight = canvasSize.height
+
+  useEffect(() => {
+    const initialStage = stageRef.current
+    if (!initialStage || typeof ResizeObserver === 'undefined') return
+
+    function updateCanvasSize() {
+      const stage = stageRef.current
+      if (!stage) return
+      const rect = stage.getBoundingClientRect()
+      const width = Math.round(rect.width)
+      const height = Math.round(rect.height)
+      if (width < 1 || height < 1) return
+      setCanvasSize((current) => (
+        current.width === width && current.height === height
+          ? current
+          : { width, height }
+      ))
+    }
+
+    updateCanvasSize()
+    const observer = new ResizeObserver(updateCanvasSize)
+    observer.observe(initialStage)
+    return () => observer.disconnect()
+  }, [])
 
   function clearPendingDetail() {
     if (detailOpenTimerRef.current === null) return
@@ -227,16 +297,19 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
         maxHops,
       })
       : null),
-    [filtered, activePivotId, maxHops],
+    [canvasHeight, canvasWidth, filtered, activePivotId, maxHops],
   )
   const overview = useMemo(
     () => (activePivotId
       ? null
       : layoutGraph(filtered, { width: canvasWidth, height: canvasHeight })),
-    [filtered, activePivotId],
+    [canvasHeight, canvasWidth, filtered, activePivotId],
   )
 
-  const positions = ego?.positions ?? overview ?? new Map()
+  const positions = useMemo(
+    () => ego?.positions ?? overview ?? new Map<string, { x: number; y: number }>(),
+    [ego, overview],
+  )
   const hops = ego?.hops ?? null
 
   /** 支点视图只画进入布局的节点，其余按"未纳入"如实计数，不画在角落充数。 */
@@ -255,9 +328,11 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
 
   const ringRadii = useMemo(() => {
     if (!ego || ego.maxHop < 1) return []
-    const gap = Math.min(canvasWidth, canvasHeight) / 2 / (ego.maxHop + 0.65)
+    const padding = Math.max(48, Math.min(canvasWidth, canvasHeight) * 0.1)
+    const safeRadius = Math.max(1, Math.min(canvasWidth, canvasHeight) / 2 - padding)
+    const gap = safeRadius / (ego.maxHop + 0.65)
     return Array.from({ length: ego.maxHop }, (_, index) => gap * (index + 1))
-  }, [ego])
+  }, [canvasHeight, canvasWidth, ego])
 
   const detailNode = detailId ? nodeById.get(detailId) ?? null : null
   const detailEdges = detailNode
@@ -268,6 +343,23 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const pivotNode: GraphViewNode | null = activePivotId
     ? nodeById.get(activePivotId) ?? null
     : null
+  const emphasisNodeId = detailNode?.id
+    ?? hoveredNodeId
+    ?? activePivotId
+    ?? null
+  const emphasis = useMemo(() => {
+    if (!emphasisNodeId || !positions.has(emphasisNodeId)) return null
+
+    const nodeIds = new Set([emphasisNodeId])
+    const edgeIds = new Set<string>()
+    for (const edge of filtered.edges) {
+      if (edge.source !== emphasisNodeId && edge.target !== emphasisNodeId) continue
+      edgeIds.add(edge.id)
+      nodeIds.add(edge.source)
+      nodeIds.add(edge.target)
+    }
+    return { nodeIds, edgeIds }
+  }, [emphasisNodeId, filtered.edges, positions])
 
   useEffect(() => {
     if (!activeFilterMenu && !detailNode) return
@@ -343,6 +435,76 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
     nodeElementRefs.current.get(nextId)?.focus()
   }
 
+  function setZoom(nextScale: number) {
+    const clampedScale = Math.min(maxZoom, Math.max(minZoom, nextScale))
+    setViewport((current) => {
+      if (current.scale === clampedScale) return current
+
+      // 以画布中心为缩放锚点，避免每次滚轮都把图推向左上角。
+      const centerX = canvasWidth / 2
+      const centerY = canvasHeight / 2
+      const contentCenterX = (centerX - current.x) / current.scale
+      const contentCenterY = (centerY - current.y) / current.scale
+      return {
+        scale: clampedScale,
+        x: centerX - contentCenterX * clampedScale,
+        y: centerY - contentCenterY * clampedScale,
+      }
+    })
+  }
+
+  function resetViewport() {
+    setViewport({ scale: 1, x: 0, y: 0 })
+  }
+
+  function handleCanvasWheel(event: ReactWheelEvent<SVGSVGElement>) {
+    event.preventDefault()
+    setZoom(viewport.scale + (event.deltaY < 0 ? zoomStep : -zoomStep))
+  }
+
+  function handleCanvasPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
+    if (event.button !== 0 || event.target !== event.currentTarget) return
+
+    dragRef.current = {
+      pointerId: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      panX: viewport.x,
+      panY: viewport.y,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setIsPanning(false)
+  }
+
+  function handleCanvasPointerMove(event: ReactPointerEvent<SVGSVGElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+
+    const rect = event.currentTarget.getBoundingClientRect()
+    const viewBoxScale = rect.width > 0 ? canvasWidth / rect.width : 1
+    const nextPanX = drag.panX + (event.clientX - drag.clientX) * viewBoxScale
+    const nextPanY = drag.panY + (event.clientY - drag.clientY) * viewBoxScale
+    dragRef.current = {
+      ...drag,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      panX: nextPanX,
+      panY: nextPanY,
+    }
+    setViewport((current) => ({ ...current, x: nextPanX, y: nextPanY }))
+    setIsPanning(true)
+  }
+
+  function finishCanvasPointer(event: ReactPointerEvent<SVGSVGElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    dragRef.current = null
+    setIsPanning(false)
+  }
+
   return (
     <section className="graph-canvas" aria-label="图谱画布">
       <div className="graph-canvas__toolbar">
@@ -375,6 +537,28 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
               className={view === 'table' ? 'is-active' : undefined}
               onClick={() => setView('table')}
             >表格</button>
+          </div>
+          <div className="graph-canvas__zoom" role="group" aria-label="图谱缩放">
+            <button
+              type="button"
+              aria-label="缩小图谱"
+              onClick={() => setZoom(viewport.scale - zoomStep)}
+              disabled={viewport.scale <= minZoom}
+            >−</button>
+            <output aria-label="当前缩放比例">{Math.round(viewport.scale * 100)}%</output>
+            <button
+              type="button"
+              aria-label="放大图谱"
+              onClick={() => setZoom(viewport.scale + zoomStep)}
+              disabled={viewport.scale >= maxZoom}
+            >+</button>
+            <button
+              type="button"
+              aria-label="重置图谱视图"
+              onClick={resetViewport}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
@@ -550,100 +734,119 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
         </p>
       )}
 
-      <div className={`graph-canvas__stage${detailNode ? ' has-inspector' : ''}`}>
+      <div
+        className={`graph-canvas__stage${detailNode ? ' has-inspector' : ''}`}
+        ref={stageRef}
+      >
         {view === 'graph' ? (
           visibleNodes.length === 0 ? (
             <p className="graph-canvas__empty">当前筛选条件下没有可显示的节点。</p>
           ) : (
             <svg
-              className={`graph-canvas__svg${ego ? ' is-ego' : ''}`}
+              className={`graph-canvas__svg${ego ? ' is-ego' : ''}${isPanning ? ' is-panning' : ''}`}
               viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
               role="group"
               aria-label={pivotNode
                 ? `以 ${pivotNode.label} 为支点的星状关系图，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`
                 : `图谱总览，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`}
+              onWheel={handleCanvasWheel}
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={finishCanvasPointer}
+              onPointerCancel={finishCanvasPointer}
             >
-            {/* 跳数环：给"离支点多远"一个可读的刻度 */}
-            {ringRadii.map((radius, index) => (
-              <circle
-                key={radius}
-                className="graph-canvas__ring"
-                cx={canvasWidth / 2}
-                cy={canvasHeight / 2}
-                r={radius}
-              >
-                <title>第 {index + 1} 跳</title>
-              </circle>
-            ))}
+            <g
+              className="graph-canvas__viewport"
+              transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}
+            >
+              {/* 跳数环：给"离支点多远"一个可读的刻度 */}
+              {ringRadii.map((radius, index) => (
+                <circle
+                  key={radius}
+                  className="graph-canvas__ring"
+                  cx={canvasWidth / 2}
+                  cy={canvasHeight / 2}
+                  r={radius}
+                >
+                  <title>第 {index + 1} 跳</title>
+                </circle>
+              ))}
 
-            <g>
-              {visibleEdges.map((edge) => {
-                const source = positions.get(edge.source)!
-                const target = positions.get(edge.target)!
-                const touchesPivot = activePivotId
-                  && (edge.source === activePivotId || edge.target === activePivotId)
-                return (
-                  <line
-                    key={edge.id}
-                    x1={source.x} y1={source.y}
-                    x2={target.x} y2={target.y}
-                    className={`graph-canvas__edge${touchesPivot ? ' is-spoke' : ''}`}
-                  />
-                )
-              })}
-            </g>
-
-            <g>
-              {visibleNodes.map((node) => {
-                const point = positions.get(node.id)!
-                const hop = hops?.get(node.id) ?? null
-                const isPivot = node.id === activePivotId
-                // 强度随跳数递减：第一跳最实，越外圈越淡。
-                const hopClass = hop === null ? '' : ` is-hop-${Math.min(hop, 3)}`
-                return (
-                  <g
-                    key={node.id}
-                    transform={`translate(${point.x} ${point.y})`}
-                    className={`graph-canvas__node graph-canvas__node--${node.kind.toLowerCase()}${hopClass}${isPivot ? ' is-pivot' : ''}`}
-                  >
-                    <title>{graphNodeKindLabels[node.kind]}：{node.label}</title>
-                    <circle
-                      ref={(element) => {
-                        if (element) nodeElementRefs.current.set(node.id, element)
-                        else nodeElementRefs.current.delete(node.id)
-                      }}
-                      r={isPivot ? nodeRadius[node.kind] + 3 : nodeRadius[node.kind]}
-                      tabIndex={node.id === keyboardFocusId ? 0 : -1}
-                      role="button"
-                      aria-label={`${graphNodeKindLabels[node.kind]}：${node.label}${hop === null ? '' : `，距支点 ${hop} 跳`}。方向键切换节点，回车查看详情，空格设为支点`}
-                      onClick={(event) => scheduleDetail(node.id, event.currentTarget)}
-                      onDoubleClick={() => focusPivot(node.id)}
-                      onFocus={() => setKeyboardNodeId(node.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          openDetail(node.id, event.currentTarget)
-                        }
-                        if (event.key === ' ') { event.preventDefault(); focusPivot(node.id) }
-                        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                          event.preventDefault()
-                          moveKeyboardFocus(node.id, 1)
-                        }
-                        if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                          event.preventDefault()
-                          moveKeyboardFocus(node.id, -1)
-                        }
-                      }}
+              <g>
+                {visibleEdges.map((edge) => {
+                  const source = positions.get(edge.source)!
+                  const target = positions.get(edge.target)!
+                  const touchesPivot = Boolean(activePivotId
+                    && (edge.source === activePivotId || edge.target === activePivotId))
+                  const isFocused = Boolean(emphasis?.edgeIds.has(edge.id) || touchesPivot)
+                  const isMuted = Boolean(emphasis && !isFocused)
+                  return (
+                    <line
+                      key={edge.id}
+                      x1={source.x} y1={source.y}
+                      x2={target.x} y2={target.y}
+                      className={`graph-canvas__edge${touchesPivot ? ' is-spoke' : ''}${isFocused ? ' is-focused' : ''}${isMuted ? ' is-muted' : ''}`}
                     />
-                    {(isPivot
-                      || (hop === null
-                        ? !overviewLabelsCollapsed
-                        : hop <= 1)) && (
-                      <text y={nodeRadius[node.kind] + 14}>{canvasNodeLabel(node)}</text>
-                    )}
-                  </g>
-                )
-              })}
+                  )
+                })}
+              </g>
+
+              <g>
+                {visibleNodes.map((node) => {
+                  const point = positions.get(node.id)!
+                  const hop = hops?.get(node.id) ?? null
+                  const isPivot = node.id === activePivotId
+                  const isFocused = Boolean(emphasis?.nodeIds.has(node.id))
+                  const isMuted = Boolean(emphasis && !isFocused)
+                  // 强度随跳数递减：第一跳最实，越外圈越淡。
+                  const hopClass = hop === null ? '' : ` is-hop-${Math.min(hop, 3)}`
+                  return (
+                    <g
+                      key={node.id}
+                      transform={`translate(${point.x} ${point.y})`}
+                      className={`graph-canvas__node graph-canvas__node--${node.kind.toLowerCase()}${hopClass}${isPivot ? ' is-pivot' : ''}${isFocused ? ' is-focused' : ''}${isMuted ? ' is-muted' : ''}`}
+                    >
+                      <title>{graphNodeKindLabels[node.kind]}：{node.label}</title>
+                      <circle
+                        ref={(element) => {
+                          if (element) nodeElementRefs.current.set(node.id, element)
+                          else nodeElementRefs.current.delete(node.id)
+                        }}
+                        r={isPivot ? nodeRadius[node.kind] + 3 : nodeRadius[node.kind]}
+                        tabIndex={node.id === keyboardFocusId ? 0 : -1}
+                        role="button"
+                        aria-label={`${graphNodeKindLabels[node.kind]}：${node.label}${hop === null ? '' : `，距支点 ${hop} 跳`}。方向键切换节点，回车查看详情，空格设为支点`}
+                        onClick={(event) => scheduleDetail(node.id, event.currentTarget)}
+                        onDoubleClick={() => focusPivot(node.id)}
+                        onPointerEnter={() => setHoveredNodeId(node.id)}
+                        onPointerLeave={() => setHoveredNodeId(null)}
+                        onFocus={() => setKeyboardNodeId(node.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            openDetail(node.id, event.currentTarget)
+                          }
+                          if (event.key === ' ') { event.preventDefault(); focusPivot(node.id) }
+                          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                            event.preventDefault()
+                            moveKeyboardFocus(node.id, 1)
+                          }
+                          if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                            event.preventDefault()
+                            moveKeyboardFocus(node.id, -1)
+                          }
+                        }}
+                      />
+                      {(isPivot
+                        || (hop === null
+                          ? !overviewLabelsCollapsed
+                          : hop <= 1)) && (
+                        <text y={nodeRadius[node.kind] + 14}>{canvasNodeLabel(node)}</text>
+                      )}
+                    </g>
+                  )
+                })}
+              </g>
             </g>
             </svg>
           )
@@ -733,7 +936,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
 
       {view === 'graph' && visibleNodes.length > 0 && (
         <p className="graph-canvas__hint">
-          单击节点看详情，双击设为支点；键盘方向键可切换节点
+          单击节点看详情，双击设为支点；滚轮缩放、拖拽平移，键盘方向键可切换节点
           {ego ? '，只有支点与第一跳显示名称' : ''}。
         </p>
       )}

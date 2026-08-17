@@ -15,6 +15,7 @@ type SourceImportsRouteProps = {
   initialTaskId?: string
   /** Forwarded to ImportsPage; mirrors the server's data.manage guard. */
   canManage?: boolean
+  onSourceResolved?: (source: DataSource) => void
   onBack: () => void
   onTaskSelected: (taskId: string) => void
   onTaskClosed: () => void
@@ -31,6 +32,7 @@ export function SourceImportsRoute({
   knownSource,
   initialTaskId,
   canManage = true,
+  onSourceResolved,
   onBack,
   onTaskSelected,
   onTaskClosed,
@@ -51,6 +53,7 @@ export function SourceImportsRoute({
       .then((sources) => {
         if (controller.signal.aborted) return
         const source = sources.find((item) => item.source_id === sourceId)
+        if (source) onSourceResolved?.(source)
         setState(source ? { status: 'success', source } : { status: 'not-found' })
       })
       .catch((error: unknown) => {
@@ -65,7 +68,7 @@ export function SourceImportsRoute({
       })
 
     return () => controller.abort()
-  }, [knownSource, sourceId])
+  }, [knownSource, onSourceResolved, sourceId])
 
   const renderedState: SourceState =
     knownSource?.source_id === sourceId
