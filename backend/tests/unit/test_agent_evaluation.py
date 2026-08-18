@@ -10,8 +10,11 @@ from artifex.agent.evaluation import (
     AgentEvalSet,
     AgentJudge,
     EvalResponse,
+    LiveAgentEvalSubject,
     OfflineEvalSubject,
     RegressionGate,
+    build_run_request,
+    engine_runner,
 )
 from artifex.agent.evaluation.schema import AgentEvalCase, utc_now
 from tests.fakes import FakeStructuredLLMRuntime
@@ -162,3 +165,66 @@ class TestRegression:
         manifest.write_text(raw, encoding="utf-8")
         with pytest.raises(EvalSetError):
             AgentEvalSet.load(tmp_path)
+
+
+class TestLiveAgentEvalSubject:
+    def _case(self) -> AgentEvalCase:
+        return _case("live_1")
+
+    def test_produces_response_from_engine_result(self) -> None:
+        async def runner(request, authorization):
+            from artifex.agent.contracts import (
+                AgentRunResult,
+                BudgetState,
+                TerminalReason,
+            )
+
+            return AgentRunResult(
+                run_id=request.run_id,
+                terminal_reason=TerminalReason.COMPLETED,
+                final_response="匹配结果摘要",
+                budget_state=BudgetState(input_tokens=10, output_tokens=4),
+            )
+
+        subject = LiveAgentEvalSubject(runner)
+        response = asyncio.run(subject.produce(self._case()))
+        assert response.output == "匹配结果摘要"
+        assert response.input_tokens == 10
+        assert response.output_tokens == 4
+
+    def test_raises_when_engine_fails(self) -> None:
+        async def runner(request, authorization):
+            from artifex.agent.contracts import (
+                AgentRunResult,
+                BudgetState,
+                TerminalReason,
+            )
+
+            return AgentRunResult(
+                run_id=request.run_id,
+                terminal_reason=TerminalReason.FAILED,
+                error_code="AGENT_MODE_DISABLED",
+                budget_state=BudgetState(),
+            )
+
+        subject = LiveAgentEvalSubject(runner)
+        with pytest.raises(Exception):
+            asyncio.run(subject.produce(self._case()))
+
+    def test_build_run_request_carries_purpose(self) -> None:
+        request = build_run_request(
+            _case(),
+            run_id="run_ev",
+            session_id="session_ev",
+            purpose="验证匹配能力",
+        )
+        assert request.run_id == "run_ev"
+        assert request.session_id == "session_ev"
+        assert "验证匹配能力" in request.purpose
+
+    def test_engine_runner_returns_bound_method(self) -> None:
+        class _Engine:
+            async def run(self, request=None, authorization=None) -> None:
+                return None
+
+        assert callable(engine_runner(_Engine()))

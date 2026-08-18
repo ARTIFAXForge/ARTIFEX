@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 
 from artifex.agent.observability import ObservationAggregator
+from artifex.agent.observability import ObservationSummary
 from artifex.agent.observability import UsageRecord
 from artifex.agent.rollout import (
     ComplianceConfig,
     ComplianceReporter,
+    RolloutAutopilot,
     RolloutDecider,
     RolloutGateBlockedError,
     RolloutPolicy,
@@ -220,3 +222,71 @@ class TestRolloutStateStore:
         store = RolloutStateStore(tmp_path / "state.jsonl")
         state = store.get("ws_unknown")
         assert state.stage is RolloutStage.SHADOW
+
+
+class TestRolloutAutopilot:
+    def _decider(
+        self,
+        *,
+        max_cost: Decimal = Decimal("5"),
+        min_success: float = 0.7,
+    ) -> RolloutDecider:
+        return RolloutDecider(
+            max_cost_per_accepted_usd=max_cost,
+            min_success_rate=min_success,
+        )
+
+    def _summary(self) -> ObservationSummary:
+        return ObservationSummary(
+            total_records=2,
+            accepted_count=2,
+            cost_per_accepted_usd=Decimal("1"),
+            success_rate=1.0,
+        )
+
+    def test_promote_persists_next_stage(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.jsonl"
+        store = RolloutStateStore(path)
+        store.upsert(_state(RolloutStage.SHADOW))
+        autopilot = RolloutAutopilot(self._decider(), store)
+        run = autopilot.run("ws_default", self._summary())
+        assert run.decision.action == "promote"
+        assert run.persisted is True
+        assert run.stage == "ask_me"
+        persisted = store.load_all()["ws_default"]
+        assert persisted.stage is RolloutStage.ASK_ME
+
+    def test_rollback_persists_previous_stage(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.jsonl"
+        store = RolloutStateStore(path)
+        store.upsert(_state(RolloutStage.ASK_ME))
+        autopilot = RolloutAutopilot(
+            self._decider(
+                max_cost=Decimal("0.001"),
+                min_success=0.0,
+            ),
+            store,
+        )
+        run = autopilot.run("ws_default", self._summary())
+        assert run.decision.action == "rollback"
+        assert run.persisted is True
+        assert run.stage == "shadow"
+
+    def test_dry_run_persists_nothing(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.jsonl"
+        store = RolloutStateStore(path)
+        store.upsert(_state(RolloutStage.SHADOW))
+        autopilot = RolloutAutopilot(self._decider(), store, mutating=False)
+        run = autopilot.run("ws_default", self._summary())
+        assert run.decision.action == "promote"
+        assert run.persisted is False
+        assert store.load_all()["ws_default"].stage is RolloutStage.SHADOW
+
+    def test_hold_when_at_final_stage(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.jsonl"
+        store = RolloutStateStore(path)
+        store.upsert(_state(RolloutStage.FULL_ACCESS))
+        autopilot = RolloutAutopilot(self._decider(), store)
+        run = autopilot.run("ws_default", self._summary())
+        assert run.decision.action == "hold"
+        assert run.persisted is False

@@ -27,6 +27,7 @@ from artifex.agent.observability import ObservationSummary
 from artifex.agent.rollout import (
     ComplianceConfig,
     ComplianceReporter,
+    RolloutAutopilot,
     RolloutDecider,
     RolloutPolicy,
     RolloutStage,
@@ -55,6 +56,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--promote", action="store_true", help="晋升到下一阶段")
     parser.add_argument("--demote", action="store_true", help="回退到上一阶段")
     parser.add_argument("--decide", action="store_true", help="按观测指标给出放量决策")
+    parser.add_argument(
+        "--autopilot",
+        action="store_true",
+        help="与 --decide 配合，自动持久化 promote/rollback 得到的阶段（dry-run 默认仅打印）",
+    )
     parser.add_argument("--metrics", type=Path, help="观测摘要 JSON（agent_observe 输出）")
     parser.add_argument("--cost-budget", type=float, default=5.0, help="每采纳结果成本预算(USD)")
     parser.add_argument("--min-success", type=float, default=0.7, help="成功率下限")
@@ -158,7 +164,24 @@ def main(argv: list[str] | None = None) -> int:
             max_cost_per_accepted_usd=float_to_decimal(args.cost_budget),
             min_success_rate=args.min_success,
         )
-        decision = decider.decide(state, summary)
+        if args.autopilot:
+            # 连接观测摘要 -> 决策 -> 状态持久化，形成发布自动收口闭环。
+            autopilot = RolloutAutopilot(
+                decider,
+                store,
+                actor=args.actor or "autopilot",
+                mutating=True,
+            )
+            run = autopilot.run(args.workspace, summary)
+            decision = run.decision
+            persisted_note = (
+                f"，已持久化到阶段 {run.stage}" if run.persisted else "（无阶段变化，未写库）"
+            )
+            print(
+                f"autopilot: {decision.action}{persisted_note}"
+            )
+        else:
+            decision = decider.decide(state, summary)
         print(json.dumps(_decision_dict(decision), ensure_ascii=False, indent=2))
         return 0
 

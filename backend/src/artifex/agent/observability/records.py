@@ -60,7 +60,18 @@ class UsageRecord(BaseModel):
         provider: str,
         **extra: Any,
     ) -> "UsageRecord":
-        """Build a record from the framework-independent ``LLMUsage`` counters."""
+        """Build a record from the framework-independent ``LLMUsage`` counters.
+
+        Callers may pass ``metadata=...`` inside ``extra`` to extend (not
+        replace) the counters' ``details``; both are merged with the record's
+        own fields taking precedence.
+        """
+        metadata = dict(usage.details)
+        incoming = extra.pop("metadata", None)
+        if incoming is not None:
+            if not isinstance(incoming, dict):
+                raise TypeError("metadata must be a dict or None")
+            metadata.update(incoming)
         return cls(
             record_id=record_id,
             occurred_at=occurred_at or datetime.now(UTC),
@@ -71,7 +82,7 @@ class UsageRecord(BaseModel):
             output_tokens=usage.output_tokens,
             cache_read_tokens=usage.cache_read_tokens,
             cache_write_tokens=usage.cache_write_tokens,
-            metadata=dict(usage.details),
+            metadata=metadata,
             **extra,
         )
 

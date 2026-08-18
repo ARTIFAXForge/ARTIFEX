@@ -1,5 +1,6 @@
 """Agent rollout plane: per-workspace stages, compliance gates, decisions."""
 
+from artifex.agent.rollout.autopilot import AutopilotRun, RolloutAutopilot
 from artifex.agent.rollout.decider import (
     RolloutDecision,
     RolloutDecider,
@@ -23,6 +24,7 @@ from artifex.agent.rollout.policy import (
 )
 
 __all__ = [
+    "AutopilotRun",
     "COMPLIANCE_GATE_IDS",
     "COMPLIANCE_SCHEMA_VERSION",
     "PIPL_RETENTION_DAYS",
@@ -30,6 +32,7 @@ __all__ = [
     "ComplianceConfig",
     "ComplianceGateResult",
     "ComplianceReporter",
+    "RolloutAutopilot",
     "RolloutDecision",
     "RolloutDecider",
     "RolloutGateBlockedError",

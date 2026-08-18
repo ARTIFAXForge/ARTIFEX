@@ -32,6 +32,7 @@ from artifex.agent.evaluation import (
     RegressionGate,
     render_eval_report,
 )
+from artifex.agent.observer import build_live_engine_subject
 from artifex.agent.observability import CostCalculator, PriceTable
 from artifex.core.settings import Settings
 from artifex.llm import create_llm_runtime
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             runner = AgentEvalRunner(judge, threshold=args.threshold, cost_calculator=cost)
 
             if args.live:
-                subject = _LiveSubject(runtime)
+                subject = build_live_engine_subject(runtime, settings)
             else:
                 subject = OfflineEvalSubject(_load_responses(args.responses))
 
@@ -153,34 +154,6 @@ def main(argv: list[str] | None = None) -> int:
             await runtime.close()
 
     return asyncio.run(run())
-
-
-class _LiveSubject:
-    """Direct LLM answering each eval task (development/demo convenience)."""
-
-    name = "live"
-
-    def __init__(self, runtime) -> None:
-        self._runtime = runtime
-
-    async def produce(self, case) -> EvalResponse:
-        result = await self._runtime.complete_text(_live_prompt(case))
-        return EvalResponse(
-            output=result.content,
-            input_tokens=result.usage.input_tokens,
-            output_tokens=result.usage.output_tokens,
-            cache_read_tokens=result.usage.cache_read_tokens,
-            cache_write_tokens=result.usage.cache_write_tokens,
-            model=result.model_name,
-            provider=self._runtime.provider,
-        )
-
-
-def _live_prompt(case) -> str:
-    parts = [f"任务：{case.task}", f"期望行为：{case.expected_behavior}"]
-    if case.context:
-        parts.append(f"可用上下文：{case.context}")
-    return "\n".join(parts)
 
 
 def _load_responses(path: Path) -> dict[str, EvalResponse]:
