@@ -14,6 +14,14 @@ contracts/api/
 - `examples/`：前端可直接使用的 mock JSON，所有文件都使用统一响应格式。
 - `/jobs/{job_id}/extraction`：AI 抽取当前完整快照、人工修订、历史 Revision 和恢复；
   使用 `If-Match` 做 CAS、`Idempotency-Key` 做幂等，响应的 `ETag` 是当前 revision_no。
+- `PATCH /jobs/{job_id}` 仅更新岗位人工备注 `note`；岗位结构化内容统一通过
+  `/jobs/{job_id}/extraction` 的抽取 Revision 接口修改。
+- 岗位有两条创建入口：`POST /imports/job-postings` 接收 `raw_jd` 并异步执行
+  AI 抽取，`POST /jobs` 接收人工录入的结构化岗位数据。两条路径最终写入同一张
+  `jobs` 表和同一个 Job 创建服务。
+- `job_number` 是后端生成的只读业务字段，只出现在岗位响应中，不出现在任何 Create
+  或 Update Request；导入请求中的 `external_id` 仅用于来源去重，不是岗位编号。
+- 岗位响应包含可空的人工备注 `note`；备注不参与岗位身份、去重或 AI 抽取。
 - `/review-items` 和简历技能候选审核接口已移除。AI 抽取、简历目录外技能和全局 canonical Skill 直接生效；历史数据库中的状态字段仅为兼容旧数据保留，不再代表可调用的审批流程。
 - 可归档资源：`POST /jobs/{job_id}/archive`、`POST /skills/{skill_id}/archive`、`POST /fields/{code}/archive`、`POST /resumes/{resume_id}/archive`、`POST /resume-skills/{resume_skill_id}/archive`。
 - 可取消归档资源：`POST /jobs/{job_id}/unarchive`、`POST /skills/{skill_id}/unarchive`、`POST /fields/{code}/unarchive`、`POST /resumes/{resume_id}/unarchive`、`POST /resume-skills/{resume_skill_id}/unarchive`。

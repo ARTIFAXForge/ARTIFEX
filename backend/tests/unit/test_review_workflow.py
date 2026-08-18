@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[3]
 def make_job(*, status: str = "draft", current_version: int = 1) -> Job:
     return Job(
         job_id="job_001",
+        job_number="JOB-000001",
         normalized_name="machine_learning_engineer",
         field="artificial_intelligence",
         level="senior",

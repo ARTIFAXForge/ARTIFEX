@@ -9,12 +9,18 @@ from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+NoteString = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+]
 
 
 class JobSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_number: str
+    note: str | None
     job_name: str
     normalized_name: str
     field: FieldCode
@@ -53,6 +59,8 @@ class JobDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_number: str
+    note: str | None
     job_version_id: str
     job_name: str
     normalized_name: str
@@ -102,6 +110,7 @@ class CreateJobRequest(BaseModel):
     field: FieldCode
     level: JobLevel | None = None
     definition: NonEmptyString
+    note: NoteString | None = None
     required_skills: list[JobSkillInput] = []
     preferred_skills: list[JobSkillInput] = []
     core_responsibilities: list[NonEmptyString] = []
@@ -133,6 +142,8 @@ class JobMutationResult(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_number: str
+    note: str | None
     status: ReviewStatus
     version: int = Field(ge=1)
     change_log_id: str
@@ -148,41 +159,22 @@ class JobMutationResponse(BaseModel):
 class UpdateJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    definition: NonEmptyString | None = None
-    change_reason: NonEmptyString
-    required_skills: list[JobSkillInput] | None = None
-    preferred_skills: list[JobSkillInput] | None = None
-    core_responsibilities: list[NonEmptyString] | None = None
-    application_scenarios: list[NonEmptyString] | None = None
+    note: NoteString | None
 
-    @field_validator("required_skills", "preferred_skills")
-    @classmethod
-    def _validate_unique_skills(
-        cls, v: list[JobSkillInput] | None
-    ) -> list[JobSkillInput] | None:
-        if v is None:
-            return None
-        seen: set[str] = set()
-        for s in v:
-            if s.skill_id in seen:
-                raise ValueError(f"重复的 skill_id: {s.skill_id}")
-            seen.add(s.skill_id)
-        return v
 
-    @field_validator("core_responsibilities", "application_scenarios")
-    @classmethod
-    def _dedupe_str_list(
-        cls, v: list[str] | None
-    ) -> list[str] | None:
-        if v is None:
-            return None
-        seen: set[str] = set()
-        result: list[str] = []
-        for item in v:
-            if item not in seen:
-                seen.add(item)
-                result.append(item)
-        return result
+class JobNoteMutationResult(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    job_id: str
+    job_number: str
+    note: str | None
+
+
+class JobNoteMutationResponse(BaseModel):
+    success: Literal[True]
+    data: JobNoteMutationResult
+    error: None
+    meta: ApiMeta
 
 
 class SkillSummary(BaseModel):
@@ -240,6 +232,8 @@ __all__ = [
     "JobListResponse",
     "JobMutationResponse",
     "JobMutationResult",
+    "JobNoteMutationResponse",
+    "JobNoteMutationResult",
     "JobPage",
     "JobSkill",
     "JobSkillInput",

@@ -110,7 +110,7 @@ TRANSIENT_POSTGRES_ERROR_MARKERS = (
     "the connection is lost",
 )
 INPUT_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
-OPTIONAL_JOB_FIELDS = ("company", "location", "url", "published_at")
+OPTIONAL_JOB_FIELDS = ("url", "published_at")
 class PipelineE2EError(RuntimeError):
     """A user-actionable end-to-end validation failure."""
 
@@ -374,6 +374,13 @@ def _derived_title(raw_text: str, fallback: str) -> str:
     return title[:300]
 
 
+def _split_derived_title_and_body(raw_text: str, fallback: str) -> tuple[str, str]:
+    lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+    title = _derived_title(raw_text, fallback)
+    body = "\n".join(lines[1:]).strip()
+    return title, body or raw_text
+
+
 def normalize_job_input(
     item: Mapping[str, Any],
     *,
@@ -381,24 +388,29 @@ def normalize_job_input(
     index: int,
 ) -> dict[str, Any]:
     """Normalize one direct JSON object read from a JSONL input file."""
+    raw_jd = _optional_string(item, "raw_jd")
     raw_text = _first_text(item, INPUT_TEXT_FIELDS)
-    if raw_text is None:
+    if raw_jd is None and raw_text is None:
         raise PipelineE2EError(
             "输入缺少非空 JD 文本；支持 raw_text、annotation_text、jd_text、text"
         )
 
-    title = _optional_string(item, "title")
-    if title is None:
-        title = _derived_title(raw_text, f"ARTIFEX E2E JD {index + 1}")
-    elif len(title) > 300:
-        title = title[:300]
+    if raw_jd is None:
+        title = _optional_string(item, "title")
+        if title is None:
+            title, raw_text = _split_derived_title_and_body(
+                raw_text,
+                f"ARTIFEX E2E JD {index + 1}",
+            )
+        elif len(title) > 300:
+            title = title[:300]
+        raw_jd = f"{title}\n{raw_text}"
 
     external_id = f"artifex-pipeline-e2e-{run_id}-{index + 1:04d}"
 
     result: dict[str, Any] = {
         "external_id": external_id,
-        "title": title,
-        "raw_text": raw_text,
+        "raw_jd": raw_jd,
     }
     for key in OPTIONAL_JOB_FIELDS:
         value = _optional_string(item, key)

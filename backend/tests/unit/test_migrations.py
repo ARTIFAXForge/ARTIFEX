@@ -16,7 +16,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260817_0039"]
+    assert script.get_heads() == ["20260818_0040"]
+    assert script.get_revision("20260818_0040").down_revision == "20260817_0039"
     assert script.get_revision("20260817_0039").down_revision == "20260816_0038"
     assert script.get_revision("20260816_0038").down_revision == "20260816_0037"
     assert script.get_revision("20260816_0037").down_revision == "20260816_0036"
@@ -41,6 +42,28 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_job_number_migration_backfills_and_protects_system_number() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260818_0040_add_job_number_and_note.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    assert "CREATE SEQUENCE job_number_seq" in upgrade
+    assert 'sa.Column("job_number", sa.String(length=32), nullable=True)' in upgrade
+    assert 'sa.Column("note", sa.Text(), nullable=True)' in upgrade
+    assert "row_number() OVER" in upgrade
+    assert "ORDER BY created_at ASC, job_id ASC" in upgrade
+    assert "op.alter_column(\"jobs\", \"job_number\", nullable=False)" in upgrade
+    assert 'op.create_unique_constraint("uq_jobs_job_number"' in upgrade
+    assert "job_number_seq" in upgrade
 
 
 def test_extraction_revision_migration_has_baseline_and_projection_state() -> None:

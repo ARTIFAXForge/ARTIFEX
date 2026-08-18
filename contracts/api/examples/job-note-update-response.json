@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "job_id": "job_ai_application_engineer",
+    "job_number": "JOB-000101",
+    "note": "补充算法测试说明"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_job_note_update_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

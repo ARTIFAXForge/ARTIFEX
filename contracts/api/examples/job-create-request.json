@@ -3,6 +3,7 @@
   "field": "artificial_intelligence",
   "level": "intermediate",
   "definition": "负责大模型应用、检索增强生成和服务化能力建设。",
+  "note": "人工录入岗位",
   "core_responsibilities": [
     "开发和维护大模型应用服务"
   ],

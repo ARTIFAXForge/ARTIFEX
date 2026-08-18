@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -18,6 +18,12 @@ from artifex.models.job import (
     JobVersionSkill,
 )
 from artifex.models.skill import Skill
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
+
+
+_LOCK_JOB_ID = text(
+    "SELECT pg_advisory_xact_lock(hashtextextended('job-id:' || :job_id, 0))"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +36,8 @@ class JobSummaryRow:
     status: str
     confidence: float
     updated_at: object | None
+    job_number: str = ""
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +107,8 @@ class JobRepository:
             rows.append(
                 JobSummaryRow(
                     job_id=job.job_id,
+                    job_number=job.job_number,
+                    note=job.note,
                     job_name=version.job_name,
                     normalized_name=job.normalized_name,
                     field=job.field,
@@ -110,6 +120,14 @@ class JobRepository:
             )
 
         return rows, int(total or 0)
+
+    async def lock_job_identity(self, job_id: str) -> None:
+        """Serialize creation/versioning for one workspace-scoped Job identity."""
+        workspace_id = get_workspace_scope(self._session)
+        await self._session.execute(
+            _LOCK_JOB_ID,
+            {"job_id": f"{workspace_id}:{job_id}"},
+        )
 
     async def get_by_id(self, job_id: str) -> Job | None:
         return await self._session.scalar(

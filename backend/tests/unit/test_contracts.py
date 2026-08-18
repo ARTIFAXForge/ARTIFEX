@@ -334,6 +334,8 @@ def test_job_extraction_rejects_downstream_generated_ids() -> None:
     result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
     validator = Draft202012Validator(schema)
 
+    assert "job_number" not in schema["properties"]
+
     result_with_job_id = deepcopy(result)
     result_with_job_id["job_id"] = "job_generated_downstream"
     result_with_skill_id = deepcopy(result)
@@ -341,6 +343,36 @@ def test_job_extraction_rejects_downstream_generated_ids() -> None:
 
     assert list(validator.iter_errors(result_with_job_id))
     assert list(validator.iter_errors(result_with_skill_id))
+
+
+def test_job_create_import_update_contracts_keep_job_number_read_only() -> None:
+    schemas = load_openapi_schemas()
+    raw_import = schemas["RawJobPostingInput"]
+    create_request = schemas["CreateJobRequest"]
+    update_request = schemas["UpdateJobRequest"]
+    summary = schemas["JobSummary"]
+    mutation = schemas["JobMutationResponse"]["allOf"][1]["properties"]["data"]
+    note_mutation = schemas["JobNoteMutationResponse"]["allOf"][1]["properties"]["data"]
+
+    assert raw_import["required"] == ["external_id", "raw_jd"]
+    assert set(raw_import["properties"]) == {
+        "external_id",
+        "raw_jd",
+        "url",
+        "published_at",
+    }
+    assert "job_number" not in create_request["properties"]
+    assert "job_number" not in create_request.get("required", [])
+    assert set(update_request["properties"]) == {"note"}
+    assert update_request["required"] == ["note"]
+    assert "job_number" not in update_request["properties"]
+    assert note_mutation["required"] == ["job_id", "job_number", "note"]
+    assert note_mutation["properties"]["job_number"]["readOnly"] is True
+
+    assert summary["properties"]["job_number"]["readOnly"] is True
+    assert summary["properties"]["note"]["type"] == ["string", "null"]
+    assert mutation["properties"]["job_number"]["readOnly"] is True
+    assert mutation["properties"]["note"]["type"] == ["string", "null"]
 
 
 def test_job_extraction_requires_evidence_for_model_conclusions() -> None:
@@ -394,17 +426,16 @@ def test_job_skill_inputs_own_their_evidence() -> None:
     assert job_skill_output["properties"]["evidence_ids"]["minItems"] == 1
     assert job_skill_output["properties"]["evidence_ids"]["uniqueItems"] is True
 
-    for request_name in ("CreateJobRequest", "UpdateJobRequest"):
-        request = schemas[request_name]
-        assert "evidence_ids" not in request["properties"]
-        assert "required_skill_ids" not in request["properties"]
-        assert "preferred_skill_ids" not in request["properties"]
-        assert request["properties"]["required_skills"]["items"]["$ref"].endswith(
-            "/JobSkillInput"
-        )
-        assert request["properties"]["preferred_skills"]["items"]["$ref"].endswith(
-            "/JobSkillInput"
-        )
+    request = schemas["CreateJobRequest"]
+    assert "evidence_ids" not in request["properties"]
+    assert "required_skill_ids" not in request["properties"]
+    assert "preferred_skill_ids" not in request["properties"]
+    assert request["properties"]["required_skills"]["items"]["$ref"].endswith(
+        "/JobSkillInput"
+    )
+    assert request["properties"]["preferred_skills"]["items"]["$ref"].endswith(
+        "/JobSkillInput"
+    )
 
 
 def test_skill_merge_contract_is_deterministic() -> None:
@@ -449,6 +480,13 @@ def test_skill_and_job_reference_errors_are_explicit() -> None:
         "404",
         "409",
     }
+    patch = paths["/jobs/{job_id}"]["patch"]
+    assert patch["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/UpdateJobRequest"
+    )
+    assert patch["responses"]["200"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/JobNoteMutationResponse")
 
 
 OPENAPI_EXAMPLE_CASES = [
@@ -468,7 +506,9 @@ OPENAPI_EXAMPLE_CASES = [
     ("AgentEventFrame", "agent-stream-event.json"),
     ("AgentResyncRequiredFrame", "agent-stream-resync-required.json"),
     ("CreateJobRequest", "job-create-request.json"),
+    ("UpdateJobRequest", "job-note-update-request.json"),
     ("JobMutationResponse", "job-create-response.json"),
+    ("JobNoteMutationResponse", "job-note-update-response.json"),
     ("JobDetailResponse", "job-detail.json"),
     ("ExtractionCurrentResponse", "extraction-current.json"),
     ("ExtractionMutationRequest", "extraction-update-request.json"),

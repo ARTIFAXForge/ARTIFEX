@@ -2,6 +2,8 @@
   "success": true,
   "data": {
     "job_id": "job_ai_application_engineer",
+    "job_number": "JOB-000101",
+    "note": null,
     "job_version_id": "jv_ai_application_engineer_v3",
     "job_name": "AI 应用工程师",
     "normalized_name": "ai_application_engineer",

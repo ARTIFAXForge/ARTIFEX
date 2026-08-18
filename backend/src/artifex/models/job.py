@@ -26,6 +26,7 @@ from artifex.models.data_source import Base
 class Job(WorkspaceScoped, Base):
     __tablename__ = "jobs"
     __table_args__ = (
+        UniqueConstraint("job_number", name="uq_jobs_job_number"),
         CheckConstraint(
             "level IN ('intern', 'junior', 'intermediate', 'senior', 'expert')",
             name="ck_jobs_level",
@@ -63,6 +64,8 @@ class Job(WorkspaceScoped, Base):
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_number: Mapped[str] = mapped_column(String(32), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     identity_type: Mapped[str] = mapped_column(
         String(30),
         nullable=False,

@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.1"
+JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.2"
 
 JOB_POSTING_EXTRACTION_INSTRUCTIONS = """
 你是 ARTIFEX 的岗位信息抽取器。输入是经过确定性清洗的岗位片段。
@@ -44,6 +44,7 @@ skill.name 必须使用可跨岗位复用的最小技能概念名，不得保留
 技能概念范围的词：“强化学习”仍是“强化学习”，“Python数据分析”不能缩写为“Python”。
 skills 中不得重复输出同一个规范化技能，也不得把同一技能同时标记为 required 和 preferred。
 schema_version 固定为 1.3.0。输出必须严格满足结构化 Schema，不要返回额外字段。
+不要生成或猜测 job_number、job_id、岗位编号或其他下游系统字段；这些字段由后端创建流程负责。
 """.strip()
 
 

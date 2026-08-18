@@ -194,6 +194,7 @@ def test_human_noop_is_idempotent_and_does_not_emit_side_effects() -> None:
     repository.get_job_for_update = AsyncMock(
         return_value=Job(
             job_id="job_1",
+            job_number="JOB-000001",
             normalized_name="python_engineer",
             field="software_development",
             level="senior",
@@ -259,6 +260,7 @@ def test_human_write_fails_closed_on_stale_if_match() -> None:
     repository.get_job_for_update = AsyncMock(
         return_value=Job(
             job_id="job_1",
+            job_number="JOB-000001",
             normalized_name="python_engineer",
             field="software_development",
             level="senior",
