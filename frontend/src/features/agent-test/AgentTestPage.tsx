@@ -9,7 +9,6 @@ import {
 
 import { ApiRequestError, apiRequest } from '../../api/client'
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
-import { roleHasPermission } from '../auth/permissions'
 import {
   buildAgentWebSocketUrl,
   buildAgentRunRequest,
@@ -22,10 +21,6 @@ import {
   type AgentInputQuestion,
   type ReasoningEffort,
 } from './agentTestUtils'
-import {
-  getAgentEventLabel,
-  getAgentRunStatusLabel,
-} from '../agent/agentLogic'
 import './AgentTestPage.css'
 
 type JsonObject = Record<string, unknown>
@@ -54,42 +49,11 @@ type AgentRun = {
   last_event_sequence: number
   pending_input_id: string | null
   pending_input_version: number | null
-  pending_action_id: string | null
-  pending_action_version: number | null
   checkpoint_version: number | null
   budget_limits: JsonObject
   budget_usage: JsonObject
   terminal_reason: string | null
   error_code: string | null
-  created_at: string
-  updated_at: string
-}
-
-type AgentActionStatus =
-  | 'waiting_decision'
-  | 'approved'
-  | 'denied'
-  | 'executing'
-  | 'succeeded'
-  | 'failed'
-  | 'invalidated'
-  | 'manual_repair'
-
-type AgentAction = {
-  action_id: string
-  run_id: string
-  invocation_id: string
-  tool_name: string
-  tool_version: string
-  action_version: number
-  action_digest: string
-  input_digest: string
-  risk_level: number
-  status: AgentActionStatus
-  summary: JsonObject
-  current_decision_id: string | null
-  current_decision_source: string | null
-  current_decision_outcome: string | null
   created_at: string
   updated_at: string
 }
@@ -118,16 +82,14 @@ type AgentRunEventSummary = {
 type AgentEvent = {
   event_id: string
   stream_sequence: number
-  session_id?: string
+  session_id: string
   run_id: string | null
-  sequence?: number
-  run_sequence?: number
+  run_sequence: number
   event_type: string
-  run?: AgentRunEventSummary | null
-  message?: AgentMessage | null
+  run: AgentRunEventSummary | null
+  message: AgentMessage | null
   payload: JsonObject
-  occurred_at?: string
-  created_at?: string
+  occurred_at: string
 }
 
 type SessionMessagePage = {
@@ -198,38 +160,11 @@ const socketStateLabels: Record<SocketState, string> = {
   'resync-required': '需要恢复',
 }
 
-const pendingInputClearingEventTypes = new Set([
+const terminalEventTypes = new Set([
   'run.input_received',
   'run.completed',
   'run.failed',
   'run.cancelled',
-  'run.manual_repair',
-])
-
-const terminalRunEventTypes = new Set([
-  'run.completed',
-  'run.failed',
-  'run.cancelled',
-  'run.manual_repair',
-])
-
-const terminalRunStatuses = new Set([
-  'completed',
-  'failed',
-  'cancelled',
-  'manual_repair',
-])
-
-const pauseControlEventTypes = new Set([
-  'run.pause_requested',
-  'run.pause_cancelled',
-  'run.paused',
-  'run.resumed',
-  'run.cancel_requested',
-  'run.cancelled',
-  'run.completed',
-  'run.failed',
-  'run.manual_repair',
 ])
 
 function encodePathPart(value: string): string {
@@ -239,84 +174,6 @@ function encodePathPart(value: string): string {
 function toInteger(value: unknown, fallback = 0): number {
   const parsed = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(parsed) ? Math.trunc(parsed) : fallback
-}
-
-function readPayloadString(payload: JsonObject, key: string): string | null {
-  const value = payload[key]
-  return typeof value === 'string' && value.trim() ? value : null
-}
-
-function readPayloadInteger(payload: JsonObject, key: string): number | null {
-  const value = payload[key]
-  return typeof value === 'number' && Number.isInteger(value) ? value : null
-}
-
-type AgentRunProjection = Pick<
-  AgentRunEventSummary,
-  'run_id' | 'status' | 'revision' | 'last_event_sequence'
->
-
-function getEventRunProjection(event: AgentEvent): AgentRunProjection | null {
-  if (event.run) return event.run
-
-  const status = readPayloadString(event.payload, 'status')
-  const revision = readPayloadInteger(event.payload, 'revision')
-  if (!event.run_id || !status || revision === null) return null
-
-  return {
-    run_id: event.run_id,
-    status,
-    revision,
-    last_event_sequence: event.run_sequence ?? event.sequence ?? 0,
-  }
-}
-
-function getEventRunSequence(event: AgentEvent): number {
-  return event.run_sequence ?? event.sequence ?? 0
-}
-
-function getEventOccurredAt(event: AgentEvent): string {
-  return event.occurred_at ?? event.created_at ?? '未知时间'
-}
-
-function actionStatusForEvent(
-  eventType: string,
-  payload: JsonObject,
-): AgentActionStatus | null {
-  const status = readPayloadString(payload, 'status')
-  if (
-    status === 'waiting_decision' ||
-    status === 'approved' ||
-    status === 'denied' ||
-    status === 'executing' ||
-    status === 'succeeded' ||
-    status === 'failed' ||
-    status === 'invalidated' ||
-    status === 'manual_repair'
-  ) return status
-  if (eventType === 'run.tool_succeeded') return 'succeeded'
-  if (eventType === 'run.tool_failed') return 'failed'
-  if (eventType === 'run.action_decided') {
-    return readPayloadString(payload, 'decision_outcome') === 'approve'
-      ? 'approved'
-      : 'denied'
-  }
-  return null
-}
-
-const actionStatusLabels: Record<AgentActionStatus, string> = {
-  waiting_decision: '等待决策',
-  approved: '已批准，等待执行',
-  denied: '已拒绝',
-  executing: '执行中',
-  succeeded: '执行成功',
-  failed: '执行失败',
-  invalidated: '已失效',
-  manual_repair: '需人工修复',
-}
-
-function actionRiskLabel(level: number): string {
-  return `R${level} ${level === 0 ? '只读' : level === 1 ? '低副作用' : level === 2 ? '外部副作用' : '高风险'}`
 }
 
 function getErrorDescription(error: unknown): JsonObject {
@@ -395,31 +252,11 @@ function getCheckpointVersion(
     : run?.checkpoint_version ?? null
 }
 
-function messageRoleLabel(message: AgentMessage): string {
-  if (message.message_type === 'input_request') return 'Agent 追问'
-  if (message.message_type === 'input_response') return '已提交答案'
-  if (message.role === 'user') return '你'
-  if (message.role === 'assistant') return 'Agent'
-  return '系统'
-}
-
-function messageText(message: AgentMessage): string | null {
-  const text = message.content.text
-  return typeof text === 'string' && text.trim() ? text : null
-}
-
 export function AgentTestPage({
   user,
   currentWorkspace,
 }: AgentTestPageProps) {
   const [workspaceId, setWorkspaceId] = useState(currentWorkspace.workspace_id)
-  const selectedWorkspace = user.workspaces.find(
-    (workspace) => workspace.workspace_id === workspaceId,
-  )
-  const canDecideAction = roleHasPermission(
-    selectedWorkspace?.role,
-    'data.manage',
-  )
   const [sessionTitle, setSessionTitle] = useState('Agent API 一次性测试')
   const [workflowName, setWorkflowName] = useState('person_job_matching')
   const [workflowVersion, setWorkflowVersion] = useState('1')
@@ -437,13 +274,11 @@ export function AgentTestPage({
 
   const [session, setSession] = useState<AgentSession | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
-  const [agentAction, setAgentAction] = useState<AgentAction | null>(null)
   const [pendingMessage, setPendingMessage] = useState<AgentMessage | null>(
     null,
   )
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [controlReason, setControlReason] = useState('用户主动操作')
-  const [decisionReason, setDecisionReason] = useState('测试台人工审批')
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [events, setEvents] = useState<AgentEvent[]>([])
   const [requestLogs, setRequestLogs] = useState<RequestLogEntry[]>([])
@@ -510,136 +345,22 @@ export function AgentTestPage({
     }
     const pendingByRun = updatePendingMessagesByRun(
       pendingMessagesByRunRef.current,
-      { ...event, message: event.message ?? null },
-      pendingInputClearingEventTypes,
+      event,
+      terminalEventTypes,
     )
     pendingMessagesByRunRef.current = pendingByRun
     const activeRunId = activeRunIdRef.current
-    const isActiveRunEvent = Boolean(activeRunId && event.run_id === activeRunId)
-    if (isActiveRunEvent && activeRunId) {
+    if (activeRunId && event.run_id === activeRunId) {
       setPendingMessage(pendingByRun.get(activeRunId) ?? null)
     }
-    if (
-      isActiveRunEvent &&
-      (event.event_type === 'run.input_requested' ||
-        pendingInputClearingEventTypes.has(event.event_type))
-    ) {
-      setAnswers({})
-    }
-
-    const projection = getEventRunProjection(event)
-    const eventActionId = readPayloadString(event.payload, 'action_id')
-    if (
-      isActiveRunEvent &&
-      (projection ||
-        event.event_type === 'run.action_requested' ||
-        terminalRunEventTypes.has(event.event_type))
-    ) {
+    if (event.run) {
       setRun((current) => {
-        if (!current || current.run_id !== event.run_id) return current
-        if (projection && projection.revision < current.revision) return current
-
-        const next = projection
-          ? {
-              ...current,
-              status: projection.status,
-              revision: projection.revision,
-              last_event_sequence: projection.last_event_sequence,
-            }
-          : { ...current }
-
-        const errorCode = readPayloadString(event.payload, 'error_code')
-        const terminalReason = readPayloadString(
-          event.payload,
-          'terminal_reason',
-        )
-        if (errorCode) next.error_code = errorCode
-        if (terminalReason) next.terminal_reason = terminalReason
-
-        if (event.event_type === 'run.input_requested') {
-          next.pending_input_id = readPayloadString(
-            event.payload,
-            'pending_input_id',
-          )
-          next.pending_input_version = readPayloadInteger(
-            event.payload,
-            'pending_input_version',
-          )
-          next.checkpoint_version = readPayloadInteger(
-            event.payload,
-            'checkpoint_version',
-          )
-        } else if (
-          event.event_type === 'run.input_received' ||
-          terminalRunEventTypes.has(event.event_type)
-        ) {
-          next.pending_input_id = null
-          next.pending_input_version = null
-        }
-
-        if (event.event_type === 'run.action_requested' && eventActionId) {
-          next.status = 'waiting_decision'
-          next.pending_action_id = eventActionId
-          next.pending_action_version = readPayloadInteger(
-            event.payload,
-            'action_version',
-          )
-        } else if (
-          eventActionId &&
-          (event.event_type === 'run.action_decided' ||
-            event.event_type === 'run.tool_succeeded' ||
-            event.event_type === 'run.tool_failed') &&
-          next.pending_action_id === eventActionId
-        ) {
-          next.pending_action_id = null
-          next.pending_action_version = null
-        }
-
-        if (terminalRunEventTypes.has(event.event_type)) {
-          next.pending_action_id = null
-          next.pending_action_version = null
-        }
-        return next
-      })
-    }
-
-    if (isActiveRunEvent && event.event_type === 'run.action_requested') {
-      setAgentAction((current) => (
-        current?.action_id === eventActionId ? current : null
-      ))
-    } else if (isActiveRunEvent && eventActionId) {
-      const nextStatus = actionStatusForEvent(event.event_type, event.payload)
-      if (nextStatus) {
-        setAgentAction((current) => (
-          current && current.action_id === eventActionId
-            ? {
-                ...current,
-                status: nextStatus,
-                current_decision_id:
-                  readPayloadString(event.payload, 'decision_id') ??
-                  current.current_decision_id,
-                current_decision_source:
-                  readPayloadString(event.payload, 'decision_source') ??
-                  current.current_decision_source,
-                current_decision_outcome:
-                  readPayloadString(event.payload, 'decision_outcome') ??
-                  current.current_decision_outcome,
-              }
-            : current
-        ))
-      }
-    }
-
-    if (isActiveRunEvent && terminalRunEventTypes.has(event.event_type)) {
-      setAgentAction((current) => {
-        if (!current || current.run_id !== activeRunId) return current
-        if (current.status !== 'waiting_decision') return current
+        if (!current || current.run_id !== event.run?.run_id) return current
         return {
           ...current,
-          status:
-            event.event_type === 'run.manual_repair'
-              ? 'manual_repair'
-              : 'invalidated',
+          status: event.run.status,
+          revision: event.run.revision,
+          last_event_sequence: event.run.last_event_sequence,
         }
       })
     }
@@ -746,33 +467,6 @@ export function AgentTestPage({
     },
     [appendRequestLog, workspaceId],
   )
-
-  const loadAgentAction = useCallback(
-    (actionId: string) => executeRequest<AgentAction>(
-        '加载待决策 Action',
-        'GET',
-        `/agent/actions/${encodePathPart(actionId)}`,
-        200,
-      ),
-    [executeRequest],
-  )
-
-  useEffect(() => {
-    const actionId = run?.pending_action_id
-    if (!actionId || run.status !== 'waiting_decision') return
-    if (agentAction?.action_id === actionId) return
-    let cancelled = false
-    void loadAgentAction(actionId)
-      .then((data) => {
-        if (!cancelled) setAgentAction(data)
-      })
-      .catch((error) => {
-        if (!cancelled) setActionError(getErrorDescription(error))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [agentAction?.action_id, loadAgentAction, run])
 
   const connectSocket = useCallback((): Promise<void> => {
     const requestedWorkspaceId = workspaceId.trim()
@@ -1019,7 +713,6 @@ export function AgentTestPage({
       )
       setSession(data)
       setRun(null)
-      setAgentAction(null)
       setPendingMessage(null)
       activeRunIdRef.current = null
       pendingMessagesByRunRef.current = new Map()
@@ -1066,7 +759,6 @@ export function AgentTestPage({
         { 'Idempotency-Key': createAgentId('run') },
       )
       setRun(data)
-      setAgentAction(null)
     })
   }, [
     connectSocket,
@@ -1136,39 +828,6 @@ export function AgentTestPage({
     })
   }, [answers, executeRequest, pendingMessage, pendingQuestions, run, runBusyAction])
 
-  const handleActionDecision = useCallback(
-    (outcome: 'approve' | 'deny') => {
-      void runBusyAction(`action-${outcome}`, async () => {
-        if (!run || !agentAction) throw new Error('当前没有待决策 Action')
-        if (agentAction.status !== 'waiting_decision') {
-          throw new Error('该 Action 已经有决策，不能重复提交')
-        }
-        const data = await executeRequest<AgentAction>(
-          outcome === 'approve' ? '批准 Agent Action' : '拒绝 Agent Action',
-          'POST',
-          `/agent/actions/${encodePathPart(agentAction.action_id)}/decision`,
-          202,
-          {
-            outcome,
-            expected_action_digest: agentAction.action_digest,
-            expected_action_version: agentAction.action_version,
-            ...(decisionReason.trim() ? { reason: decisionReason.trim() } : {}),
-          },
-          { 'Idempotency-Key': createAgentId('decision') },
-        )
-        setAgentAction(data)
-        const refreshed = await executeRequest<AgentRun>(
-          '刷新决策后的 Run',
-          'GET',
-          `/agent/runs/${encodePathPart(run.run_id)}`,
-          200,
-        )
-        setRun(refreshed)
-      })
-    },
-    [agentAction, decisionReason, executeRequest, run, runBusyAction],
-  )
-
   const handleControl = useCallback(
     (action: 'pause' | 'resume' | 'cancel') => {
       void runBusyAction(action, async () => {
@@ -1200,7 +859,6 @@ export function AgentTestPage({
     closeSocket()
     setSession(null)
     setRun(null)
-    setAgentAction(null)
     setPendingMessage(null)
     activeRunIdRef.current = null
     pendingMessagesByRunRef.current = new Map()
@@ -1223,7 +881,6 @@ export function AgentTestPage({
       setWorkspaceId(nextWorkspaceId)
       setSession(null)
       setRun(null)
-      setAgentAction(null)
       setPendingMessage(null)
       activeRunIdRef.current = null
       pendingMessagesByRunRef.current = new Map()
@@ -1249,45 +906,34 @@ export function AgentTestPage({
     (left, right) => right.stream_sequence - left.stream_sequence,
   )
   const sortedMessages = [...messages].sort(
-    (left, right) => left.sequence - right.sequence,
-  )
-  const latestPauseControlEvent = sortedEvents.find(
-    (event) =>
-      event.run_id === run?.run_id && pauseControlEventTypes.has(event.event_type),
-  )
-  const pauseRequested =
-    latestPauseControlEvent?.event_type === 'run.pause_requested'
-  const canPauseRun =
-    run?.status === 'queued' || (run?.status === 'running' && !pauseRequested)
-  const canResumeRun =
-    run?.status === 'paused' || (run?.status === 'running' && pauseRequested)
-  const canCancelRun = Boolean(
-    run && !terminalRunStatuses.has(run.status) && run.status !== 'cancelling',
+    (left, right) => right.sequence - left.sequence,
   )
 
   return (
     <main className="agent-test-page">
-      <header className="agent-test-page__topbar">
-        <div className="agent-test-page__brand">
-          <span className="agent-test-page__brand-mark" aria-hidden="true">A</span>
-          <div>
-            <p className="agent-test-page__eyebrow">ARTIFEX / AGENT API</p>
-            <h1>Agent 测试台</h1>
-          </div>
+      <div className="agent-test-page__header">
+        <div>
+          <p className="agent-test-page__eyebrow">ARTIFEX / AGENT API</p>
+          <h1>Agent 一次性测试台</h1>
+          <p className="agent-test-page__lede">
+            直接检查 HTTP upstream、WebSocket downlink、事件游标、Run 快照和追问恢复。
+            页面不隐藏原始请求与响应，适合联调后端。
+          </p>
         </div>
         <div className="agent-test-page__identity">
           <strong>{user.display_name || user.email || user.user_id}</strong>
           <span>{user.email || user.user_id}</span>
-          <span>{currentWorkspace.workspace_name}</span>
+          <span>当前工作区：{currentWorkspace.workspace_name}</span>
         </div>
-        <div className="agent-test-page__notice" role="status" aria-live="polite">
-          <span className={`agent-test-page__dot agent-test-page__dot--${socketState}`} />
-          <strong>{socketStateLabels[socketState]}</strong>
-          <span>游标 {lastStreamSequence}</span>
-          <span>head {headSequence}</span>
-          {connectionId && <code>{connectionId}</code>}
-        </div>
-      </header>
+      </div>
+
+      <div className="agent-test-page__notice" role="status" aria-live="polite">
+        <span className={`agent-test-page__dot agent-test-page__dot--${socketState}`} />
+        <strong>WebSocket：{socketStateLabels[socketState]}</strong>
+        <span>游标 {lastStreamSequence}</span>
+        <span>服务端 head {headSequence}</span>
+        {connectionId && <code>{connectionId}</code>}
+      </div>
 
       {actionError && (
         <section className="agent-test-page__error" role="alert">
@@ -1297,54 +943,48 @@ export function AgentTestPage({
       )}
 
       <div className="agent-test-page__layout">
-        <aside className="agent-test-page__operations" aria-label="Agent 操作">
-          <div className="agent-test-page__column-heading">
-            <div>
-              <span className="agent-test-page__column-label">WORKFLOW</span>
-              <h2>操作</h2>
-            </div>
-            <code>{busyAction ? 'RUNNING' : 'READY'}</code>
-          </div>
-
-          <section className="agent-test-operation">
-            <div className="agent-test-operation__heading">
+        <div className="agent-test-page__main-column">
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
               <div>
-                <span className="agent-test-panel__kicker">01 / STREAM</span>
-                <h3>连接</h3>
+                <p className="agent-test-panel__kicker">01 / STREAM</p>
+                <h2>连接与断线恢复</h2>
               </div>
-              <span className="agent-test-panel__hint">只下行</span>
+              <span className="agent-test-panel__hint">只下行，不通过 WS 发送业务命令</span>
             </div>
-            <label className="agent-test-field">
-              <span>Workspace ID</span>
-              <input
-                list="agent-test-workspaces"
-                value={workspaceId}
-                onChange={(event) => handleWorkspaceChange(event.target.value)}
-                spellCheck={false}
-              />
-              <datalist id="agent-test-workspaces">
-                {user.workspaces.map((workspace) => (
-                  <option
-                    key={workspace.workspace_id}
-                    value={workspace.workspace_id}
-                  >
-                    {workspace.workspace_name}
-                  </option>
-                ))}
-              </datalist>
-            </label>
-            <div className="agent-test-field agent-test-field--readout">
-              <span>WS 地址</span>
-              <code>
-                {buildAgentWebSocketUrl(
-                  API_BASE_URL,
-                  window.location.origin,
-                  workspaceId || 'workspace_id',
-                  cursorRef.current,
-                )}
-              </code>
+            <div className="agent-test-form-grid">
+              <label className="agent-test-field agent-test-field--wide">
+                <span>Workspace ID</span>
+                <input
+                  list="agent-test-workspaces"
+                  value={workspaceId}
+                  onChange={(event) => handleWorkspaceChange(event.target.value)}
+                  spellCheck={false}
+                />
+                <datalist id="agent-test-workspaces">
+                  {user.workspaces.map((workspace) => (
+                    <option
+                      key={workspace.workspace_id}
+                      value={workspace.workspace_id}
+                    >
+                      {workspace.workspace_name}
+                    </option>
+                  ))}
+                </datalist>
+              </label>
+              <div className="agent-test-field agent-test-field--readout">
+                <span>WS 地址</span>
+                <code>
+                  {buildAgentWebSocketUrl(
+                    API_BASE_URL,
+                    window.location.origin,
+                    workspaceId || 'workspace_id',
+                    cursorRef.current,
+                  )}
+                </code>
+              </div>
             </div>
-            <div className="agent-test-button-stack">
+            <div className="agent-test-button-row">
               <button
                 type="button"
                 className="agent-test-button agent-test-button--primary"
@@ -1381,31 +1021,34 @@ export function AgentTestPage({
               </button>
             </div>
             <p className="agent-test-panel__note">
-              从当前 <code>stream_sequence</code> 继续；发生游标缺口时先 GET 恢复。
+              重连从当前 <code>stream_sequence</code> 开始；收到
+              <code>connection.resync_required</code> 后应先执行 GET 恢复，再重新连接。
             </p>
           </section>
 
-          <section className="agent-test-operation">
-            <div className="agent-test-operation__heading">
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
               <div>
-                <span className="agent-test-panel__kicker">02 / SESSION</span>
-                <h3>创建会话</h3>
+                <p className="agent-test-panel__kicker">02 / SESSION</p>
+                <h2>会话与 Run 创建</h2>
               </div>
-              {session && <code>已创建</code>}
+              <span className="agent-test-panel__hint">创建 Run 前自动确保 WebSocket 已连接</span>
             </div>
             <form onSubmit={preventSubmit}>
-              <label className="agent-test-field">
-                <span>会话标题</span>
-                <input
-                  value={sessionTitle}
-                  onChange={(event) => setSessionTitle(event.target.value)}
-                />
-              </label>
-              <div className="agent-test-field agent-test-field--readout">
-                <span>会话 ID</span>
-                <code>{session?.session_id ?? '尚未创建'}</code>
+              <div className="agent-test-form-grid">
+                <label className="agent-test-field agent-test-field--wide">
+                  <span>会话标题</span>
+                  <input
+                    value={sessionTitle}
+                    onChange={(event) => setSessionTitle(event.target.value)}
+                  />
+                </label>
+                <div className="agent-test-field agent-test-field--readout">
+                  <span>会话 ID</span>
+                  <code>{session?.session_id ?? '尚未创建'}</code>
+                </div>
               </div>
-              <div className="agent-test-button-stack">
+              <div className="agent-test-button-row">
                 <button
                   type="button"
                   className="agent-test-button"
@@ -1457,7 +1100,7 @@ export function AgentTestPage({
                     onChange={(event) => setUserMessage(event.target.value)}
                   />
                 </label>
-                <label className="agent-test-field agent-test-field--wide">
+                <label className="agent-test-field">
                   <span>reasoning_effort</span>
                   <select
                     value={reasoningEffort}
@@ -1474,7 +1117,9 @@ export function AgentTestPage({
                       </option>
                     ))}
                   </select>
-                  <small>留空使用 Agent profile 默认值，不自动降档。</small>
+                  <small>
+                    留空使用 Agent profile 默认值；显式档位必须由模型原生支持，且不会自动降档。
+                  </small>
                 </label>
               </div>
               <div className="agent-test-budget-grid">
@@ -1530,18 +1175,22 @@ export function AgentTestPage({
             </details>
           </section>
 
-          <section className="agent-test-operation">
-            <div className="agent-test-operation__heading">
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
               <div>
-                <span className="agent-test-panel__kicker">03 / RUN</span>
-                <h3>控制运行</h3>
+                <p className="agent-test-panel__kicker">03 / RUN</p>
+                <h2>Run 控制与追问</h2>
               </div>
-              <code>{pauseRequested ? 'pause_requested' : run?.status ?? '未创建'}</code>
+              <span className="agent-test-panel__hint">所有写操作都走 HTTP</span>
             </div>
             <div className="agent-test-run-summary">
               <div>
                 <span>run_id</span>
                 <code>{run?.run_id ?? '尚未创建'}</code>
+              </div>
+              <div>
+                <span>status</span>
+                <strong>{run?.status ?? '—'}</strong>
               </div>
               <div>
                 <span>revision</span>
@@ -1551,297 +1200,60 @@ export function AgentTestPage({
                 <span>run event seq</span>
                 <strong>{run?.last_event_sequence ?? '—'}</strong>
               </div>
+              <div>
+                <span>reasoning effort</span>
+                <strong>{run?.effective_reasoning_effort ?? 'provider default'}</strong>
+              </div>
             </div>
             <div className="agent-test-button-row">
               <button
                 type="button"
                 className="agent-test-button"
                 disabled={busyAction !== null || !run}
-                onClick={() => void runBusyAction('refresh-run', refreshRun)}
+                onClick={() =>
+                  void runBusyAction('refresh-run', refreshRun)
+                }
               >
-                GET 快照
+                GET Run 快照
               </button>
               <button
                 type="button"
                 className="agent-test-button"
-                disabled={busyAction !== null || !canPauseRun}
+                disabled={busyAction !== null || !run}
                 onClick={() => handleControl('pause')}
               >
-                pause
+                POST pause
               </button>
               <button
                 type="button"
                 className="agent-test-button"
-                disabled={busyAction !== null || !canResumeRun}
+                disabled={busyAction !== null || !run}
                 onClick={() => handleControl('resume')}
               >
-                resume
+                POST resume
               </button>
               <button
                 type="button"
                 className="agent-test-button agent-test-button--danger"
-                disabled={busyAction !== null || !canCancelRun}
+                disabled={busyAction !== null || !run}
                 onClick={() => handleControl('cancel')}
               >
-                cancel
+                POST cancel
               </button>
             </div>
-            <label className="agent-test-field">
+            <label className="agent-test-field agent-test-field--wide">
               <span>控制 reason</span>
               <input
                 value={controlReason}
                 onChange={(event) => setControlReason(event.target.value)}
               />
             </label>
-          </section>
 
-          <section className="agent-test-operation">
-            <div className="agent-test-operation__heading">
-              <div>
-                <span className="agent-test-panel__kicker">04 / RECOVERY</span>
-                <h3>恢复与校准</h3>
-              </div>
-            </div>
-            <div className="agent-test-button-stack">
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !session}
-                onClick={() => void runBusyAction('load-messages', loadSessionMessages)}
-              >
-                GET 会话消息
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !run}
-                onClick={() => void runBusyAction('load-events', loadRunEvents)}
-              >
-                GET Run 事件
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null}
-                onClick={() =>
-                  void runBusyAction('load-workspace-events', recoverWorkspaceEvents)
-                }
-              >
-                GET Workspace 事件
-              </button>
-              <button
-                type="button"
-                className="agent-test-button agent-test-button--primary"
-                disabled={busyAction !== null || !session || !run}
-                onClick={() => void handleLoadEverything()}
-              >
-                全量 GET 校准
-              </button>
-            </div>
-          </section>
-
-          <button
-            type="button"
-            className="agent-test-button agent-test-button--full agent-test-button--quiet"
-            disabled={busyAction !== null}
-            onClick={handleReset}
-          >
-            清空本地测试状态
-          </button>
-        </aside>
-
-        <section className="agent-test-page__chat" aria-label="Agent 对话">
-          <div className="agent-test-chat__header">
-            <div>
-              <span className="agent-test-page__column-label">SESSION</span>
-              <h2>{session?.title ?? '新的 Agent 测试'}</h2>
-              <p>
-                {run
-                  ? `Run ${run.run_id} · ${run.effective_reasoning_effort ?? 'provider default'}`
-                  : '从左侧创建会话或 Run，真实消息会显示在这里。'}
-              </p>
-            </div>
-            <div className="agent-test-chat__state">
-              <span className={`agent-test-page__dot agent-test-page__dot--${socketState}`} />
-              <strong>
-                {pauseRequested
-                  ? '暂停请求中'
-                  : run?.status ?? socketStateLabels[socketState]}
-              </strong>
-              <span>{messages.length} 条消息</span>
-            </div>
-          </div>
-
-          <div className="agent-test-chat__content">
-            {run && (run.status === 'failed' || run.status === 'manual_repair') && (
-              <div
-                className={`agent-test-run-notice agent-test-run-notice--${run.status}`}
-                role="status"
-              >
-                <strong>{getAgentRunStatusLabel(run.status)}</strong>
-                {(run.error_code || run.terminal_reason) && (
-                  <span>
-                    {run.error_code ?? '无错误码'}
-                    {run.terminal_reason ? ` · ${run.terminal_reason}` : ''}
-                  </span>
-                )}
-              </div>
-            )}
-            {sortedMessages.length === 0 ? (
-              <div className="agent-test-chat__empty">
-                <span className="agent-test-chat__empty-mark" aria-hidden="true">A</span>
-                <h3>还没有消息</h3>
-                <p>创建一个 Run 后，用户意图、Agent 回复和结构化追问会按真实事件顺序出现在这里。</p>
-              </div>
-            ) : (
-              <div className="agent-test-message-list">
-                {sortedMessages.map((message) => {
-                  const text = messageText(message)
-                  const roleClass =
-                    message.role === 'user'
-                      ? 'user'
-                      : message.role === 'assistant'
-                        ? 'assistant'
-                        : 'system'
-                  const questions = readInputQuestions(message.content)
-                  return (
-                    <article
-                      className={`agent-test-message agent-test-message--${roleClass}`}
-                      key={message.message_id}
-                    >
-                      <div className="agent-test-message__meta">
-                        <strong>{messageRoleLabel(message)}</strong>
-                        <span>{message.message_type}</span>
-                        <code>#{message.sequence}</code>
-                        <time dateTime={message.created_at}>{message.created_at}</time>
-                      </div>
-                      <div className="agent-test-message__body">
-                        {text ? (
-                          <p>{text}</p>
-                        ) : message.message_type === 'input_request' ? (
-                          <p>Agent 请求补充信息。</p>
-                        ) : message.message_type === 'input_response' ? (
-                          <p>已提交结构化答案。</p>
-                        ) : (
-                          <pre>{formatJson(message.content)}</pre>
-                        )}
-                        {questions.length > 0 && (
-                          <div className="agent-test-message__questions">
-                            {questions.map((question) => (
-                              <span key={question.questionId}>{question.prompt}</span>
-                            ))}
-                          </div>
-                        )}
-                        {message.message_type === 'input_response' && (
-                          <pre className="agent-test-message__structured">
-                            {formatJson(message.content)}
-                          </pre>
-                        )}
-                        <details className="agent-test-message__raw">
-                          <summary>查看原始消息</summary>
-                          <pre>{formatJson(message)}</pre>
-                        </details>
-                      </div>
-                    </article>
-                  )
-                })}
-              </div>
-            )}
-
-            <div
-              className={`agent-test-action-box${agentAction?.status ? ` agent-test-action-box--${agentAction.status}` : ''}`}
-              aria-live="polite"
-            >
-              <div className="agent-test-action-box__heading">
-                <div>
-                  <span className="agent-test-panel__kicker">ACTION / DECISION</span>
-                  <h3>
-                    {run?.status === 'waiting_decision'
-                      ? agentAction
-                        ? '等待下一步行为'
-                        : '正在加载待决策 Action…'
-                      : agentAction
-                        ? '最近一次 Action'
-                        : '当前没有待决策 Action'}
-                  </h3>
-                </div>
-                {agentAction && (
-                  <strong>{actionStatusLabels[agentAction.status]}</strong>
-                )}
-              </div>
-              {agentAction ? (
-                <>
-                  <div className="agent-test-action-meta">
-                    <span>
-                      工具 <code>{agentAction.tool_name}@{agentAction.tool_version}</code>
-                    </span>
-                    <span>风险 {actionRiskLabel(agentAction.risk_level)}</span>
-                    <span>版本 <code>v{agentAction.action_version}</code></span>
-                    <span className="agent-test-action-meta__digest">
-                      digest <code>{agentAction.action_digest}</code>
-                    </span>
-                  </div>
-                  <pre className="agent-test-action-summary">
-                    {formatJson(agentAction.summary)}
-                  </pre>
-                  {agentAction.status === 'waiting_decision' &&
-                  run?.status === 'waiting_decision' ? (
-                    <>
-                      <label className="agent-test-field agent-test-field--wide">
-                        <span>决策 reason（可选）</span>
-                        <input
-                          value={decisionReason}
-                          maxLength={1000}
-                          onChange={(event) => setDecisionReason(event.target.value)}
-                        />
-                      </label>
-                      <div className="agent-test-button-row">
-                        {!canDecideAction && (
-                          <p className="agent-test-panel__note">
-                            当前角色没有 data.manage，服务端不会接受 Action 决策。
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          className="agent-test-button agent-test-button--danger"
-                          disabled={busyAction !== null || !canDecideAction}
-                          onClick={() => handleActionDecision('deny')}
-                        >
-                          拒绝 Action
-                        </button>
-                        <button
-                          type="button"
-                          className="agent-test-button agent-test-button--primary"
-                          disabled={busyAction !== null || !canDecideAction}
-                          onClick={() => handleActionDecision('approve')}
-                        >
-                          批准并继续执行
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <p className="agent-test-panel__note">
-                      当前决策：{agentAction.current_decision_outcome ?? agentAction.status}
-                      {agentAction.current_decision_source
-                        ? `（${agentAction.current_decision_source}）`
-                        : ''}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="agent-test-empty">
-                  收到 <code>run.action_requested</code> 后会在这里加载安全摘要，并提供批准或拒绝按钮。
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="agent-test-chat__composer">
             <div className="agent-test-input-box">
               <div className="agent-test-input-box__heading">
                 <div>
                   <span className="agent-test-panel__kicker">PENDING INPUT</span>
-                  <h3>{pendingMessage ? '等待你的回答' : '当前没有待回答问题'}</h3>
+                  <h3>{pendingMessage ? '等待提交追问答案' : '当前没有待回答问题'}</h3>
                 </div>
                 {pendingMessage && (
                   <code>{getPendingInputId(pendingMessage, run) ?? '缺少 ID'}</code>
@@ -1856,7 +1268,7 @@ export function AgentTestPage({
                 >
                   <div className="agent-test-input-meta">
                     <span>message {pendingMessage.message_id}</span>
-                    <span>input v{getPendingInputVersion(pendingMessage) ?? '—'}</span>
+                    <span>input version {getPendingInputVersion(pendingMessage) ?? '—'}</span>
                     <span>checkpoint {getCheckpointVersion(pendingMessage, run) ?? '—'}</span>
                   </div>
                   {pendingQuestions.length === 0 ? (
@@ -1924,45 +1336,87 @@ export function AgentTestPage({
                 </form>
               ) : (
                 <p className="agent-test-empty">
-                  收到 <code>run.input_requested</code> 后，结构化追问会在这里出现。
+                  收到 <code>run.input_requested</code> 后，追问会在这里出现。
                 </p>
               )}
             </div>
-          </div>
-        </section>
 
-        <aside
-          className="agent-test-page__side-column agent-test-page__debug-column"
-          aria-label="调试信息"
-        >
-          <div className="agent-test-page__column-heading">
-            <div>
-              <span className="agent-test-page__column-label">INSPECTOR</span>
-              <h2>调试信息</h2>
+            <details className="agent-test-disclosure">
+              <summary>当前 Run 原始快照</summary>
+              <pre>{run ? formatJson(run) : '暂无'}</pre>
+            </details>
+          </section>
+
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
+              <div>
+                <p className="agent-test-panel__kicker">04 / RECOVERY</p>
+                <h2>GET 首次加载与恢复</h2>
+              </div>
+              <span className="agent-test-panel__hint">可单独验证持久化日志是否可重放</span>
             </div>
-            <code>{events.length + requestLogs.length + socketFrames.length}</code>
-          </div>
+            <div className="agent-test-button-row">
+              <button
+                type="button"
+                className="agent-test-button"
+                disabled={busyAction !== null || !session}
+                onClick={() =>
+                  void runBusyAction('load-messages', loadSessionMessages)
+                }
+              >
+                GET 会话消息
+              </button>
+              <button
+                type="button"
+                className="agent-test-button"
+                disabled={busyAction !== null || !run}
+                onClick={() => void runBusyAction('load-events', loadRunEvents)}
+              >
+                GET Run 事件
+              </button>
+              <button
+                type="button"
+                className="agent-test-button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void runBusyAction('load-workspace-events', recoverWorkspaceEvents)
+                }
+              >
+                GET Workspace 事件
+              </button>
+              <button
+                type="button"
+                className="agent-test-button agent-test-button--primary"
+                disabled={busyAction !== null || !session || !run}
+                onClick={() => void handleLoadEverything()}
+              >
+                全量 GET 校准
+              </button>
+            </div>
+          </section>
+        </div>
 
-          <section className="agent-test-debug-section agent-test-debug-section--events">
-            <div className="agent-test-debug-section__heading">
-              <h3>事件流</h3>
+        <aside className="agent-test-page__side-column">
+          <section className="agent-test-panel agent-test-panel--sticky">
+            <div className="agent-test-panel__heading">
+              <div>
+                <p className="agent-test-panel__kicker">LIVE DATA</p>
+                <h2>事件流</h2>
+              </div>
               <strong>{events.length}</strong>
             </div>
             {sortedEvents.length === 0 ? (
-              <p className="agent-test-empty">暂无事件。创建 Run 后实时追加。</p>
+              <p className="agent-test-empty">暂无事件。创建 Run 后事件会实时追加。</p>
             ) : (
               <ol className="agent-test-timeline">
                 {sortedEvents.map((event) => (
                   <li key={event.event_id}>
                     <div className="agent-test-timeline__summary">
-                      <strong title={event.event_type}>
-                        {getAgentEventLabel(event.event_type)}
-                      </strong>
+                      <strong>{event.event_type}</strong>
                       <code>#{event.stream_sequence}</code>
                     </div>
                     <small>
-                      {event.event_type} · run seq {getEventRunSequence(event)} ·{' '}
-                      {getEventOccurredAt(event)}
+                      run seq {event.run_sequence} · {event.occurred_at}
                     </small>
                     <details>
                       <summary>查看事件载荷</summary>
@@ -1974,20 +1428,37 @@ export function AgentTestPage({
             )}
           </section>
 
-          <section className="agent-test-debug-section">
-            <div className="agent-test-debug-section__heading">
-              <h3>Run 快照</h3>
-              <span>{run?.status ?? '—'}</span>
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
+              <div>
+                <p className="agent-test-panel__kicker">MESSAGES</p>
+                <h2>持久化消息</h2>
+              </div>
+              <strong>{messages.length}</strong>
             </div>
-            <details className="agent-test-disclosure">
-              <summary>查看原始快照</summary>
-              <pre>{run ? formatJson(run) : '暂无'}</pre>
-            </details>
+            {sortedMessages.length === 0 ? (
+              <p className="agent-test-empty">暂无消息。</p>
+            ) : (
+              <div className="agent-test-record-list">
+                {sortedMessages.map((message) => (
+                  <details key={message.message_id}>
+                    <summary>
+                      <span>#{message.sequence} {message.message_type}</span>
+                      <code>{message.role}</code>
+                    </summary>
+                    <pre>{formatJson(message)}</pre>
+                  </details>
+                ))}
+              </div>
+            )}
           </section>
 
-          <section className="agent-test-debug-section">
-            <div className="agent-test-debug-section__heading">
-              <h3>HTTP 请求</h3>
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
+              <div>
+                <p className="agent-test-panel__kicker">HTTP LOG</p>
+                <h2>请求与响应</h2>
+              </div>
               <strong>{requestLogs.length}</strong>
             </div>
             {requestLogs.length === 0 ? (
@@ -2021,9 +1492,12 @@ export function AgentTestPage({
             )}
           </section>
 
-          <section className="agent-test-debug-section">
-            <div className="agent-test-debug-section__heading">
-              <h3>WebSocket 帧</h3>
+          <section className="agent-test-panel">
+            <div className="agent-test-panel__heading">
+              <div>
+                <p className="agent-test-panel__kicker">WS FRAMES</p>
+                <h2>原始 WebSocket 帧</h2>
+              </div>
               <strong>{socketFrames.length}</strong>
             </div>
             {socketFrames.length === 0 ? (
@@ -2039,6 +1513,15 @@ export function AgentTestPage({
               </div>
             )}
           </section>
+
+          <button
+            type="button"
+            className="agent-test-button agent-test-button--full"
+            disabled={busyAction !== null}
+            onClick={handleReset}
+          >
+            清空本地测试状态
+          </button>
         </aside>
       </div>
     </main>

@@ -226,9 +226,59 @@ export type GraphLayoutOptions = {
   iterations?: number
 }
 
+const graphLayoutPadding = 48
+
+function getGraphLayoutPadding(width: number, height: number): number {
+  return Math.max(
+    graphLayoutPadding,
+    Math.min(width, height) * 0.1,
+  )
+}
+
 /**
- * Fruchterman-Reingold 力导向布局。初始位置按下标铺在圆周上，因此同一份输入
- * 永远得到同一张图——布局可复现，测试和演示截图才稳定。
+ * 力导向迭代只负责把节点推开；最后统一缩放到安全区，避免把节点逐轮
+ * clamp 到同一条边上。这样极值节点仍在画布内，但不会形成连续的边缘队列。
+ */
+function fitPositionsToSafeBounds(
+  positions: Map<string, GraphPoint>,
+  width: number,
+  height: number,
+  padding: number,
+): void {
+  const points = [...positions.values()]
+  if (points.length < 2) return
+
+  const minX = Math.min(...points.map((point) => point.x))
+  const maxX = Math.max(...points.map((point) => point.x))
+  const minY = Math.min(...points.map((point) => point.y))
+  const maxY = Math.max(...points.map((point) => point.y))
+  const rangeX = Math.max(0.01, maxX - minX)
+  const rangeY = Math.max(0.01, maxY - minY)
+  const availableWidth = Math.max(1, width - padding * 2)
+  const availableHeight = Math.max(1, height - padding * 2)
+  const fitScale = Math.min(1, availableWidth / rangeX, availableHeight / rangeY)
+  // 大弹框通常是横向画布。只在横向明显更宽时做有限的 x 轴舒展，
+  // 让星云利用可用空间，同时不把节点推回边缘或拉成横向长条。
+  const widthStretch = width > height * 1.35
+    ? Math.min(1.8, width / (height * 1.35))
+    : 1
+  const scaleX = Math.min(fitScale * widthStretch, availableWidth / rangeX)
+  const scaleY = fitScale
+  const offsetX = (width - (minX + maxX) * scaleX) / 2
+  const offsetY = (height - (minY + maxY) * scaleY) / 2
+
+  for (const [id, point] of positions) {
+    positions.set(id, {
+      x: point.x * scaleX + offsetX,
+      y: point.y * scaleY + offsetY,
+    })
+  }
+}
+
+/**
+ * Fruchterman-Reingold 力导向布局。初始位置用确定性的黄金角螺旋铺在安全区内，
+ * 让大图先形成一团分布均匀的“星云”，再交给力导向调整关系；同一份输入仍然
+ * 永远得到同一张图，测试和演示截图才稳定。
  */
 export function layoutGraph(
   model: GraphModel,
@@ -240,13 +290,20 @@ export function layoutGraph(
 
   const centerX = width / 2
   const centerY = height / 2
-  const radius = Math.min(width, height) * 0.38
+  const padding = getGraphLayoutPadding(width, height)
+  const usableWidth = Math.max(1, width - padding * 2)
+  const usableHeight = Math.max(1, height - padding * 2)
+  const radiusX = usableWidth * 0.42
+  const radiusY = usableHeight * 0.42
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5))
 
   model.nodes.forEach((node, index) => {
-    const angle = (2 * Math.PI * index) / count
+    const angle = index * goldenAngle - Math.PI / 2
+    const radialProgress = Math.sqrt((index + 0.5) / count)
+    const radialScale = 0.18 + radialProgress * 0.82
     positions.set(node.id, {
-      x: centerX + radius * Math.cos(angle),
-      y: centerY + radius * Math.sin(angle),
+      x: centerX + radiusX * radialScale * Math.cos(angle),
+      y: centerY + radiusY * radialScale * Math.sin(angle),
     })
   })
 
@@ -300,7 +357,9 @@ export function layoutGraph(
       const dx = ps.x - pt.x
       const dy = ps.y - pt.y
       const distance = Math.max(0.01, Math.hypot(dx, dy))
-      const attraction = (distance * distance) / k
+      // 大图的边很多，降低单条关系的拉力，避免所有节点被高连接度节点
+      // 吸到一条中心辐条上；节点仍由真实关系决定相对位置。
+      const attraction = ((distance * distance) / k) * 0.55
       const ux = (dx / distance) * attraction
       const uy = (dy / distance) * attraction
       const ds = displacement.get(sourceId)!
@@ -317,17 +376,22 @@ export function layoutGraph(
       // 轻微向心，避免孤立节点被斥力推到画布外。
       delta.x += (centerX - point.x) * 0.01
       delta.y += (centerY - point.y) * 0.01
+      // 软边界只在节点接近安全区时施加回拉力，不在每轮把多个节点
+      // 硬性钳到同一个 x/y 值；最终再统一拟合到安全区。
+      if (point.x < padding) delta.x += (padding - point.x) * 0.12
+      if (point.x > width - padding) delta.x -= (point.x - (width - padding)) * 0.12
+      if (point.y < padding) delta.y += (padding - point.y) * 0.12
+      if (point.y > height - padding) delta.y -= (point.y - (height - padding)) * 0.12
       const distance = Math.max(0.01, Math.hypot(delta.x, delta.y))
       const limited = Math.min(distance, temperature)
       point.x += (delta.x / distance) * limited
       point.y += (delta.y / distance) * limited
-      point.x = Math.min(width - 24, Math.max(24, point.x))
-      point.y = Math.min(height - 24, Math.max(24, point.y))
     }
 
     temperature = Math.max(0.5, temperature * 0.95)
   }
 
+  fitPositionsToSafeBounds(positions, width, height, padding)
   return positions
 }
 
@@ -400,7 +464,9 @@ export function layoutEgoGraph(
   positions.set(pivotId, { x: centerX, y: centerY })
 
   const maxHop = order.length - 1
-  const ringGap = Math.min(width, height) / 2 / (maxHop + 0.65)
+  const padding = getGraphLayoutPadding(width, height)
+  const safeRadius = Math.max(1, Math.min(width, height) / 2 - padding)
+  const ringGap = safeRadius / (maxHop + 0.65)
   const angles = new Map<string, number>([[pivotId, -Math.PI / 2]])
 
   for (let hop = 1; hop <= maxHop; hop += 1) {

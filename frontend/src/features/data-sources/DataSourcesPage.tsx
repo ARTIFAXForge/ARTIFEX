@@ -273,7 +273,6 @@ export function DataSourcesPage({
                 <article className="rw-source-row" key={source.source_id}>
                   <div className="rw-source-row__identity">
                     <strong>{source.name}</strong>
-                    <code>{source.source_id}</code>
                     <p>{source.description ?? '尚未补充来源说明'}</p>
                   </div>
                   <span>{sourceTypeLabels[source.source_type]}</span>

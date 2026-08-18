@@ -112,7 +112,9 @@ export function resolveSafeAppRedirect(
     const target = new URL(redirect, origin)
     if (
       target.origin !== origin ||
-      (target.pathname !== '/app' && !target.pathname.startsWith('/app/'))
+      (target.pathname !== '/agent-test' &&
+        target.pathname !== '/app' &&
+        !target.pathname.startsWith('/app/'))
     ) {
       return '/app'
     }

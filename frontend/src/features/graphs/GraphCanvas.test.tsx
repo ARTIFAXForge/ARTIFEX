@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -36,6 +36,14 @@ const snapshot: GraphSnapshotExport = {
         display_name: '人工智能',
       },
     },
+    {
+      element_id: 'field-2',
+      labels: ['Field'],
+      properties: {
+        code: 'finance',
+        display_name: '金融',
+      },
+    },
   ],
   edges: [
     {
@@ -52,14 +60,21 @@ const snapshot: GraphSnapshotExport = {
       rel_type: 'BELONGS_TO_FIELD',
       properties: {},
     },
+    {
+      source_element_id: 'skill-1',
+      target_element_id: 'field-2',
+      relationship_id: 'edge-3',
+      rel_type: 'SIMILAR_TO',
+      properties: {},
+    },
   ],
   stats: {
     job_count: 1,
     skill_count: 1,
-    field_count: 1,
+    field_count: 2,
     evidence_count: 0,
     source_count: 0,
-    edge_count: 2,
+    edge_count: 3,
   },
 }
 
@@ -111,5 +126,24 @@ describe('GraphCanvas compact controls', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(jobNode).toHaveFocus()
+  })
+
+  it('supports zoom reset and focuses a selected node with its direct neighbors', async () => {
+    const user = userEvent.setup()
+    render(<GraphCanvas snapshot={snapshot} />)
+
+    const zoomOutput = screen.getByLabelText('当前缩放比例')
+    expect(zoomOutput).toHaveTextContent('100%')
+    await user.click(screen.getByRole('button', { name: '放大图谱' }))
+    expect(zoomOutput).toHaveTextContent('115%')
+    await user.click(screen.getByRole('button', { name: '重置图谱视图' }))
+    expect(zoomOutput).toHaveTextContent('100%')
+
+    await user.click(screen.getByRole('button', { name: /AI 应用工程师/ }))
+    await waitFor(() => {
+      expect(document.querySelectorAll('.graph-canvas__edge.is-focused')).toHaveLength(2)
+      expect(document.querySelectorAll('.graph-canvas__edge.is-muted')).toHaveLength(1)
+      expect(document.querySelectorAll('.graph-canvas__node.is-muted')).toHaveLength(1)
+    })
   })
 })

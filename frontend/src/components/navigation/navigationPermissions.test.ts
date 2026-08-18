@@ -6,13 +6,9 @@ import { workspaceRoles } from '../../features/auth/permissions.ts'
 import {
   availableNavigationItems,
   canRoleReachSection,
-  getModeForSection,
-  getModelessNavigationGroups,
-  getNavigationGroupsForMode,
   getNavigationGroupsForRole,
   navigationGroups,
   navigationItemBySection,
-  navigationModes,
   type WorkspaceSection,
 } from './navigationConfig.ts'
 
@@ -99,50 +95,36 @@ describe('navigation permission gating', () => {
     assert.deepEqual(groups.map((group) => group.id), ['open'])
   })
 
-  /*
-   * 顶层二分把导航切成两个标签页，所以「某个区域解析出的模式必须真的包含它」
-   * 是硬约束：一旦不成立，深链进来时当前项会藏在另一个标签页里，界面看起来
-   * 像什么都没选中。
-   */
-  it('resolves every moded section to a mode that actually lists it', () => {
-    const modedSections = getNavigationGroupsForRole('owner')
-      .filter((group) => group.label !== undefined)
-      .flatMap((group) => group.items)
-      .flatMap((item) => (item.section ? [item.section] : []))
-
-    for (const section of modedSections) {
-      const mode = getModeForSection(section)
-      const listed = getNavigationGroupsForMode(navigationGroups, mode)
-        .flatMap((group) => group.items)
-        .map((entry) => entry.section)
-
-      assert.ok(listed.includes(section), `${section} → ${mode}`)
-    }
-  })
-
-  it('splits every labelled group into exactly one mode', () => {
-    const grouped = navigationModes.flatMap((mode) => mode.groupIds)
-    const labelled = navigationGroups
-      .filter((group) => group.label !== undefined)
-      .map((group) => group.id)
-
-    assert.deepEqual([...grouped].sort(), [...labelled].sort())
-    assert.equal(new Set(grouped).size, grouped.length, '分组不能同时属于两个模式')
-  })
-
-  /*
-   * 任务工作台是两类工作共同的入口，渲染在模式切换器之上。它一旦被划进某个
-   * 模式，切到另一侧就会消失——而那是任何时候都要能点到的地方。
-   */
-  it('keeps the shared entry outside both modes', () => {
-    const modeless = getModelessNavigationGroups(navigationGroups)
-
+  it('keeps the overview first and exposes all object groups at once', () => {
+    assert.equal(navigationGroups[0].id, 'overview')
     assert.deepEqual(
-      modeless.flatMap((group) => group.items).map((item) => item.section),
+      navigationGroups[0].items.map((item) => item.section),
       ['dashboard'],
     )
-    for (const group of modeless) {
-      assert.equal(group.label, undefined, `${group.id} 不应有分组头`)
+    assert.deepEqual(
+      navigationGroups
+        .filter((group) => group.placement !== 'utility')
+        .map((group) => group.id),
+      [
+        'overview',
+        'job-workflow',
+        'candidate-workflow',
+        'governance',
+        'agent-capability',
+      ],
+    )
+  })
+
+  it('keeps Agent separate, permission-gated and visibly marked as preview', () => {
+    assert.equal(
+      navigationGroups.find((group) => group.id === 'agent-capability')?.pinned,
+      true,
+    )
+    assert.equal(navigationItemBySection.agent.permission, 'agent.run')
+    assert.equal(navigationItemBySection.agent.badge, '预览')
+    for (const role of workspaceRoles) {
+      const expected = ['owner', 'admin', 'data_manager', 'analyst'].includes(role)
+      assert.equal(canRoleReachSection(role, 'agent'), expected, role)
     }
   })
 
@@ -166,6 +148,7 @@ describe('navigation permission gating', () => {
     assert.equal(navigationItemBySection.audit.permission, 'audit.read')
     assert.equal(navigationItemBySection.resumes.permission, 'data.manage')
     assert.equal(navigationItemBySection.matching.permission, 'analysis.run')
+    assert.equal(navigationItemBySection.agent.permission, 'agent.run')
     assert.equal(navigationItemBySection.dashboard.permission, undefined)
   })
 })

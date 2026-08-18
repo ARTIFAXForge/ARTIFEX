@@ -236,7 +236,7 @@ export function RecentNavigationPanel({
               <NavigationIcon name="history" />
             </span>
             <strong>暂无访问记录</strong>
-            <p>进入任务工作台、数据源或导入任务后将在这里显示。</p>
+            <p>进入工作区概览、数据源或导入任务后将在这里显示。</p>
           </div>
         ) : (
           <div className="recent-navigation-groups">

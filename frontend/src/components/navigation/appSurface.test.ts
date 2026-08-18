@@ -112,7 +112,7 @@ describe('resource workspace presentation safeguards', () => {
     assert.deepEqual(
       [...tokenStyles.matchAll(/--workbench-accent-rgb:\s*([\d ]+);/g)]
         .map((match) => match[1].trim()),
-      ['68 64 60', '201 195 185', '201 195 185'],
+      ['64 64 64', '201 201 201', '201 201 201'],
     )
     assert.match(tokenStyles, /--accent:\s*#2f6fd0/)
     assert.match(loginStyles, /--login-accent:\s*var\(--accent\)/)

@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   ArrowUp,
   BookOpen,
+  Bot,
   CheckSquare,
   ChevronDown,
   Clock3,
@@ -41,8 +42,6 @@ type TaskWorkbenchPageProps = {
   embedded?: boolean
   /** Mirrors the server's agent.run guard on every /agent route. */
   canRunAgent?: boolean
-  /** Action Decision also requires data.manage on the server. */
-  canDecideAgentAction?: boolean
   /**
    * Scopes the Agent event stream. The socket cannot send the workspace
    * header, so the id has to travel with the connection instead.
@@ -184,7 +183,6 @@ export function TaskWorkbenchPage({
   onOpenImportTask,
   embedded = false,
   canRunAgent = false,
-  canDecideAgentAction = false,
   workspaceId,
 }: TaskWorkbenchPageProps) {
   const [taskDraft, setTaskDraft] = useState('')
@@ -213,6 +211,8 @@ export function TaskWorkbenchPage({
   const railRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
+    if (embedded) return
+
     const media = window.matchMedia('(max-width: 959px)')
     const handleChange = () => {
       setIsCompactLayout(media.matches)
@@ -220,9 +220,11 @@ export function TaskWorkbenchPage({
     }
     media.addEventListener('change', handleChange)
     return () => media.removeEventListener('change', handleChange)
-  }, [])
+  }, [embedded])
 
   useEffect(() => {
+    if (embedded) return
+
     if (!isCompactLayout || !isRailOpen) return
 
     const rail = railRef.current
@@ -261,9 +263,11 @@ export function TaskWorkbenchPage({
       document.body.style.overflow = previousOverflow
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isCompactLayout, isRailOpen])
+  }, [embedded, isCompactLayout, isRailOpen])
 
   useEffect(() => {
+    if (embedded) return
+
     const controller = new AbortController()
     void getHealth(controller.signal)
       .then(() => {
@@ -273,9 +277,11 @@ export function TaskWorkbenchPage({
         if (!controller.signal.aborted) setServiceState('unavailable')
       })
     return () => controller.abort()
-  }, [])
+  }, [embedded])
 
   useEffect(() => {
+    if (embedded) return
+
     const controller = new AbortController()
     void getImportTasks({ page: 1, pageSize: 3, signal: controller.signal })
       .then((data) => {
@@ -287,7 +293,7 @@ export function TaskWorkbenchPage({
         if (!controller.signal.aborted) setRecentImports({ status: 'error' })
       })
     return () => controller.abort()
-  }, [])
+  }, [embedded])
 
   function toggleGroup(id: RailGroup) {
     setOpenGroups((current) => ({ ...current, [id]: !current[id] }))
@@ -314,8 +320,8 @@ export function TaskWorkbenchPage({
 
   return (
     <div className={workbenchClassName}>
-      <a className="skip-link" href="#task-workbench-main">跳至主要内容</a>
-      <header className="task-workbench__topbar">
+      {!embedded && <a className="skip-link" href="#task-workbench-main">跳至主要内容</a>}
+      {!embedded && <header className="task-workbench__topbar">
         <div className="task-workbench__topbar-left">
           <button
             ref={mobileMenuRef}
@@ -356,10 +362,10 @@ export function TaskWorkbenchPage({
           <PanelRightOpen aria-hidden="true" size={15} strokeWidth={1.8} />
           <span>检查器</span>
         </button>
-      </header>
+      </header>}
 
       <div className="task-workbench__body">
-        <aside
+        {!embedded && <aside
           ref={railRef}
           className={`task-workbench__rail${isRailOpen ? ' is-open' : ''}`}
           aria-label="项目与资源导航"
@@ -402,14 +408,14 @@ export function TaskWorkbenchPage({
             }}
           >
             <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
-            发起岗位任务
+            发起 Agent 任务
           </button>
 
           <nav className="task-workbench__rail-nav" aria-label="工作区资源">
             <RailSection id="workspace" label="工作区" isOpen={openGroups.workspace} onToggle={toggleGroup}>
-              <button className="task-workbench__nav-link task-workbench__nav-link--dashboard is-active" type="button" onClick={() => handleNavigate('dashboard')}>
+              <button className="task-workbench__nav-link task-workbench__nav-link--dashboard is-active" type="button" onClick={() => handleNavigate('agent')}>
                 <span className="task-workbench__nav-icon task-workbench__nav-icon--sparkles" aria-hidden="true"><Workflow size={16} strokeWidth={1.7} /></span>
-                任务工作台
+                Agent 工作台
               </button>
             </RailSection>
 
@@ -430,9 +436,9 @@ export function TaskWorkbenchPage({
               ))}
             </RailSection>
           </nav>
-        </aside>
+        </aside>}
 
-        {isRailOpen && <button className="task-workbench__rail-backdrop" type="button" aria-label="关闭工作区导航" onClick={() => { setIsRailOpen(false); window.requestAnimationFrame(() => mobileMenuRef.current?.focus()) }} />}
+        {!embedded && isRailOpen && <button className="task-workbench__rail-backdrop" type="button" aria-label="关闭工作区导航" onClick={() => { setIsRailOpen(false); window.requestAnimationFrame(() => mobileMenuRef.current?.focus()) }} />}
 
         <MainElement
           id="task-workbench-main"
@@ -442,7 +448,21 @@ export function TaskWorkbenchPage({
           inert={isCompactLayout && isRailOpen ? true : undefined}
         >
           <div className="task-workbench__reading-column">
-            <h1 id="task-workbench-title">想先处理哪项任务？</h1>
+            <header className="task-workbench__agent-intro">
+              <div className="task-workbench__agent-eyebrow">
+                <Bot size={16} strokeWidth={1.7} aria-hidden="true" />
+                <span>Agent 工作台</span>
+                <em>预览</em>
+              </div>
+              <h1 id="task-workbench-title">在明确边界内发起 Agent 任务</h1>
+              <p>
+                当前只接入固定的 <code>job_research v1</code> 工作流。它可以创建并监督真实运行，但还不能选择工作流、绑定真实资源上下文或恢复稳定会话历史。
+              </p>
+              <div className="task-workbench__agent-scope" aria-label="Agent 当前能力范围">
+                <span><strong>运行模式</strong> Ask me</span>
+                <span><strong>监督能力</strong> 暂停、恢复、取消、追问</span>
+              </div>
+            </header>
             <form
               className="task-workbench__composer"
               aria-label="岗位任务输入"
@@ -499,16 +519,12 @@ export function TaskWorkbenchPage({
                 events={agent.events}
                 messages={agent.messages}
                 pendingInput={agent.pendingInput}
-                action={agent.action}
-                canDecideAction={canDecideAgentAction}
                 answerErrors={agent.answerErrors}
                 isControlPending={agent.isControlPending}
                 isAnswering={agent.isAnswering}
-                isDeciding={agent.isDeciding}
                 streamStatus={agent.streamStatus}
                 onControl={(action) => void agent.control(action)}
                 onAnswer={(answers) => void agent.answer(answers)}
-                onDecision={(outcome, reason) => void agent.decide(outcome, reason)}
               />
             ) : (
               <p className="task-workbench__composer-note">
