@@ -14,6 +14,8 @@ contracts/api/
 - `examples/`：前端可直接使用的 mock JSON，所有文件都使用统一响应格式。
 - `/jobs/{job_id}/extraction`：AI 抽取当前完整快照、人工修订、历史 Revision 和恢复；
   使用 `If-Match` 做 CAS、`Idempotency-Key` 做幂等，响应的 `ETag` 是当前 revision_no。
+- `PATCH /jobs/{job_id}` 仅更新岗位人工备注 `note`；岗位结构化内容统一通过
+  `/jobs/{job_id}/extraction` 的抽取 Revision 接口修改。
 - 岗位有两条创建入口：`POST /imports/job-postings` 接收 `raw_jd` 并异步执行
   AI 抽取，`POST /jobs` 接收人工录入的结构化岗位数据。两条路径最终写入同一张
   `jobs` 表和同一个 Job 创建服务。

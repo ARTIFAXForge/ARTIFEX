@@ -21,6 +21,8 @@ from artifex.api.schemas.job import (
     JobListResponse,
     JobMutationResponse,
     JobMutationResult,
+    JobNoteMutationResponse,
+    JobNoteMutationResult,
     JobPage,
     JobSkill,
     JobSummary,
@@ -302,16 +304,16 @@ async def get_job(
 @router.patch(
     "/{job_id}",
     operation_id="updateJob",
-    response_model=JobMutationResponse,
+    response_model=JobNoteMutationResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
-            "description": "岗位或技能不存在",
+            "description": "岗位不存在",
         },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
-            "description": "岗位当前状态不能编辑或技能冲突",
+            "description": "岗位当前状态不能编辑",
         },
     },
 )
@@ -321,46 +323,16 @@ async def update_job(
     payload: UpdateJobRequest,
     service: FromDishka[JobService],
 ) -> Any:
-    """人工优化岗位信息，创建新版本。"""
+    """更新岗位备注；岗位结构化内容由 extraction API 负责。"""
     try:
-        result = await service.update_job(
+        result = await service.update_note(
             job_id=job_id,
-            definition=payload.definition,
             note=payload.note,
-            note_provided="note" in payload.model_fields_set,
-            change_reason=payload.change_reason,
-            required_skills=(
-                [s.model_dump() for s in payload.required_skills]
-                if payload.required_skills is not None
-                else None
-            ),
-            preferred_skills=(
-                [s.model_dump() for s in payload.preferred_skills]
-                if payload.preferred_skills is not None
-                else None
-            ),
-            core_responsibilities=payload.core_responsibilities,
-            application_scenarios=payload.application_scenarios,
         )
     except JobNotFoundError:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("JOB_NOT_FOUND", "岗位不存在"),
-        )
-    except SkillNotFoundError as error:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=api_error("SKILL_NOT_FOUND", str(error)),
-        )
-    except EvidenceNotFoundError as error:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=api_error("EVIDENCE_NOT_FOUND", str(error)),
-        )
-    except SkillConflictError as error:
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content=api_error("SKILL_CONFLICT", str(error)),
         )
     except JobConflictError as error:
         return JSONResponse(
@@ -368,13 +340,10 @@ async def update_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
-    data = JobMutationResult(
+    data = JobNoteMutationResult(
         job_id=result.job_id,
         job_number=result.job_number,
         note=result.note,
-        status=result.status,
-        version=result.version,
-        change_log_id=result.change_log_id,
     )
     return api_success(data.model_dump(mode="json"))
 

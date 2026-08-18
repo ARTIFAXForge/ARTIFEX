@@ -1612,8 +1612,8 @@ paths:
           $ref: "#/components/responses/NotFound"
     patch:
       tags: [jobs]
-      summary: 人工优化岗位
-      description: 更新岗位可维护字段和可选 note；job_number 是只读系统字段，不可修改。
+      summary: 更新岗位备注
+      description: 仅更新岗位的人工备注 note；岗位结构化内容由 /jobs/{job_id}/extraction 负责，job_number 是只读系统字段，不可修改。
       operationId: updateJob
       parameters:
         - $ref: "#/components/parameters/JobId"
@@ -1623,23 +1623,26 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateJobRequest"
+            examples:
+              default:
+                externalValue: ./examples/job-note-update-request.json
       responses:
         "200":
           description: 岗位更新成功
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JobMutationResponse"
+                $ref: "#/components/schemas/JobNoteMutationResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "404":
-          description: 岗位、技能或 evidence 不存在
+          description: 岗位不存在
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: 请求引用已归档技能或产生岗位技能关系冲突
+          description: 岗位当前状态不能编辑
           content:
             application/json:
               schema:
@@ -4733,32 +4736,13 @@ components:
     UpdateJobRequest:
       type: object
       additionalProperties: false
-      required: [change_reason]
+      required: [note]
       properties:
-        definition:
-          type: string
         note:
           type: [string, "null"]
           minLength: 1
           maxLength: 2000
-          description: 更新岗位备注；不传则保持原值，传 null 可清空
-        required_skills:
-          type: array
-          description: 完整替换必需技能集合；不得与 preferred_skills 包含相同 skill_id
-          items:
-            $ref: "#/components/schemas/JobSkillInput"
-        preferred_skills:
-          type: array
-          description: 完整替换优先技能集合；不得与 required_skills 包含相同 skill_id
-          items:
-            $ref: "#/components/schemas/JobSkillInput"
-        application_scenarios:
-          type: array
-          items:
-            type: string
-        change_reason:
-          type: string
-          minLength: 1
+          description: 岗位人工备注；传 null 可清空
 
     ExtractionRevisionSource:
       type: string
@@ -5737,6 +5721,24 @@ components:
                   type: integer
                 change_log_id:
                   type: string
+                note:
+                  type: [string, "null"]
+
+    JobNoteMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [job_id, job_number, note]
+              properties:
+                job_id:
+                  type: string
+                job_number:
+                  type: string
+                  readOnly: true
+                  pattern: '^JOB-[0-9]+$'
                 note:
                   type: [string, "null"]
 

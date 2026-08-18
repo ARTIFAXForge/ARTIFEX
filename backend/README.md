@@ -331,6 +331,8 @@ LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读
   再调用统一岗位创建逻辑。
 - `POST /api/v1/jobs`：接收 `job_name`、`field`、`level`、`definition`、技能/职责/场景
   以及可选 `note`，用于人工录入，不调用 LLM 或 JD Parser。
+- `PATCH /api/v1/jobs/{job_id}`：仅更新已有岗位的人工备注 `note`；岗位结构化内容统一
+  通过 `/api/v1/jobs/{job_id}/extraction` 的抽取 Revision 接口修改。
 
 `jobs.job_id` 继续作为数据库和 Domain 主键，`job_number` 是独立的后端只读业务编号。
 客户端不能在 Create/Update Request 中设置它；所有新岗位从 PostgreSQL

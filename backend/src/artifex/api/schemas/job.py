@@ -159,42 +159,22 @@ class JobMutationResponse(BaseModel):
 class UpdateJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    definition: NonEmptyString | None = None
-    note: NoteString | None = None
-    change_reason: NonEmptyString
-    required_skills: list[JobSkillInput] | None = None
-    preferred_skills: list[JobSkillInput] | None = None
-    core_responsibilities: list[NonEmptyString] | None = None
-    application_scenarios: list[NonEmptyString] | None = None
+    note: NoteString | None
 
-    @field_validator("required_skills", "preferred_skills")
-    @classmethod
-    def _validate_unique_skills(
-        cls, v: list[JobSkillInput] | None
-    ) -> list[JobSkillInput] | None:
-        if v is None:
-            return None
-        seen: set[str] = set()
-        for s in v:
-            if s.skill_id in seen:
-                raise ValueError(f"重复的 skill_id: {s.skill_id}")
-            seen.add(s.skill_id)
-        return v
 
-    @field_validator("core_responsibilities", "application_scenarios")
-    @classmethod
-    def _dedupe_str_list(
-        cls, v: list[str] | None
-    ) -> list[str] | None:
-        if v is None:
-            return None
-        seen: set[str] = set()
-        result: list[str] = []
-        for item in v:
-            if item not in seen:
-                seen.add(item)
-                result.append(item)
-        return result
+class JobNoteMutationResult(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    job_id: str
+    job_number: str
+    note: str | None
+
+
+class JobNoteMutationResponse(BaseModel):
+    success: Literal[True]
+    data: JobNoteMutationResult
+    error: None
+    meta: ApiMeta
 
 
 class SkillSummary(BaseModel):
@@ -252,6 +232,8 @@ __all__ = [
     "JobListResponse",
     "JobMutationResponse",
     "JobMutationResult",
+    "JobNoteMutationResponse",
+    "JobNoteMutationResult",
     "JobPage",
     "JobSkill",
     "JobSkillInput",

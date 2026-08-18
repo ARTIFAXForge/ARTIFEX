@@ -31,6 +31,7 @@ from artifex.ontology.job_service import (
     JobConflictError,
     JobDetailResult,
     JobMutationResult,
+    JobNoteUpdateResult,
     JobNumberGenerator,
     JobNotFoundError,
     JobPageResult,
@@ -154,8 +155,14 @@ def test_job_number_is_rejected_by_create_and_update_requests() -> None:
     with pytest.raises(ValueError):
         UpdateJobRequest(
             job_number="CLIENT-001",
-            change_reason="人工优化",
+            note=None,
         )
+
+
+def test_update_request_contains_only_note() -> None:
+    assert set(UpdateJobRequest.model_fields) == {"note"}
+    with pytest.raises(ValueError):
+        UpdateJobRequest()
 
 
 def make_detail_result() -> JobDetailResult:
@@ -189,54 +196,6 @@ def make_detail_result() -> JobDetailResult:
         created_at=NOW,
         updated_at=NOW,
     )
-
-
-def configure_update_repository(
-    *,
-    flush_side_effect: BaseException | None = None,
-) -> tuple[MagicMock, MagicMock, Job]:
-    repository = MagicMock(spec=JobRepository)
-    session = MagicMock(spec=AsyncSession)
-    session.rollback = AsyncMock()
-    job = make_job(status=ReviewStatus.PUBLISHED.value, current_version=2)
-    current_version = make_version(
-        version=2,
-        definition="负责现有 AI 平台",
-        review_status=ReviewStatus.PUBLISHED.value,
-    )
-    old_skills = [
-        JobSkillRow(
-            skill_id="skill_python",
-            skill_name="Python",
-            requirement_type=RequirementType.REQUIRED.value,
-            weight=Decimal("1.0"),
-            confidence=Decimal("0.9"),
-            evidence_ids=["evidence_python"],
-        ),
-        JobSkillRow(
-            skill_id="skill_kubernetes",
-            skill_name="Kubernetes",
-            requirement_type=RequirementType.PREFERRED.value,
-            weight=Decimal("0.7"),
-            confidence=Decimal("0.7"),
-            evidence_ids=["evidence_kubernetes"],
-        ),
-    ]
-    repository.get_by_id_for_update = AsyncMock(return_value=job)
-    repository.get_current_version = AsyncMock(return_value=current_version)
-    repository.get_version_skills = AsyncMock(return_value=old_skills)
-    repository.get_responsibilities = AsyncMock(
-        return_value=["维护训练平台", "优化推理链路"]
-    )
-    repository.get_scenarios = AsyncMock(return_value=["模型训练", "在线推理"])
-    repository.check_skills_exist = AsyncMock(
-        return_value=["skill_python", "skill_kubernetes"]
-    )
-    repository.check_evidences_exist = AsyncMock(
-        return_value=["evidence_python", "evidence_kubernetes"]
-    )
-    repository.flush = AsyncMock(side_effect=flush_side_effect)
-    return repository, session, job
 
 
 def test_service_lists_jobs_and_computes_has_next() -> None:
@@ -516,93 +475,51 @@ def test_service_create_rolls_back_duplicate_job() -> None:
     repository.add_skill.assert_not_called()
 
 
-def test_service_update_carries_forward_omitted_children() -> None:
-    repository, session, job = configure_update_repository()
+def test_service_update_note_does_not_create_job_version() -> None:
+    repository = MagicMock(spec=JobRepository)
+    session = MagicMock(spec=AsyncSession)
+    job = make_job(status=ReviewStatus.PUBLISHED.value, current_version=2)
+    repository.get_by_id_for_update = AsyncMock(return_value=job)
+    repository.flush = AsyncMock()
 
     result = asyncio.run(
-        JobService(repository, session).update_job(
+        JobService(repository, session).update_note(
             job_id="job_ai_platform",
-            definition=None,
-            change_reason="重新提交审核",
-            required_skills=None,
-            preferred_skills=None,
-            core_responsibilities=None,
-            application_scenarios=None,
-        )
-    )
-
-    new_version = repository.add_version.call_args.args[0]
-    assert result.status == ReviewStatus.PUBLISHED.value
-    assert result.version == 3
-    assert result.change_log_id.startswith("cl_")
-    assert job.current_version == 3
-    assert job.status == ReviewStatus.PUBLISHED.value
-    assert new_version.version == 3
-    assert new_version.definition == "负责现有 AI 平台"
-    assert new_version.review_status == ReviewStatus.PUBLISHED.value
-    assert new_version.change_reason == "重新提交审核"
-    assert new_version.confidence == Decimal("0.8")
-    assert [
-        call.args[0].requirement_type
-        for call in repository.add_skill.call_args_list
-    ] == [RequirementType.REQUIRED.value, RequirementType.PREFERRED.value]
-    assert [
-        call.args[0].content
-        for call in repository.add_responsibility.call_args_list
-    ] == ["维护训练平台", "优化推理链路"]
-    assert [
-        call.args[0].content
-        for call in repository.add_scenario.call_args_list
-    ] == ["模型训练", "在线推理"]
-    repository.get_by_id_for_update.assert_awaited_once_with("job_ai_platform")
-    assert repository.flush.await_count == 4
-    session.rollback.assert_not_awaited()
-
-
-def test_service_update_writes_note_without_changing_job_number() -> None:
-    repository, session, job = configure_update_repository()
-
-    result = asyncio.run(
-        JobService(repository, session).update_job(
-            job_id="job_ai_platform",
-            change_reason="补充人工备注",
             note="用于算法测试",
-            note_provided=True,
         )
     )
 
+    assert result == JobNoteUpdateResult(
+        job_id="job_ai_platform",
+        job_number="JOB-000001",
+        note="用于算法测试",
+    )
     assert job.note == "用于算法测试"
-    assert result.job_number == "JOB-000001"
-    assert result.note == "用于算法测试"
+    assert job.job_number == "JOB-000001"
+    assert job.current_version == 2
+    repository.add_version.assert_not_called()
+    repository.get_current_version.assert_not_awaited()
+    repository.flush.assert_awaited_once_with()
 
 
-def test_service_update_replaces_provided_collections_with_empty_lists() -> None:
-    repository, session, job = configure_update_repository()
+def test_service_update_note_can_clear_note() -> None:
+    repository = MagicMock(spec=JobRepository)
+    session = MagicMock(spec=AsyncSession)
+    job = make_job(status=ReviewStatus.PUBLISHED.value)
+    job.note = "旧备注"
+    repository.get_by_id_for_update = AsyncMock(return_value=job)
+    repository.flush = AsyncMock()
 
     result = asyncio.run(
-        JobService(repository, session).update_job(
+        JobService(repository, session).update_note(
             job_id="job_ai_platform",
-            definition="仅保留岗位定义",
-            change_reason="清理过期要求",
-            required_skills=[],
-            preferred_skills=[],
-            core_responsibilities=[],
-            application_scenarios=[],
+            note=None,
         )
     )
 
-    new_version = repository.add_version.call_args.args[0]
-    assert result.version == 3
-    assert job.current_version == 3
-    assert new_version.definition == "仅保留岗位定义"
-    assert new_version.confidence == Decimal("0.0")
-    repository.add_skill.assert_not_called()
-    repository.add_responsibility.assert_not_called()
-    repository.add_scenario.assert_not_called()
-    repository.check_skills_exist.assert_not_awaited()
-    repository.check_evidences_exist.assert_not_awaited()
-    assert repository.flush.await_count == 2
-    session.rollback.assert_not_awaited()
+    assert job.note is None
+    assert result.note is None
+    repository.flush.assert_awaited_once_with()
 
 
 def test_service_update_rejects_unknown_job() -> None:
@@ -612,13 +529,11 @@ def test_service_update_rejects_unknown_job() -> None:
 
     with pytest.raises(JobNotFoundError, match="job_missing"):
         asyncio.run(
-            JobService(repository, MagicMock()).update_job(
+            JobService(repository, MagicMock()).update_note(
                 job_id="job_missing",
-                change_reason="人工优化",
+                note="备注",
             )
         )
-
-    repository.get_current_version.assert_not_awaited()
 
 
 def test_service_update_rejects_non_editable_status() -> None:
@@ -630,27 +545,11 @@ def test_service_update_rejects_non_editable_status() -> None:
 
     with pytest.raises(JobConflictError, match="needs_review"):
         asyncio.run(
-            JobService(repository, MagicMock()).update_job(
+            JobService(repository, MagicMock()).update_note(
                 job_id="job_ai_platform",
-                change_reason="人工优化",
+                note="备注",
             )
         )
-
-    repository.get_current_version.assert_not_awaited()
-
-
-def test_service_update_rejects_job_without_current_version() -> None:
-    repository = MagicMock(spec=JobRepository)
-    repository.get_by_id_for_update = AsyncMock(return_value=make_job())
-    repository.get_current_version = AsyncMock(return_value=None)
-
-    with pytest.raises(JobNotFoundError, match="job_ai_platform"):
-        asyncio.run(
-            JobService(repository, MagicMock()).update_job(
-                job_id="job_ai_platform",
-                change_reason="人工优化",
-            )
-    )
 
 
 def test_service_unarchives_job_and_publishes_current_version() -> None:
@@ -721,49 +620,6 @@ def test_unarchive_job_endpoint_maps_transition_conflict() -> None:
     assert isinstance(response, JSONResponse)
     assert response.status_code == 409
     assert json.loads(response.body)["error"]["code"] == "JOB_INVALID_TRANSITION"
-
-
-def test_service_update_rolls_back_version_conflict() -> None:
-    repository, session, _ = configure_update_repository(
-        flush_side_effect=IntegrityError(
-            "INSERT",
-            {},
-            Exception("uq_job_versions_job_version"),
-        )
-    )
-
-    with pytest.raises(JobConflictError, match="岗位版本冲突"):
-        asyncio.run(
-            JobService(repository, session).update_job(
-                job_id="job_ai_platform",
-                change_reason="人工优化",
-            )
-        )
-
-    session.rollback.assert_awaited_once_with()
-    repository.add_skill.assert_not_called()
-
-
-def test_service_update_reraises_unrelated_integrity_error_after_rollback() -> None:
-    database_error = IntegrityError(
-        "INSERT",
-        {},
-        Exception("foreign key violation"),
-    )
-    repository, session, _ = configure_update_repository(
-        flush_side_effect=database_error
-    )
-
-    with pytest.raises(IntegrityError) as raised:
-        asyncio.run(
-            JobService(repository, session).update_job(
-                job_id="job_ai_platform",
-                change_reason="人工优化",
-            )
-        )
-
-    assert raised.value is database_error
-    session.rollback.assert_awaited_once_with()
 
 
 def test_create_skills_persists_evidence_links() -> None:
@@ -1000,40 +856,27 @@ def test_get_job_endpoint_maps_missing_job() -> None:
     }
 
 
-def test_update_job_endpoint_preserves_explicit_empty_lists() -> None:
+def test_update_job_endpoint_updates_only_note() -> None:
     service = MagicMock(spec=JobService)
-    service.update_job = AsyncMock(
-        return_value=JobMutationResult(
+    service.update_note = AsyncMock(
+        return_value=JobNoteUpdateResult(
             job_id="job_ai_platform",
             job_number="JOB-000001",
-            note=None,
-            status=ReviewStatus.DRAFT.value,
-            version=3,
-            change_log_id="cl_update",
+            note="岗位备注",
         )
     )
-    payload = UpdateJobRequest(
-        definition="精简岗位定义",
-        change_reason="人工优化",
-        required_skills=[],
-        preferred_skills=[],
-        core_responsibilities=[],
-        application_scenarios=[],
-    )
+    payload = UpdateJobRequest(note="岗位备注")
 
     result = asyncio.run(update_job("job_ai_platform", payload, service))
 
-    assert result["data"]["version"] == 3
-    service.update_job.assert_awaited_once_with(
+    assert result["data"] == {
+        "job_id": "job_ai_platform",
+        "job_number": "JOB-000001",
+        "note": "岗位备注",
+    }
+    service.update_note.assert_awaited_once_with(
         job_id="job_ai_platform",
-        definition="精简岗位定义",
-        note=None,
-        note_provided=False,
-        change_reason="人工优化",
-        required_skills=[],
-        preferred_skills=[],
-        core_responsibilities=[],
-        application_scenarios=[],
+        note="岗位备注",
     )
 
 
@@ -1041,9 +884,6 @@ def test_update_job_endpoint_preserves_explicit_empty_lists() -> None:
     ("service_error", "expected_status", "expected_code"),
     [
         (JobNotFoundError("岗位不存在"), 404, "JOB_NOT_FOUND"),
-        (SkillNotFoundError("技能不存在"), 404, "SKILL_NOT_FOUND"),
-        (EvidenceNotFoundError("证据不存在"), 404, "EVIDENCE_NOT_FOUND"),
-        (SkillConflictError("技能冲突"), 409, "SKILL_CONFLICT"),
         (JobConflictError("岗位冲突"), 409, "JOB_CONFLICT"),
     ],
 )
@@ -1053,8 +893,8 @@ def test_update_job_endpoint_maps_domain_errors(
     expected_code: str,
 ) -> None:
     service = MagicMock(spec=JobService)
-    service.update_job = AsyncMock(side_effect=service_error)
-    payload = UpdateJobRequest(change_reason="人工优化")
+    service.update_note = AsyncMock(side_effect=service_error)
+    payload = UpdateJobRequest(note="岗位备注")
 
     result = asyncio.run(update_job("job_ai_platform", payload, service))
 

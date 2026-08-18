@@ -97,19 +97,6 @@ class CreateJobCommand:
 
 
 @dataclass(frozen=True, slots=True)
-class UpdateJobCommand:
-    job_id: str
-    definition: str | None
-    change_reason: str
-    required_skills: list[JobSkillInput] | None
-    preferred_skills: list[JobSkillInput] | None
-    core_responsibilities: list[str] | None
-    application_scenarios: list[str] | None
-    note: str | None = None
-    note_provided: bool = False
-
-
-@dataclass(frozen=True, slots=True)
 class JobSkillInput:
     skill_id: str
     weight: float
@@ -125,6 +112,13 @@ class JobMutationResult:
     change_log_id: str
     job_number: str = ""
     note: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JobNoteUpdateResult:
+    job_id: str
+    job_number: str
+    note: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,19 +438,12 @@ class JobService:
         await self._repository.flush()
         return version
 
-    async def update_job(
+    async def update_note(
         self,
         *,
         job_id: str,
-        definition: str | None = None,
-        change_reason: str,
-        required_skills: list[dict] | None = None,
-        preferred_skills: list[dict] | None = None,
-        core_responsibilities: list[str] | None = None,
-        application_scenarios: list[str] | None = None,
-        note: str | None = None,
-        note_provided: bool = False,
-    ) -> JobMutationResult:
+        note: str | None,
+    ) -> JobNoteUpdateResult:
         job = await self._repository.get_by_id_for_update(job_id)
         if job is None:
             raise JobNotFoundError(job_id)
@@ -470,85 +457,10 @@ class JobService:
                 f"状态为 {job.status!r} 的岗位不能编辑"
             )
 
-        current_version = await self._repository.get_current_version(job_id)
-        if current_version is None:
-            raise JobNotFoundError(job_id)
-
-        old_skills = await self._repository.get_version_skills(current_version.job_version_id)
-        old_responsibilities = await self._repository.get_responsibilities(current_version.job_version_id)
-        old_scenarios = await self._repository.get_scenarios(current_version.job_version_id)
-
-        old_required = [s for s in old_skills if s.requirement_type == RequirementType.REQUIRED.value]
-        old_preferred = [s for s in old_skills if s.requirement_type == RequirementType.PREFERRED.value]
-
-        req_skill_inputs: list[JobSkillInput]
-        pref_skill_inputs: list[JobSkillInput]
-
-        if required_skills is not None:
-            req_skill_inputs = [self._dict_to_skill_input(s) for s in required_skills]
-        else:
-            req_skill_inputs = [self._row_to_skill_input(s) for s in old_required]
-
-        if preferred_skills is not None:
-            pref_skill_inputs = [self._dict_to_skill_input(s) for s in preferred_skills]
-        else:
-            pref_skill_inputs = [self._row_to_skill_input(s) for s in old_preferred]
-
-        self._validate_skill_overlap(req_skill_inputs, pref_skill_inputs)
-        await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
-        await self._validate_evidences_exist(req_skill_inputs + pref_skill_inputs)
-
-        new_responsibilities = core_responsibilities if core_responsibilities is not None else old_responsibilities
-        new_scenarios = application_scenarios if application_scenarios is not None else old_scenarios
-
-        confidence = self._calculate_confidence(req_skill_inputs, pref_skill_inputs)
-
-        change_log_id = f"cl_{uuid4().hex}"
-        new_version_num = job.current_version + 1
-        new_version = JobVersion(
-            job_version_id=f"jv_{uuid4().hex}",
-            job_id=job_id,
-            version=new_version_num,
-            job_name=current_version.job_name,
-            definition=definition if definition is not None else current_version.definition,
-            confidence=Decimal(str(confidence)),
-            review_status=ReviewStatus.PUBLISHED.value,
-            change_reason=change_reason,
-            published_at=datetime.now(UTC),
-        )
-
-        job.current_version = new_version_num
-        job.published_version = new_version_num
-        job.status = ReviewStatus.PUBLISHED.value
-        if note_provided:
-            job.note = note
-        current_version.review_status = ReviewStatus.ARCHIVED.value
-
-        self._repository.add_version(new_version)
-
-        try:
-            await self._repository.flush()
-        except IntegrityError as error:
-            await self._session.rollback()
-            error_msg = str(error.orig) if error.orig else str(error)
-            if "uq_job_versions_job_version" in error_msg or "job_version" in error_msg.lower():
-                raise JobConflictError("岗位版本冲突，请重试") from error
-            raise
-
-        await self._create_skills(new_version.job_version_id, req_skill_inputs, pref_skill_inputs)
-        await self._create_responsibilities(new_version.job_version_id, new_responsibilities)
-        await self._create_scenarios(new_version.job_version_id, new_scenarios)
-        if self._outbox_repository is not None:
-            self._outbox_repository.enqueue_job_published(
-                job_id=job.job_id,
-                job_version_id=new_version.job_version_id,
-            )
-
-        return JobMutationResult(
+        job.note = note
+        await self._repository.flush()
+        return JobNoteUpdateResult(
             job_id=job.job_id,
-            status=job.status,
-            version=new_version_num,
-            change_log_id=change_log_id,
             job_number=job.job_number,
             note=job.note,
         )
@@ -624,15 +536,6 @@ class JobService:
             weight=float(data["weight"]),
             confidence=float(data["confidence"]),
             evidence_ids=list(data.get("evidence_ids", [])),
-        )
-
-    @staticmethod
-    def _row_to_skill_input(row: JobSkillRow) -> JobSkillInput:
-        return JobSkillInput(
-            skill_id=row.skill_id,
-            weight=float(row.weight),
-            confidence=float(row.confidence),
-            evidence_ids=list(row.evidence_ids),
         )
 
     @staticmethod
@@ -765,6 +668,7 @@ __all__ = [
     "JobArchiveResult",
     "JobDetailResult",
     "JobMutationResult",
+    "JobNoteUpdateResult",
     "JobNumberGenerator",
     "JobNotFoundError",
     "JobPageResult",
@@ -775,5 +679,4 @@ __all__ = [
     "JobTransitionError",
     "SkillConflictError",
     "SkillNotFoundError",
-    "UpdateJobCommand",
 ]
