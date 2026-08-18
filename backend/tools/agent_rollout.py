@@ -214,13 +214,9 @@ def _print_gate_failures(compliance: ComplianceReporter, required: tuple[str, ..
 
 def _load_summary(path: Path) -> ObservationSummary:
     raw = json.loads(path.read_text(encoding="utf-8"))
-    latency = raw.get("latency_ms") or {}
-    raw["latency_ms"] = (
-        latency.get("p50"),
-        latency.get("p95"),
-        latency.get("p99"),
-    )
-    return ObservationSummary.model_validate(raw)
+    if not isinstance(raw, dict):
+        raise SystemExit("--metrics 必须是 agent_observe 输出的摘要 JSON 对象")
+    return ObservationSummary.from_dict(raw)
 
 
 def _decision_dict(decision) -> dict[str, object]:

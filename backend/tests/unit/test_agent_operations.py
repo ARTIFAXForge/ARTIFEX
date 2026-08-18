@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from artifex.agent.rollout import (
     RolloutStateStore,
     WorkspaceRolloutState,
 )
+import artifex.ioc.provider as provider_module
 from artifex.main import create_app
 
 
@@ -172,14 +174,28 @@ def test_operation_endpoints_require_authentication() -> None:
     assert client.get("/api/v1/agent/operations/rollout").status_code == 401
 
 
+def _override_operation_service(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """让 dishka 的 provider 解析到临时目录数据源，避免依赖真实运行时目录。"""
+    service = _observation_service(tmp_path)
+    monkeypatch.setattr(
+        provider_module,
+        "AgentOperationQueryService",
+        lambda *args, **kwargs: service,
+    )
+
+
 def test_dev_observation_route_returns_empty_summary(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    """开发模式下直达路由，目录无记录时返回 200 空摘要。"""
+    """开发模式下直达路由，空观测目录时返回 200 空摘要。"""
     monkeypatch.setenv("ARTIFEX_ENV", "development")
     monkeypatch.setenv("ARTIFEX_AUTH_MODE", "dev_auto_login")
     monkeypatch.setenv("ARTIFEX_AUTH_DEV_WORKSPACE_ID", "ws_default")
     monkeypatch.setenv("ARTIFEX_AUTH_DEV_ORGANIZATION_ID", "org_default")
+    _override_operation_service(monkeypatch, tmp_path)
     client = TestClient(create_app(), client=("127.0.0.1", 50000))
 
     response = client.get(
@@ -193,12 +209,14 @@ def test_dev_observation_route_returns_empty_summary(
 
 def test_dev_rollout_route_returns_default_shadow(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """开发模式下直达路由，无放量记录时返回默认 shadow 阶段。"""
     monkeypatch.setenv("ARTIFEX_ENV", "development")
     monkeypatch.setenv("ARTIFEX_AUTH_MODE", "dev_auto_login")
     monkeypatch.setenv("ARTIFEX_AUTH_DEV_WORKSPACE_ID", "ws_default")
     monkeypatch.setenv("ARTIFEX_AUTH_DEV_ORGANIZATION_ID", "org_default")
+    _override_operation_service(monkeypatch, tmp_path)
     client = TestClient(create_app(), client=("127.0.0.1", 50000))
 
     response = client.get(

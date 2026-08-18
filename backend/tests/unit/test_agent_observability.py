@@ -10,6 +10,7 @@ import pytest
 from artifex.agent.observability import (
     CostCalculator,
     ObservationAggregator,
+    ObservationSummary,
     PlannerUsageRecorder,
     PriceTable,
     RunEventSource,
@@ -199,6 +200,48 @@ class TestAggregator:
             + Decimal(5 * 100) * Decimal("2")
         ) / Decimal(1_000_000)
         assert summary.total_cost_usd == expected
+
+    def test_summary_json_roundtrip(self) -> None:
+        records = [
+            _record(
+                record_id=f"r{i}",
+                latency=latency,
+                accepted=i <= 4,
+                outcome="succeeded" if i <= 4 else "failed",
+            )
+            for i, latency in enumerate((100, 200, 300, 400, 500), start=1)
+        ]
+        table = PriceTable(
+            version="test/1.0",
+            entries={
+                "test/m1": TokenPrice(
+                    input_per_million=Decimal("1"),
+                    output_per_million=Decimal("2"),
+                )
+            },
+        )
+        summary = ObservationAggregator(
+            records,
+            CostCalculator(table),
+        ).summarize()
+        rebuilt = ObservationSummary.from_dict(summary.to_dict())
+        # to_dict 会对比率字段舍入到 4 位，round-trip 后与舍入值一致
+        assert rebuilt.total_records == summary.total_records
+        assert rebuilt.latency_ms == summary.latency_ms
+        assert rebuilt.accepted_count == summary.accepted_count
+        assert rebuilt.cache_hit_rate == round(summary.cache_hit_rate or 0, 4)
+        assert rebuilt.success_rate == round(summary.success_rate or 0, 4)
+        assert rebuilt.total_cost_usd == summary.total_cost_usd
+        assert rebuilt.cost_per_accepted_usd == summary.cost_per_accepted_usd
+        assert rebuilt.per_model == summary.per_model
+        # 兼容普通元组形式的 latency_ms
+        direct = ObservationSummary.from_dict(
+            {
+                **summary.to_dict(),
+                "latency_ms": list(summary.latency_ms),
+            }
+        )
+        assert direct.latency_ms == summary.latency_ms
 
     def test_empty_result_rate(self) -> None:
         records = [

@@ -13,7 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 import math
-from typing import Iterable
+from typing import Any, Iterable
 
 from artifex.agent.observability.cost import CostCalculator, UnknownPriceError
 from artifex.agent.observability.records import UsageRecord
@@ -54,6 +54,48 @@ class ObservationSummary:
     unpriced_models: tuple[str, ...] = ()
     per_model: tuple[ModelSummary, ...] = ()
     per_workspace_cost_usd: dict[str, Decimal] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ObservationSummary":
+        """Rebuild a summary from :meth:`to_dict` output (JSON round-trip).
+
+        Accepts both the nested ``latency_ms`` dict emitted by ``to_dict`` and
+        a plain ``(p50, p95, p99)`` tuple, so persisted summaries can be loaded
+        back for rollout decisions and reports.
+        """
+        latency = _coerce_latency(data.get("latency_ms"))
+        per_model = tuple(
+            _model_summary_from_dict(item)
+            for item in data.get("per_model") or []
+        )
+        return cls(
+            total_records=int(data.get("total_records") or 0),
+            total_requests=int(data.get("total_requests") or 0),
+            total_input_tokens=int(data.get("total_input_tokens") or 0),
+            total_output_tokens=int(data.get("total_output_tokens") or 0),
+            total_cache_read_tokens=int(data.get("total_cache_read_tokens") or 0),
+            total_cache_write_tokens=int(data.get("total_cache_write_tokens") or 0),
+            latency_ms=latency,
+            cache_hit_rate=_optional_float(data.get("cache_hit_rate")),
+            empty_result_rate=_optional_float(data.get("empty_result_rate")),
+            success_rate=_optional_float(data.get("success_rate")),
+            expert_intervention_rate=_optional_float(
+                data.get("expert_intervention_rate")
+            ),
+            accepted_count=int(data.get("accepted_count") or 0),
+            total_cost_usd=Decimal(str(data.get("total_cost_usd") or 0)),
+            cost_per_accepted_usd=_optional_decimal(
+                data.get("cost_per_accepted_usd")
+            ),
+            unpriced_models=tuple(
+                str(item) for item in data.get("unpriced_models") or []
+            ),
+            per_model=per_model,
+            per_workspace_cost_usd={
+                str(key): Decimal(str(value))
+                for key, value in (data.get("per_workspace_cost_usd") or {}).items()
+            },
+        )
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -311,6 +353,57 @@ def _round_ratio(value: float | None) -> float | None:
 
 def _decimal_to_float(value: Decimal) -> float:
     return round(float(value), 6)
+
+
+def _optional_float(value: Any) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _optional_decimal(value: Any) -> Decimal | None:
+    return Decimal(str(value)) if value is not None else None
+
+
+def _coerce_latency(value: Any) -> tuple[int | None, int | None, int | None]:
+    """Accept either a ``(p50, p95, p99)`` tuple or the nested dict of ``to_dict``."""
+    if value is None:
+        return (None, None, None)
+    if isinstance(value, dict):
+        return (
+            _optional_int(value.get("p50")),
+            _optional_int(value.get("p95")),
+            _optional_int(value.get("p99")),
+        )
+    if isinstance(value, (tuple, list)) and len(value) == 3:
+        return (
+            _optional_int(value[0]),
+            _optional_int(value[1]),
+            _optional_int(value[2]),
+        )
+    return (None, None, None)
+
+
+def _optional_int(value: Any) -> int | None:
+    return int(value) if value is not None else None
+
+
+def _model_summary_from_dict(data: dict[str, Any]) -> ModelSummary:
+    """Rebuild one :class:`ModelSummary` from its ``to_dict`` shape."""
+    return ModelSummary(
+        model=str(data.get("model") or ""),
+        provider=str(data.get("provider") or ""),
+        records=int(data.get("records") or 0),
+        requests=int(data.get("requests") or 0),
+        input_tokens=int(data.get("input_tokens") or 0),
+        output_tokens=int(data.get("output_tokens") or 0),
+        cache_read_tokens=int(data.get("cache_read_tokens") or 0),
+        cache_write_tokens=int(data.get("cache_write_tokens") or 0),
+        latency_ms=_coerce_latency(data.get("latency_ms")),
+        cost_usd=Decimal(str(data.get("cost_usd") or 0)),
+        accepted=int(data.get("accepted") or 0),
+        cost_per_accepted_usd=_optional_decimal(
+            data.get("cost_per_accepted_usd")
+        ),
+    )
 
 
 __all__ = [
