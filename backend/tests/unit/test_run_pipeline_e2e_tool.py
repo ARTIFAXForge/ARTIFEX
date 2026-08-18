@@ -270,9 +270,7 @@ def test_normalize_jsonl_record_uses_annotation_text_unchanged() -> None:
 
     assert item == {
         "external_id": "artifex-pipeline-e2e-run-001-0001",
-        "title": "GIS开发工程师",
-        "raw_text": "GIS开发工程师\n负责 GIS 系统开发。",
-        "company": "Example",
+        "raw_jd": "GIS开发工程师\n负责 GIS 系统开发。",
     }
 
 
@@ -302,10 +300,7 @@ def test_build_job_from_jsonl_keeps_supported_fields_and_original_text(
     assert items == [
         {
             "external_id": "artifex-pipeline-e2e-run-002-0001",
-            "title": "数据工程师",
-            "raw_text": "使用 Python 构建数据管道。",
-            "company": "Example",
-            "location": "Shanghai",
+            "raw_jd": "数据工程师\n使用 Python 构建数据管道。",
         }
     ]
     assert metadata["kind"] == "jsonl"
@@ -331,9 +326,9 @@ def test_build_job_inputs_supports_legacy_json_and_validates_jsonl_records(
 
     items, metadata = tool.build_job_inputs("run-003", legacy_path)
 
-    assert [item["title"] for item in items] == [
-        "旧版数据工程师",
-        "旧版后端工程师",
+    assert [item["raw_jd"] for item in items] == [
+        "旧版数据工程师\n负责数据管道",
+        "旧版后端工程师\n负责 API 开发",
     ]
     assert metadata["kind"] == "legacy_json"
     assert metadata["line_count"] == 2

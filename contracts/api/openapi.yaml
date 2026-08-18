@@ -1400,6 +1400,7 @@ paths:
     post:
       tags: [data-sources]
       summary: 导入岗位 JD 数据
+      description: 提交完整 JD 原文并异步执行清洗与 AI 抽取。external_id 仅用于来源记录去重；岗位结构化字段和后端业务岗位编号均由服务端生成，任务完成后通过岗位列表或详情读取 job_number。
       operationId: importJobPostings
       requestBody:
         required: true
@@ -1554,6 +1555,7 @@ paths:
     post:
       tags: [jobs]
       summary: 创建岗位并立即生效
+      description: 接收人工录入的结构化岗位数据；不调用 JD 抽取，岗位编号由服务端统一生成。
       operationId: createJob
       requestBody:
         required: true
@@ -1611,6 +1613,7 @@ paths:
     patch:
       tags: [jobs]
       summary: 人工优化岗位
+      description: 更新岗位可维护字段和可选 note；job_number 是只读系统字段，不可修改。
       operationId: updateJob
       parameters:
         - $ref: "#/components/parameters/JobId"
@@ -3002,6 +3005,7 @@ components:
       properties:
         title:
           type: [string, "null"]
+          description: 从 raw_jd 清洗结果中得到的岗位标题
           minLength: 1
           maxLength: 200
 
@@ -4541,18 +4545,15 @@ components:
 
     RawJobPostingInput:
       type: object
-      required: [external_id, title, raw_text]
+      required: [external_id, raw_jd]
       properties:
         external_id:
           type: string
-        title:
+          description: 来源系统的去重身份，不是 ARTIFEX 岗位编号
+        raw_jd:
           type: string
-        company:
-          type: string
-        location:
-          type: string
-        raw_text:
-          type: string
+          minLength: 1
+          description: 完整 JD 原文；岗位结构化字段由后端抽取
         url:
           type: string
           format: uri
@@ -4574,10 +4575,18 @@ components:
 
     JobSummary:
       type: object
-      required: [job_id, job_name, normalized_name, field, level, status, confidence]
+      required: [job_id, job_number, job_name, normalized_name, field, level, status, confidence, note]
       properties:
         job_id:
           type: string
+        job_number:
+          type: string
+          readOnly: true
+          pattern: '^JOB-[0-9]+$'
+          description: 后端生成的只读业务岗位编号
+        note:
+          type: [string, "null"]
+          description: 人工补充备注
         job_name:
           type: string
         normalized_name:
@@ -4698,6 +4707,11 @@ components:
         definition:
           type: string
           minLength: 1
+        note:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 2000
+          description: 人工录入的可选岗位备注
         core_responsibilities:
           type: array
           items:
@@ -4723,6 +4737,11 @@ components:
       properties:
         definition:
           type: string
+        note:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 2000
+          description: 更新岗位备注；不传则保持原值，传 null 可清空
         required_skills:
           type: array
           description: 完整替换必需技能集合；不得与 preferred_skills 包含相同 skill_id
@@ -5704,16 +5723,22 @@ components:
           properties:
             data:
               type: object
-              required: [job_id, status, version, change_log_id]
+              required: [job_id, job_number, status, version, change_log_id, note]
               properties:
                 job_id:
                   type: string
+                job_number:
+                  type: string
+                  readOnly: true
+                  pattern: '^JOB-[0-9]+$'
                 status:
                   $ref: "#/components/schemas/ReviewStatus"
                 version:
                   type: integer
                 change_log_id:
                   type: string
+                note:
+                  type: [string, "null"]
 
     EmergingJobCandidateListResponse:
       allOf:

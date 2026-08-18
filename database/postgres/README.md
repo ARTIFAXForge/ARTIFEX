@@ -433,6 +433,8 @@ Label Studio 使用的 31 个岗位职能领域由
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_id` | `text` PK | 例如 `job_*` |
+| `job_number` | `varchar(32)` UK | 后端生成的只读业务编号，例如 `JOB-000123`；不接受外部写入 |
+| `note` | `text` | 人工补充备注，可空；不参与岗位身份、去重或抽取 |
 | `identity_type` | `varchar(30)` | `concept` 或 `source_posting` |
 | `normalized_name` | `varchar(300)` | 归一化岗位名称 |
 | `field` | `varchar(64)` FK | 所属领域，引用 `occupation_fields.code` |
@@ -449,10 +451,16 @@ Label Studio 使用的 31 个岗位职能领域由
 
 ```sql
 CHECK (identity_type IN ('concept', 'source_posting'))
+UNIQUE (job_number)
 CREATE UNIQUE INDEX uq_jobs_concept_normalized_name
     ON jobs (normalized_name)
     WHERE identity_type = 'concept';
 ```
+
+`job_id` 仍是数据库和 Domain 主键；`job_number` 是面向业务展示的独立编号。
+`20260818_0040` 为历史岗位一次性回填 `JOB-000001` 起的编号，并把
+`job_number_seq` 推进到回填最大值。之后由应用从 PostgreSQL sequence 原子领取编号，
+因此多进程、多 Worker 和多实例不会依赖进程内计数或 `COUNT(*) + 1`。
 
 ### `job_versions`
 

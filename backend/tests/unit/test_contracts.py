@@ -334,6 +334,8 @@ def test_job_extraction_rejects_downstream_generated_ids() -> None:
     result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
     validator = Draft202012Validator(schema)
 
+    assert "job_number" not in schema["properties"]
+
     result_with_job_id = deepcopy(result)
     result_with_job_id["job_id"] = "job_generated_downstream"
     result_with_skill_id = deepcopy(result)
@@ -341,6 +343,31 @@ def test_job_extraction_rejects_downstream_generated_ids() -> None:
 
     assert list(validator.iter_errors(result_with_job_id))
     assert list(validator.iter_errors(result_with_skill_id))
+
+
+def test_job_create_import_update_contracts_keep_job_number_read_only() -> None:
+    schemas = load_openapi_schemas()
+    raw_import = schemas["RawJobPostingInput"]
+    create_request = schemas["CreateJobRequest"]
+    update_request = schemas["UpdateJobRequest"]
+    summary = schemas["JobSummary"]
+    mutation = schemas["JobMutationResponse"]["allOf"][1]["properties"]["data"]
+
+    assert raw_import["required"] == ["external_id", "raw_jd"]
+    assert set(raw_import["properties"]) == {
+        "external_id",
+        "raw_jd",
+        "url",
+        "published_at",
+    }
+    for request in (create_request, update_request):
+        assert "job_number" not in request["properties"]
+        assert "job_number" not in request.get("required", [])
+
+    assert summary["properties"]["job_number"]["readOnly"] is True
+    assert summary["properties"]["note"]["type"] == ["string", "null"]
+    assert mutation["properties"]["job_number"]["readOnly"] is True
+    assert mutation["properties"]["note"]["type"] == ["string", "null"]
 
 
 def test_job_extraction_requires_evidence_for_model_conclusions() -> None:

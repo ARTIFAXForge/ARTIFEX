@@ -322,6 +322,21 @@ LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读
 
 导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
 
+### 岗位创建入口与系统编号
+
+岗位创建分为两条后端入口，但最终使用同一个 Job Entity 和 `JobService`：
+
+- `POST /api/v1/imports/job-postings`：请求的每个导入项提供 `external_id` 和完整
+  `raw_jd`，其中 `external_id` 只是来源系统的去重身份；Worker 随后清洗、AI 抽取，
+  再调用统一岗位创建逻辑。
+- `POST /api/v1/jobs`：接收 `job_name`、`field`、`level`、`definition`、技能/职责/场景
+  以及可选 `note`，用于人工录入，不调用 LLM 或 JD Parser。
+
+`jobs.job_id` 继续作为数据库和 Domain 主键，`job_number` 是独立的后端只读业务编号。
+客户端不能在 Create/Update Request 中设置它；所有新岗位从 PostgreSQL
+`job_number_seq` 原子领取 `JOB-000001` 形式的编号，历史岗位由 migration 一次性回填。
+`note` 可空，只用于人工补充，不参与身份、去重、canonicalization 或 AI 抽取。
+
 ### 技能解析 Worker 配置
 
 | 环境变量 | 说明 | 默认值 |
@@ -986,6 +1001,11 @@ JSONL 每个非空行必须是一个直接包含 JD 文本的 JSON 对象；旧�
 {"title":"数据工程师","raw_text":"使用 Python 构建数据管道。","company":"Example"}
 {"raw_text":"后端工程师\n负责 API 服务开发。","location":"Shanghai"}
 ```
+
+这些是本地 E2E 文件的归一化输入；脚本提交到
+`POST /api/v1/imports/job-postings` 时只发送 `external_id`、完整 `raw_jd` 以及
+当前 API 允许的来源元数据，不会把 `title`、`company`、`location` 或任何岗位编号
+作为岗位结构化字段传入后端。
 
 ```bash
 uv run python tools/run_pipeline_e2e.py -y --input /path/to/jobs.jsonl

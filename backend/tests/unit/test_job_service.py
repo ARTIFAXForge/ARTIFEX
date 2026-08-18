@@ -31,6 +31,7 @@ from artifex.ontology.job_service import (
     JobConflictError,
     JobDetailResult,
     JobMutationResult,
+    JobNumberGenerator,
     JobNotFoundError,
     JobPageResult,
     JobService,
@@ -54,6 +55,11 @@ LEGACY_FIELD = "artificial_intelligence"
 DYNAMIC_FIELD = "content_operations"
 
 
+class FixedJobNumberGenerator:
+    async def next(self) -> str:
+        return "JOB-000999"
+
+
 def make_job(
     *,
     status: str = ReviewStatus.DRAFT.value,
@@ -61,6 +67,7 @@ def make_job(
 ) -> Job:
     job = Job(
         job_id="job_ai_platform",
+        job_number="JOB-000001",
         normalized_name="ai_platform_engineer",
         field=LEGACY_FIELD,
         level=JobLevel.SENIOR.value,
@@ -126,10 +133,37 @@ def make_create_request() -> CreateJobRequest:
     )
 
 
+def test_job_number_generator_formats_database_sequence_value() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=123)
+
+    number = asyncio.run(JobNumberGenerator(session).next())
+
+    assert number == "JOB-000123"
+    assert "nextval('job_number_seq')" in str(session.scalar.await_args.args[0])
+
+
+def test_job_number_is_rejected_by_create_and_update_requests() -> None:
+    with pytest.raises(ValueError):
+        CreateJobRequest(
+            job_number="CLIENT-001",
+            job_name="AI 平台工程师",
+            field=DYNAMIC_FIELD,
+            definition="负责 AI 平台建设",
+        )
+    with pytest.raises(ValueError):
+        UpdateJobRequest(
+            job_number="CLIENT-001",
+            change_reason="人工优化",
+        )
+
+
 def make_detail_result() -> JobDetailResult:
     return JobDetailResult(
         job_id="job_ai_platform",
         job_version_id="jv_ai_platform_2",
+        job_number="JOB-000001",
+        note=None,
         job_name="AI 平台工程师",
         normalized_name="ai_platform_engineer",
         field=DYNAMIC_FIELD,
@@ -212,6 +246,8 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
             [
                 JobSummaryRow(
                     job_id="job_ai_platform",
+                    job_number="JOB-000001",
+                    note=None,
                     job_name="AI 平台工程师",
                     normalized_name="ai_platform_engineer",
                     field=DYNAMIC_FIELD,
@@ -237,6 +273,8 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
     )
 
     assert result.items[0].job_name == "AI 平台工程师"
+    assert result.items[0].job_number == "JOB-000001"
+    assert result.items[0].note is None
     assert result.items[0].confidence == 0.88
     assert result.total == 3
     assert result.has_next is True
@@ -314,6 +352,8 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     )
 
     assert result.version == 2
+    assert result.job_number == "JOB-000001"
+    assert result.note is None
     assert result.core_responsibilities == ["设计平台架构", "维护服务稳定性"]
     assert result.application_scenarios == ["模型训练平台"]
     assert result.required_skills[0].skill_name == "Python"
@@ -345,7 +385,11 @@ def test_service_creates_complete_draft_graph() -> None:
     session.rollback = AsyncMock()
 
     result = asyncio.run(
-        JobService(repository, session).create_draft(
+        JobService(
+            repository,
+            session,
+            job_number_generator=FixedJobNumberGenerator(),
+        ).create_draft(
             job_name=" AI 平台工程师! ",
             field=DYNAMIC_FIELD,
             definition="负责 AI 平台建设",
@@ -375,6 +419,9 @@ def test_service_creates_complete_draft_graph() -> None:
     assert result.version == 1
     assert result.change_log_id.startswith("cl_")
     assert persisted_job.job_id.startswith("job_ai_平台工程师_")
+    assert persisted_job.job_number == "JOB-000999"
+    assert result.job_number == "JOB-000999"
+    assert result.note is None
     assert persisted_job.normalized_name == "ai_平台工程师"
     assert persisted_job.level == JobLevel.INTERMEDIATE.value
     assert persisted_job.current_version == 1
@@ -510,6 +557,23 @@ def test_service_update_carries_forward_omitted_children() -> None:
     repository.get_by_id_for_update.assert_awaited_once_with("job_ai_platform")
     assert repository.flush.await_count == 4
     session.rollback.assert_not_awaited()
+
+
+def test_service_update_writes_note_without_changing_job_number() -> None:
+    repository, session, job = configure_update_repository()
+
+    result = asyncio.run(
+        JobService(repository, session).update_job(
+            job_id="job_ai_platform",
+            change_reason="补充人工备注",
+            note="用于算法测试",
+            note_provided=True,
+        )
+    )
+
+    assert job.note == "用于算法测试"
+    assert result.job_number == "JOB-000001"
+    assert result.note == "用于算法测试"
 
 
 def test_service_update_replaces_provided_collections_with_empty_lists() -> None:
@@ -804,6 +868,8 @@ def test_list_jobs_endpoint_maps_page_and_filters() -> None:
             items=[
                 JobSummaryResult(
                     job_id="job_ai_platform",
+                    job_number="JOB-000001",
+                    note="岗位备注",
                     job_name="AI 平台工程师",
                     normalized_name="ai_platform_engineer",
                     field=DYNAMIC_FIELD,
@@ -834,6 +900,8 @@ def test_list_jobs_endpoint_maps_page_and_filters() -> None:
 
     assert result["success"] is True
     assert result["data"]["items"][0]["job_id"] == "job_ai_platform"
+    assert result["data"]["items"][0]["job_number"] == "JOB-000001"
+    assert result["data"]["items"][0]["note"] == "岗位备注"
     assert result["data"]["page"] == 2
     assert result["data"]["has_next"] is False
     service.list.assert_awaited_once_with(
@@ -851,6 +919,8 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
     service.create_draft = AsyncMock(
         return_value=JobMutationResult(
             job_id="job_ai_platform",
+            job_number="JOB-000001",
+            note="人工录入岗位",
             status=ReviewStatus.DRAFT.value,
             version=1,
             change_log_id="cl_create",
@@ -861,6 +931,8 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
 
     assert result["data"] == {
         "job_id": "job_ai_platform",
+        "job_number": "JOB-000001",
+        "note": "人工录入岗位",
         "status": ReviewStatus.DRAFT.value,
         "version": 1,
         "change_log_id": "cl_create",
@@ -933,6 +1005,8 @@ def test_update_job_endpoint_preserves_explicit_empty_lists() -> None:
     service.update_job = AsyncMock(
         return_value=JobMutationResult(
             job_id="job_ai_platform",
+            job_number="JOB-000001",
+            note=None,
             status=ReviewStatus.DRAFT.value,
             version=3,
             change_log_id="cl_update",
@@ -953,6 +1027,8 @@ def test_update_job_endpoint_preserves_explicit_empty_lists() -> None:
     service.update_job.assert_awaited_once_with(
         job_id="job_ai_platform",
         definition="精简岗位定义",
+        note=None,
+        note_provided=False,
         change_reason="人工优化",
         required_skills=[],
         preferred_skills=[],
@@ -995,6 +1071,8 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
         (
             SimpleNamespace(
                 job_id="job_ai_platform",
+                job_number="JOB-000001",
+                note=None,
                 normalized_name="ai_platform_engineer",
                 field=DYNAMIC_FIELD,
                 level=JobLevel.SENIOR.value,
@@ -1031,6 +1109,8 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
             status=ReviewStatus.PUBLISHED.value,
             confidence=0.88,
             updated_at=NOW,
+            job_number="JOB-000001",
+            note=None,
         )
     ]
     count_query = str(session.scalar.await_args.args[0])

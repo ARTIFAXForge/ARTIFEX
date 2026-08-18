@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +37,8 @@ class JobSummaryResult:
     status: str
     confidence: float
     updated_at: object | None
+    job_number: str = ""
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +79,8 @@ class JobDetailResult:
     preferred_skills: list[JobSkillResult]
     created_at: object
     updated_at: object
+    job_number: str = ""
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +93,7 @@ class CreateJobCommand:
     preferred_skills: list[JobSkillInput]
     core_responsibilities: list[str]
     application_scenarios: list[str]
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +105,8 @@ class UpdateJobCommand:
     preferred_skills: list[JobSkillInput] | None
     core_responsibilities: list[str] | None
     application_scenarios: list[str] | None
+    note: str | None = None
+    note_provided: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +123,8 @@ class JobMutationResult:
     status: str
     version: int
     change_log_id: str
+    job_number: str = ""
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,16 +157,39 @@ class EvidenceNotFoundError(LookupError):
     pass
 
 
+class JobNumberGenerator:
+    """Allocate globally unique, database-backed business job numbers."""
+
+    _SEQUENCE_NAME = "job_number_seq"
+    _PREFIX = "JOB-"
+    _WIDTH = 6
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def next(self) -> str:
+        value = await self._session.scalar(
+            text(f"SELECT nextval('{self._SEQUENCE_NAME}')")
+        )
+        if value is None:
+            raise RuntimeError("岗位编号序列未返回值")
+        return f"{self._PREFIX}{int(value):0{self._WIDTH}d}"
+
+
 class JobService:
     def __init__(
         self,
         repository: JobRepository,
         session: AsyncSession,
         outbox_repository: OutboxRepository | None = None,
+        job_number_generator: JobNumberGenerator | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._outbox_repository = outbox_repository
+        self._job_number_generator = job_number_generator or JobNumberGenerator(
+            session
+        )
 
     @staticmethod
     def _summary_result(row: JobSummaryRow) -> JobSummaryResult:
@@ -169,6 +202,8 @@ class JobService:
             status=row.status,
             confidence=row.confidence,
             updated_at=row.updated_at,
+            job_number=row.job_number,
+            note=row.note,
         )
 
     @staticmethod
@@ -205,6 +240,30 @@ class JobService:
             page_size=page_size,
             total=total,
             has_next=page * page_size < total,
+        )
+
+    async def _new_job(
+        self,
+        *,
+        job_id: str,
+        identity_type: str,
+        normalized_name: str,
+        field: str,
+        level: str,
+        note: str | None = None,
+    ) -> Job:
+        """Construct every new Job with the single backend number allocator."""
+        return Job(
+            job_id=job_id,
+            job_number=await self._job_number_generator.next(),
+            note=note,
+            identity_type=identity_type,
+            normalized_name=normalized_name,
+            field=field,
+            level=level,
+            status=ReviewStatus.PUBLISHED.value,
+            current_version=1,
+            published_version=1,
         )
 
     async def get_detail(self, job_id: str) -> JobDetailResult:
@@ -255,6 +314,8 @@ class JobService:
             preferred_skills=preferred_skills,
             created_at=job.created_at,
             updated_at=job.updated_at,
+            job_number=job.job_number,
+            note=job.note,
         )
 
     async def create_draft(
@@ -268,6 +329,7 @@ class JobService:
         preferred_skills: list[dict],
         core_responsibilities: list[str],
         application_scenarios: list[str],
+        note: str | None = None,
     ) -> JobMutationResult:
         normalized_name = self._normalize_name(job_name)
 
@@ -284,15 +346,13 @@ class JobService:
 
         confidence = self._calculate_confidence(req_skill_inputs, pref_skill_inputs)
 
-        job = Job(
+        job = await self._new_job(
             job_id=job_id,
             identity_type="concept",
             normalized_name=normalized_name,
             field=field,
             level=level_value,
-            status=ReviewStatus.PUBLISHED.value,
-            current_version=1,
-            published_version=1,
+            note=note,
         )
 
         version = JobVersion(
@@ -330,7 +390,59 @@ class JobService:
             status=job.status,
             version=1,
             change_log_id=change_log_id,
+            job_number=job.job_number,
+            note=job.note,
         )
+
+    async def create_extracted_job_version(
+        self,
+        *,
+        job_id: str,
+        job_version_id: str,
+        normalized_name: str,
+        field: str,
+        level: str,
+        job_name: str,
+        definition: str,
+        confidence: float,
+    ) -> JobVersion:
+        """Create or version an imported Job using the same Job identity path."""
+        await self._repository.lock_job_identity(job_id)
+        job = await self._repository.get_by_id_for_update(job_id)
+        if job is None:
+            job = await self._new_job(
+                job_id=job_id,
+                identity_type="source_posting",
+                normalized_name=normalized_name,
+                field=field,
+                level=level,
+            )
+            self._repository.add_job(job)
+            version_number = 1
+        else:
+            if job.identity_type != "source_posting":
+                raise JobConflictError(f"岗位 ID {job_id} 已被非导入岗位占用")
+            job.current_version += 1
+            job.published_version = job.current_version
+            job.normalized_name = normalized_name
+            job.field = field
+            job.level = level
+            job.status = ReviewStatus.PUBLISHED.value
+            version_number = job.current_version
+
+        version = JobVersion(
+            job_version_id=job_version_id,
+            job_id=job_id,
+            version=version_number,
+            job_name=job_name,
+            definition=definition,
+            confidence=confidence,
+            review_status=ReviewStatus.PUBLISHED.value,
+            published_at=datetime.now(UTC),
+        )
+        self._repository.add_version(version)
+        await self._repository.flush()
+        return version
 
     async def update_job(
         self,
@@ -342,6 +454,8 @@ class JobService:
         preferred_skills: list[dict] | None = None,
         core_responsibilities: list[str] | None = None,
         application_scenarios: list[str] | None = None,
+        note: str | None = None,
+        note_provided: bool = False,
     ) -> JobMutationResult:
         job = await self._repository.get_by_id_for_update(job_id)
         if job is None:
@@ -406,6 +520,8 @@ class JobService:
         job.current_version = new_version_num
         job.published_version = new_version_num
         job.status = ReviewStatus.PUBLISHED.value
+        if note_provided:
+            job.note = note
         current_version.review_status = ReviewStatus.ARCHIVED.value
 
         self._repository.add_version(new_version)
@@ -433,6 +549,8 @@ class JobService:
             status=job.status,
             version=new_version_num,
             change_log_id=change_log_id,
+            job_number=job.job_number,
+            note=job.note,
         )
 
     async def archive_job(self, job_id: str) -> JobArchiveResult:
@@ -647,6 +765,7 @@ __all__ = [
     "JobArchiveResult",
     "JobDetailResult",
     "JobMutationResult",
+    "JobNumberGenerator",
     "JobNotFoundError",
     "JobPageResult",
     "JobService",

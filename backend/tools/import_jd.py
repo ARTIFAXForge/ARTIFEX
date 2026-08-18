@@ -58,8 +58,8 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help=(
             "Path to a JD JSON array or an object containing an items array. Each "
-            "item may already contain title/raw_text, or be a raw JD text whose "
-            "first non-empty line is the title."
+            "item may contain raw_jd, or use the legacy local input shapes; the "
+            "HTTP API receives raw_jd only."
         ),
     )
     parser.add_argument(
@@ -212,15 +212,15 @@ def _normalize_items(items_value: list[Any]) -> list[JsonObject]:
         if external_id is None:
             external_id = _generated_external_id(index, external_ids)
 
-        title, raw_text = _extract_title_and_raw_text(item_object, index)
+        raw_jd = _optional_string(item_object, "raw_jd")
+        if raw_jd is None or _optional_string(item_object, "title") is None:
+            title, raw_text = _extract_title_and_raw_text(item_object, index)
+            raw_jd = f"{title}\n{raw_text}".strip()
         normalized = {
             "external_id": external_id,
-            "title": _validate_string_length(title, "title", index, max_length=300),
-            "raw_text": raw_text,
+            "raw_jd": raw_jd,
         }
         for field_name, source_names, max_length in (
-            ("company", ("company",), 300),
-            ("location", ("location",), 200),
             ("url", ("url", "applyLink"), None),
             ("published_at", ("published_at", "publishDate"), None),
         ):
@@ -247,7 +247,7 @@ def _normalize_items(items_value: list[Any]) -> list[JsonObject]:
 
 def _coerce_item_object(item: Any, index: int) -> JsonObject:
     if isinstance(item, str):
-        return {"raw_text": item}
+        return {"raw_jd": item}
     if isinstance(item, dict):
         return item
     raise ImportJdError(f"Item {index} must be a JSON object or raw JD text.")
@@ -255,6 +255,12 @@ def _coerce_item_object(item: Any, index: int) -> JsonObject:
 
 def _extract_title_and_raw_text(item: JsonObject, index: int) -> tuple[str, str]:
     title = _optional_string(item, "title")
+    raw_jd = _optional_string(item, "raw_jd")
+    if raw_jd is not None:
+        if title is not None:
+            return title, raw_jd
+        return _split_title_from_text(raw_jd, index)
+
     raw_text = _optional_string(item, "raw_text")
     if title is not None and raw_text is not None:
         return title, raw_text

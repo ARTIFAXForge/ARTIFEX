@@ -42,6 +42,7 @@ from artifex.models.job import (
 from artifex.ontology import normalize_ontology_name
 from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.field import FieldCatalogEntry
+from artifex.ontology.job_service import JobService
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
@@ -52,6 +53,7 @@ from artifex.storage.postgres.import_tasks import (
     ImportWorkItem,
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
@@ -62,6 +64,7 @@ from artifex.storage.postgres.workspace_scope import (
 ImportRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
 ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
+JobServiceFactory = Callable[[AsyncSession], JobService]
 OccupationFieldRepositoryFactory = Callable[[AsyncSession], OccupationFieldRepository]
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 ExtractionRevisionServiceFactory = Callable[
@@ -85,6 +88,7 @@ class ImportWorker:
         import_repository_factory: ImportRepositoryFactory = ImportTaskRepository,
         extraction_repository_factory: ExtractionRepositoryFactory = ExtractionRepository,
         job_skill_repository_factory: JobSkillRepositoryFactory = JobSkillRepository,
+        job_service_factory: JobServiceFactory | None = None,
         occupation_field_repository_factory: OccupationFieldRepositoryFactory = (
             OccupationFieldRepository
         ),
@@ -106,6 +110,9 @@ class ImportWorker:
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
+        self._job_service_factory = job_service_factory or (
+            lambda session: JobService(JobRepository(session), session)
+        )
         self._occupation_field_repository_factory = occupation_field_repository_factory
         self._outbox_repository_factory = outbox_repository_factory
         self._extraction_revision_service_factory = (
@@ -642,6 +649,7 @@ class ImportWorker:
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
             job_skill_repository = self._job_skill_repository_factory(session)
+            job_service = self._job_service_factory(session)
             active_claim = await import_repository.lock_active_item_claim(
                 item_id=item.item_id,
                 worker_id=item.worker_id,
@@ -689,7 +697,7 @@ class ImportWorker:
             )
             job_field = str(outcome.result.field)
             job_level = str(outcome.result.level)
-            job_version = await job_skill_repository.create_extracted_job_version(
+            job_version = await job_service.create_extracted_job_version(
                 job_id=_stable_id(
                     "job",
                     item.source_id,

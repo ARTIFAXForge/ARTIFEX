@@ -9,12 +9,18 @@ from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+NoteString = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+]
 
 
 class JobSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_number: str
+    note: str | None
     job_name: str
     normalized_name: str
     field: FieldCode
@@ -53,6 +59,8 @@ class JobDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_number: str
+    note: str | None
     job_version_id: str
     job_name: str
     normalized_name: str
@@ -102,6 +110,7 @@ class CreateJobRequest(BaseModel):
     field: FieldCode
     level: JobLevel | None = None
     definition: NonEmptyString
+    note: NoteString | None = None
     required_skills: list[JobSkillInput] = []
     preferred_skills: list[JobSkillInput] = []
     core_responsibilities: list[NonEmptyString] = []
@@ -133,6 +142,8 @@ class JobMutationResult(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: str
+    job_number: str
+    note: str | None
     status: ReviewStatus
     version: int = Field(ge=1)
     change_log_id: str
@@ -149,6 +160,7 @@ class UpdateJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     definition: NonEmptyString | None = None
+    note: NoteString | None = None
     change_reason: NonEmptyString
     required_skills: list[JobSkillInput] | None = None
     preferred_skills: list[JobSkillInput] | None = None

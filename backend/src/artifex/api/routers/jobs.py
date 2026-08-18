@@ -83,6 +83,8 @@ async def list_jobs(
         items=[
             JobSummary(
                 job_id=item.job_id,
+                job_number=item.job_number,
+                note=item.note,
                 job_name=item.job_name,
                 normalized_name=item.normalized_name,
                 field=item.field,
@@ -130,6 +132,7 @@ async def create_job(
             field=payload.field,
             level=payload.level,
             definition=payload.definition,
+            note=payload.note,
             required_skills=[s.model_dump() for s in payload.required_skills],
             preferred_skills=[s.model_dump() for s in payload.preferred_skills],
             core_responsibilities=payload.core_responsibilities,
@@ -158,6 +161,8 @@ async def create_job(
 
     data = JobMutationResult(
         job_id=result.job_id,
+        job_number=result.job_number,
+        note=result.note,
         status=result.status,
         version=result.version,
         change_log_id=result.change_log_id,
@@ -253,6 +258,8 @@ async def get_job(
 
     data = JobDetail(
         job_id=result.job_id,
+        job_number=result.job_number,
+        note=result.note,
         job_version_id=result.job_version_id,
         job_name=result.job_name,
         normalized_name=result.normalized_name,
@@ -319,6 +326,8 @@ async def update_job(
         result = await service.update_job(
             job_id=job_id,
             definition=payload.definition,
+            note=payload.note,
+            note_provided="note" in payload.model_fields_set,
             change_reason=payload.change_reason,
             required_skills=(
                 [s.model_dump() for s in payload.required_skills]
@@ -361,6 +370,8 @@ async def update_job(
 
     data = JobMutationResult(
         job_id=result.job_id,
+        job_number=result.job_number,
+        note=result.note,
         status=result.status,
         version=result.version,
         change_log_id=result.change_log_id,
