@@ -1,67 +1,44 @@
 {
   "success": true,
   "data": {
-    "graph_id": "graph_job_ai_application_engineer_v3",
-    "graph_version": "graph_v20260709_001",
-    "schema_version": "1.0.0",
-    "job_id": "job_ai_application_engineer",
-    "view": "skill",
-    "level": "skill_point",
-    "nodes": [
+    "job": {
+      "job_id": "job_ai_application_engineer",
+      "name": "AI 应用工程师",
+      "field": "artificial_intelligence",
+      "status": "published",
+      "version": 3
+    },
+    "field": {
+      "code": "artificial_intelligence",
+      "name": "人工智能"
+    },
+    "skills": [
       {
-        "node_id": "job_ai_application_engineer",
-        "node_type": "job",
-        "label": "AI 应用工程师",
-        "properties": {
-          "level": "junior",
-          "confidence": 0.91
-        }
-      },
-      {
-        "node_id": "skill_python",
-        "node_type": "skill",
-        "label": "Python",
-        "properties": {
+        "relationship": {
+          "type": "REQUIRES",
+          "edge_id": "edge_job_python",
+          "weight": 0.9,
+          "confidence": 0.94
+        },
+        "skill": {
+          "skill_id": "skill_python",
+          "name": "Python",
           "category": "software_development"
         }
-      },
-      {
-        "node_id": "skill_rag",
-        "node_type": "skill",
-        "label": "RAG",
-        "properties": {
-          "category": "data_ai"
-        }
       }
     ],
-    "edges": [
+    "evidences": [
       {
-        "edge_id": "edge_job_python",
-        "source": "job_ai_application_engineer",
-        "target": "skill_python",
-        "edge_type": "requires_skill",
-        "properties": {
-          "weight": 0.9,
-          "confidence": 0.94,
-          "evidence_ids": ["ev_001"]
-        }
-      },
-      {
-        "edge_id": "edge_job_rag",
-        "source": "job_ai_application_engineer",
-        "target": "skill_rag",
-        "edge_type": "requires_skill",
-        "properties": {
-          "weight": 0.85,
-          "confidence": 0.9,
-          "evidence_ids": ["ev_002"]
+        "evidence": {
+          "evidence_id": "ev_001",
+          "confidence": 0.94
+        },
+        "source": {
+          "source_id": "src_001",
+          "name": "示例岗位数据"
         }
       }
-    ],
-    "legend": {
-      "job": "岗位",
-      "skill": "技能"
-    }
+    ]
   },
   "error": null,
   "meta": {

@@ -838,22 +838,36 @@ aggregate 仍可由多个进程并行。若进程死在 Neo4j 提交后、Postgr
 ### `graph_snapshots`
 
 保存 `/api/v1/graphs/snapshots` 从 Neo4j 当前投影生成的不可变领域图快照。Neo4j
-仍是可重建的查询投影，PostgreSQL 负责保存快照的筛选条件和导出依据，避免后续导出
-受实时图变化影响。
+仍是可重建的查询投影，PostgreSQL 保存完整节点、边和统计快照，避免后续导出受实时
+图变化影响。当前 API 创建的是 Workspace 全量快照，不接受领域、来源或审核状态筛选。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `snapshot_id` | `text` PK | `snapshot_*` |
-| `field` | `varchar(64)` | 快照领域代码 |
-| `source_ids` | `jsonb` | 创建快照时使用的来源筛选 |
-| `include_statuses` | `jsonb` | 创建快照时使用的审核状态筛选 |
-| `snapshot_note` | `text` | 可选快照说明 |
-| `graph_data` | `jsonb` | 符合 graph contract 的不可变图数据 |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `label` | `varchar(200)` | 可选人工标签 |
+| `job_count` | `integer` | 岗位节点数 |
+| `skill_count` | `integer` | 技能节点数 |
+| `field_count` | `integer` | 领域节点数 |
+| `evidence_count` | `integer` | 证据节点数 |
+| `source_count` | `integer` | 来源节点数 |
+| `edge_count` | `integer` | 关系数 |
+| `payload` | `jsonb` | Neo4j 完整节点、边和统计信息 |
+| `rebuild_started_at` | `timestamptz` | 请求重建时的开始时间，可空 |
+| `rebuild_completed_at` | `timestamptz` | 请求重建时的完成时间，可空 |
+| `status` | `varchar(20)` | `ready`、`building` 或 `failed` |
 | `created_at` | `timestamptz` | 创建时间 |
 
-该表由 `20260727_0014` 创建。`snapshot_id` 必须使用 `snapshot_` 前缀，`field`
-外键引用 `occupation_fields.code` 并遵循统一的小写下划线格式；
-`(field, created_at)` 索引用于按领域定位最近快照。
+该表由 `20260727_0014` 创建。`POST /graphs/snapshots` 接受 `rebuild` 与 `label`；
+`rebuild=true` 时先从 PostgreSQL 权威数据重建当前 Workspace 的 Neo4j 投影，再保存
+完整快照。`GET /graphs/snapshots/{snapshot_id}/export` 直接返回持久化的 JSON 节点、
+边与统计信息，不提供未实现的 GraphML/CSV 下载链接。`created_at` 索引用于按时间定位
+快照，所有计数字段均不得为负数。
+
+岗位和领域查询 API 分别返回 `JobGraphData` 与 `FieldGraphData` 的投影读取结构；快照
+导出返回带 Neo4j `element_id` 端点的 `SnapshotExportData`。它们是外部 HTTP 契约，
+不等同于 `contracts/data/graph.schema.json` 定义的标准化交换图格式，二者不得再共用
+同一组 API 示例或在不做显式转换时互相替代。
 
 ## 索引建议
 
@@ -882,8 +896,8 @@ CREATE INDEX idx_outbox_events_pending
     ON outbox_events (status, locked_until, available_at, created_at)
     WHERE status = 'pending';
 
-CREATE INDEX ix_graph_snapshots_field_created_at
-    ON graph_snapshots (field, created_at);
+CREATE INDEX ix_graph_snapshots_created_at
+    ON graph_snapshots (created_at);
 ```
 
 不要提前为所有字段创建索引。新索引应由实际查询和 `EXPLAIN ANALYZE` 结果驱动。

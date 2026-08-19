@@ -159,6 +159,59 @@ def test_static_openapi_covers_runtime_matching_operations_and_responses() -> No
         ]["schema"] == expected_schema
 
 
+def test_static_openapi_matches_runtime_graph_operations() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    operations = (
+        ("/graphs/jobs/{job_id}", "get", "200", "JobGraphResponse"),
+        ("/graphs/fields/{field}", "get", "200", "FieldGraphResponse"),
+        ("/graphs/snapshots", "post", "201", "SnapshotBuildResponse"),
+        (
+            "/graphs/snapshots/{snapshot_id}/export",
+            "get",
+            "200",
+            "SnapshotExportResponse",
+        ),
+    )
+
+    for path, method, success_status, response_schema in operations:
+        static_operation = static["paths"][path][method]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"][method]
+        expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
+
+        assert static_operation["operationId"] == runtime_operation["operationId"]
+        assert set(static_operation["responses"]) == set(
+            runtime_operation["responses"]
+        )
+        assert static_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+        assert runtime_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+
+        static_parameters = set()
+        for parameter in static_operation.get("parameters", []):
+            if "$ref" in parameter:
+                parameter_name = parameter["$ref"].rsplit("/", maxsplit=1)[-1]
+                parameter = static["components"]["parameters"][parameter_name]
+            static_parameters.add(parameter["name"])
+        runtime_parameters = {
+            parameter["name"] for parameter in runtime_operation.get("parameters", [])
+        }
+        assert static_parameters == runtime_parameters
+
+    static_request = static["paths"]["/graphs/snapshots"]["post"]["requestBody"]
+    runtime_request = runtime["paths"]["/api/v1/graphs/snapshots"]["post"][
+        "requestBody"
+    ]
+    expected_request = {"$ref": "#/components/schemas/SnapshotCreateRequest"}
+    assert static_request["content"]["application/json"]["schema"] == expected_request
+    assert runtime_request["content"]["application/json"]["schema"] == expected_request
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
@@ -219,8 +272,6 @@ EXAMPLE_CASES = [
     ("job", "job.schema.json", "job-detail.json", ("data",), False),
     ("skill", "skill.schema.json", "skill-list.json", ("data", "items"), True),
     ("resume", "resume.schema.json", "resume-parse.json", ("data",), False),
-    ("job_graph", "graph.schema.json", "job-graph.json", ("data",), False),
-    ("field_graph", "graph.schema.json", "field-graph.json", ("data",), False),
     (
         "extraction_revision",
         "extraction-revision.schema.json",
@@ -344,6 +395,16 @@ def test_job_extraction_fixture_matches_intermediate_schema() -> None:
 def test_job_cleaning_result_matches_intermediate_schema() -> None:
     schema = load_json(DATA_CONTRACTS / "job-cleaning.schema.json")
     result = load_json(ROOT / "backend/tests/fixtures/job_cleaning_result.json")
+
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    assert not list(validator.iter_errors(result))
+
+
+def test_graph_fixture_matches_shared_data_schema() -> None:
+    schema = load_json(DATA_CONTRACTS / "graph.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/graph.json")
 
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
@@ -596,6 +657,11 @@ OPENAPI_EXAMPLE_CASES = [
     ("ImportTaskItemListResponse", "import-task-items.json"),
     ("MatchListResponse", "match-list.json"),
     ("MatchResponse", "match-detail.json"),
+    ("JobGraphResponse", "job-graph.json"),
+    ("FieldGraphResponse", "field-graph.json"),
+    ("SnapshotCreateRequest", "graph-snapshot-create-request.json"),
+    ("SnapshotBuildResponse", "graph-snapshot-created.json"),
+    ("SnapshotExportResponse", "graph-snapshot-export.json"),
     ("RecommendationResponse", "recommendation.json"),
     ("LearningPathResponse", "learning-path.json"),
 ]
@@ -628,6 +694,26 @@ def test_matching_examples_match_runtime_response_models() -> None:
         (MatchResponse, "match-detail.json"),
         (RecommendationResponse, "recommendation.json"),
         (LearningPathResponse, "learning-path.json"),
+    )
+    for response_model, example_name in cases:
+        response_model.model_validate(load_json(API_EXAMPLES / example_name))
+
+
+def test_graph_examples_match_runtime_models() -> None:
+    from artifex.api.schemas.graph import (
+        FieldGraphResponse,
+        JobGraphResponse,
+        SnapshotBuildResponse,
+        SnapshotCreateRequest,
+        SnapshotExportResponse,
+    )
+
+    cases = (
+        (JobGraphResponse, "job-graph.json"),
+        (FieldGraphResponse, "field-graph.json"),
+        (SnapshotCreateRequest, "graph-snapshot-create-request.json"),
+        (SnapshotBuildResponse, "graph-snapshot-created.json"),
+        (SnapshotExportResponse, "graph-snapshot-export.json"),
     )
     for response_model, example_name in cases:
         response_model.model_validate(load_json(API_EXAMPLES / example_name))

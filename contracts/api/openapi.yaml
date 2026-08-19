@@ -2148,20 +2148,22 @@ paths:
       operationId: getJobGraph
       parameters:
         - $ref: "#/components/parameters/JobId"
-        - $ref: "#/components/parameters/GraphView"
-        - $ref: "#/components/parameters/GraphLevel"
       responses:
         "200":
           description: 岗位能力图谱
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GraphResponse"
+                $ref: "#/components/schemas/JobGraphResponse"
               examples:
                 default:
                   externalValue: ./examples/job-graph.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -2176,20 +2178,22 @@ paths:
           required: true
           schema:
             $ref: "#/components/schemas/Field"
-        - $ref: "#/components/parameters/GraphView"
-        - $ref: "#/components/parameters/GraphLevel"
       responses:
         "200":
           description: 领域全景图谱
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GraphResponse"
+                $ref: "#/components/schemas/FieldGraphResponse"
               examples:
                 default:
                   externalValue: ./examples/field-graph.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -2203,18 +2207,26 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateGraphSnapshotRequest"
+              $ref: "#/components/schemas/SnapshotCreateRequest"
+            examples:
+              default:
+                externalValue: ./examples/graph-snapshot-create-request.json
       responses:
         "201":
-          description: 图谱快照已创建
+          description: 图谱快照创建结果
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GraphSnapshotCreatedResponse"
+                $ref: "#/components/schemas/SnapshotBuildResponse"
+              examples:
+                default:
+                  externalValue: ./examples/graph-snapshot-created.json
         "400":
           $ref: "#/components/responses/ValidationError"
-        "404":
-          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /graphs/snapshots/{snapshot_id}/export:
     get:
@@ -2223,21 +2235,22 @@ paths:
       operationId: exportGraphSnapshot
       parameters:
         - $ref: "#/components/parameters/SnapshotId"
-        - name: format
-          in: query
-          schema:
-            type: string
-            enum: [json, graphml, csv]
-            default: json
       responses:
         "200":
-          description: 导出文件信息
+          description: 持久化图谱快照数据
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GraphExportResponse"
+                $ref: "#/components/schemas/SnapshotExportResponse"
+              examples:
+                default:
+                  externalValue: ./examples/graph-snapshot-export.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -2898,21 +2911,6 @@ components:
       required: true
       schema:
         type: string
-    GraphView:
-      name: view
-      in: query
-      schema:
-        type: string
-        enum: [skill, technology-stack, industry, scenario]
-        default: skill
-    GraphLevel:
-      name: level
-      in: query
-      schema:
-        type: string
-        enum: [job, stack, skill, skill_point]
-        default: skill_point
-
   headers:
     RevisionETag:
       description: 当前返回内容对应的完整抽取 Revision 编号
@@ -5386,22 +5384,206 @@ components:
           additionalProperties:
             type: string
 
-    CreateGraphSnapshotRequest:
+    JobSkillEdge:
       type: object
-      required: [field, source_ids]
+      additionalProperties: false
+      required: [relationship, skill]
+      properties:
+        relationship:
+          type: object
+          additionalProperties: true
+        skill:
+          type: object
+          additionalProperties: true
+
+    JobEvidenceEdge:
+      type: object
+      additionalProperties: false
+      required: [evidence, source]
+      properties:
+        evidence:
+          type: object
+          additionalProperties: true
+        source:
+          type: [object, "null"]
+          additionalProperties: true
+
+    JobGraphData:
+      type: object
+      additionalProperties: false
+      required: [job, field, skills, evidences]
+      properties:
+        job:
+          type: object
+          additionalProperties: true
+        field:
+          type: [object, "null"]
+          additionalProperties: true
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobSkillEdge"
+        evidences:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobEvidenceEdge"
+
+    FieldSkillEdge:
+      type: object
+      additionalProperties: false
+      required: [relationship, skill]
+      properties:
+        relationship:
+          type: object
+          additionalProperties: true
+        skill:
+          type: object
+          additionalProperties: true
+
+    FieldGraphData:
+      type: object
+      additionalProperties: false
+      required: [field, jobs, skill_edges, evidences_by_job]
       properties:
         field:
-          $ref: "#/components/schemas/Field"
-        source_ids:
+          type: object
+          additionalProperties: true
+        jobs:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        skill_edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldSkillEdge"
+        evidences_by_job:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/JobEvidenceEdge"
+
+    SnapshotNode:
+      type: object
+      required: [labels, properties]
+      properties:
+        element_id:
+          type: [string, "null"]
+          description: 图数据库中的稳定节点标识；旧快照可能为空
+        labels:
           type: array
           items:
             type: string
-        include_statuses:
+        properties:
+          type: object
+          additionalProperties: true
+
+    SnapshotEdge:
+      type: object
+      required: [source_element_id, target_element_id, relationship_id, rel_type, properties]
+      properties:
+        source_element_id:
+          type: string
+        target_element_id:
+          type: string
+        relationship_id:
+          type: string
+        rel_type:
+          type: string
+        properties:
+          type: object
+          additionalProperties: true
+
+    SnapshotStats:
+      type: object
+      additionalProperties: false
+      required: [job_count, skill_count, field_count, evidence_count, source_count]
+      properties:
+        job_count:
+          type: integer
+          minimum: 0
+        skill_count:
+          type: integer
+          minimum: 0
+        field_count:
+          type: integer
+          minimum: 0
+        evidence_count:
+          type: integer
+          minimum: 0
+        source_count:
+          type: integer
+          minimum: 0
+        edge_count:
+          type: [integer, "null"]
+          minimum: 0
+
+    SnapshotCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        rebuild:
+          type: boolean
+          default: false
+          description: 快照前是否先从 PostgreSQL 重建 Neo4j 业务图谱
+        label:
+          type: [string, "null"]
+          maxLength: 200
+
+    SnapshotBuildResultData:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, job_count, skill_count, field_count, evidence_count, source_count, edge_count, created_at, rebuild_performed]
+      properties:
+        snapshot_id:
+          type: string
+        job_count:
+          type: integer
+          minimum: 0
+        skill_count:
+          type: integer
+          minimum: 0
+        field_count:
+          type: integer
+          minimum: 0
+        evidence_count:
+          type: integer
+          minimum: 0
+        source_count:
+          type: integer
+          minimum: 0
+        edge_count:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        rebuild_performed:
+          type: boolean
+
+    SnapshotExportData:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, label, created_at, nodes, edges, stats]
+      properties:
+        snapshot_id:
+          type: string
+        label:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        nodes:
           type: array
           items:
-            $ref: "#/components/schemas/ReviewStatus"
-        snapshot_note:
-          type: string
+            $ref: "#/components/schemas/SnapshotNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/SnapshotEdge"
+        stats:
+          $ref: "#/components/schemas/SnapshotStats"
 
     CandidateSkillInput:
       type: object
@@ -6280,39 +6462,37 @@ components:
             data:
               $ref: "#/components/schemas/Graph"
 
-    GraphSnapshotCreatedResponse:
+    JobGraphResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
         - type: object
           properties:
             data:
-              type: object
-              required: [snapshot_id, status]
-              properties:
-                snapshot_id:
-                  type: string
-                status:
-                  type: string
-                  const: succeeded
+              $ref: "#/components/schemas/JobGraphData"
 
-    GraphExportResponse:
+    FieldGraphResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
         - type: object
           properties:
             data:
-              type: object
-              required: [snapshot_id, format, download_url, expires_at]
-              properties:
-                snapshot_id:
-                  type: string
-                format:
-                  type: string
-                download_url:
-                  type: string
-                expires_at:
-                  type: string
-                  format: date-time
+              $ref: "#/components/schemas/FieldGraphData"
+
+    SnapshotBuildResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SnapshotBuildResultData"
+
+    SnapshotExportResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SnapshotExportData"
 
     ResumeParseAcceptedResponse:
       allOf:

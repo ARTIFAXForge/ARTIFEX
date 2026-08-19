@@ -3,19 +3,21 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from artifex.api.schemas.data_source import ApiMeta
 
-class GraphNode(BaseModel):
+
+class SnapshotNode(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     element_id: str | None = Field(
         default=None,
-        description="节点在图数据库中的稳定标识，用于与 GraphEdge 的端点关联",
+        description="节点在图数据库中的稳定标识，用于与 SnapshotEdge 的端点关联",
     )
     labels: list[str]
     properties: dict[str, Any]
 
 
-class GraphEdge(BaseModel):
+class SnapshotEdge(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     source_element_id: str
@@ -25,7 +27,9 @@ class GraphEdge(BaseModel):
     properties: dict[str, Any]
 
 
-class GraphStats(BaseModel):
+class SnapshotStats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     job_count: int = Field(ge=0)
     skill_count: int = Field(ge=0)
     field_count: int = Field(ge=0)
@@ -35,20 +39,22 @@ class GraphStats(BaseModel):
 
 
 class JobSkillEdge(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     relationship: dict[str, Any]
     skill: dict[str, Any]
 
 
 class JobEvidenceEdge(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     evidence: dict[str, Any]
     source: dict[str, Any] | None
 
 
 class JobGraphData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     job: dict[str, Any]
     field: dict[str, Any] | None
     skills: list[JobSkillEdge]
@@ -69,13 +75,15 @@ class FieldJobNode(BaseModel):
 
 
 class FieldSkillEdge(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     relationship: dict[str, Any]
     skill: dict[str, Any]
 
 
 class FieldGraphData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     field: dict[str, Any]
     jobs: list[dict[str, Any]]
     skill_edges: list[FieldSkillEdge]
@@ -83,6 +91,8 @@ class FieldGraphData(BaseModel):
 
 
 class SnapshotCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     rebuild: bool = Field(
         default=False,
         description="是否在快照前先从 PostgreSQL 重建 Neo4j 业务图谱",
@@ -95,6 +105,8 @@ class SnapshotCreateRequest(BaseModel):
 
 
 class SnapshotBuildResultData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     snapshot_id: str
     job_count: int
     skill_count: int
@@ -107,40 +119,42 @@ class SnapshotBuildResultData(BaseModel):
 
 
 class SnapshotExportData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     snapshot_id: str
     label: str | None
     created_at: datetime
-    nodes: list[GraphNode]
-    edges: list[GraphEdge]
-    stats: GraphStats
+    nodes: list[SnapshotNode]
+    edges: list[SnapshotEdge]
+    stats: SnapshotStats
 
 
 class JobGraphResponse(BaseModel):
     success: Literal[True]
     data: JobGraphData
     error: None
-    meta: dict[str, Any]
+    meta: ApiMeta
 
 
 class FieldGraphResponse(BaseModel):
     success: Literal[True]
     data: FieldGraphData
     error: None
-    meta: dict[str, Any]
+    meta: ApiMeta
 
 
 class SnapshotBuildResponse(BaseModel):
     success: Literal[True]
     data: SnapshotBuildResultData
     error: None
-    meta: dict[str, Any]
+    meta: ApiMeta
 
 
 class SnapshotExportResponse(BaseModel):
     success: Literal[True]
     data: SnapshotExportData
     error: None
-    meta: dict[str, Any]
+    meta: ApiMeta
 
 
 __all__ = [
@@ -148,9 +162,6 @@ __all__ = [
     "FieldGraphResponse",
     "FieldJobNode",
     "FieldSkillEdge",
-    "GraphEdge",
-    "GraphNode",
-    "GraphStats",
     "JobEvidenceEdge",
     "JobGraphData",
     "JobGraphResponse",
@@ -160,4 +171,7 @@ __all__ = [
     "SnapshotCreateRequest",
     "SnapshotExportData",
     "SnapshotExportResponse",
+    "SnapshotEdge",
+    "SnapshotNode",
+    "SnapshotStats",
 ]
