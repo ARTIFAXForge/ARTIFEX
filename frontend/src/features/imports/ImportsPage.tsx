@@ -412,29 +412,12 @@ export function ImportsPage({
         headingId="imports-heading"
         eyebrow={source ? 'Source pipeline' : 'Run operations'}
         title={source ? source.name : '导入运行'}
-        description={
-          source
-            ? '在当前来源边界内创建 JD 导入，并持续追踪每一次真实处理运行。'
-            : '跨来源观察岗位 JD 的接收、处理、失败与终态结果。'
-        }
-        context={source ? <><code>{source.source_id}</code> · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
+        context={source ? <>数据源 · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
         actions={
           source ? (
-            <>
-              <button className="rw-button" type="button" onClick={onBackToDataSources}>
-                <ArrowLeft size={15} aria-hidden="true" />返回来源
-              </button>
-              {canManage && (
-                <button
-                  className="rw-button rw-button--primary"
-                  type="button"
-                  disabled={source.status !== 'active'}
-                  onClick={() => setIsComposerOpen(true)}
-                >
-                  <Plus size={16} aria-hidden="true" />新建导入
-                </button>
-              )}
-            </>
+            <button className="rw-button" type="button" onClick={onBackToDataSources}>
+              <ArrowLeft size={15} aria-hidden="true" />返回来源
+            </button>
           ) : (
             <button className="rw-button rw-button--primary" type="button" onClick={onOpenDataSources}>
               <Database size={16} aria-hidden="true" />选择数据源

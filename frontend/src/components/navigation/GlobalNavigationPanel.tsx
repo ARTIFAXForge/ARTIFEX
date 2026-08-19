@@ -189,7 +189,10 @@ export function GlobalNavigationPanel({
                               <NavigationIcon name={item.icon} />
                             </span>
                             <span className="global-navigation-item__body">
-                              <strong>{item.label}</strong>
+                              <span className="global-navigation-item__title">
+                                <strong>{item.label}</strong>
+                                {item.badge && <em>{item.badge}</em>}
+                              </span>
                               <small>{item.description}</small>
                             </span>
                             <i className="global-navigation-item__arrow" aria-hidden="true">

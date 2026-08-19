@@ -827,7 +827,6 @@ function DevelopmentPlanPageContent({
         headingId="development-plan-heading"
         eyebrow="Development plan"
         title="建议与学习路径"
-        description="把已完成的人岗诊断转为有依据的改进行动和可执行学习安排。"
         actions={
           <button className="rw-button" type="button" onClick={onStartMatching}>
             <Target size={15} aria-hidden="true" />新建匹配诊断
@@ -1054,7 +1053,6 @@ export function DevelopmentPlanPage({ canAnalyze = true, ...props }: Development
           headingId="development-plan-heading"
           eyebrow="Development plan"
           title="建议与学习路径"
-          description="把已完成的人岗诊断转为有依据的改进行动和可执行学习安排。"
         />
         <ResourceFeedback tone="notice" title="当前角色没有成长方案权限">
           请联系工作区管理员授予分析权限；页面不会发送诊断、建议或学习路径请求。

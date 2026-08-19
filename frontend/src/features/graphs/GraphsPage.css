@@ -1,6 +1,11 @@
 .resource-page.graphs-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   width: 100%;
   max-width: none;
+  min-block-size: 0;
+  block-size: 100%;
   gap: 18px;
 }
 
@@ -654,10 +659,23 @@
   min-block-size: 34px;
 }
 
+/* 图标与文字都放在同一条中心线上，避免 SVG 按行内基线贴到按钮顶部。 */
+.graphs-mode-bar .rw-segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: 1;
+}
+
+.graphs-mode-bar .rw-segmented button svg {
+  display: block;
+  flex: none;
+}
+
 .graphs-snapshot-actions,
 .graphs-snapshot-summary__actions,
-.graphs-dialog-actions,
-.graphs-visualizer__actions {
+.graphs-dialog-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -671,8 +689,7 @@
 
 .graphs-snapshot-actions button,
 .graphs-snapshot-summary__actions button,
-.graphs-dialog-actions button,
-.graphs-visualizer__actions button {
+.graphs-dialog-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -692,8 +709,7 @@
 
 .graphs-snapshot-actions button:hover,
 .graphs-snapshot-summary__actions button:hover,
-.graphs-dialog-actions button:hover,
-.graphs-visualizer__actions button:hover {
+.graphs-dialog-actions button:hover {
   border-color: var(--btn-line-hover);
   background: var(--n-50);
 }
@@ -720,22 +736,54 @@
 }
 
 .graphs-runtime-boundary .rw-feedback {
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-inline-size: min(560px, 100%);
+  margin: 0;
   min-block-size: 0;
-  padding: 10px 14px;
+  padding: 4px 8px;
+  border-color: var(--artifex-divider);
+  border-radius: 999px;
+  color: var(--n-500);
+  background: var(--n-25);
+  font-size: var(--text-2xs);
 }
 
-.graphs-runtime-boundary .rw-feedback strong,
-.graphs-runtime-boundary .rw-feedback__body {
-  font-size: var(--text-xs);
-  line-height: 18px;
+.graphs-runtime-boundary {
+  min-inline-size: 0;
+  margin-inline-start: auto;
+}
+
+.graphs-runtime-boundary .rw-feedback > svg {
+  flex: none;
+  color: var(--n-500);
+}
+
+.graphs-runtime-boundary .rw-feedback > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  gap: 0 7px;
+}
+
+.graphs-runtime-boundary .rw-feedback strong {
+  color: var(--n-600);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .graphs-runtime-boundary .rw-feedback__body {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--space-3);
+  gap: 0 7px;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--text-2xs);
+  line-height: 1.4;
 }
 
 .graphs-mock-boundary {
@@ -853,8 +901,7 @@
 
 /* ---- 创建 / 打开快照小弹框 ---- */
 
-.graphs-action-dialog,
-.graphs-visualizer-dialog {
+.graphs-action-dialog {
   position: fixed;
   inset: 0;
   margin: auto;
@@ -876,8 +923,7 @@
   inline-size: min(420px, calc(100vw - 32px));
 }
 
-.graphs-action-dialog::backdrop,
-.graphs-visualizer-dialog::backdrop {
+.graphs-action-dialog::backdrop {
   background: rgb(var(--ink-rgb) / 0.32);
 }
 
@@ -913,8 +959,7 @@
   line-height: 1.55;
 }
 
-.graphs-action-dialog__body > header > button,
-.graphs-visualizer__actions > button:last-child {
+.graphs-action-dialog__body > header > button {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -929,8 +974,7 @@
   cursor: pointer;
 }
 
-.graphs-action-dialog__body > header > button:hover,
-.graphs-visualizer__actions > button:last-child:hover {
+.graphs-action-dialog__body > header > button:hover {
   background: var(--n-50);
   color: var(--n-900);
 }
@@ -958,76 +1002,6 @@
   line-height: 1.5;
 }
 
-/* ---- 居中沉浸式图谱 ---- */
-
-.graphs-visualizer-dialog {
-  inline-size: min(94vw, 1680px);
-  block-size: min(90dvh, 980px);
-  max-inline-size: none;
-  max-block-size: none;
-  border-radius: 12px;
-}
-
-.graphs-visualizer {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  block-size: 100%;
-  min-block-size: 0;
-}
-
-.graphs-visualizer__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-5);
-  min-block-size: 64px;
-  padding: 10px 14px 10px 18px;
-  border-block-end: 1px solid var(--artifex-divider);
-}
-
-.graphs-visualizer__identity {
-  min-inline-size: 0;
-}
-
-.graphs-visualizer__identity > span {
-  color: var(--artifex-brand);
-  font-size: var(--text-2xs);
-  font-weight: 650;
-}
-
-.graphs-visualizer__identity h2,
-.graphs-visualizer__identity p {
-  margin: 0;
-}
-
-.graphs-visualizer__identity h2 {
-  margin-top: 1px;
-  color: var(--n-900);
-  font-size: var(--text-md);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.graphs-visualizer__identity h2:focus {
-  outline: none;
-}
-
-.graphs-visualizer__identity p {
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  line-height: 1.4;
-}
-
-.graphs-visualizer__canvas {
-  min-block-size: 0;
-  overflow: hidden;
-  padding: 12px 14px 14px;
-}
-
-.graphs-visualizer__canvas > .graph-canvas {
-  block-size: 100%;
-}
-
 @media (max-width: 767px) {
   .graphs-mode-bar {
     align-items: stretch;
@@ -1044,13 +1018,11 @@
   .graphs-snapshot-actions button,
   .graphs-snapshot-summary__actions button,
   .graphs-dialog-actions button,
-  .graphs-visualizer__actions button,
   .graphs-action-dialog__body > header > button {
     min-block-size: 44px;
   }
 
-  .graphs-action-dialog__body > header > button,
-  .graphs-visualizer__actions > button:last-child {
+  .graphs-action-dialog__body > header > button {
     min-inline-size: 44px;
   }
 
@@ -1080,34 +1052,474 @@
     max-block-size: calc(100dvh - 24px);
   }
 
-  .graphs-visualizer-dialog {
-    inline-size: 100vw;
-    block-size: 100dvh;
-    max-inline-size: none;
-    max-block-size: none;
-    margin: 0;
-    border-radius: 0;
-  }
+}
 
-  .graphs-visualizer__header {
+@media (forced-colors: active) {
+  .graphs-action-dialog,
+  .graphs-snapshot-summary {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---- 三栏内嵌图谱工作区 ---- */
+
+/* The graph page follows the same centered resource-page frame as the other
+ * workspace sections until the embedded viewer is opened. */
+.app-shell--workbench .workspace-content--graphs > .resource-page.graphs-page {
+  width: min(100%, 1120px);
+  max-width: 1120px;
+  min-block-size: 0;
+  block-size: auto;
+  margin: 0 auto;
+}
+
+/* Once the viewer is open, its three-pane workspace needs the full available
+ * width. Keep this state-specific so the closed graph page does not lose its
+ * normal centered layout. */
+.app-shell--workbench
+  .workspace-content--with-rail.workspace-content--graphs:has(.graphs-split.is-canvas-open) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.app-shell--workbench
+  .workspace-content--graphs:has(.graphs-split.is-canvas-open)
+  > .resource-page.graphs-page {
+  width: 100%;
+  max-width: none;
+  min-block-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+
+/* 保留旧布局测试所需的语义别名；实际布局由下方 .graphs-split 接管。 */
+.graphs-immersive-workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, var(--graphs-panel-width)) 10px minmax(360px, 1fr);
+  min-block-size: 560px;
+}
+
+.graphs-immersive-workspace.is-inspector-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.graphs-split {
+  --graphs-panel-min-width: 320px;
+  --graphs-canvas-min-width: 360px;
+  --graphs-divider-width: 10px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(var(--graphs-panel-min-width), var(--graphs-panel-width)) var(--graphs-divider-width) minmax(var(--graphs-canvas-min-width), 1fr);
+  flex: 1 1 auto;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--artifex-bg-page);
+  color: var(--n-800);
+}
+
+.graphs-split:not(.is-canvas-open),
+.graphs-split.is-canvas-collapsed,
+.graphs-split.is-panel-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.graphs-split.is-resizing,
+.graphs-split.is-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+.graphs-split__panel {
+  container-type: inline-size;
+  container-name: graphspanel;
+  grid-column: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--artifex-bg-container);
+}
+
+.graphs-split.is-panel-hidden .graphs-split__panel {
+  display: none;
+}
+
+.graphs-split__panel > .graphs-mode-bar,
+.graphs-split__panel > .rw-graph-studio {
+  margin-inline: 18px;
+}
+
+.graphs-split__panel > .graphs-mode-bar {
+  padding-block-start: 18px;
+}
+
+.graphs-split__resizer {
+  position: relative;
+  z-index: 2;
+  grid-column: 2;
+  display: grid;
+  place-items: center;
+  inline-size: var(--graphs-divider-width);
+  block-size: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-400);
+  cursor: col-resize;
+}
+
+.graphs-split__resizer::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 4px;
+  inline-size: 1px;
+  background: var(--artifex-divider);
+  content: '';
+}
+
+.graphs-split__resizer:hover,
+.graphs-split__resizer:focus-visible,
+.graphs-split.is-resizing .graphs-split__resizer {
+  background: transparent;
+  color: var(--n-700);
+}
+
+.graphs-split__resizer:hover::before,
+.graphs-split__resizer:focus-visible::before,
+.graphs-split.is-resizing .graphs-split__resizer::before {
+  background: var(--artifex-text-secondary);
+}
+
+.graphs-split__resizer:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.graphs-split.is-canvas-collapsed .graphs-split__resizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+}
+
+/* When the viewer is open, the page title becomes the second-pane header so
+ * its top edge and rhythm line up with the graph pane beside it. */
+.graphs-split.is-canvas-open .graphs-split__panel > .rw-header {
+  align-items: center;
+  block-size: 54px;
+  min-block-size: 0;
+  padding: 9px 18px;
+  border-block-end: 0;
+  border-bottom: 0;
+  box-sizing: border-box;
+}
+
+.graphs-split.is-canvas-open .graphs-split__panel > .rw-header .rw-header__icon {
+  width: 28px;
+  height: 28px;
+}
+
+.graphs-split.is-canvas-open .graphs-split__panel > .rw-header .rw-header__copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.graphs-split.is-canvas-open .graphs-split__panel > .rw-header .rw-eyebrow {
+  font-size: 10px;
+}
+
+.graphs-split.is-canvas-open .graphs-split__panel > .rw-header h1 {
+  font-size: var(--text-sm);
+}
+
+.graphs-split__canvas {
+  grid-column: 3;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--artifex-bg-container);
+}
+
+.graphs-split.is-panel-hidden .graphs-split__canvas {
+  grid-column: 1;
+}
+
+.graphs-split__canvas-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-block-size: 54px;
+  padding: 9px 14px 9px 18px;
+  border-block-end: 1px solid var(--artifex-divider);
+  background: var(--artifex-bg-container);
+}
+
+.graphs-split__canvas-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.graphs-split__canvas-identity span {
+  color: var(--n-500);
+  font-size: var(--text-xs);
+}
+
+.graphs-split__canvas-identity :is(strong, h2) {
+  margin: 0;
+  color: var(--n-900);
+  font-size: var(--text-sm);
+}
+
+.graphs-split__canvas-identity h2:focus {
+  outline: none;
+}
+
+.graphs-split__canvas-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.graphs-split__canvas-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-block-size: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--artifex-divider);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--n-600);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.graphs-split__canvas-actions button:hover,
+.graphs-split__canvas-actions button:focus-visible {
+  background: var(--n-50);
+  color: var(--n-900);
+}
+
+.graphs-split__canvas-actions .graphs-split__icon-button {
+  min-inline-size: 30px;
+  padding-inline: 6px;
+}
+
+.graphs-split__canvas-body {
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  padding: 10px 12px 12px;
+}
+
+.graphs-split__canvas-body > .graph-canvas {
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.graphs-split__canvas-toggle {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-block-size: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--btn-line);
+  border-radius: var(--radius-sm);
+  background: var(--artifex-bg-container);
+  color: var(--btn-ink);
+  box-shadow: 0 2px 8px rgb(var(--ink-rgb) / 0.08);
+  cursor: pointer;
+}
+
+.graphs-split__canvas-toggle:hover,
+.graphs-split__canvas-toggle:focus-visible {
+  border-color: var(--btn-line-hover);
+  background: var(--n-50);
+}
+
+/* The canvas keeps these aliases so existing graph presentation safeguards
+ * continue to verify the shared canvas contract after the mount point moves. */
+.graphs-immersive-canvas__body {
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+@container graphspanel (max-width: 520px) {
+  .graphs-split__panel > .rw-header {
     align-items: flex-start;
-    min-block-size: 72px;
-    padding: 10px 8px 10px 12px;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px 18px;
   }
 
-  .graphs-visualizer__identity p {
-    max-inline-size: 48vw;
+  .graphs-split__panel > .rw-header .rw-header__identity {
+    flex-direction: column;
+    gap: 8px;
   }
 
-  .graphs-visualizer__canvas {
+  .graphs-split__panel > .rw-header .rw-header__icon {
+    margin-top: 0;
+  }
+
+  .graphs-split__panel > .rw-header .rw-header__copy > p {
+    max-inline-size: none;
+  }
+
+  .graphs-split__panel > .graphs-mode-bar {
+    align-items: stretch;
+    flex-direction: column;
+    padding-block-start: 14px;
+  }
+
+  .graphs-split__panel .rw-segmented,
+  .graphs-split__panel .graphs-snapshot-actions {
+    inline-size: 100%;
+  }
+
+  .graphs-split__panel .rw-segmented button,
+  .graphs-split__panel .graphs-snapshot-actions button {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+
+  .graphs-split__panel .graphs-snapshot-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block-start: var(--space-2);
+    padding-inline-start: 0;
+    border-block-start: 1px solid var(--artifex-divider);
+    border-inline-start: 0;
+  }
+
+  .graphs-split__panel .graphs-query-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .graphs-split__panel .graphs-query-form button {
+    grid-column: auto;
+    inline-size: 100%;
+  }
+
+  .graphs-split__panel .graphs-runtime-boundary {
+    align-self: flex-start;
+    max-inline-size: 100%;
+    margin-inline-start: 0;
+  }
+
+  .graphs-split__panel .graphs-runtime-boundary .rw-feedback {
+    max-inline-size: 100%;
+    padding: 4px 8px;
+  }
+
+  .graphs-split__panel .graphs-runtime-boundary .rw-feedback__body {
+    display: flex;
+    gap: 0 7px;
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary > header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: 100%;
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary__actions button {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary .graphs-export-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary .graphs-export-summary > div:nth-child(3) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary h3,
+  .graphs-split__panel .graphs-snapshot-summary p,
+  .graphs-split__panel .graphs-snapshot-empty p {
+    overflow-wrap: anywhere;
+  }
+}
+
+@container graphspanel (max-width: 380px) {
+  .graphs-split__panel .graphs-snapshot-summary .graphs-export-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary .graphs-export-summary > div,
+  .graphs-split__panel .graphs-snapshot-summary .graphs-export-summary > div:nth-child(3) {
+    padding-inline: 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--artifex-divider);
+  }
+
+  .graphs-split__panel .graphs-snapshot-summary .graphs-export-summary > div:first-child {
+    border-block-start: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .graphs-split__canvas-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 12px;
+  }
+
+  .graphs-split__canvas-actions {
+    inline-size: 100%;
+    justify-content: flex-start;
+  }
+
+  .graphs-split__canvas-actions button {
+    min-block-size: 40px;
+  }
+
+  .graphs-split__canvas-body {
     padding: 8px;
   }
 }
 
 @media (forced-colors: active) {
-  .graphs-action-dialog,
-  .graphs-visualizer-dialog,
-  .graphs-snapshot-summary {
-    border: 1px solid CanvasText;
+  .graphs-split__panel,
+  .graphs-split__canvas,
+  .graphs-split__canvas-toggle {
+    border-color: CanvasText;
+  }
+
+  .graphs-split__resizer::before {
+    background: CanvasText;
+  }
+
+  .graphs-split__canvas-actions button,
+  .graphs-split__canvas-toggle {
+    border-color: CanvasText;
   }
 }

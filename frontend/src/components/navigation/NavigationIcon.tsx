@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Bot,
   CheckSquare,
   ClipboardCheck,
   Clock3,
@@ -22,6 +23,7 @@ import {
 export type NavigationIconName =
   | 'all'
   | 'dashboard'
+  | 'agent'
   | 'database'
   | 'dictionary'
   | 'imports'
@@ -46,6 +48,7 @@ type NavigationIconProps = {
 const sharedSidebarIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   all: LayoutGrid,
   dashboard: Workflow,
+  agent: Bot,
   dictionary: BookOpen,
   imports: Download,
   resume: FileUser,

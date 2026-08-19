@@ -23,6 +23,11 @@ const featurePaletteStyles = [
 ] as const
 
 describe('application surface routing', () => {
+  it('keeps the one-off Agent API test console outside the workbench shell', () => {
+    assert.equal(getAppSurface('/agent-test'), 'agent-test')
+    assert.equal(getAppSurface('/agent-test/extra'), 'login')
+  })
+
   it('keeps workspace paths inside the operational console', () => {
     assert.equal(getAppSurface('/app'), 'workbench')
     assert.equal(getAppSurface('/app/imports'), 'workbench')
@@ -107,7 +112,7 @@ describe('resource workspace presentation safeguards', () => {
     assert.deepEqual(
       [...tokenStyles.matchAll(/--workbench-accent-rgb:\s*([\d ]+);/g)]
         .map((match) => match[1].trim()),
-      ['68 64 60', '201 195 185', '201 195 185'],
+      ['64 64 64', '201 201 201', '201 201 201'],
     )
     assert.match(tokenStyles, /--accent:\s*#2f6fd0/)
     assert.match(loginStyles, /--login-accent:\s*var\(--accent\)/)

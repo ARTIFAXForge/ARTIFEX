@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -36,6 +36,14 @@ const snapshot: GraphSnapshotExport = {
         display_name: '人工智能',
       },
     },
+    {
+      element_id: 'field-2',
+      labels: ['Field'],
+      properties: {
+        code: 'finance',
+        display_name: '金融',
+      },
+    },
   ],
   edges: [
     {
@@ -52,14 +60,21 @@ const snapshot: GraphSnapshotExport = {
       rel_type: 'BELONGS_TO_FIELD',
       properties: {},
     },
+    {
+      source_element_id: 'skill-1',
+      target_element_id: 'field-2',
+      relationship_id: 'edge-3',
+      rel_type: 'SIMILAR_TO',
+      properties: {},
+    },
   ],
   stats: {
     job_count: 1,
     skill_count: 1,
-    field_count: 1,
+    field_count: 2,
     evidence_count: 0,
     source_count: 0,
-    edge_count: 2,
+    edge_count: 3,
   },
 }
 
@@ -111,5 +126,107 @@ describe('GraphCanvas compact controls', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(jobNode).toHaveFocus()
+  })
+
+  it('supports zoom reset, scales edges, and focuses a selected node with its direct neighbors', async () => {
+    const user = userEvent.setup()
+    render(<GraphCanvas snapshot={snapshot} />)
+
+    const zoomOutput = screen.getByLabelText('当前缩放比例')
+    const edge = document.querySelector('.graph-canvas__edge') as SVGLineElement
+    const initialEdgeWidth = Number(edge.style.strokeWidth)
+    const initialEdgeOpacity = Number(edge.style.opacity)
+    expect(zoomOutput).toHaveTextContent('100%')
+    await user.click(screen.getByRole('button', { name: '放大图谱' }))
+    expect(zoomOutput).toHaveTextContent('115%')
+    expect(Number(edge.style.strokeWidth)).toBeLessThan(initialEdgeWidth)
+    expect(Number(edge.style.opacity)).toBeLessThan(initialEdgeOpacity)
+    await user.click(screen.getByRole('button', { name: '重置图谱视图' }))
+    expect(zoomOutput).toHaveTextContent('100%')
+
+    const zoomIn = screen.getByRole('button', { name: '放大图谱' })
+    for (let index = 0; index < 47; index += 1) {
+      await user.click(zoomIn)
+    }
+    expect(zoomOutput).toHaveTextContent('800%')
+    expect(zoomIn).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: /AI 应用工程师/ }))
+    await waitFor(() => {
+      expect(document.querySelectorAll('.graph-canvas__edge.is-focused')).toHaveLength(2)
+      expect(document.querySelectorAll('.graph-canvas__edge.is-muted')).toHaveLength(1)
+      expect(document.querySelectorAll('.graph-canvas__node.is-muted')).toHaveLength(1)
+    })
+  })
+
+  it('opens node details and clears selection from blank space or a second active-pivot click', async () => {
+    const user = userEvent.setup()
+    render(<GraphCanvas snapshot={snapshot} />)
+
+    const svg = screen.getByRole('group', { name: /图谱总览/ })
+    const node = screen.getByRole('button', { name: /AI 应用工程师/ })
+    await user.click(node)
+    expect(screen.getByRole('complementary', { name: 'AI 应用工程师' })).toBeVisible()
+
+    fireEvent.pointerDown(svg, {
+      button: 0,
+      pointerId: 11,
+      clientX: 40,
+      clientY: 40,
+    })
+    fireEvent.pointerUp(svg, { pointerId: 11 })
+    expect(screen.queryByRole('complementary', { name: 'AI 应用工程师' })).toBeNull()
+    expect(document.querySelector('.graph-canvas__node.is-selected')).toBeNull()
+
+    fireEvent.doubleClick(node)
+    await waitFor(() => {
+      expect(document.querySelector('.graph-canvas__pivot-chip')).not.toBeNull()
+    })
+    await user.click(screen.getByRole('button', { name: /AI 应用工程师/ }))
+    expect(screen.getByRole('complementary', { name: 'AI 应用工程师' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /AI 应用工程师/ }))
+    expect(document.querySelector('.graph-canvas__pivot-chip')).toBeNull()
+    expect(document.querySelector('.graph-canvas__node.is-selected')).toBeNull()
+  })
+
+  it('selects a node with an accent and lets the node move independently', async () => {
+    render(<GraphCanvas snapshot={snapshot} />)
+
+    const svg = screen.getByRole('group', { name: /图谱总览/ })
+    const node = screen.getByRole('button', { name: /AI 应用工程师/ })
+    const nodeGroup = node.parentElement!
+    const initialTransform = nodeGroup.getAttribute('transform')
+    Object.defineProperty(svg, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        width: 1000,
+        height: 600,
+        top: 0,
+        right: 1000,
+        bottom: 600,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    })
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 7,
+      clientX: 120,
+      clientY: 160,
+    })
+    fireEvent.pointerMove(node, {
+      pointerId: 7,
+      clientX: 210,
+      clientY: 220,
+    })
+    fireEvent.pointerUp(node, { pointerId: 7 })
+
+    await waitFor(() => {
+      expect(nodeGroup.getAttribute('transform')).not.toBe(initialTransform)
+      expect(nodeGroup).toHaveClass('is-selected')
+    })
   })
 })

@@ -226,13 +226,95 @@ export type GraphLayoutOptions = {
   iterations?: number
 }
 
+const graphLayoutPadding = 48
+
+function getGraphLayoutPadding(width: number, height: number): number {
+  return Math.max(
+    graphLayoutPadding,
+    Math.min(width, height) * 0.1,
+  )
+}
+
+/** 把节点 id 稳定地映射到 [0, 1)，不依赖数组顺序，也不引入随机抖动。 */
+function stableUnit(value: string): number {
+  let hash = 2166136261
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0) / 4294967296
+}
+
+type NebulaPoint = GraphPoint & { id: string }
+
 /**
- * Fruchterman-Reingold 力导向布局。初始位置按下标铺在圆周上，因此同一份输入
- * 永远得到同一张图——布局可复现，测试和演示截图才稳定。
+ * 给总览节点留出最小可辨识间距。它不是力导向布局：只处理相互碰撞的
+ * 点并把点留在同一个圆盘里，因此不会把星团重新拉成长椭圆或外围环。
+ */
+function separateNebulaPoints(
+  points: NebulaPoint[],
+  centerX: number,
+  centerY: number,
+  radius: number,
+): void {
+  if (points.length < 2) return
+  const minDistance = Math.max(8, Math.min(14, radius * 0.05))
+
+  function keepInside(point: NebulaPoint) {
+    const dx = point.x - centerX
+    const dy = point.y - centerY
+    const distance = Math.hypot(dx, dy)
+    if (distance <= radius || distance === 0) return
+    const factor = radius / distance
+    point.x = centerX + dx * factor
+    point.y = centerY + dy * factor
+  }
+
+  // 764 个节点时约 7M 次轻量距离比较，仍远小于一次浏览器布局帧；
+  // 迭代次数固定，保证同一快照在刷新后仍能得到同样的图。
+  for (let iteration = 0; iteration < 40; iteration += 1) {
+    let moved = false
+    for (let first = 0; first < points.length; first += 1) {
+      const left = points[first]
+      for (let second = first + 1; second < points.length; second += 1) {
+        const right = points[second]
+        let dx = right.x - left.x
+        let dy = right.y - left.y
+        let distance = Math.hypot(dx, dy)
+        if (distance >= minDistance) continue
+        if (distance < 0.001) {
+          const angle = stableUnit(`${left.id}:${right.id}:collision`) * Math.PI * 2
+          dx = Math.cos(angle)
+          dy = Math.sin(angle)
+          distance = 1
+        }
+        const push = (minDistance - distance) * 0.6
+        const unitX = dx / distance
+        const unitY = dy / distance
+        left.x -= unitX * push
+        left.y -= unitY * push
+        right.x += unitX * push
+        right.y += unitY * push
+        keepInside(left)
+        keepInside(right)
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+}
+
+/**
+ * 总览使用圆盘密度场，而不是黄金角螺旋或强制拉伸的力导向图。
+ *
+ * 这组规则对应星团的三个视觉事实：中心密度高、外层密度逐渐降低、边界是
+ * 柔和的圆而不是一圈被 clamp 出来的节点。节点 id 作为种子，因此同一个快照
+ * 在刷新、筛选和浏览器重开后仍能得到稳定位置；高连接度节点略靠近核心，
+ * 让真实关系在总览中更容易形成可读的中心结构。
  */
 export function layoutGraph(
   model: GraphModel,
-  { width, height, iterations }: GraphLayoutOptions,
+  { width, height }: GraphLayoutOptions,
 ): Map<string, GraphPoint> {
   const positions = new Map<string, GraphPoint>()
   const count = model.nodes.length
@@ -240,92 +322,47 @@ export function layoutGraph(
 
   const centerX = width / 2
   const centerY = height / 2
-  const radius = Math.min(width, height) * 0.38
+  const padding = getGraphLayoutPadding(width, height)
+  const usableRadius = Math.max(1, Math.min(width, height) / 2 - padding)
+  const degrees = new Map<string, number>(model.nodes.map((node) => [node.id, 0]))
+  for (const edge of model.edges) {
+    degrees.set(edge.source, (degrees.get(edge.source) ?? 0) + 1)
+    degrees.set(edge.target, (degrees.get(edge.target) ?? 0) + 1)
+  }
+  const maxDegree = Math.max(1, ...degrees.values())
+  const hubId = [...degrees.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
 
-  model.nodes.forEach((node, index) => {
-    const angle = (2 * Math.PI * index) / count
+  if (count === 1) {
+    positions.set(model.nodes[0].id, { x: centerX, y: centerY })
+    return positions
+  }
+
+  for (const node of model.nodes) {
+    const degree = degrees.get(node.id) ?? 0
+    const degreeRatio = Math.sqrt(degree / maxDegree)
+    const angle = stableUnit(`${node.id}:angle`) * Math.PI * 2
+      + (stableUnit(`${node.id}:phase`) - 0.5) * 0.12
+    // 适度偏向核心，但不把节点全部挤成一个不可分辨的中心团。
+    const radialSeed = stableUnit(`${node.id}:radius`)
+    const baseRadial = 0.07 + 0.83 * Math.pow(radialSeed, 1.1)
+    const coreBias = 0.84 + (1 - degreeRatio) * 0.12
+    const radial = node.id === hubId
+      ? 0.025
+      : Math.min(0.95, baseRadial * coreBias + stableUnit(`${node.id}:jitter`) * 0.018)
+
     positions.set(node.id, {
-      x: centerX + radius * Math.cos(angle),
-      y: centerY + radius * Math.sin(angle),
+      x: centerX + usableRadius * radial * Math.cos(angle),
+      y: centerY + usableRadius * radial * Math.sin(angle),
     })
-  })
+  }
 
-  if (count === 1) return positions
-
-  const area = width * height
-  const k = Math.sqrt(area / count)
-  const neighbours = model.edges.map((edge) => [edge.source, edge.target] as const)
-  // 斥力计算是 O(n²)。小图保留 300 轮收敛质量，大图按节点量降低默认轮数，
-  // 避免百岗快照首次打开时长时间占用主线程；固定输入与轮数仍保证结果可复现。
-  const iterationCount = iterations
-    ?? Math.max(80, Math.min(300, Math.round(24_000 / count)))
-  let temperature = Math.min(width, height) / 8
-
-  for (let step = 0; step < iterationCount; step += 1) {
-    const displacement = new Map<string, GraphPoint>(
-      model.nodes.map((node) => [node.id, { x: 0, y: 0 }]),
-    )
-
-    for (let i = 0; i < count; i += 1) {
-      for (let j = i + 1; j < count; j += 1) {
-        const a = model.nodes[i]
-        const b = model.nodes[j]
-        const pa = positions.get(a.id)!
-        const pb = positions.get(b.id)!
-        let dx = pa.x - pb.x
-        let dy = pa.y - pb.y
-        let distance = Math.hypot(dx, dy)
-        if (distance < 0.01) {
-          // 完全重合会让斥力除零，用下标偏一点点把它们分开。
-          dx = (i - j) * 0.01 || 0.01
-          dy = 0.01
-          distance = Math.hypot(dx, dy)
-        }
-        const repulsion = (k * k) / distance
-        const ux = (dx / distance) * repulsion
-        const uy = (dy / distance) * repulsion
-        const da = displacement.get(a.id)!
-        const db = displacement.get(b.id)!
-        da.x += ux
-        da.y += uy
-        db.x -= ux
-        db.y -= uy
-      }
-    }
-
-    for (const [sourceId, targetId] of neighbours) {
-      const ps = positions.get(sourceId)
-      const pt = positions.get(targetId)
-      if (!ps || !pt) continue
-      const dx = ps.x - pt.x
-      const dy = ps.y - pt.y
-      const distance = Math.max(0.01, Math.hypot(dx, dy))
-      const attraction = (distance * distance) / k
-      const ux = (dx / distance) * attraction
-      const uy = (dy / distance) * attraction
-      const ds = displacement.get(sourceId)!
-      const dt = displacement.get(targetId)!
-      ds.x -= ux
-      ds.y -= uy
-      dt.x += ux
-      dt.y += uy
-    }
-
-    for (const node of model.nodes) {
-      const point = positions.get(node.id)!
-      const delta = displacement.get(node.id)!
-      // 轻微向心，避免孤立节点被斥力推到画布外。
-      delta.x += (centerX - point.x) * 0.01
-      delta.y += (centerY - point.y) * 0.01
-      const distance = Math.max(0.01, Math.hypot(delta.x, delta.y))
-      const limited = Math.min(distance, temperature)
-      point.x += (delta.x / distance) * limited
-      point.y += (delta.y / distance) * limited
-      point.x = Math.min(width - 24, Math.max(24, point.x))
-      point.y = Math.min(height - 24, Math.max(24, point.y))
-    }
-
-    temperature = Math.max(0.5, temperature * 0.95)
+  const points = model.nodes.map((node) => ({
+    id: node.id,
+    ...positions.get(node.id)!,
+  }))
+  separateNebulaPoints(points, centerX, centerY, usableRadius * 0.95)
+  for (const point of points) {
+    positions.set(point.id, { x: point.x, y: point.y })
   }
 
   return positions
@@ -400,7 +437,9 @@ export function layoutEgoGraph(
   positions.set(pivotId, { x: centerX, y: centerY })
 
   const maxHop = order.length - 1
-  const ringGap = Math.min(width, height) / 2 / (maxHop + 0.65)
+  const padding = getGraphLayoutPadding(width, height)
+  const safeRadius = Math.max(1, Math.min(width, height) / 2 - padding)
+  const ringGap = safeRadius / (maxHop + 0.65)
   const angles = new Map<string, number>([[pivotId, -Math.PI / 2]])
 
   for (let hop = 1; hop <= maxHop; hop += 1) {

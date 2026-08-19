@@ -74,6 +74,20 @@ describe('auth redirect helpers', () => {
     )
   })
 
+  it('keeps the protected Agent test console destination', () => {
+    assert.equal(
+      resolveSafeAppRedirect(
+        '?redirect=%2Fagent-test',
+        'https://artifex.test',
+      ),
+      '/agent-test',
+    )
+    assert.equal(
+      buildLoginHref('/agent-test'),
+      '/login?redirect=%2Fagent-test',
+    )
+  })
+
   it('rejects external, protocol-relative and backslash redirects', () => {
     for (const redirect of [
       'https://evil.test/app',

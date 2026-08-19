@@ -148,7 +148,6 @@ export function OccupationFieldsPage({
         headingId="occupation-fields-heading"
         eyebrow="Knowledge taxonomy"
         title="领域字典"
-        description="用稳定代码组织岗位知识边界；编辑显示信息，生命周期状态交由统一审核。"
         actions={
           canEdit ? (
             <button
@@ -183,43 +182,38 @@ export function OccupationFieldsPage({
         </ResourceFeedback>
       )}
 
-      <div className="rw-commandbar">
-        <div className="rw-commandbar__lead">
-          <strong>治理视图</strong>
-          <span>按生命周期筛选当前领域边界</span>
-        </div>
-        <div
-          className="rw-segmented"
-          role="group"
-          aria-label="生命周期筛选"
-        >
-          <button
-            type="button"
-            aria-pressed={statusFilter === ''}
-            className={statusFilter === '' ? 'is-active' : ''}
-            onClick={() => applyStatusFilter('')}
-          >
-            全部
-          </button>
-          {occupationFieldStatusOrder.map((status) => (
-            <button
-              key={status}
-              type="button"
-              aria-pressed={statusFilter === status}
-              className={statusFilter === status ? 'is-active' : ''}
-              onClick={() => applyStatusFilter(status)}
-            >
-              {getOccupationFieldStatusMeta(status).label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="rw-collection field-directory">
+        <div className="field-directory__filters">
+          <div
+            className="rw-segmented"
+            role="group"
+            aria-label="生命周期筛选"
+          >
+            <button
+              type="button"
+              aria-pressed={statusFilter === ''}
+              className={statusFilter === '' ? 'is-active' : ''}
+              onClick={() => applyStatusFilter('')}
+            >
+              全部
+            </button>
+            {occupationFieldStatusOrder.map((status) => (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={statusFilter === status}
+                className={statusFilter === status ? 'is-active' : ''}
+                onClick={() => applyStatusFilter(status)}
+              >
+                {getOccupationFieldStatusMeta(status).label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="rw-collection__titlebar">
           <div>
             <h2 id="occupation-fields-list-heading">领域清单</h2>
-            <p>稳定代码是岗位抽取与图谱引用的锚点</p>
           </div>
           <div className="rw-directory__tools">
             {state.status === 'success' && (

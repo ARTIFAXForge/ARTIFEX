@@ -18,9 +18,8 @@
   --rw-line: var(--artifex-divider);
   --rw-line-strong: var(--artifex-border);
   /*
-   * `--rw-*` 全部改为 styles/tokens.css 的别名。此前这里自带第二套黏土色
-   * （#b96f59 / #9f5c48）和第二套状态色，与 index.css 的 --artifex-* 并存，
-   * 是新旧页面观感不一致的直接原因。
+   * `--rw-*` 全部改为 styles/tokens.css 的别名。此前这里自带第二套暖色
+   * 和第二套状态色，与 index.css 的 --artifex-* 并存，是新旧页面观感不一致的直接原因。
    */
   --rw-accent: var(--accent);
   --rw-accent-hover: var(--accent-hover);
@@ -409,27 +408,6 @@
 
 .app-shell--workbench .workspace-content--with-rail:focus {
   outline: none;
-}
-
-.app-shell--workbench .workspace-breadcrumb {
-  max-width: 1460px;
-  margin: 0 auto 16px;
-  min-height: 28px;
-  gap: 7px;
-  color: var(--rw-ink-faint);
-  font-size: 12px;
-}
-
-.app-shell--workbench .workspace-breadcrumb button,
-.app-shell--workbench .workspace-breadcrumb strong,
-.app-shell--workbench .workspace-breadcrumb code {
-  color: inherit;
-  font-size: inherit;
-  font-weight: 540;
-}
-
-.app-shell--workbench .workspace-breadcrumb button:hover {
-  color: var(--rw-btn-ink);
 }
 
 /*
@@ -1929,7 +1907,7 @@
 }
 
 /* One persistent shell: only the work surface changes between sections. */
-.app-shell--workbench .workspace-content--dashboard {
+.app-shell--workbench .workspace-content--agent {
   position: relative;
   width: auto;
   min-width: 0;
@@ -1938,7 +1916,7 @@
   justify-self: stretch;
 }
 
-.app-shell--workbench .workspace-content--dashboard > .task-workbench--embedded {
+.app-shell--workbench .workspace-content--agent > .task-workbench--embedded {
   min-height: calc(100dvh - 52px);
   display: block;
   background: var(--artifex-bg-page);
@@ -1964,7 +1942,7 @@
 .app-shell--workbench .task-workbench--embedded .task-workbench__reading-column {
   width: min(800px, 100%);
   margin: 0 auto;
-  padding: clamp(170px, 31vh, 275px) 32px 110px;
+  padding: 48px 32px 110px;
 }
 
 .workspace-content--with-rail > .resource-page,
@@ -2017,12 +1995,6 @@
 
   .app-shell--workbench .workspace-content--with-rail {
     padding: 12px 14px 42px;
-  }
-
-  .app-shell--workbench .workspace-breadcrumb {
-    margin-bottom: 8px;
-    overflow-x: auto;
-    white-space: nowrap;
   }
 
   .rw-header {
@@ -2395,7 +2367,7 @@
  */
 .app-shell--workbench {
   /*
-   * 资源工作台以主界面的暖中性色为唯一强调语言。公开登录页仍保留全局
+   * 资源工作台以主界面的黑白灰为唯一基础语言。公开登录页仍保留全局
    * accent；这里只重映射工作台内的链接、页头、焦点、信息提示与选中态。
    */
   --accent: var(--n-700);
@@ -2621,20 +2593,6 @@
   .app-shell--workbench .workspace-resource-rail__new-task {
     margin-top: 14px;
   }
-}
-
-.app-shell--workbench .workspace-breadcrumb {
-  max-width: 1120px;
-  margin: 0 auto 6px;
-  min-height: 24px;
-  color: var(--artifex-text-placeholder);
-  font-size: 11px;
-  letter-spacing: 0.01em;
-}
-
-.app-shell--workbench .workspace-breadcrumb strong {
-  color: var(--artifex-text-secondary);
-  font-weight: 600;
 }
 
 .resource-page {
@@ -3067,7 +3025,7 @@
 }
 
 /* Final shell overrides must follow the resource-page baseline rules. */
-.app-shell--workbench .workspace-content--dashboard {
+.app-shell--workbench .workspace-content--agent {
   position: relative;
   width: auto;
   min-width: 0;
@@ -3076,7 +3034,7 @@
   justify-self: stretch;
 }
 
-.app-shell--workbench .workspace-content--dashboard > .task-workbench--embedded {
+.app-shell--workbench .workspace-content--agent > .task-workbench--embedded {
   min-height: calc(100dvh - 52px);
   display: block;
   background: var(--artifex-bg-page);
@@ -3102,7 +3060,7 @@
 .app-shell--workbench .task-workbench--embedded .task-workbench__reading-column {
   width: min(800px, 100%);
   margin: 0 auto;
-  padding: clamp(170px, 31vh, 275px) 32px 110px;
+  padding: 48px 32px 110px;
 }
 
 @media (max-width: 767px) {
@@ -3251,5 +3209,519 @@
   .app-error-boundary__actions button {
     flex: 1 1 auto;
     min-height: 44px;
+  }
+}
+
+/*
+ * Workbench shell surface.
+ *
+ * The rail is the quieter, slightly deeper layer. The content surface sits
+ * beside it as one continuous card: only a hairline and a restrained shadow
+ * describe the lift, while the top-left curve keeps the transition soft.
+ */
+.app-shell--workbench {
+  --workbench-topbar-height: 40px;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell--workbench .app-shell__body {
+  height: 100dvh;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--artifex-sidebar-bg);
+}
+
+/* Let the rounded content card own the separator. The rail's straight edge
+ * otherwise continues into the card's top-left curve and closes a small
+ * triangular notch at the transition. */
+.app-shell--workbench .workspace-navigation {
+  border-right: 0;
+}
+
+.app-shell--workbench .workspace-content--with-rail {
+  position: fixed;
+  inset: var(--workbench-topbar-height) 0 0 252px;
+  width: auto;
+  height: calc(100dvh - var(--workbench-topbar-height));
+  min-height: 0;
+  margin-left: 0;
+  justify-self: stretch;
+  z-index: 20;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  border-left: 1px solid rgb(var(--ink-rgb) / 0.05);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.045);
+  border-top-left-radius: 18px;
+  background: var(--artifex-bg-page);
+  box-shadow:
+    2px 2px 8px -6px rgb(var(--ink-rgb) / 0.08);
+}
+
+.app-shell--workbench .app-topbar {
+  border-bottom: 0;
+  background: var(--artifex-sidebar-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-shell--workbench .workspace-content--agent > .task-workbench--embedded,
+.app-shell--workbench .workspace-content--agent > .task-workbench--embedded .task-workbench__main {
+  border-top-left-radius: 18px;
+}
+
+@media (max-width: 959px) {
+  .app-shell--workbench .workspace-content--with-rail {
+    inset: var(--workbench-topbar-height) 0 0;
+    width: auto;
+    height: calc(100dvh - var(--workbench-topbar-height));
+    margin-left: 0;
+    border-left: 0;
+    border-top: 0;
+    border-top-left-radius: 0;
+    box-shadow: none;
+  }
+
+  .app-shell--workbench .workspace-content--agent > .task-workbench--embedded,
+  .app-shell--workbench .workspace-content--agent > .task-workbench--embedded .task-workbench__main {
+    border-top-left-radius: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-shell--workbench {
+    --workbench-topbar-height: 44px;
+  }
+}
+
+/* Source imports use a centered workspace dialog rather than a side drawer. */
+.app-shell--workbench .rw-drawer--import {
+  display: flex;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+}
+
+.app-shell--workbench .rw-drawer--import .rw-drawer__panel {
+  width: min(920px, 100%);
+  height: min(820px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+  margin: 0;
+  border: 1px solid var(--artifex-divider);
+  border-radius: 18px;
+  box-shadow: 0 18px 48px rgb(var(--ink-rgb) / 0.16);
+  overflow: hidden;
+}
+
+.app-shell--workbench .rw-drawer--import .rw-drawer__header {
+  min-height: 0;
+  padding: 22px 28px 18px;
+}
+
+.app-shell--workbench .rw-drawer--import .rw-drawer__body {
+  padding: 24px 28px 30px;
+  overflow: auto;
+}
+
+.app-shell--workbench .rw-drawer--import .rw-drawer__body:has(.import-date-picker__popover) {
+  position: relative;
+  z-index: 2;
+  overflow: visible;
+}
+
+@media (min-width: 768px) {
+  .app-shell--workbench .resource-page .rw-commandbar {
+    align-items: flex-end;
+  }
+
+  .app-shell--workbench .resource-page .rw-commandbar__lead {
+    align-self: center;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-shell--workbench .rw-drawer--import {
+    padding: 12px;
+  }
+
+  .app-shell--workbench .rw-drawer--import .rw-drawer__panel {
+    width: 100%;
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    border-radius: 14px;
+  }
+
+  .app-shell--workbench .rw-drawer--import .rw-drawer__header,
+  .app-shell--workbench .rw-drawer--import .rw-drawer__body {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+/* Import form polish: one neutral field rhythm for both import modes. */
+.app-shell--workbench .rw-drawer--import .import-job-form {
+  gap: 16px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__target {
+  min-height: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 0 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__target small {
+  margin-left: auto;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields,
+.app-shell--workbench .rw-drawer--import .batch-import-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 16px;
+  padding: 16px;
+  border: 1px solid var(--artifex-divider);
+  border-radius: 12px;
+  background: var(--artifex-bg-subtle);
+}
+
+.app-shell--workbench .rw-drawer--import .batch-import-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields input,
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger {
+  width: 100%;
+  min-height: 40px;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--artifex-border);
+  border-radius: 8px;
+  color: var(--artifex-text-primary);
+  background: var(--artifex-bg-container);
+  box-shadow: none;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields input::placeholder {
+  color: var(--artifex-text-placeholder);
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields input[readonly] {
+  color: var(--artifex-text-secondary);
+  background: var(--artifex-bg-container);
+  font-family: var(--artifex-font-mono);
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__field--wide {
+  grid-column: 1 / -1;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields textarea,
+.app-shell--workbench .rw-drawer--import .batch-import-panel > textarea {
+  min-height: 144px;
+  padding: 10px 12px;
+  border: 1px solid var(--artifex-border);
+  border-radius: 8px;
+  color: var(--artifex-text-primary);
+  background: var(--artifex-bg-container);
+  box-shadow: none;
+}
+
+.app-shell--workbench .rw-drawer--import .batch-import-panel > textarea {
+  min-height: 220px;
+  height: 220px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields input:hover,
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields input:focus,
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields textarea:hover,
+.app-shell--workbench .rw-drawer--import .import-job-form__single-fields textarea:focus,
+.app-shell--workbench .rw-drawer--import .batch-import-panel > textarea:hover,
+.app-shell--workbench .rw-drawer--import .batch-import-panel > textarea:focus,
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger:hover,
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger:focus-visible {
+  border-color: var(--artifex-text-secondary);
+  box-shadow: none;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker {
+  position: relative;
+  min-width: 0;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger.is-empty {
+  color: var(--artifex-text-placeholder);
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger:disabled {
+  color: var(--artifex-text-disabled);
+  background: var(--artifex-bg-subtle);
+  cursor: not-allowed;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--artifex-text-secondary);
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  bottom: auto;
+  right: 0;
+  z-index: 5;
+  width: min(332px, calc(100vw - 40px));
+  padding: 8px 12px;
+  border: 1px solid var(--artifex-divider);
+  border-radius: 12px;
+  background: var(--artifex-bg-container);
+  box-shadow: 0 14px 34px rgb(var(--ink-rgb) / 0.14);
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__header,
+.app-shell--workbench .rw-drawer--import .import-date-picker__footer,
+.app-shell--workbench .rw-drawer--import .import-date-picker__time {
+  display: flex;
+  align-items: center;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__header strong {
+  color: var(--artifex-text-primary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__header button,
+.app-shell--workbench .rw-drawer--import .import-date-picker__footer button {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--artifex-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__header button:hover,
+.app-shell--workbench .rw-drawer--import .import-date-picker__footer button:hover {
+  color: var(--artifex-text-primary);
+  background: var(--selected-face);
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__weekdays,
+.app-shell--workbench .rw-drawer--import .import-date-picker__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__weekdays {
+  margin-bottom: 4px;
+  color: var(--artifex-text-placeholder);
+  font-size: 11px;
+  text-align: center;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__day {
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--artifex-text-primary);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__day:hover,
+.app-shell--workbench .rw-drawer--import .import-date-picker__day.is-today {
+  border-color: var(--selected-line);
+  background: var(--selected-face);
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__day.is-adjacent {
+  color: var(--artifex-text-disabled);
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__day.is-selected {
+  border-color: var(--selected-line);
+  color: var(--selected-ink);
+  background: var(--selected-face);
+  font-weight: 700;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__time {
+  gap: 7px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--artifex-divider);
+  color: var(--artifex-text-secondary);
+  font-size: 12px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__time > span:first-child {
+  margin-right: auto;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__time select {
+  width: 58px;
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 6px;
+  border: 1px solid var(--artifex-border);
+  border-radius: 7px;
+  color: var(--artifex-text-primary);
+  background: var(--artifex-bg-container);
+  font-size: 12px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__footer {
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-date-picker__footer button {
+  color: var(--artifex-text-secondary);
+  font-size: 12px;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form > button[type='submit'] {
+  width: 224px;
+  min-width: 224px;
+  min-height: 40px;
+  justify-self: end;
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
+  border: 1px solid var(--btn-primary-face);
+  border-radius: 8px;
+  box-shadow: none;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form > button[type='submit']:hover:not(:disabled) {
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face-hover);
+  border-color: var(--btn-primary-face-hover);
+}
+
+.app-shell--workbench .rw-drawer--import .import-job-form > button[type='submit']:disabled {
+  color: var(--n-600);
+  background: var(--n-200);
+  border-color: var(--n-200);
+  cursor: not-allowed;
+}
+
+@media (max-width: 767px) {
+  .app-shell--workbench .rw-drawer--import .import-job-form__single-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .app-shell--workbench .rw-drawer--import .import-job-form__target {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .app-shell--workbench .rw-drawer--import .import-job-form__target small {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .app-shell--workbench .rw-drawer--import .import-job-form > button[type='submit'] {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Keep the data-source collection title anchored to its original left edge;
+ * center the row contents vertically without changing the horizontal rhythm. */
+.data-sources-page .rw-directory > .rw-collection__titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.data-sources-page .data-sources-page__collection-heading {
+  flex: 0 1 auto;
+  text-align: left;
+}
+
+.data-sources-page .rw-directory > .rw-collection__titlebar .rw-directory__tools {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 767px) {
+  .data-sources-page .rw-directory > .rw-collection__titlebar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .data-sources-page .data-sources-page__collection-heading {
+    width: 100%;
+    text-align: left;
+  }
+
+  .data-sources-page .rw-directory > .rw-collection__titlebar .rw-directory__tools {
+    width: 100%;
+    justify-self: auto;
+  }
+}
+
+.jobs-page .rw-commandbar__lead {
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .jobs-page .rw-commandbar__lead {
+    text-align: left;
+  }
+}
+
+.skills-page .rw-commandbar__lead {
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .skills-page .rw-commandbar__lead {
+    text-align: left;
   }
 }

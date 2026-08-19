@@ -15,6 +15,7 @@ type SourceImportsRouteProps = {
   initialTaskId?: string
   /** Forwarded to ImportsPage; mirrors the server's data.manage guard. */
   canManage?: boolean
+  onSourceResolved?: (source: DataSource) => void
   onBack: () => void
   onTaskSelected: (taskId: string) => void
   onTaskClosed: () => void
@@ -31,6 +32,7 @@ export function SourceImportsRoute({
   knownSource,
   initialTaskId,
   canManage = true,
+  onSourceResolved,
   onBack,
   onTaskSelected,
   onTaskClosed,
@@ -51,6 +53,7 @@ export function SourceImportsRoute({
       .then((sources) => {
         if (controller.signal.aborted) return
         const source = sources.find((item) => item.source_id === sourceId)
+        if (source) onSourceResolved?.(source)
         setState(source ? { status: 'success', source } : { status: 'not-found' })
       })
       .catch((error: unknown) => {
@@ -65,7 +68,7 @@ export function SourceImportsRoute({
       })
 
     return () => controller.abort()
-  }, [knownSource, sourceId])
+  }, [knownSource, onSourceResolved, sourceId])
 
   const renderedState: SourceState =
     knownSource?.source_id === sourceId
@@ -82,7 +85,6 @@ export function SourceImportsRoute({
           headingId="source-import-route-title"
           eyebrow="数据源 / 导入"
           title="正在恢复数据源"
-          description="正在核对数据源目录并恢复对应的导入上下文。"
         />
         <ResourceFeedback tone="loading">正在读取数据源信息……</ResourceFeedback>
       </section>
@@ -97,7 +99,6 @@ export function SourceImportsRoute({
           headingId="source-import-route-title"
           eyebrow="数据源 / 导入"
           title="数据源不可用"
-          description="当前地址没有对应到可管理的数据源。"
         />
         <ResourceEmpty
           title="未找到该数据源"
@@ -116,7 +117,6 @@ export function SourceImportsRoute({
           headingId="source-import-route-title"
           eyebrow="数据源 / 导入"
           title="无法恢复数据源"
-          description="数据源上下文加载失败，当前不会展示未经确认的导入数据。"
         />
         <ResourceFeedback
           tone="error"

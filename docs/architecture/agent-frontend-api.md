@@ -1,7 +1,7 @@
 # Agent 前端接入 API 文档
 
-> 版本：`artifex-agent-stream/1.0`  
-> 适用范围：`ask_me` Agent，会话、Run、结构化追问、状态事件和 Workspace 事件流。  
+> 版本：`artifex-agent-stream/1.0`
+> 适用范围：`ask_me` Agent，会话、Run、结构化追问、状态事件和 Workspace 事件流。
 > 当前实现：后端已实现；前端接入需要遵循本文的 HTTP + WebSocket 模式。
 
 ## 1. 接入原则

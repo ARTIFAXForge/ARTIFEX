@@ -26,6 +26,7 @@ describe('workspace location helpers', () => {
 
   it('builds canonical path links for every delivered workspace', () => {
     assert.equal(getWorkspaceHref(), '/app')
+    assert.equal(getWorkspaceHref('agent'), '/app/agent')
     assert.equal(getWorkspaceHref('data-sources'), '/app/resources/data-sources')
     assert.equal(getWorkspaceHref('imports'), '/app/runs/imports')
     assert.equal(getWorkspaceHref('resumes'), '/app/resources/resumes')
@@ -220,6 +221,9 @@ describe('workspace location helpers', () => {
   })
 
   it('restores list, detail and legacy locations after refresh', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/agent'), {
+      section: 'agent',
+    })
     assert.deepEqual(getWorkspaceRoute('/app', '?section=reviews'), {
       section: 'reviews',
     })

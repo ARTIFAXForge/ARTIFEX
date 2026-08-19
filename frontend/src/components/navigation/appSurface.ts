@@ -1,6 +1,10 @@
-export type AppSurface = 'invitation' | 'login' | 'workbench'
+export type AppSurface = 'agent-test' | 'invitation' | 'login' | 'workbench'
 
 export function getAppSurface(pathname: string): AppSurface {
+  if (pathname === '/agent-test') {
+    return 'agent-test'
+  }
+
   if (pathname === '/app' || pathname.startsWith('/app/')) {
     return 'workbench'
   }

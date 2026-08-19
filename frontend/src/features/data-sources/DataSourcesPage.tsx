@@ -152,7 +152,6 @@ export function DataSourcesPage({
         headingId="data-sources-heading"
         eyebrow="Data registry"
         title="数据源"
-        description="把来源身份、可信度与授权信息收进同一目录，再从具体来源启动岗位导入。"
         actions={
           canManage ? (
             <button
@@ -236,9 +235,8 @@ export function DataSourcesPage({
           ) : (
             <div className="rw-collection rw-directory">
               <div className="rw-collection__titlebar">
-                <div>
+                <div className="data-sources-page__collection-heading">
                   <h2>已登记来源</h2>
-                  <p>每一行都是可追踪的导入边界</p>
                 </div>
                 <div className="rw-directory__tools">
                   <label className="rw-control rw-control--inline" htmlFor="data-source-type-filter">
@@ -273,7 +271,6 @@ export function DataSourcesPage({
                 <article className="rw-source-row" key={source.source_id}>
                   <div className="rw-source-row__identity">
                     <strong>{source.name}</strong>
-                    <code>{source.source_id}</code>
                     <p>{source.description ?? '尚未补充来源说明'}</p>
                   </div>
                   <span>{sourceTypeLabels[source.source_type]}</span>

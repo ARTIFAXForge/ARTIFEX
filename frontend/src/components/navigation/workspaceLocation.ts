@@ -18,6 +18,7 @@ export type WorkspaceRoute = {
 
 const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'dashboard',
+  'agent',
   'data-sources',
   'imports',
   'resumes',
@@ -63,6 +64,10 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   if (segments[0] !== 'app') return notFound()
   if (segments.length === 1) {
     return { section: getWorkspaceSectionFromSearch(search) }
+  }
+
+  if (segments[1] === 'agent' && segments.length === 2) {
+    return { section: 'agent' }
   }
 
   if (segments[1] === 'resources') {
@@ -176,6 +181,7 @@ export function getWorkspaceHref(
 ): string {
   const hrefs: Record<WorkspaceSection, string> = {
     dashboard: '/app',
+    agent: '/app/agent',
     'data-sources': '/app/resources/data-sources',
     imports: '/app/runs/imports',
     resumes: '/app/resources/resumes',

@@ -36,6 +36,13 @@
   flex-wrap: wrap;
 }
 
+.resource-page.occupation-fields-page .field-directory__filters {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2) 12px;
+}
+
 .resource-page.occupation-fields-page .field-directory__feedback,
 .resource-page.occupation-fields-page .field-directory__empty {
   padding: 0 20px;
@@ -147,7 +154,7 @@
 
 /*
  * 生命周期胶囊统一取自 tokens.css 的状态色族。此前这里是七组各自硬编码的亮色
- * （亮蓝 var(--state-info)、薄荷 var(--state-success-soft)、纯灰 var(--n-100) 等），明度和色温都不成族。
+ * （不同色温的 info、success 和纯灰等），明度和色温都不成族。
  * 归位规则：未进入流程的中间态（草稿、已归档）用中性色，不占用状态色；
  * 待审核=警告，已通过/已发布=成功，已驳回=失败，未知=警告并显式提示。
  */
@@ -537,6 +544,11 @@
     min-width: 0;
     min-height: 44px;
     padding: 0 6px;
+  }
+
+  .resource-page.occupation-fields-page .field-directory__filters {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
   }
 
   .resource-page.occupation-fields-page .field-directory__feedback,

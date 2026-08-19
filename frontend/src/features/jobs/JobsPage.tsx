@@ -386,7 +386,6 @@ export function JobsPage({
         headingId="jobs-heading"
         eyebrow="Occupation knowledge"
         title="岗位库"
-        description="把岗位定义、层级、版本和技能证据组织成可检索的知识索引。"
         actions={
           canEdit ? (
             <button
@@ -417,7 +416,6 @@ export function JobsPage({
       >
         <div className="rw-commandbar__lead">
           <strong>岗位索引</strong>
-          <span>搜索名称并组合领域、层级和治理状态</span>
         </div>
         <label className="rw-control rw-control--wide">
           <span>关键词</span>

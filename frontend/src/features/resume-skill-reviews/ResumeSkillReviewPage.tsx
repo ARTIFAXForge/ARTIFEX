@@ -193,7 +193,6 @@ export function ResumeSkillReviewPage({
         headingId="resume-skill-review-title"
         eyebrow="简历解析 / 技能复核"
         title="简历技能复核"
-        description="简历解析选择人工复核时产生的候选技能在这里裁决；通过后写入规范技能库，驳回需要说明理由。"
         actions={
           <button className="rw-button" type="button" onClick={reload}>
             <RefreshCw size={15} aria-hidden="true" />刷新
