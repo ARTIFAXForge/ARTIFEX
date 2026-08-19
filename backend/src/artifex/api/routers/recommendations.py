@@ -25,6 +25,7 @@ from artifex.recommendation import (
     GetLearningPathQuery,
     GetRecommendationQuery,
     RecommendationService,
+    TargetJobMismatchError,
 )
 
 router = APIRouter(tags=["recommendations"], route_class=AccessControlledRoute)
@@ -66,6 +67,9 @@ def _to_learning_path(result: object) -> LearningPath:
         learning_path_id=result.learning_path_id,
         match_id=result.match_id,
         target_job_id=result.target_job_id,
+        requested_time_budget_weeks=result.requested_time_budget_weeks,
+        weekly_hours=result.weekly_hours,
+        total_weeks=result.total_weeks,
         total_hours=result.total_hours,
         expected_duration=result.expected_duration,
         steps=[
@@ -74,6 +78,7 @@ def _to_learning_path(result: object) -> LearningPath:
                 title=step.title,
                 target_skills=step.target_skills,
                 estimated_weeks=step.estimated_weeks,
+                weekly_hours=step.weekly_hours,
                 deliverable=step.deliverable,
                 resources=step.resources,
             )
@@ -93,6 +98,10 @@ def _to_learning_path(result: object) -> LearningPath:
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "匹配记录不存在",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "目标岗位与匹配记录不一致",
         },
     },
 )
@@ -115,6 +124,11 @@ async def create_recommendation(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("MATCH_NOT_FOUND", "匹配记录不存在或未完成"),
+        )
+    except TargetJobMismatchError:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("TARGET_JOB_MISMATCH", "目标岗位与匹配记录不一致"),
         )
 
     return api_success(_to_recommendation(result).model_dump(mode="json"))
@@ -183,6 +197,10 @@ async def get_recommendation(
             "model": ErrorResponse,
             "description": "匹配记录不存在",
         },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "目标岗位与匹配记录不一致",
+        },
     },
 )
 @require_workspace(Permission.ANALYSIS_RUN)
@@ -205,6 +223,11 @@ async def create_learning_path(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("MATCH_NOT_FOUND", "匹配记录不存在或未完成"),
+        )
+    except TargetJobMismatchError:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("TARGET_JOB_MISMATCH", "目标岗位与匹配记录不一致"),
         )
 
     return api_success(_to_learning_path(result).model_dump(mode="json"))
@@ -243,6 +266,9 @@ async def get_learning_path(
         learning_path_id=result.learning_path_id,
         match_id=result.match_id,
         target_job_id=result.target_job_id,
+        requested_time_budget_weeks=result.requested_time_budget_weeks,
+        weekly_hours=result.weekly_hours,
+        total_weeks=result.total_weeks,
         total_hours=result.total_hours,
         expected_duration=result.expected_duration,
         steps=[
@@ -251,6 +277,7 @@ async def get_learning_path(
                 title=step.title,
                 target_skills=step.target_skills,
                 estimated_weeks=step.estimated_weeks,
+                weekly_hours=step.weekly_hours,
                 deliverable=step.deliverable,
                 resources=step.resources,
             )

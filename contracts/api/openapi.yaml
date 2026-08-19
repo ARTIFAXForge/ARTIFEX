@@ -2514,6 +2514,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /recommendations/{recommendation_id}:
     get:
@@ -2570,6 +2572,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /learning-paths/{learning_path_id}:
     get:
@@ -5768,7 +5772,7 @@ components:
     LearningPathStep:
       type: object
       additionalProperties: false
-      required: [order, title, target_skills, estimated_weeks, deliverable, resources]
+      required: [order, title, target_skills, estimated_weeks, weekly_hours, deliverable, resources]
       properties:
         order:
           type: integer
@@ -5782,6 +5786,10 @@ components:
         estimated_weeks:
           type: integer
           minimum: 1
+        weekly_hours:
+          type: integer
+          minimum: 1
+          maximum: 60
         deliverable:
           type: string
         resources:
@@ -5792,7 +5800,7 @@ components:
     LearningPath:
       type: object
       additionalProperties: false
-      required: [learning_path_id, match_id, target_job_id, total_hours, expected_duration, steps, created_at]
+      required: [learning_path_id, match_id, target_job_id, requested_time_budget_weeks, weekly_hours, total_weeks, total_hours, expected_duration, steps, created_at]
       properties:
         learning_path_id:
           type: string
@@ -5800,6 +5808,17 @@ components:
           type: string
         target_job_id:
           type: string
+        requested_time_budget_weeks:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 52
+        weekly_hours:
+          type: integer
+          minimum: 1
+          maximum: 60
+        total_weeks:
+          type: integer
+          minimum: 1
         total_hours:
           type: integer
           minimum: 0

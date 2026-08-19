@@ -10,6 +10,7 @@ from artifex.recommendation.service import (
     RecommendationItemResult,
     RecommendationResult,
     RecommendationService,
+    TargetJobMismatchError,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "RecommendationItemResult",
     "RecommendationResult",
     "RecommendationService",
+    "TargetJobMismatchError",
 ]

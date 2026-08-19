@@ -8,11 +8,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -97,9 +99,41 @@ class MatchResult(WorkspaceScoped, Base):
     target_job = relationship("Job", lazy="selectin")
 
 
+class Recommendation(WorkspaceScoped, Base):
+    __tablename__ = "recommendations"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "recommendation_id",
+            name="uq_recommendations_workspace_recommendation",
+        ),
+        Index("ix_recommendations_match_created", "match_id", "created_at"),
+    )
+
+    recommendation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    match_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    items: Mapped[list[RecommendationItem]] = relationship(
+        back_populates="recommendation",
+        cascade="all, delete-orphan",
+        order_by="RecommendationItem.sort_order.asc()",
+    )
+
+
 class RecommendationItem(WorkspaceScoped, Base):
     __tablename__ = "recommendation_items"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "recommendation_id"],
+            ["recommendations.workspace_id", "recommendations.recommendation_id"],
+            name="fk_recommendation_items_workspace_recommendation",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             f"priority IN ({_RECOMMENDATION_PRIORITY_VALUES})",
             name="ck_recommendation_items_priority",
@@ -130,10 +164,53 @@ class RecommendationItem(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    recommendation: Mapped[Recommendation] = relationship(back_populates="items")
+
+
+class LearningPath(WorkspaceScoped, Base):
+    __tablename__ = "learning_paths"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "learning_path_id",
+            name="uq_learning_paths_workspace_path",
+        ),
+        CheckConstraint(
+            "requested_time_budget_weeks IS NULL OR requested_time_budget_weeks > 0",
+            name="ck_learning_paths_requested_weeks",
+        ),
+        CheckConstraint("total_weeks > 0", name="ck_learning_paths_total_weeks"),
+        CheckConstraint("weekly_hours > 0", name="ck_learning_paths_weekly_hours"),
+        Index("ix_learning_paths_match_created", "match_id", "created_at"),
+    )
+
+    learning_path_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    match_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+    )
+    requested_time_budget_weeks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
+    weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    steps: Mapped[list[LearningPathStep]] = relationship(
+        back_populates="learning_path",
+        cascade="all, delete-orphan",
+        order_by="LearningPathStep.step_order.asc()",
+    )
+
 
 class LearningPathStep(WorkspaceScoped, Base):
     __tablename__ = "learning_path_steps"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "learning_path_id"],
+            ["learning_paths.workspace_id", "learning_paths.learning_path_id"],
+            name="fk_learning_path_steps_workspace_path",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             "step_order > 0",
             name="ck_learning_path_steps_order",
@@ -161,12 +238,16 @@ class LearningPathStep(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    learning_path: Mapped[LearningPath] = relationship(back_populates="steps")
+
 
 __all__ = [
     "MatchResult",
     "MatchStatus",
     "SkillMatchType",
     "RecommendationPriority",
+    "Recommendation",
     "RecommendationItem",
+    "LearningPath",
     "LearningPathStep",
 ]

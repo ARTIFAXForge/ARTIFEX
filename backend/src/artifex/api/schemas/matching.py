@@ -172,6 +172,7 @@ class LearningPathStep(BaseModel):
     title: str
     target_skills: list[str] = []
     estimated_weeks: int = Field(ge=1)
+    weekly_hours: int = Field(ge=1, le=60)
     deliverable: str
     resources: list[str] = []
 
@@ -182,6 +183,9 @@ class LearningPath(BaseModel):
     learning_path_id: str
     match_id: str
     target_job_id: str
+    requested_time_budget_weeks: int | None
+    weekly_hours: int = Field(ge=1, le=60)
+    total_weeks: int = Field(ge=1)
     total_hours: int = Field(ge=0)
     expected_duration: str
     steps: list[LearningPathStep] = []

@@ -93,6 +93,12 @@ erDiagram
 
     JOB_VERSION_SKILLS ||--o{ JOB_SKILL_EVIDENCES : supported_by
     EVIDENCES ||--o{ JOB_SKILL_EVIDENCES : proves
+
+    JOBS ||--o{ MATCH_RESULTS : targeted_by
+    MATCH_RESULTS ||--o{ RECOMMENDATIONS : produces
+    RECOMMENDATIONS ||--o{ RECOMMENDATION_ITEMS : contains
+    MATCH_RESULTS ||--o{ LEARNING_PATHS : produces
+    LEARNING_PATHS ||--o{ LEARNING_PATH_STEPS : contains
 ```
 
 ## 来源和原始数据
@@ -713,6 +719,46 @@ PRIMARY KEY (job_version_skill_id, evidence_id)
 目标侧已经存在的别名或证据关联不计入迁移数。Outbox Worker 根据事件更新
 Neo4j 中的 `Skill` 节点和岗位技能关系。
 
+## 人岗匹配与发展建议
+
+`match_results` 保存一次匹配计算及其技能差距。`recommendations` 和
+`learning_paths` 是可独立读取的聚合根；子项表不再承担聚合是否存在的判定，因而
+“没有缺失技能”的建议仍会持久化为空建议，而不是在创建后立即变成 404。
+
+### `recommendations` 与 `recommendation_items`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `recommendation_id` | `varchar(64)` PK | 建议版本 ID，例如 `rec_*` |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `created_at` | `timestamptz` | 聚合创建时间 |
+
+`recommendation_items` 通过 `(workspace_id, recommendation_id)` 外键关联父记录，
+父记录删除时级联删除子项。查询建议必须先按 Workspace 定位父记录，再加载按
+`sort_order` 排序的子项；不能通过“是否至少有一条子项”判断建议是否存在。
+
+### `learning_paths` 与 `learning_path_steps`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `learning_path_id` | `varchar(64)` PK | 学习路径版本 ID，例如 `path_*` |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `requested_time_budget_weeks` | `integer` | 调用方指定的周数预算，可空 |
+| `total_weeks` | `integer` | 创建响应采用的总周数 |
+| `weekly_hours` | `integer` | 创建响应采用的每周工时 |
+| `created_at` | `timestamptz` | 聚合创建时间 |
+
+`learning_path_steps` 通过 `(workspace_id, learning_path_id)` 外键关联父记录。
+读取学习路径时，`total_hours` 和 `expected_duration` 必须由父记录持久化的
+`total_weeks` 与 `weekly_hours` 计算，不能再次累加步骤默认值覆盖调用方预算。
+`requested_time_budget_weeks`、`total_weeks` 和 `weekly_hours` 均要求为正数。
+
+以上父表和历史子项回填由 migration `20260819_0041` 完成。目标岗位若与匹配记录
+中的 `target_job_id` 不一致，生成建议或学习路径必须返回 409
+`TARGET_JOB_MISMATCH`，且不产生任何聚合或子项写入。
+
 ## 审计和 Neo4j 同步
 
 ### `audit_logs`
@@ -886,7 +932,9 @@ CREATE INDEX ix_graph_snapshots_field_created_at
 未来人岗匹配通过
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 
-匹配、推荐、岗位演化和评测的其他表，在相关功能进入开发时再单独设计和迁移。
+匹配、推荐和学习路径表由 `20260809_0028` 创建基础子项结构，并由
+`20260819_0041` 增加可持久化的建议与学习路径聚合根。岗位演化和评测的其他表，
+在相关功能进入开发时再单独设计和迁移。
 
 ## 验证要求
 

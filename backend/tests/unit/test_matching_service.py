@@ -284,7 +284,10 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
     row = LearningPathRow(
         learning_path_id="path_1",
         match_id="match_1",
-        target_job_id="job_1",
+        requested_time_budget_weeks=None,
+        total_weeks=3,
+        weekly_hours=20,
+        created_at=NOW,
         steps=[step],
     )
 
@@ -301,5 +304,8 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
     )
 
     assert result is not None
+    assert result.requested_time_budget_weeks is None
+    assert result.total_weeks == 3
+    assert result.weekly_hours == 20
     assert result.total_hours == 60
     assert result.expected_duration == "约3周（每周20小时）"
