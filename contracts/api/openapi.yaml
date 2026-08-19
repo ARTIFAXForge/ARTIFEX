@@ -3908,7 +3908,13 @@ components:
     WorkspaceAccessItem:
       type: object
       additionalProperties: false
-      required: [organization_id, organization_name, workspace_id, workspace_name, role]
+      required:
+        - organization_id
+        - organization_name
+        - workspace_id
+        - workspace_name
+        - role
+        - reviewer_can_run_agent
       properties:
         organization_id:
           type: string
@@ -3920,6 +3926,9 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/WorkspaceRole"
+        reviewer_can_run_agent:
+          type: boolean
+          description: reviewer 是否可在该 Workspace 发起 Agent Run
 
     CurrentUserResponse:
       allOf:

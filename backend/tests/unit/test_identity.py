@@ -19,12 +19,13 @@ from starlette.websockets import WebSocket
 
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.settings import Settings
+from artifex.api.routers.auth import get_current_user
 from artifex.identity.access import (
     AccessRequirement,
     RequestAuthorizer,
     WorkspaceSource,
 )
-from artifex.api.schemas.auth import LoginRequest
+from artifex.api.schemas.auth import CurrentUserResponse, LoginRequest
 from artifex.api.schemas.workspace import (
     ChangeMemberRoleRequest,
     CreateApiKeyRequest,
@@ -69,6 +70,7 @@ from artifex.storage.postgres.identity import (
     IdentityRepository,
     LoginThrottleRepository,
     LocalLoginRecord,
+    OrganizationWorkspaceRow,
     SessionRecord,
     WorkspaceAccessRecord,
 )
@@ -144,6 +146,60 @@ def test_reviewer_agent_permission_is_workspace_configurable() -> None:
         Permission.AGENT_RUN,
         reviewer_can_run_agent=True,
     )
+
+
+def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
+    user = User(
+        user_id="usr_reviewer",
+        email="reviewer@example.com",
+        email_normalized="reviewer@example.com",
+        display_name="Reviewer",
+        status="active",
+    )
+    organization = Organization(
+        organization_id="org_1",
+        name="Example Org",
+        slug="example-org",
+    )
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id=organization.organization_id,
+        name="Review Workspace",
+        slug="review-workspace",
+        reviewer_can_run_agent=True,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_user = AsyncMock(return_value=user)
+    workspace_service = MagicMock(spec=WorkspaceService)
+    workspace_service.list_for_user = AsyncMock(
+        return_value=(
+            OrganizationWorkspaceRow(
+                organization=organization,
+                workspace=workspace,
+                role=WorkspaceRole.REVIEWER.value,
+            ),
+        )
+    )
+    request = _request(method="GET", cookie="artifex_session=session")
+    request.state.principal = Principal(
+        auth_kind="session",
+        actor_id=user.user_id,
+        user_id=user.user_id,
+        session_id="ses_1",
+    )
+
+    payload = asyncio.run(
+        get_current_user(
+            request,
+            repository,
+            workspace_service,
+            _settings(),
+        )
+    )
+    response = CurrentUserResponse.model_validate(payload)
+
+    assert response.data.workspaces[0].role is WorkspaceRole.REVIEWER
+    assert response.data.workspaces[0].reviewer_can_run_agent is True
 
 
 def test_passwords_use_argon2id_and_email_is_normalized() -> None:
@@ -1427,6 +1483,14 @@ def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
     assert schema["components"]["schemas"]["CurrentUserData"]["properties"][
         "auth_kind"
     ]["enum"] == ["session", "development"]
+    workspace_access_schema = schema["components"]["schemas"][
+        "WorkspaceAccessItem"
+    ]
+    assert "reviewer_can_run_agent" in workspace_access_schema["required"]
+    assert workspace_access_schema["properties"]["reviewer_can_run_agent"] == {
+        "type": "boolean",
+        "title": "Reviewer Can Run Agent",
+    }
     assert schema["paths"]["/api/v1/data-sources"]["get"]["security"] == [
         {"SessionCookie": [], "WorkspaceHeader": []},
         {"ApiKeyBearer": [], "WorkspaceHeader": []},

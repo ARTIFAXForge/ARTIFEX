@@ -148,6 +148,7 @@ class WorkspaceAccessItem(BaseModel):
     workspace_id: str
     workspace_name: str
     role: WorkspaceRole
+    reviewer_can_run_agent: bool
 
 
 class CurrentUserData(BaseModel):

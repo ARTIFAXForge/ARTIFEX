@@ -88,6 +88,15 @@ def test_auth_providers_contract_is_removed() -> None:
     assert "IdentityProviderResponse" not in document["components"]["schemas"]
 
 
+def test_current_user_workspace_access_exposes_reviewer_agent_flag() -> None:
+    workspace_access = load_openapi_schemas()["WorkspaceAccessItem"]
+
+    assert "reviewer_can_run_agent" in workspace_access["required"]
+    assert workspace_access["properties"]["reviewer_can_run_agent"]["type"] == (
+        "boolean"
+    )
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
