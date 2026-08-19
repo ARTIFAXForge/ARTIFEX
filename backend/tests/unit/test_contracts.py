@@ -212,6 +212,34 @@ def test_static_openapi_matches_runtime_graph_operations() -> None:
     assert runtime_request["content"]["application/json"]["schema"] == expected_request
 
 
+def test_runtime_operation_ids_match_static_contract() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    http_methods = {"delete", "get", "patch", "post", "put"}
+    mismatches = []
+
+    for static_path, static_path_item in static["paths"].items():
+        runtime_path_item = runtime["paths"].get(f"/api/v1{static_path}")
+        if runtime_path_item is None:
+            continue
+        for method in http_methods & static_path_item.keys() & runtime_path_item.keys():
+            static_operation_id = static_path_item[method].get("operationId")
+            runtime_operation_id = runtime_path_item[method].get("operationId")
+            if static_operation_id != runtime_operation_id:
+                mismatches.append(
+                    (
+                        static_path,
+                        method,
+                        static_operation_id,
+                        runtime_operation_id,
+                    )
+                )
+
+    assert mismatches == []
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 

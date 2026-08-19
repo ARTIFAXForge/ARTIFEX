@@ -26,12 +26,16 @@ Description = Annotated[
 
 
 class CreateOccupationFieldRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     code: FieldCode
     display_name: DisplayName
     description: Description | None = None
 
 
 class UpdateOccupationFieldRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     display_name: DisplayName | None = None
     description: Description | None = None
 
