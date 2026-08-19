@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 import os
 from uuid import uuid4
 
@@ -16,30 +17,66 @@ from artifex.agent.control import (
     CreateAgentSessionCommand,
     RunControlService,
 )
-from artifex.agent.contracts import SupervisionMode
+from artifex.agent.action_runtime import PostgresToolActionPort
+from artifex.agent.action_service import (
+    AgentActionService,
+    HumanActionDecisionCommand,
+)
+from artifex.agent.contracts import (
+    AgentDecisionResume,
+    DecisionOutcome,
+    DecisionSource,
+    ObservationStatus,
+    ProposedToolCall,
+    RiskLevel,
+    SupervisionMode,
+    ToolExecutionContext,
+    VersionedRef,
+)
+from artifex.agent.permissions.admission import ToolAdmissionService
+from artifex.agent.stream import AgentWorkspaceEventQueryService
+from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.execution import ToolCallPipeline
+from artifex.agent.tools.registry import ToolRegistry
 from artifex.core.settings import Settings
+from artifex.identity.permissions import Permission
 from artifex.models.agent import (
     AgentMessage,
     AgentRun,
     AgentRunControlReceipt,
     AgentRunEvent,
     AgentRunLease,
+    AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
     AgentWorkspaceEventStream,
+)
+from artifex.models.agent_action import (
+    AgentActionDecision,
+    AgentActionRequest,
+    AgentActionStatus,
+    AgentToolInvocation,
+    AgentToolReceipt,
+    AgentToolReceiptStatus,
 )
 from artifex.models.base import (
     Base,
     DEFAULT_ORGANIZATION_ID,
     DEFAULT_WORKSPACE_ID,
 )
+from artifex.models.data_source import DataSource
 from artifex.models.identity import Organization, User, Workspace
 from artifex.models.outbox import OutboxEvent
 from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
-from artifex.storage.postgres.agent import AgentControlRepository
+from artifex.storage.postgres.agent import (
+    AgentAttemptOutcome,
+    AgentControlRepository,
+    AgentRunLeaseRepository,
+)
+from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 
 
@@ -53,6 +90,11 @@ _TEST_TABLES = (
     AgentRun.__table__,
     AgentRunLease.__table__,
     AgentSupervisionSession.__table__,
+    AgentToolInvocation.__table__,
+    AgentActionRequest.__table__,
+    AgentActionDecision.__table__,
+    AgentToolReceipt.__table__,
+    DataSource.__table__,
     AgentMessage.__table__,
     AgentRunEvent.__table__,
     AgentRunControlReceipt.__table__,
@@ -168,13 +210,19 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
         await engine.dispose()
 
 
-def _run_command(session_id: str) -> CreateAgentRunCommand:
+def _run_command(
+    session_id: str,
+    *,
+    actor_type: str = "user",
+    actor_id: str = "user_001",
+    idempotency_key: str = "create-run-001",
+) -> CreateAgentRunCommand:
     return CreateAgentRunCommand(
         workspace_id=DEFAULT_WORKSPACE_ID,
-        actor_type="user",
-        actor_id="user_001",
+        actor_type=actor_type,
+        actor_id=actor_id,
         session_id=session_id,
-        idempotency_key="create-run-001",
+        idempotency_key=idempotency_key,
         workflow_name="person_job_matching",
         workflow_version="1",
         purpose="分析人岗匹配",
@@ -182,6 +230,16 @@ def _run_command(session_id: str) -> CreateAgentRunCommand:
         user_message="请分析候选人与目标岗位",
         request_id="request_001",
     )
+
+
+def _schema_bound_session_factory(factory, quoted_schema: str):
+    @asynccontextmanager
+    async def open_session() -> AsyncIterator[AsyncSession]:
+        async with factory() as session:
+            await _set_search_path(session, quoted_schema)
+            yield session
+
+    return open_session
 
 
 def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
@@ -282,5 +340,435 @@ def test_agent_run_bundle_and_wakeup_roll_back_together() -> None:
                     assert await observer.scalar(
                         select(func.count()).select_from(model)
                     ) == 0
+
+    asyncio.run(exercise())
+
+
+def test_workspace_event_replay_filters_owners_but_advances_global_cursor() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            created_run_ids: dict[str, str] = {}
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                service = RunControlService(
+                    AgentControlRepository(session),
+                    OutboxRepository(session),
+                    _TEST_READINESS,
+                )
+                for suffix in ("001", "002"):
+                    actor_id = f"user_{suffix}"
+                    created_session = await service.create_session(
+                        CreateAgentSessionCommand(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            actor_type="user",
+                            actor_id=actor_id,
+                        )
+                    )
+                    created_run = await service.create_run(
+                        _run_command(
+                            created_session.session_id,
+                            actor_id=actor_id,
+                            idempotency_key=f"create-run-{suffix}",
+                        )
+                    )
+                    created_run_ids[actor_id] = created_run.run_id
+                await session.commit()
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                query = AgentWorkspaceEventQueryService(
+                    AgentControlRepository(observer)
+                )
+                page = await query.list_events(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_001",
+                    after_sequence=0,
+                    limit=100,
+                )
+
+                assert [item.run_id for item in page.items] == [
+                    created_run_ids["user_001"]
+                ]
+                assert page.items[0].message is not None
+                assert page.items[0].message.run_id == created_run_ids["user_001"]
+                assert page.next_after_sequence == 2
+                assert page.head_sequence == 2
+                assert page.has_more is False
+
+                hidden_page = await query.list_events(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_002",
+                    after_sequence=0,
+                    limit=1,
+                )
+                assert hidden_page.items == ()
+                assert hidden_page.next_after_sequence == 1
+                assert hidden_page.has_more is True
+
+                visible_page = await query.list_events(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_002",
+                    after_sequence=hidden_page.next_after_sequence,
+                    limit=1,
+                )
+                assert [item.run_id for item in visible_page.items] == [
+                    created_run_ids["user_002"]
+                ]
+                assert visible_page.next_after_sequence == 2
+                assert visible_page.has_more is False
+
+    asyncio.run(exercise())
+
+
+def test_recovery_sweep_reconciles_exhausted_run_in_postgres() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                service = RunControlService(
+                    AgentControlRepository(session),
+                    OutboxRepository(session),
+                    _TEST_READINESS,
+                )
+                created_session = await service.create_session(
+                    CreateAgentSessionCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type="user",
+                        actor_id="user_001",
+                    )
+                )
+                created_run = await service.create_run(
+                    _run_command(created_session.session_id)
+                )
+                run = await session.get(
+                    AgentRun,
+                    created_run.run_id,
+                )
+                lease = await session.get(
+                    AgentRunLease,
+                    created_run.run_id,
+                )
+                assert run is not None
+                assert lease is not None
+                crashed_at = datetime.now(UTC) - timedelta(minutes=2)
+                run.status = AgentRunStatus.RUNNING.value
+                run.recovery_count = 3
+                run.next_attempt_at = crashed_at
+                lease.locked_by = "crashed-worker"
+                lease.attempt_count = 4
+                lease.claimed_at = crashed_at
+                lease.heartbeat_at = crashed_at
+                lease.locked_until = crashed_at + timedelta(minutes=1)
+                await session.commit()
+
+            async with factory() as worker:
+                await _set_search_path(worker, quoted_schema)
+                settled = await AgentRunLeaseRepository(
+                    worker
+                ).settle_next_exhausted_recovery(max_recoveries=3)
+                await worker.commit()
+
+                assert settled is not None
+                assert settled.outcome is AgentAttemptOutcome.MANUAL_REPAIR
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                run = await observer.get(
+                    AgentRun,
+                    created_run.run_id,
+                )
+                lease = await observer.get(
+                    AgentRunLease,
+                    created_run.run_id,
+                )
+                assert run is not None
+                assert run.status == AgentRunStatus.MANUAL_REPAIR.value
+                assert run.next_attempt_at is None
+                assert lease is not None
+                assert lease.locked_by is None
+                assert lease.locked_until is None
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentRunEvent)
+                ) == 2
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "source_already_exists",
+    [False, True],
+    ids=["create", "duplicate"],
+)
+def test_approved_data_source_action_persists_terminal_receipt_in_postgres(
+    source_already_exists: bool,
+) -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            action_factory = _schema_bound_session_factory(factory, quoted_schema)
+            settings = _postgres_test_settings().model_copy(
+                update={
+                    "environment": "development",
+                    "auth_mode": "dev_auto_login",
+                    "auth_dev_workspace_id": DEFAULT_WORKSPACE_ID,
+                }
+            )
+            actor_type = "development"
+            actor_id = "dev:local"
+
+            async with factory() as request:
+                await _set_search_path(request, quoted_schema)
+                control = RunControlService(
+                    AgentControlRepository(request),
+                    OutboxRepository(request),
+                    _TEST_READINESS,
+                )
+                created_session = await control.create_session(
+                    CreateAgentSessionCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type=actor_type,
+                        actor_id=actor_id,
+                        title="数据源 Agent",
+                    )
+                )
+                created_run = await control.create_run(
+                    _run_command(
+                        created_session.session_id,
+                        actor_type=actor_type,
+                        actor_id=actor_id,
+                        idempotency_key="create-data-source-run",
+                    )
+                )
+                if source_already_exists:
+                    request.add(
+                        DataSource(
+                            source_id="src_existing_agent_test",
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            name="Agent 测试招聘源",
+                            source_type="job_board",
+                            base_url="https://existing.example.com",
+                            license="authorized",
+                            trust_level="high",
+                            description="预先存在的数据源",
+                            status="active",
+                        )
+                    )
+                await request.commit()
+
+            async with factory() as worker:
+                await _set_search_path(worker, quoted_schema)
+                claim = await AgentRunLeaseRepository(worker).claim_runnable_run(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    run_id=created_run.run_id,
+                    worker_id="agent-worker-1",
+                    lease_duration=timedelta(minutes=2),
+                )
+                assert claim is not None
+                await worker.commit()
+
+            context = ToolExecutionContext(
+                run_id=created_run.run_id,
+                authorization_snapshot_ref=VersionedRef(
+                    id=f"authz:{DEFAULT_WORKSPACE_ID}:{actor_id}",
+                    revision=1,
+                ),
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                actor_id=actor_id,
+                purpose="创建经批准的数据源",
+                mode=SupervisionMode.ASK_ME,
+                permissions=(Permission.AGENT_RUN, Permission.DATA_MANAGE),
+                enabled_decision_sources=(DecisionSource.HUMAN,),
+                maximum_tool_risk=RiskLevel.R2,
+            )
+            pipeline = ToolCallPipeline(
+                ToolRegistry((DATA_SOURCE_CREATE_TOOL,)),
+                ToolAdmissionService(),
+                PostgresToolActionPort(action_factory, claim, settings),
+            )
+            proposed = await pipeline.execute(
+                ProposedToolCall(
+                    call_id="call-create-data-source",
+                    tool_name=DATA_SOURCE_CREATE_TOOL.spec.name,
+                    tool_version=DATA_SOURCE_CREATE_TOOL.spec.version,
+                    arguments={
+                        "name": "Agent 测试招聘源",
+                        "source_type": "job_board",
+                        "base_url": "https://jobs.example.com",
+                        "license": "authorized",
+                        "trust_level": "high",
+                        "description": "由首个 Agent Tool 创建",
+                    },
+                ),
+                context=context,
+            )
+            assert proposed.status is ObservationStatus.WAITING_HUMAN
+            pending = proposed.pending_action
+            assert pending is not None
+
+            async with factory() as worker:
+                await _set_search_path(worker, quoted_schema)
+                leases = AgentRunLeaseRepository(worker)
+                checkpoint_version = await leases.publish_checkpoint_head(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    run_id=created_run.run_id,
+                    worker_id=claim.worker_id,
+                    attempt_count=claim.attempt_count,
+                    checkpoint_namespace=(
+                        f"run:{created_run.run_id}:attempt:{claim.attempt_count}"
+                    ),
+                    checkpoint_id="checkpoint-action-wait",
+                    expected_head_version=None,
+                )
+                assert checkpoint_version == 1
+                settled = await leases.settle_run_attempt(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    run_id=created_run.run_id,
+                    worker_id=claim.worker_id,
+                    attempt_count=claim.attempt_count,
+                    outcome=AgentAttemptOutcome.WAITING_DECISION,
+                    budget_state=claim.budget_state,
+                    pending_action=pending.model_dump(mode="json"),
+                    checkpoint_head_version=checkpoint_version,
+                )
+                assert settled is not None
+                assert settled.status is AgentRunStatus.WAITING_DECISION
+                await worker.commit()
+
+            async with factory() as request:
+                await _set_search_path(request, quoted_schema)
+                action_service = AgentActionService(
+                    AgentActionRepository(request),
+                    AgentControlRepository(request),
+                    OutboxRepository(request),
+                    request,
+                    _TEST_READINESS,
+                    environment="development",
+                    auth_mode="dev_auto_login",
+                    dev_workspace_id=DEFAULT_WORKSPACE_ID,
+                )
+                approved = await action_service.decide(
+                    HumanActionDecisionCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type=actor_type,
+                        actor_id=actor_id,
+                        action_id=pending.action_id,
+                        outcome=DecisionOutcome.APPROVE,
+                        expected_action_digest=pending.action_digest,
+                        expected_action_version=pending.action_version,
+                        idempotency_key="approve-data-source-action",
+                        reason="确认登记该招聘数据源",
+                        request_id="approve-request-1",
+                    )
+                )
+                assert approved.current_decision_id is not None
+                await request.commit()
+
+            async with factory() as worker:
+                await _set_search_path(worker, quoted_schema)
+                resumed_claim = await AgentRunLeaseRepository(
+                    worker
+                ).claim_runnable_run(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    run_id=created_run.run_id,
+                    worker_id="agent-worker-2",
+                    lease_duration=timedelta(minutes=2),
+                )
+                assert resumed_claim is not None
+                await worker.commit()
+
+            resume = AgentDecisionResume(
+                decision_id=approved.current_decision_id,
+                action_id=pending.action_id,
+                action_version=pending.action_version,
+                action_digest=pending.action_digest,
+                outcome=DecisionOutcome.APPROVE,
+            )
+            resumed_pipeline = ToolCallPipeline(
+                ToolRegistry((DATA_SOURCE_CREATE_TOOL,)),
+                ToolAdmissionService(),
+                PostgresToolActionPort(action_factory, resumed_claim, settings),
+            )
+            executed = await resumed_pipeline.resume_action(
+                pending,
+                resume,
+                context=context,
+            )
+            replayed = await resumed_pipeline.resume_action(
+                pending,
+                resume,
+                context=context,
+            )
+            if source_already_exists:
+                assert executed.status is ObservationStatus.FAILED
+                assert executed.error_code == "DATA_SOURCE_ALREADY_EXISTS"
+            else:
+                assert executed.status is ObservationStatus.SUCCEEDED
+            assert replayed == executed
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                assert await observer.scalar(
+                    select(func.count()).select_from(DataSource)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentToolInvocation)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentActionRequest)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentActionDecision)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentToolReceipt)
+                ) == 1
+                receipt = await observer.scalar(select(AgentToolReceipt))
+                action = await observer.scalar(select(AgentActionRequest))
+                source = await observer.scalar(select(DataSource))
+                assert receipt is not None
+                assert action is not None
+                assert source is not None
+                if source_already_exists:
+                    assert source.source_id == "src_existing_agent_test"
+                    assert receipt.status == AgentToolReceiptStatus.FAILED.value
+                    assert receipt.output is None
+                    assert receipt.output_digest is None
+                    assert receipt.error_code == "DATA_SOURCE_ALREADY_EXISTS"
+                    assert action.status == AgentActionStatus.FAILED.value
+                    assert (
+                        await observer.scalar(select(AgentToolReceipt.output.is_(None)))
+                        is True
+                    )
+                    expected_event_type = "run.tool_failed"
+                else:
+                    assert receipt.status == AgentToolReceiptStatus.SUCCEEDED.value
+                    assert receipt.output is not None
+                    assert receipt.output["source_id"] == source.source_id
+                    assert receipt.output_digest is not None
+                    assert receipt.error_code is None
+                    assert action.status == AgentActionStatus.SUCCEEDED.value
+                    expected_event_type = "run.tool_succeeded"
+                tool_events = (
+                    await observer.scalars(
+                        select(AgentRunEvent).where(
+                            AgentRunEvent.event_type == expected_event_type
+                        )
+                    )
+                ).all()
+                assert len(tool_events) == 1
 
     asyncio.run(exercise())

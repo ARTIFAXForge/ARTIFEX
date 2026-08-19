@@ -41,6 +41,7 @@ from artifex.core.middleware import (
     RequestLoggingMiddleware,
 )
 from artifex.core.settings import Settings
+from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     BootstrapCredentialsLogHandler,
@@ -63,6 +64,7 @@ async def lifespan(
     import_worker: ImportWorker | None = None
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
+    graph_projection_worker: GraphProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
     agent_worker: AgentWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
@@ -192,6 +194,7 @@ async def lifespan(
             import_worker = await container.get(ImportWorker)
             skill_resolution_worker = await container.get(SkillResolutionWorker)
             graph_sync_worker = await container.get(GraphSyncWorker)
+            graph_projection_worker = await container.get(GraphProjectionWorker)
             resume_worker = await container.get(ResumeWorker)
             worker_tasks.extend(
                 (
@@ -206,6 +209,10 @@ async def lifespan(
                     asyncio.create_task(
                         graph_sync_worker.run(),
                         name="artifex-graph-sync-worker",
+                    ),
+                    asyncio.create_task(
+                        graph_projection_worker.run(),
+                        name="artifex-graph-projection-worker",
                     ),
                     asyncio.create_task(
                         resume_worker.run(),
@@ -232,6 +239,8 @@ async def lifespan(
                 skill_resolution_worker.stop()
             if graph_sync_worker is not None:
                 graph_sync_worker.stop()
+            if graph_projection_worker is not None:
+                graph_projection_worker.stop()
             if resume_worker is not None:
                 resume_worker.stop()
             for worker_task in worker_tasks:
@@ -461,8 +470,11 @@ def _agent_events_websocket_contract() -> dict[str, object]:
         "operationId": "streamAgentWorkspaceEvents",
         "summary": "订阅 Workspace Agent 实时事件",
         "description": (
-            "只下行 WebSocket。客户端业务写入仍使用 HTTP；首次加载和断线恢复"
-            "使用 GET /agent/events。"
+            "只下行当前登录主体创建的 Run 事件。服务端会周期复核 Session、"
+            "Origin、Workspace 成员关系和 AGENT_RUN 权限；失效后以 4401 或 "
+            "4403 关闭。客户端业务写入仍使用 HTTP；首次加载和断线恢复使用 "
+            "GET /agent/events。事件包含 run.progress、run.tool_called 和 "
+            "run.tool_result 的安全摘要，不包含隐藏思维链、原始工具参数或工具结果正文。"
         ),
         "direction": "server-to-client",
         "security": [{"SessionCookie": []}],
@@ -471,6 +483,7 @@ def _agent_events_websocket_contract() -> dict[str, object]:
                 "name": "workspace_id",
                 "in": "query",
                 "required": True,
+                "description": "服务端会周期复核成员权限，不能作为可信授权信息",
                 "schema": {"type": "string", "minLength": 1, "maxLength": 200},
             },
             {

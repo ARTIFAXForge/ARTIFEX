@@ -20,9 +20,11 @@ from artifex.agent.budgets import (
 )
 from artifex.agent.contracts import (
     AgentAuthorizationSnapshot,
+    AgentDecisionResume,
     AgentInputExchange,
     AgentInputRequest,
     AgentInputResponse,
+    AgentPendingAction,
     AgentRunRequest,
     AgentRuntimeCapabilities,
     BudgetState,
@@ -36,12 +38,15 @@ from artifex.agent.contracts import (
     ToolObservation,
 )
 from artifex.agent.planner import AgentTurnPlanner, PlannerExecutionError
+from artifex.agent.progress import AgentProgressSink, NullAgentProgressSink
+from artifex.agent.digest import tool_output_digest
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry, invocation_signature
 from artifex.agent.errors import ToolNotFoundError
 from artifex.identity.permissions import Permission
+from artifex.models.agent import AgentRunEventType
 
 
-AGENT_GRAPH_VERSION = "agent-query-graph/1.1.0"
+AGENT_GRAPH_VERSION = "agent-query-graph/1.2.0"
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -54,6 +59,7 @@ class AgentGraphState(TypedDict, total=False):
     observations: list[dict[str, Any]]
     input_exchanges: list[dict[str, Any]]
     pending_input: dict[str, Any] | None
+    pending_action: dict[str, Any] | None
     pending_calls: list[dict[str, Any]]
     final_response: str | None
     pending_call_id: str | None
@@ -85,12 +91,14 @@ class AgentQueryGraph:
         *,
         checkpointer: BaseCheckpointSaver | None = None,
         authorization_port: CurrentAgentAuthorizationPort | None = None,
+        progress_sink: AgentProgressSink | None = None,
     ) -> None:
         self._planner = planner
         self._registry = registry
         self._pipeline = pipeline
         self._capabilities = capabilities
         self._authorization_port = authorization_port
+        self._progress_sink = progress_sink or NullAgentProgressSink()
         self._compiled = self._build(checkpointer)
 
     async def ainvoke(
@@ -112,6 +120,7 @@ class AgentQueryGraph:
         checkpoint_config: RunnableConfig | None,
         resume: bool = False,
         resume_input: Mapping[str, object] | None = None,
+        resume_decision: Mapping[str, object] | None = None,
     ) -> AgentGraphState:
         """Start or resume one attempt without ever selecting Saver ``latest``.
 
@@ -123,6 +132,10 @@ class AgentQueryGraph:
 
         if resume_input is not None and not resume:
             raise ValueError("Agent input resume requires resume=True")
+        if resume_decision is not None and not resume:
+            raise ValueError("Agent Decision resume requires resume=True")
+        if resume_input is not None and resume_decision is not None:
+            raise ValueError("Agent resume accepts one durable boundary at a time")
         if resume and not _has_exact_checkpoint(checkpoint_config):
             raise ValueError("durable Agent resume requires an exact checkpoint id")
         graph_config: RunnableConfig = dict(checkpoint_config or {})
@@ -132,18 +145,22 @@ class AgentQueryGraph:
         )
         # A checkpoint contains the authorization snapshot that was current
         # when it was written. It is audit evidence, never execution authority.
-        # Every resumed attempt overwrites it with the server-owned snapshot
-        # loaded immediately before execution. Command keeps LangGraph's exact
-        # pending-task resume semantics while updating state atomically.
+        # Do not put a refreshed authorization value into the resume Command:
+        # PostgreSQL checkpoints can already contain a NULL_TASK_ID pending
+        # write for that channel. Combining the two writes makes LangGraph's
+        # LastValue channel reject the resume with InvalidUpdateError. Every
+        # node that can reach an external boundary refreshes authorization
+        # from the server-owned port before doing so.
         if resume:
-            command_arguments: dict[str, object] = {
-                "update": {
-                    "authorization": authorization.model_dump(mode="json"),
-                }
-            }
             if resume_input is not None:
-                command_arguments["resume"] = dict(resume_input)
-            graph_input = Command(**command_arguments)
+                graph_input = Command(resume=dict(resume_input))
+            elif resume_decision is not None:
+                graph_input = Command(resume=dict(resume_decision))
+            else:
+                # A normal crash recovery has no interrupt response to
+                # deliver. ``None`` tells LangGraph to continue the exact
+                # checkpoint without adding another channel write.
+                graph_input = None
         else:
             graph_input = self.initial_state(request, authorization)
         return cast(
@@ -164,6 +181,7 @@ class AgentQueryGraph:
             "observations": [],
             "input_exchanges": [],
             "pending_input": None,
+            "pending_action": None,
             "pending_calls": [],
             "final_response": None,
             "pending_call_id": None,
@@ -177,6 +195,7 @@ class AgentQueryGraph:
         builder = StateGraph(AgentGraphState)
         builder.add_node("plan", self._plan_node)
         builder.add_node("wait_input", self._wait_input_node)
+        builder.add_node("wait_decision", self._wait_decision_node)
         builder.add_node("execute_tools", self._execute_tools_node)
         builder.add_edge(START, "plan")
         builder.add_conditional_edges(
@@ -192,6 +211,11 @@ class AgentQueryGraph:
         builder.add_conditional_edges(
             "execute_tools",
             self._route_after_tools,
+            {"plan": "plan", "decision": "wait_decision", "done": END},
+        )
+        builder.add_conditional_edges(
+            "wait_decision",
+            self._route_after_decision,
             {"plan": "plan", "done": END},
         )
         return builder.compile(
@@ -201,6 +225,16 @@ class AgentQueryGraph:
 
     async def _plan_node(self, state: AgentGraphState) -> AgentGraphState:
         request = AgentRunRequest.model_validate(state["request"])
+        await self._emit_progress(
+            event_type=AgentRunEventType.RUN_PROGRESS,
+            phase="planning",
+            summary=(
+                "正在整理工具结果并规划下一步"
+                if state.get("observations")
+                else "正在分析你的请求"
+            ),
+            node="plan",
+        )
         authorization = await self._current_authorization(
             request,
             AgentAuthorizationSnapshot.model_validate(state["authorization"]),
@@ -230,6 +264,7 @@ class AgentQueryGraph:
             workflow_version=request.workflow_version,
             purpose=request.purpose,
             mode=request.mode,
+            reasoning_effort=request.reasoning_effort,
             user_message=request.user_message,
             observations=observations,
             input_exchanges=input_exchanges,
@@ -287,12 +322,19 @@ class AgentQueryGraph:
                 "pending_calls": [],
             }
         if turn.kind is PlannerTurnKind.FINAL:
+            await self._emit_progress(
+                event_type=AgentRunEventType.RUN_PROGRESS,
+                phase="finalizing",
+                summary="正在整理最终结果",
+                node="plan",
+            )
             return {
                 **base,
                 "final_response": turn.final_response,
                 "terminal_reason": TerminalReason.COMPLETED.value,
                 "pending_calls": [],
                 "pending_input": None,
+                "pending_action": None,
             }
         if turn.kind is PlannerTurnKind.INPUT_REQUEST:
             proposed = turn.input_request
@@ -303,25 +345,33 @@ class AgentQueryGraph:
                     "error_code": "PLANNER_OUTPUT_INVALID",
                     "pending_calls": [],
                     "pending_input": None,
+                    "pending_action": None,
                 }
             pending = AgentInputRequest(
                 pending_input_id=f"input_{uuid4().hex}",
                 pending_input_version=len(input_exchanges) + 1,
                 questions=proposed.questions,
             )
+            await self._emit_progress(
+                event_type=AgentRunEventType.RUN_PROGRESS,
+                phase="waiting",
+                summary="需要你补充信息后继续",
+                node="wait_input",
+            )
             return {
                 **base,
                 "pending_calls": [],
                 "pending_input": pending.model_dump(mode="json"),
+                "pending_action": None,
             }
         return {
             **base,
             "pending_calls": [call.model_dump(mode="json") for call in turn.tool_calls],
             "pending_input": None,
+            "pending_action": None,
         }
 
-    @staticmethod
-    def _wait_input_node(state: AgentGraphState) -> AgentGraphState:
+    async def _wait_input_node(self, state: AgentGraphState) -> AgentGraphState:
         """Pause durably and bind one exact response to the pending request.
 
         This node is intentionally separate from ``plan``: LangGraph re-enters
@@ -338,6 +388,12 @@ class AgentQueryGraph:
                 "pending_calls": [],
                 "pending_input": None,
             }
+        await self._emit_progress(
+            event_type=AgentRunEventType.RUN_PROGRESS,
+            phase="waiting",
+            summary="等待你的补充信息",
+            node="wait_input",
+        )
         raw_response = interrupt(pending.model_dump(mode="json"))
         try:
             response = AgentInputResponse.model_validate(raw_response)
@@ -402,6 +458,7 @@ class AgentQueryGraph:
                 }
             observed_call_ids.add(call.call_id)
             signature = invocation_signature(call)
+            registered = None
             try:
                 registered = self._registry.resolve(
                     call.tool_name,
@@ -437,6 +494,19 @@ class AgentQueryGraph:
                     **_budget_terminal(reservation.exhausted.value),
                 }
             budget_state = reservation.state
+            if registered is not None:
+                await self._emit_progress(
+                    event_type=AgentRunEventType.RUN_TOOL_CALLED,
+                    phase="tool",
+                    summary=f"正在调用工具 {registered.spec.name}@{registered.spec.version}",
+                    node="execute_tools",
+                    call_id=call.call_id,
+                    tool_name=registered.spec.name,
+                    tool_version=registered.spec.version,
+                    status="started",
+                    input_digest=signature,
+                    risk_level=int(registered.spec.contract.risk_level),
+                )
             context = ToolExecutionContext(
                 run_id=request.run_id,
                 authorization_snapshot_ref=authorization.snapshot_ref,
@@ -450,7 +520,20 @@ class AgentQueryGraph:
             )
             observation = await self._pipeline.execute(call, context=context)
             observations.append(observation.model_dump(mode="json"))
+            await self._emit_tool_result(observation, node="execute_tools")
             if observation.status is ObservationStatus.WAITING_HUMAN:
+                if observation.pending_action is not None:
+                    return {
+                        **authorization_update,
+                        "budget_state": budget_state.model_dump(mode="json"),
+                        "observations": observations,
+                        "pending_calls": [],
+                        "pending_call_id": call.call_id,
+                        "pending_action": observation.pending_action.model_dump(
+                            mode="json"
+                        ),
+                        "terminal_reason": None,
+                    }
                 return {
                     **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
@@ -460,6 +543,18 @@ class AgentQueryGraph:
                     "terminal_reason": TerminalReason.WAITING_HUMAN.value,
                 }
             if observation.status is ObservationStatus.WAITING_AI:
+                if observation.pending_action is not None:
+                    return {
+                        **authorization_update,
+                        "budget_state": budget_state.model_dump(mode="json"),
+                        "observations": observations,
+                        "pending_calls": [],
+                        "pending_call_id": call.call_id,
+                        "pending_action": observation.pending_action.model_dump(
+                            mode="json"
+                        ),
+                        "terminal_reason": None,
+                    }
                 return {
                     **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
@@ -474,6 +569,147 @@ class AgentQueryGraph:
             "observations": observations,
             "pending_calls": [],
         }
+
+    async def _wait_decision_node(self, state: AgentGraphState) -> AgentGraphState:
+        """Interrupt once, then execute only the exact persisted Decision."""
+
+        try:
+            pending = AgentPendingAction.model_validate(state.get("pending_action"))
+        except ValueError:
+            return {
+                "terminal_reason": TerminalReason.FAILED.value,
+                "error_code": "AGENT_PENDING_ACTION_INVALID",
+                "pending_calls": [],
+                "pending_action": None,
+            }
+        raw_decision = interrupt(pending.model_dump(mode="json"))
+        try:
+            decision = AgentDecisionResume.model_validate(raw_decision)
+        except ValueError:
+            return {
+                "terminal_reason": TerminalReason.FAILED.value,
+                "error_code": "AGENT_DECISION_RESUME_INVALID",
+                "pending_calls": [],
+                "pending_action": None,
+            }
+
+        request = AgentRunRequest.model_validate(state["request"])
+        authorization = await self._current_authorization(
+            request,
+            AgentAuthorizationSnapshot.model_validate(state["authorization"]),
+        )
+        authorization_update = _authorization_update(authorization)
+        denied = self._runtime_preflight(request, authorization)
+        if denied is not None:
+            return {
+                **authorization_update,
+                **denied,
+                "pending_action": None,
+            }
+        context = ToolExecutionContext(
+            run_id=request.run_id,
+            authorization_snapshot_ref=authorization.snapshot_ref,
+            workspace_id=authorization.workspace_id,
+            actor_id=authorization.actor_id,
+            purpose=request.purpose,
+            mode=request.mode,
+            permissions=authorization.permissions,
+            enabled_decision_sources=self._capabilities.enabled_decision_sources,
+            maximum_tool_risk=self._capabilities.maximum_tool_risk,
+        )
+        observation = await self._pipeline.resume_action(
+            pending,
+            decision,
+            context=context,
+        )
+        observations = list(state.get("observations", []))
+        if observations and observations[-1].get("call_id") == pending.call_id:
+            observations.pop()
+        observations.append(observation.model_dump(mode="json"))
+        await self._emit_tool_result(observation, node="wait_decision")
+        return {
+            **authorization_update,
+            "observations": observations,
+            "pending_calls": [],
+            "pending_call_id": None,
+            "pending_action": None,
+            "terminal_reason": None,
+            "error_code": None,
+        }
+
+    async def _emit_progress(
+        self,
+        *,
+        event_type: AgentRunEventType,
+        phase: str,
+        summary: str,
+        node: str,
+        **fields: object,
+    ) -> None:
+        payload = {
+            "phase": phase,
+            "summary": summary,
+            **fields,
+        }
+        await self._progress_sink.emit(
+            event_type=event_type,
+            payload=payload,
+            node=node,
+        )
+
+    async def _emit_tool_result(
+        self,
+        observation: ToolObservation,
+        *,
+        node: str,
+    ) -> None:
+        status_map = {
+            ObservationStatus.SUCCEEDED: "succeeded",
+            ObservationStatus.FAILED: "failed",
+            ObservationStatus.DENIED: "denied",
+            ObservationStatus.INVALID: "invalid",
+            ObservationStatus.WAITING_HUMAN: "waiting_human",
+            ObservationStatus.WAITING_AI: "waiting_ai",
+        }
+        summary_map = {
+            ObservationStatus.SUCCEEDED: "工具调用已完成",
+            ObservationStatus.FAILED: "工具调用失败",
+            ObservationStatus.DENIED: "工具调用被权限策略拒绝",
+            ObservationStatus.INVALID: "工具调用参数无效",
+            ObservationStatus.WAITING_HUMAN: "工具调用等待确认",
+            ObservationStatus.WAITING_AI: "工具调用等待决策",
+        }
+        fields: dict[str, object] = {
+            "call_id": observation.call_id,
+            "tool_name": observation.tool_name,
+            "tool_version": observation.tool_version,
+            "status": status_map[observation.status],
+            "input_digest": observation.input_digest,
+        }
+        if observation.error_code:
+            fields["error_code"] = observation.error_code
+        if isinstance(observation.output, dict):
+            fields["result_keys"] = sorted(observation.output)
+        if observation.output is not None:
+            fields["output_digest"] = tool_output_digest(observation.output)
+        if observation.pending_action is not None:
+            fields.update(
+                {
+                    "action_id": observation.pending_action.action_id,
+                    "action_version": observation.pending_action.action_version,
+                    "approval_required": True,
+                }
+            )
+        await self._emit_progress(
+            event_type=AgentRunEventType.RUN_TOOL_RESULT,
+            phase="waiting" if observation.status in {
+                ObservationStatus.WAITING_HUMAN,
+                ObservationStatus.WAITING_AI,
+            } else "tool",
+            summary=summary_map[observation.status],
+            node=node,
+            **fields,
+        )
 
     @staticmethod
     def _route_after_plan(
@@ -492,7 +728,17 @@ class AgentQueryGraph:
         return "plan"
 
     @staticmethod
-    def _route_after_tools(state: AgentGraphState) -> Literal["plan", "done"]:
+    def _route_after_tools(
+        state: AgentGraphState,
+    ) -> Literal["plan", "decision", "done"]:
+        if state.get("terminal_reason") is not None:
+            return "done"
+        if state.get("pending_action") is not None:
+            return "decision"
+        return "plan"
+
+    @staticmethod
+    def _route_after_decision(state: AgentGraphState) -> Literal["plan", "done"]:
         if state.get("terminal_reason") is not None:
             return "done"
         return "plan"

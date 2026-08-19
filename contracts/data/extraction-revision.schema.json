@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/extraction-revision.schema.json",
+  "title": "ARTIFEX Extraction Revision",
+  "description": "一条 JD 的完整、不可变、可重放抽取快照；当前指针保存在 PostgreSQL jobs 表。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "revision_id",
+    "revision_no",
+    "source",
+    "payload",
+    "schema_version",
+    "normalizer_version",
+    "diff_version",
+    "payload_digest",
+    "diff_summary"
+  ],
+  "properties": {
+    "job_id": {"type": "string", "minLength": 1},
+    "revision_id": {"type": "string", "minLength": 1},
+    "revision_no": {"type": "integer", "minimum": 1},
+    "source": {"type": "string", "enum": ["ai", "human", "import", "restore"]},
+    "parent_revision_id": {"type": ["string", "null"]},
+    "restored_from_revision_id": {"type": ["string", "null"]},
+    "run_id": {"type": ["string", "null"]},
+    "created_by": {"type": ["string", "null"]},
+    "created_at": {"type": "string", "format": "date-time"},
+    "change_reason": {"type": ["string", "null"]},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "field", "level", "definition", "responsibilities", "application_scenarios", "skills", "overall_confidence", "warnings"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "field": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "level": {"type": "string", "enum": ["intern", "junior", "intermediate", "senior", "expert"]},
+        "definition": {"$ref": "#/$defs/text"},
+        "responsibilities": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "application_scenarios": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "skills": {"type": "array", "items": {"$ref": "#/$defs/skill"}},
+        "overall_confidence": {"$ref": "#/$defs/confidence"},
+        "warnings": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "schema_version": {"type": "string"},
+    "normalizer_version": {"type": "string"},
+    "diff_version": {"type": "string"},
+    "payload_digest": {"type": "string", "minLength": 64, "maxLength": 64},
+    "source_revision_id": {"type": ["string", "null"]},
+    "source_content_digest": {"type": ["string", "null"]},
+    "diff_from_previous": {"type": ["object", "null"], "additionalProperties": true},
+    "diff_summary": {"type": "string"}
+  },
+  "$defs": {
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "confidence", "evidence_ids"],
+      "properties": {
+        "text": {"type": "string", "minLength": 1},
+        "confidence": {"$ref": "#/$defs/confidence"},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_id", "name", "required", "weight", "confidence", "evidence_ids"],
+      "properties": {
+        "skill_id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "required": {"type": "boolean"},
+        "weight": {"$ref": "#/$defs/confidence"},
+        "confidence": {"$ref": "#/$defs/confidence"},
+        "evidence_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "category": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

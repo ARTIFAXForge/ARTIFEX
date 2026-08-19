@@ -26,6 +26,7 @@ from artifex.models.data_source import Base
 class Job(WorkspaceScoped, Base):
     __tablename__ = "jobs"
     __table_args__ = (
+        UniqueConstraint("job_number", name="uq_jobs_job_number"),
         CheckConstraint(
             "level IN ('intern', 'junior', 'intermediate', 'senior', 'expert')",
             name="ck_jobs_level",
@@ -63,6 +64,8 @@ class Job(WorkspaceScoped, Base):
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_number: Mapped[str] = mapped_column(String(32), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     identity_type: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -78,6 +81,14 @@ class Job(WorkspaceScoped, Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_extraction_revision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("extraction_revisions.revision_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    extraction_revision_no: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

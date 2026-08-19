@@ -38,6 +38,7 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.models.skill import Skill
+from artifex.ontology.job_service import JobService
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
@@ -997,8 +998,8 @@ def make_worker_components(
     extraction_repository.find_succeeded_by_fingerprint = AsyncMock(return_value=None)
     extraction_repository.attach_mock(AsyncMock(), "flush")
     extraction_repository.factory_sessions = []
-    job_skill_repository = MagicMock(spec=JobSkillRepository)
-    job_skill_repository.create_extracted_job_version = AsyncMock(
+    job_service = MagicMock(spec=JobService)
+    job_service.create_extracted_job_version = AsyncMock(
         return_value=JobVersion(
             job_version_id="jobv_001",
             job_id="job_001",
@@ -1009,6 +1010,7 @@ def make_worker_components(
             review_status="draft",
         )
     )
+    job_skill_repository = MagicMock(spec=JobSkillRepository)
     job_skill_repository.ensure_skill = AsyncMock(
         return_value=Skill(
             skill_id="skill_python",
@@ -1039,9 +1041,9 @@ def make_worker_components(
     extractor.output_strategy = "prompted_json"
     extractor.runtime_version = "test-runtime/1.0"
     extractor.graph_version = "test-graph/1.0"
-    extractor.prompt_version = "1.3.1"
+    extractor.prompt_version = "1.3.2"
     extractor.schema_version = "1.3.0"
-    extractor.extractor_version = "llm-job-extractor/1.3.1"
+    extractor.extractor_version = "llm-job-extractor/1.3.2"
     session_factory = FakeSessionFactory()
 
     async def extract_without_database_session(
@@ -1066,6 +1068,7 @@ def make_worker_components(
         import_repository_factory=lambda _session: import_repository,
         extraction_repository_factory=extraction_repository_factory,
         job_skill_repository_factory=lambda _session: job_skill_repository,
+        job_service_factory=lambda _session: job_service,
         occupation_field_repository_factory=lambda _session: field_repository,
         outbox_repository_factory=lambda _session: outbox_repository,
         skill_resolution_notifier=skill_resolution_notifier,
@@ -1154,8 +1157,9 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert {evidence.segment_id for evidence in evidences} == expected_segment_ids
     assert len(evidences) == len(expected_segment_ids)
     assert max(float(evidence.confidence) for evidence in evidences) == 0.99
-    job_skill_repository.create_extracted_job_version.assert_awaited_once()
-    job_args = job_skill_repository.create_extracted_job_version.await_args.kwargs
+    job_service = worker._job_service_factory(session_factory)
+    job_service.create_extracted_job_version.assert_awaited_once()
+    job_args = job_service.create_extracted_job_version.await_args.kwargs
     identity_value = f"{item.source_id}\x1f{item.external_id}".encode("utf-8")
     assert job_args["job_id"] == (f"job_{sha256(identity_value).hexdigest()[:32]}")
     job_skill_repository.ensure_skill.assert_awaited_once()
@@ -1260,7 +1264,7 @@ def test_import_worker_does_not_save_after_item_lease_is_lost() -> None:
     extractor.extract.assert_awaited_once()
     extraction_repository.add_run.assert_not_called()
     extraction_repository.add_evidences.assert_not_called()
-    job_skill_repository.create_extracted_job_version.assert_not_awaited()
+    worker._job_service_factory(_session_factory).create_extracted_job_version.assert_not_awaited()
     import_repository.record_item_outcome.assert_not_awaited()
 
 

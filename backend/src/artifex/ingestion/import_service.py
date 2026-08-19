@@ -39,7 +39,7 @@ class ImportTaskNotRerunnableError(Exception):
 @dataclass(frozen=True, slots=True)
 class RawJobPostingCommand:
     external_id: str
-    title: str
+    title: str | None
     company: str | None
     location: str | None
     raw_text: str
@@ -210,7 +210,7 @@ class ImportService:
                     raw_posting_id=raw_posting_id,
                     source_id=command.source_id,
                     external_id=item.external_id,
-                    title=item.title,
+                    title=cleaning_result.normalized_title,
                     company=item.company,
                     location=item.location,
                     raw_text=item.raw_text,

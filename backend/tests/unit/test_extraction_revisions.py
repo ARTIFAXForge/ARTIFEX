@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from artifex.extraction.revisions import (
+    CURRENT_EXTRACTION_SCHEMA_VERSION,
+    build_diff,
+    diff_summary,
+    normalize_payload,
+    payload_digest,
+    upgrade_payload,
+)
+from artifex.models.extraction import ExtractionRevision
+from artifex.models.job import Job, JobVersion
+from artifex.ontology.extraction_revision import (
+    ExtractionRevisionConflictError,
+    ExtractionRevisionService,
+)
+
+
+def payload(*, title: str = "Python 工程师", skills: list[dict[str, object]] | None = None) -> dict[str, object]:
+    return {
+        "title": title,
+        "field": "software_development",
+        "level": "senior",
+        "definition": {
+            "text": "负责后端服务。",
+            "confidence": 0.9,
+            "evidence_ids": ["ev_1"],
+        },
+        "responsibilities": [],
+        "application_scenarios": [],
+        "skills": skills
+        if skills is not None
+        else [
+            {
+                "skill_id": "skill_python",
+                "name": "Python",
+                "required": True,
+                "weight": 0.9,
+                "confidence": 0.95,
+                "evidence_ids": ["ev_1"],
+                "category": "software_development",
+            }
+        ],
+        "overall_confidence": 0.9,
+        "warnings": [],
+    }
+
+
+def test_normalization_is_canonical_and_digest_stable() -> None:
+    first = payload(
+        skills=[
+            {
+                "skill_id": "skill_z",
+                "name": " Docker ",
+                "required": True,
+                "weight": 0.7,
+                "confidence": 0.8,
+                "evidence_ids": ["ev_2", "ev_1"],
+            },
+            {
+                "skill_id": "skill_a",
+                "name": "Ｐｙｔｈｏｎ",
+                "required": True,
+                "weight": 0.9,
+                "confidence": 0.95,
+                "evidence_ids": ["ev_1"],
+            },
+        ]
+    )
+    second = payload(
+        skills=[
+            {
+                "skill_id": "skill_a",
+                "name": "Python",
+                "required": True,
+                "weight": 0.9,
+                "confidence": 0.95,
+                "evidence_ids": ["ev_1"],
+            },
+            {
+                "skill_id": "skill_z",
+                "name": "Docker",
+                "required": True,
+                "weight": 0.7,
+                "confidence": 0.8,
+                "evidence_ids": ["ev_1", "ev_2"],
+            },
+        ]
+    )
+
+    normalized_first = normalize_payload(first)
+    normalized_second = normalize_payload(second)
+
+    assert normalized_first == normalized_second
+    assert payload_digest(first) == payload_digest(second)
+    assert [item["skill_id"] for item in normalized_first["skills"]] == [
+        "skill_a",
+        "skill_z",
+    ]
+
+
+def test_normalization_deduplicates_skill_identity_and_merges_evidence() -> None:
+    normalized = normalize_payload(
+        payload(
+            skills=[
+                {
+                    "skill_id": "skill_python",
+                    "name": " Python ",
+                    "required": False,
+                    "weight": 0.7,
+                    "confidence": 0.8,
+                    "evidence_ids": ["ev_1"],
+                },
+                {
+                    "skill_id": "skill_python",
+                    "name": "Python",
+                    "required": True,
+                    "weight": 0.9,
+                    "confidence": 0.95,
+                    "evidence_ids": ["ev_2", "ev_1"],
+                },
+            ]
+        )
+    )
+
+    assert len(normalized["skills"]) == 1
+    assert normalized["skills"][0]["required"] is True
+    assert normalized["skills"][0]["weight"] == 0.9
+    assert normalized["skills"][0]["evidence_ids"] == ["ev_1", "ev_2"]
+
+
+def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
+    before = payload()
+    after = payload(
+        title="高级 Python 工程师",
+        skills=[
+            before["skills"][0],  # type: ignore[index]
+            {
+                "skill_id": "skill_docker",
+                "name": "Docker",
+                "required": True,
+                "weight": 0.7,
+                "confidence": 0.8,
+                "evidence_ids": ["ev_2"],
+            },
+        ],
+    )
+
+    diff = build_diff(before, after)
+
+    assert diff["changes"][0]["path"] == "/title"  # type: ignore[index]
+    assert diff["skills"]["added"][0]["skill_id"] == "skill_docker"  # type: ignore[index]
+    assert diff_summary(diff).startswith("岗位名称由")
+    assert diff_summary(diff) == diff_summary(build_diff(before, after))
+
+
+def test_upgrade_payload_does_not_mutate_legacy_shape() -> None:
+    legacy = {
+        "normalized_title": " Python 工程师 ",
+        "field": "software_development",
+        "level": {"code": "senior", "label": "高级"},
+        "definition": "负责后端服务",
+        "responsibilities": ["开发服务"],
+        "application_scenarios": [],
+        "skills": [
+            {
+                "skill_id": "skill_python",
+                "name": "Python",
+                "requirement_type": "required",
+                "evidence_ids": ["ev_1"],
+            }
+        ],
+    }
+
+    upgraded = upgrade_payload(legacy, "1.0.0")
+
+    assert legacy["normalized_title"] == " Python 工程师 "
+    assert upgraded["title"] == "Python 工程师"
+    assert upgraded["level"] == "senior"
+    assert upgraded["definition"]["text"] == "负责后端服务"  # type: ignore[index]
+    assert upgraded["skills"][0]["required"] is True  # type: ignore[index]
+
+
+def test_human_noop_is_idempotent_and_does_not_emit_side_effects() -> None:
+    session = MagicMock()
+    session.flush = AsyncMock()
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock(
+        return_value=Job(
+            job_id="job_1",
+            job_number="JOB-000001",
+            normalized_name="python_engineer",
+            field="software_development",
+            level="senior",
+            status="published",
+            current_version=1,
+        )
+    )
+    repository.get_current_job_version = AsyncMock(
+        return_value=JobVersion(
+            job_version_id="jobv_1",
+            job_id="job_1",
+            version=1,
+            job_name="Python 工程师",
+            definition="负责后端服务。",
+            confidence=0.9,
+            review_status="published",
+        )
+    )
+    current = ExtractionRevision(
+        revision_id="exrev_1",
+        job_id="job_1",
+        resource_type="job",
+        resource_id="job_1",
+        revision_no=1,
+        source="ai",
+        created_at=datetime.now(UTC),
+        payload=normalize_payload(payload()),
+        payload_digest=payload_digest(payload()),
+        schema_version=CURRENT_EXTRACTION_SCHEMA_VERSION,
+        normalizer_version="extraction-normalizer/1.0",
+        diff_version="extraction-diff/1.0",
+        diff_summary="初始抽取。",
+    )
+    repository.get_idempotency = AsyncMock(return_value=None)
+    repository.get_current_revision = AsyncMock(return_value=current)
+    repository.add_idempotency = MagicMock()
+    repository.flush = AsyncMock()
+    audit = MagicMock()
+    outbox = MagicMock()
+    service = ExtractionRevisionService(session, repository, audit, outbox)
+
+    result = asyncio.run(
+        service.create_human_revision(
+            job_id="job_1",
+            payload=payload(),
+            expected_revision_no=1,
+            idempotency_key="req-1",
+            change_reason="重复提交",
+            actor_id="user_1",
+        )
+    )
+
+    assert result.changed is False
+    assert result.current is current
+    repository.add_revision.assert_not_called()
+    repository.add_idempotency.assert_called_once()
+    audit.record_extraction_revision.assert_not_called()
+    outbox.enqueue_extraction_revision_changed.assert_not_called()
+
+
+def test_human_write_fails_closed_on_stale_if_match() -> None:
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock(
+        return_value=Job(
+            job_id="job_1",
+            job_number="JOB-000001",
+            normalized_name="python_engineer",
+            field="software_development",
+            level="senior",
+            status="published",
+            current_version=1,
+        )
+    )
+    repository.get_current_job_version = AsyncMock(return_value=None)
+    repository.get_idempotency = AsyncMock(return_value=None)
+    repository.get_current_revision = AsyncMock(
+        return_value=MagicMock(revision_no=3, revision_id="exrev_3")
+    )
+    service = ExtractionRevisionService(
+        MagicMock(), repository, MagicMock(), MagicMock()
+    )
+
+    with pytest.raises(ExtractionRevisionConflictError):
+        asyncio.run(
+            service.create_human_revision(
+                job_id="job_1",
+                payload=payload(title="新标题"),
+                expected_revision_no=2,
+                idempotency_key="req-1",
+                change_reason="过期修改",
+                actor_id="user_1",
+            )
+        )

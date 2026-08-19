@@ -4,6 +4,8 @@
     "items": [
       {
         "job_id": "job_ai_application_engineer",
+        "job_number": "JOB-000101",
+        "note": null,
         "job_name": "AI 应用工程师",
         "normalized_name": "ai_application_engineer",
         "field": "artificial_intelligence",
@@ -14,6 +16,8 @@
       },
       {
         "job_id": "job_java_backend_engineer",
+        "job_number": "JOB-000102",
+        "note": "待补充岗位备注",
         "job_name": "Java 后端开发工程师",
         "normalized_name": "java_backend_engineer",
         "field": "software_engineering",

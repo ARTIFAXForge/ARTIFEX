@@ -21,6 +21,7 @@ from artifex.agent.events import (
     agent_run_event_hash,
     agent_run_request_digest,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
     AgentMessage,
     AgentMessageRole,
@@ -150,6 +151,7 @@ class CreateAgentRunCommand:
     purpose: str
     mode: SupervisionMode
     user_message: str
+    reasoning_effort: ReasoningEffort | None = None
     request_id: str | None = None
     budget: AgentBudget = AgentBudget()
 
@@ -201,12 +203,16 @@ class AgentRunSnapshot:
     purpose: str
     requested_mode: SupervisionMode
     effective_mode: SupervisionMode
+    requested_reasoning_effort: ReasoningEffort | None
+    effective_reasoning_effort: ReasoningEffort | None
     status: AgentRunStatus
     revision: int
     command_sequence: int
     last_event_sequence: int
     pending_input_id: str | None
     pending_input_version: int | None
+    pending_action_id: str | None
+    pending_action_version: int | None
     checkpoint_version: int | None
     budget_limits: AgentBudget
     budget_usage: BudgetState
@@ -268,10 +274,15 @@ class RunControlService:
         repository: AgentControlRepository,
         outbox_repository: OutboxRepository,
         readiness: AgentRuntimeReadiness,
+        *,
+        default_reasoning_effort: ReasoningEffort | None = None,
+        supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None,
     ) -> None:
         self._repository = repository
         self._outbox_repository = outbox_repository
         self._readiness = readiness
+        self._default_reasoning_effort = default_reasoning_effort
+        self._supported_reasoning_efforts = supported_reasoning_efforts
 
     async def create_session(
         self,
@@ -296,20 +307,14 @@ class RunControlService:
         self,
         command: CreateAgentRunCommand,
     ) -> AgentRunSnapshot:
-        self._require_run_processing_available()
         if command.mode is not SupervisionMode.ASK_ME:
             raise AgentRunConflictError("F1a 只允许 ask_me 监督模式")
 
-        agent_session = await self._repository.get_session_for_owner(
-            workspace_id=command.workspace_id,
-            session_id=command.session_id,
-            actor_type=command.actor_type,
-            actor_id=command.actor_id,
-            for_update=True,
+        effective_reasoning_effort = (
+            command.reasoning_effort
+            if command.reasoning_effort is not None
+            else self._default_reasoning_effort
         )
-        if agent_session is None:
-            raise AgentSessionNotFoundError(command.session_id)
-
         request_digest = _create_run_request_digest(command)
         existing = await self._repository.get_idempotent_run(
             workspace_id=command.workspace_id,
@@ -322,6 +327,45 @@ class RunControlService:
             if existing.request_digest != request_digest:
                 raise AgentRunIdempotencyConflictError(command.idempotency_key)
             return await self._run_result(existing)
+
+        self._require_run_processing_available()
+        agent_session = await self._repository.get_session_for_owner(
+            workspace_id=command.workspace_id,
+            session_id=command.session_id,
+            actor_type=command.actor_type,
+            actor_id=command.actor_id,
+            for_update=True,
+        )
+        if agent_session is None:
+            raise AgentSessionNotFoundError(command.session_id)
+
+        # The owner-row lock serializes creates within one Session. Recheck the
+        # key after acquiring it so two concurrent first attempts cannot both
+        # materialize the same command.
+        existing = await self._repository.get_idempotent_run(
+            workspace_id=command.workspace_id,
+            session_id=command.session_id,
+            idempotency_key=command.idempotency_key,
+            actor_type=command.actor_type,
+            actor_id=command.actor_id,
+        )
+        if existing is not None:
+            if existing.request_digest != request_digest:
+                raise AgentRunIdempotencyConflictError(command.idempotency_key)
+            return await self._run_result(existing)
+
+        if (
+            effective_reasoning_effort is not None
+            and self._supported_reasoning_efforts is not None
+            and effective_reasoning_effort not in self._supported_reasoning_efforts
+        ):
+            supported = ", ".join(
+                item.value for item in self._supported_reasoning_efforts
+            ) or "none"
+            raise AgentRunConflictError(
+                "当前 Agent 模型不支持思考强度 "
+                f"{effective_reasoning_effort.value}; 支持: {supported}"
+            )
 
         now = datetime.now(UTC)
         run_id = _new_id("agrun")
@@ -344,6 +388,16 @@ class RunControlService:
             purpose=command.purpose,
             requested_mode=SupervisionMode.ASK_ME.value,
             effective_mode=SupervisionMode.ASK_ME.value,
+            requested_reasoning_effort=(
+                command.reasoning_effort.value
+                if command.reasoning_effort is not None
+                else None
+            ),
+            effective_reasoning_effort=(
+                effective_reasoning_effort.value
+                if effective_reasoning_effort is not None
+                else None
+            ),
             status=AgentRunStatus.QUEUED.value,
             state_version=1,
             request_idempotency_key=command.idempotency_key,
@@ -394,6 +448,16 @@ class RunControlService:
             "workflow_version": command.workflow_version,
             "requested_mode": SupervisionMode.ASK_ME.value,
             "effective_mode": SupervisionMode.ASK_ME.value,
+            "requested_reasoning_effort": (
+                command.reasoning_effort.value
+                if command.reasoning_effort is not None
+                else None
+            ),
+            "effective_reasoning_effort": (
+                effective_reasoning_effort.value
+                if effective_reasoning_effort is not None
+                else None
+            ),
             "status": AgentRunStatus.QUEUED.value,
             "revision": run.state_version,
             "message_id": message.message_id,
@@ -651,6 +715,8 @@ class RunControlService:
         supervision.command_sequence += 1
         supervision.pending_input_id = None
         supervision.pending_input_version = None
+        supervision.pending_action_id = None
+        supervision.pending_action_version = None
         supervision.updated_at = now
 
         event_payload = {
@@ -854,6 +920,8 @@ class RunControlService:
         supervision.status = AgentSupervisionStatus.CANCELLED.value
         supervision.pending_input_id = None
         supervision.pending_input_version = None
+        supervision.pending_action_id = None
+        supervision.pending_action_version = None
         supervision.closed_at = now
         return await self._record_control_event(
             run=run,
@@ -1066,12 +1134,24 @@ def _build_run_result(
         purpose=run.purpose,
         requested_mode=SupervisionMode(run.requested_mode),
         effective_mode=SupervisionMode(run.effective_mode),
+        requested_reasoning_effort=(
+            ReasoningEffort(run.requested_reasoning_effort)
+            if run.requested_reasoning_effort is not None
+            else None
+        ),
+        effective_reasoning_effort=(
+            ReasoningEffort(run.effective_reasoning_effort)
+            if run.effective_reasoning_effort is not None
+            else None
+        ),
         status=AgentRunStatus(run.status),
         revision=run.state_version,
         command_sequence=supervision.command_sequence,
         last_event_sequence=run.event_sequence,
         pending_input_id=supervision.pending_input_id,
         pending_input_version=supervision.pending_input_version,
+        pending_action_id=supervision.pending_action_id,
+        pending_action_version=supervision.pending_action_version,
         checkpoint_version=run.checkpoint_head_version,
         budget_limits=AgentBudget.model_validate(run.budget_limits),
         budget_usage=BudgetState.model_validate(run.budget_state),
@@ -1083,20 +1163,21 @@ def _build_run_result(
 
 
 def _create_run_request_digest(command: CreateAgentRunCommand) -> str:
-    return agent_run_request_digest(
-        {
-            "workspace_id": command.workspace_id,
-            "actor_type": command.actor_type,
-            "actor_id": command.actor_id,
-            "session_id": command.session_id,
-            "workflow_name": command.workflow_name,
-            "workflow_version": command.workflow_version,
-            "purpose": command.purpose,
-            "mode": command.mode,
-            "user_message": command.user_message,
-            "budget": command.budget,
-        }
-    )
+    payload: dict[str, object] = {
+        "workspace_id": command.workspace_id,
+        "actor_type": command.actor_type,
+        "actor_id": command.actor_id,
+        "session_id": command.session_id,
+        "workflow_name": command.workflow_name,
+        "workflow_version": command.workflow_version,
+        "purpose": command.purpose,
+        "mode": command.mode,
+        "user_message": command.user_message,
+        "budget": command.budget,
+    }
+    if command.reasoning_effort is not None:
+        payload["reasoning_effort"] = command.reasoning_effort
+    return agent_run_request_digest(payload)
 
 
 def _control_event_payload(

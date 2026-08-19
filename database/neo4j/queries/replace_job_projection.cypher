@@ -1,4 +1,7 @@
 MERGE (job:Job {workspace_id: $workspace_id, job_id: $job.job_id})
+WITH job
+WHERE coalesce(job.projection_revision, 0)
+      <= coalesce($job.projection_revision, $job.version)
 SET job.job_version_id = $job.job_version_id,
     job.version = $job.version,
     job.normalized_name = $job.normalized_name,
@@ -9,15 +12,12 @@ SET job.job_version_id = $job.job_version_id,
     job.status = $job.status,
     job.confidence = $job.confidence,
     job.published_at = $job.published_at,
+    job.projection_revision = coalesce($job.projection_revision, $job.version),
     job.projected_at = datetime()
 WITH job
 CALL (job) {
     MATCH (job)-[:SUPPORTED_BY]->(old_evidence:Evidence)
     RETURN collect(DISTINCT old_evidence.evidence_id) AS old_evidence_ids
-}
-CALL (job) {
-    MATCH (job)-[:REQUIRES|PREFERS]->(old_skill:Skill)
-    RETURN collect(DISTINCT old_skill.skill_id) AS old_skill_ids
 }
 CALL (job) {
     MATCH (job)-[:BELONGS_TO_FIELD]->(old_field:Field)
@@ -39,7 +39,6 @@ MERGE (job)-[field_relationship:BELONGS_TO_FIELD]->(field)
 SET field_relationship.job_version_id = $job.job_version_id
 WITH job,
      old_evidence_ids,
-     old_skill_ids,
      old_field_codes,
      old_source_ids,
      removed_relationship_count
@@ -122,16 +121,6 @@ CALL (old_evidence_ids) {
     DETACH DELETE old_evidence
     RETURN count(*) AS removed_evidence_count
 }
-CALL (old_skill_ids) {
-    UNWIND old_skill_ids AS old_skill_id
-    MATCH (old_skill:Skill {
-        workspace_id: $workspace_id,
-        skill_id: old_skill_id
-    })
-    WHERE NOT (old_skill)--()
-    DELETE old_skill
-    RETURN count(*) AS removed_skill_count
-}
 CALL (old_field_codes) {
     UNWIND old_field_codes AS old_field_code
     MATCH (old_field:Field {
@@ -158,6 +147,5 @@ RETURN job.job_id AS job_id,
        projected_evidence_count,
        removed_relationship_count,
        removed_evidence_count,
-       removed_skill_count,
        removed_field_count,
        removed_source_count

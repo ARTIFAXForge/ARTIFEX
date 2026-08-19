@@ -76,6 +76,7 @@ cp .env.example .env
 
 ```dotenv
 # LLM
+# 兼容回退配置；未填写某个业务 profile 的字段时使用。
 ARTIFEX_LLM_BASE_URL=https://api.deepseek.com
 ARTIFEX_LLM_API_KEY=your_llm_api_key
 ARTIFEX_LLM_MODEL=deepseek-v4-flash
@@ -83,8 +84,39 @@ ARTIFEX_LLM_TIMEOUT_SECONDS=60
 ARTIFEX_LLM_MAX_RETRIES=2
 ARTIFEX_LLM_TEMPERATURE=0.0
 ARTIFEX_LLM_THINKING_ENABLED=
+ARTIFEX_LLM_REASONING_EFFORT=
 ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
+
+# JD 岗位抽取与岗位字段重分类
+ARTIFEX_JOB_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_JOB_LLM_API_KEY=your_job_llm_api_key
+ARTIFEX_JOB_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_JOB_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_JOB_LLM_MAX_RETRIES=2
+ARTIFEX_JOB_LLM_TEMPERATURE=0.0
+ARTIFEX_JOB_LLM_THINKING_ENABLED=false
+ARTIFEX_JOB_LLM_REASONING_EFFORT=
+
+# 简历抽取与 Skill 合并/ABSTAIN 复核（两者共用此 profile）
+ARTIFEX_RESUME_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_RESUME_LLM_API_KEY=your_resume_llm_api_key
+ARTIFEX_RESUME_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_RESUME_LLM_MAX_RETRIES=2
+ARTIFEX_RESUME_LLM_TEMPERATURE=0.0
+ARTIFEX_RESUME_LLM_THINKING_ENABLED=false
+ARTIFEX_RESUME_LLM_REASONING_EFFORT=
+
+# Agent Planner / durable Agent Run
+ARTIFEX_AGENT_LLM_BASE_URL=https://api.deepseek.com
+ARTIFEX_AGENT_LLM_API_KEY=your_agent_llm_api_key
+ARTIFEX_AGENT_LLM_MODEL=deepseek-v4-flash
+ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS=60
+ARTIFEX_AGENT_LLM_MAX_RETRIES=2
+ARTIFEX_AGENT_LLM_TEMPERATURE=0.0
+ARTIFEX_AGENT_LLM_THINKING_ENABLED=false
+ARTIFEX_AGENT_LLM_REASONING_EFFORT=off
 
 # Import worker
 ARTIFEX_EXTRACTION_TASK_CONCURRENCY=200
@@ -157,8 +189,19 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 | `ARTIFEX_LLM_MAX_RETRIES`     | 请求失败后的最大重试次数          | `2`                        |
 | `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
 | `ARTIFEX_LLM_THINKING_ENABLED` | 可选的模型思考模式开关；留空时使用服务默认值 | 留空 |
+| `ARTIFEX_LLM_REASONING_EFFORT` | 可选思考强度；支持 `off/minimal/low/medium/high/xhigh/max`，优先于旧开关 | 留空 |
 | `ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS` | LLM 健康检查成功结果缓存秒数 | `300` |
 | `ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS` | LLM 健康检查失败结果缓存秒数 | `30` |
+
+业务调用已经按三个 runtime component 分流：
+
+- `JOB`：岗位 JD 抽取、岗位字段重分类；
+- `RESUME`：简历抽取，Skill 合并/ABSTAIN 复核也固定使用这一组；
+- `AGENT`：Agent Planner 和 durable Agent Run。
+
+每组支持相同的 `BASE_URL`、`API_KEY`、`MODEL`、`TIMEOUT_SECONDS`、`MAX_RETRIES`、
+`TEMPERATURE`、`THINKING_ENABLED`、`REASONING_EFFORT` 后缀。profile 未填写的字段回退到对应的
+`ARTIFEX_LLM_*` 旧配置，因此可以逐组迁移。健康检查使用 `AGENT` profile。
 
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
 `GET /api/v1/health/dependencies` 会真实检查 LLM，但会按上述窗口缓存结果，并对
@@ -166,8 +209,8 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 
 #### 自动选择 LLM 后端
 
-运行时会根据 `ARTIFEX_LLM_BASE_URL` 的 hostname 标记 Provider，并选择请求参数与
-结构化输出策略，无需新增 `ARTIFEX_LLM_BACKEND`。目前识别：
+运行时会根据每个 profile 的 `*_LLM_BASE_URL` hostname 标记 Provider，并选择请求参数与
+结构化输出策略，无需新增 backend 变量。当前仍识别：
 
 | 后端 | 自动识别的基础地址 | 模型名示例 |
 | --- | --- | --- |
@@ -189,11 +232,35 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 校验。通用兼容网关、百炼非 Qwen 3.5 模型等保守使用 `prompted_json`。Kimi
 K2.5/K2.6/K2.7/K3 的固定温度不会被
 `ARTIFEX_LLM_TEMPERATURE=0` 覆盖；GLM 在温度为 `0` 时也会省略该参数，让
-服务使用合法默认值。`ARTIFEX_LLM_THINKING_ENABLED` 会分别映射为百炼的
+服务使用合法默认值。新的 `*_LLM_REASONING_EFFORT` 使用 Provider-neutral
+`off/minimal/low/medium/high/xhigh/max` 契约。每个 Provider/模型只公布自己确切
+支持的子集，不支持的显式档位会在 Provider I/O 前失败，不会被静默降级；Agent Run
+还可以通过 `reasoning_effort` 覆盖 `AGENT` profile 默认值。显式 requested 值参与
+Run 请求摘要，requested/effective 值都持久化到 Run，effective 值随图状态进入
+Checkpoint。`ARTIFEX_LLM_THINKING_ENABLED` 继续作为兼容开关，会分别映射为百炼的
 `enable_thinking`、SiliconFlow 支持模型的 `enable_thinking`、Together 的
 `reasoning.enabled`、OpenRouter/Ollama/Z.AI 的统一 thinking 设置，以及其他
 兼容服务的 `thinking.type`。Kimi K2.7、Kimi K3 和 SiliconFlow 上的
 DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁用参数。
+
+当前精确能力表如下。表中未列出的档位会被拒绝；“开关”表示该 Provider 只暴露
+`off/high` 两个有效状态，并不伪装成可调 token 强度。
+契约形状参考 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)：
+使用统一档位词汇，由具体模型公布可选子集，并在请求发出前拒绝未公布的档位。
+
+| Provider / 模型族 | 可选档位 | Wire 参数 |
+| --- | --- | --- |
+| DeepSeek 官方 | `off/high/max` | `thinking.type` + `reasoning_effort` |
+| OpenAI 官方 reasoning 模型 | 模型允许关闭时含 `off`，其余为 `low/medium/high`；Pro 仅 `high` | `reasoning_effort` |
+| OpenRouter 已识别 reasoning 模型 | 全部七档 | `reasoning.effort`（`off` 映射为 `none`） |
+| Ollama 的 DeepSeek-R1/GPT-OSS/Qwen3/QwQ | `off/low/medium/high` | `reasoning_effort` |
+| Together GPT-OSS | `low/medium/high` | `reasoning_effort` |
+| 百炼 Qwen3.8 Max Preview | `off/low/medium/xhigh` | `enable_thinking` + `reasoning_effort` |
+| Z.AI、SiliconFlow hybrid、百炼普通 hybrid、其他已识别开关模型 | `off/high` | Provider 原生 thinking 开关 |
+
+未知自建 OpenAI-compatible 网关不会仅凭模型名猜测多档能力；已识别 Provider
+上的未知模型族也不会继承整个 Provider 的思考能力。此时可以继续使用旧的
+`THINKING_ENABLED` 兼容开关，或先为该路由补充并验证精确能力映射。
 
 未命中的地址仍使用通用 OpenAI 兼容 Provider 和 `prompted_json`。因此 One API、LiteLLM 和企业
 自建网关无需登记域名即可继续使用；此时项目无法从任意自定义域名可靠推断其
@@ -207,10 +274,10 @@ DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁�
 阿里云百炼的 Qwen 使用 OpenAI 兼容 Chat Completions 接口，例如：
 
 ```dotenv
-ARTIFEX_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-ARTIFEX_LLM_API_KEY=your_dashscope_api_key
-ARTIFEX_LLM_MODEL=qwen3.5-plus
-ARTIFEX_LLM_THINKING_ENABLED=false
+ARTIFEX_JOB_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+ARTIFEX_JOB_LLM_API_KEY=your_dashscope_api_key
+ARTIFEX_JOB_LLM_MODEL=qwen3.5-plus
+ARTIFEX_JOB_LLM_THINKING_ENABLED=false
 ```
 
 运行时会识别百炼中国站、国际站、美国站及工作空间地域域名。Qwen 3.5 使用
@@ -254,6 +321,23 @@ LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读
 领取失败、租约丢失和重试计数；不会输出完整 JD 或 API Key。
 
 导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
+
+### 岗位创建入口与系统编号
+
+岗位创建分为两条后端入口，但最终使用同一个 Job Entity 和 `JobService`：
+
+- `POST /api/v1/imports/job-postings`：请求的每个导入项提供 `external_id` 和完整
+  `raw_jd`，其中 `external_id` 只是来源系统的去重身份；Worker 随后清洗、AI 抽取，
+  再调用统一岗位创建逻辑。
+- `POST /api/v1/jobs`：接收 `job_name`、`field`、`level`、`definition`、技能/职责/场景
+  以及可选 `note`，用于人工录入，不调用 LLM 或 JD Parser。
+- `PATCH /api/v1/jobs/{job_id}`：仅更新已有岗位的人工备注 `note`；岗位结构化内容统一
+  通过 `/api/v1/jobs/{job_id}/extraction` 的抽取 Revision 接口修改。
+
+`jobs.job_id` 继续作为数据库和 Domain 主键，`job_number` 是独立的后端只读业务编号。
+客户端不能在 Create/Update Request 中设置它；所有新岗位从 PostgreSQL
+`job_number_seq` 原子领取 `JOB-000001` 形式的编号，历史岗位由 migration 一次性回填。
+`note` 可空，只用于人工补充，不参与身份、去重、canonicalization 或 AI 抽取。
 
 ### 技能解析 Worker 配置
 
@@ -300,7 +384,7 @@ profile 后重新校验 review 指纹和合并簇。
 | `ARTIFEX_GRAPH_SYNC_POLL_INTERVAL_SECONDS` | 没有待处理 Outbox 事件时的轮询间隔 | `1` |
 | `ARTIFEX_GRAPH_SYNC_LEASE_SECONDS` | 单次图同步领取的租约时长 | `300` |
 | `ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS` | 图同步租约续期间隔，必须小于租约时长 | `60` |
-| `ARTIFEX_GRAPH_SYNC_MAX_RETRIES` | 单个事件进入 `failed` 前的最大尝试次数 | `10` |
+| `ARTIFEX_GRAPH_SYNC_MAX_RETRIES` | 单个 Outbox 事件或 Desired-State 岗位投影进入 `failed` 前的最大尝试次数 | `10` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS` | 指数退避的初始秒数 | `2` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
 
@@ -651,14 +735,12 @@ http://127.0.0.1:8000/openapi.json
 ### 动态领域字典
 
 领域是独立的 Workspace 字典资源，不是岗位子资源。通过 `POST /api/v1/fields` 创建的领域
-初始为 `draft`，再通过统一审核接口依次执行 `submit`、`approve` 和 `publish`。
-下一个岗位导入任务会自动读取全部 `published` 领域并将其作为本次 LLM 抽取的
-允许集合，无需重启服务。发布后可通过同一接口执行 `archive`；归档领域不再进入
-新任务，但历史岗位引用仍然保留。
+立即为 `published`，下一个岗位导入任务会自动读取全部 `published` 领域并将其作为本次
+LLM 抽取的允许集合，无需重启服务。通过 `POST /api/v1/fields/{code}/archive` 归档后，
+领域不再进入新任务，但历史岗位引用仍然保留。
 
-领域 `code` 是不可变稳定标识。`PATCH /api/v1/fields/{code}` 只允许修改 `draft`
-或 `rejected` 领域的展示名称和说明；修改被拒绝的领域会将其退回 `draft`。岗位和
-图谱对外仍使用简单的领域 code 字符串。
+领域 `code` 是不可变稳定标识。`PATCH /api/v1/fields/{code}` 允许修改未归档领域的
+展示名称和说明；归档领域不可直接修改。岗位和图谱对外仍使用简单的领域 code 字符串。
 
 ## PostgreSQL 数据库迁移
 
@@ -686,8 +768,10 @@ uv run alembic downgrade -1
 
 ## Agent 设置与验收
 
-Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox 和
-Workspace 事件流。LangGraph PostgreSQL Checkpoint 使用同一个 PostgreSQL 目标，但
+Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox、
+Workspace 事件流，以及 ToolInvocation、ActionRequest、ActionDecision 和 ToolReceipt。
+当前首个生产 Tool 是需要正式 Human Decision 的 `data_sources.create@1`；LangGraph
+PostgreSQL Checkpoint 使用同一个 PostgreSQL 目标，但
 其官方 checkpoint 表由独立的运维命令初始化；应用启动和 Agent Worker 不会自动调用
 `AsyncPostgresSaver.setup()`。
 
@@ -772,7 +856,7 @@ curl http://127.0.0.1:8000/api/v1/health/dependencies
 uv run python tools/test_agent_api.py
 ```
 
-它会检查健康状态、运行时 OpenAPI 中的 10 个 Agent HTTP 路由及 operationId/鉴权声明、
+它会检查健康状态、运行时 OpenAPI 中的 12 个 Agent HTTP 路由及 operationId/鉴权声明、
 成功和错误 envelope、查询参数及请求体校验、幂等键缺失、未知资源 404、无效 Session/API
 Key、跨 Workspace、Workspace 事件分页与精确游标恢复、WebSocket `connection.ready`、
 未来游标 resync、无效 Origin、只下行约束和断线重放。默认不等待 30 秒 heartbeat；如需
@@ -794,6 +878,8 @@ Checkpoint schema 未就绪而退出，脚本会 fail-fast 报告服务不可达
 | HTTP | `POST /api/v1/agent/runs/{run_id}/pause` | 暂停 Run |
 | HTTP | `POST /api/v1/agent/runs/{run_id}/resume` | 恢复 Run |
 | HTTP | `POST /api/v1/agent/runs/{run_id}/cancel` | 取消 Run |
+| GET | `/api/v1/agent/actions/{action_id}` | 查看本人 Action 的安全摘要、版本与摘要绑定 |
+| HTTP | `POST /api/v1/agent/actions/{action_id}/decision` | 提交正式 Human approve/deny；只唤醒 Run，不在 HTTP 内执行 Tool |
 | GET | `/api/v1/agent/sessions/{session_id}/messages`、`/agent/runs/{run_id}`、`/agent/runs/{run_id}/events` | 首次加载和断线恢复 |
 | GET | `/api/v1/agent/events?after_sequence=` | Workspace 事件历史恢复 |
 | WebSocket | `/api/v1/agent/events?workspace_id=&after_sequence=` | 实时事件下行 |
@@ -838,26 +924,37 @@ migration 记录：
 uv run python tools/clear_graph.py
 ```
 
-## 统一审核、岗位发布和图谱构建
+## 自动生效、归档和图谱构建
 
-岗位版本、技能和领域共用两个审核接口：
+AI 抽取在 JSON/Pydantic、Evidence、规范化和技能解析通过后直接写入当前生效结果，
+不再进入 `review-items` 审核队列。简历目录外技能和 canonical Skill 同样直接生效，
+不再提供简历技能候选的 approve/reject 接口。Agent 的 `ActionRequest` / `Decision`
+属于独立的人类行动审批链，本次不受影响。
 
-- `GET /api/v1/review-items`：按资源类型和状态查询审核队列；
-- `POST /api/v1/review-items/{resource_type}/{resource_id}/transitions`：执行
-  `submit`、`approve`、`reject`、`withdraw`、`publish` 或 `archive`。
+五类业务对象分别提供显式归档接口：
 
-迁移请求必须携带 `expected_status`，服务在 `SELECT ... FOR UPDATE` 锁内检查该值，
-过期请求返回 `409`。完整主线为
-`draft -> needs_review -> approved -> published -> archived`；审核也可进入
-`rejected`，被拒绝资源允许重新提交。`reject` 和
-`archive` 必须提供 `note`，每次成功迁移都会写入 `audit_logs`。审计主体由服务端
-从当前会话或 API Key 注入，客户端不能伪造 `actor_id`。
+- `POST /api/v1/jobs/{job_id}/archive`
+- `POST /api/v1/jobs/{job_id}/unarchive`
+- `POST /api/v1/skills/{skill_id}/archive`
+- `POST /api/v1/skills/{skill_id}/unarchive`
+- `POST /api/v1/fields/{code}/archive`
+- `POST /api/v1/fields/{code}/unarchive`
+- `POST /api/v1/resumes/{resume_id}/archive`
+- `POST /api/v1/resumes/{resume_id}/unarchive`
+- `POST /api/v1/resume-skills/{resume_skill_id}/archive`
+- `POST /api/v1/resume-skills/{resume_skill_id}/unarchive`
 
-岗位审核使用详情接口返回的 `job_version_id`，且除归档当前生效发布版本外，只允许
-迁移岗位最新版本。发布状态、审计记录和 `job.published` Outbox 事件在同一个
-PostgreSQL 请求事务中提交。后台 Worker 会把岗位、技能、证据、来源以及
-`REQUIRES`、`PREFERS`、`SUPPORTED_BY` 等关系写入 Neo4j，并在成功后把事件标记为
-`processed`。归档生效岗位版本会写入 `job.archived` 并删除该岗位图投影。
+归档是软删除：目录对象写入 `archived`，简历写入 `deleted_at`，简历技能写入
+`is_active = false`。岗位归档同时写入 `job.archived` Outbox 事件，后台 Worker 会把
+岗位、技能、证据、来源以及 `REQUIRES`、`PREFERS`、`SUPPORTED_BY` 等关系写入 Neo4j，
+并在成功后把事件标记为 `processed`。
+
+未被合并的 canonical Skill 可取消归档，恢复为 `published` 并写入
+`skill.published` Outbox 事件；已合并的来源 Skill 保持归档状态。
+
+岗位取消归档会恢复当前版本的 `published` 状态并写入 `job.published` Outbox 事件；
+简历取消归档会清除 `deleted_at` 和 `purge_after`，简历技能取消归档会恢复
+`is_active = true`。已合并的简历技能来源同样不能取消归档。
 
 可以随时从 PostgreSQL 的每个岗位最新已发布版本执行幂等更新：
 
@@ -874,41 +971,11 @@ uv run python tools/build_graph.py --replace
 `--replace` 默认要求输入 Neo4j 数据库名称确认，并在 `production` / `prod` 环境中
 拒绝执行。完整一致性、重试与故障恢复说明见 `../database/neo4j/README.md`。
 
-### 离线统一修改审核状态
+### 历史状态迁移
 
-开发或演示环境可以用同一个离线工具，把全部审核资源统一切换到任一
-`ReviewStatus`：`draft`、`needs_review`、`published`、`archived`、`approved` 或
-`rejected`。先执行只读效果等价的事务预演：
-
-```bash
-uv run python tools/set_review_status.py published --dry-run
-```
-
-确认预演统计后执行修改。工具会先在一个 PostgreSQL 事务中更新数据并写入审计
-日志，提交成功后默认清空并重建 Neo4j 业务图：
-
-```bash
-uv run python tools/set_review_status.py published
-```
-
-默认处理 `Job + 当前 JobVersion`、未合并的 `Skill` 和 `OccupationField`。可以重复
-传入 `--entity jobs|skills|fields` 限定范围，例如：
-
-```bash
-uv run python tools/set_review_status.py needs_review \
-  --entity jobs \
-  --entity skills
-```
-
-脚本遵循岗位发布接口的聚合语义：只把当前 JobVersion 设为目标状态；切换到
-`published` 时设置 `published_at` 和 `published_version`，并把其他已发布历史版本
-归档。带 `merged_into_skill_id` 的合并源 Skill 必须保持 `archived`，不会被改成其他
-状态。当前没有用户系统时 `reviewer` 保持 `NULL`；如需记录维护者，可传
-`--actor-id` 和 `--review-note`。
-
-`--skip-graph-rebuild` 可用于只修改 PostgreSQL，但 Neo4j 可能因此暂时不一致；
-`--yes` 可用于受控自动化。工具在 `production` / `prod` 环境中拒绝执行。批量修改
-前仍应先做并验证 PostgreSQL 备份。
+`20260816_0038_remove_extraction_review_workflows` 会把旧的草稿、待审核、已批准和
+已驳回数据迁移为当前 `published` 快照，并把旧的简历技能审核候选物化为正式简历技能。
+新业务不要再调用 `set_review_status.py` 制造审核队列；资源停用使用上面的五个归档接口。
 
 ### 全链路自动化测试与数据库导出
 
@@ -937,6 +1004,11 @@ JSONL 每个非空行必须是一个直接包含 JD 文本的 JSON 对象；旧�
 {"raw_text":"后端工程师\n负责 API 服务开发。","location":"Shanghai"}
 ```
 
+这些是本地 E2E 文件的归一化输入；脚本提交到
+`POST /api/v1/imports/job-postings` 时只发送 `external_id`、完整 `raw_jd` 以及
+当前 API 允许的来源元数据，不会把 `title`、`company`、`location` 或任何岗位编号
+作为岗位结构化字段传入后端。
+
 ```bash
 uv run python tools/run_pipeline_e2e.py -y --input /path/to/jobs.jsonl
 ```
@@ -957,7 +1029,7 @@ JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一
 失败时，脚本默认最多执行 3 次 import attempt，后续只重试失败项，已成功项不会重复
 调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
 可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
-`ARTIFEX_LLM_TIMEOUT_SECONDS * (ARTIFEX_LLM_MAX_RETRIES + 1)`，避免流式响应持续
+`ARTIFEX_JOB_LLM_TIMEOUT_SECONDS * (ARTIFEX_JOB_LLM_MAX_RETRIES + 1)`，避免流式响应持续
 回传时无限阻塞整批任务。
 
 每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：

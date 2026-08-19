@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -15,6 +15,7 @@ from artifex.agent.contracts import (
     PlannerTurn,
     PlannerTurnKind,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
     LLMCapacityLimiter,
     LLMUsage,
@@ -22,6 +23,7 @@ from artifex.llm import (
     StructuredLLMRuntime,
     StructuredOutputError,
     StructuredOutputRetry,
+    UnsupportedReasoningEffortError,
 )
 from artifex.llm.prompts.agent import (
     AGENT_PLANNER_INSTRUCTIONS,
@@ -62,6 +64,9 @@ class StructuredAgentTurnPlanner:
         timeout_seconds: float = 60.0,
         retries: int = 1,
         model_settings: Mapping[str, Any] | None = None,
+        reasoning_settings_factory: (
+            Callable[[ReasoningEffort], Mapping[str, Any]] | None
+        ) = None,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("planner timeout must be positive")
@@ -72,11 +77,28 @@ class StructuredAgentTurnPlanner:
         self._timeout_seconds = timeout_seconds
         self._retries = retries
         self._model_settings = dict(model_settings or {})
+        self._reasoning_settings_factory = reasoning_settings_factory
 
     async def plan(self, request: PlannerRequest) -> PlannedTurn:
         expected_tools = {(tool.name, tool.version) for tool in request.tools}
         retries = min(self._retries, request.remaining_llm_requests - 1)
         usage = LLMUsageAccumulator()
+        model_settings = dict(self._model_settings)
+        if request.reasoning_effort is not None:
+            if self._reasoning_settings_factory is None:
+                raise PlannerExecutionError(
+                    "PLANNER_REASONING_EFFORT_UNSUPPORTED",
+                    LLMUsage(),
+                )
+            try:
+                model_settings = dict(
+                    self._reasoning_settings_factory(request.reasoning_effort)
+                )
+            except UnsupportedReasoningEffortError as error:
+                raise PlannerExecutionError(
+                    "PLANNER_REASONING_EFFORT_UNSUPPORTED",
+                    LLMUsage(),
+                ) from error
 
         def validate_tools(turn: PlannerTurn) -> PlannerTurn:
             if turn.kind is PlannerTurnKind.FINAL:
@@ -99,11 +121,14 @@ class StructuredAgentTurnPlanner:
                         output_type=PlannerTurn,
                         instructions=AGENT_PLANNER_INSTRUCTIONS,
                         prompt=render_agent_planner_prompt(
-                            request.model_dump(mode="json")
+                            request.model_dump(
+                                mode="json",
+                                exclude={"reasoning_effort"},
+                            )
                         ),
                         output_validator=validate_tools,
                         retries=retries,
-                        model_settings=self._model_settings,
+                        model_settings=model_settings,
                         usage=usage,
                     )
         except asyncio.CancelledError:

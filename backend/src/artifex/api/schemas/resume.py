@@ -9,7 +9,6 @@ from artifex.models.resume import (
     ResumeParseStatus,
     ResumeSkillResolutionMethod,
     ResumeSkillResolutionStatus,
-    ResumeSkillReviewMode,
 )
 
 
@@ -17,7 +16,6 @@ class ResumeAccepted(BaseModel):
     resume_id: str
     file_name: str
     parse_status: Literal["pending"]
-    skill_review_mode: ResumeSkillReviewMode
 
 
 class ResumeParseAcceptedResponse(BaseModel):
@@ -67,7 +65,6 @@ class ResumeDetail(BaseModel):
     resume_id: str
     file_name: str
     parse_status: ResumeParseStatus
-    skill_review_mode: ResumeSkillReviewMode
     candidate_profile: CandidateProfile | None
     warnings: list[str]
     failure: ResumeFailure | None

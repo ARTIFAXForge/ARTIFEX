@@ -47,6 +47,27 @@ class Neo4jGraphRepository:
         )
         await result.consume()
 
+    async def replace_job_projections_batch(
+        self,
+        projections: Sequence[JobGraphProjection],
+    ) -> None:
+        if not projections:
+            return
+        result = await self._transaction.run(
+            load_cypher_query("replace_job_projections_batch"),
+            parameters={
+                "jobs": [
+                    {
+                        **projection.to_cypher_parameters()["job"],
+                        "workspace_id": projection.workspace_id,
+                        "skills": projection.to_cypher_parameters()["skills"],
+                    }
+                    for projection in projections
+                ]
+            },
+        )
+        await result.consume()
+
     async def delete_merged_skills(
         self,
         skill_ids: Sequence[str],

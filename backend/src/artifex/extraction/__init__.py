@@ -27,6 +27,20 @@ from artifex.extraction.resume import (
     ResumeExtractor,
     build_resume_extraction_fingerprint,
 )
+from artifex.extraction.revisions import (
+    CURRENT_EXTRACTION_SCHEMA_VERSION,
+    DIFF_VERSION,
+    NORMALIZER_VERSION,
+    ExtractionPayload,
+    ExtractionSkillSnapshot,
+    ExtractionTextSnapshot,
+    build_diff,
+    diff_summary,
+    normalize_payload,
+    payload_digest,
+    payload_from_job_extraction,
+    upgrade_payload,
+)
 
 __all__ = [
     "EXTRACTOR_VERSION",
@@ -52,4 +66,16 @@ __all__ = [
     "ResumeExtractionResult",
     "ResumeExtractor",
     "build_resume_extraction_fingerprint",
+    "CURRENT_EXTRACTION_SCHEMA_VERSION",
+    "DIFF_VERSION",
+    "NORMALIZER_VERSION",
+    "ExtractionPayload",
+    "ExtractionSkillSnapshot",
+    "ExtractionTextSnapshot",
+    "build_diff",
+    "diff_summary",
+    "normalize_payload",
+    "payload_digest",
+    "payload_from_job_extraction",
+    "upgrade_payload",
 ]

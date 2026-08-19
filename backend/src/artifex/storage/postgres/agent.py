@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import exists, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.agent import (
@@ -27,6 +27,7 @@ from artifex.models.agent import (
     AgentSupervisionStatus,
     AgentWorkspaceEventStream,
 )
+from artifex.models.agent_action import AgentActionRequest, AgentActionStatus
 
 
 _RUNNABLE_RUN_STATUSES = (
@@ -49,6 +50,7 @@ class AgentRunSettlementConflictError(RuntimeError):
 class AgentAttemptOutcome(StrEnum):
     COMPLETED = "completed"
     WAITING_INPUT = "waiting_input"
+    WAITING_DECISION = "waiting_decision"
     FAILED = "failed"
     PAUSED = "paused"
     CANCELLED = "cancelled"
@@ -86,6 +88,7 @@ class RunLeaseClaim:
     locked_until: datetime
     reclaimed: bool
     recovery_count: int
+    budget_state: Mapping[str, Any]
     status: AgentRunStatus
     checkpoint_head: CheckpointHead | None
     supervision_status: AgentSupervisionStatus = AgentSupervisionStatus.ACTIVE
@@ -122,12 +125,21 @@ class AgentAttemptSettlementResult:
     settled_at: datetime
     next_attempt_at: datetime | None
     recovery_count: int
+    error_code: str | None = None
+    terminal_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class AgentWorkspaceEventStreamBounds:
     head_sequence: int
     available_from_sequence: int
+
+
+@dataclass(frozen=True, slots=True)
+class AgentWorkspaceEventRecord:
+    event: AgentRunEvent
+    owner_actor_type: str
+    owner_actor_id: str
 
 
 @dataclass(slots=True)
@@ -400,9 +412,18 @@ class AgentControlRepository:
         workspace_id: str,
         after_sequence: int,
         limit: int,
-    ) -> tuple[AgentRunEvent, ...]:
-        result = await self._session.scalars(
-            select(AgentRunEvent)
+    ) -> tuple[AgentWorkspaceEventRecord, ...]:
+        result = await self._session.execute(
+            select(
+                AgentRunEvent,
+                AgentRun.created_by_actor_type,
+                AgentRun.created_by_actor_id,
+            )
+            .join(
+                AgentRun,
+                (AgentRun.workspace_id == AgentRunEvent.workspace_id)
+                & (AgentRun.run_id == AgentRunEvent.run_id),
+            )
             .where(
                 AgentRunEvent.workspace_id == workspace_id,
                 AgentRunEvent.stream_sequence > after_sequence,
@@ -410,7 +431,14 @@ class AgentControlRepository:
             .order_by(AgentRunEvent.stream_sequence)
             .limit(limit)
         )
-        return tuple(result.all())
+        return tuple(
+            AgentWorkspaceEventRecord(
+                event=event,
+                owner_actor_type=owner_actor_type,
+                owner_actor_id=owner_actor_id,
+            )
+            for event, owner_actor_type, owner_actor_id in result.all()
+        )
 
     async def list_messages_by_ids(
         self,
@@ -516,6 +544,93 @@ class AgentRunLeaseRepository:
             worker_id=worker_id,
             lease_duration=lease_duration,
             recovery_scan=True,
+            max_recoveries=max_recoveries,
+        )
+
+    async def claim_next_manual_repair_without_summary(
+        self,
+    ) -> AgentAttemptSettlementResult | None:
+        """Find one terminal Run whose automatic explanation is still missing."""
+
+        summary_exists = exists(
+            select(1).where(
+                AgentMessage.workspace_id == AgentRun.workspace_id,
+                AgentMessage.session_id == AgentRun.session_id,
+                AgentMessage.run_id == AgentRun.run_id,
+                AgentMessage.idempotency_key
+                == ("run:" + AgentRun.run_id + ":manual-repair-summary"),
+            )
+        )
+        run = await self._session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.status == AgentRunStatus.MANUAL_REPAIR.value,
+                ~summary_exists,
+            )
+            .order_by(AgentRun.updated_at, AgentRun.run_id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if run is None:
+            return None
+        supervision = await self._lock_supervision(run)
+        lease = await self._lock_lease_row(run)
+        if supervision.status != AgentSupervisionStatus.MANUAL_REPAIR.value:
+            return None
+        return AgentAttemptSettlementResult(
+            workspace_id=run.workspace_id,
+            run_id=run.run_id,
+            attempt_count=lease.attempt_count,
+            requested_outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            outcome=AgentAttemptOutcome.MANUAL_REPAIR,
+            status=AgentRunStatus.MANUAL_REPAIR,
+            supervision_status=AgentSupervisionStatus.MANUAL_REPAIR,
+            settled_at=run.finished_at or run.updated_at,
+            next_attempt_at=None,
+            recovery_count=run.recovery_count,
+            error_code=run.error_code,
+            terminal_reason=run.terminal_reason,
+        )
+
+    async def settle_next_exhausted_recovery(
+        self,
+        *,
+        max_recoveries: int = 10,
+    ) -> AgentAttemptSettlementResult | None:
+        """Reconcile the oldest due expired Run that can no longer be recovered."""
+
+        _validate_max_recoveries(max_recoveries)
+        database_clock = func.clock_timestamp()
+        run = await self._session.scalar(
+            select(AgentRun)
+            .join(
+                AgentRunLease,
+                (AgentRunLease.workspace_id == AgentRun.workspace_id)
+                & (AgentRunLease.run_id == AgentRun.run_id),
+            )
+            .where(
+                AgentRun.status.in_(_RUNNABLE_RUN_STATUSES),
+                AgentRun.next_attempt_at.is_not(None),
+                AgentRun.next_attempt_at <= database_clock,
+                AgentRun.recovery_count >= max_recoveries,
+                or_(
+                    AgentRunLease.locked_until.is_(None),
+                    AgentRunLease.locked_until <= database_clock,
+                ),
+            )
+            .order_by(
+                AgentRun.next_attempt_at,
+                AgentRun.created_at,
+                AgentRun.run_id,
+            )
+            .with_for_update(of=AgentRun, skip_locked=True)
+            .limit(1)
+        )
+        if run is None:
+            return None
+        return await self.settle_exhausted_recovery(
+            workspace_id=run.workspace_id,
+            run_id=run.run_id,
             max_recoveries=max_recoveries,
         )
 
@@ -663,6 +778,51 @@ class AgentRunLeaseRepository:
         _clear_run_lease(locked.lease)
         return True
 
+    async def append_runtime_event(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        worker_id: str,
+        attempt_count: int,
+        event_type: AgentRunEventType,
+        node: str | None,
+        payload: Mapping[str, Any],
+    ) -> bool:
+        """Append a live progress/tool event under the exact Run fence.
+
+        Planner and Tool execution happen outside a database transaction.  A
+        progress update therefore re-enters a short transaction, locks
+        ``Run -> Supervision -> Lease`` in the same order as settlement, and
+        refuses to publish after ownership has changed.
+        """
+
+        allowed = {
+            AgentRunEventType.RUN_PROGRESS,
+            AgentRunEventType.RUN_TOOL_CALLED,
+            AgentRunEventType.RUN_TOOL_RESULT,
+        }
+        if event_type not in allowed:
+            raise ValueError("runtime event is not a progress/tool event")
+        locked = await self._lock_exact_active_claim(
+            workspace_id=workspace_id,
+            run_id=run_id,
+            worker_id=worker_id,
+            attempt_count=attempt_count,
+        )
+        if locked is None:
+            return False
+        locked.run.state_version += 1
+        locked.run.updated_at = locked.database_now
+        await self._append_boundary_event(
+            locked,
+            event_type=event_type.value,
+            node=node,
+            payload=dict(payload),
+        )
+        await self._session.flush()
+        return True
+
     async def settle_run_attempt(
         self,
         *,
@@ -678,6 +838,7 @@ class AgentRunLeaseRepository:
         pending_input_id: str | None = None,
         pending_input_version: int | None = None,
         pending_input: Mapping[str, Any] | None = None,
+        pending_action: Mapping[str, Any] | None = None,
         checkpoint_head_version: int | None = None,
         final_response: str | None = None,
         max_recoveries: int = 10,
@@ -695,6 +856,9 @@ class AgentRunLeaseRepository:
             pending_input_id=pending_input_id,
             pending_input_version=pending_input_version,
         )
+        normalized_action_id, normalized_action_version = _pending_action_identity(
+            pending_action
+        )
         _validate_settlement_arguments(
             outcome=requested_outcome,
             retry_at=retry_at,
@@ -703,6 +867,9 @@ class AgentRunLeaseRepository:
             pending_input_id=normalized_pending_id,
             pending_input_version=normalized_pending_version,
             pending_input=pending_input,
+            pending_action_id=normalized_action_id,
+            pending_action_version=normalized_action_version,
+            pending_action=pending_action,
             checkpoint_head_version=checkpoint_head_version,
             final_response=final_response,
         )
@@ -738,12 +905,15 @@ class AgentRunLeaseRepository:
             terminal_reason=terminal_reason,
             pending_input_id=normalized_pending_id,
             pending_input_version=normalized_pending_version,
+            pending_action_id=normalized_action_id,
+            pending_action_version=normalized_action_version,
         )
         await self._project_attempt_boundary(
             locked,
             outcome=actual_outcome,
             attempt_count=attempt_count,
             pending_input=pending_input,
+            pending_action=pending_action,
             checkpoint_head_version=checkpoint_head_version,
             final_response=final_response,
         )
@@ -759,6 +929,8 @@ class AgentRunLeaseRepository:
             settled_at=locked.database_now,
             next_attempt_at=locked.run.next_attempt_at,
             recovery_count=locked.run.recovery_count,
+            error_code=locked.run.error_code,
+            terminal_reason=locked.run.terminal_reason,
         )
 
     async def settle_exhausted_recovery(
@@ -814,6 +986,8 @@ class AgentRunLeaseRepository:
             terminal_reason=terminal_reason,
             pending_input_id=None,
             pending_input_version=None,
+            pending_action_id=None,
+            pending_action_version=None,
         )
         await self._append_boundary_event(
             locked,
@@ -840,7 +1014,110 @@ class AgentRunLeaseRepository:
             settled_at=database_now,
             next_attempt_at=None,
             recovery_count=run.recovery_count,
+            error_code=run.error_code,
+            terminal_reason=run.terminal_reason,
         )
+
+    async def append_manual_repair_summary(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        summary: str,
+    ) -> bool:
+        """Persist the automatic terminal explanation exactly once.
+
+        The LLM call is deliberately made after the manual-repair settlement
+        transaction has closed. This method then re-enters through the normal
+        Run -> Supervision -> Lease -> Session lock order and publishes the
+        assistant message together with a replayable stream event.
+        """
+
+        response = summary.strip()
+        if not response:
+            raise AgentRunLeaseIntegrityError(
+                "manual-repair summary requires a non-empty response"
+            )
+        run = await self._session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.run_id == run_id,
+            )
+            .with_for_update()
+        )
+        if run is None or run.status != AgentRunStatus.MANUAL_REPAIR.value:
+            return False
+        supervision = await self._lock_supervision(run)
+        if supervision.status != AgentSupervisionStatus.MANUAL_REPAIR.value:
+            return False
+        lease = await self._lock_lease_row(run)
+        database_now = await self._database_now()
+        locked = _LockedRunLease(
+            run=run,
+            supervision=supervision,
+            lease=lease,
+            database_now=database_now,
+        )
+        projection_session = await self._lock_projection_session(run)
+        idempotency_key = f"run:{run.run_id}:manual-repair-summary"
+        existing = await self._session.scalar(
+            select(AgentMessage)
+            .where(
+                AgentMessage.workspace_id == run.workspace_id,
+                AgentMessage.session_id == run.session_id,
+                AgentMessage.idempotency_key == idempotency_key,
+            )
+            .with_for_update()
+        )
+        if existing is not None:
+            return True
+
+        from artifex.agent.events import agent_message_content_hash
+
+        projection_session.message_sequence += 1
+        projection_session.updated_at = database_now
+        content = {"text": response}
+        message = AgentMessage(
+            message_id=_new_agent_id("agmsg"),
+            workspace_id=run.workspace_id,
+            session_id=run.session_id,
+            run_id=run.run_id,
+            sequence=projection_session.message_sequence,
+            role=AgentMessageRole.ASSISTANT.value,
+            message_type=AgentMessageType.ASSISTANT_MESSAGE.value,
+            content_schema_version=_MESSAGE_SCHEMA_VERSION,
+            content=content,
+            content_hash=agent_message_content_hash(
+                schema_version=_MESSAGE_SCHEMA_VERSION,
+                content=content,
+            ),
+            actor_type=None,
+            actor_id=None,
+            pending_input_id=None,
+            idempotency_key=idempotency_key,
+            request_id=None,
+            created_at=database_now,
+        )
+        self._session.add(message)
+        run.state_version += 1
+        run.updated_at = database_now
+        await self._append_boundary_event(
+            locked,
+            event_type=AgentRunEventType.RUN_MANUAL_REPAIR_SUMMARY.value,
+            node="manual_repair_summary",
+            payload={
+                "status": AgentRunStatus.MANUAL_REPAIR.value,
+                "revision": run.state_version,
+                "attempt_count": lease.attempt_count,
+                "recovery_count": run.recovery_count,
+                "error_code": run.error_code,
+                "terminal_reason": run.terminal_reason,
+                "message_id": message.message_id,
+                "content_hash": message.content_hash,
+            },
+        )
+        return True
 
     async def publish_checkpoint_head(
         self,
@@ -1084,6 +1361,7 @@ class AgentRunLeaseRepository:
         outcome: AgentAttemptOutcome,
         attempt_count: int,
         pending_input: Mapping[str, Any] | None,
+        pending_action: Mapping[str, Any] | None,
         checkpoint_head_version: int | None,
         final_response: str | None,
     ) -> None:
@@ -1102,6 +1380,17 @@ class AgentRunLeaseRepository:
             await self._append_input_request_boundary(
                 locked,
                 pending_input=pending_input,
+                checkpoint_head_version=checkpoint_head_version,
+            )
+            return
+        if outcome is AgentAttemptOutcome.WAITING_DECISION:
+            if pending_action is None or checkpoint_head_version is None:
+                raise AgentRunLeaseIntegrityError(
+                    "waiting_decision boundary is missing its durable projection"
+                )
+            await self._append_action_request_boundary(
+                locked,
+                pending_action=pending_action,
                 checkpoint_head_version=checkpoint_head_version,
             )
             return
@@ -1142,6 +1431,83 @@ class AgentRunLeaseRepository:
             event_type=event_type_by_outcome[outcome].value,
             node="runtime",
             payload=payload,
+        )
+
+    async def _append_action_request_boundary(
+        self,
+        locked: _LockedRunLease,
+        *,
+        pending_action: Mapping[str, Any],
+        checkpoint_head_version: int,
+    ) -> None:
+        from artifex.agent.contracts import AgentPendingAction
+        from artifex.agent.digest import action_digest
+        from artifex.agent.contracts import ActionDigestPayload
+
+        run = locked.run
+        supervision = locked.supervision
+        if (
+            run.checkpoint_head_version != checkpoint_head_version
+            or supervision.pending_action_id is None
+            or supervision.pending_action_version is None
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision boundary does not match the checkpoint"
+            )
+        try:
+            pending = AgentPendingAction.model_validate(pending_action)
+        except ValueError as error:
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision projection violates the Action contract"
+            ) from error
+        action = await self._session.scalar(
+            select(AgentActionRequest)
+            .where(
+                AgentActionRequest.workspace_id == run.workspace_id,
+                AgentActionRequest.run_id == run.run_id,
+                AgentActionRequest.action_id == pending.action_id,
+            )
+            .with_for_update()
+        )
+        if action is None:
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision projection has no persisted ActionRequest"
+            )
+        try:
+            payload = ActionDigestPayload.model_validate(action.action_payload)
+        except ValueError as error:
+            raise AgentRunLeaseIntegrityError(
+                "persisted ActionRequest payload is invalid"
+            ) from error
+        if (
+            action_digest(payload) != action.action_digest
+            or action.action_id != pending.action_id
+            or action.action_version != pending.action_version
+            or action.action_digest != pending.action_digest
+            or action.input_digest != pending.input_digest
+            or action.status != AgentActionStatus.WAITING_DECISION.value
+            or supervision.pending_action_id != pending.action_id
+            or supervision.pending_action_version != pending.action_version
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision projection differs from its ActionRequest"
+            )
+        await self._append_boundary_event(
+            locked,
+            event_type=AgentRunEventType.RUN_ACTION_REQUESTED.value,
+            node="wait_decision",
+            payload={
+                "status": AgentRunStatus.WAITING_DECISION.value,
+                "revision": run.state_version,
+                "action_id": pending.action_id,
+                "action_version": pending.action_version,
+                "action_digest": pending.action_digest,
+                "tool_name": pending.tool_name,
+                "tool_version": pending.tool_version,
+                "risk_level": int(pending.risk_level),
+                "summary": pending.summary,
+                "checkpoint_version": checkpoint_head_version,
+            },
         )
 
     async def _append_input_request_boundary(
@@ -1444,6 +1810,9 @@ def _validate_settlement_arguments(
     pending_input_id: str | None,
     pending_input_version: int | None,
     pending_input: Mapping[str, Any] | None,
+    pending_action_id: str | None,
+    pending_action_version: int | None,
+    pending_action: Mapping[str, Any] | None,
     checkpoint_head_version: int | None,
     final_response: str | None,
 ) -> None:
@@ -1519,6 +1888,38 @@ def _validate_settlement_arguments(
     elif pending_input is not None:
         raise ValueError("Only waiting_input settlement accepts pending input")
 
+    pending_action_pair = (
+        pending_action_id is not None and pending_action_version is not None
+    )
+    if (pending_action_id is None) != (pending_action_version is None):
+        raise ValueError("Agent pending Action ID and version must be set together")
+    if outcome is AgentAttemptOutcome.WAITING_DECISION:
+        if not pending_action_pair or pending_action is None:
+            raise ValueError(
+                "Agent waiting_decision settlement requires pending Action"
+            )
+        if not pending_action_id or len(pending_action_id) > 64:
+            raise ValueError("Agent pending_action_id must contain 1..64 characters")
+        if pending_action_version is None or pending_action_version < 1:
+            raise ValueError("Agent pending_action_version must be positive")
+        if error_code is not None or terminal_reason is not None:
+            raise ValueError(
+                "Agent waiting_decision settlement cannot set terminal metadata"
+            )
+        if checkpoint_head_version is None or checkpoint_head_version < 1:
+            raise ValueError(
+                "Agent waiting_decision settlement requires checkpoint_head_version"
+            )
+        if final_response is not None:
+            raise ValueError(
+                "Agent waiting_decision settlement cannot set final_response"
+            )
+    elif pending_action_pair or pending_action is not None:
+        raise ValueError("Only waiting_decision settlement accepts pending Action")
+
+    if pending_input is not None and pending_action is not None:
+        raise ValueError("Agent settlement accepts one pending boundary")
+
     if outcome is AgentAttemptOutcome.COMPLETED:
         if final_response is None or not final_response.strip():
             raise ValueError("Agent completed settlement requires final_response")
@@ -1564,6 +1965,23 @@ def _pending_input_identity(
     return mapped_id, mapped_version
 
 
+def _pending_action_identity(
+    pending_action: Mapping[str, Any] | None,
+) -> tuple[str | None, int | None]:
+    if pending_action is None:
+        return None, None
+    action_id = pending_action.get("action_id")
+    action_version = pending_action.get("action_version")
+    if (
+        not isinstance(action_id, str)
+        or not action_id
+        or isinstance(action_version, bool)
+        or not isinstance(action_version, int)
+    ):
+        raise ValueError("Agent pending Action requires string ID and integer version")
+    return action_id, action_version
+
+
 def _new_agent_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex}"
 
@@ -1605,6 +2023,8 @@ def _apply_attempt_settlement(
     terminal_reason: str | None,
     pending_input_id: str | None,
     pending_input_version: int | None,
+    pending_action_id: str | None,
+    pending_action_version: int | None,
 ) -> None:
     run = locked.run
     supervision = locked.supervision
@@ -1614,6 +2034,8 @@ def _apply_attempt_settlement(
     supervision.updated_at = locked.database_now
     supervision.pending_input_id = None
     supervision.pending_input_version = None
+    supervision.pending_action_id = None
+    supervision.pending_action_version = None
 
     if outcome is AgentAttemptOutcome.WAITING_INPUT:
         if (
@@ -1632,6 +2054,26 @@ def _apply_attempt_settlement(
         supervision.status = AgentSupervisionStatus.WAITING_INPUT.value
         supervision.pending_input_id = pending_input_id
         supervision.pending_input_version = pending_input_version
+        supervision.closed_at = None
+        return
+
+    if outcome is AgentAttemptOutcome.WAITING_DECISION:
+        if (
+            pending_action_id is None
+            or pending_action_version is None
+            or run.checkpoint_head_version is None
+        ):
+            raise AgentRunLeaseIntegrityError(
+                "waiting_decision settlement requires a published checkpoint head"
+            )
+        run.status = AgentRunStatus.WAITING_DECISION.value
+        run.next_attempt_at = None
+        run.error_code = None
+        run.terminal_reason = None
+        run.finished_at = None
+        supervision.status = AgentSupervisionStatus.WAITING_DECISION.value
+        supervision.pending_action_id = pending_action_id
+        supervision.pending_action_version = pending_action_version
         supervision.closed_at = None
         return
 
@@ -1754,6 +2196,7 @@ def _build_lease_claim(
         locked_until=locked_until,
         reclaimed=reclaimed,
         recovery_count=locked.run.recovery_count,
+        budget_state=dict(locked.run.budget_state),
         status=AgentRunStatus(locked.run.status),
         checkpoint_head=checkpoint_head,
         supervision_status=AgentSupervisionStatus(locked.supervision.status),
@@ -1768,6 +2211,7 @@ __all__ = [
     "AgentRunLeaseRepository",
     "AgentRunSettlementConflictError",
     "AgentWorkspaceEventStreamBounds",
+    "AgentWorkspaceEventRecord",
     "CheckpointHead",
     "RunLeaseClaim",
     "RunWakeupClassification",

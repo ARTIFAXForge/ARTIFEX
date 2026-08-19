@@ -18,7 +18,11 @@ from artifex.agent.contracts import (
     TerminalReason,
 )
 from artifex.agent.permissions import ToolAdmissionService
-from artifex.agent.events import agent_message_content_hash
+from artifex.agent.progress import PostgresAgentProgressSink
+from artifex.agent.events import (
+    agent_message_content_hash,
+    agent_run_request_digest,
+)
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.runtime import (
     F1B_RUNTIME_CAPABILITIES,
@@ -33,6 +37,7 @@ from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
 )
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.models.agent import (
@@ -137,7 +142,24 @@ def _run(
     *,
     actor_type: str = "user",
     actor_id: str = "user-1",
+    requested_reasoning_effort: ReasoningEffort | None = None,
+    effective_reasoning_effort: ReasoningEffort | None = None,
 ) -> AgentRun:
+    budget = AgentBudget()
+    request_payload: dict[str, object] = {
+        "workspace_id": "ws-1",
+        "actor_type": actor_type,
+        "actor_id": actor_id,
+        "session_id": "session-1",
+        "workflow_name": "general",
+        "workflow_version": "1.0",
+        "purpose": "answer the user",
+        "mode": SupervisionMode.ASK_ME,
+        "user_message": "hello",
+        "budget": budget,
+    }
+    if requested_reasoning_effort is not None:
+        request_payload["reasoning_effort"] = requested_reasoning_effort
     return AgentRun(
         run_id="run-1",
         workspace_id="ws-1",
@@ -150,9 +172,20 @@ def _run(
         purpose="answer the user",
         requested_mode=SupervisionMode.ASK_ME.value,
         effective_mode=SupervisionMode.ASK_ME.value,
+        requested_reasoning_effort=(
+            requested_reasoning_effort.value
+            if requested_reasoning_effort is not None
+            else None
+        ),
+        effective_reasoning_effort=(
+            effective_reasoning_effort.value
+            if effective_reasoning_effort is not None
+            else None
+        ),
         status=AgentRunStatus.RUNNING.value,
+        request_digest=agent_run_request_digest(request_payload),
         budget_schema_version="artifex-agent-budget/1.0",
-        budget_limits=AgentBudget().model_dump(mode="json"),
+        budget_limits=budget.model_dump(mode="json"),
         created_at=NOW,
         updated_at=NOW + timedelta(seconds=1),
     )
@@ -163,6 +196,7 @@ def _message(
     actor_type: str = "user",
     actor_id: str = "user-1",
 ) -> AgentMessage:
+    content = {"text": "hello"}
     return AgentMessage(
         message_id="message-1",
         workspace_id="ws-1",
@@ -172,7 +206,11 @@ def _message(
         role=AgentMessageRole.USER.value,
         message_type=AgentMessageType.USER_MESSAGE.value,
         content_schema_version="artifex-agent-message/1.0",
-        content={"text": "hello"},
+        content=content,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-message/1.0",
+            content=content,
+        ),
         actor_type=actor_type,
         actor_id=actor_id,
         created_at=NOW,
@@ -304,6 +342,7 @@ def _claim(
         locked_until=NOW + timedelta(minutes=1),
         reclaimed=checkpoint_head is not None,
         recovery_count=max(0, attempt_count - 1),
+        budget_state=BudgetState().model_dump(mode="json"),
         status=AgentRunStatus.RUNNING,
         checkpoint_head=checkpoint_head,
         supervision_status=AgentSupervisionStatus.ACTIVE,
@@ -412,6 +451,7 @@ def _install_execution_fakes(
             *,
             checkpointer: object,
             authorization_port: object,
+            progress_sink: object,
         ) -> None:
             captures.setdefault("graphs", []).append(
                 (
@@ -421,6 +461,7 @@ def _install_execution_fakes(
                     capabilities,
                     checkpointer,
                     authorization_port,
+                    progress_sink,
                 )
             )
 
@@ -450,7 +491,7 @@ def _install_execution_fakes(
     monkeypatch.setattr(runtime_module, "AgentQueryGraph", _Graph)
 
 
-def test_runner_closes_context_transaction_and_starts_exact_empty_tool_graph(
+def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     factory = _FakeSessionFactory([_row()])
@@ -479,14 +520,15 @@ def test_runner_closes_context_transaction_and_starts_exact_empty_tool_graph(
     assert outcome.budget == _completed_state()["budget_state"]
     assert factory.sessions[0].rollback_count == 1
     assert factory.sessions[0].exited is True
-    graph_planner, registry, _, capabilities, _, authorization_port = captures[
-        "graphs"
-    ][0]
+    graph_planner, registry, _, capabilities, _, authorization_port, progress_sink = (
+        captures["graphs"][0]
+    )
     assert graph_planner is planner
     assert registry is F1B_TOOL_REGISTRY
-    assert len(registry) == 0
+    assert len(registry) == 1
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
+    assert isinstance(progress_sink, PostgresAgentProgressSink)
     request, authorization, checkpoint_config, resume, resume_input = captures["calls"][
         0
     ]
@@ -804,6 +846,33 @@ def test_persisted_input_response_hash_mismatch_is_rejected() -> None:
         )
 
 
+def test_persisted_initial_user_message_hash_mismatch_is_rejected() -> None:
+    message = _message()
+    message.content = {"text": "tampered"}
+
+    with pytest.raises(AgentRuntimeContextError, match="content hash"):
+        runtime_module._run_request(_run(), message, _claim())
+
+
+def test_persisted_run_request_digest_mismatch_is_rejected() -> None:
+    run = _run()
+    run.purpose = "tampered purpose"
+
+    with pytest.raises(AgentRuntimeContextError, match="request digest"):
+        runtime_module._run_request(run, _message(), _claim())
+
+
+def test_persisted_run_restores_effective_reasoning_effort() -> None:
+    run = _run(
+        requested_reasoning_effort=ReasoningEffort.MAX,
+        effective_reasoning_effort=ReasoningEffort.MAX,
+    )
+
+    request = runtime_module._run_request(run, _message(), _claim())
+
+    assert request.reasoning_effort is ReasoningEffort.MAX
+
+
 def test_input_response_checkpoint_binding_allows_retry_but_not_future_head() -> None:
     response = runtime_module._input_response_content(
         _input_response(checkpoint_version=7),
@@ -1071,7 +1140,7 @@ def test_interrupt_without_checkpoint_bound_pending_input_is_rejected() -> None:
         }
     )
 
-    with pytest.raises(AgentRuntimeContextError, match="invalid input wait"):
+    with pytest.raises(AgentRuntimeContextError, match="invalid durable wait"):
         runtime_module._attempt_outcome(
             cast(Any, state),
             checkpoint_head_version=11,

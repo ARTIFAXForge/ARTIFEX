@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, empty_checkpoint
 from langgraph.checkpoint.base.id import uuid6
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.pregel._loop import NULL_TASK_ID
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Interrupt, Send, interrupt
 
@@ -506,6 +507,11 @@ class _InterruptState(TypedDict, total=False):
     answer: str
 
 
+class _AuthorizationInterruptState(TypedDict, total=False):
+    authorization: dict[str, Any]
+    answer: str
+
+
 def test_cross_namespace_interrupt_resume_uses_copied_pending_write() -> None:
     async def run() -> None:
         raw = InMemorySaver()
@@ -566,5 +572,88 @@ def test_cross_namespace_interrupt_resume_uses_copied_pending_write() -> None:
         )
         assert resumed == {"visits": 1, "answer": "yes"}
         assert calls == 2
+
+    asyncio.run(run())
+
+
+def test_cross_namespace_seed_coalesces_stale_authorization_pending_writes() -> None:
+    async def run() -> None:
+        class PoisonedSaver(InMemorySaver):
+            poison_authorization_writes = False
+
+            async def aget_tuple(self, config):
+                checkpoint = await super().aget_tuple(config)
+                if checkpoint is None or not self.poison_authorization_writes:
+                    return checkpoint
+                self.poison_authorization_writes = False
+                return checkpoint._replace(
+                    pending_writes=[
+                        (
+                            NULL_TASK_ID,
+                            "authorization",
+                            {"revision": 2},
+                        ),
+                        (
+                            NULL_TASK_ID,
+                            "authorization",
+                            {"revision": 3},
+                        ),
+                        *(checkpoint.pending_writes or ()),
+                    ]
+                )
+
+        raw = PoisonedSaver()
+        first_port = FakeCheckpointPort(None)
+        first_adapter = FencedCheckpointAdapter(
+            raw,
+            first_port,
+            _fence(1),
+            expected_head_version=None,
+        )
+        first_seed = await first_adapter.bootstrap_attempt(None)
+
+        def pause(state: _AuthorizationInterruptState):
+            answer = interrupt({"question": "continue?"})
+            return {"answer": answer}
+
+        def compile_graph(adapter: FencedCheckpointAdapter):
+            graph = StateGraph(_AuthorizationInterruptState)
+            graph.add_node("pause", pause)
+            graph.add_edge(START, "pause")
+            graph.add_edge("pause", END)
+            return graph.compile(checkpointer=adapter)
+
+        interrupted = await compile_graph(first_adapter).ainvoke(
+            {"authorization": {"revision": 1}},
+            first_seed,
+        )
+        assert "__interrupt__" in interrupted
+        source_id = first_adapter.published_checkpoint_id
+        source_version = first_adapter.published_head_version
+        assert source_id is not None
+        assert source_version is not None
+        raw.poison_authorization_writes = True
+
+        second_port = FakeCheckpointPort(source_version)
+        second_adapter = FencedCheckpointAdapter(
+            raw,
+            second_port,
+            _fence(2),
+            expected_head_version=source_version,
+        )
+        second_seed = await second_adapter.bootstrap_attempt(
+            AuthoritativeCheckpointHead(
+                namespace=first_adapter.physical_root_namespace,
+                checkpoint_id=source_id,
+                attempt_count=1,
+                version=source_version,
+            )
+        )
+        resumed = await compile_graph(second_adapter).ainvoke(
+            Command(resume="yes"),
+            second_seed,
+        )
+        assert resumed["answer"] == "yes"
+        assert resumed["authorization"] == {"revision": 3}
 
     asyncio.run(run())

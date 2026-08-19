@@ -1,9 +1,9 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
-from typing import cast
+from typing import Annotated, cast
 
 import httpx2
-from dishka import Provider, Scope, provide
+from dishka import FromComponent, Provider, Scope, provide
 from fastapi import Request
 from loguru import logger
 from neo4j import (
@@ -25,7 +25,12 @@ from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
 )
+from artifex.agent.action_service import AgentActionService
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
+from artifex.agent.failure_summary import (
+    AgentFailureSummaryGenerator,
+    LLMAgentFailureSummaryGenerator,
+)
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.runtime import DurableAgentGraphRunner
 from artifex.agent.stream import (
@@ -37,6 +42,7 @@ from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
+from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     AuthService,
@@ -59,10 +65,15 @@ from artifex.identity.sso_providers import (
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
 from artifex.llm import (
+    LLM_AGENT_COMPONENT,
     LLMCapacityLimiter,
+    LLM_JOB_COMPONENT,
+    LLM_RESUME_COMPONENT,
     OpenAIEmbeddingProvider,
     StructuredLLMRuntime,
+    build_llm_model_settings,
     create_llm_runtime,
+    model_reasoning_profile,
 )
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
@@ -73,9 +84,9 @@ from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
+from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.job_service import JobService
-from artifex.ontology.review_workflow import ReviewWorkflowService
-from artifex.ontology.resume_skill_review import ResumeSkillReviewService
+from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
@@ -94,14 +105,15 @@ from artifex.storage.postgres import (
 from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
+from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
-from artifex.storage.postgres.review_workflow import ReviewWorkflowRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
@@ -350,6 +362,42 @@ class AppProvider(Provider):
             await session.close()
 
     @provide(scope=Scope.REQUEST)
+    def provide_extraction_repository(
+        self,
+        session: AsyncSession,
+    ) -> ExtractionRepository:
+        return ExtractionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_extraction_revision_service(
+        self,
+        session: AsyncSession,
+        repository: ExtractionRepository,
+        audit_repository: AuditLogRepository,
+        outbox_repository: OutboxRepository,
+    ) -> ExtractionRevisionService:
+        return ExtractionRevisionService(
+            session,
+            repository,
+            audit_repository,
+            outbox_repository,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_extraction_revision_service_factory(
+        self,
+    ) -> Callable[[AsyncSession], ExtractionRevisionService]:
+        def factory(session: AsyncSession) -> ExtractionRevisionService:
+            return ExtractionRevisionService(
+                session,
+                ExtractionRepository(session),
+                AuditLogRepository(session),
+                OutboxRepository(session),
+            )
+
+        return factory
+
+    @provide(scope=Scope.REQUEST)
     def provide_data_source_repository(
         self,
         session: AsyncSession,
@@ -456,6 +504,13 @@ class AppProvider(Provider):
         return AgentControlRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_agent_action_repository(
+        self,
+        session: AsyncSession,
+    ) -> AgentActionRepository:
+        return AgentActionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_audit_log_repository(
         self,
         session: AsyncSession,
@@ -468,13 +523,6 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> SkillRepository:
         return SkillRepository(session)
-
-    @provide(scope=Scope.REQUEST)
-    def provide_review_workflow_repository(
-        self,
-        session: AsyncSession,
-    ) -> ReviewWorkflowRepository:
-        return ReviewWorkflowRepository(session)
 
     @provide(scope=Scope.REQUEST)
     def provide_resume_repository(self, session: AsyncSession) -> ResumeRepository:
@@ -501,8 +549,37 @@ class AppProvider(Provider):
         repository: AgentControlRepository,
         outbox_repository: OutboxRepository,
         readiness: AgentRuntimeReadiness,
+        settings: Settings,
     ) -> RunControlService:
-        return RunControlService(repository, outbox_repository, readiness)
+        reasoning_profile = model_reasoning_profile(settings, profile="agent")
+        return RunControlService(
+            repository,
+            outbox_repository,
+            readiness,
+            default_reasoning_effort=reasoning_profile.default_effort,
+            supported_reasoning_efforts=reasoning_profile.supported_efforts,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_agent_action_service(
+        self,
+        repository: AgentActionRepository,
+        control_repository: AgentControlRepository,
+        outbox_repository: OutboxRepository,
+        session: AsyncSession,
+        readiness: AgentRuntimeReadiness,
+        settings: Settings,
+    ) -> AgentActionService:
+        return AgentActionService(
+            repository,
+            control_repository,
+            outbox_repository,
+            session,
+            readiness,
+            environment=settings.environment,
+            auth_mode=settings.auth_mode,
+            dev_workspace_id=settings.auth_dev_workspace_id,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_agent_workspace_event_query_service(
@@ -533,8 +610,9 @@ class AppProvider(Provider):
         self,
         repository: JobRepository,
         session: AsyncSession,
+        outbox_repository: OutboxRepository,
     ) -> JobService:
-        return JobService(repository, session)
+        return JobService(repository, session, outbox_repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_matching_service(
@@ -564,19 +642,6 @@ class AppProvider(Provider):
         return SkillService(repository, audit_repository, outbox_repository)
 
     @provide(scope=Scope.REQUEST)
-    def provide_review_workflow_service(
-        self,
-        repository: ReviewWorkflowRepository,
-        audit_repository: AuditLogRepository,
-        outbox_repository: OutboxRepository,
-    ) -> ReviewWorkflowService:
-        return ReviewWorkflowService(
-            repository,
-            audit_repository,
-            outbox_repository,
-        )
-
-    @provide(scope=Scope.REQUEST)
     def provide_audit_log_service(
         self,
         repository: AuditLogRepository,
@@ -601,13 +666,12 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
-    def provide_resume_skill_review_service(
+    def provide_resume_skill_service(
         self,
         repository: ResumeRepository,
-        audit_repository: AuditLogRepository,
         session: AsyncSession,
-    ) -> ResumeSkillReviewService:
-        return ResumeSkillReviewService(repository, audit_repository, session)
+    ) -> ResumeSkillService:
+        return ResumeSkillService(repository, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_graph_service(
@@ -625,7 +689,10 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_job_posting_extractor(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_COMPONENT),
+        ],
         settings: Settings,
     ) -> JobPostingExtractor:
         return JobPostingExtractor(llm_runtime, settings)
@@ -633,7 +700,10 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_resume_extractor(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
         settings: Settings,
     ) -> ResumeExtractor:
         return ResumeExtractor(llm_runtime, settings)
@@ -648,7 +718,10 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_skill_abstain_reviewer(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> SkillAbstainReviewer:
@@ -673,6 +746,9 @@ class AppProvider(Provider):
         settings: Settings,
         skill_resolution_worker: SkillResolutionWorker,
         llm_capacity_limiter: LLMCapacityLimiter,
+        extraction_revision_service_factory: Callable[
+            [AsyncSession], ExtractionRevisionService
+        ],
     ) -> ImportWorker:
         return ImportWorker(
             session_factory,
@@ -680,6 +756,7 @@ class AppProvider(Provider):
             settings,
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
+            extraction_revision_service_factory=extraction_revision_service_factory,
         )
 
     @provide(scope=Scope.APP)
@@ -730,17 +807,39 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
+    def provide_graph_projection_worker(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        neo4j_session_factory: Neo4jSessionFactory,
+        settings: Settings,
+    ) -> GraphProjectionWorker:
+        return GraphProjectionWorker(
+            postgres_session_factory,
+            neo4j_session_factory,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
     def provide_agent_turn_planner(
         self,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
         llm_capacity_limiter: LLMCapacityLimiter,
         settings: Settings,
     ) -> AgentTurnPlanner:
+        llm_config = settings.llm_profile("agent")
         return StructuredAgentTurnPlanner(
             llm_runtime,
             llm_capacity_limiter,
-            timeout_seconds=settings.llm_timeout_seconds,
-            retries=settings.llm_max_retries,
+            timeout_seconds=llm_config.timeout_seconds,
+            retries=llm_config.max_retries,
+            model_settings=build_llm_model_settings(llm_config),
+            reasoning_settings_factory=lambda effort: build_llm_model_settings(
+                llm_config,
+                reasoning_effort=effort,
+            ),
         )
 
     @provide(scope=Scope.APP)
@@ -759,10 +858,18 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
+    def provide_agent_failure_summary_generator(
+        self,
+        planner: AgentTurnPlanner,
+    ) -> AgentFailureSummaryGenerator:
+        return LLMAgentFailureSummaryGenerator(planner)
+
+    @provide(scope=Scope.APP)
     def provide_agent_worker(
         self,
         session_factory: AsyncSessionFactory,
         graph_runner: GraphAttemptRunner,
+        failure_summary_generator: AgentFailureSummaryGenerator,
         settings: Settings,
     ) -> AgentWorker:
         return AgentWorker(
@@ -779,6 +886,7 @@ class AppProvider(Provider):
             max_recoveries=settings.agent_run_max_recoveries,
             retry_base_seconds=settings.agent_retry_base_seconds,
             retry_max_seconds=settings.agent_retry_max_seconds,
+            failure_summary_generator=failure_summary_generator,
         )
 
     @provide(scope=Scope.APP)
@@ -788,6 +896,57 @@ class AppProvider(Provider):
     ) -> AsyncIterator[StructuredLLMRuntime]:
         runtime = create_llm_runtime(settings)
 
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_COMPONENT),
+        ],
+    )
+    async def provide_job_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("job"))
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
+    )
+    async def provide_resume_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("resume"))
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+    )
+    async def provide_agent_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("agent"))
         try:
             yield runtime
         finally:
@@ -875,7 +1034,10 @@ class AppProvider(Provider):
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        llm_runtime: StructuredLLMRuntime,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
         settings: Settings,

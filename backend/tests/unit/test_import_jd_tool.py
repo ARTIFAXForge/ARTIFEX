@@ -66,9 +66,9 @@ def test_load_payload_accepts_frontend_array_and_generates_external_id(
 
     assert payload.source_id == "src_manual"
     assert payload.items[0]["external_id"].startswith("jd_")
-    assert payload.items[0]["title"] == "AI Engineer"
-    assert payload.items[0]["raw_text"] == "Build AI systems"
-    assert payload.items[0]["company"] == "Example"
+    assert payload.items[0]["raw_jd"] == "AI Engineer\nBuild AI systems"
+    assert "title" not in payload.items[0]
+    assert "company" not in payload.items[0]
 
 
 def test_load_payload_extracts_title_from_raw_text_item(tmp_path: Path) -> None:
@@ -86,10 +86,8 @@ def test_load_payload_extracts_title_from_raw_text_item(tmp_path: Path) -> None:
 
     payload = tool.load_import_payload(path, "src_manual")
 
-    assert payload.items[0]["title"] == "AI Engineer"
-    assert (
-        payload.items[0]["raw_text"]
-        == "Responsibilities: Build AI systems.\nRequirements: Python."
+    assert payload.items[0]["raw_jd"] == (
+        "AI Engineer\nResponsibilities: Build AI systems.\nRequirements: Python."
     )
 
 
@@ -112,9 +110,8 @@ def test_load_payload_extracts_title_from_content_field(tmp_path: Path) -> None:
     payload = tool.load_import_payload(path, "src_manual")
 
     assert payload.items[0]["external_id"] == "job_001"
-    assert payload.items[0]["title"] == "Data Engineer"
-    assert payload.items[0]["raw_text"] == "Build data pipelines.\nUse SQL."
-    assert payload.items[0]["company"] == "Example"
+    assert payload.items[0]["raw_jd"] == "Data Engineer\nBuild data pipelines.\nUse SQL."
+    assert "company" not in payload.items[0]
 
 
 def test_load_payload_uses_content_as_raw_text_when_title_exists(
@@ -137,8 +134,7 @@ def test_load_payload_uses_content_as_raw_text_when_title_exists(
 
     payload = tool.load_import_payload(path, "src_manual")
 
-    assert payload.items[0]["title"] == "Data Engineer"
-    assert payload.items[0]["raw_text"] == "Build data pipelines.\nUse SQL."
+    assert payload.items[0]["raw_jd"] == "Data Engineer\nBuild data pipelines.\nUse SQL."
 
 
 def test_load_payload_composes_raw_text_from_structured_job_export(
@@ -173,15 +169,15 @@ def test_load_payload_composes_raw_text_from_structured_job_export(
 
     item = payload.items[0]
     assert item["external_id"] == "tencent_001"
-    assert item["title"] == "Content Creator"
-    assert item["company"] == "Tencent"
-    assert item["location"] == "Shenzhen"
+    assert item["raw_jd"].startswith("Content Creator\n")
+    assert "company" not in item
+    assert "location" not in item
     assert item["url"] == "https://join.qq.com/post_detail.html?postid=001"
     assert item["published_at"] == "2026-06-01"
-    assert "title:" not in item["raw_text"]
-    assert "id: tencent_001" in item["raw_text"]
-    assert "responsibilities:\nPlan content.\nEdit videos." in item["raw_text"]
-    assert "detail: Responsibilities:\nPlan content." in item["raw_text"]
+    assert "title:" not in item["raw_jd"]
+    assert "id: tencent_001" in item["raw_jd"]
+    assert "responsibilities:\nPlan content.\nEdit videos." in item["raw_jd"]
+    assert "detail: Responsibilities:\nPlan content." in item["raw_jd"]
 
 
 def test_load_payload_accepts_object_with_source_id(tmp_path: Path) -> None:
@@ -261,8 +257,7 @@ def test_submit_import_posts_to_job_postings_endpoint(
         items=[
             {
                 "external_id": "job_001",
-                "title": "AI Engineer",
-                "raw_text": "Build AI systems.",
+                "raw_jd": "AI Engineer\nBuild AI systems.",
             }
         ],
     )

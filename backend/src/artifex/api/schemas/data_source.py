@@ -81,19 +81,12 @@ DataSourceRead = DataSource
 
 
 class RawJobPostingInput(BaseModel):
+    """One JD source record; external_id is source identity, not job_number."""
+
     external_id: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1)
     ]
-    title: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
-    ]
-    company: Annotated[
-        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
-    ] = None
-    location: Annotated[
-        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-    ] = None
-    raw_text: NonEmptyString
+    raw_jd: NonEmptyString
     url: AnyHttpUrl | None = None
     published_at: datetime | None = None
 

@@ -96,7 +96,13 @@ def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
         "204",
         "404",
     }
-    assert "delete" not in paths["/resume-skill-candidates/{candidate_id}/reject"]
+    assert paths["/resumes/{resume_id}/archive"]["post"]["operationId"] == "archiveResume"
+    assert paths["/fields/{code}/unarchive"]["post"]["operationId"] == "unarchiveOccupationField"
+    assert paths["/jobs/{job_id}/unarchive"]["post"]["operationId"] == "unarchiveJob"
+    assert paths["/skills/{skill_id}/unarchive"]["post"]["operationId"] == "unarchiveSkill"
+    assert paths["/resumes/{resume_id}/unarchive"]["post"]["operationId"] == "unarchiveResume"
+    assert paths["/resume-skills/{resume_skill_id}/unarchive"]["post"]["operationId"] == "unarchiveResumeSkill"
+    assert "/resume-skill-candidates" not in paths
 
 
 def test_created_api_key_schema_allows_its_one_time_token() -> None:
@@ -144,6 +150,13 @@ EXAMPLE_CASES = [
     ("resume", "resume.schema.json", "resume-parse.json", ("data",), False),
     ("job_graph", "graph.schema.json", "job-graph.json", ("data",), False),
     ("field_graph", "graph.schema.json", "field-graph.json", ("data",), False),
+    (
+        "extraction_revision",
+        "extraction-revision.schema.json",
+        "extraction-current.json",
+        ("data",),
+        False,
+    ),
 ]
 
 
@@ -321,6 +334,8 @@ def test_job_extraction_rejects_downstream_generated_ids() -> None:
     result = load_json(ROOT / "backend/tests/fixtures/job_extraction_result.json")
     validator = Draft202012Validator(schema)
 
+    assert "job_number" not in schema["properties"]
+
     result_with_job_id = deepcopy(result)
     result_with_job_id["job_id"] = "job_generated_downstream"
     result_with_skill_id = deepcopy(result)
@@ -328,6 +343,36 @@ def test_job_extraction_rejects_downstream_generated_ids() -> None:
 
     assert list(validator.iter_errors(result_with_job_id))
     assert list(validator.iter_errors(result_with_skill_id))
+
+
+def test_job_create_import_update_contracts_keep_job_number_read_only() -> None:
+    schemas = load_openapi_schemas()
+    raw_import = schemas["RawJobPostingInput"]
+    create_request = schemas["CreateJobRequest"]
+    update_request = schemas["UpdateJobRequest"]
+    summary = schemas["JobSummary"]
+    mutation = schemas["JobMutationResponse"]["allOf"][1]["properties"]["data"]
+    note_mutation = schemas["JobNoteMutationResponse"]["allOf"][1]["properties"]["data"]
+
+    assert raw_import["required"] == ["external_id", "raw_jd"]
+    assert set(raw_import["properties"]) == {
+        "external_id",
+        "raw_jd",
+        "url",
+        "published_at",
+    }
+    assert "job_number" not in create_request["properties"]
+    assert "job_number" not in create_request.get("required", [])
+    assert set(update_request["properties"]) == {"note"}
+    assert update_request["required"] == ["note"]
+    assert "job_number" not in update_request["properties"]
+    assert note_mutation["required"] == ["job_id", "job_number", "note"]
+    assert note_mutation["properties"]["job_number"]["readOnly"] is True
+
+    assert summary["properties"]["job_number"]["readOnly"] is True
+    assert summary["properties"]["note"]["type"] == ["string", "null"]
+    assert mutation["properties"]["job_number"]["readOnly"] is True
+    assert mutation["properties"]["note"]["type"] == ["string", "null"]
 
 
 def test_job_extraction_requires_evidence_for_model_conclusions() -> None:
@@ -381,17 +426,16 @@ def test_job_skill_inputs_own_their_evidence() -> None:
     assert job_skill_output["properties"]["evidence_ids"]["minItems"] == 1
     assert job_skill_output["properties"]["evidence_ids"]["uniqueItems"] is True
 
-    for request_name in ("CreateJobRequest", "UpdateJobRequest"):
-        request = schemas[request_name]
-        assert "evidence_ids" not in request["properties"]
-        assert "required_skill_ids" not in request["properties"]
-        assert "preferred_skill_ids" not in request["properties"]
-        assert request["properties"]["required_skills"]["items"]["$ref"].endswith(
-            "/JobSkillInput"
-        )
-        assert request["properties"]["preferred_skills"]["items"]["$ref"].endswith(
-            "/JobSkillInput"
-        )
+    request = schemas["CreateJobRequest"]
+    assert "evidence_ids" not in request["properties"]
+    assert "required_skill_ids" not in request["properties"]
+    assert "preferred_skill_ids" not in request["properties"]
+    assert request["properties"]["required_skills"]["items"]["$ref"].endswith(
+        "/JobSkillInput"
+    )
+    assert request["properties"]["preferred_skills"]["items"]["$ref"].endswith(
+        "/JobSkillInput"
+    )
 
 
 def test_skill_merge_contract_is_deterministic() -> None:
@@ -436,6 +480,13 @@ def test_skill_and_job_reference_errors_are_explicit() -> None:
         "404",
         "409",
     }
+    patch = paths["/jobs/{job_id}"]["patch"]
+    assert patch["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/UpdateJobRequest"
+    )
+    assert patch["responses"]["200"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/JobNoteMutationResponse")
 
 
 OPENAPI_EXAMPLE_CASES = [
@@ -445,6 +496,9 @@ OPENAPI_EXAMPLE_CASES = [
     ("AgentRunResponse", "agent-run-accepted.json"),
     ("SubmitAgentMessageRequest", "agent-message-submit-request.json"),
     ("AgentRunResponse", "agent-message-accepted.json"),
+    ("HumanActionDecisionRequest", "agent-action-decision-request.json"),
+    ("AgentActionResponse", "agent-action-waiting.json"),
+    ("AgentActionResponse", "agent-action-approved.json"),
     ("AgentMessagePageResponse", "agent-session-messages.json"),
     ("AgentRunEventPageResponse", "agent-run-events.json"),
     ("AgentWorkspaceEventPageResponse", "agent-workspace-events.json"),
@@ -452,8 +506,12 @@ OPENAPI_EXAMPLE_CASES = [
     ("AgentEventFrame", "agent-stream-event.json"),
     ("AgentResyncRequiredFrame", "agent-stream-resync-required.json"),
     ("CreateJobRequest", "job-create-request.json"),
+    ("UpdateJobRequest", "job-note-update-request.json"),
     ("JobMutationResponse", "job-create-response.json"),
+    ("JobNoteMutationResponse", "job-note-update-response.json"),
     ("JobDetailResponse", "job-detail.json"),
+    ("ExtractionCurrentResponse", "extraction-current.json"),
+    ("ExtractionMutationRequest", "extraction-update-request.json"),
     (
         "EmergingJobCandidateDetailResponse",
         "emerging-job-candidate-detail.json",
@@ -463,16 +521,6 @@ OPENAPI_EXAMPLE_CASES = [
     ("SkillMutationResponse", "skill-create-response.json"),
     ("MergeSkillsRequest", "skill-merge-request.json"),
     ("MergeSkillsResponse", "skill-merge-response.json"),
-    ("ReviewItemListResponse", "review-item-list.json"),
-    ("ReviewTransitionResponse", "review-transition-response.json"),
-    (
-        "ResumeSkillCandidateListResponse",
-        "resume-skill-candidate-list.json",
-    ),
-    (
-        "ResumeSkillCandidateResponse",
-        "resume-skill-candidate-review-response.json",
-    ),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
 ]

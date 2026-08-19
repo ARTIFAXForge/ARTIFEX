@@ -1,0 +1,28 @@
+{
+  "payload": {
+    "title": "高级 Python 后端开发工程师",
+    "field": "software_development",
+    "level": "senior",
+    "definition": {
+      "text": "负责后端服务设计、开发和维护。",
+      "confidence": 1,
+      "evidence_ids": ["ev_1"]
+    },
+    "responsibilities": [],
+    "application_scenarios": [],
+    "skills": [
+      {
+        "skill_id": "skill_python",
+        "name": "Python",
+        "required": true,
+        "weight": 0.9,
+        "confidence": 0.95,
+        "evidence_ids": ["ev_1"],
+        "category": "software_development"
+      }
+    ],
+    "overall_confidence": 1,
+    "warnings": []
+  },
+  "reason": "修正岗位等级"
+}

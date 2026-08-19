@@ -31,6 +31,14 @@ from artifex.agent.control import (
     RunControlService,
     SubmitAgentMessageCommand,
 )
+from artifex.agent.action_service import (
+    AgentActionConflictError,
+    AgentActionIdempotencyConflictError,
+    AgentActionNotFoundError,
+    AgentActionPermissionError,
+    AgentActionService,
+    HumanActionDecisionCommand,
+)
 from artifex.agent.stream import (
     AgentWorkspaceEventQueryService,
     AgentWorkspaceEventReader,
@@ -39,6 +47,8 @@ from artifex.agent.stream import (
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.agent import (
+    AgentActionData,
+    AgentActionResponse,
     AgentMessageData,
     AgentMessagePageData,
     AgentMessagePageResponse,
@@ -59,6 +69,7 @@ from artifex.api.schemas.agent import (
     AgentWorkspaceEventPageResponse,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
+    HumanActionDecisionRequest,
     SubmitAgentMessageRequest,
 )
 from artifex.api.schemas.data_source import ErrorResponse
@@ -76,6 +87,8 @@ router = APIRouter(
 _STREAM_SCHEMA_VERSION = "artifex-agent-stream/1.0"
 _STREAM_HEARTBEAT_INTERVAL_MS = 30_000
 _STREAM_POLL_INTERVAL_SECONDS = 0.5
+_STREAM_MAX_POLL_INTERVAL_SECONDS = 5.0
+_STREAM_AUTHORIZATION_INTERVAL_SECONDS = 30.0
 _STREAM_PAGE_SIZE = 200
 
 validation_error_response = {
@@ -95,6 +108,10 @@ conflict_response = {
 unavailable_response = {
     "model": ErrorResponse,
     "description": "Agent 暂停接收新的 Run",
+}
+action_unavailable_response = {
+    "model": ErrorResponse,
+    "description": "Agent 暂停接收新的 Action Decision",
 }
 input_conflict_response = {
     "model": ErrorResponse,
@@ -189,6 +206,12 @@ async def list_agent_session_messages(
 @router.get(
     "/events",
     operation_id="listAgentWorkspaceEvents",
+    summary="按 Workspace 全局序号重放本人 Agent 事件",
+    description=(
+        "仅返回当前登录主体创建的 Run 事件。stream_sequence 仍是 Workspace "
+        "全局游标，因此仅跳过其他主体事件的页面也会推进 next_after_sequence，"
+        "调用方必须按返回游标继续恢复。该接口不用于周期轮询。"
+    ),
     response_model=AgentWorkspaceEventPageResponse,
     responses=validation_error_response,
 )
@@ -203,9 +226,11 @@ async def list_agent_workspace_events(
     after_sequence: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=200),
 ) -> dict[str, object]:
-    _, workspace = _request_identity(request)
+    principal, workspace = _request_identity(request)
     result = await service.list_events(
         workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
         after_sequence=after_sequence,
         limit=limit,
     )
@@ -237,7 +262,7 @@ async def stream_agent_workspace_events(
         allow_development=True,
     )
     try:
-        await authorizer.authorize(
+        principal, _ = await authorizer.authorize(
             websocket,
             requirement,
             workspace_id=workspace_id,
@@ -249,11 +274,29 @@ async def stream_agent_workspace_events(
         )
         return
 
+    async def reauthorize() -> None:
+        current, _ = await authorizer.authorize(
+            websocket,
+            requirement,
+            workspace_id=workspace_id,
+        )
+        if (
+            current.audit_actor_type != principal.audit_actor_type
+            or current.actor_id != principal.actor_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="WebSocket 身份已变化",
+            )
+
     await _serve_agent_event_downlink(
         websocket,
         reader=reader,
         workspace_id=workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
         after_sequence=after_sequence,
+        reauthorize=reauthorize,
     )
 
 
@@ -297,6 +340,7 @@ async def create_agent_run(
                 workflow_version=payload.workflow_version,
                 purpose=payload.purpose,
                 mode=payload.mode,
+                reasoning_effort=payload.reasoning_effort,
                 user_message=payload.user_message,
                 request_id=request_id_var.get() or None,
                 budget=payload.budget,
@@ -357,6 +401,133 @@ async def get_agent_run(
             status.HTTP_404_NOT_FOUND, "AGENT_RUN_NOT_FOUND", "Agent Run 不存在"
         )
     return _run_response(result)
+
+
+@router.get(
+    "/actions/{action_id}",
+    operation_id="getAgentAction",
+    summary="查询本人 Agent Action",
+    description=(
+        "返回待审批 Tool 调用的脱敏摘要、精确版本和摘要绑定；不暴露原始内部载荷。"
+    ),
+    response_model=AgentActionResponse,
+    responses={status.HTTP_404_NOT_FOUND: not_found_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_action(
+    action_id: str,
+    request: Request,
+    service: FromDishka[AgentActionService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.get_action(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            action_id=action_id,
+        )
+    except AgentActionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_ACTION_NOT_FOUND",
+            "Agent Action 不存在",
+        )
+    data = AgentActionData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/actions/{action_id}/decision",
+    operation_id="decideAgentAction",
+    summary="审批本人 Agent Action",
+    description=(
+        "提交正式 Human Decision。请求必须绑定当前 Action 版本和 SHA-256 摘要；"
+        "服务端重新校验本人身份、agent.run、Tool 业务权限和持久化契约后，"
+        "在同一事务写入 Decision、RunEvent 与 Outbox。审批成功不直接在 HTTP 请求中执行 Tool。"
+    ),
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AgentActionResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: not_found_response,
+        status.HTTP_409_CONFLICT: conflict_response,
+        status.HTTP_503_SERVICE_UNAVAILABLE: action_unavailable_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    Permission.DATA_MANAGE,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def decide_agent_action(
+    action_id: str,
+    payload: HumanActionDecisionRequest,
+    request: Request,
+    service: FromDishka[AgentActionService],
+    idempotency_key: Annotated[
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=200,
+            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        ),
+    ],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.decide(
+            HumanActionDecisionCommand(
+                workspace_id=workspace.workspace_id,
+                actor_type=principal.audit_actor_type,
+                actor_id=principal.actor_id,
+                action_id=action_id,
+                outcome=payload.outcome,
+                expected_action_digest=payload.expected_action_digest,
+                expected_action_version=payload.expected_action_version,
+                idempotency_key=idempotency_key,
+                reason=payload.reason,
+                request_id=request_id_var.get() or None,
+            )
+        )
+    except AgentActionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_ACTION_NOT_FOUND",
+            "Agent Action 不存在",
+        )
+    except AgentActionIdempotencyConflictError:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_DECISION_IDEMPOTENCY_CONFLICT",
+            "幂等键已用于不同的 Action Decision",
+        )
+    except AgentActionConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_ACTION_STATE_CONFLICT",
+            str(error) or "Action 当前状态不允许审批",
+        )
+    except AgentActionPermissionError as error:
+        return _error(
+            status.HTTP_403_FORBIDDEN,
+            "AGENT_ACTION_PERMISSION_DENIED",
+            str(error) or "当前主体无权审批该 Action",
+        )
+    except AgentRunsUnavailableError:
+        return _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "AGENT_RUNS_UNAVAILABLE",
+            "Agent 当前暂停接收 Action Decision",
+        )
+    data = AgentActionData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.post(
@@ -631,7 +802,13 @@ async def _serve_agent_event_downlink(
     *,
     reader: AgentWorkspaceEventReader,
     workspace_id: str,
+    actor_type: str,
+    actor_id: str,
     after_sequence: int,
+    reauthorize: Callable[[], Awaitable[None]] | None = None,
+    authorization_interval_seconds: float = _STREAM_AUTHORIZATION_INTERVAL_SECONDS,
+    poll_interval_seconds: float = _STREAM_POLL_INTERVAL_SECONDS,
+    maximum_poll_interval_seconds: float = _STREAM_MAX_POLL_INTERVAL_SECONDS,
 ) -> None:
     try:
         await websocket.accept()
@@ -662,12 +839,23 @@ async def _serve_agent_event_downlink(
 
         cursor = after_sequence
         loop = asyncio.get_running_loop()
+        known_head_sequence = bounds.head_sequence
         next_heartbeat_at = loop.time() + (
             _STREAM_HEARTBEAT_INTERVAL_MS / 1_000
         )
+        next_authorization_at = loop.time() + authorization_interval_seconds
+        current_poll_interval = poll_interval_seconds
         while True:
+            now = loop.time()
+            if reauthorize is not None and now >= next_authorization_at:
+                await reauthorize()
+                next_authorization_at = now + authorization_interval_seconds
+
+            previous_cursor = cursor
             page = await reader.list_events(
                 workspace_id=workspace_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
                 after_sequence=cursor,
                 limit=_STREAM_PAGE_SIZE,
             )
@@ -681,15 +869,21 @@ async def _serve_agent_event_downlink(
                     event=event_data,
                 )
                 await websocket.send_json(frame.model_dump(mode="json"))
-                cursor = event.stream_sequence
+            cursor = page.next_after_sequence
+            known_head_sequence = max(
+                known_head_sequence,
+                page.head_sequence,
+                cursor,
+            )
             if page.has_more:
+                current_poll_interval = poll_interval_seconds
                 continue
 
             now = loop.time()
             if now >= next_heartbeat_at:
                 heartbeat = AgentHeartbeatFrame(
                     schema_version=_STREAM_SCHEMA_VERSION,
-                    head_sequence=page.head_sequence,
+                    head_sequence=known_head_sequence,
                     sent_at=datetime.now(UTC),
                 )
                 await websocket.send_json(heartbeat.model_dump(mode="json"))
@@ -699,9 +893,16 @@ async def _serve_agent_event_downlink(
 
             message = await _receive_websocket_message(
                 websocket,
-                timeout=_STREAM_POLL_INTERVAL_SECONDS,
+                timeout=current_poll_interval,
             )
             if message is None:
+                if page.items or cursor > previous_cursor:
+                    current_poll_interval = poll_interval_seconds
+                else:
+                    current_poll_interval = min(
+                        maximum_poll_interval_seconds,
+                        current_poll_interval * 2,
+                    )
                 continue
             if message.get("type") == "websocket.disconnect":
                 return
@@ -709,6 +910,14 @@ async def _serve_agent_event_downlink(
             return
     except WebSocketDisconnect:
         return
+    except HTTPException as error:
+        try:
+            await websocket.close(
+                code=_websocket_auth_close_code(error.status_code),
+                reason=str(error.detail)[:123],
+            )
+        except RuntimeError:
+            pass
     except Exception:
         try:
             await websocket.close(code=1011, reason="event stream unavailable")

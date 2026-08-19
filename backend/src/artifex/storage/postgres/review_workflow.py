@@ -50,6 +50,7 @@ class ReviewWorkflowRepository:
                 )
                 .join(Job, Job.job_id == JobVersion.job_id)
                 .where(
+                    Job.current_extraction_revision_id.is_(None),
                     or_(
                         JobVersion.version == Job.current_version,
                         and_(
@@ -144,7 +145,10 @@ class ReviewWorkflowRepository:
             await self._session.execute(
                 select(JobVersion, Job)
                 .join(Job, Job.job_id == JobVersion.job_id)
-                .where(JobVersion.job_version_id == job_version_id)
+                .where(
+                    JobVersion.job_version_id == job_version_id,
+                    Job.current_extraction_revision_id.is_(None),
+                )
                 .with_for_update()
             )
         ).one_or_none()

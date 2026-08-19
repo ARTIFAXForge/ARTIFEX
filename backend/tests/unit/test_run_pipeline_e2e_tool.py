@@ -66,23 +66,11 @@ def test_cleanup_script_headers_document_usage(
     assert "run_pipeline_e2e.py" in module_doc
 
 
-def test_actions_to_publish_cover_supported_review_states() -> None:
+def test_pipeline_e2e_has_no_review_transition_helper() -> None:
     tool = load_tool()
 
-    assert tool.actions_to_publish("draft") == (
-        ("submit", "draft"),
-        ("approve", "needs_review"),
-        ("publish", "approved"),
-    )
-    assert tool.actions_to_publish("needs_review")[-1] == (
-        "publish",
-        "approved",
-    )
-    assert tool.actions_to_publish("approved") == (("publish", "approved"),)
-    assert tool.actions_to_publish("published") == ()
-
-    with pytest.raises(tool.PipelineE2EError, match="无法自动发布"):
-        tool.actions_to_publish("archived")
+    assert not hasattr(tool, "actions_to_publish")
+    assert not hasattr(tool, "publish_resource")
 
 
 @pytest.mark.parametrize("environment", ["production", " PROD ", "Production"])
@@ -282,9 +270,7 @@ def test_normalize_jsonl_record_uses_annotation_text_unchanged() -> None:
 
     assert item == {
         "external_id": "artifex-pipeline-e2e-run-001-0001",
-        "title": "GIS开发工程师",
-        "raw_text": "GIS开发工程师\n负责 GIS 系统开发。",
-        "company": "Example",
+        "raw_jd": "GIS开发工程师\n负责 GIS 系统开发。",
     }
 
 
@@ -314,10 +300,7 @@ def test_build_job_from_jsonl_keeps_supported_fields_and_original_text(
     assert items == [
         {
             "external_id": "artifex-pipeline-e2e-run-002-0001",
-            "title": "数据工程师",
-            "raw_text": "使用 Python 构建数据管道。",
-            "company": "Example",
-            "location": "Shanghai",
+            "raw_jd": "数据工程师\n使用 Python 构建数据管道。",
         }
     ]
     assert metadata["kind"] == "jsonl"
@@ -343,9 +326,9 @@ def test_build_job_inputs_supports_legacy_json_and_validates_jsonl_records(
 
     items, metadata = tool.build_job_inputs("run-003", legacy_path)
 
-    assert [item["title"] for item in items] == [
-        "旧版数据工程师",
-        "旧版后端工程师",
+    assert [item["raw_jd"] for item in items] == [
+        "旧版数据工程师\n负责数据管道",
+        "旧版后端工程师\n负责 API 开发",
     ]
     assert metadata["kind"] == "legacy_json"
     assert metadata["line_count"] == 2
@@ -1770,36 +1753,6 @@ def test_import_retry_refreshes_merged_skill_before_publish(
         ),
     }
 
-    class FakeReviewApi:
-        def __init__(self) -> None:
-            self.paths: list[str] = []
-
-        def request(
-            self,
-            method: str,
-            path: str,
-            *,
-            json_body: dict[str, object],
-        ) -> dict[str, object]:
-            assert method == "POST"
-            assert set(json_body) == {"action", "expected_status"}
-            if source_skill.resource_id in path:
-                raise tool.PipelineE2EError("REVIEW_STATUS_CONFLICT")
-            assert target_skill.resource_id in path
-            self.paths.append(path)
-            return {"status": json_body["action"]}
-
-    review_api = FakeReviewApi()
-    for skill in unique_skills:
-        tool.publish_resource(
-            review_api,
-            resource_type="skill",
-            resource_id=skill.resource_id,
-            initial_status=skill.status,
-        )
-
-    assert len(review_api.paths) == 3
-    assert all(source_skill.resource_id not in path for path in review_api.paths)
 
 
 def test_import_attempts_preserve_failures_when_retries_are_exhausted(

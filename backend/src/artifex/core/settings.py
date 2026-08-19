@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 
 from pydantic import (
     AliasChoices,
+    BaseModel,
+    ConfigDict,
     Field,
     SecretStr,
     field_validator,
@@ -13,6 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from artifex.core.auth_error_codes import AuthErrorCode
 from artifex.core.auth_methods import AuthMethod, parse_auth_methods
+from artifex.core.reasoning import ReasoningEffort
 
 
 _SETTINGS_CONFIG = SettingsConfigDict(
@@ -36,6 +39,26 @@ LogCompression = Literal[
     "tar.xz",
     "zip",
 ]
+LLMProfileName = Literal["default", "job", "resume", "agent"]
+
+
+class LLMProfileSettings(BaseModel):
+    """Resolved settings for one business LLM profile.
+
+    ``Settings`` keeps the legacy ``llm_*`` fields as a compatibility fallback,
+    while role-specific environment variables override them per profile.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    base_url: str
+    api_key: SecretStr
+    model: str
+    timeout_seconds: float = Field(gt=0)
+    max_retries: int = Field(ge=0)
+    temperature: float
+    thinking_enabled: bool | None = None
+    reasoning_effort: ReasoningEffort | None = None
 
 
 class LoggingSettings(BaseSettings):
@@ -69,6 +92,33 @@ class Settings(BaseSettings):
     llm_max_retries: int = 2
     llm_temperature: float = 0.0
     llm_thinking_enabled: bool | None = None
+    llm_reasoning_effort: ReasoningEffort | None = None
+    # Role-specific overrides.  When omitted, the legacy llm_* value is used
+    # so existing deployments can migrate one role at a time.
+    job_llm_base_url: str | None = None
+    job_llm_api_key: SecretStr | None = None
+    job_llm_model: str | None = None
+    job_llm_timeout_seconds: float | None = Field(default=None, gt=0)
+    job_llm_max_retries: int | None = Field(default=None, ge=0)
+    job_llm_temperature: float | None = None
+    job_llm_thinking_enabled: bool | None = None
+    job_llm_reasoning_effort: ReasoningEffort | None = None
+    resume_llm_base_url: str | None = None
+    resume_llm_api_key: SecretStr | None = None
+    resume_llm_model: str | None = None
+    resume_llm_timeout_seconds: float | None = Field(default=None, gt=0)
+    resume_llm_max_retries: int | None = Field(default=None, ge=0)
+    resume_llm_temperature: float | None = None
+    resume_llm_thinking_enabled: bool | None = None
+    resume_llm_reasoning_effort: ReasoningEffort | None = None
+    agent_llm_base_url: str | None = None
+    agent_llm_api_key: SecretStr | None = None
+    agent_llm_model: str | None = None
+    agent_llm_timeout_seconds: float | None = Field(default=None, gt=0)
+    agent_llm_max_retries: int | None = Field(default=None, ge=0)
+    agent_llm_temperature: float | None = None
+    agent_llm_thinking_enabled: bool | None = None
+    agent_llm_reasoning_effort: ReasoningEffort | None = None
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
     extraction_task_concurrency: int = Field(
@@ -135,6 +185,8 @@ class Settings(BaseSettings):
     graph_sync_max_retries: int = Field(default=10, ge=1)
     graph_sync_retry_base_seconds: float = Field(default=2.0, gt=0)
     graph_sync_retry_max_seconds: float = Field(default=300.0, gt=0)
+    graph_projection_poll_interval_seconds: float = Field(default=3.0, gt=0)
+    graph_projection_batch_size: int = Field(default=200, ge=1, le=1000)
     resume_storage_path: Path = Path("runtime/resumes")
     resume_max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
@@ -233,6 +285,33 @@ class Settings(BaseSettings):
     postgres_max_overflow: int = Field(default=5, ge=0)
     postgres_pool_timeout_seconds: float = Field(default=30.0, gt=0)
     postgres_pool_recycle_seconds: int = Field(default=1800, ge=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_legacy_llm_fallback(cls, value: object) -> object:
+        """Allow a role-only configuration while preserving old validation.
+
+        The legacy fields remain required at the model boundary for backward
+        compatibility.  If a deployment provides only the new role-specific
+        variables, the JD profile seeds those legacy fields before Pydantic
+        validates them; every role still resolves its own explicit overrides.
+        """
+        if not isinstance(value, dict):
+            return value
+        values = dict(value)
+        for legacy_field, role_suffix in (
+            ("llm_base_url", "base_url"),
+            ("llm_api_key", "api_key"),
+            ("llm_model", "model"),
+        ):
+            if _has_configured_value(values.get(legacy_field)):
+                continue
+            for profile in ("job", "resume", "agent"):
+                candidate = values.get(f"{profile}_llm_{role_suffix}")
+                if _has_configured_value(candidate):
+                    values[legacy_field] = candidate
+                    break
+        return values
 
     @field_validator(
         "feishu_app_id",
@@ -368,6 +447,49 @@ class Settings(BaseSettings):
             raise ValueError("生产环境必须启用 auth_cookie_secure")
         return self
 
+    def llm_profile(self, profile: LLMProfileName) -> LLMProfileSettings:
+        """Return the effective configuration for one LLM business role."""
+        if profile == "default":
+            prefix = None
+        else:
+            prefix = f"{profile}_llm"
+
+        def text_value(field: str, fallback: str) -> str:
+            if prefix is not None:
+                value = getattr(self, f"{prefix}_{field}")
+                if isinstance(value, str) and value.strip():
+                    return value
+            return fallback
+
+        def secret_value(field: str, fallback: SecretStr) -> SecretStr:
+            if prefix is not None:
+                value = getattr(self, f"{prefix}_{field}")
+                if _has_configured_value(value):
+                    return value
+            return fallback
+
+        def scalar_value(field: str, fallback: object) -> object:
+            if prefix is not None:
+                value = getattr(self, f"{prefix}_{field}")
+                if value is not None:
+                    return value
+            return fallback
+
+        return LLMProfileSettings(
+            base_url=text_value("base_url", self.llm_base_url),
+            api_key=secret_value("api_key", self.llm_api_key),
+            model=text_value("model", self.llm_model),
+            timeout_seconds=scalar_value("timeout_seconds", self.llm_timeout_seconds),
+            max_retries=scalar_value("max_retries", self.llm_max_retries),
+            temperature=scalar_value("temperature", self.llm_temperature),
+            thinking_enabled=scalar_value(
+                "thinking_enabled", self.llm_thinking_enabled
+            ),
+            reasoning_effort=scalar_value(
+                "reasoning_effort", self.llm_reasoning_effort
+            ),
+        )
+
     @property
     def import_worker_concurrency(self) -> int:
         """Backward-compatible name for the scheduler concurrency."""
@@ -414,4 +536,11 @@ def _validate_redirect_uri(
         )
 
 
-__all__ = ["AuthMode", "LoggingSettings", "Settings"]
+__all__ = [
+    "AuthMode",
+    "LLMProfileName",
+    "LLMProfileSettings",
+    "ReasoningEffort",
+    "LoggingSettings",
+    "Settings",
+]

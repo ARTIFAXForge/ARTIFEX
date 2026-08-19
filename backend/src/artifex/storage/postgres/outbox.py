@@ -55,6 +55,24 @@ class OutboxRepository:
             payload={"job_id": job_id, "job_version_id": job_version_id},
         )
 
+    def enqueue_extraction_revision_changed(
+        self,
+        *,
+        job_id: str,
+        revision_id: str,
+        revision_no: int,
+    ) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.EXTRACTION_REVISION_CHANGED,
+            aggregate_type="job",
+            aggregate_id=job_id,
+            payload={
+                "job_id": job_id,
+                "revision_id": revision_id,
+                "revision_no": revision_no,
+            },
+        )
+
     def enqueue_job_archived(
         self,
         *,

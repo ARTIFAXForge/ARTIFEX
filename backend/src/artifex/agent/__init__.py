@@ -5,11 +5,13 @@ from artifex.agent.contracts import (
     AdmissionRoute,
     AgentAuthorizationSnapshot,
     AgentBudget,
+    AgentDecisionResume,
     AgentInputExchange,
     AgentInputOption,
     AgentInputQuestion,
     AgentInputRequest,
     AgentInputResponse,
+    AgentPendingAction,
     AgentRunRequest,
     AgentRunResult,
     AgentRuntimeCapabilities,
@@ -71,6 +73,13 @@ from artifex.agent.planner import (
     PlannerExecutionError,
     StructuredAgentTurnPlanner,
 )
+from artifex.agent.progress import (
+    AgentProgressLeaseLostError,
+    AgentProgressPayload,
+    AgentProgressSink,
+    NullAgentProgressSink,
+    PostgresAgentProgressSink,
+)
 from artifex.agent.runtime import DurableAgentGraphRunner
 from artifex.agent.stream import (
     AgentStreamMessage,
@@ -82,6 +91,7 @@ from artifex.agent.stream import (
     cursor_requires_resync,
 )
 from artifex.agent.worker import AgentWorker
+from artifex.core.reasoning import ReasoningEffort
 from artifex.agent.tools import (
     DeclaredRiskClassifier,
     RegisteredTool,
@@ -100,11 +110,16 @@ __all__ = [
     "AdmissionRoute",
     "AgentAuthorizationSnapshot",
     "AgentBudget",
+    "AgentDecisionResume",
     "AgentInputExchange",
     "AgentInputOption",
     "AgentInputQuestion",
     "AgentInputRequest",
     "AgentInputResponse",
+    "AgentPendingAction",
+    "AgentProgressLeaseLostError",
+    "AgentProgressPayload",
+    "AgentProgressSink",
     "AgentMessagePageResult",
     "AgentMessageResult",
     "AgentRunEngine",
@@ -151,10 +166,13 @@ __all__ = [
     "ProposedInputRequest",
     "ReconciliationStrategy",
     "RedactionPolicy",
+    "ReasoningEffort",
     "RegisteredTool",
     "RiskLevel",
     "RunControlCommand",
     "RunControlService",
+    "NullAgentProgressSink",
+    "PostgresAgentProgressSink",
     "SideEffectKind",
     "StructuredAgentTurnPlanner",
     "SubmitAgentMessageCommand",
