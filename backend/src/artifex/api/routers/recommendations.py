@@ -24,6 +24,8 @@ from artifex.recommendation import (
     CreateRecommendationCommand,
     GetLearningPathQuery,
     GetRecommendationQuery,
+    LearningPathResult,
+    RecommendationResult,
     RecommendationService,
     TargetJobMismatchError,
 )
@@ -39,7 +41,7 @@ validation_error_response = {
 }
 
 
-def _to_recommendation(result: object) -> Recommendation:
+def _to_recommendation(result: RecommendationResult) -> Recommendation:
     return Recommendation(
         recommendation_id=result.recommendation_id,
         match_id=result.match_id,
@@ -62,7 +64,7 @@ def _to_recommendation(result: object) -> Recommendation:
     )
 
 
-def _to_learning_path(result: object) -> LearningPath:
+def _to_learning_path(result: LearningPathResult) -> LearningPath:
     return LearningPath(
         learning_path_id=result.learning_path_id,
         match_id=result.match_id,
@@ -163,27 +165,7 @@ async def get_recommendation(
             content=api_error("RECOMMENDATION_NOT_FOUND", "建议不存在"),
         )
 
-    data = Recommendation(
-        recommendation_id=result.recommendation_id,
-        match_id=result.match_id,
-        target_job_id=result.target_job_id,
-        overall_score=result.overall_score,
-        summary=result.summary,
-        items=[
-            RecommendationItem(
-                item_id=item.item_id,
-                skill_id=item.skill_id,
-                title=item.title,
-                priority=item.priority,
-                reason=item.reason,
-                evidence_ids=item.evidence_ids,
-                suggested_actions=item.suggested_actions,
-            )
-            for item in result.items
-        ],
-        created_at=result.created_at,
-    )
-    return api_success(data.model_dump(mode="json"))
+    return api_success(_to_recommendation(result).model_dump(mode="json"))
 
 
 @router.post(
@@ -262,30 +244,7 @@ async def get_learning_path(
             content=api_error("LEARNING_PATH_NOT_FOUND", "学习路径不存在"),
         )
 
-    data = LearningPath(
-        learning_path_id=result.learning_path_id,
-        match_id=result.match_id,
-        target_job_id=result.target_job_id,
-        requested_time_budget_weeks=result.requested_time_budget_weeks,
-        weekly_hours=result.weekly_hours,
-        total_weeks=result.total_weeks,
-        total_hours=result.total_hours,
-        expected_duration=result.expected_duration,
-        steps=[
-            LearningPathStep(
-                order=step.order,
-                title=step.title,
-                target_skills=step.target_skills,
-                estimated_weeks=step.estimated_weeks,
-                weekly_hours=step.weekly_hours,
-                deliverable=step.deliverable,
-                resources=step.resources,
-            )
-            for step in result.steps
-        ],
-        created_at=result.created_at,
-    )
-    return api_success(data.model_dump(mode="json"))
+    return api_success(_to_learning_path(result).model_dump(mode="json"))
 
 
 __all__ = [
