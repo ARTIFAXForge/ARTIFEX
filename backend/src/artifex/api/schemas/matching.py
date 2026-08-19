@@ -1,8 +1,9 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from artifex.api.schemas.data_source import ApiMeta
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -75,6 +76,28 @@ class MatchListItem(BaseModel):
     created_at: datetime
 
 
+class MatchListData(BaseModel):
+    items: list[MatchListItem]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
+class MatchListResponse(BaseModel):
+    success: Literal[True]
+    data: MatchListData
+    error: None
+    meta: ApiMeta
+
+
+class MatchResponse(BaseModel):
+    success: Literal[True]
+    data: MatchDetail
+    error: None
+    meta: ApiMeta
+
+
 class CandidateSkillInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -127,6 +150,13 @@ class Recommendation(BaseModel):
     created_at: datetime
 
 
+class RecommendationResponse(BaseModel):
+    success: Literal[True]
+    data: Recommendation
+    error: None
+    meta: ApiMeta
+
+
 class LearningResource(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -158,6 +188,13 @@ class LearningPath(BaseModel):
     created_at: datetime
 
 
+class LearningPathResponse(BaseModel):
+    success: Literal[True]
+    data: LearningPath
+    error: None
+    meta: ApiMeta
+
+
 class CreateRecommendationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -183,13 +220,18 @@ __all__ = [
     "CreateRecommendationRequest",
     "DimensionScores",
     "LearningPath",
+    "LearningPathResponse",
     "LearningPathStep",
     "LearningResource",
     "MatchedSkill",
     "MatchDetail",
+    "MatchListData",
     "MatchListItem",
+    "MatchListResponse",
     "MatchOptions",
+    "MatchResponse",
     "MissingSkill",
     "Recommendation",
     "RecommendationItem",
+    "RecommendationResponse",
 ]

@@ -11,9 +11,11 @@ from artifex.api.schemas.matching import (
     CreateLearningPathRequest,
     CreateRecommendationRequest,
     LearningPath,
+    LearningPathResponse,
     LearningPathStep,
     Recommendation,
     RecommendationItem,
+    RecommendationResponse,
 )
 from artifex.identity.permissions import Permission
 from artifex.matching import MatchNotFoundError
@@ -85,6 +87,7 @@ def _to_learning_path(result: object) -> LearningPath:
     "/recommendations",
     operation_id="createRecommendation",
     status_code=status.HTTP_201_CREATED,
+    response_model=RecommendationResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -120,6 +123,7 @@ async def create_recommendation(
 @router.get(
     "/recommendations/{recommendation_id}",
     operation_id="getRecommendation",
+    response_model=RecommendationResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -172,6 +176,7 @@ async def get_recommendation(
     "/learning-paths",
     operation_id="createLearningPath",
     status_code=status.HTTP_201_CREATED,
+    response_model=LearningPathResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -208,6 +213,7 @@ async def create_learning_path(
 @router.get(
     "/learning-paths/{learning_path_id}",
     operation_id="getLearningPath",
+    response_model=LearningPathResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {

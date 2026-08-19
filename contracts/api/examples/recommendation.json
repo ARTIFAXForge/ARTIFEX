@@ -2,6 +2,10 @@
   "success": true,
   "data": {
     "recommendation_id": "rec_001",
+    "match_id": "match_001",
+    "target_job_id": "job_ai_application_engineer",
+    "overall_score": 0.76,
+    "summary": "根据匹配分析，您与岗位匹配度为76%，建议优先补齐1项核心技能。",
     "items": [
       {
         "item_id": "rec_item_001",
@@ -15,7 +19,8 @@
           "完成一个基于 Qdrant 或 pgvector 的检索 Demo"
         ]
       }
-    ]
+    ],
+    "created_at": "2026-07-09T10:30:00+08:00"
   },
   "error": null,
   "meta": {

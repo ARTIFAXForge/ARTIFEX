@@ -13,6 +13,8 @@ from artifex.api.schemas.matching import (
     DimensionScores,
     MatchDetail,
     MatchListItem,
+    MatchListResponse,
+    MatchResponse,
     MatchedSkill,
     MissingSkill,
 )
@@ -45,6 +47,7 @@ validation_error_response = {
 @router.get(
     "",
     operation_id="listMatches",
+    response_model=MatchListResponse,
     responses=validation_error_response,
 )
 @require_workspace(Permission.ANALYSIS_RUN)
@@ -94,6 +97,7 @@ async def list_matches(
     "",
     operation_id="createMatch",
     status_code=status.HTTP_201_CREATED,
+    response_model=MatchResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -185,6 +189,7 @@ async def create_match(
 @router.get(
     "/{match_id}",
     operation_id="getMatch",
+    response_model=MatchResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {

@@ -97,6 +97,68 @@ def test_current_user_workspace_access_exposes_reviewer_agent_flag() -> None:
     )
 
 
+def test_static_openapi_covers_runtime_matching_operations_and_responses() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    http_methods = {"delete", "get", "head", "options", "patch", "post", "put"}
+    static_operations = {
+        (path, method)
+        for path, path_item in static["paths"].items()
+        for method in path_item
+        if method in http_methods
+    }
+    runtime_operations = {
+        (path.removeprefix("/api/v1"), method)
+        for path, path_item in runtime["paths"].items()
+        for method in path_item
+        if method in http_methods
+    }
+
+    assert runtime_operations <= static_operations
+
+    operations = (
+        ("/matches", "get", "200", "MatchListResponse"),
+        ("/matches", "post", "201", "MatchResponse"),
+        ("/matches/{match_id}", "get", "200", "MatchResponse"),
+        (
+            "/recommendations",
+            "post",
+            "201",
+            "RecommendationResponse",
+        ),
+        (
+            "/recommendations/{recommendation_id}",
+            "get",
+            "200",
+            "RecommendationResponse",
+        ),
+        ("/learning-paths", "post", "201", "LearningPathResponse"),
+        (
+            "/learning-paths/{learning_path_id}",
+            "get",
+            "200",
+            "LearningPathResponse",
+        ),
+    )
+    for path, method, success_status, response_schema in operations:
+        static_operation = static["paths"][path][method]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"][method]
+        expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
+
+        assert static_operation["operationId"] == runtime_operation["operationId"]
+        assert set(static_operation["responses"]) == set(
+            runtime_operation["responses"]
+        )
+        assert static_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+        assert runtime_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
@@ -532,6 +594,10 @@ OPENAPI_EXAMPLE_CASES = [
     ("MergeSkillsResponse", "skill-merge-response.json"),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
+    ("MatchListResponse", "match-list.json"),
+    ("MatchResponse", "match-detail.json"),
+    ("RecommendationResponse", "recommendation.json"),
+    ("LearningPathResponse", "learning-path.json"),
 ]
 
 
@@ -547,3 +613,21 @@ def test_new_examples_match_openapi_schema(
     errors = list(validator.iter_errors(load_json(API_EXAMPLES / example_name)))
 
     assert not errors, "\n".join(error.message for error in errors)
+
+
+def test_matching_examples_match_runtime_response_models() -> None:
+    from artifex.api.schemas.matching import (
+        LearningPathResponse,
+        MatchListResponse,
+        MatchResponse,
+        RecommendationResponse,
+    )
+
+    cases = (
+        (MatchListResponse, "match-list.json"),
+        (MatchResponse, "match-detail.json"),
+        (RecommendationResponse, "recommendation.json"),
+        (LearningPathResponse, "learning-path.json"),
+    )
+    for response_model, example_name in cases:
+        response_model.model_validate(load_json(API_EXAMPLES / example_name))

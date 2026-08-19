@@ -2392,6 +2392,44 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   /matches:
+    get:
+      tags: [matching]
+      summary: 分页查询人岗匹配诊断
+      operationId: listMatches
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: job_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resume_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/MatchStatus"
+      responses:
+        "200":
+          description: 人岗匹配诊断分页结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/match-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags: [matching]
       summary: 创建人岗匹配诊断
@@ -2403,7 +2441,7 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateMatchRequest"
       responses:
-        "200":
+        "201":
           description: 匹配诊断结果
           content:
             application/json:
@@ -2414,6 +2452,12 @@ paths:
                   externalValue: ./examples/match-detail.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /matches/{match_id}:
     get:
@@ -2432,6 +2476,12 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/match-detail.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -2447,7 +2497,7 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateRecommendationRequest"
       responses:
-        "200":
+        "201":
           description: 改进建议
           content:
             application/json:
@@ -2456,6 +2506,40 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/recommendation.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /recommendations/{recommendation_id}:
+    get:
+      tags: [recommendations]
+      summary: 查询改进建议详情
+      operationId: getRecommendation
+      parameters:
+        - $ref: "#/components/parameters/RecommendationId"
+      responses:
+        "200":
+          description: 改进建议详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationResponse"
+              examples:
+                default:
+                  externalValue: ./examples/recommendation.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /learning-paths:
     post:
@@ -2469,7 +2553,7 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateLearningPathRequest"
       responses:
-        "200":
+        "201":
           description: 学习路径
           content:
             application/json:
@@ -2478,6 +2562,40 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/learning-path.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /learning-paths/{learning_path_id}:
+    get:
+      tags: [recommendations]
+      summary: 查询学习路径详情
+      operationId: getLearningPath
+      parameters:
+        - $ref: "#/components/parameters/LearningPathId"
+      responses:
+        "200":
+          description: 学习路径详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningPathResponse"
+              examples:
+                default:
+                  externalValue: ./examples/learning-path.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /evaluation/datasets:
     get:
@@ -2754,6 +2872,18 @@ components:
         type: string
     MatchId:
       name: match_id
+      in: path
+      required: true
+      schema:
+        type: string
+    RecommendationId:
+      name: recommendation_id
+      in: path
+      required: true
+      schema:
+        type: string
+    LearningPathId:
+      name: learning_path_id
       in: path
       required: true
       schema:
@@ -5271,16 +5401,21 @@ components:
 
     CandidateSkillInput:
       type: object
-      required: [skill_name]
+      additionalProperties: false
       properties:
         skill_id:
-          type: string
+          type: [string, "null"]
+          minLength: 1
         skill_name:
-          type: string
-        level:
-          type: string
-        evidence_text:
-          type: string
+          type: [string, "null"]
+        proficiency_level:
+          type: [string, "null"]
+        years_experience:
+          type: [number, "null"]
+        source:
+          type: [string, "null"]
+        evidence:
+          type: [string, "null"]
 
     CandidateProfile:
       type: object
@@ -5371,126 +5506,349 @@ components:
 
     CreateMatchRequest:
       type: object
+      additionalProperties: false
       required: [target_job_id]
       properties:
         target_job_id:
           type: string
+          minLength: 1
         resume_id:
-          type: string
+          type: [string, "null"]
+          minLength: 1
+        candidate_name:
+          type: [string, "null"]
         candidate_skills:
           type: array
           items:
             $ref: "#/components/schemas/CandidateSkillInput"
         options:
-          type: object
-          properties:
-            include_recommendations:
-              type: boolean
-            include_learning_path:
-              type: boolean
+          oneOf:
+            - $ref: "#/components/schemas/MatchOptions"
+            - type: "null"
+
+    MatchOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        include_recommendations:
+          type: boolean
+          default: false
+        include_learning_path:
+          type: boolean
+          default: false
+
+    MatchStatus:
+      type: string
+      enum: [pending, running, succeeded, failed]
+
+    MatchLevel:
+      type: string
+      enum: [excellent, good, fair, poor]
+
+    SkillMatchType:
+      type: string
+      enum: [exact, equivalent, narrower, broader, related]
+
+    RecommendationPriority:
+      type: string
+      enum: [high, medium, low]
+
+    DimensionScores:
+      type: object
+      additionalProperties: false
+      required: [required_skills, preferred_skills, project_experience, domain_experience]
+      properties:
+        required_skills:
+          type: number
+          minimum: 0
+          maximum: 1
+        preferred_skills:
+          type: number
+          minimum: 0
+          maximum: 1
+        project_experience:
+          type: number
+          minimum: 0
+          maximum: 1
+        domain_experience:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    MatchedSkill:
+      type: object
+      additionalProperties: false
+      required: [skill_id, skill_name, candidate_evidence, job_evidence_ids, score, match_type]
+      properties:
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        candidate_evidence:
+          type: string
+        job_evidence_ids:
+          type: array
+          items:
+            type: string
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+        match_type:
+          $ref: "#/components/schemas/SkillMatchType"
+
+    MissingSkill:
+      type: object
+      additionalProperties: false
+      required: [skill_id, skill_name, importance, reason]
+      properties:
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        reason:
+          type: string
+
+    AdvantageSkill:
+      type: object
+      additionalProperties: false
+      required: [skill_id, skill_name, reason]
+      properties:
+        skill_id:
+          type: string
+        skill_name:
+          type: string
+        reason:
+          type: string
 
     MatchResult:
       type: object
-      required: [match_id, target_job_id, overall_score, dimension_scores, matched_skills, missing_skills, advantage_skills, status]
+      additionalProperties: false
+      required:
+        - match_id
+        - target_job_id
+        - resume_id
+        - candidate_name
+        - overall_score
+        - match_level
+        - dimension_scores
+        - matched_skills
+        - missing_skills
+        - advantage_skills
+        - status
+        - created_at
+        - updated_at
       properties:
         match_id:
           type: string
         target_job_id:
           type: string
         resume_id:
-          type: string
+          type: [string, "null"]
+        candidate_name:
+          type: [string, "null"]
         overall_score:
           type: number
+          minimum: 0
+          maximum: 1
+        match_level:
+          $ref: "#/components/schemas/MatchLevel"
         dimension_scores:
-          type: object
-          additionalProperties:
-            type: number
+          $ref: "#/components/schemas/DimensionScores"
         matched_skills:
           type: array
           items:
-            type: object
-            additionalProperties: true
+            $ref: "#/components/schemas/MatchedSkill"
         missing_skills:
           type: array
           items:
-            type: object
-            additionalProperties: true
+            $ref: "#/components/schemas/MissingSkill"
         advantage_skills:
           type: array
           items:
-            type: object
-            additionalProperties: true
+            $ref: "#/components/schemas/AdvantageSkill"
         status:
-          $ref: "#/components/schemas/TaskStatus"
-        credibility_score:
-          type: number
-          description: "简历信度分数（0~1），基于声明具体性、技术深度、关键词覆盖和红牌惩罚四维加权计算"
-          example: 0.82
-        credibility_details:
-          type: object
-          description: "信度评估各维度得分"
-          properties:
-            claim_specificity:
-              type: number
-              description: "声明具体性（有无量化+方法论+基线）"
-            tech_depth:
-              type: number
-              description: "技术深度（Level 0~3）"
-            keyword_usage:
-              type: number
-              description: "关键词覆盖率（列出的技能 vs 实际使用）"
-            red_flag_penalty:
-              type: number
-              description: "红牌惩罚（夸大信号惩罚因子）"
-        red_flags:
-          type: array
-          description: "检测到的夸大/造假信号"
-          items:
-            type: string
-        interview_questions:
-          type: array
-          description: "基于信息缺口分析的面试追问建议"
-          items:
-            type: object
-            properties:
-              question:
-                type: string
-                description: "应在面试中追问的问题"
-              brief_answer:
-                type: string
-                description: "简要标准答案/期望回答方向"
-              priority:
-                type: string
-                enum: [high, medium, low]
-                description: "问题优先级"
-              reason:
-                type: string
-                description: "为什么问这个问题（信息缺口说明）"
+          $ref: "#/components/schemas/MatchStatus"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
-    CreateRecommendationRequest:
+    MatchListItem:
       type: object
-      required: [match_id, target_job_id]
+      additionalProperties: false
+      required:
+        - match_id
+        - target_job_id
+        - target_job_title
+        - resume_id
+        - candidate_name
+        - overall_score
+        - match_level
+        - status
+        - created_at
       properties:
         match_id:
           type: string
         target_job_id:
           type: string
+        target_job_title:
+          type: [string, "null"]
+        resume_id:
+          type: [string, "null"]
+        candidate_name:
+          type: [string, "null"]
+        overall_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        match_level:
+          $ref: "#/components/schemas/MatchLevel"
+        status:
+          $ref: "#/components/schemas/MatchStatus"
+        created_at:
+          type: string
+          format: date-time
+
+    RecommendationItem:
+      type: object
+      additionalProperties: false
+      required: [item_id, skill_id, title, priority, reason, evidence_ids, suggested_actions]
+      properties:
+        item_id:
+          type: string
+        skill_id:
+          type: [string, "null"]
+        title:
+          type: string
+        priority:
+          $ref: "#/components/schemas/RecommendationPriority"
+        reason:
+          type: string
+        evidence_ids:
+          type: array
+          items:
+            type: string
+        suggested_actions:
+          type: array
+          items:
+            type: string
+
+    Recommendation:
+      type: object
+      additionalProperties: false
+      required: [recommendation_id, match_id, target_job_id, overall_score, summary, items, created_at]
+      properties:
+        recommendation_id:
+          type: string
+        match_id:
+          type: string
+        target_job_id:
+          type: string
+        overall_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        summary:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecommendationItem"
+        created_at:
+          type: string
+          format: date-time
+
+    LearningPathStep:
+      type: object
+      additionalProperties: false
+      required: [order, title, target_skills, estimated_weeks, deliverable, resources]
+      properties:
+        order:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        target_skills:
+          type: array
+          items:
+            type: string
+        estimated_weeks:
+          type: integer
+          minimum: 1
+        deliverable:
+          type: string
+        resources:
+          type: array
+          items:
+            type: string
+
+    LearningPath:
+      type: object
+      additionalProperties: false
+      required: [learning_path_id, match_id, target_job_id, total_hours, expected_duration, steps, created_at]
+      properties:
+        learning_path_id:
+          type: string
+        match_id:
+          type: string
+        target_job_id:
+          type: string
+        total_hours:
+          type: integer
+          minimum: 0
+        expected_duration:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningPathStep"
+        created_at:
+          type: string
+          format: date-time
+
+    CreateRecommendationRequest:
+      type: object
+      additionalProperties: false
+      required: [match_id]
+      properties:
+        match_id:
+          type: string
+          minLength: 1
+        target_job_id:
+          type: [string, "null"]
+          minLength: 1
         max_items:
           type: integer
+          minimum: 1
+          maximum: 20
           default: 5
 
     CreateLearningPathRequest:
       type: object
-      required: [match_id, target_job_id]
+      additionalProperties: false
+      required: [match_id]
       properties:
         match_id:
           type: string
+          minLength: 1
         target_job_id:
-          type: string
+          type: [string, "null"]
+          minLength: 1
         time_budget_weeks:
-          type: integer
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 52
         weekly_hours:
-          type: integer
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 60
 
     CreateEvaluationRunRequest:
       type: object
@@ -5994,22 +6352,28 @@ components:
             data:
               $ref: "#/components/schemas/MatchResult"
 
+    MatchListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/MatchListItem"
+
     RecommendationResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
         - type: object
           properties:
             data:
-              type: object
-              required: [recommendation_id, items]
-              properties:
-                recommendation_id:
-                  type: string
-                items:
-                  type: array
-                  items:
-                    type: object
-                    additionalProperties: true
+              $ref: "#/components/schemas/Recommendation"
 
     LearningPathResponse:
       allOf:
@@ -6017,19 +6381,7 @@ components:
         - type: object
           properties:
             data:
-              type: object
-              required: [learning_path_id, steps]
-              properties:
-                learning_path_id:
-                  type: string
-                steps:
-                  type: array
-                  items:
-                    type: object
-                    additionalProperties: true
-                generated_from:
-                  type: object
-                  additionalProperties: true
+              $ref: "#/components/schemas/LearningPath"
 
     EvaluationDatasetListResponse:
       allOf:
