@@ -18,8 +18,9 @@ from artifex.models.matching import (
 from artifex.models.resume import (
     ResumeJobSkillMapping,
     ResumeJobSkillMappingType,
+    ResumeParseRun,
 )
-from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.jobs import JobDetailRow, JobRepository
 from artifex.storage.postgres.matching import (
     MatchListItemRow,
     MatchListResult,
@@ -160,6 +161,18 @@ class MatchingService:
         self._session = session
 
     async def create_match(self, command: CreateMatchCommand) -> MatchDetailResult:
+        job_detail = await self._job_repository.get_by_id_with_version(
+            command.target_job_id
+        )
+        if job_detail is None:
+            raise JobNotFoundError(command.target_job_id)
+
+        latest_run: ResumeParseRun | None = None
+        if command.resume_id is not None:
+            latest_run = await self._resume_repository.get_latest_run(command.resume_id)
+            if latest_run is None:
+                raise ResumeNotFoundError(command.resume_id)
+
         match_id = f"match_{uuid4().hex[:12]}"
 
         match_record = MatchResult(
@@ -181,6 +194,8 @@ class MatchingService:
                 resume_id=command.resume_id,
                 candidate_name=command.candidate_name,
                 candidate_skills=command.candidate_skills,
+                job_detail=job_detail,
+                latest_run=latest_run,
             )
             match_record.status = MatchStatus.SUCCEEDED.value
             match_record.overall_score = Decimal(str(result.overall_score))
@@ -347,11 +362,9 @@ class MatchingService:
         resume_id: str | None,
         candidate_name: str | None,
         candidate_skills: list[CandidateSkillInput],
+        job_detail: JobDetailRow,
+        latest_run: ResumeParseRun | None,
     ) -> MatchDetailResult:
-        job_detail = await self._job_repository.get_by_id_with_version(target_job_id)
-        if job_detail is None:
-            raise JobNotFoundError(target_job_id)
-
         version = job_detail.version
 
         required_job_skills = [
@@ -365,10 +378,7 @@ class MatchingService:
         resume_skill_names: dict[str, str] = {}
 
         if resume_id is not None:
-            latest_run = await self._resume_repository.get_latest_run(resume_id)
-            if latest_run is None:
-                raise ResumeNotFoundError(resume_id)
-
+            assert latest_run is not None
             run_skills = await self._resume_repository.list_run_skills(latest_run.parse_run_id)
             resolved_skill_ids = [
                 rs.resume_skill_id for rs in run_skills if rs.resume_skill_id is not None

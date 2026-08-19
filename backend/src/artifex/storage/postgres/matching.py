@@ -100,7 +100,7 @@ class MatchingRepository:
         for match in result:
             job_title = None
             if match.target_job and match.target_job.versions:
-                job_title = match.target_job.versions[0].title
+                job_title = match.target_job.versions[0].job_name
             items.append(MatchListItemRow(match=match, job_title=job_title))
 
         return MatchListResult(items=items, total=total, page=page, page_size=page_size)

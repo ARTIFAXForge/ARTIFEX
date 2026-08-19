@@ -6,6 +6,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.schemas.matching import DimensionScores
@@ -15,8 +16,10 @@ from artifex.matching.service import (
     CandidateSkillInput,
     CreateMatchCommand,
     GetMatchDetailQuery,
+    JobNotFoundError,
     MatchDetailResult,
     MatchingService,
+    ResumeNotFoundError,
 )
 from artifex.models.enums import RequirementType
 from artifex.models.job import JobVersion, JobVersionSkill
@@ -31,7 +34,10 @@ from artifex.recommendation.service import (
     RecommendationService,
 )
 from artifex.storage.postgres.jobs import JobDetailRow, JobRepository
-from artifex.storage.postgres.matching import LearningPathRow, MatchingRepository
+from artifex.storage.postgres.matching import (
+    LearningPathRow,
+    MatchingRepository,
+)
 from artifex.storage.postgres.resumes import ResumeRepository
 
 
@@ -175,6 +181,92 @@ def test_create_match_batches_extra_skill_name_lookup() -> None:
     assert result.status == MatchStatus.SUCCEEDED.value
     job_repo.get_skills_by_ids.assert_awaited_once_with(["skill_extra"])
     job_repo.get_skill_by_id.assert_not_awaited()
+
+
+def test_create_match_rejects_missing_job_before_persisting() -> None:
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(return_value=None)
+    resume_repo = MagicMock(spec=ResumeRepository)
+    session = MagicMock(spec=AsyncSession)
+
+    service = MatchingService(match_repo, job_repo, resume_repo, session)
+
+    with pytest.raises(JobNotFoundError):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_missing",
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+    match_repo.flush.assert_not_awaited()
+
+
+def test_create_match_rejects_missing_resume_before_persisting() -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    resume_repo = MagicMock(spec=ResumeRepository)
+    resume_repo.get_latest_run = AsyncMock(return_value=None)
+    session = MagicMock(spec=AsyncSession)
+
+    service = MatchingService(match_repo, job_repo, resume_repo, session)
+
+    with pytest.raises(ResumeNotFoundError):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    resume_id="resume_missing",
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+    match_repo.flush.assert_not_awaited()
+
+
+def test_list_matches_uses_job_version_name_as_title() -> None:
+    match = make_match_record()
+    match.target_job = SimpleNamespace(
+        versions=[SimpleNamespace(job_name="AI 工程师")]
+    )
+    scalars_result = MagicMock()
+    scalars_result.all.return_value = [match]
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=1)
+    session.scalars = AsyncMock(return_value=scalars_result)
+
+    repository = MatchingRepository(session)
+    result = asyncio.run(
+        repository.list_matches(
+            workspace_id="ws_a",
+            page=1,
+            page_size=20,
+        )
+    )
+
+    assert result.items[0].job_title == "AI 工程师"
 
 
 def test_get_learning_path_uses_persisted_weekly_hours() -> None:
