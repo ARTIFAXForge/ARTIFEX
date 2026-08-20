@@ -142,6 +142,25 @@ class TestRegression:
         decision = gate.evaluate({"a": 3.0}, {"a": 5.0})
         assert decision.passed is True
 
+    def test_unpriced_model_does_not_crash_with_cost(self) -> None:
+        from artifex.agent.observability import CostCalculator, PriceTable
+
+        runtime = FakeStructuredLLMRuntime(responses=[{"reason": "好", "score": 5}])
+        judge = AgentJudge(runtime, threshold=4)
+        eval_set = AgentEvalSet.create("matching")
+        eval_set.add_case(_case("a"))
+        subject = OfflineEvalSubject(
+            {"a": EvalResponse(output="ok", model="live-agent", provider="engine")}
+        )
+        # 空价格表：任何 provider/model 均未定价（allow_unknown 默认 False）。
+        runner = AgentEvalRunner(
+            judge,
+            cost_calculator=CostCalculator(PriceTable.empty()),
+        )
+        summary = asyncio.run(runner.run(eval_set, subject))
+        assert summary.total_cases == 1
+        assert summary.total_cost_usd == 0.0  # 未定价则记零，不崩溃
+
     def test_empty_eval_set_summary_is_valid(self) -> None:
         # 空评测集 average_score=0.0 是无数据哨兵，不应违反模型约束
         judge = AgentJudge(FakeStructuredLLMRuntime(), threshold=4)
