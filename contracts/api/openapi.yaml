@@ -5865,6 +5865,7 @@ components:
         - missing_skills
         - advantage_skills
         - status
+        - error_message
         - created_at
         - updated_at
       properties:
@@ -5898,6 +5899,8 @@ components:
             $ref: "#/components/schemas/AdvantageSkill"
         status:
           $ref: "#/components/schemas/MatchStatus"
+        error_message:
+          type: [string, "null"]
         created_at:
           type: string
           format: date-time

@@ -85,6 +85,7 @@ class MatchDetailResult:
     missing_skills: list[MissingSkillDetail]
     advantage_skills: list[AdvantageSkillDetail]
     status: str
+    error_message: str | None
     match_level: MatchLevel
     created_at: datetime
     updated_at: datetime
@@ -259,6 +260,10 @@ class MatchingService:
             match_record.status = MatchStatus.FAILED.value
             match_record.error_message = str(error)
             await self._matching_repository.flush()
+            # The request-scoped provider rolls back whenever the exception
+            # escapes. Commit the diagnostic row before re-raising so the
+            # advertised failed status can actually be queried afterwards.
+            await self._session.commit()
             raise
 
     async def get_match_detail(self, query: GetMatchDetailQuery) -> MatchDetailResult | None:
@@ -348,6 +353,7 @@ class MatchingService:
             missing_skills=missing_skills,
             advantage_skills=advantage_skills,
             status=record.status,
+            error_message=record.error_message,
             match_level=match_level,
             created_at=record.created_at,
             updated_at=record.updated_at,
@@ -540,6 +546,7 @@ class MatchingService:
             missing_skills=missing_skills,
             advantage_skills=advantage_skills,
             status=MatchStatus.SUCCEEDED.value,
+            error_message=None,
             match_level=match_level,
             created_at=now,
             updated_at=now,

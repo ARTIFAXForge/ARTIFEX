@@ -70,6 +70,7 @@ class MatchDetail(_StrictResponseModel):
     missing_skills: list[MissingSkill]
     advantage_skills: list[AdvantageSkill]
     status: MatchStatus
+    error_message: str | None
     created_at: datetime
     updated_at: datetime
 

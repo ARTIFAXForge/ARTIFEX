@@ -97,6 +97,7 @@ def make_match_detail_result() -> MatchDetailResult:
         missing_skills=[],
         advantage_skills=[],
         status=MatchStatus.SUCCEEDED.value,
+        error_message=None,
         match_level="excellent",
         created_at=NOW,
         updated_at=NOW,
@@ -203,6 +204,23 @@ def test_get_match_detail_defaults_empty_dimension_scores() -> None:
     # 构造响应模型不再因维度缺失而抛出校验异常（原 500 问题）
     response = DimensionScores(**result.dimension_scores)
     assert response.required_skills == 0.0
+
+
+def test_get_match_detail_exposes_persisted_failure_message() -> None:
+    repo = MagicMock(spec=MatchingRepository)
+    repo.get_match_by_id = AsyncMock(
+        return_value=make_match_record(error_message="scoring unavailable")
+    )
+    service = MatchingService(repo, MagicMock(), MagicMock(), MagicMock())
+
+    result = asyncio.run(
+        service.get_match_detail(
+            GetMatchDetailQuery(workspace=make_workspace(), match_id="match_1")
+        )
+    )
+
+    assert result is not None
+    assert result.error_message == "scoring unavailable"
 
 
 def test_create_match_batches_extra_skill_name_lookup() -> None:
@@ -350,6 +368,48 @@ def test_create_match_rejects_unknown_manual_skill_before_persisting() -> None:
         )
 
     match_repo.add_match_result.assert_not_called()
+
+
+def test_create_match_commits_failed_record_before_reraising() -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    session = MagicMock(spec=AsyncSession)
+    session.commit = AsyncMock()
+    service = MatchingService(match_repo, job_repo, MagicMock(), session)
+    service._calculate_match = AsyncMock(  # type: ignore[method-assign]
+        side_effect=RuntimeError("scoring unavailable")
+    )
+
+    with pytest.raises(RuntimeError, match="scoring unavailable"):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_skills=[CandidateSkillInput(skill_id="skill_python")],
+                )
+            )
+        )
+
+    failed_record = match_repo.add_match_result.call_args.args[0]
+    assert failed_record.status == MatchStatus.FAILED.value
+    assert failed_record.error_message == "scoring unavailable"
+    assert match_repo.flush.await_count == 2
+    session.commit.assert_awaited_once_with()
 
 
 def test_matching_service_rejects_manual_skill_without_identity() -> None:

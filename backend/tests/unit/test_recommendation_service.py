@@ -60,6 +60,7 @@ def make_match_result() -> MatchDetailResult:
         missing_skills=[],
         advantage_skills=[],
         status=MatchStatus.SUCCEEDED.value,
+        error_message=None,
         match_level="excellent",
         created_at=NOW,
         updated_at=NOW,

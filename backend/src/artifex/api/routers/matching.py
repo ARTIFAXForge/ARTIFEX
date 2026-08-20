@@ -86,6 +86,7 @@ def _to_match_detail(result: MatchDetailResult) -> MatchDetail:
             for item in result.advantage_skills
         ],
         status=result.status,
+        error_message=result.error_message,
         created_at=result.created_at,
         updated_at=result.updated_at,
     )
