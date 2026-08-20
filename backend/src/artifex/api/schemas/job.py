@@ -71,11 +71,11 @@ class JobDetail(BaseModel):
     definition: str
     confidence: float = Field(ge=0, le=1)
     review_status: ReviewStatus
-    change_reason: str | None = None
-    core_responsibilities: list[str] = []
-    application_scenarios: list[str] = []
-    required_skills: list[JobSkill] = []
-    preferred_skills: list[JobSkill] = []
+    change_reason: str | None
+    core_responsibilities: list[str]
+    application_scenarios: list[str]
+    required_skills: list[JobSkill]
+    preferred_skills: list[JobSkill]
     created_at: datetime
     updated_at: datetime
 

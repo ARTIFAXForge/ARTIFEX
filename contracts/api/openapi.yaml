@@ -4780,13 +4780,17 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, definition, core_responsibilities, required_skills, preferred_skills, application_scenarios, version]
+          required: [job_version_id, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at]
           properties:
             job_version_id:
               type: string
               minLength: 1
             definition:
               type: string
+            review_status:
+              $ref: "#/components/schemas/ReviewStatus"
+            change_reason:
+              type: [string, "null"]
             core_responsibilities:
               type: array
               items:
@@ -4805,11 +4809,12 @@ components:
                 type: string
             version:
               type: integer
-            evidence:
-              type: array
-              description: required_skills 和 preferred_skills 所引用证据的去重展开结果
-              items:
-                $ref: "#/components/schemas/Evidence"
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
 
     JobSkillInput:
       type: object

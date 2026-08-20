@@ -214,6 +214,35 @@ def test_matching_component_schemas_match_runtime_contract() -> None:
     )
 
 
+def test_job_detail_component_matches_runtime_contract() -> None:
+    from artifex.api.schemas.job import JobDetail
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    static_schemas = static["components"]["schemas"]
+    static_summary = static_schemas["JobSummary"]
+    static_detail_extension = static_schemas["JobDetail"]["allOf"][1]
+    static_properties = {
+        **static_summary["properties"],
+        **static_detail_extension["properties"],
+    }
+    static_required = {
+        *static_summary["required"],
+        *static_detail_extension["required"],
+    }
+    runtime_schema = create_app().openapi()["components"]["schemas"]["JobDetail"]
+    model_properties = set(JobDetail.model_fields)
+    model_required = {
+        name for name, field in JobDetail.model_fields.items() if field.is_required()
+    }
+
+    assert set(static_properties) == set(runtime_schema["properties"]) == (
+        model_properties
+    )
+    assert static_required == set(runtime_schema["required"]) == model_required
+    assert "evidence" not in static_properties
+
+
 def test_static_match_request_rejects_ignored_or_ambiguous_inputs() -> None:
     document = load_openapi_document()
     validator = Draft202012Validator({
@@ -823,6 +852,12 @@ def test_matching_examples_match_runtime_response_models() -> None:
     )
     for response_model, example_name in cases:
         response_model.model_validate(load_json(API_EXAMPLES / example_name))
+
+
+def test_job_detail_example_matches_runtime_response_model() -> None:
+    from artifex.api.schemas.job import JobDetailResponse
+
+    JobDetailResponse.model_validate(load_json(API_EXAMPLES / "job-detail.json"))
 
 
 def test_graph_examples_match_runtime_models() -> None:
