@@ -185,17 +185,20 @@ class ResumeService:
         )
 
     async def delete(self, resume_id: str) -> None:
-        resume = await self._repository.get_active(resume_id)
-        if resume is None:
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None or resume.deleted_at is not None:
             raise ResumeNotFoundError(resume_id)
         await self._repository.hard_delete(resume)
         await self._file_storage.delete(resume.object_key)
 
     async def archive(self, resume_id: str) -> ResumeArchiveResult:
-        resume = await self._repository.get_active(resume_id)
-        if resume is None:
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None or resume.deleted_at is not None:
             raise ResumeNotFoundError(resume_id)
-        run = await self._repository.get_latest_run(resume_id)
+        run = await self._repository.get_latest_run(
+            resume_id,
+            for_update=True,
+        )
         archived_at = datetime.now(UTC)
         if run is not None and run.status in {
             ResumeParseStatus.PENDING.value,
@@ -215,6 +218,27 @@ class ResumeService:
             raise ResumeNotFoundError(resume_id)
         if resume.deleted_at is None:
             return ResumeArchiveResult(resume_id=resume.resume_id, status="active")
+        run = await self._repository.get_latest_run(
+            resume_id,
+            for_update=True,
+        )
+        if run is not None and run.status == ResumeParseStatus.CANCELLED.value:
+            await self._repository.delete_run_skills(run.parse_run_id)
+            run.status = ResumeParseStatus.PENDING.value
+            run.cleaning_result = None
+            run.cleaned_content_hash = None
+            run.parsed_result = None
+            run.overall_confidence = None
+            run.warnings = []
+            run.input_tokens = None
+            run.output_tokens = None
+            run.latency_ms = None
+            run.error_code = None
+            run.error_message = None
+            run.locked_by = None
+            run.locked_until = None
+            run.started_at = None
+            run.finished_at = None
         resume.deleted_at = None
         resume.purge_after = None
         await self._repository.flush()

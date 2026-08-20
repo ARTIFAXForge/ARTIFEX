@@ -67,13 +67,21 @@ class ResumeRepository:
             .with_for_update()
         )
 
-    async def get_latest_run(self, resume_id: str) -> ResumeParseRun | None:
-        return await self._session.scalar(
+    async def get_latest_run(
+        self,
+        resume_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        statement = (
             select(ResumeParseRun)
             .where(ResumeParseRun.resume_id == resume_id)
             .order_by(ResumeParseRun.run_no.desc())
             .limit(1)
         )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
 
     async def list_run_skills(self, parse_run_id: str) -> list[ResumeRunSkill]:
         values = await self._session.scalars(
