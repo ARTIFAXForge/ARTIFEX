@@ -5,6 +5,7 @@ from _audit_regressions import run_regression_audit
 
 CHECKS = (
     "tests/unit/test_identity.py::test_workspace_ownership_cannot_transfer_to_disabled_user",
+    "tests/unit/test_identity.py::test_workspace_ownership_transfer_updates_both_roles_under_locks",
 )
 
 

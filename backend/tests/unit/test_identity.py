@@ -1564,7 +1564,15 @@ def test_default_workspace_cannot_be_deleted() -> None:
     repository.get_workspace.assert_not_awaited()
 
 
-def test_workspace_ownership_cannot_transfer_to_disabled_user() -> None:
+def _workspace_transfer_service(
+    *,
+    target_status: str,
+) -> tuple[
+    WorkspaceService,
+    MagicMock,
+    WorkspaceMembership,
+    WorkspaceMembership,
+]:
     current = WorkspaceMembership(
         workspace_id="ws_1",
         user_id="usr_owner",
@@ -1579,14 +1587,21 @@ def test_workspace_ownership_cannot_transfer_to_disabled_user() -> None:
         user_id=target.user_id,
         email="disabled@example.com",
         email_normalized="disabled@example.com",
-        display_name="Disabled User",
-        status="disabled",
+        display_name="Target User",
+        status=target_status,
     )
     repository = MagicMock(spec=IdentityRepository)
     repository.get_membership = AsyncMock(side_effect=(current, target))
     repository.get_user = AsyncMock(return_value=disabled_user)
     repository.flush = AsyncMock()
     service = WorkspaceService(repository, MagicMock(), _settings())
+    return service, repository, current, target
+
+
+def test_workspace_ownership_cannot_transfer_to_disabled_user() -> None:
+    service, repository, current, target = _workspace_transfer_service(
+        target_status="disabled"
+    )
 
     with pytest.raises(WorkspaceConflictError, match="已禁用"):
         asyncio.run(
@@ -1600,6 +1615,32 @@ def test_workspace_ownership_cannot_transfer_to_disabled_user() -> None:
     assert current.role == WorkspaceRole.OWNER.value
     assert target.role == WorkspaceRole.ADMIN.value
     repository.flush.assert_not_awaited()
+
+
+def test_workspace_ownership_transfer_updates_both_roles_under_locks() -> None:
+    service, repository, current, target = _workspace_transfer_service(
+        target_status="active"
+    )
+
+    asyncio.run(
+        service.transfer_ownership(
+            "ws_1",
+            current_owner_user_id=current.user_id,
+            target_user_id=target.user_id,
+        )
+    )
+
+    assert current.role == WorkspaceRole.ADMIN.value
+    assert target.role == WorkspaceRole.OWNER.value
+    assert repository.get_membership.await_args_list == [
+        call("ws_1", current.user_id, for_update=True),
+        call("ws_1", target.user_id, for_update=True),
+    ]
+    repository.get_user.assert_awaited_once_with(
+        target.user_id,
+        for_update=True,
+    )
+    repository.flush.assert_awaited_once_with()
 
 
 def test_workspace_invitation_is_reissued_with_atomic_database_upsert() -> None:
