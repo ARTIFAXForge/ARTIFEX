@@ -1,14 +1,21 @@
 # ARTIFEX 人才智能 Agent 与 LangGraph 迁移方案
 
-> 2026-08-14 更新：四条结构化 AI 叶子流程已从 Pydantic AI 迁移到 LangGraph；结构与公开 API 回归已通过，语义 golden 基线、Provider 能力矩阵和稳定错误模型仍待专项验收。实施范围与验收以 [agent-implementation-plan.md](agent-implementation-plan.md) 为准；本文只保留产品 Agent 的背景与首期取舍。
+> 2026-08-14 历史更新：四条结构化 AI 叶子流程已从 Pydantic AI 迁移到 LangGraph；结构与
+> 公开 API 回归已通过，语义 golden 基线、Provider 能力矩阵和稳定错误模型仍待专项验收。
+> 产品范围与阶段验收见 [agent-implementation-plan.md](agent-implementation-plan.md)，当前运行时
+> 状态见 [agent-runtime-spec.md](agent-runtime-spec.md)。
 >
-> 文档性质：架构与产品方案
+> 文档性质：架构与产品方案。当前运行时、Tool 和 API 的实现状态以
+> [Agent 运行时规格](./agent-runtime-spec.md) 为准；本文只维护产品取舍和演进叙事。
 >
-> 代码基线：2026-08-14，`feature/agent-foundation` 当前 checkout
+> 历史代码基线：2026-08-14，`feature/agent-foundation`
 >
-> 状态说明：正文中的“现状”已经代码核对；截至 2026-08-14，F1a 控制面、F1b 可恢复执行骨架、F1c 结构化 input wait/消息恢复与 F1d Workspace 事件恢复/WebSocket 下行已实现。后文目标方案中 Action/Decision、真实 Tool、RAG 与完整产品闭环仍为待实现内容。
+> 状态说明：正文中的“现状”是 2026-08-14 的历史快照；后文目标方案不应被解读为当前
+> checkout 的实现清单。当前 Action/Decision/Tool 状态请只读
+> [Agent 运行时规格](./agent-runtime-spec.md)。
 >
-> 阅读方式：汇报重点看方案摘要、人岗匹配案例、权限、价值与路线图；运行时契约和详细验收请转读基础框架与实施方案，不在本文重复维护。
+> 阅读方式：汇报重点看方案摘要、人岗匹配案例、权限、价值与路线图；运行时契约请转读
+> [Agent 运行时规格](./agent-runtime-spec.md)，详细阶段验收请转读实施方案，不在本文重复维护。
 
 ## 1. 方案摘要
 

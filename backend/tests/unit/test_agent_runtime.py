@@ -525,7 +525,9 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert graph_planner is planner
     assert registry is F1B_TOOL_REGISTRY
-    assert len(registry) == 1
+    assert len(registry) == 2
+    assert registry.resolve("data_sources.create", "1") is not None
+    assert registry.resolve("matching.create_match", "1") is not None
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
     assert isinstance(progress_sink, PostgresAgentProgressSink)

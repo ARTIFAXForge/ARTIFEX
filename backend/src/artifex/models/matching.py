@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -58,9 +59,9 @@ class RecommendationPriority(StrEnum):
     LOW = "low"
 
 
-_MATCH_STATUS_VALUES = ", ".join(repr(value) for value in MatchStatus)
+_MATCH_STATUS_VALUES = ", ".join(repr(value.value) for value in MatchStatus)
 _RECOMMENDATION_PRIORITY_VALUES = ", ".join(
-    repr(value) for value in RecommendationPriority
+    repr(value.value) for value in RecommendationPriority
 )
 
 
@@ -75,9 +76,61 @@ class MatchResult(WorkspaceScoped, Base):
             "overall_score IS NULL OR (overall_score >= 0 AND overall_score <= 1)",
             name="ck_match_results_overall_score",
         ),
+        CheckConstraint(
+            "(agent_action_id IS NULL AND origin_tool_name IS NULL AND "
+            "origin_tool_version IS NULL) OR ("
+            "agent_action_id IS NOT NULL AND job_version_id IS NOT NULL AND "
+            "resume_id IS NOT NULL AND "
+            "resume_parse_run_id IS NOT NULL AND "
+            "algorithm_version IS NOT NULL AND "
+            "origin_tool_name IS NOT NULL AND origin_tool_version IS NOT NULL AND "
+            "origin_tool_name = 'matching.create_match' AND "
+            "origin_tool_version = '1')",
+            name="ck_match_results_agent_provenance",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "target_job_id", "job_version_id"],
+            [
+                "job_versions.workspace_id",
+                "job_versions.job_id",
+                "job_versions.job_version_id",
+            ],
+            name="fk_match_results_workspace_job_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "resume_id", "resume_parse_run_id"],
+            [
+                "resume_parse_runs.workspace_id",
+                "resume_parse_runs.resume_id",
+                "resume_parse_runs.parse_run_id",
+            ],
+            name="fk_match_results_workspace_resume_parse_run",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "agent_action_id"],
+            ["agent_action_requests.workspace_id", "agent_action_requests.action_id"],
+            name="fk_match_results_workspace_agent_action",
+            ondelete="RESTRICT",
+        ),
         Index("ix_match_results_job", "target_job_id"),
         Index("ix_match_results_resume", "resume_id"),
         Index("ix_match_results_status_created", "status", "created_at"),
+        Index(
+            "uq_match_results_agent_action",
+            "workspace_id",
+            "agent_action_id",
+            unique=True,
+            postgresql_where=text("agent_action_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_match_results_provenance",
+            "workspace_id",
+            "job_version_id",
+            "resume_parse_run_id",
+            "created_at",
+        ),
     )
 
     match_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -87,6 +140,12 @@ class MatchResult(WorkspaceScoped, Base):
     resume_id: Mapped[str | None] = mapped_column(
         String(64), ForeignKey("resumes.resume_id", ondelete="SET NULL"), nullable=True
     )
+    job_version_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    resume_parse_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    agent_action_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    algorithm_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    origin_tool_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    origin_tool_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     candidate_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=MatchStatus.PENDING.value

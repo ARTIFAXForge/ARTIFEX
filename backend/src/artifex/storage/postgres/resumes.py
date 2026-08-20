@@ -83,6 +83,51 @@ class ResumeRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def get_latest_succeeded_run(
+        self,
+        resume_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        statement = (
+            select(ResumeParseRun)
+            .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
+            .where(
+                Resume.resume_id == resume_id,
+                Resume.deleted_at.is_(None),
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+            )
+            .order_by(ResumeParseRun.run_no.desc())
+            .limit(1)
+        )
+        if for_update:
+            statement = statement.with_for_update(of=ResumeParseRun)
+        return await self._session.scalar(statement)
+
+    async def get_succeeded_run(
+        self,
+        resume_id: str,
+        parse_run_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        """Load one exact successful parse run without selecting a newer run."""
+
+        statement = (
+            select(ResumeParseRun)
+            .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
+            .where(
+                Resume.resume_id == resume_id,
+                Resume.deleted_at.is_(None),
+                ResumeParseRun.resume_id == resume_id,
+                ResumeParseRun.parse_run_id == parse_run_id,
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+            )
+        )
+        if for_update:
+            statement = statement.with_for_update(of=ResumeParseRun)
+        return await self._session.scalar(statement)
+
     async def list_run_skills(self, parse_run_id: str) -> list[ResumeRunSkill]:
         values = await self._session.scalars(
             select(ResumeRunSkill)
@@ -97,9 +142,14 @@ class ResumeRepository:
         if not resume_skill_ids:
             return []
         values = await self._session.scalars(
-            select(ResumeJobSkillMapping).where(
+            select(ResumeJobSkillMapping)
+            .where(
                 ResumeJobSkillMapping.resume_skill_id.in_(resume_skill_ids),
                 ResumeJobSkillMapping.is_active.is_(True),
+            )
+            .order_by(
+                ResumeJobSkillMapping.resume_skill_id,
+                ResumeJobSkillMapping.job_skill_id,
             )
         )
         return list(values)

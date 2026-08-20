@@ -770,16 +770,18 @@ uv run alembic downgrade -1
 
 Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox、
 Workspace 事件流，以及 ToolInvocation、ActionRequest、ActionDecision 和 ToolReceipt。
-当前首个生产 Tool 是需要正式 Human Decision 的 `data_sources.create@1`；LangGraph
+当前生产 Registry 精确注册两个需要正式 Human Decision 的 R2 Tool：
+`data_sources.create@1` 与 `matching.create_match@1`。后者只创建绑定已发布 JobVersion、
+成功 ResumeParseRun 和审批预览摘要的派生匹配分析记录，不代表录用或淘汰决定。LangGraph
 PostgreSQL Checkpoint 使用同一个 PostgreSQL 目标，但
 其官方 checkpoint 表由独立的运维命令初始化；应用启动和 Agent Worker 不会自动调用
 `AsyncPostgresSaver.setup()`。
 
 Planner 会看到当前运行时注册且符合权限/风险上限的精确版本 Tool，并根据当前用户消息
-自动决定直接答复、追问或提议 Tool。对于 `data_sources.create@1`，模型提议后还会在
-Tool 预算计数、事件和 Action 持久化之前执行独立的显式意图决策；`workflow_name` 和
-`purpose` 不能替代用户明确要求创建数据源。这层动态决策不替代 Tool 调用时的
-Workspace/RBAC、风险、审批和执行前重验。
+自动决定直接答复、追问或提议 Tool。对于两个生产 Tool，模型提议后还会在 Tool 预算
+计数、事件和 Action 持久化之前执行独立的显式意图决策；`workflow_name` 和 `purpose`
+不能替代用户明确要求创建数据源或执行人岗匹配。这层动态决策不替代 Tool 调用时的
+Workspace/RBAC、风险、正式审批、资源版本绑定和执行前重验。
 
 ### 初始化顺序
 

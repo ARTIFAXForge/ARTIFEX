@@ -28,8 +28,8 @@ from artifex.agent.authorization import (
     positive_timestamp_revision,
 )
 from artifex.agent.action_integrity import (
-    validate_data_source_create_action,
     validate_persisted_action_decision,
+    validate_persisted_tool_action,
 )
 from artifex.agent.contracts import (
     AGENT_CONTRACT_VERSION,
@@ -63,6 +63,7 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcome,
@@ -103,7 +104,7 @@ F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
 """Current runtime: ask_me plus formal Human decisions for R2 Tools."""
 
 F1B_TOOL_REGISTRY = ToolRegistry(
-    (DATA_SOURCE_CREATE_TOOL,),
+    (DATA_SOURCE_CREATE_TOOL, MATCHING_CREATE_TOOL),
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
 """Exact-version production Tool registry; no dynamic discovery or wildcarding."""
@@ -493,7 +494,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                         "Pending Agent Action has no persisted ToolInvocation"
                     )
                 try:
-                    validate_data_source_create_action(invocation, action)
+                    validate_persisted_tool_action(invocation, action)
                 except (RuntimeError, ValueError) as error:
                     raise AgentRuntimeContextError(
                         "Pending Agent Action violates its persisted Tool binding"

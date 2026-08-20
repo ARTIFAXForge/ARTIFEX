@@ -13,7 +13,9 @@ from sqlalchemy.exc import IntegrityError
 
 from artifex.agent.action_integrity import (
     validate_data_source_create_action,
+    validate_matching_create_action,
     validate_persisted_action_decision,
+    validate_persisted_tool_action,
 )
 from artifex.agent.authorization import (
     permissions_for_role,
@@ -27,6 +29,7 @@ from artifex.agent.contracts import (
     DecisionSource,
     ObservationStatus,
     ProposedToolCall,
+    ResourceBinding,
     RiskAssessment,
     ToolExecutionContext,
     ToolObservation,
@@ -46,12 +49,27 @@ from artifex.agent.tools.data_sources import (
     data_source_create_safe_summary,
 )
 from artifex.agent.tools.execution import ToolActionPortError
+from artifex.agent.tools.matching import (
+    CreateMatchToolInput,
+    CreateMatchToolOutput,
+    MATCHING_CREATE_TOOL,
+    matching_create_output,
+    matching_create_resource_bindings,
+    matching_create_safe_summary,
+    validate_preparation_against_resources,
+)
 from artifex.agent.tools.spec import RegisteredTool
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
     DataSourceService,
+)
+from artifex.matching.service import (
+    BoundMatchConflictError,
+    JobNotFoundError,
+    MatchingService,
+    ResumeNotFoundError,
 )
 from artifex.models.agent import (
     AgentRun,
@@ -76,6 +94,9 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.matching import MatchingRepository
+from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
@@ -94,6 +115,10 @@ class _LockedAttempt:
 class _LiveAuthorization:
     permissions: tuple[Permission, ...]
     epoch: int
+
+
+class _MatchingResourceChangedError(RuntimeError):
+    pass
 
 
 class PostgresToolActionPort:
@@ -119,12 +144,7 @@ class PostgresToolActionPort:
         risk: RiskAssessment,
         input_digest: str,
     ) -> AgentPendingAction:
-        if (
-            tool.spec.name != DATA_SOURCE_CREATE_TOOL.spec.name
-            or tool.spec.version != DATA_SOURCE_CREATE_TOOL.spec.version
-            or tool.spec.digest != DATA_SOURCE_CREATE_TOOL.spec.digest
-            or not isinstance(value, CreateDataSourceToolInput)
-        ):
+        if not _is_supported_tool_value(tool, value):
             raise ToolActionPortError(
                 "TOOL_ACTION_UNSUPPORTED",
                 "The persistent Action runtime does not support this Tool",
@@ -166,6 +186,13 @@ class PostgresToolActionPort:
                     await session.rollback()
                     return _pending_action(existing, action)
 
+                safe_summary, resource_bindings = await self._proposal_review(
+                    session,
+                    tool=tool,
+                    value=value,
+                    workspace_id=locked.run.workspace_id,
+                )
+
                 invocation_id = _new_id("aginv")
                 action_id = _new_id("agact")
                 payload = ActionDigestPayload(
@@ -179,7 +206,7 @@ class PostgresToolActionPort:
                     canonical_input_digest=input_digest,
                     purpose=context.purpose,
                     risk=risk,
-                    resource_bindings=(),
+                    resource_bindings=resource_bindings,
                     required_permissions=tool.spec.contract.required_permissions,
                 )
                 digest = action_digest(payload)
@@ -211,7 +238,7 @@ class PostgresToolActionPort:
                     action_digest=digest,
                     action_payload=payload.model_dump(mode="json"),
                     input_digest=input_digest,
-                    safe_summary=data_source_create_safe_summary(value),
+                    safe_summary=safe_summary,
                     status=AgentActionStatus.WAITING_DECISION.value,
                     row_version=1,
                     created_at=now,
@@ -221,18 +248,68 @@ class PostgresToolActionPort:
                 await repository.flush()
                 repository.add_action(action)
                 await repository.flush()
-                # Ensure the authorization row locks remain meaningful until
-                # both immutable proposal records are durable.
-                if Permission.DATA_MANAGE not in live.permissions:
-                    raise ToolActionPortError(
-                        "TOOL_PERMISSION_MISSING",
-                        "Current actor no longer has data.manage",
-                    )
+                # Keep the live authorization row locks until both immutable
+                # proposal records are durable.  The required-permission check
+                # above is exact for this Tool version.
+                if not set(tool.spec.contract.required_permissions).issubset(
+                    live.permissions
+                ):
+                    raise RuntimeError("Tool permission lock was lost before commit")
                 await session.commit()
                 return _pending_action(invocation, action)
             except BaseException:
                 await session.rollback()
                 raise
+
+    async def _proposal_review(
+        self,
+        session,
+        *,
+        tool: RegisteredTool,
+        value: BaseModel,
+        workspace_id: str,
+    ) -> tuple[dict[str, Any], tuple[ResourceBinding, ...]]:
+        exact_ref = (tool.spec.name, tool.spec.version)
+        if exact_ref == (
+            DATA_SOURCE_CREATE_TOOL.spec.name,
+            DATA_SOURCE_CREATE_TOOL.spec.version,
+        ) and isinstance(value, CreateDataSourceToolInput):
+            return data_source_create_safe_summary(value), ()
+        if exact_ref == (
+            MATCHING_CREATE_TOOL.spec.name,
+            MATCHING_CREATE_TOOL.spec.version,
+        ) and isinstance(value, CreateMatchToolInput):
+            service = MatchingService(
+                MatchingRepository(session),
+                JobRepository(session),
+                ResumeRepository(session),
+                session,
+            )
+            try:
+                preparation = await service.prepare_bound_resume_match(
+                    workspace_id=workspace_id,
+                    target_job_id=value.target_job_id,
+                    resume_id=value.resume_id,
+                )
+            except JobNotFoundError as error:
+                raise ToolActionPortError(
+                    "MATCH_JOB_NOT_AVAILABLE",
+                    "The target Job has no published version available for matching",
+                ) from error
+            except ResumeNotFoundError as error:
+                raise ToolActionPortError(
+                    "MATCH_RESUME_NOT_AVAILABLE",
+                    "The Resume has no successful parse run available for matching",
+                ) from error
+            summary = matching_create_safe_summary(preparation)
+            return (
+                summary,
+                matching_create_resource_bindings(preparation, summary),
+            )
+        raise ToolActionPortError(
+            "TOOL_ACTION_UNSUPPORTED",
+            "The persistent Action runtime does not support this Tool",
+        )
 
     async def execute(
         self,
@@ -271,7 +348,7 @@ class PostgresToolActionPort:
                 )
                 if invocation is None or decision is None:
                     raise RuntimeError("Approved Agent Action is incomplete")
-                validate_data_source_create_action(invocation, action)
+                _, payload = validate_persisted_tool_action(invocation, action)
                 self._validate_execution_binding(
                     pending,
                     decision_resume,
@@ -311,7 +388,7 @@ class PostgresToolActionPort:
 
                 missing = {
                     Permission.AGENT_RUN,
-                    *DATA_SOURCE_CREATE_TOOL.spec.contract.required_permissions,
+                    *payload.required_permissions,
                 }.difference(live.permissions)
                 if missing:
                     return await self._fail_execution(
@@ -358,16 +435,36 @@ class PostgresToolActionPort:
                         live=live,
                         error_code="ACTION_DECISION_INVALID",
                     )
-                return await self._execute_data_source_create(
-                    session,
-                    locked=locked,
-                    repository=repository,
-                    invocation=invocation,
-                    action=action,
-                    decision=decision,
-                    context=context,
-                    live=live,
-                )
+                exact_ref = (invocation.tool_name, invocation.tool_version)
+                if exact_ref == (
+                    DATA_SOURCE_CREATE_TOOL.spec.name,
+                    DATA_SOURCE_CREATE_TOOL.spec.version,
+                ):
+                    return await self._execute_data_source_create(
+                        session,
+                        locked=locked,
+                        repository=repository,
+                        invocation=invocation,
+                        action=action,
+                        decision=decision,
+                        context=context,
+                        live=live,
+                    )
+                if exact_ref == (
+                    MATCHING_CREATE_TOOL.spec.name,
+                    MATCHING_CREATE_TOOL.spec.version,
+                ):
+                    return await self._execute_matching_create(
+                        session,
+                        locked=locked,
+                        repository=repository,
+                        invocation=invocation,
+                        action=action,
+                        decision=decision,
+                        context=context,
+                        live=live,
+                    )
+                raise RuntimeError("Approved Agent Action Tool is unsupported")
             except BaseException:
                 await session.rollback()
                 raise
@@ -448,6 +545,142 @@ class PostgresToolActionPort:
                 error_code="TOOL_OUTPUT_INVALID",
             )
 
+        return await self._succeed_execution(
+            session,
+            locked=locked,
+            repository=repository,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+            context=context,
+            live=live,
+            output=output,
+        )
+
+    async def _execute_matching_create(
+        self,
+        session,
+        *,
+        locked: _LockedAttempt,
+        repository: AgentActionRepository,
+        invocation: AgentToolInvocation,
+        action: AgentActionRequest,
+        decision: AgentActionDecision,
+        context: ToolExecutionContext,
+        live: _LiveAuthorization,
+    ) -> ToolObservation:
+        value, _, resources = validate_matching_create_action(invocation, action)
+        if action.status != AgentActionStatus.APPROVED.value:
+            raise RuntimeError("Approved Agent Decision has invalid Action state")
+
+        action.status = AgentActionStatus.EXECUTING.value
+        action.row_version += 1
+        action.updated_at = locked.now
+        service = MatchingService(
+            MatchingRepository(session),
+            JobRepository(session),
+            ResumeRepository(session),
+            session,
+        )
+        try:
+            async with session.begin_nested():
+                preparation = await service.prepare_bound_resume_match(
+                    workspace_id=locked.run.workspace_id,
+                    target_job_id=value.target_job_id,
+                    resume_id=value.resume_id,
+                    job_version_id=resources.job_version_id,
+                    resume_parse_run_id=resources.resume_parse_run_id,
+                    for_update=True,
+                )
+                summary = matching_create_safe_summary(preparation)
+                if not validate_preparation_against_resources(
+                    preparation,
+                    resources,
+                    summary,
+                ):
+                    raise _MatchingResourceChangedError
+                result = await service.persist_bound_resume_match(
+                    preparation,
+                    agent_action_id=action.action_id,
+                    origin_tool_name=MATCHING_CREATE_TOOL.spec.name,
+                    origin_tool_version=MATCHING_CREATE_TOOL.spec.version,
+                )
+                output_model = matching_create_output(preparation, result)
+                output = output_model.model_dump(mode="json")
+        except (JobNotFoundError, ResumeNotFoundError, _MatchingResourceChangedError):
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="MATCH_RESOURCE_CHANGED",
+            )
+        except BoundMatchConflictError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="MATCH_RESULT_CONFLICT",
+            )
+        except IntegrityError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="MATCH_RESULT_CONFLICT",
+            )
+        except (TypeError, ValueError):
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="TOOL_OUTPUT_INVALID",
+            )
+
+        return await self._succeed_execution(
+            session,
+            locked=locked,
+            repository=repository,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+            context=context,
+            live=live,
+            output=output,
+        )
+
+    async def _succeed_execution(
+        self,
+        session,
+        *,
+        locked: _LockedAttempt,
+        repository: AgentActionRepository,
+        invocation: AgentToolInvocation,
+        action: AgentActionRequest,
+        decision: AgentActionDecision,
+        context: ToolExecutionContext,
+        live: _LiveAuthorization,
+        output: dict[str, Any],
+    ) -> ToolObservation:
         receipt = AgentToolReceipt(
             receipt_id=_new_id("agrcpt"),
             workspace_id=locked.run.workspace_id,
@@ -690,7 +923,7 @@ class PostgresToolActionPort:
         payload = ActionDigestPayload.model_validate(action.action_payload)
         if action_digest(payload) != action.action_digest:
             raise RuntimeError("Persisted Agent Action digest is invalid")
-        validate_data_source_create_action(invocation, action)
+        validate_persisted_tool_action(invocation, action)
 
     @staticmethod
     def _validate_execution_binding(
@@ -818,7 +1051,19 @@ def _receipt_observation(
             receipt.output
         ):
             raise RuntimeError("Agent Tool Receipt output digest is invalid")
-        output = CreateDataSourceToolOutput.model_validate(receipt.output)
+        exact_ref = (invocation.tool_name, invocation.tool_version)
+        if exact_ref == (
+            DATA_SOURCE_CREATE_TOOL.spec.name,
+            DATA_SOURCE_CREATE_TOOL.spec.version,
+        ):
+            output = CreateDataSourceToolOutput.model_validate(receipt.output)
+        elif exact_ref == (
+            MATCHING_CREATE_TOOL.spec.name,
+            MATCHING_CREATE_TOOL.spec.version,
+        ):
+            output = CreateMatchToolOutput.model_validate(receipt.output)
+        else:
+            raise RuntimeError("Agent Tool Receipt references an unsupported Tool")
         return ToolObservation(
             call_id=invocation.call_id,
             tool_name=invocation.tool_name,
@@ -882,6 +1127,27 @@ def _receipt_authorization(
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex}"
+
+
+def _is_supported_tool_value(tool: RegisteredTool, value: BaseModel) -> bool:
+    exact_ref = (tool.spec.name, tool.spec.version)
+    if exact_ref == (
+        DATA_SOURCE_CREATE_TOOL.spec.name,
+        DATA_SOURCE_CREATE_TOOL.spec.version,
+    ):
+        return (
+            tool.spec.digest == DATA_SOURCE_CREATE_TOOL.spec.digest
+            and isinstance(value, CreateDataSourceToolInput)
+        )
+    if exact_ref == (
+        MATCHING_CREATE_TOOL.spec.name,
+        MATCHING_CREATE_TOOL.spec.version,
+    ):
+        return (
+            tool.spec.digest == MATCHING_CREATE_TOOL.spec.digest
+            and isinstance(value, CreateMatchToolInput)
+        )
+    return False
 
 
 __all__ = ["PostgresToolActionPort"]

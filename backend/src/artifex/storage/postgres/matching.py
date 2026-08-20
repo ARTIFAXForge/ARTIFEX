@@ -78,6 +78,21 @@ class MatchingRepository:
             query = query.where(MatchResult.workspace_id == workspace_id)
         return await self._session.scalar(query)
 
+    async def get_match_by_agent_action(
+        self,
+        *,
+        workspace_id: str,
+        agent_action_id: str,
+        for_update: bool = False,
+    ) -> MatchResult | None:
+        statement = select(MatchResult).where(
+            MatchResult.workspace_id == workspace_id,
+            MatchResult.agent_action_id == agent_action_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
     async def list_matches(
         self,
         *,

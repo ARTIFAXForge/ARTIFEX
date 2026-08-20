@@ -1,8 +1,12 @@
 # ARTIFEX Agent 基础框架设计
 
-> 文档性质：基础框架与契约设计基线。F0、F1a 持久控制面、F1b 可恢复执行骨架，以及 F1c 结构化追问与 durable input 恢复已实现；Action/Decision、真实业务 Tool、丰富 ContextAssembler 与端到端产品闭环尚未实现。
+> 文档性质：基础架构设计与决策历史。当前已启用的运行时边界、Tool、Action/Decision
+> 和 API 状态以 [Agent 运行时规格](./agent-runtime-spec.md) 为唯一维护入口；本文件中
+> 的阶段性“已实现/未实现”叙述保留其设计语境，不应作为当前 checkout 的实现结论。
 >
-> 当前代码基线：2026-08-14，`feature/agent-foundation`，基于 `main @ 80f9ede`；实现状态以当前 checkout、迁移 head 和实际验证结果为准。
+> 历史代码基线：2026-08-14，`feature/agent-foundation`，基于 `main @ 80f9ede`；当前
+> checkout 的实现状态以 [Agent 运行时规格](./agent-runtime-spec.md)、迁移 head 和实际
+> 验证结果为准。
 >
 > 设计输入：当前 [Agent 实施方案](./agent-implementation-plan.md) 的 D1–D9 决策，以及 `claude-code-main` 的 QueryEngine、query loop、Context、Typed Tool、权限管线和 AgentTool 结构；旧综合评审稿已归档。
 >

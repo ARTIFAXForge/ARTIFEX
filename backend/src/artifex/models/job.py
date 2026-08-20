@@ -110,6 +110,12 @@ class JobVersion(WorkspaceScoped, Base):
     __tablename__ = "job_versions"
     __table_args__ = (
         UniqueConstraint("job_id", "version", name="uq_job_versions_job_version"),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "job_version_id",
+            name="uq_job_versions_workspace_job_version_id",
+        ),
         CheckConstraint("version > 0", name="ck_job_versions_version"),
         CheckConstraint(
             "confidence >= 0 AND confidence <= 1",

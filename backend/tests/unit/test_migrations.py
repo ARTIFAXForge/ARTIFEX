@@ -4,9 +4,12 @@ import sys
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable
 
 from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
+from artifex.models.matching import MatchResult
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -16,7 +19,14 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260819_0041"]
+    assert script.get_heads() == ["20260820_0048"]
+    assert script.get_revision("20260820_0048").down_revision == "20260819_0047"
+    assert script.get_revision("20260819_0047").down_revision == "20260819_0046"
+    assert script.get_revision("20260819_0046").down_revision == "20260819_0045"
+    assert script.get_revision("20260819_0045").down_revision == "20260819_0044"
+    assert script.get_revision("20260819_0044").down_revision == "20260819_0043"
+    assert script.get_revision("20260819_0043").down_revision == "20260819_0042"
+    assert script.get_revision("20260819_0042").down_revision == "20260819_0041"
     assert script.get_revision("20260819_0041").down_revision == "20260818_0040"
     assert script.get_revision("20260818_0040").down_revision == "20260817_0039"
     assert script.get_revision("20260817_0039").down_revision == "20260816_0038"
@@ -43,6 +53,44 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_agent_match_provenance_migration_binds_exact_tenant_resources() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260820_0048_add_agent_match_provenance.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "uq_job_versions_workspace_job_version_id" in upgrade
+    assert "uq_resume_parse_runs_workspace_resume_run" in upgrade
+    assert '["workspace_id", "target_job_id", "job_version_id"]' in upgrade
+    assert '["workspace_id", "resume_id", "resume_parse_run_id"]' in upgrade
+    assert '["workspace_id", "agent_action_id"]' in upgrade
+    assert "ck_match_results_agent_provenance" in upgrade
+    assert "agent_action_id IS NOT NULL" in upgrade
+    assert "origin_tool_name IS NOT NULL" in upgrade
+    assert "origin_tool_version IS NOT NULL" in upgrade
+    assert "uq_match_results_agent_action" in upgrade
+    assert downgrade.index(
+        '"fk_match_results_workspace_job_version"'
+    ) < downgrade.index('op.drop_column("match_results", "job_version_id")')
+    assert downgrade.index(
+        '"uq_resume_parse_runs_workspace_resume_run"'
+    ) > downgrade.index('op.drop_column("match_results", "job_version_id")')
+
+
+def test_match_result_status_check_uses_persisted_enum_values() -> None:
+    ddl = str(CreateTable(MatchResult.__table__).compile(dialect=postgresql.dialect()))
+
+    assert "status IN ('pending', 'running', 'succeeded', 'failed')" in ddl
+    assert "<MatchStatus." not in ddl
 
 
 def test_job_number_migration_backfills_and_protects_system_number() -> None:

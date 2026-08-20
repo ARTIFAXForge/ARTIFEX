@@ -46,16 +46,22 @@ class AutomaticToolDecisionService:
         user_message: str,
     ) -> ToolIntentDecision:
         exact_ref = (tool.spec.name, tool.spec.version)
-        if exact_ref != ("data_sources.create", "1"):
+        if exact_ref == ("data_sources.create", "1"):
+            allowed = _explicit_data_source_create_intent(user_message)
+            object_name = "creating a data source"
+        elif exact_ref == ("matching.create_match", "1"):
+            allowed = _explicit_matching_create_intent(user_message)
+            object_name = "creating a person-to-job matching analysis"
+        else:
             return ToolIntentDecision(allowed=True)
-        if _explicit_data_source_create_intent(user_message):
+        if allowed:
             return ToolIntentDecision(allowed=True)
         return ToolIntentDecision(
             allowed=False,
             error_code="TOOL_INTENT_NOT_EXPLICIT",
             reason=(
-                "The current user message does not explicitly request creating "
-                "a data source"
+                "The current user message does not explicitly request "
+                f"{object_name}"
             ),
         )
 
@@ -178,6 +184,19 @@ _HOW_TO = re.compile(
     r"怎么|如何|怎样|需要什么|要什么|流程|步骤|教程|方法|"
     r"\bhow\s+to\b|\bwhat\s+(?:is|required|do i need)\b"
 )
+_MATCH_RESUME_OBJECT = re.compile(
+    r"简历|候选人|候选者|人才|\bresume\b|\bcandidate\b|\bapplicant\b"
+)
+_MATCH_JOB_OBJECT = re.compile(r"岗位|职位|职务|\bjob\b|\brole\b|\bposition\b")
+_MATCH_ACTION = re.compile(
+    r"匹配(?:度)?|适配(?:度)?|契合(?:度)?|能力差距|差距分析|人岗|"
+    r"分析|评估|计算|对比|比较|"
+    r"\bmatch(?:ing)?\b|\bfit\b|\bgap\s*analysis\b|\bcompare\b|\bassess\b"
+)
+_LEADING_MATCH_ACTION = re.compile(
+    r"匹配|分析|评估|计算|对比|比较|创建|生成|"
+    r"\bmatch\b|\banaly[sz]e\b|\bassess\b|\bcompare\b|\bcreate\b|\bgenerate\b"
+)
 
 
 def _explicit_data_source_create_intent(user_message: str) -> bool:
@@ -208,6 +227,32 @@ def _explicit_data_source_create_intent(user_message: str) -> bool:
     leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
     leading_action = _DATA_SOURCE_CREATE_ACTION.match(leading)
     return leading_action is not None
+
+
+def _explicit_matching_create_intent(user_message: str) -> bool:
+    normalized = " ".join(unicodedata.normalize("NFKC", user_message).lower().split())
+    resume_match = _MATCH_RESUME_OBJECT.search(normalized)
+    job_match = _MATCH_JOB_OBJECT.search(normalized)
+    action_match = _MATCH_ACTION.search(normalized)
+    if resume_match is None or job_match is None or action_match is None:
+        return False
+
+    first_boundary = min(
+        resume_match.start(),
+        job_match.start(),
+        action_match.start(),
+    )
+    if _NEGATION.search(normalized[: action_match.end()]) is not None:
+        return False
+    direct_request = _DIRECT_REQUEST.search(normalized[: first_boundary + 1])
+    if _HOW_TO.search(normalized) is not None and direct_request is None:
+        return False
+    if direct_request is not None:
+        return True
+
+    leading = normalized.lstrip(" ,.!?，。！？:：;；")
+    leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
+    return _LEADING_MATCH_ACTION.match(leading) is not None
 
 
 __all__ = [

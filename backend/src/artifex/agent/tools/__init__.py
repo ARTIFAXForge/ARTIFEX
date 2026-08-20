@@ -9,6 +9,11 @@ from artifex.agent.tools.data_sources import (
     CreateDataSourceToolOutput,
     DATA_SOURCE_CREATE_TOOL,
 )
+from artifex.agent.tools.matching import (
+    CreateMatchToolInput,
+    CreateMatchToolOutput,
+    MATCHING_CREATE_TOOL,
+)
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.agent.tools.spec import (
     DeclaredRiskClassifier,
@@ -24,7 +29,10 @@ __all__ = [
     "DeclaredRiskClassifier",
     "CreateDataSourceToolInput",
     "CreateDataSourceToolOutput",
+    "CreateMatchToolInput",
+    "CreateMatchToolOutput",
     "DATA_SOURCE_CREATE_TOOL",
+    "MATCHING_CREATE_TOOL",
     "RegisteredTool",
     "RiskClassifier",
     "ToolCallPipeline",

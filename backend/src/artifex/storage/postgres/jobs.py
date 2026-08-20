@@ -153,26 +153,80 @@ class JobRepository:
         )
 
     async def get_by_id_with_version(self, job_id: str) -> JobDetailRow | None:
-        stmt = (
-            select(Job, JobVersion)
-            .join(JobVersion, JobVersion.job_id == Job.job_id)
-            .where(
+        result = await self._session.execute(
+            self._version_detail_statement(include_context=True).where(
                 Job.job_id == job_id,
                 JobVersion.version == Job.current_version,
             )
-            .options(
-                selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
-                selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
-                selectinload(JobVersion.responsibilities),
-                selectinload(JobVersion.scenarios),
-            )
         )
-        result = await self._session.execute(stmt)
         row = result.first()
         if row is None:
             return None
         job, version = row
         return JobDetailRow(job=job, version=version)
+
+    async def get_published_version_detail(
+        self,
+        job_id: str,
+        *,
+        for_update: bool = False,
+    ) -> JobDetailRow | None:
+        """Load the exact published JobVersion selected by the Job head."""
+
+        statement = self._version_detail_statement(include_context=False).where(
+            Job.job_id == job_id,
+            Job.published_version.is_not(None),
+            JobVersion.version == Job.published_version,
+            JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+        )
+        if for_update:
+            statement = statement.with_for_update(of=(Job, JobVersion))
+        row = (await self._session.execute(statement)).first()
+        if row is None:
+            return None
+        job, version = row
+        return JobDetailRow(job=job, version=version)
+
+    async def get_exact_version_detail(
+        self,
+        job_id: str,
+        job_version_id: str,
+        *,
+        for_update: bool = False,
+    ) -> JobDetailRow | None:
+        """Load one immutable JobVersion without falling back to a newer head."""
+
+        statement = self._version_detail_statement(include_context=False).where(
+            Job.job_id == job_id,
+            JobVersion.job_id == job_id,
+            JobVersion.job_version_id == job_version_id,
+        )
+        if for_update:
+            statement = statement.with_for_update(of=(Job, JobVersion))
+        row = (await self._session.execute(statement)).first()
+        if row is None:
+            return None
+        job, version = row
+        return JobDetailRow(job=job, version=version)
+
+    @staticmethod
+    def _version_detail_statement(*, include_context: bool):
+        options = [
+            selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
+            selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
+        ]
+        if include_context:
+            options.extend(
+                (
+                    selectinload(JobVersion.responsibilities),
+                    selectinload(JobVersion.scenarios),
+                )
+            )
+        return (
+            select(Job, JobVersion)
+            .join(JobVersion, JobVersion.job_id == Job.job_id)
+            .options(*options)
+        )
 
     async def get_skill_by_id(self, skill_id: str) -> Skill | None:
         return await self._session.scalar(
