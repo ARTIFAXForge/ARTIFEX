@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -469,6 +470,29 @@ class OutboxRepository:
 
     async def flush(self) -> None:
         await self._session.flush()
+
+    async def enqueue_knowledge_projection_required(
+        self,
+        *,
+        workspace_id: str,
+        version_id: str,
+        document_id: str,
+    ) -> None:
+        await self._session.execute(
+            postgres_insert(OutboxEvent)
+            .values(
+                event_id=f"evt_knowledge_projection_{version_id}",
+                workspace_id=workspace_id,
+                event_type=OutboxEventType.GRAPHRAG_EXPORT_REQUIRED.value,
+                aggregate_type="knowledge_version",
+                aggregate_id=version_id,
+                payload={"version_id": version_id, "document_id": document_id},
+                status=OutboxStatus.PENDING.value,
+                retry_count=0,
+                available_at=datetime.now(UTC),
+            )
+            .on_conflict_do_nothing(index_elements=[OutboxEvent.event_id])
+        )
 
     @staticmethod
     def _clear_lease(event: OutboxEvent) -> None:
