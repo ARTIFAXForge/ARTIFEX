@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
+from artifex.core.files import atomic_write_text
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION,
@@ -129,7 +130,7 @@ def export_finetuning_dataset(
     _assert_disjoint(exported_ids, "record_id")
     _assert_disjoint(exported_clusters, "near_duplicate_cluster")
     for file_name, lines in lines_by_name.items():
-        _atomic_text(
+        atomic_write_text(
             output_dir / file_name,
             "\n".join(lines) + ("\n" if lines else ""),
         )
@@ -147,7 +148,7 @@ def export_finetuning_dataset(
         and record.review.review_status == DatasetReviewStatus.UNREVIEWED
     ]
     review_records.sort(key=_review_priority)
-    _atomic_text(
+    atomic_write_text(
         output_dir / "review_queue.jsonl",
         "\n".join(record.model_dump_json() for record in review_records)
         + ("\n" if review_records else ""),
@@ -162,7 +163,7 @@ def export_finetuning_dataset(
             DatasetExtractionStatus.VALIDATION_FAILED,
         }
     ]
-    _atomic_text(
+    atomic_write_text(
         output_dir / "invalid_records.jsonl",
         "\n".join(record.model_dump_json() for record in invalid_records)
         + ("\n" if invalid_records else ""),
@@ -217,7 +218,7 @@ def export_finetuning_dataset(
         "code_commit": code_commit,
     }
     write_json(output_dir / "dataset_manifest.json", manifest)
-    _atomic_text(
+    atomic_write_text(
         output_dir / "dataset_report.md",
         _report(manifest, records, len(review_records)),
     )
@@ -310,12 +311,6 @@ def _git_commit() -> str | None:
     except (OSError, subprocess.CalledProcessError):
         return None
     return result.stdout.strip() or None
-
-
-def _atomic_text(path: Path, content: str) -> None:
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(content, encoding="utf-8")
-    temporary.replace(path)
 
 
 def _report(
