@@ -146,6 +146,24 @@ def test_rollout_state_returns_default_shadow_when_missing(tmp_path) -> None:
     assert state["reason"] is None
 
 
+def test_rollout_state_falls_back_to_shadow_on_corrupt_file(tmp_path) -> None:
+    """状态文件损坏时不抛 500，而是回退到默认 shadow 阶段。"""
+    state_path = tmp_path / "rollout-state.jsonl"
+    state_path.write_text("not:a:valid:line\n", encoding="utf-8")
+
+    service = _observation_service(tmp_path)
+
+    async def _run() -> dict[str, object]:
+        return await service.rollout_state("ws_default")
+
+    state = asyncio.run(_run())
+
+    assert state["workspace_id"] == "ws_default"
+    assert state["stage"] == "shadow"
+    assert state["updated_by"] == "system"
+    assert "损坏" in (state["reason"] or "")
+
+
 def test_operation_endpoints_are_registered_in_openapi() -> None:
     """两个只读端点已注册且仅限会话 + workspace 头鉴权。"""
     schema = create_app().openapi()

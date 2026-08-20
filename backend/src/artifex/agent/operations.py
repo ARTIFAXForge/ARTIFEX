@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 from artifex.agent.observability import (
@@ -24,7 +25,12 @@ from artifex.agent.observability import (
     PriceTableError,
     UsageRecordReader,
 )
-from artifex.agent.rollout import RolloutStateStore
+from artifex.agent.rollout import (
+    RolloutPolicyError,
+    RolloutStage,
+    RolloutStateStore,
+    WorkspaceRolloutState,
+)
 
 
 class AgentOperationQueryService:
@@ -68,10 +74,21 @@ class AgentOperationQueryService:
     async def rollout_state(self, workspace_id: str) -> dict[str, object]:
         """读取指定 workspace 的放量状态 DTO 字典。
 
-        无记录时 ``RolloutStateStore.get`` 返回默认 shadow 阶段，一并返回。
+        无记录时 ``RolloutStateStore.get`` 返回默认 shadow 阶段，一类返回。
+        状态文件缺失或损坏时不抛 500，而是回退到默认 shadow 阶段（与
+        :meth:`observation_summary` 的健壮口径一致）。
         """
-        store = RolloutStateStore(self._rollout_state_path)
-        state = store.get(workspace_id)
+        try:
+            store = RolloutStateStore(self._rollout_state_path)
+            state = store.get(workspace_id)
+        except RolloutPolicyError:
+            state = WorkspaceRolloutState(
+                workspace_id=workspace_id,
+                stage=RolloutStage.SHADOW,
+                updated_at=datetime.now(UTC),
+                updated_by="system",
+                reason="rollout state 文件缺失或损坏，返回默认 shadow 阶段",
+            )
         return {
             "workspace_id": state.workspace_id,
             "stage": state.stage.value,
