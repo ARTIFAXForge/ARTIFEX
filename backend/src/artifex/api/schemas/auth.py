@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
-from artifex.api.schemas.common import StrictRequestModel
+from artifex.api.schemas.common import RequiredName, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.security import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
@@ -15,12 +15,6 @@ Password = Annotated[
     str,
     StringConstraints(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH),
 ]
-RequiredName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-]
-
-
 class LoginRequest(StrictRequestModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)

@@ -3,12 +3,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from artifex.api.schemas.common import NonEmptyString
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.api.schemas.field import FieldCode
 from artifex.models.enums import JobLevel, ReviewStatus
 
 
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 NoteString = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),

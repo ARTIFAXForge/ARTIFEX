@@ -3,12 +3,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
 
-from artifex.api.schemas.common import StrictRequestModel
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
 from artifex.models.import_task import ImportItemStatus, TaskStatus
-
-
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class CreateDataSourceRequest(StrictRequestModel):

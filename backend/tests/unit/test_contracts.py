@@ -602,6 +602,28 @@ def test_strict_request_model_has_one_backend_definition() -> None:
     assert definitions == ["api/schemas/common.py"]
 
 
+def test_shared_api_string_constraints_have_one_definition() -> None:
+    schema_root = ROOT / "backend" / "src" / "artifex" / "api" / "schemas"
+    definitions: dict[str, list[str]] = {
+        "NonEmptyString": [],
+        "RequiredName": [],
+    }
+    for path in schema_root.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id in definitions:
+                    definitions[target.id].append(path.name)
+
+    assert definitions == {
+        "NonEmptyString": ["common.py"],
+        "RequiredName": ["common.py"],
+    }
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 

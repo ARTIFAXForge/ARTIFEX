@@ -1,14 +1,14 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StringConstraints,
     model_validator,
 )
 
+from artifex.api.schemas.common import NonEmptyString
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
@@ -17,9 +17,6 @@ from artifex.models.matching import (
     RecommendationPriority,
     SkillMatchType,
 )
-
-
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class _StrictResponseModel(BaseModel):

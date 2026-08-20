@@ -2,11 +2,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from artifex.api.schemas.common import NonEmptyString
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import ReviewStatus, SkillCategory
 
 
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 SkillName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]

@@ -6,15 +6,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from typing_extensions import Annotated
 
+from artifex.api.schemas.common import NonEmptyString
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import JobLevel
 from artifex.models.extraction import ExtractionRevisionSource
 
 
-NonEmptyString = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1),
-]
 Confidence = Annotated[float, Field(ge=0, le=1)]
 
 
