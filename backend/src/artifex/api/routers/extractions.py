@@ -74,7 +74,7 @@ async def get_current_extraction(
         revision = await service.get_current(job_id)
     except ExtractionNotFoundError:
         return _error(status.HTTP_404_NOT_FOUND, "EXTRACTION_NOT_FOUND", "当前抽取结果不存在")
-    return _revision_response(revision, response_model=ExtractionCurrentResponse)
+    return _revision_response(revision)
 
 
 @router.put(
@@ -184,7 +184,7 @@ async def get_extraction_revision(
             "EXTRACTION_REVISION_NOT_FOUND",
             "抽取版本不存在",
         )
-    return _revision_response(revision, response_model=ExtractionRevisionResponse)
+    return _revision_response(revision)
 
 
 @router.post(
@@ -293,7 +293,7 @@ def _revision_data(revision: Any) -> ExtractionRevisionData:
     )
 
 
-def _revision_response(revision: Any, *, response_model: Any) -> JSONResponse:
+def _revision_response(revision: Any) -> JSONResponse:
     data = _revision_data(revision)
     return JSONResponse(
         content=api_success(data.model_dump(mode="json")),
