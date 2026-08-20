@@ -39,6 +39,7 @@
       }
     ],
     "status": "succeeded",
+    "error_message": null,
     "created_at": "2026-07-09T10:30:00+08:00",
     "updated_at": "2026-07-09T10:30:00+08:00"
   },
