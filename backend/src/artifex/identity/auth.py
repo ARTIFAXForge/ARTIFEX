@@ -303,8 +303,14 @@ class AuthService:
             bootstrap_restricted=False,
             now=now,
         )
-        with suppress(OSError):
-            self._settings.auth_bootstrap_credentials_path.unlink(missing_ok=True)
+
+        def remove_bootstrap_credentials() -> None:
+            with suppress(OSError):
+                self._settings.auth_bootstrap_credentials_path.unlink(
+                    missing_ok=True
+                )
+
+        self._repository.add_after_commit(remove_bootstrap_credentials)
         return issued
 
     async def accept_invitation(

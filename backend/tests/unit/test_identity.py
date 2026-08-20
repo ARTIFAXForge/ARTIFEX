@@ -615,6 +615,86 @@ def test_bootstrap_owner_password_expires_two_hours_after_generation() -> None:
     assert repository.add.call_count == 0
 
 
+def test_bootstrap_credentials_are_deleted_only_after_database_commit(
+    tmp_path: Path,
+) -> None:
+    credentials_path = tmp_path / "owner-credentials.json"
+    credentials_path.write_text("one-time credentials", encoding="utf-8")
+    user = User(
+        user_id="usr_owner",
+        email="initial-owner@example.com",
+        email_normalized="initial-owner@example.com",
+        display_name="Initial Owner",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_owner",
+        user_id=user.user_id,
+        provider="local",
+        subject=user.email,
+    )
+    credential = LocalPasswordCredential(
+        identity_id=identity.identity_id,
+        password_hash=PasswordHasher().hash("owner-bootstrap-password"),
+        bootstrap=True,
+    )
+    bootstrap_session = AuthSession(
+        session_id="ses_bootstrap",
+        user_id=user.user_id,
+        token_hash="a" * 64,
+        csrf_token_hash="b" * 64,
+        bootstrap_restricted=True,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        last_seen_at=datetime.now(UTC),
+    )
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session = AsyncMock(return_value=bootstrap_session)
+    repository.get_local_login_by_user_id = AsyncMock(
+        return_value=LocalLoginRecord(user, identity, credential)
+    )
+    repository.get_user_by_email = AsyncMock(return_value=None)
+    repository.list_user_workspaces = AsyncMock(
+        return_value=(
+            OrganizationWorkspaceRow(
+                organization=organization,
+                workspace=workspace,
+                role="owner",
+            ),
+        )
+    )
+    settings = _settings().model_copy(
+        update={"auth_bootstrap_credentials_path": credentials_path}
+    )
+    service = AuthService(repository, PasswordHasher(), settings)
+
+    asyncio.run(
+        service.complete_bootstrap(
+            session_id=bootstrap_session.session_id,
+            email="owner@example.com",
+            password="new-owner-password",
+            display_name="Owner",
+            organization_name="Example Org",
+            workspace_name="Production",
+        )
+    )
+
+    assert credentials_path.exists()
+    repository.add_after_commit.assert_called_once()
+    repository.add_after_commit.call_args.args[0]()
+    assert not credentials_path.exists()
+
+
 def test_login_rate_limiter_uses_shared_account_and_ip_buckets() -> None:
     repository = MagicMock(spec=LoginThrottleRepository)
     repository.reserve_attempt = AsyncMock(return_value=None)

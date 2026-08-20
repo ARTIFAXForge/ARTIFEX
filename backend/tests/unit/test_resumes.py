@@ -62,6 +62,7 @@ from artifex.storage.postgres.resumes import (
     ResumeParseClaim,
     ResumeRepository,
 )
+from artifex.storage.postgres.post_commit import run_post_commit_callbacks
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -132,6 +133,7 @@ def make_service(
         storage.save = AsyncMock()
         storage.delete = AsyncMock()
     session = MagicMock(spec=AsyncSession)
+    session.info = {}
     session.rollback = AsyncMock()
     service = ResumeService(repository, session, storage, make_extractor(), 1024)
     return service, repository, storage, session
@@ -1157,7 +1159,7 @@ def test_resume_archive_completes_cancelled_parse_run(parse_status: str) -> None
 
 
 def test_resume_delete_locks_active_record_before_removing_file() -> None:
-    service, repository, storage, _ = make_service()
+    service, repository, storage, session = make_service()
     resume = Resume(
         resume_id="resume_001",
         original_file_name="candidate.txt",
@@ -1173,6 +1175,10 @@ def test_resume_delete_locks_active_record_before_removing_file() -> None:
 
     repository.get_for_update.assert_awaited_once_with(resume.resume_id)
     repository.hard_delete.assert_awaited_once_with(resume)
+    storage.delete.assert_not_awaited()
+
+    asyncio.run(run_post_commit_callbacks(session))
+
     storage.delete.assert_awaited_once_with(resume.object_key)
 
 

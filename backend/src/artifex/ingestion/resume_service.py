@@ -23,6 +23,7 @@ from artifex.models.resume import (
     ResumeParseStatus,
 )
 from artifex.storage.files import ResumeFileStorage
+from artifex.storage.postgres.post_commit import add_post_commit_callback
 from artifex.storage.postgres.resumes import ResumeRepository
 
 
@@ -189,7 +190,10 @@ class ResumeService:
         if resume is None or resume.deleted_at is not None:
             raise ResumeNotFoundError(resume_id)
         await self._repository.hard_delete(resume)
-        await self._file_storage.delete(resume.object_key)
+        add_post_commit_callback(
+            self._session,
+            lambda: self._file_storage.delete(resume.object_key),
+        )
 
     async def archive(self, resume_id: str) -> ResumeArchiveResult:
         resume = await self._repository.get_for_update(resume_id)
