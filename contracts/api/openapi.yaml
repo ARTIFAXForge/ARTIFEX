@@ -4511,7 +4511,7 @@ components:
 
     Task:
       type: object
-      required: [task_id, task_type, status, progress]
+      required: [task_id, task_type, status, progress, created_at, updated_at]
       properties:
         task_id:
           type: string

@@ -55,6 +55,36 @@ def load_openapi_schemas() -> dict[str, Any]:
     return load_openapi_document()["components"]["schemas"]
 
 
+def openapi_component_shape(
+    document: dict[str, Any],
+    schema_name: str,
+) -> tuple[set[str], set[str]]:
+    schemas = document["components"]["schemas"]
+
+    def collect(
+        node: dict[str, Any],
+        seen: frozenset[str],
+    ) -> tuple[set[str], set[str]]:
+        reference = node.get("$ref")
+        if isinstance(reference, str):
+            referenced_name = reference.rsplit("/", maxsplit=1)[-1]
+            if referenced_name in seen:
+                return set(), set()
+            return collect(
+                schemas[referenced_name],
+                seen | {referenced_name},
+            )
+        properties = set((node.get("properties") or {}).keys())
+        required = set(node.get("required") or [])
+        for part in node.get("allOf") or []:
+            part_properties, part_required = collect(part, seen)
+            properties.update(part_properties)
+            required.update(part_required)
+        return properties, required
+
+    return collect(schemas[schema_name], frozenset({schema_name}))
+
+
 def test_openapi_internal_references_exist() -> None:
     document = load_openapi_document()
     references: list[str] = []
@@ -241,6 +271,43 @@ def test_job_detail_component_matches_runtime_contract() -> None:
     )
     assert static_required == set(runtime_schema["required"]) == model_required
     assert "evidence" not in static_properties
+
+
+def test_shared_openapi_component_shapes_match_runtime() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    shared_names = sorted(
+        set(static["components"]["schemas"])
+        & set(runtime["components"]["schemas"])
+    )
+    mismatches: dict[str, dict[str, list[str]]] = {}
+    for schema_name in shared_names:
+        static_properties, static_required = openapi_component_shape(
+            static,
+            schema_name,
+        )
+        runtime_properties, runtime_required = openapi_component_shape(
+            runtime,
+            schema_name,
+        )
+        if (
+            static_properties != runtime_properties
+            or static_required != runtime_required
+        ):
+            mismatches[schema_name] = {
+                "properties_only_static": sorted(
+                    static_properties - runtime_properties
+                ),
+                "properties_only_runtime": sorted(
+                    runtime_properties - static_properties
+                ),
+                "required_only_static": sorted(static_required - runtime_required),
+                "required_only_runtime": sorted(runtime_required - static_required),
+            }
+
+    assert not mismatches, json.dumps(mismatches, ensure_ascii=False, indent=2)
 
 
 def test_static_match_request_rejects_ignored_or_ambiguous_inputs() -> None:
@@ -858,6 +925,58 @@ def test_job_detail_example_matches_runtime_response_model() -> None:
     from artifex.api.schemas.job import JobDetailResponse
 
     JobDetailResponse.model_validate(load_json(API_EXAMPLES / "job-detail.json"))
+
+
+def test_required_field_examples_match_runtime_models() -> None:
+    from artifex.api.schemas.agent import (
+        AgentConnectionReadyFrame,
+        AgentEventFrame,
+        AgentResyncRequiredFrame,
+        AgentSessionResponse,
+    )
+    from artifex.api.schemas.data_source import TaskResponse
+    from artifex.api.schemas.extraction import (
+        ExtractionCurrentResponse,
+        ExtractionMutationRequest,
+    )
+    from artifex.api.schemas.resume import ResumeParseResponse
+
+    cases = (
+        (AgentSessionResponse, "agent-session-created.json"),
+        (AgentConnectionReadyFrame, "agent-stream-ready.json"),
+        (AgentEventFrame, "agent-stream-event.json"),
+        (AgentResyncRequiredFrame, "agent-stream-resync-required.json"),
+        (ExtractionCurrentResponse, "extraction-current.json"),
+        (ExtractionMutationRequest, "extraction-update-request.json"),
+        (ResumeParseResponse, "resume-parse.json"),
+        (TaskResponse, "task-status.json"),
+    )
+    for model, example_name in cases:
+        model.model_validate(load_json(API_EXAMPLES / example_name))
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "responsibilities",
+        "application_scenarios",
+        "skills",
+        "overall_confidence",
+        "warnings",
+    ),
+)
+def test_extraction_mutation_rejects_missing_contract_fields(
+    field_name: str,
+) -> None:
+    from pydantic import ValidationError
+
+    from artifex.api.schemas.extraction import ExtractionMutationRequest
+
+    payload = load_json(API_EXAMPLES / "extraction-update-request.json")
+    payload["payload"].pop(field_name)
+
+    with pytest.raises(ValidationError):
+        ExtractionMutationRequest.model_validate(payload)
 
 
 def test_graph_examples_match_runtime_models() -> None:

@@ -22,8 +22,8 @@ class ExtractionText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: NonEmptyString
-    confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    confidence: Confidence
+    evidence_ids: list[NonEmptyString]
 
 
 class ExtractionSkill(BaseModel):
@@ -31,9 +31,9 @@ class ExtractionSkill(BaseModel):
 
     skill_id: NonEmptyString
     name: NonEmptyString
-    required: bool = True
-    weight: Confidence = 1.0
-    confidence: Confidence = 1.0
+    required: bool
+    weight: Confidence
+    confidence: Confidence
     evidence_ids: list[NonEmptyString] = Field(min_length=1)
     category: NonEmptyString | None = None
 
@@ -48,11 +48,11 @@ class ExtractionPayload(BaseModel):
     ]
     level: JobLevel
     definition: ExtractionText
-    responsibilities: list[ExtractionText] = Field(default_factory=list)
-    application_scenarios: list[ExtractionText] = Field(default_factory=list)
-    skills: list[ExtractionSkill] = Field(default_factory=list)
-    overall_confidence: Confidence = 1.0
-    warnings: list[NonEmptyString] = Field(default_factory=list)
+    responsibilities: list[ExtractionText]
+    application_scenarios: list[ExtractionText]
+    skills: list[ExtractionSkill]
+    overall_confidence: Confidence
+    warnings: list[NonEmptyString]
 
 
 class ExtractionRevisionData(BaseModel):
@@ -141,7 +141,7 @@ class ExtractionMutationRequest(BaseModel):
 class ExtractionMutationData(BaseModel):
     changed: bool
     current: ExtractionRevisionData
-    revision: ExtractionRevisionData | None = None
+    revision: ExtractionRevisionData | None
 
 
 class ExtractionMutationResponse(BaseModel):
