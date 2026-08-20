@@ -148,6 +148,8 @@ class WorkspaceService:
         return workspace
 
     async def delete_workspace(self, workspace_id: str) -> None:
+        if workspace_id == DEFAULT_WORKSPACE_ID:
+            raise WorkspaceConflictError("默认 Workspace 不能删除")
         workspace = await self._repository.get_workspace(
             workspace_id,
             for_update=True,

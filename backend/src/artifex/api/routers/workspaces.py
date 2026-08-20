@@ -187,7 +187,10 @@ async def update_workspace(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     response_model=None,
-    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
+    responses={
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+        status.HTTP_409_CONFLICT: _conflict_response,
+    },
 )
 @require_workspace(Permission.WORKSPACE_DELETE, path=True, allow_api_key=False)
 async def delete_workspace(
@@ -198,6 +201,8 @@ async def delete_workspace(
         await service.delete_workspace(workspace_id)
     except WorkspaceNotFoundError as error:
         raise HTTPException(status_code=404, detail="Workspace 不存在") from error
+    except WorkspaceConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

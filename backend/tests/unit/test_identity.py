@@ -52,7 +52,7 @@ from artifex.identity.security import (
 from artifex.identity.types import Principal
 from artifex.identity.workspaces import WorkspaceConflictError, WorkspaceService
 from artifex.main import create_app
-from artifex.models.base import Base
+from artifex.models.base import Base, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import DataSource
 from artifex.models.identity import (
     AuthIdentity,
@@ -1365,6 +1365,24 @@ def test_new_organization_fails_when_default_field_catalog_is_missing() -> None:
                 workspace_name="Production",
             )
         )
+
+
+def test_default_workspace_cannot_be_deleted() -> None:
+    workspace = Workspace(
+        workspace_id=DEFAULT_WORKSPACE_ID,
+        organization_id="org_default",
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(WorkspaceConflictError, match="默认 Workspace"):
+        asyncio.run(service.delete_workspace(DEFAULT_WORKSPACE_ID))
+
+    assert workspace.deleted_at is None
+    repository.get_workspace.assert_not_awaited()
 
 
 def test_workspace_invitation_is_reissued_with_atomic_database_upsert() -> None:
