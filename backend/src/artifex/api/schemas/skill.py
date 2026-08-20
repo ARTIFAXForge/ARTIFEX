@@ -1,12 +1,12 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import ReviewStatus, SkillCategory
 
 
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 SkillName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]
@@ -46,9 +46,7 @@ class SkillListResponse(BaseModel):
     meta: ApiMeta
 
 
-class CreateSkillRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateSkillRequest(StrictRequestModel):
     skill_name: SkillName
     category: SkillCategory
     description: NonEmptyString | None = None
@@ -76,9 +74,7 @@ class SkillMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class MergeSkillsRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MergeSkillsRequest(StrictRequestModel):
     target_skill_id: NonEmptyString
     merged_skill_ids: list[NonEmptyString] = Field(
         min_length=1,

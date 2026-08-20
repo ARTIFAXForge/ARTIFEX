@@ -171,7 +171,6 @@ export function AuditLogsPage() {
         headingId="audit-logs-heading"
         eyebrow="Trace timeline"
         title="审计记录"
-        description="按时间阅读真实资源变更，沿操作者、请求编号和前后数据还原每一步。"
       />
 
       <form

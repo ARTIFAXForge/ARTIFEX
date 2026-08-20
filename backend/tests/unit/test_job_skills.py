@@ -53,7 +53,7 @@ def test_repository_creates_first_extracted_job_version() -> None:
     set_workspace_scope(session, "ws_default")
     job = make_job()
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=None)
+    session.scalar = AsyncMock(side_effect=[job.field, None])
     session.flush = AsyncMock()
 
     version = asyncio.run(
@@ -100,7 +100,7 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
     set_workspace_scope(session, "ws_default")
     job = make_job(current_version=2)
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=job)
+    session.scalar = AsyncMock(side_effect=["data_engineering", job])
     session.flush = AsyncMock()
 
     version = asyncio.run(
@@ -142,7 +142,7 @@ def test_repository_does_not_reuse_job_by_normalized_name() -> None:
         current_version=1,
     )
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=None)
+    session.scalar = AsyncMock(side_effect=[separate_job.field, None])
     session.flush = AsyncMock()
 
     version = asyncio.run(

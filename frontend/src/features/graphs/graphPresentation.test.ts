@@ -20,26 +20,31 @@ const canvasStyles = readFileSync(
 )
 
 describe('graph presentation safeguards', () => {
-  it('removes blue from graph role colors', () => {
-    assert.match(canvasStyles, /graph-canvas__swatch--job\s*\{\s*background:\s*var\(--n-600\)/)
+  it('uses one solid color per node role and a neutral muted state', () => {
+    for (const kind of ['job', 'field', 'skill', 'evidence', 'source', 'unknown']) {
+      assert.match(canvasStyles, new RegExp(`--graph-${kind}:\\s*#[0-9a-f]{6}`, 'i'))
+      assert.match(canvasStyles, new RegExp(`graph-canvas__swatch--${kind}\\s*\\{\\s*background:\\s*var\\(--graph-${kind}\\)`))
+      assert.match(canvasStyles, new RegExp(`graph-canvas__node--${kind} circle\\s*\\{\\s*fill:\\s*var\\(--graph-${kind}\\)`))
+    }
+    assert.match(canvasStyles, /graph-canvas__node\.is-muted circle\s*\{[^}]*fill:\s*var\(--graph-muted\)[^}]*opacity:\s*1/)
     assert.match(canvasStyles, /graph-canvas__edge\.is-spoke\s*\{[^}]*stroke:\s*var\(--n-500\)/)
-    assert.match(canvasStyles, /graph-canvas__node--job circle\s*\{\s*fill:\s*var\(--n-600\)/)
     assert.match(canvasStyles, /graph-canvas__node\.is-pivot circle\s*\{[^}]*fill:\s*var\(--n-900\)/)
-    assert.doesNotMatch(`${pageStyles}\n${canvasStyles}`, /#(?:6f9ce0|1f4a89)\b/i)
   })
 
-  it('keeps the graph inside one centered immersive dialog', () => {
-    const visualizerRule = [
-      ...pageStyles.matchAll(/\.graphs-visualizer-dialog\s*\{([^}]*)\}/g),
-    ].find((match) => /inline-size\s*:/.test(match[1]))
+  it('keeps the graph inside an inline, resizable three-pane workspace', () => {
+    const workspaceRule = pageStyles.match(
+      /\.graphs-immersive-workspace\s*\{([^}]*)\}/,
+    )
 
-    assert.ok(visualizerRule)
-    assert.match(visualizerRule[1], /inline-size\s*:\s*min\(94vw,\s*1680px\)/)
-    assert.match(visualizerRule[1], /block-size\s*:\s*min\(90dvh,\s*980px\)/)
-    assert.match(pageStyles, /inline-size\s*:\s*100vw/)
-    assert.match(pageStyles, /block-size\s*:\s*100dvh/)
-    assert.match(pageStyles, /border-radius\s*:\s*0/)
-    assert.match(pageSource, /className="graphs-visualizer-dialog"/)
+    assert.ok(workspaceRule)
+    assert.match(workspaceRule[1], /display\s*:\s*grid/)
+    assert.match(workspaceRule[1], /grid-template-columns\s*:\s*minmax\(/)
+    assert.match(workspaceRule[1], /min-block-size\s*:\s*560px/)
+    assert.match(pageStyles, /\.graphs-immersive-workspace\.is-inspector-hidden/)
+    assert.match(pageSource, /graphs-immersive-workspace/)
+    assert.match(pageSource, /role="separator"/)
+    assert.match(pageSource, /Ctrl\+Alt\+B/)
+    assert.doesNotMatch(pageSource, /graphs-visualizer-dialog/)
     assert.doesNotMatch(canvasSource, /<dialog/)
   })
 
@@ -50,16 +55,16 @@ describe('graph presentation safeguards', () => {
     const inspectorRule = canvasStyles.match(
       /\.graph-canvas__inspector\s*\{([^}]*)\}/,
     )
-    const visualizerCanvasRule = pageStyles.match(
-      /\.graphs-visualizer__canvas\s*\{([^}]*)\}/,
+    const immersiveCanvasRule = pageStyles.match(
+      /\.graphs-immersive-canvas__body\s*\{([^}]*)\}/,
     )
 
     assert.ok(panelRule)
     assert.ok(inspectorRule)
-    assert.ok(visualizerCanvasRule)
+    assert.ok(immersiveCanvasRule)
     assert.match(panelRule[1], /position\s*:\s*absolute/)
     assert.match(inspectorRule[1], /position\s*:\s*absolute/)
-    assert.match(visualizerCanvasRule[1], /min-block-size\s*:\s*0/)
-    assert.match(visualizerCanvasRule[1], /overflow\s*:\s*hidden/)
+    assert.match(immersiveCanvasRule[1], /min-block-size\s*:\s*0/)
+    assert.match(immersiveCanvasRule[1], /overflow\s*:\s*hidden/)
   })
 })

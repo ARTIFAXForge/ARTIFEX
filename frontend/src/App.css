@@ -1287,43 +1287,6 @@
   background: var(--artifex-bg-page);
 }
 
-.workspace-breadcrumb {
-  min-height: 22px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  color: var(--artifex-text-placeholder);
-  font-size: 12px;
-}
-
-.workspace-breadcrumb button {
-  min-height: 22px;
-  padding: 0;
-  color: var(--artifex-text-secondary);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  font: inherit;
-}
-
-.workspace-breadcrumb button:hover {
-  color: var(--artifex-brand);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.workspace-breadcrumb button:focus-visible {
-  color: var(--artifex-brand);
-  outline: 2px solid var(--artifex-brand-hover);
-  outline-offset: 2px;
-}
-
-.workspace-breadcrumb strong {
-  color: var(--artifex-text-secondary);
-  font-weight: 400;
-}
-
 .workspace-panel,
 .import-job-form-section {
   padding: 20px 24px;
@@ -2077,21 +2040,6 @@
   .workspace-content {
     width: 100%;
     padding: 12px 12px 24px;
-  }
-
-  .workspace-breadcrumb {
-    margin-bottom: 8px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    white-space: nowrap;
-  }
-
-  .workspace-breadcrumb::-webkit-scrollbar {
-    display: none;
-  }
-
-  .workspace-breadcrumb button {
-    min-height: 44px;
   }
 
   .workspace-panel,

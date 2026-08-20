@@ -13,20 +13,26 @@ from artifex.api.schemas.matching import (
     DimensionScores,
     MatchDetail,
     MatchListItem,
+    MatchListResponse,
+    MatchResponse,
     MatchedSkill,
     MissingSkill,
 )
 from artifex.identity.permissions import Permission
 from artifex.matching import (
     CandidateSkillInput,
+    CandidateSkillNotFoundError,
     CreateMatchCommand,
+    DuplicateCandidateSkillError,
     GetMatchDetailQuery,
     JobNotFoundError,
+    InvalidCandidateSourceError,
     ListMatchesQuery,
     MatchDetailResult,
     MatchingService,
     ResumeNotFoundError,
 )
+from artifex.models.matching import MatchStatus
 
 router = APIRouter(
     prefix="/matches",
@@ -81,6 +87,7 @@ def _to_match_detail(result: MatchDetailResult) -> MatchDetail:
             for item in result.advantage_skills
         ],
         status=result.status,
+        error_message=result.error_message,
         created_at=result.created_at,
         updated_at=result.updated_at,
     )
@@ -89,6 +96,7 @@ def _to_match_detail(result: MatchDetailResult) -> MatchDetail:
 @router.get(
     "",
     operation_id="listMatches",
+    response_model=MatchListResponse,
     responses=validation_error_response,
 )
 @require_workspace(Permission.ANALYSIS_RUN)
@@ -99,7 +107,7 @@ async def list_matches(
     page_size: int = Query(default=20, ge=1, le=100),
     job_id: str | None = Query(default=None),
     resume_id: str | None = Query(default=None),
-    status_filter: str | None = Query(default=None, alias="status"),
+    status_filter: MatchStatus | None = Query(default=None, alias="status"),
 ) -> Any:
     workspace = request.state.workspace_context
     query = ListMatchesQuery(
@@ -138,6 +146,7 @@ async def list_matches(
     "",
     operation_id="createMatch",
     status_code=status.HTTP_201_CREATED,
+    response_model=MatchResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -182,6 +191,31 @@ async def create_match(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("RESUME_NOT_FOUND", "简历不存在或未完成解析"),
         )
+    except InvalidCandidateSourceError:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "INVALID_CANDIDATE_SOURCE",
+                "简历与人工候选技能必须且只能提供一种",
+            ),
+        )
+    except CandidateSkillNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "CANDIDATE_SKILL_NOT_FOUND",
+                "以下候选技能无法在当前技能库中解析: "
+                + ", ".join(error.skill_names),
+            ),
+        )
+    except DuplicateCandidateSkillError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "DUPLICATE_CANDIDATE_SKILL",
+                "候选技能不能重复: " + ", ".join(error.skill_names),
+            ),
+        )
 
     data = _to_match_detail(result)
     return api_success(data.model_dump(mode="json"))
@@ -190,6 +224,7 @@ async def create_match(
 @router.get(
     "/{match_id}",
     operation_id="getMatch",
+    response_model=MatchResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {

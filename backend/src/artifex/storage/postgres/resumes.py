@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import TypeGuard
 
 from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -66,13 +67,21 @@ class ResumeRepository:
             .with_for_update()
         )
 
-    async def get_latest_run(self, resume_id: str) -> ResumeParseRun | None:
-        return await self._session.scalar(
+    async def get_latest_run(
+        self,
+        resume_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        statement = (
             select(ResumeParseRun)
             .where(ResumeParseRun.resume_id == resume_id)
             .order_by(ResumeParseRun.run_no.desc())
             .limit(1)
         )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
 
     async def list_run_skills(self, parse_run_id: str) -> list[ResumeRunSkill]:
         values = await self._session.scalars(
@@ -211,8 +220,12 @@ class ResumeRepository:
                     or_(
                         ResumeParseRun.status == ResumeParseStatus.PENDING.value,
                         and_(
-                            ResumeParseRun.status == ResumeParseStatus.RUNNING.value,
-                            ResumeParseRun.locked_until < now,
+                            ResumeParseRun.status
+                            == ResumeParseStatus.RUNNING.value,
+                            or_(
+                                ResumeParseRun.locked_until.is_(None),
+                                ResumeParseRun.locked_until <= now,
+                            ),
                         ),
                     ),
                 )
@@ -264,44 +277,17 @@ class ResumeRepository:
         await self._session.flush()
         return True
 
-    async def resolve_skill(
-        self, normalized_name: str
-    ) -> tuple[ResumeSkill | None, str | None, bool]:
-        exact = await self._session.scalar(
-            select(ResumeSkill).where(
-                ResumeSkill.normalized_name == normalized_name,
-                ResumeSkill.is_active.is_(True),
-            )
-        )
-        if exact is not None:
-            return exact, "exact_name", False
-
-        aliases = list(
-            await self._session.scalars(
-                select(ResumeSkill)
-                .join(
-                    ResumeSkillAlias,
-                    ResumeSkillAlias.resume_skill_id == ResumeSkill.resume_skill_id,
-                )
-                .where(
-                    ResumeSkillAlias.normalized_alias == normalized_name,
-                    ResumeSkill.is_active.is_(True),
-                )
-                .order_by(ResumeSkill.resume_skill_id)
-            )
-        )
-        unique = {skill.resume_skill_id: skill for skill in aliases}
-        if len(unique) == 1:
-            return next(iter(unique.values())), "alias", False
-        return None, None, len(unique) > 1
-
     async def delete_run_skills(self, parse_run_id: str) -> None:
         await self._session.execute(
             delete(ResumeRunSkill).where(ResumeRunSkill.parse_run_id == parse_run_id)
         )
 
 
-def _owns_claim(run: ResumeParseRun | None, worker_id: str, attempt_count: int) -> bool:
+def _owns_claim(
+    run: ResumeParseRun | None,
+    worker_id: str,
+    attempt_count: int,
+) -> TypeGuard[ResumeParseRun]:
     return bool(
         run is not None
         and run.status == ResumeParseStatus.RUNNING.value

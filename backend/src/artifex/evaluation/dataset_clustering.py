@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 from .dataset_models import DatasetRecord
+from .similarity import jaccard_similarity
 
 
 _CONTACT_OR_COMPENSATION_RE = re.compile(
@@ -46,7 +47,13 @@ def assign_near_duplicate_clusters(
                 if pair in compared:
                     continue
                 compared.add(pair)
-                if _jaccard(shingles_by_index[left], shingles_by_index[right]) >= threshold:
+                if (
+                    jaccard_similarity(
+                        shingles_by_index[left],
+                        shingles_by_index[right],
+                    )
+                    >= threshold
+                ):
                     _union(parents, left, right)
 
     members: dict[int, list[int]] = defaultdict(list)
@@ -79,11 +86,6 @@ def _signature(shingles: set[str]) -> tuple[int, ...]:
     if not values:
         values = [0]
     return tuple((values + [values[-1]] * _SIGNATURE_SIZE)[:_SIGNATURE_SIZE])
-
-
-def _jaccard(left: set[str], right: set[str]) -> float:
-    union = left | right
-    return len(left & right) / len(union) if union else 1.0
 
 
 def _find(parents: list[int], value: int) -> int:

@@ -36,7 +36,7 @@ class CandidateResumeSkill(BaseModel):
     skill_name: str
     category: str | None
     level: str | None
-    experience_months: int | None = Field(default=None, ge=0)
+    experience_months: int | None = Field(ge=0)
     confidence: float = Field(ge=0, le=1)
     evidence_segment_ids: list[str]
     evidence_text: str

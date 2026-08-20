@@ -5,10 +5,45 @@
  */
 
 .graph-canvas {
+  --graph-job: #c68a35;
+  --graph-field: #4f83c2;
+  --graph-skill: #2da6a2;
+  --graph-evidence: #7a8490;
+  --graph-source: #936cbd;
+  --graph-unknown: #a46767;
+  --graph-muted: #a1a1a1;
+  --graph-highlight: #315f9d;
+  --graph-selected: #1f714b;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-block-size: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .graph-canvas {
+    --graph-job: #e3aa4e;
+    --graph-field: #82a6e2;
+    --graph-skill: #55c9c4;
+    --graph-evidence: #aeb6c0;
+    --graph-source: #bd96e5;
+    --graph-unknown: #d18a8a;
+    --graph-muted: #919191;
+    --graph-highlight: #9fc2ff;
+    --graph-selected: #69c592;
+  }
+}
+
+:root[data-theme='dark'] .graph-canvas {
+  --graph-job: #e3aa4e;
+  --graph-field: #82a6e2;
+  --graph-skill: #55c9c4;
+  --graph-evidence: #aeb6c0;
+  --graph-source: #bd96e5;
+  --graph-unknown: #d18a8a;
+  --graph-muted: #919191;
+  --graph-highlight: #9fc2ff;
+  --graph-selected: #69c592;
 }
 
 .graph-canvas__toolbar {
@@ -91,7 +126,7 @@
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   border-radius: 6px;
-  background: var(--n-50);
+  background: transparent;
   color: var(--n-400);
 }
 
@@ -241,6 +276,7 @@
 }
 
 .graph-canvas__filter-panel label {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -258,9 +294,10 @@
   background: var(--n-50);
 }
 
-/* 选中态靠墨色深浅表达，不靠着色。 */
+/* 选中态用轻量的蓝色层级表达，避免黑色实心方块把筛选菜单压得过重。 */
 .graph-canvas__filter-panel label:has(input:checked) {
-  color: var(--n-800);
+  color: var(--graph-highlight);
+  background: color-mix(in srgb, var(--graph-highlight) 7%, var(--n-0));
 }
 
 .graph-canvas__filter-panel label:has(input:focus-visible) {
@@ -269,31 +306,54 @@
 }
 
 /*
- * 浏览器默认 checkbox 是个与界面无关的大蓝方块。
- * min-height / padding 必须显式归零：.resource-page :is(input, select)
- * 给文本框设的 38px 高和左右内边距会把它一起撑大。
+ * 保留原生 checkbox 的键盘与表单语义，把视觉层交给相邻的标记元素，
+ * 避免不同浏览器对 data URL 勾选图标的渲染差异。
  */
 .graph-canvas__filter-panel input[type='checkbox'] {
   appearance: none;
-  flex: none;
-  inline-size: 12px;
-  block-size: 12px;
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  inset-block-start: 50%;
+  z-index: 1;
+  inline-size: 14px;
+  block-size: 14px;
   min-inline-size: 0;
   min-block-size: 0;
   padding: 0;
   margin: 0;
-  border: 1px solid var(--n-300);
-  border-radius: 3px;
-  background: var(--n-0);
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  transform: translateY(-50%);
   cursor: pointer;
 }
 
-.graph-canvas__filter-panel input[type='checkbox']:checked {
-  border-color: var(--n-800);
-  background: var(--n-800);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: center;
+.graph-canvas__checkbox-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  border: 1px solid var(--n-300);
+  border-radius: 4px;
+  background: var(--n-0);
+  color: transparent;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.graph-canvas__filter-panel label:hover .graph-canvas__checkbox-mark {
+  border-color: var(--graph-highlight);
+}
+
+.graph-canvas__filter-panel label:has(input:checked) .graph-canvas__checkbox-mark {
+  border-color: var(--graph-highlight);
+  background-color: var(--graph-highlight);
+  color: #fff;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--graph-highlight) 18%, transparent);
 }
 
 .graph-canvas__count {
@@ -310,12 +370,12 @@
   flex: none;
 }
 
-.graph-canvas__swatch--job { background: var(--n-600); }
-.graph-canvas__swatch--field { background: var(--n-500); }
-.graph-canvas__swatch--skill { background: var(--n-600); }
-.graph-canvas__swatch--evidence { background: var(--n-400); }
-.graph-canvas__swatch--source { background: var(--n-300); }
-.graph-canvas__swatch--unknown { background: var(--n-300); }
+.graph-canvas__swatch--job { background: var(--graph-job); }
+.graph-canvas__swatch--field { background: var(--graph-field); }
+.graph-canvas__swatch--skill { background: var(--graph-skill); }
+.graph-canvas__swatch--evidence { background: var(--graph-evidence); }
+.graph-canvas__swatch--source { background: var(--graph-source); }
+.graph-canvas__swatch--unknown { background: var(--graph-unknown); }
 
 /* ---- 画布 ---- */
 
@@ -399,6 +459,13 @@
   background: var(--n-25);
 }
 
+/* 总览保留一层极淡的核心晕染，让圆盘密度有空间参照，不把页面做成装饰性渐变。 */
+.graph-canvas__stage.is-graph {
+  background:
+    radial-gradient(circle at 50% 50%, rgb(var(--ink-rgb) / 0.055), transparent 64%),
+    var(--n-25);
+}
+
 .graph-canvas__svg {
   display: block;
   inline-size: 100%;
@@ -429,7 +496,8 @@
 .graph-canvas__edge {
   stroke: var(--n-300);
   stroke-width: 0.8;
-  opacity: 0.5;
+  opacity: 0.38;
+  vector-effect: non-scaling-stroke;
 }
 
 /* 支点的辐条是星状图的主结构，必须比其余连线明显。 */
@@ -441,20 +509,25 @@
 
 /* 有当前支点或悬停节点时，把视觉重量留给它和直接邻接关系。 */
 .graph-canvas__edge.is-focused {
-  stroke: var(--n-500);
-  stroke-width: 1.25;
-  opacity: 0.88;
+  stroke: var(--graph-highlight);
+  stroke-width: 1.8;
+  opacity: 0.92;
 }
 
 .graph-canvas__edge.is-muted {
   stroke: var(--n-200);
-  opacity: 0.08;
+  opacity: 0.14;
 }
 
 .graph-canvas__node circle {
   cursor: pointer;
   stroke: var(--n-0);
-  stroke-width: 1.2;
+  stroke-width: 0.9;
+}
+
+.graph-canvas__node circle:hover,
+.graph-canvas__node.is-dragging circle {
+  cursor: grabbing;
 }
 
 .graph-canvas__node circle:focus-visible {
@@ -462,20 +535,15 @@
   outline-offset: 2px;
 }
 
-.graph-canvas__node--job circle { fill: var(--n-600); }
-.graph-canvas__node--field circle { fill: var(--n-500); }
-.graph-canvas__node--skill circle { fill: var(--n-600); }
-.graph-canvas__node--evidence circle { fill: var(--n-400); }
-.graph-canvas__node--source circle { fill: var(--n-300); }
-.graph-canvas__node--unknown circle { fill: var(--n-300); }
+.graph-canvas__node--job circle { fill: var(--graph-job); }
+.graph-canvas__node--field circle { fill: var(--graph-field); }
+.graph-canvas__node--skill circle { fill: var(--graph-skill); }
+.graph-canvas__node--evidence circle { fill: var(--graph-evidence); }
+.graph-canvas__node--source circle { fill: var(--graph-source); }
+.graph-canvas__node--unknown circle { fill: var(--graph-unknown); }
 
-/*
- * 强度随跳数递减，这是 ego 网络可视化的通行做法：距离既编码在半径上，
- * 也编码在视觉强度上，越外圈越退到背景里。
- */
-.graph-canvas__svg.is-ego .graph-canvas__node.is-hop-1 circle { opacity: 1; }
-.graph-canvas__svg.is-ego .graph-canvas__node.is-hop-2 circle { opacity: 0.55; }
-.graph-canvas__svg.is-ego .graph-canvas__node.is-hop-3 circle { opacity: 0.3; }
+/* 节点本身保持实心；支点视图用位置表达跳数，不再把外环节点做成半透明。 */
+.graph-canvas__svg.is-ego .graph-canvas__node circle { opacity: 1; }
 
 .graph-canvas__node.is-pivot circle {
   fill: var(--n-900);
@@ -485,12 +553,44 @@
 }
 
 .graph-canvas__node.is-focused:not(.is-pivot) circle {
-  stroke: var(--n-900);
-  stroke-width: 1.8;
+  stroke: var(--graph-highlight);
+  stroke-width: 1.9;
+  opacity: 1;
+}
+
+.graph-canvas__node.is-selected circle {
+  fill: var(--graph-selected);
+  stroke: var(--n-0);
+  stroke-width: 2.6;
+  opacity: 1;
+}
+
+.graph-canvas__node.is-focused.is-selected circle {
+  fill: var(--graph-selected);
+  stroke: var(--n-0);
+}
+
+.graph-canvas__node.is-dragging circle {
+  stroke: var(--state-success);
+  stroke-width: 3;
 }
 
 .graph-canvas__node.is-muted {
-  opacity: 0.22;
+  opacity: 0.72;
+}
+
+.graph-canvas__node.is-muted circle {
+  fill: var(--graph-muted);
+  stroke: var(--n-0);
+  opacity: 1;
+}
+
+/* 选中态优先于降级态：即使详情面板尚未完成切换，当前节点也必须可见。 */
+.graph-canvas__node.is-muted.is-selected circle {
+  fill: var(--graph-selected);
+  stroke: var(--n-0);
+  stroke-width: 2.6;
+  opacity: 1;
 }
 
 .graph-canvas__node text {
@@ -537,33 +637,92 @@
 .graph-canvas__table-wrap {
   block-size: 100%;
   overflow: auto;
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
   background: var(--n-0);
 }
 
 .graph-canvas__table {
   inline-size: 100%;
-  border-collapse: collapse;
+  min-inline-size: 760px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--text-xs);
 }
 
 .graph-canvas__table caption {
-  padding-block-end: var(--space-2);
+  padding-block-end: var(--space-3);
   color: var(--n-500);
+  font-size: var(--text-2xs);
+  font-weight: 600;
   text-align: start;
 }
 
 .graph-canvas__table th,
 .graph-canvas__table td {
-  padding: var(--space-2) var(--space-3);
+  padding: 11px 14px;
   border-block-end: 1px solid var(--artifex-divider);
   text-align: start;
   vertical-align: top;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .graph-canvas__table th {
+  padding-block: 9px;
+  background: var(--n-25);
   color: var(--n-500);
+  font-size: var(--text-2xs);
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.graph-canvas__table thead th {
+  border-block-end-color: var(--n-150);
+}
+
+.graph-canvas__table tbody tr:hover td {
+  background: var(--n-25);
+}
+
+.graph-canvas__table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.graph-canvas__table td:nth-child(2) {
+  color: var(--graph-highlight);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  vertical-align: middle;
+}
+
+.graph-canvas__table td code {
+  display: block;
+  max-block-size: 78px;
+  overflow: auto;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: var(--n-50);
+  color: var(--n-600);
+  font-family: var(--artifex-font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.graph-canvas__table-col--source,
+.graph-canvas__table-col--target {
+  inline-size: 27%;
+}
+
+.graph-canvas__table-col--relation {
+  inline-size: 18%;
+}
+
+.graph-canvas__table-col--properties {
+  inline-size: 28%;
 }
 
 /* ---- 画布内节点检查器 ---- */
@@ -770,17 +929,27 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .graph-canvas__filter-trigger svg {
+  .graph-canvas__filter-trigger svg,
+  .graph-canvas__checkbox-mark {
     transition: none;
   }
 }
 
 @media (forced-colors: active) {
   .graph-canvas__filter-panel input[type='checkbox'] {
-    appearance: auto;
+    appearance: none;
+  }
+
+  .graph-canvas__checkbox-mark {
+    forced-color-adjust: none;
     border-color: CanvasText;
     background: Canvas;
-    background-image: none;
+  }
+
+  .graph-canvas__filter-panel label:has(input:checked) .graph-canvas__checkbox-mark {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
   }
 
   .graph-canvas__filter-panel,

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path, PurePosixPath
-from uuid import uuid4
+
+from artifex.core.files import atomic_write_bytes
 
 
 class ResumeFileStorage:
@@ -25,14 +26,7 @@ class ResumeFileStorage:
 
     async def save(self, object_key: str, content: bytes) -> None:
         path = self._resolve(object_key)
-        temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-
-        def write() -> None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_bytes(content)
-            temporary.replace(path)
-
-        await asyncio.to_thread(write)
+        await asyncio.to_thread(atomic_write_bytes, path, content)
 
     async def read(self, object_key: str) -> bytes:
         return await asyncio.to_thread(self._resolve(object_key).read_bytes)

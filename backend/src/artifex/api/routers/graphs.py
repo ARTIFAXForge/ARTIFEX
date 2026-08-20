@@ -8,9 +8,13 @@ from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.graph import (
+    FieldGraphResponse,
+    JobGraphResponse,
+    SnapshotBuildResponse,
     SnapshotBuildResultData,
     SnapshotCreateRequest,
     SnapshotExportData,
+    SnapshotExportResponse,
 )
 from artifex.ontology.graph_service import (
     FieldGraphNotFoundError,
@@ -39,6 +43,7 @@ validation_error_response = {
 @router.get(
     "/jobs/{job_id}",
     operation_id="getJobGraph",
+    response_model=JobGraphResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -69,6 +74,7 @@ async def get_job_graph(
 @router.get(
     "/fields/{field}",
     operation_id="getFieldGraph",
+    response_model=FieldGraphResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -98,8 +104,9 @@ async def get_field_graph(
 
 @router.post(
     "/snapshots",
-    operation_id="buildGraphSnapshot",
+    operation_id="createGraphSnapshot",
     status_code=status.HTTP_201_CREATED,
+    response_model=SnapshotBuildResponse,
     responses=validation_error_response,
 )
 @require_workspace(Permission.KNOWLEDGE_REBUILD)
@@ -135,6 +142,7 @@ async def build_graph_snapshot(
 @router.get(
     "/snapshots/{snapshot_id}/export",
     operation_id="exportGraphSnapshot",
+    response_model=SnapshotExportResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {

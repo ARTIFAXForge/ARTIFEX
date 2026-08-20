@@ -13,8 +13,10 @@ from artifex.matching.service import (
 )
 from artifex.identity.types import WorkspaceContext
 from artifex.models.matching import (
+    LearningPath,
     LearningPathStep,
     MatchStatus,
+    Recommendation,
     RecommendationItem,
     RecommendationPriority,
 )
@@ -49,6 +51,7 @@ class LearningPathStepResult:
     title: str
     target_skills: list[str]
     estimated_weeks: int
+    weekly_hours: int
     deliverable: str
     resources: list[str] = field(default_factory=list)
 
@@ -58,6 +61,9 @@ class LearningPathResult:
     learning_path_id: str
     match_id: str
     target_job_id: str
+    requested_time_budget_weeks: int | None
+    weekly_hours: int
+    total_weeks: int
     total_hours: int
     expected_duration: str
     steps: list[LearningPathStepResult]
@@ -93,6 +99,15 @@ class GetLearningPathQuery:
     learning_path_id: str
 
 
+class TargetJobMismatchError(ValueError):
+    def __init__(self, requested_job_id: str, actual_job_id: str) -> None:
+        super().__init__(
+            f"目标岗位 {requested_job_id} 与匹配记录岗位 {actual_job_id} 不一致"
+        )
+        self.requested_job_id = requested_job_id
+        self.actual_job_id = actual_job_id
+
+
 class RecommendationService:
     def __init__(
         self,
@@ -110,8 +125,10 @@ class RecommendationService:
         )
         if match_result is None or match_result.status != MatchStatus.SUCCEEDED.value:
             raise MatchNotFoundError(command.match_id)
+        self._validate_target_job(command.target_job_id, match_result.target_job_id)
 
         recommendation_id = f"rec_{uuid4().hex[:12]}"
+        now = datetime.now(timezone.utc)
         items: list[RecommendationItemResult] = []
         db_items: list[RecommendationItem] = []
 
@@ -156,13 +173,20 @@ class RecommendationService:
                 )
             )
 
+        self._matching_repository.add_recommendation(
+            Recommendation(
+                workspace_id=command.workspace.workspace_id,
+                recommendation_id=recommendation_id,
+                match_id=command.match_id,
+                created_at=now,
+            )
+        )
         self._matching_repository.add_recommendation_items(db_items)
         await self._matching_repository.flush()
 
         high_count = sum(1 for i in items if i.priority == "high")
         summary = f"根据匹配分析，您与岗位匹配度为{match_result.overall_score:.0%}，建议优先补齐{high_count}项核心技能。"
 
-        now = datetime.now(timezone.utc)
         return RecommendationResult(
             recommendation_id=recommendation_id,
             match_id=command.match_id,
@@ -210,7 +234,7 @@ class RecommendationService:
             overall_score=match_result.overall_score,
             summary=summary,
             items=items,
-            created_at=row.items[0].created_at,
+            created_at=row.created_at,
         )
 
     async def create_learning_path(
@@ -221,8 +245,10 @@ class RecommendationService:
         )
         if match_result is None or match_result.status != MatchStatus.SUCCEEDED.value:
             raise MatchNotFoundError(command.match_id)
+        self._validate_target_job(command.target_job_id, match_result.target_job_id)
 
         learning_path_id = f"path_{uuid4().hex[:12]}"
+        now = datetime.now(timezone.utc)
         steps: list[LearningPathStepResult] = []
         db_steps: list[LearningPathStep] = []
 
@@ -234,7 +260,12 @@ class RecommendationService:
 
         grouped_skills = self._group_skills_for_path(missing_skills_sorted)
         weekly_hours = command.weekly_hours or 10
-        total_weeks = command.time_budget_weeks or sum(g[2] for g in grouped_skills)
+        if command.time_budget_weeks is not None:
+            grouped_skills = self._fit_groups_to_budget(
+                grouped_skills,
+                command.time_budget_weeks,
+            )
+        total_weeks = sum(group[2] for group in grouped_skills)
         total_hours = total_weeks * weekly_hours
 
         for idx, (step_title, skill_names, weeks, deliverable) in enumerate(grouped_skills):
@@ -246,6 +277,7 @@ class RecommendationService:
                     title=step_title,
                     target_skills=skill_names,
                     estimated_weeks=weeks,
+                    weekly_hours=weekly_hours,
                     deliverable=deliverable,
                     resources=resources,
                 )
@@ -267,14 +299,27 @@ class RecommendationService:
                 )
             )
 
+        self._matching_repository.add_learning_path(
+            LearningPath(
+                workspace_id=command.workspace.workspace_id,
+                learning_path_id=learning_path_id,
+                match_id=command.match_id,
+                requested_time_budget_weeks=command.time_budget_weeks,
+                total_weeks=total_weeks,
+                weekly_hours=weekly_hours,
+                created_at=now,
+            )
+        )
         self._matching_repository.add_learning_path_steps(db_steps)
         await self._matching_repository.flush()
 
-        now = datetime.now(timezone.utc)
         return LearningPathResult(
             learning_path_id=learning_path_id,
             match_id=command.match_id,
             target_job_id=match_result.target_job_id,
+            requested_time_budget_weeks=command.time_budget_weeks,
+            weekly_hours=weekly_hours,
+            total_weeks=total_weeks,
             total_hours=total_hours,
             expected_duration=f"约{total_weeks}周（每周{weekly_hours}小时）",
             steps=steps,
@@ -301,25 +346,37 @@ class RecommendationService:
                 title=step.title,
                 target_skills=list(step.target_skills or []),
                 estimated_weeks=step.estimated_weeks,
+                weekly_hours=step.weekly_hours,
                 deliverable=step.deliverable,
                 resources=list(step.resources or []),
             )
             for step in row.steps
         ]
 
-        total_weeks = sum(s.estimated_weeks for s in steps)
-        weekly_hours = row.steps[0].weekly_hours or 10
+        total_weeks = row.total_weeks
+        weekly_hours = row.weekly_hours
         total_hours = total_weeks * weekly_hours
 
         return LearningPathResult(
             learning_path_id=row.learning_path_id,
             match_id=row.match_id,
-            target_job_id=row.target_job_id,
+            target_job_id=match_result.target_job_id,
+            requested_time_budget_weeks=row.requested_time_budget_weeks,
+            weekly_hours=weekly_hours,
+            total_weeks=total_weeks,
             total_hours=total_hours,
             expected_duration=f"约{total_weeks}周（每周{weekly_hours}小时）",
             steps=steps,
-            created_at=row.steps[0].created_at,
+            created_at=row.created_at,
         )
+
+    @staticmethod
+    def _validate_target_job(
+        requested_job_id: str | None,
+        actual_job_id: str,
+    ) -> None:
+        if requested_job_id is not None and requested_job_id != actual_job_id:
+            raise TargetJobMismatchError(requested_job_id, actual_job_id)
 
     @staticmethod
     def _get_priority(importance: float) -> str:
@@ -344,6 +401,38 @@ class RecommendationService:
         return [
             f"{name}官方文档" for name in skill_names[:2]
         ] + ["在线课程平台", "技术社区博客"]
+
+    @staticmethod
+    def _fit_groups_to_budget(
+        groups: list[tuple[str, list[str], int, str]],
+        total_weeks: int,
+    ) -> list[tuple[str, list[str], int, str]]:
+        selected = groups[: min(len(groups), total_weeks)]
+        allocations = [1] * len(selected)
+        remaining = total_weeks - len(selected)
+        if remaining > 0:
+            weights = [group[2] for group in selected]
+            weight_total = sum(weights)
+            extras = [remaining * weight // weight_total for weight in weights]
+            allocations = [
+                allocation + extra
+                for allocation, extra in zip(allocations, extras, strict=True)
+            ]
+            unallocated = remaining - sum(extras)
+            remainders = sorted(
+                range(len(selected)),
+                key=lambda index: (
+                    -(remaining * weights[index] % weight_total),
+                    index,
+                ),
+            )
+            for index in remainders[:unallocated]:
+                allocations[index] += 1
+
+        return [
+            (title, skills, allocations[index], deliverable)
+            for index, (title, skills, _, deliverable) in enumerate(selected)
+        ]
 
     @staticmethod
     def _group_skills_for_path(
@@ -419,4 +508,5 @@ __all__ = [
     "RecommendationItemResult",
     "RecommendationResult",
     "RecommendationService",
+    "TargetJobMismatchError",
 ]

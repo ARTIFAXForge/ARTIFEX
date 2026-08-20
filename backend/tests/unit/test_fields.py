@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,6 +73,35 @@ def test_occupation_fields_are_registered_in_metadata() -> None:
     assert {foreign_key.target_fullname for foreign_key in foreign_keys} == {
         "occupation_fields.code"
     }
+
+
+@pytest.mark.parametrize(
+    ("request_model", "payload"),
+    [
+        (
+            CreateOccupationFieldRequest,
+            {
+                "code": "cyber_security",
+                "display_name": "网络安全",
+                "display_nmae": "拼写错误",
+            },
+        ),
+        (
+            UpdateOccupationFieldRequest,
+            {
+                "display_name": "网络与信息安全",
+                "display_nmae": "拼写错误",
+            },
+        ),
+    ],
+)
+def test_field_mutation_requests_reject_unknown_keys(
+    request_model: type[CreateOccupationFieldRequest]
+    | type[UpdateOccupationFieldRequest],
+    payload: dict[str, str],
+) -> None:
+    with pytest.raises(ValidationError):
+        request_model.model_validate(payload)
 
 
 def test_service_creates_published_field() -> None:

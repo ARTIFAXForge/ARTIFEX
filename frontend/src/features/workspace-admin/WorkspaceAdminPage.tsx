@@ -280,7 +280,6 @@ export function WorkspaceAdminPage({
         headingId="workspace-admin-title"
         eyebrow="工作区 / 治理"
         title="工作区设置"
-        description="管理成员与角色、签发邀请、维护 API 密钥，以及移交或删除工作区。"
         context={<code>{workspaceId}</code>}
         actions={
           <button className="rw-button" type="button" onClick={reload}>

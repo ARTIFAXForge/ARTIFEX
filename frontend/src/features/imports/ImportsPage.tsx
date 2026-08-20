@@ -412,11 +412,6 @@ export function ImportsPage({
         headingId="imports-heading"
         eyebrow={source ? 'Source pipeline' : 'Run operations'}
         title={source ? source.name : '导入运行'}
-        description={
-          source
-            ? '在当前来源边界内创建 JD 导入，并持续追踪每一次真实处理运行。'
-            : '跨来源观察岗位 JD 的接收、处理、失败与终态结果。'
-        }
         context={source ? <>数据源 · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
         actions={
           source ? (

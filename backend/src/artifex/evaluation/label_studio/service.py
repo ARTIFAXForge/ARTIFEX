@@ -8,6 +8,7 @@ from pathlib import Path
 import random
 from typing import Any
 
+from artifex.core.files import atomic_write_text
 from artifex.evaluation.dataset_io import write_json
 from artifex.evaluation.dataset_models import DatasetRecord, DatasetType
 from artifex.evaluation.dataset_quality import validate_annotation
@@ -284,9 +285,16 @@ class LabelStudioReviewService:
                     )
                     stats["rework"] += 1
         write_json(output_dir / "raw_annotations.json", raw_rows)
-        _atomic_lines(output_dir / "validated_reviews.jsonl", valid_lines)
-        _atomic_lines(output_dir / "review_diffs.jsonl", diff_lines)
-        _atomic_lines(output_dir / "rework_queue.jsonl", rework_lines)
+        output_lines = {
+            "validated_reviews.jsonl": valid_lines,
+            "review_diffs.jsonl": diff_lines,
+            "rework_queue.jsonl": rework_lines,
+        }
+        for name, lines in output_lines.items():
+            atomic_write_text(
+                output_dir / name,
+                "\n".join(lines) + ("\n" if lines else ""),
+            )
         return dict(stats)
 
 
@@ -384,15 +392,6 @@ async def resolve_project_id(
     if len(matches) != 1:
         raise ValueError(f"无法唯一定位 Label Studio 项目: {project_alias}/{title}")
     return int(matches[0]["id"])
-
-
-def _atomic_lines(path: Path, lines: list[str]) -> None:
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(
-        "\n".join(lines) + ("\n" if lines else ""),
-        encoding="utf-8",
-    )
-    temporary.replace(path)
 
 
 __all__ = [

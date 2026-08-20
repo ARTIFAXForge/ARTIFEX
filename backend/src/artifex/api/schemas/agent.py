@@ -11,6 +11,7 @@ from artifex.agent.contracts import (
     DecisionSource,
     SupervisionMode,
 )
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
@@ -63,8 +64,8 @@ OptionalReason = Annotated[
 ]
 
 
-class StrictAgentRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+class StrictAgentRequest(StrictRequestModel):
+    model_config = ConfigDict(allow_inf_nan=False)
 
 
 class CreateAgentSessionRequest(StrictAgentRequest):
@@ -125,7 +126,7 @@ class AgentSessionData(BaseModel):
     session_id: str
     workspace_id: str
     created_by_actor_id: str
-    title: str | None = None
+    title: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -278,10 +279,8 @@ class AgentWorkspaceEventPageData(BaseModel):
 
 
 class AgentConnectionReadyFrame(BaseModel):
-    type: Literal["connection.ready"] = "connection.ready"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
+    type: Literal["connection.ready"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
     connection_id: str
     generation: int = Field(ge=1)
     workspace_id: str
@@ -290,29 +289,23 @@ class AgentConnectionReadyFrame(BaseModel):
 
 
 class AgentEventFrame(BaseModel):
-    type: Literal["agent.event"] = "agent.event"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
+    type: Literal["agent.event"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
     event: AgentWorkspaceEventData
 
 
 class AgentResyncRequiredFrame(BaseModel):
-    type: Literal["connection.resync_required"] = "connection.resync_required"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
-    reason: Literal["cursor_gap"] = "cursor_gap"
+    type: Literal["connection.resync_required"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
+    reason: Literal["cursor_gap"]
     requested_after_sequence: int = Field(ge=0)
     available_from_sequence: int = Field(ge=1)
     head_sequence: int = Field(ge=0)
 
 
 class AgentHeartbeatFrame(BaseModel):
-    type: Literal["connection.heartbeat"] = "connection.heartbeat"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
+    type: Literal["connection.heartbeat"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
     head_sequence: int = Field(ge=0)
     sent_at: datetime
 

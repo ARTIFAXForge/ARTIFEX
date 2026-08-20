@@ -180,7 +180,6 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
         headingId="skills-page-heading"
         eyebrow="Capability atlas"
         title="技能库"
-        description="检索规范技能、别名和分类；创建新概念，或以可确认的迁移流程收敛重复项。"
         actions={
           canEdit ? (
             <>
@@ -266,7 +265,6 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
       >
         <div className="rw-commandbar__lead">
           <strong>技能图册</strong>
-          <span>关键词、分类与治理状态可以组合筛选</span>
         </div>
 
         <label className="rw-control rw-control--wide">

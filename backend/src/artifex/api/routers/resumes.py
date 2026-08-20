@@ -37,6 +37,7 @@ router = APIRouter(
 
 @router.post(
     "/parse",
+    operation_id="parseResume",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ResumeParseAcceptedResponse,
     responses={
@@ -89,6 +90,7 @@ async def parse_resume(
 
 @router.get(
     "/{resume_id}",
+    operation_id="getResume",
     response_model=ResumeParseResponse,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )
@@ -166,6 +168,7 @@ async def unarchive_resume(
 
 @router.delete(
     "/{resume_id}",
+    operation_id="deleteResume",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )

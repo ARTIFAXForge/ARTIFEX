@@ -13,7 +13,8 @@ from loguru import logger
 from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.core.async_wait import wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.retry import capped_exponential_backoff
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -135,11 +136,11 @@ class GraphSyncWorker:
         try:
             await self._process_event(claim)
         except asyncio.CancelledError:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except Exception as error:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             finalized = await self._record_failure(claim, error)
             if finalized is None:
                 logger.warning(
@@ -162,7 +163,7 @@ class GraphSyncWorker:
                     error,
                 )
         else:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             processed = await self._mark_processed(claim)
             if processed:
                 logger.info(
@@ -423,7 +424,11 @@ class GraphSyncWorker:
                     event,
                     error=error,
                     max_retries=max_retries,
-                    retry_delay=self._retry_delay(event.retry_count),
+                    retry_delay=capped_exponential_backoff(
+                        base_seconds=self._retry_base,
+                        maximum_seconds=self._retry_max,
+                        retry_count=event.retry_count,
+                    ),
                 )
                 result = (event.retry_count, event.status)
                 await session.commit()
@@ -534,10 +539,6 @@ class GraphSyncWorker:
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
 
-    def _retry_delay(self, retry_count: int) -> timedelta:
-        seconds = min(self._retry_base * (2**retry_count), self._retry_max)
-        return timedelta(seconds=seconds)
-
 def _required_string(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)
     if not isinstance(value, str) or not value:
@@ -559,12 +560,6 @@ def _required_string_list(payload: dict[str, Any], key: str) -> list[str]:
             f"Graph sync event payload requires unique non-empty strings in {key}"
         )
     return value
-
-
-async def _cancel_background_task(task: asyncio.Task[None]) -> None:
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
 
 
 __all__ = ["GraphSyncWorker", "NonRetryableGraphSyncError"]

@@ -300,7 +300,8 @@ class FieldRelabelBuilder:
                 last_error = error
                 if attempt + 1 < self._max_attempts:
                     await asyncio.sleep(min(2**attempt, 4))
-        assert last_error is not None
+        if last_error is None:
+            raise RuntimeError("field relabel retry loop ended without an outcome")
         return [
             _State(
                 record_id=record.record_id,

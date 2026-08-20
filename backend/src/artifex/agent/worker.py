@@ -28,6 +28,7 @@ from artifex.agent.failure_summary import (
     deterministic_failure_summary,
 )
 from artifex.core.async_wait import wait_for_event
+from artifex.core.retry import capped_exponential_backoff
 from artifex.models.agent import AgentRunStatus, AgentSupervisionStatus
 from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.storage.postgres import AsyncSessionFactory
@@ -875,13 +876,14 @@ class AgentWorker:
                 "AGENT_UNEXPECTED_PAUSE",
                 "failed",
             )
-        retry_delay = min(
-            self._retry_base_seconds * (2 ** max(current.recovery_count, 0)),
-            self._retry_max_seconds,
+        retry_delay = capped_exponential_backoff(
+            base_seconds=self._retry_base_seconds,
+            maximum_seconds=self._retry_max_seconds,
+            retry_count=max(current.recovery_count, 0),
         )
         return (
             AgentAttemptOutcome.RETRY,
-            datetime.now(UTC) + timedelta(seconds=retry_delay),
+            datetime.now(UTC) + retry_delay,
             result.error or "AGENT_ATTEMPT_RETRY",
             None,
         )

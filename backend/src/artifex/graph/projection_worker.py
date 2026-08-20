@@ -15,7 +15,8 @@ from loguru import logger
 from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.core.async_wait import wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.retry import capped_exponential_backoff
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -140,11 +141,11 @@ class GraphProjectionWorker:
                 self._metrics["batches"] += 1
             await self._finalize(loaded)
         except asyncio.CancelledError:
-            await self._cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             await self._shield_cleanup(self._release_claims(claims))
             raise
         except Exception as error:
-            await self._cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             logger.exception(
                 "Graph projection batch failed: worker_id={}, batch_size={}, error_type={}",
                 self._worker_id,
@@ -153,7 +154,7 @@ class GraphProjectionWorker:
             )
             await self._record_batch_failure(claims, error)
         else:
-            await self._cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
         return True
 
     async def _claim_states(self) -> tuple[GraphProjectionStateClaim, ...]:
@@ -226,7 +227,12 @@ class GraphProjectionWorker:
                                 item.claim,
                                 error=item.error,
                                 max_retries=self._max_retries,
-                                next_retry_at=now + self._retry_delay(item.claim),
+                                next_retry_at=now
+                                + capped_exponential_backoff(
+                                    base_seconds=self._retry_base,
+                                    maximum_seconds=self._retry_max,
+                                    retry_count=item.claim.retry_count,
+                                ),
                                 now=now,
                             )
                             self._metrics["failed"] += 1
@@ -267,7 +273,12 @@ class GraphProjectionWorker:
                             claim,
                             error=error,
                             max_retries=self._max_retries,
-                            next_retry_at=now + self._retry_delay(claim),
+                            next_retry_at=now
+                            + capped_exponential_backoff(
+                                base_seconds=self._retry_base,
+                                maximum_seconds=self._retry_max,
+                                retry_count=claim.retry_count,
+                            ),
                             now=now,
                         )
                         self._metrics["failed"] += 1
@@ -322,19 +333,6 @@ class GraphProjectionWorker:
                     renewed,
                 )
                 return
-
-    def _retry_delay(self, claim: GraphProjectionStateClaim) -> timedelta:
-        seconds = min(
-            self._retry_base * (2**claim.retry_count),
-            self._retry_max,
-        )
-        return timedelta(seconds=seconds)
-
-    @staticmethod
-    async def _cancel_background_task(task: asyncio.Task[None]) -> None:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
 
     @staticmethod
     async def _shield_cleanup(cleanup: Any) -> None:

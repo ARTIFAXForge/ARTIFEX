@@ -14,13 +14,17 @@
     "field",
     "level",
     "status",
+    "review_status",
+    "change_reason",
     "confidence",
     "definition",
     "core_responsibilities",
     "required_skills",
     "preferred_skills",
     "application_scenarios",
-    "version"
+    "version",
+    "created_at",
+    "updated_at"
   ],
   "properties": {
     "job_id": {
@@ -73,10 +77,31 @@
         "rejected"
       ]
     },
+    "review_status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "needs_review",
+        "published",
+        "archived",
+        "approved",
+        "rejected"
+      ]
+    },
+    "change_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "confidence": {
       "type": "number",
       "minimum": 0,
       "maximum": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
     },
     "updated_at": {
       "type": "string",
@@ -111,12 +136,6 @@
     },
     "version": {
       "type": "integer"
-    },
-    "evidence": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/evidence"
-      }
     }
   },
   "$defs": {
@@ -155,65 +174,6 @@
             "type": "string",
             "minLength": 1
           }
-        }
-      }
-    },
-    "evidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "evidence_id",
-        "source_id",
-        "raw_posting_id",
-        "segment_id",
-        "text_span",
-        "confidence"
-      ],
-      "properties": {
-        "evidence_id": {
-          "type": "string"
-        },
-        "source_id": {
-          "type": "string"
-        },
-        "raw_posting_id": {
-          "type": "string"
-        },
-        "segment_id": {
-          "type": "string",
-          "pattern": "^seg_[A-Za-z0-9_-]+$"
-        },
-        "source_type": {
-          "type": "string",
-          "enum": [
-            "job_board",
-            "company_site",
-            "public_dataset",
-            "industry_report",
-            "technical_community",
-            "manual",
-            "resume_sample"
-          ]
-        },
-        "source_name": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string",
-          "format": "uri"
-        },
-        "collected_at": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "text_span": {
-          "type": "string",
-          "minLength": 1
-        },
-        "confidence": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
         }
       }
     }

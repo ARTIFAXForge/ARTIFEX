@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
+from artifex.api.schemas.common import RequiredName, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.identity.permissions import (
     ApiKeyRole,
@@ -13,24 +14,37 @@ from artifex.identity.permissions import (
 )
 
 
-RequiredName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-]
-
-
-class StrictRequestModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
 class CreateOrganizationRequest(StrictRequestModel):
     organization_name: RequiredName
     workspace_name: RequiredName
 
 
 class UpdateWorkspaceRequest(StrictRequestModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {
+                    "required": ["name"],
+                    "properties": {"name": {"type": "string"}},
+                },
+                {
+                    "required": ["reviewer_can_run_agent"],
+                    "properties": {
+                        "reviewer_can_run_agent": {"type": "boolean"},
+                    },
+                },
+            ],
+        }
+    )
+
     name: RequiredName | None = None
     reviewer_can_run_agent: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_non_empty_patch(self) -> "UpdateWorkspaceRequest":
+        if self.name is None and self.reviewer_can_run_agent is None:
+            raise ValueError("至少提供一个非 null 的修改字段")
+        return self
 
 
 class TransferWorkspaceRequest(StrictRequestModel):

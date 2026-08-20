@@ -1,0 +1,29 @@
+# Agent 模型价格表（示例）
+#
+# 字段含义：每 1M tokens 价格（美元），provider/model 支持 "*" 通配。
+# 解析优先级：provider/model -> provider/* -> */model -> default。
+# 注意：以下数值仅为机制演示用的示例值，正式使用前请按各厂商最新官方
+# 价目校准；缺失条目默认按 0 计成本并写入报告警告区。
+schema_version: "artifex-prices/1.0"
+version: "1.0"
+default:
+  input_per_million: 2.0
+  output_per_million: 8.0
+  cache_read_per_million: 0.5
+  cache_write_per_million: 1.0
+  notes: "未知模型的兜底示例价格，请按实际账单校准"
+entries:
+  - provider: "deepseek"
+    model: "*"
+    input_per_million: 0.27
+    output_per_million: 1.10
+    cache_read_per_million: 0.07
+    cache_write_per_million: 1.10
+    notes: "示例值，请核对最新官方价目"
+  - provider: "zai"
+    model: "glm-4.5"
+    input_per_million: 2.0
+    output_per_million: 8.0
+    cache_read_per_million: 0.5
+    cache_write_per_million: 2.0
+    notes: "示例值，请核对最新官方价目"

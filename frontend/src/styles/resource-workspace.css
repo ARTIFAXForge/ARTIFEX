@@ -410,27 +410,6 @@
   outline: none;
 }
 
-.app-shell--workbench .workspace-breadcrumb {
-  max-width: 1460px;
-  margin: 0 auto 16px;
-  min-height: 28px;
-  gap: 7px;
-  color: var(--rw-ink-faint);
-  font-size: 12px;
-}
-
-.app-shell--workbench .workspace-breadcrumb button,
-.app-shell--workbench .workspace-breadcrumb strong,
-.app-shell--workbench .workspace-breadcrumb code {
-  color: inherit;
-  font-size: inherit;
-  font-weight: 540;
-}
-
-.app-shell--workbench .workspace-breadcrumb button:hover {
-  color: var(--rw-btn-ink);
-}
-
 /*
  * 1460px 在 1440 屏上等于铺满，长表格一行横跨整个视野，眼睛要来回扫。
  * 收到 1280 是控制台的常见上限，行宽落在舒适区，页面也不再显得空旷。
@@ -2018,12 +1997,6 @@
     padding: 12px 14px 42px;
   }
 
-  .app-shell--workbench .workspace-breadcrumb {
-    margin-bottom: 8px;
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-
   .rw-header {
     padding: 14px 0 18px;
     flex-direction: column;
@@ -2620,20 +2593,6 @@
   .app-shell--workbench .workspace-resource-rail__new-task {
     margin-top: 14px;
   }
-}
-
-.app-shell--workbench .workspace-breadcrumb {
-  max-width: 1120px;
-  margin: 0 auto 6px;
-  min-height: 24px;
-  color: var(--artifex-text-placeholder);
-  font-size: 11px;
-  letter-spacing: 0.01em;
-}
-
-.app-shell--workbench .workspace-breadcrumb strong {
-  color: var(--artifex-text-secondary);
-  font-weight: 600;
 }
 
 .resource-page {
@@ -3710,5 +3669,59 @@
   .app-shell--workbench .rw-drawer--import .import-job-form > button[type='submit'] {
     width: 100%;
     min-width: 0;
+  }
+}
+
+/* Keep the data-source collection title anchored to its original left edge;
+ * center the row contents vertically without changing the horizontal rhythm. */
+.data-sources-page .rw-directory > .rw-collection__titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.data-sources-page .data-sources-page__collection-heading {
+  flex: 0 1 auto;
+  text-align: left;
+}
+
+.data-sources-page .rw-directory > .rw-collection__titlebar .rw-directory__tools {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 767px) {
+  .data-sources-page .rw-directory > .rw-collection__titlebar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .data-sources-page .data-sources-page__collection-heading {
+    width: 100%;
+    text-align: left;
+  }
+
+  .data-sources-page .rw-directory > .rw-collection__titlebar .rw-directory__tools {
+    width: 100%;
+    justify-self: auto;
+  }
+}
+
+.jobs-page .rw-commandbar__lead {
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .jobs-page .rw-commandbar__lead {
+    text-align: left;
+  }
+}
+
+.skills-page .rw-commandbar__lead {
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .skills-page .rw-commandbar__lead {
+    text-align: left;
   }
 }

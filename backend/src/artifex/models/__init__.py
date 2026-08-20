@@ -72,9 +72,11 @@ from artifex.models.identity import (
     WorkspaceMembership,
 )
 from artifex.models.matching import (
+    LearningPath,
     LearningPathStep,
     MatchResult,
     MatchStatus,
+    Recommendation,
     RecommendationItem,
     RecommendationPriority,
     SkillMatchType,
@@ -157,6 +159,7 @@ __all__ = [
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
+    "LearningPath",
     "LearningPathStep",
     "LocalPasswordCredential",
     "MatchResult",
@@ -165,6 +168,7 @@ __all__ = [
     "OrganizationMembership",
     "SSOOAuthState",
     "RawJobPosting",
+    "Recommendation",
     "RecommendationItem",
     "RecommendationPriority",
     "SkillMatchType",

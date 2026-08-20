@@ -114,6 +114,10 @@ from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.post_commit import (
+    discard_post_commit_callbacks,
+    run_post_commit_callbacks,
+)
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
@@ -356,9 +360,12 @@ class AppProvider(Provider):
             exception = yield session
             if exception is None:
                 await session.commit()
+                await run_post_commit_callbacks(session)
             else:
+                discard_post_commit_callbacks(session)
                 await session.rollback()
         finally:
+            discard_post_commit_callbacks(session)
             await session.close()
 
     @provide(scope=Scope.REQUEST)

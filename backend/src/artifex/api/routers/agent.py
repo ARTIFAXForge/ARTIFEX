@@ -818,7 +818,9 @@ async def _serve_agent_event_downlink(
             bounds=bounds,
         ):
             frame = AgentResyncRequiredFrame(
+                type="connection.resync_required",
                 schema_version=_STREAM_SCHEMA_VERSION,
+                reason="cursor_gap",
                 requested_after_sequence=after_sequence,
                 available_from_sequence=bounds.available_from_sequence,
                 head_sequence=bounds.head_sequence,
@@ -828,6 +830,7 @@ async def _serve_agent_event_downlink(
             return
 
         ready = AgentConnectionReadyFrame(
+            type="connection.ready",
             schema_version=_STREAM_SCHEMA_VERSION,
             connection_id=f"agconn_{uuid4().hex}",
             generation=1,
@@ -865,6 +868,7 @@ async def _serve_agent_event_downlink(
                     from_attributes=True,
                 )
                 frame = AgentEventFrame(
+                    type="agent.event",
                     schema_version=_STREAM_SCHEMA_VERSION,
                     event=event_data,
                 )
@@ -882,6 +886,7 @@ async def _serve_agent_event_downlink(
             now = loop.time()
             if now >= next_heartbeat_at:
                 heartbeat = AgentHeartbeatFrame(
+                    type="connection.heartbeat",
                     schema_version=_STREAM_SCHEMA_VERSION,
                     head_sequence=known_head_sequence,
                     sent_at=datetime.now(UTC),

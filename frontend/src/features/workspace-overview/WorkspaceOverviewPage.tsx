@@ -277,11 +277,8 @@ export function WorkspaceOverviewPage({
     <section className="workspace-overview" aria-labelledby="workspace-overview-title">
       <header className="workspace-overview__hero">
         <div>
-          <span className="workspace-overview__eyebrow">工作区概览</span>
-          <h1 id="workspace-overview-title">先选择对象，再决定 Agent 如何介入</h1>
-          <p>
-            从岗位、候选人或治理对象进入稳定工作流。概览数字和运行状态直接读取当前工作区接口，不用演示数据补齐缺口。
-          </p>
+          <span className="workspace-overview__eyebrow">Workspace overview</span>
+          <h1 id="workspace-overview-title">工作区概况</h1>
         </div>
         <button
           className="workspace-overview__primary-action"
@@ -306,7 +303,6 @@ export function WorkspaceOverviewPage({
               <span>对象入口</span>
               <h2 id="workspace-overview-workflows">核心工作流</h2>
             </div>
-            <p>每条路径都从真实资源页面开始，Agent 不替代人工治理与确定性操作。</p>
           </header>
           <div className="workspace-overview__workflow-list">
             {workflows.map((workflow) => (

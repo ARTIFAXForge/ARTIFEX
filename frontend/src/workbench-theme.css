@@ -522,16 +522,6 @@ option {
   background: var(--artifex-bg-page);
 }
 
-.workspace-breadcrumb,
-.workspace-breadcrumb button,
-.workspace-breadcrumb strong {
-  color: var(--artifex-text-secondary);
-}
-
-.workspace-breadcrumb button:hover {
-  color: var(--artifex-brand-hover);
-}
-
 .workspace-panel,
 .import-job-form-section {
   color: var(--artifex-text-primary);

@@ -85,7 +85,6 @@ export function SourceImportsRoute({
           headingId="source-import-route-title"
           eyebrow="数据源 / 导入"
           title="正在恢复数据源"
-          description="正在核对数据源目录并恢复对应的导入上下文。"
         />
         <ResourceFeedback tone="loading">正在读取数据源信息……</ResourceFeedback>
       </section>
@@ -100,7 +99,6 @@ export function SourceImportsRoute({
           headingId="source-import-route-title"
           eyebrow="数据源 / 导入"
           title="数据源不可用"
-          description="当前地址没有对应到可管理的数据源。"
         />
         <ResourceEmpty
           title="未找到该数据源"
@@ -119,7 +117,6 @@ export function SourceImportsRoute({
           headingId="source-import-route-title"
           eyebrow="数据源 / 导入"
           title="无法恢复数据源"
-          description="数据源上下文加载失败，当前不会展示未经确认的导入数据。"
         />
         <ResourceFeedback
           tone="error"

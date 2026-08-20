@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "data": {
+    "snapshot_id": "snapshot_001",
+    "job_count": 1,
+    "skill_count": 1,
+    "field_count": 1,
+    "evidence_count": 1,
+    "source_count": 1,
+    "edge_count": 3,
+    "created_at": "2026-08-19T10:30:00+08:00",
+    "rebuild_performed": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_graph_snapshot_001",
+    "timestamp": "2026-08-19T10:30:00+08:00"
+  }
+}

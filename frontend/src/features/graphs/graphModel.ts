@@ -235,54 +235,86 @@ function getGraphLayoutPadding(width: number, height: number): number {
   )
 }
 
+/** 把节点 id 稳定地映射到 [0, 1)，不依赖数组顺序，也不引入随机抖动。 */
+function stableUnit(value: string): number {
+  let hash = 2166136261
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0) / 4294967296
+}
+
+type NebulaPoint = GraphPoint & { id: string }
+
 /**
- * 力导向迭代只负责把节点推开；最后统一缩放到安全区，避免把节点逐轮
- * clamp 到同一条边上。这样极值节点仍在画布内，但不会形成连续的边缘队列。
+ * 给总览节点留出最小可辨识间距。它不是力导向布局：只处理相互碰撞的
+ * 点并把点留在同一个圆盘里，因此不会把星团重新拉成长椭圆或外围环。
  */
-function fitPositionsToSafeBounds(
-  positions: Map<string, GraphPoint>,
-  width: number,
-  height: number,
-  padding: number,
+function separateNebulaPoints(
+  points: NebulaPoint[],
+  centerX: number,
+  centerY: number,
+  radius: number,
 ): void {
-  const points = [...positions.values()]
   if (points.length < 2) return
+  const minDistance = Math.max(8, Math.min(14, radius * 0.05))
 
-  const minX = Math.min(...points.map((point) => point.x))
-  const maxX = Math.max(...points.map((point) => point.x))
-  const minY = Math.min(...points.map((point) => point.y))
-  const maxY = Math.max(...points.map((point) => point.y))
-  const rangeX = Math.max(0.01, maxX - minX)
-  const rangeY = Math.max(0.01, maxY - minY)
-  const availableWidth = Math.max(1, width - padding * 2)
-  const availableHeight = Math.max(1, height - padding * 2)
-  const fitScale = Math.min(1, availableWidth / rangeX, availableHeight / rangeY)
-  // 大弹框通常是横向画布。只在横向明显更宽时做有限的 x 轴舒展，
-  // 让星云利用可用空间，同时不把节点推回边缘或拉成横向长条。
-  const widthStretch = width > height * 1.35
-    ? Math.min(1.8, width / (height * 1.35))
-    : 1
-  const scaleX = Math.min(fitScale * widthStretch, availableWidth / rangeX)
-  const scaleY = fitScale
-  const offsetX = (width - (minX + maxX) * scaleX) / 2
-  const offsetY = (height - (minY + maxY) * scaleY) / 2
+  function keepInside(point: NebulaPoint) {
+    const dx = point.x - centerX
+    const dy = point.y - centerY
+    const distance = Math.hypot(dx, dy)
+    if (distance <= radius || distance === 0) return
+    const factor = radius / distance
+    point.x = centerX + dx * factor
+    point.y = centerY + dy * factor
+  }
 
-  for (const [id, point] of positions) {
-    positions.set(id, {
-      x: point.x * scaleX + offsetX,
-      y: point.y * scaleY + offsetY,
-    })
+  // 764 个节点时约 7M 次轻量距离比较，仍远小于一次浏览器布局帧；
+  // 迭代次数固定，保证同一快照在刷新后仍能得到同样的图。
+  for (let iteration = 0; iteration < 40; iteration += 1) {
+    let moved = false
+    for (let first = 0; first < points.length; first += 1) {
+      const left = points[first]
+      for (let second = first + 1; second < points.length; second += 1) {
+        const right = points[second]
+        let dx = right.x - left.x
+        let dy = right.y - left.y
+        let distance = Math.hypot(dx, dy)
+        if (distance >= minDistance) continue
+        if (distance < 0.001) {
+          const angle = stableUnit(`${left.id}:${right.id}:collision`) * Math.PI * 2
+          dx = Math.cos(angle)
+          dy = Math.sin(angle)
+          distance = 1
+        }
+        const push = (minDistance - distance) * 0.6
+        const unitX = dx / distance
+        const unitY = dy / distance
+        left.x -= unitX * push
+        left.y -= unitY * push
+        right.x += unitX * push
+        right.y += unitY * push
+        keepInside(left)
+        keepInside(right)
+        moved = true
+      }
+    }
+    if (!moved) break
   }
 }
 
 /**
- * Fruchterman-Reingold 力导向布局。初始位置用确定性的黄金角螺旋铺在安全区内，
- * 让大图先形成一团分布均匀的“星云”，再交给力导向调整关系；同一份输入仍然
- * 永远得到同一张图，测试和演示截图才稳定。
+ * 总览使用圆盘密度场，而不是黄金角螺旋或强制拉伸的力导向图。
+ *
+ * 这组规则对应星团的三个视觉事实：中心密度高、外层密度逐渐降低、边界是
+ * 柔和的圆而不是一圈被 clamp 出来的节点。节点 id 作为种子，因此同一个快照
+ * 在刷新、筛选和浏览器重开后仍能得到稳定位置；高连接度节点略靠近核心，
+ * 让真实关系在总览中更容易形成可读的中心结构。
  */
 export function layoutGraph(
   model: GraphModel,
-  { width, height, iterations }: GraphLayoutOptions,
+  { width, height }: GraphLayoutOptions,
 ): Map<string, GraphPoint> {
   const positions = new Map<string, GraphPoint>()
   const count = model.nodes.length
@@ -291,107 +323,48 @@ export function layoutGraph(
   const centerX = width / 2
   const centerY = height / 2
   const padding = getGraphLayoutPadding(width, height)
-  const usableWidth = Math.max(1, width - padding * 2)
-  const usableHeight = Math.max(1, height - padding * 2)
-  const radiusX = usableWidth * 0.42
-  const radiusY = usableHeight * 0.42
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5))
+  const usableRadius = Math.max(1, Math.min(width, height) / 2 - padding)
+  const degrees = new Map<string, number>(model.nodes.map((node) => [node.id, 0]))
+  for (const edge of model.edges) {
+    degrees.set(edge.source, (degrees.get(edge.source) ?? 0) + 1)
+    degrees.set(edge.target, (degrees.get(edge.target) ?? 0) + 1)
+  }
+  const maxDegree = Math.max(1, ...degrees.values())
+  const hubId = [...degrees.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
 
-  model.nodes.forEach((node, index) => {
-    const angle = index * goldenAngle - Math.PI / 2
-    const radialProgress = Math.sqrt((index + 0.5) / count)
-    const radialScale = 0.18 + radialProgress * 0.82
-    positions.set(node.id, {
-      x: centerX + radiusX * radialScale * Math.cos(angle),
-      y: centerY + radiusY * radialScale * Math.sin(angle),
-    })
-  })
-
-  if (count === 1) return positions
-
-  const area = width * height
-  const k = Math.sqrt(area / count)
-  const neighbours = model.edges.map((edge) => [edge.source, edge.target] as const)
-  // 斥力计算是 O(n²)。小图保留 300 轮收敛质量，大图按节点量降低默认轮数，
-  // 避免百岗快照首次打开时长时间占用主线程；固定输入与轮数仍保证结果可复现。
-  const iterationCount = iterations
-    ?? Math.max(80, Math.min(300, Math.round(24_000 / count)))
-  let temperature = Math.min(width, height) / 8
-
-  for (let step = 0; step < iterationCount; step += 1) {
-    const displacement = new Map<string, GraphPoint>(
-      model.nodes.map((node) => [node.id, { x: 0, y: 0 }]),
-    )
-
-    for (let i = 0; i < count; i += 1) {
-      for (let j = i + 1; j < count; j += 1) {
-        const a = model.nodes[i]
-        const b = model.nodes[j]
-        const pa = positions.get(a.id)!
-        const pb = positions.get(b.id)!
-        let dx = pa.x - pb.x
-        let dy = pa.y - pb.y
-        let distance = Math.hypot(dx, dy)
-        if (distance < 0.01) {
-          // 完全重合会让斥力除零，用下标偏一点点把它们分开。
-          dx = (i - j) * 0.01 || 0.01
-          dy = 0.01
-          distance = Math.hypot(dx, dy)
-        }
-        const repulsion = (k * k) / distance
-        const ux = (dx / distance) * repulsion
-        const uy = (dy / distance) * repulsion
-        const da = displacement.get(a.id)!
-        const db = displacement.get(b.id)!
-        da.x += ux
-        da.y += uy
-        db.x -= ux
-        db.y -= uy
-      }
-    }
-
-    for (const [sourceId, targetId] of neighbours) {
-      const ps = positions.get(sourceId)
-      const pt = positions.get(targetId)
-      if (!ps || !pt) continue
-      const dx = ps.x - pt.x
-      const dy = ps.y - pt.y
-      const distance = Math.max(0.01, Math.hypot(dx, dy))
-      // 大图的边很多，降低单条关系的拉力，避免所有节点被高连接度节点
-      // 吸到一条中心辐条上；节点仍由真实关系决定相对位置。
-      const attraction = ((distance * distance) / k) * 0.55
-      const ux = (dx / distance) * attraction
-      const uy = (dy / distance) * attraction
-      const ds = displacement.get(sourceId)!
-      const dt = displacement.get(targetId)!
-      ds.x -= ux
-      ds.y -= uy
-      dt.x += ux
-      dt.y += uy
-    }
-
-    for (const node of model.nodes) {
-      const point = positions.get(node.id)!
-      const delta = displacement.get(node.id)!
-      // 轻微向心，避免孤立节点被斥力推到画布外。
-      delta.x += (centerX - point.x) * 0.01
-      delta.y += (centerY - point.y) * 0.01
-      // 软边界只在节点接近安全区时施加回拉力，不在每轮把多个节点
-      // 硬性钳到同一个 x/y 值；最终再统一拟合到安全区。
-      if (point.x < padding) delta.x += (padding - point.x) * 0.12
-      if (point.x > width - padding) delta.x -= (point.x - (width - padding)) * 0.12
-      if (point.y < padding) delta.y += (padding - point.y) * 0.12
-      if (point.y > height - padding) delta.y -= (point.y - (height - padding)) * 0.12
-      const distance = Math.max(0.01, Math.hypot(delta.x, delta.y))
-      const limited = Math.min(distance, temperature)
-      point.x += (delta.x / distance) * limited
-      point.y += (delta.y / distance) * limited
-    }
-
-    temperature = Math.max(0.5, temperature * 0.95)
+  if (count === 1) {
+    positions.set(model.nodes[0].id, { x: centerX, y: centerY })
+    return positions
   }
 
-  fitPositionsToSafeBounds(positions, width, height, padding)
+  for (const node of model.nodes) {
+    const degree = degrees.get(node.id) ?? 0
+    const degreeRatio = Math.sqrt(degree / maxDegree)
+    const angle = stableUnit(`${node.id}:angle`) * Math.PI * 2
+      + (stableUnit(`${node.id}:phase`) - 0.5) * 0.12
+    // 适度偏向核心，但不把节点全部挤成一个不可分辨的中心团。
+    const radialSeed = stableUnit(`${node.id}:radius`)
+    const baseRadial = 0.07 + 0.83 * Math.pow(radialSeed, 1.1)
+    const coreBias = 0.84 + (1 - degreeRatio) * 0.12
+    const radial = node.id === hubId
+      ? 0.025
+      : Math.min(0.95, baseRadial * coreBias + stableUnit(`${node.id}:jitter`) * 0.018)
+
+    positions.set(node.id, {
+      x: centerX + usableRadius * radial * Math.cos(angle),
+      y: centerY + usableRadius * radial * Math.sin(angle),
+    })
+  }
+
+  const points = model.nodes.map((node) => ({
+    id: node.id,
+    ...positions.get(node.id)!,
+  }))
+  separateNebulaPoints(points, centerX, centerY, usableRadius * 0.95)
+  for (const point of points) {
+    positions.set(point.id, { x: point.x, y: point.y })
+  }
+
   return positions
 }
 

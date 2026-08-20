@@ -139,6 +139,10 @@ class JobTransitionError(ValueError):
     pass
 
 
+class JobFieldNotFoundError(LookupError):
+    pass
+
+
 class SkillNotFoundError(LookupError):
     pass
 
@@ -331,6 +335,7 @@ class JobService:
         pref_skill_inputs = [self._dict_to_skill_input(s) for s in preferred_skills]
 
         self._validate_skill_overlap(req_skill_inputs, pref_skill_inputs)
+        await self._validate_field_is_active(field)
         await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
         await self._validate_evidences_exist(req_skill_inputs + pref_skill_inputs)
 
@@ -401,6 +406,7 @@ class JobService:
         confidence: float,
     ) -> JobVersion:
         """Create or version an imported Job using the same Job identity path."""
+        await self._validate_field_is_active(field)
         await self._repository.lock_job_identity(job_id)
         job = await self._repository.get_by_id_for_update(job_id)
         if job is None:
@@ -560,6 +566,10 @@ class JobService:
         if missing:
             raise SkillNotFoundError(f"技能不存在: {', '.join(sorted(missing))}")
 
+    async def _validate_field_is_active(self, field_code: str) -> None:
+        if not await self._repository.check_field_is_active(field_code):
+            raise JobFieldNotFoundError(f"职业领域不存在或未发布: {field_code}")
+
     async def _validate_evidences_exist(self, skills: list[JobSkillInput]) -> None:
         evidence_ids = [
             evidence_id
@@ -667,6 +677,7 @@ __all__ = [
     "JobConflictError",
     "JobArchiveResult",
     "JobDetailResult",
+    "JobFieldNotFoundError",
     "JobMutationResult",
     "JobNoteUpdateResult",
     "JobNumberGenerator",

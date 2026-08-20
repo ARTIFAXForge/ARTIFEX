@@ -17,7 +17,8 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
-from artifex.models.skill import Skill
+from artifex.models.occupation_field import OccupationField
+from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -186,13 +187,57 @@ class JobRepository:
         )
         return list(result.all())
 
+    async def get_skills_by_normalized_names(
+        self,
+        normalized_names: list[str],
+    ) -> dict[str, Skill]:
+        if not normalized_names:
+            return {}
+        active_skill = Skill.status != ReviewStatus.ARCHIVED.value
+        canonical = (
+            await self._session.scalars(
+                select(Skill).where(
+                    Skill.normalized_name.in_(normalized_names),
+                    active_skill,
+                )
+            )
+        ).all()
+        resolved = {skill.normalized_name: skill for skill in canonical}
+        alias_rows = (
+            await self._session.execute(
+                select(SkillAlias.normalized_alias, Skill)
+                .join(Skill, Skill.skill_id == SkillAlias.skill_id)
+                .where(
+                    SkillAlias.normalized_alias.in_(normalized_names),
+                    active_skill,
+                )
+            )
+        ).all()
+        for normalized_alias, skill in alias_rows:
+            resolved.setdefault(normalized_alias, skill)
+        return resolved
+
     async def check_skills_exist(self, skill_ids: list[str]) -> list[str]:
         if not skill_ids:
             return []
         result = await self._session.scalars(
-            select(Skill.skill_id).where(Skill.skill_id.in_(skill_ids))
+            select(Skill.skill_id).where(
+                Skill.skill_id.in_(skill_ids),
+                Skill.status != ReviewStatus.ARCHIVED.value,
+            ).with_for_update()
         )
         return list(result.all())
+
+    async def check_field_is_active(self, field_code: str) -> bool:
+        result = await self._session.scalar(
+            select(OccupationField.code)
+            .where(
+                OccupationField.code == field_code,
+                OccupationField.status == ReviewStatus.PUBLISHED.value,
+            )
+            .with_for_update()
+        )
+        return result is not None
 
     async def check_evidences_exist(self, evidence_ids: list[str]) -> list[str]:
         if not evidence_ids:

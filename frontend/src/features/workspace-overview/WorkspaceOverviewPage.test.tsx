@@ -66,7 +66,9 @@ describe('WorkspaceOverviewPage', () => {
       />,
     )
 
-    expect(screen.getByRole('heading', { name: '先选择对象，再决定 Agent 如何介入' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '工作区概况' })).toBeInTheDocument()
+    expect(screen.queryByText('从岗位、候选人或治理对象进入稳定工作流。概览数字和运行状态直接读取当前工作区接口，不用演示数据补齐缺口。')).not.toBeInTheDocument()
+    expect(screen.queryByText('每条路径都从真实资源页面开始，Agent 不替代人工治理与确定性操作。')).not.toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByText('服务在线')).toBeInTheDocument()
       expect(screen.getByText('6 个')).toBeInTheDocument()

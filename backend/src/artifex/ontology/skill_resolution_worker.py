@@ -9,6 +9,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.core.retry import capped_exponential_backoff
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.ontology.skill_resolution_runner import (
@@ -277,7 +278,11 @@ class SkillResolutionWorker:
                         event,
                         error=error,
                         max_retries=self._max_retries,
-                        retry_delay=self._retry_delay(event.retry_count),
+                        retry_delay=capped_exponential_backoff(
+                            base_seconds=self._retry_base,
+                            maximum_seconds=self._retry_max,
+                            retry_count=event.retry_count,
+                        ),
                         now=failed_at,
                     )
                 await session.commit()
@@ -412,10 +417,6 @@ class SkillResolutionWorker:
         if {str(event.event_id) for event in events} != set(event_ids):
             raise RuntimeError("技能解析 Outbox 请求在最终写入前已变化")
         return events
-
-    def _retry_delay(self, retry_count: int) -> timedelta:
-        seconds = min(self._retry_base * (2**retry_count), self._retry_max)
-        return timedelta(seconds=seconds)
 
     def _scoped_session_factory(self) -> AsyncSession:
         session = self._session_factory()
