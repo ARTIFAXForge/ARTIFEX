@@ -30,6 +30,7 @@ from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
     JobDetailResult,
+    JobFieldNotFoundError,
     JobMutationResult,
     JobNoteUpdateResult,
     JobNumberGenerator,
@@ -333,6 +334,7 @@ def test_service_get_detail_rejects_unknown_job() -> None:
 
 def test_service_creates_complete_draft_graph() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(
         return_value=["skill_python", "skill_kubernetes"]
     )
@@ -388,6 +390,7 @@ def test_service_creates_complete_draft_graph() -> None:
     assert persisted_version.confidence == Decimal("0.8")
     assert persisted_version.review_status == ReviewStatus.PUBLISHED.value
     assert persisted_version.change_reason == "初始创建"
+    repository.check_field_is_active.assert_awaited_once_with(DYNAMIC_FIELD)
     assert [
         call.args[0].requirement_type
         for call in repository.add_skill.call_args_list
@@ -428,6 +431,7 @@ def test_service_create_rejects_skill_in_both_requirement_lists() -> None:
 
 def test_service_create_rejects_unknown_skill_before_writing() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(return_value=["skill_python"])
     repository.check_evidences_exist = AsyncMock()
 
@@ -450,6 +454,7 @@ def test_service_create_rejects_unknown_skill_before_writing() -> None:
 
 def test_service_create_rejects_archived_skill_before_writing() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(return_value=[])
     repository.check_evidences_exist = AsyncMock()
 
@@ -470,8 +475,31 @@ def test_service_create_rejects_archived_skill_before_writing() -> None:
     repository.add_job.assert_not_called()
 
 
+def test_service_create_rejects_unavailable_field_before_writing() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=False)
+    repository.check_skills_exist = AsyncMock()
+
+    with pytest.raises(JobFieldNotFoundError, match=DYNAMIC_FIELD):
+        asyncio.run(
+            JobService(repository, MagicMock()).create_draft(
+                job_name="AI 平台工程师",
+                field=DYNAMIC_FIELD,
+                definition="负责 AI 平台建设",
+                required_skills=[],
+                preferred_skills=[],
+                core_responsibilities=[],
+                application_scenarios=[],
+            )
+        )
+
+    repository.check_skills_exist.assert_not_awaited()
+    repository.add_job.assert_not_called()
+
+
 def test_service_create_rolls_back_duplicate_job() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(return_value=[])
     repository.check_evidences_exist = AsyncMock(return_value=[])
     repository.flush = AsyncMock(
@@ -825,6 +853,7 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
 @pytest.mark.parametrize(
     ("service_error", "expected_status", "expected_code"),
     [
+        (JobFieldNotFoundError("领域不存在"), 404, "FIELD_NOT_FOUND"),
         (SkillNotFoundError("技能不存在"), 404, "SKILL_NOT_FOUND"),
         (EvidenceNotFoundError("证据不存在"), 404, "EVIDENCE_NOT_FOUND"),
         (SkillConflictError("技能冲突"), 409, "SKILL_CONFLICT"),
@@ -1108,6 +1137,25 @@ def test_repository_reference_checks_short_circuit_and_query_active_ids() -> Non
     assert ["evidence_python", "evidence_missing"] in (
         evidence_statement.compile().params.values()
     )
+    assert skill_statement._for_update_arg is not None
+
+
+@pytest.mark.parametrize(("database_value", "expected"), [(DYNAMIC_FIELD, True), (None, False)])
+def test_repository_checks_published_field_under_lock(
+    database_value: str | None,
+    expected: bool,
+) -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=database_value)
+
+    result = asyncio.run(JobRepository(session).check_field_is_active(DYNAMIC_FIELD))
+
+    assert result is expected
+    statement = session.scalar.await_args.args[0]
+    params = statement.compile().params.values()
+    assert DYNAMIC_FIELD in params
+    assert ReviewStatus.PUBLISHED.value in params
+    assert statement._for_update_arg is not None
 
 
 def test_repository_resolves_active_skill_names_and_aliases() -> None:

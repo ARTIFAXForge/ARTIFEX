@@ -503,10 +503,17 @@ class ExtractionRevisionService:
         job.normalized_name = normalize_ontology_name(str(payload["title"]))
         field_code = str(payload["field"])
         field = await self._session.scalar(
-            select(OccupationField).where(OccupationField.code == field_code)
+            select(OccupationField)
+            .where(
+                OccupationField.code == field_code,
+                OccupationField.status == ReviewStatus.PUBLISHED.value,
+            )
+            .with_for_update()
         )
-        if field is None:
-            raise ExtractionValidationError(f"职业领域不存在: {field_code}")
+        if field is None or field.status != ReviewStatus.PUBLISHED.value:
+            raise ExtractionValidationError(
+                f"职业领域不存在或未发布: {field_code}"
+            )
         job.field = field_code
         job.level = str(payload["level"])
         await self._repository.flush()

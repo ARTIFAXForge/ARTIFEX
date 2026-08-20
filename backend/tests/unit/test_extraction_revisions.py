@@ -14,6 +14,7 @@ from artifex.extraction.revisions import (
     payload_digest,
     upgrade_payload,
 )
+from artifex.models.enums import ReviewStatus
 from artifex.models.extraction import ExtractionRevision
 from artifex.models.job import Job, JobVersion
 from artifex.models.occupation_field import OccupationField
@@ -341,3 +342,48 @@ def test_relational_projection_rejects_archived_catalog_skill() -> None:
                 source="ai",
             )
         )
+
+
+def test_relational_projection_rejects_archived_occupation_field() -> None:
+    session = MagicMock()
+    session.add = MagicMock()
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(
+        return_value=OccupationField(
+            code="software_development",
+            display_name="软件开发",
+            status="archived",
+        )
+    )
+    repository = MagicMock()
+    repository.get_current_job_version = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        normalized_name="python_engineer",
+        field="software_development",
+        level="senior",
+        status="published",
+        current_version=1,
+    )
+
+    with pytest.raises(ExtractionValidationError, match="职业领域不存在或未发布"):
+        asyncio.run(
+            service._apply_relational_projection(
+                job=job,
+                payload=payload(skills=[]),
+                change_reason=None,
+                source="ai",
+            )
+        )
+
+    statement = session.scalar.await_args.args[0]
+    assert ReviewStatus.PUBLISHED.value in statement.compile().params.values()
+    assert statement._for_update_arg is not None

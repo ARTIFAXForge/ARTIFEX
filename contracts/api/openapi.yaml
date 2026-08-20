@@ -1579,13 +1579,13 @@ paths:
         "400":
           $ref: "#/components/responses/ValidationError"
         "404":
-          description: 请求引用的技能或 evidence 不存在
+          description: 请求引用的职业领域、技能或 evidence 不存在或不可用
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: 请求引用已归档技能或产生岗位技能关系冲突
+          description: 岗位名称或岗位技能关系冲突
           content:
             application/json:
               schema:

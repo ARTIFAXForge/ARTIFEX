@@ -17,6 +17,7 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
+from artifex.models.occupation_field import OccupationField
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
@@ -223,9 +224,20 @@ class JobRepository:
             select(Skill.skill_id).where(
                 Skill.skill_id.in_(skill_ids),
                 Skill.status != ReviewStatus.ARCHIVED.value,
-            )
+            ).with_for_update()
         )
         return list(result.all())
+
+    async def check_field_is_active(self, field_code: str) -> bool:
+        result = await self._session.scalar(
+            select(OccupationField.code)
+            .where(
+                OccupationField.code == field_code,
+                OccupationField.status == ReviewStatus.PUBLISHED.value,
+            )
+            .with_for_update()
+        )
+        return result is not None
 
     async def check_evidences_exist(self, evidence_ids: list[str]) -> list[str]:
         if not evidence_ids:
