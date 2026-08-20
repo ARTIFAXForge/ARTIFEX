@@ -13,7 +13,7 @@ from loguru import logger
 from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.core.async_wait import wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -135,11 +135,11 @@ class GraphSyncWorker:
         try:
             await self._process_event(claim)
         except asyncio.CancelledError:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except Exception as error:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             finalized = await self._record_failure(claim, error)
             if finalized is None:
                 logger.warning(
@@ -162,7 +162,7 @@ class GraphSyncWorker:
                     error,
                 )
         else:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             processed = await self._mark_processed(claim)
             if processed:
                 logger.info(
@@ -559,12 +559,6 @@ def _required_string_list(payload: dict[str, Any], key: str) -> list[str]:
             f"Graph sync event payload requires unique non-empty strings in {key}"
         )
     return value
-
-
-async def _cancel_background_task(task: asyncio.Task[None]) -> None:
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
 
 
 __all__ = ["GraphSyncWorker", "NonRetryableGraphSyncError"]
