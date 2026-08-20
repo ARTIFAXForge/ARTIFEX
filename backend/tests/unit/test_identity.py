@@ -1465,6 +1465,44 @@ def test_default_workspace_cannot_be_deleted() -> None:
     repository.get_workspace.assert_not_awaited()
 
 
+def test_workspace_ownership_cannot_transfer_to_disabled_user() -> None:
+    current = WorkspaceMembership(
+        workspace_id="ws_1",
+        user_id="usr_owner",
+        role=WorkspaceRole.OWNER.value,
+    )
+    target = WorkspaceMembership(
+        workspace_id="ws_1",
+        user_id="usr_disabled",
+        role=WorkspaceRole.ADMIN.value,
+    )
+    disabled_user = User(
+        user_id=target.user_id,
+        email="disabled@example.com",
+        email_normalized="disabled@example.com",
+        display_name="Disabled User",
+        status="disabled",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_membership = AsyncMock(side_effect=(current, target))
+    repository.get_user = AsyncMock(return_value=disabled_user)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(WorkspaceConflictError, match="已禁用"):
+        asyncio.run(
+            service.transfer_ownership(
+                "ws_1",
+                current_owner_user_id=current.user_id,
+                target_user_id=target.user_id,
+            )
+        )
+
+    assert current.role == WorkspaceRole.OWNER.value
+    assert target.role == WorkspaceRole.ADMIN.value
+    repository.flush.assert_not_awaited()
+
+
 def test_workspace_invitation_is_reissued_with_atomic_database_upsert() -> None:
     invitation = WorkspaceInvitation(
         invitation_id="inv_existing",
