@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from typing_extensions import Annotated
 
-from artifex.api.schemas.common import NonEmptyString
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import JobLevel
 from artifex.models.extraction import ExtractionRevisionSource
@@ -128,9 +128,7 @@ class ExtractionRevisionListResponse(BaseModel):
     meta: ApiMeta
 
 
-class ExtractionMutationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExtractionMutationRequest(StrictRequestModel):
     payload: ExtractionPayload
     reason: NonEmptyString
 
@@ -148,9 +146,7 @@ class ExtractionMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class ExtractionRestoreRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExtractionRestoreRequest(StrictRequestModel):
     reason: NonEmptyString | None = None
 
 

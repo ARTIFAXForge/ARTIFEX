@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 
 
@@ -90,9 +91,7 @@ class FieldGraphData(BaseModel):
     evidences_by_job: dict[str, list[JobEvidenceEdge]]
 
 
-class SnapshotCreateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SnapshotCreateRequest(StrictRequestModel):
     rebuild: bool = Field(
         default=False,
         description="是否在快照前先从 PostgreSQL 重建 Neo4j 业务图谱",

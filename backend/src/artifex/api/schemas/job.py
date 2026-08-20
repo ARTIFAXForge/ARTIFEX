@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from artifex.api.schemas.common import NonEmptyString
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.api.schemas.field import FieldCode
 from artifex.models.enums import JobLevel, ReviewStatus
@@ -87,9 +87,7 @@ class JobDetailResponse(BaseModel):
     meta: ApiMeta
 
 
-class JobSkillInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class JobSkillInput(StrictRequestModel):
     skill_id: NonEmptyString
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
@@ -103,9 +101,7 @@ class JobSkillInput(BaseModel):
         return v
 
 
-class CreateJobRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateJobRequest(StrictRequestModel):
     job_name: NonEmptyString
     field: FieldCode
     level: JobLevel | None = None
@@ -156,9 +152,7 @@ class JobMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class UpdateJobRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class UpdateJobRequest(StrictRequestModel):
     note: NoteString | None
 
 

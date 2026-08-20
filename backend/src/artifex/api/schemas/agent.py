@@ -11,6 +11,7 @@ from artifex.agent.contracts import (
     DecisionSource,
     SupervisionMode,
 )
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
@@ -63,8 +64,8 @@ OptionalReason = Annotated[
 ]
 
 
-class StrictAgentRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+class StrictAgentRequest(StrictRequestModel):
+    model_config = ConfigDict(allow_inf_nan=False)
 
 
 class CreateAgentSessionRequest(StrictAgentRequest):

@@ -8,7 +8,7 @@ from pydantic import (
     model_validator,
 )
 
-from artifex.api.schemas.common import NonEmptyString
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
@@ -106,9 +106,7 @@ class MatchResponse(BaseModel):
     meta: ApiMeta
 
 
-class CandidateSkillInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CandidateSkillInput(StrictRequestModel):
     skill_id: NonEmptyString | None = None
     skill_name: NonEmptyString | None = None
     proficiency_level: NonEmptyString | None = None
@@ -123,16 +121,12 @@ class CandidateSkillInput(BaseModel):
         return self
 
 
-class MatchOptions(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MatchOptions(StrictRequestModel):
     include_recommendations: Literal[False] = False
     include_learning_path: Literal[False] = False
 
 
-class CreateMatchRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateMatchRequest(StrictRequestModel):
     target_job_id: NonEmptyString
     resume_id: NonEmptyString | None = None
     candidate_name: str | None = None
@@ -212,17 +206,13 @@ class LearningPathResponse(BaseModel):
     meta: ApiMeta
 
 
-class CreateRecommendationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateRecommendationRequest(StrictRequestModel):
     match_id: NonEmptyString
     target_job_id: NonEmptyString | None = None
     max_items: int = Field(default=5, ge=1, le=20)
 
 
-class CreateLearningPathRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateLearningPathRequest(StrictRequestModel):
     match_id: NonEmptyString
     target_job_id: NonEmptyString | None = None
     time_budget_weeks: int | None = Field(default=None, ge=1, le=52)

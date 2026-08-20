@@ -649,6 +649,32 @@ def test_shared_api_string_constraints_have_one_definition() -> None:
     }
 
 
+def test_api_request_models_share_strict_base() -> None:
+    schema_root = ROOT / "backend" / "src" / "artifex" / "api" / "schemas"
+    direct_base_by_model: dict[str, list[str]] = {}
+    for path in schema_root.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if not (
+                node.name.endswith(("Request", "Input"))
+                or node.name in {"MatchOptions", "StrictAgentRequest"}
+            ):
+                continue
+            direct_base_by_model[node.name] = [
+                ast.unparse(base) for base in node.bases
+            ]
+
+    assert direct_base_by_model
+    invalid = {
+        model_name: bases
+        for model_name, bases in direct_base_by_model.items()
+        if not set(bases).intersection({"StrictRequestModel", "StrictAgentRequest"})
+    }
+    assert not invalid, invalid
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
