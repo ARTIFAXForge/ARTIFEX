@@ -26,16 +26,16 @@ describe('occupation field status presentation', () => {
     })
   })
 
-  it('describes review and rejection states from the shared workflow', () => {
+  it('labels retired workflow states as historical compatibility data', () => {
     assert.deepEqual(getOccupationFieldStatusMeta('needs_review'), {
       label: '待审核',
       tone: 'needs-review',
-      scope: '已进入统一审核队列，等待审核结论',
+      scope: '历史兼容状态；当前流程不再创建审核队列',
     })
     assert.deepEqual(getOccupationFieldStatusMeta('rejected'), {
       label: '已驳回',
       tone: 'rejected',
-      scope: '审核未通过，修改后将回到草稿',
+      scope: '历史兼容状态；保存修改后由服务端直接发布',
     })
   })
 

@@ -22,13 +22,11 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'data-sources',
   'imports',
   'resumes',
-  'resume-skill-reviews',
   'matching',
   'jobs',
   'fields',
   'skills',
   'graphs',
-  'reviews',
   'audit',
   'workspace-admin',
 ])
@@ -152,16 +150,6 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     }
     return notFound()
   }
-  if (segments[1] === 'reviews' && segments.length === 2) {
-    return { section: 'reviews' }
-  }
-  if (
-    segments[1] === 'reviews'
-    && segments[2] === 'resume-skills'
-    && segments.length === 3
-  ) {
-    return { section: 'resume-skill-reviews' }
-  }
   if (segments[1] === 'audit' && segments.length === 2) {
     return { section: 'audit' }
   }
@@ -190,8 +178,6 @@ export function getWorkspaceHref(
     fields: '/app/resources/fields',
     skills: '/app/resources/skills',
     graphs: '/app/graphs',
-    reviews: '/app/reviews',
-    'resume-skill-reviews': '/app/reviews/resume-skills',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',
   }
@@ -201,7 +187,6 @@ export function getWorkspaceHref(
 
 export function getWorkspaceRouteHref(
   route: WorkspaceRoute,
-  currentSearch = '',
 ): string {
   let pathname = getWorkspaceHref(route.section)
 
@@ -231,14 +216,7 @@ export function getWorkspaceRouteHref(
     return `${pathname}?resume_id=${encodeURIComponent(route.resumeId)}`
   }
 
-  if (route.section !== 'reviews' || !currentSearch) {
-    return pathname
-  }
-
-  const query = new URLSearchParams(currentSearch)
-  query.delete('section')
-  const serialized = query.toString()
-  return serialized ? `${pathname}?${serialized}` : pathname
+  return pathname
 }
 
 export function getDataSourceImportsHref(sourceId: string): string {

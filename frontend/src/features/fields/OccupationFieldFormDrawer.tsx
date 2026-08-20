@@ -185,8 +185,8 @@ export function OccupationFieldFormDrawer(
     }
   }
 
-  const title = mode === 'create' ? '新建领域草稿' : '编辑领域信息'
-  let submitLabel = mode === 'create' ? '创建领域草稿' : '保存领域信息'
+  const title = mode === 'create' ? '新建领域' : '编辑领域信息'
+  let submitLabel = mode === 'create' ? '创建领域' : '保存领域信息'
 
   if (isSubmitting) {
     submitLabel = '正在保存……'
@@ -228,13 +228,13 @@ export function OccupationFieldFormDrawer(
         <div className="occupation-field-form__notice">
           {mode === 'create' ? (
             <>
-              <strong>新领域将以草稿状态创建</strong>
-              <span>后续提交、审核和发布统一由审核流程处理。</span>
+              <strong>新领域创建后立即生效</strong>
+              <span>服务端会直接发布，不再进入人工审核队列。</span>
             </>
           ) : (
             <>
               <strong>领域代码不可修改</strong>
-              <span>编辑仅更新名称和说明；已驳回领域保存后将恢复为草稿。</span>
+              <span>编辑仅更新名称和说明；保存后由服务端直接发布。</span>
             </>
           )}
         </div>

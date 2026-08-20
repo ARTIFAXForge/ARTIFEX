@@ -17,9 +17,6 @@ TARGETS = {
         "get_recommendations_by_match_id",
         "get_learning_path_by_match_id",
     },
-    Path("src/artifex/storage/postgres/raw_job_postings.py"): {
-        "update_processing_status",
-    },
 }
 
 

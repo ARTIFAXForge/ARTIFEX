@@ -61,9 +61,7 @@ import {
   describeMissingPermission,
   roleHasPermission,
 } from './features/auth/permissions'
-import { ResumeSkillReviewPage } from './features/resume-skill-reviews/ResumeSkillReviewPage'
 import { WorkspaceAdminPage } from './features/workspace-admin/WorkspaceAdminPage'
-import { ReviewCenterPage } from './features/reviews/ReviewCenterPage'
 import { ResumesPage } from './features/resumes/ResumesPage'
 import { SkillsPage } from './features/skills'
 import { TaskWorkbenchPage } from './features/task-workbench/TaskWorkbenchPage'
@@ -213,7 +211,7 @@ function WorkbenchApp({
     ) {
       return
     }
-    const canonicalHref = `${getWorkspaceRouteHref(route, window.location.search)}${window.location.hash}`
+    const canonicalHref = `${getWorkspaceRouteHref(route)}${window.location.hash}`
     const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
 
     if (canonicalHref !== currentHref) {
@@ -384,9 +382,6 @@ function WorkbenchApp({
             onStartMatch={(resumeId) =>
               commitRoute({ section: 'matching', resumeId })
             }
-            onOpenSkillReviews={() =>
-              selectSection('resume-skill-reviews')
-            }
             onUploadPendingChange={handleResumeUploadPendingChange}
           />
         )
@@ -517,10 +512,6 @@ function WorkbenchApp({
         return <SkillsPage canEdit={can('catalog.edit')} />
       case 'graphs':
         return <GraphsPage canRebuild={can('knowledge.rebuild')} />
-      case 'reviews':
-        return <ReviewCenterPage />
-      case 'resume-skill-reviews':
-        return <ResumeSkillReviewPage canReview={can('catalog.review')} />
       case 'workspace-admin':
         return (
           <WorkspaceAdminPage
@@ -587,6 +578,7 @@ function WorkbenchApp({
             <small>{workspaceSectionGroups[activeSection]}</small>
             <strong>{workspaceSectionLabels[activeSection]}</strong>
           </span>
+          <span className="service-indicator"><span aria-hidden="true" />真实资源工作台</span>
           <ThemeToggle />
           <div className="app-topbar__workbench-user">
             <UserMenu
@@ -651,12 +643,34 @@ function WorkbenchApp({
         <main
           ref={workspaceContentRef}
           id="workspace-content"
-          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'reviews' ? ' workspace-content--reviews' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
           aria-hidden={isNavigationOpen || undefined}
           inert={isNavigationOpen || undefined}
           aria-busy={isContentTransitioning || undefined}
           tabIndex={-1}
         >
+          {activeSection !== 'dashboard' && (
+            <nav className="workspace-breadcrumb" aria-label="面包屑">
+              <button type="button" onClick={() => selectSection('dashboard')}>工作区概览</button>
+              <span aria-hidden="true">/</span>
+              <span>{workspaceSectionGroups[activeSection]}</span>
+              <span aria-hidden="true">/</span>
+              <strong>{workspaceSectionLabels[activeSection]}</strong>
+              {route.sourceId && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <span>
+                    {knownSource?.source_id === route.sourceId ? knownSource.name : '数据源'}
+                  </span>
+                </>
+              )}
+              {route.importTaskId && <><span aria-hidden="true">/</span><code>{route.importTaskId}</code></>}
+              {route.jobId && <><span aria-hidden="true">/</span><code>{route.jobId}</code></>}
+              {route.jobEvidenceQuality && <><span aria-hidden="true">/</span><span>证据质量</span></>}
+              {route.resumeId && <><span aria-hidden="true">/</span><code>{route.resumeId}</code></>}
+              {route.matchId && <><span aria-hidden="true">/</span><code>{route.matchId}</code></>}
+            </nav>
+          )}
           {/* Scoped to the content column so a page-level throw keeps the
               shell, rail and workspace switcher usable. */}
           <AppErrorBoundary resetKey={getWorkspaceRouteHref(route)}>

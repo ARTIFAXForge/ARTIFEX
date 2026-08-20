@@ -12,13 +12,11 @@ export type WorkspaceSection =
   | 'data-sources'
   | 'imports'
   | 'resumes'
-  | 'resume-skill-reviews'
   | 'matching'
   | 'jobs'
   | 'fields'
   | 'skills'
   | 'graphs'
-  | 'reviews'
   | 'audit'
   | 'workspace-admin'
 
@@ -58,13 +56,11 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'data-sources': '数据源',
   imports: '导入运行',
   resumes: '简历解析',
-  'resume-skill-reviews': '简历技能复核',
   matching: '人岗匹配',
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
   graphs: '能力图谱',
-  reviews: '审核队列',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
 }
@@ -77,11 +73,9 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   jobs: '岗位',
   graphs: '岗位',
   resumes: '候选人',
-  'resume-skill-reviews': '候选人',
   matching: '候选人',
   fields: '治理',
   skills: '治理',
-  reviews: '治理',
   audit: '治理',
   'workspace-admin': '工作区',
 }
@@ -92,8 +86,8 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
  * 岗位线遵循：
  *   选择数据源 → 提交 JD → 查看导入状态与条目 → 处理失败 → 查看岗位
  *   → 核验证据 → 查看图谱。
- * 候选人线遵循：简历解析 → 技能复核 → 人岗匹配。
- * 领域、技能、审核与审计是横向治理能力。
+ * 候选人线遵循：简历解析 → 人岗匹配。
+ * 领域、技能与审计是横向治理能力。
  *
  * Agent 只是一种介入这些对象工作流的方式。当前运行端只能使用固定的
  * job_research v1，工作流目录、真实上下文选择和稳定会话历史仍未完成，因此它
@@ -166,14 +160,6 @@ export const navigationGroups: NavigationGroup[] = [
         permission: 'data.manage',
       },
       {
-        id: 'resume-skill-reviews',
-        label: '简历技能复核',
-        description: '裁决简历解析提出的候选技能并写入技能库',
-        icon: 'quality',
-        status: 'available',
-        section: 'resume-skill-reviews',
-      },
-      {
         id: 'matching',
         label: '人岗匹配',
         description: '诊断岗位适配度、能力差距与学习路径',
@@ -203,14 +189,6 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'quality',
         status: 'available',
         section: 'skills',
-      },
-      {
-        id: 'reviews',
-        label: '审核队列',
-        description: '查看真实审核状态与服务端允许动作',
-        icon: 'review',
-        status: 'available',
-        section: 'reviews',
       },
       {
         id: 'audit',

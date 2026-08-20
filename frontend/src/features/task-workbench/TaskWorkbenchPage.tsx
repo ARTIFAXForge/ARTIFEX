@@ -4,7 +4,6 @@ import {
   ArrowUp,
   BookOpen,
   Bot,
-  CheckSquare,
   ChevronDown,
   Clock3,
   Database,
@@ -90,7 +89,6 @@ const analysisItems: ResourceItem[] = [
 ]
 
 const governanceItems: ResourceItem[] = [
-  { section: 'reviews', label: '审核队列', icon: CheckSquare },
   { section: 'audit', label: '审计记录', icon: Clock3 },
 ]
 

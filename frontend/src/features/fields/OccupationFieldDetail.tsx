@@ -187,7 +187,7 @@ export function OccupationFieldDetail({
               <div>
                 <h3 id="occupation-field-actions-heading">领域操作</h3>
                 <p>
-                  基本信息仅可在草稿或已驳回状态编辑；生命周期操作统一在独立审核页面处理。
+                  活动领域可编辑名称和说明，保存后由服务端直接发布。
                 </p>
               </div>
 
@@ -204,12 +204,12 @@ export function OccupationFieldDetail({
 
               {visibleState.data.status === 'rejected' ? (
                 <small>
-                  保存修改后，服务端会将该领域状态自动恢复为草稿。
+                  保存修改后，服务端会将该领域直接发布。
                 </small>
               ) : (
                 !canEditOccupationField(visibleState.data.status) && (
                   <small>
-                    当前状态不可在领域详情中修改，请前往独立审核页面处理允许的后续动作。
+                    已归档领域不可编辑；如需恢复，请先执行取消归档。
                   </small>
                 )
               )}
