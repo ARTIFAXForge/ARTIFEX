@@ -1038,6 +1038,48 @@ def test_resume_service_unarchives_resume_and_clears_purge_schedule() -> None:
     repository.flush.assert_awaited_once_with()
 
 
+@pytest.mark.parametrize("parse_status", ["pending", "running"])
+def test_resume_archive_completes_cancelled_parse_run(parse_status: str) -> None:
+    service, repository, _, _ = make_service()
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_001/source.txt",
+    )
+    run = ResumeParseRun(
+        parse_run_id="rprun_001",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status=parse_status,
+        attempt_count=1,
+        skill_review_mode="auto",
+        model_name="test-model",
+        parser_version="resume-cleaner/1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="llm-resume-extractor/1.0.0",
+        extraction_fingerprint="b" * 64,
+        warnings=[],
+        locked_by="worker_001" if parse_status == "running" else None,
+        locked_until=datetime.now(UTC) if parse_status == "running" else None,
+    )
+    repository.get_active = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=run)
+
+    result = asyncio.run(service.archive(resume.resume_id))
+
+    assert result.status == "archived"
+    assert run.status == "cancelled"
+    assert run.finished_at is not None
+    assert run.locked_by is None
+    assert run.locked_until is None
+    assert resume.deleted_at == run.finished_at
+    repository.flush.assert_awaited_once_with()
+
+
 def test_resume_service_unarchive_is_idempotent_for_active_resume() -> None:
     service, repository, _, _ = make_service()
     resume = Resume(

@@ -196,14 +196,16 @@ class ResumeService:
         if resume is None:
             raise ResumeNotFoundError(resume_id)
         run = await self._repository.get_latest_run(resume_id)
+        archived_at = datetime.now(UTC)
         if run is not None and run.status in {
             ResumeParseStatus.PENDING.value,
             ResumeParseStatus.RUNNING.value,
         }:
             run.status = ResumeParseStatus.CANCELLED.value
+            run.finished_at = archived_at
             run.locked_by = None
             run.locked_until = None
-        resume.deleted_at = datetime.now(UTC)
+        resume.deleted_at = archived_at
         await self._repository.flush()
         return ResumeArchiveResult(resume_id=resume.resume_id, status="archived")
 
