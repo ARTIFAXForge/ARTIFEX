@@ -587,6 +587,31 @@ def test_ingestion_request_schemas_forbid_unknown_fields() -> None:
         assert runtime[schema_name]["additionalProperties"] is False
 
 
+def test_workspace_update_contract_requires_non_null_change() -> None:
+    from artifex.main import create_app
+
+    documents = (load_openapi_document(), create_app().openapi())
+    invalid_payloads = (
+        {},
+        {"name": None},
+        {"reviewer_can_run_agent": None},
+        {"name": None, "reviewer_can_run_agent": None},
+    )
+    valid_payloads = (
+        {"name": "Production"},
+        {"reviewer_can_run_agent": False},
+    )
+    for document in documents:
+        validator = Draft202012Validator({
+            "$ref": "#/components/schemas/UpdateWorkspaceRequest",
+            "components": document["components"],
+        })
+        for payload in invalid_payloads:
+            assert list(validator.iter_errors(payload)), payload
+        for payload in valid_payloads:
+            assert not list(validator.iter_errors(payload)), payload
+
+
 def test_strict_request_model_has_one_backend_definition() -> None:
     source_root = ROOT / "backend" / "src" / "artifex"
     definitions = []

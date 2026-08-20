@@ -29,6 +29,7 @@ from artifex.api.schemas.auth import CurrentUserResponse, LoginRequest
 from artifex.api.schemas.workspace import (
     ChangeMemberRoleRequest,
     CreateApiKeyRequest,
+    UpdateWorkspaceRequest,
 )
 from artifex.identity.auth import (
     AuthService,
@@ -146,6 +147,22 @@ def test_reviewer_agent_permission_is_workspace_configurable() -> None:
         Permission.AGENT_RUN,
         reviewer_can_run_agent=True,
     )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    (
+        {},
+        {"name": None},
+        {"reviewer_can_run_agent": None},
+        {"name": None, "reviewer_can_run_agent": None},
+    ),
+)
+def test_update_workspace_request_requires_non_null_change(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="至少提供一个"):
+        UpdateWorkspaceRequest.model_validate(payload)
 
 
 def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:

@@ -4173,6 +4173,15 @@ components:
     UpdateWorkspaceRequest:
       type: object
       additionalProperties: false
+      anyOf:
+        - required: [name]
+          properties:
+            name:
+              type: string
+        - required: [reviewer_can_run_agent]
+          properties:
+            reviewer_can_run_agent:
+              type: boolean
       properties:
         name:
           type: [string, "null"]
