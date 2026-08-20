@@ -294,8 +294,7 @@ class PostgresToolActionPort:
                 if contract.outcome is DecisionOutcome.DENY:
                     if action.status != AgentActionStatus.DENIED.value:
                         raise RuntimeError("Denied Agent Decision has invalid Action state")
-                    await session.rollback()
-                    return ToolObservation(
+                    observation = ToolObservation(
                         call_id=invocation.call_id,
                         tool_name=invocation.tool_name,
                         tool_version=invocation.tool_version,
@@ -304,6 +303,11 @@ class PostgresToolActionPort:
                         message="The Human decision denied this Action",
                         input_digest=invocation.input_digest,
                     )
+                    # ``rollback()`` expires ORM attributes.  Materialize the
+                    # persistence-neutral result first so no synchronous lazy
+                    # load can escape the AsyncSession greenlet boundary.
+                    await session.rollback()
+                    return observation
 
                 missing = {
                     Permission.AGENT_RUN,

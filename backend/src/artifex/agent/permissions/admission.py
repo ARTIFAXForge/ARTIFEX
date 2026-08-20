@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import re
+import unicodedata
 
 from pydantic import BaseModel
 
@@ -26,6 +28,36 @@ class AdmissionDecision(StrictContract):
     risk: RiskAssessment | None = None
     error_code: Identifier | None = None
     reason: str | None = None
+
+
+class ToolIntentDecision(StrictContract):
+    allowed: bool
+    error_code: Identifier | None = None
+    reason: str | None = None
+
+
+class AutomaticToolDecisionService:
+    """Check explicit user intent after planning and before any Tool effect."""
+
+    def decide(
+        self,
+        tool: RegisteredTool,
+        *,
+        user_message: str,
+    ) -> ToolIntentDecision:
+        exact_ref = (tool.spec.name, tool.spec.version)
+        if exact_ref != ("data_sources.create", "1"):
+            return ToolIntentDecision(allowed=True)
+        if _explicit_data_source_create_intent(user_message):
+            return ToolIntentDecision(allowed=True)
+        return ToolIntentDecision(
+            allowed=False,
+            error_code="TOOL_INTENT_NOT_EXPLICIT",
+            reason=(
+                "The current user message does not explicitly request creating "
+                "a data source"
+            ),
+        )
 
 
 class ToolAdmissionService:
@@ -127,4 +159,60 @@ def _deny(code: str, reason: str) -> AdmissionDecision:
     )
 
 
-__all__ = ["AdmissionDecision", "ToolAdmissionService"]
+_DATA_SOURCE_OBJECT = re.compile(r"数据\s*源|\bdata[\s_-]*sources?\b|\bdatasources?\b")
+_DATA_SOURCE_CREATE_ACTION = re.compile(
+    r"创建|新建|新增|添加|登记|注册|接入|"
+    r"\bcreate\b|\badd\b|\bregister\b|\bset\s*up\b"
+)
+_DIRECT_REQUEST = re.compile(
+    r"帮我|替我|给我|请(?!问|告诉|说明|介绍)(?:你)?|麻烦(?:你)?|"
+    r"我(?:想|要|需要)|需要你|"
+    r"\bplease\b|\bi\s+(?:want|need)(?:\s+you)?\s+to\b|"
+    r"\b(?:can|could|would)\s+you\b|\bgo\s+ahead\s+and\b"
+)
+_NEGATION = re.compile(
+    r"不要|别|无需|不需要|不必|禁止|取消|"
+    r"\bdo\s+not\b|\bdon['’]?t\b|\bnever\b|\bno\s+need\s+to\b"
+)
+_HOW_TO = re.compile(
+    r"怎么|如何|怎样|需要什么|要什么|流程|步骤|教程|方法|"
+    r"\bhow\s+to\b|\bwhat\s+(?:is|required|do i need)\b"
+)
+
+
+def _explicit_data_source_create_intent(user_message: str) -> bool:
+    normalized = " ".join(unicodedata.normalize("NFKC", user_message).lower().split())
+    object_match = _DATA_SOURCE_OBJECT.search(normalized)
+    action_match = _DATA_SOURCE_CREATE_ACTION.search(normalized)
+    if object_match is None or action_match is None:
+        return False
+
+    left, right = sorted((object_match, action_match), key=lambda match: match.start())
+    between = normalized[left.end() : right.start()]
+    if len(between) > 32 or re.search(r"[,，。.!！?？;；]", between):
+        return False
+
+    prefix = normalized[: left.start()]
+    nearby_prefix = prefix[-24:]
+    negation = _NEGATION.search(nearby_prefix)
+    if negation is not None:
+        return False
+
+    direct_request = _DIRECT_REQUEST.search(prefix)
+    if _HOW_TO.search(normalized) is not None and direct_request is None:
+        return False
+    if direct_request is not None:
+        return True
+
+    leading = normalized.lstrip(" ,.!?，。！？:：;；")
+    leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
+    leading_action = _DATA_SOURCE_CREATE_ACTION.match(leading)
+    return leading_action is not None
+
+
+__all__ = [
+    "AdmissionDecision",
+    "AutomaticToolDecisionService",
+    "ToolAdmissionService",
+    "ToolIntentDecision",
+]

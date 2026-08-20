@@ -51,6 +51,7 @@ from artifex.agent.contracts import (
 )
 from artifex.agent.query import AgentQueryGraph
 from artifex.agent.tools import ToolCallPipeline
+from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
 from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import Permission
 from artifex.models.agent import AgentRunEventType
@@ -243,6 +244,72 @@ def test_query_graph_runs_read_tool_then_observes_and_finishes() -> None:
     assert result.budget_state.tool_calls == 1
 
 
+def test_automatic_tool_decision_blocks_implicit_data_source_write() -> None:
+    progress = RecordingProgressSink()
+    planner = SequencePlanner(
+        [
+            _data_source_tool_turn("call-1"),
+            PlannerTurn(
+                kind=PlannerTurnKind.FINAL,
+                final_response="没有执行数据源创建。",
+            ),
+        ]
+    )
+    port = DurableActionPort()
+    registry = ToolRegistry((DATA_SOURCE_CREATE_TOOL,))
+    graph = AgentQueryGraph(
+        planner,
+        registry,
+        ToolCallPipeline(registry, ToolAdmissionService(), port),
+        AgentRuntimeCapabilities(
+            enabled_decision_sources=(DecisionSource.HUMAN,),
+        ),
+        progress_sink=progress,
+    )
+
+    result = asyncio.run(
+        graph.ainvoke(
+            _request(user_message="随便发点什么"),
+            _authorization(permissions=(Permission.AGENT_RUN, Permission.DATA_MANAGE)),
+        )
+    )
+
+    assert result["terminal_reason"] == TerminalReason.COMPLETED.value
+    assert result["budget_state"]["tool_calls"] == 0
+    assert result["observations"][0]["error_code"] == "TOOL_INTENT_NOT_EXPLICIT"
+    assert port.proposals == 0
+    assert all(
+        event_type is not AgentRunEventType.RUN_TOOL_CALLED
+        for event_type, _, _ in progress.events
+    )
+
+
+def test_automatic_tool_decision_allows_explicit_data_source_write_proposal() -> None:
+    planner = SequencePlanner([_data_source_tool_turn("call-1")])
+    port = DurableActionPort()
+    registry = ToolRegistry((DATA_SOURCE_CREATE_TOOL,))
+    graph = AgentQueryGraph(
+        planner,
+        registry,
+        ToolCallPipeline(registry, ToolAdmissionService(), port),
+        AgentRuntimeCapabilities(
+            enabled_decision_sources=(DecisionSource.HUMAN,),
+        ),
+    )
+
+    result = asyncio.run(
+        graph.ainvoke(
+            _request(user_message="帮我创建一个数据源"),
+            _authorization(permissions=(Permission.AGENT_RUN, Permission.DATA_MANAGE)),
+        )
+    )
+
+    assert result["pending_action"] is not None
+    assert result["budget_state"]["tool_calls"] == 1
+    assert result["observations"][0]["status"] == ObservationStatus.WAITING_HUMAN
+    assert port.proposals == 1
+
+
 def test_query_graph_passes_effective_reasoning_effort_to_planner() -> None:
     planner = SequencePlanner(
         [PlannerTurn(kind=PlannerTurnKind.FINAL, final_response="done")]
@@ -297,7 +364,7 @@ def test_query_graph_state_is_json_safe() -> None:
     state = asyncio.run(engine.query_graph.ainvoke(_request(), _authorization()))
 
     json.dumps(state, allow_nan=False)
-    assert state["graph_version"] == "agent-query-graph/1.2.0"
+    assert state["graph_version"] == "agent-query-graph/1.3.0"
 
 
 def test_query_graph_interrupts_for_read_only_input_without_replanning() -> None:
@@ -804,6 +871,7 @@ def _request(
     mode: SupervisionMode = SupervisionMode.ASK_ME,
     budget: AgentBudget | None = None,
     reasoning_effort: ReasoningEffort | None = None,
+    user_message: str = "Find job-1",
 ) -> AgentRunRequest:
     return AgentRunRequest(
         run_id="run-1",
@@ -813,7 +881,7 @@ def _request(
         purpose="Answer a bounded analysis question",
         mode=mode,
         reasoning_effort=reasoning_effort,
-        user_message="Find job-1",
+        user_message=user_message,
         budget=budget or AgentBudget(),
     )
 
@@ -843,6 +911,25 @@ def _tool_turn(call_id: str) -> PlannerTurn:
                 tool_name="analysis.read",
                 tool_version="1",
                 arguments={"key": "job-1"},
+            ),
+        ),
+    )
+
+
+def _data_source_tool_turn(call_id: str) -> PlannerTurn:
+    return PlannerTurn(
+        kind=PlannerTurnKind.TOOL_CALLS,
+        tool_calls=(
+            ProposedToolCall(
+                call_id=call_id,
+                tool_name="data_sources.create",
+                tool_version="1",
+                arguments={
+                    "name": "ARTIFEX routing regression source",
+                    "source_type": "job_board",
+                    "base_url": "https://example.com/jobs",
+                    "trust_level": "high",
+                },
             ),
         ),
     )
