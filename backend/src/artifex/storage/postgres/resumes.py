@@ -220,8 +220,12 @@ class ResumeRepository:
                     or_(
                         ResumeParseRun.status == ResumeParseStatus.PENDING.value,
                         and_(
-                            ResumeParseRun.status == ResumeParseStatus.RUNNING.value,
-                            ResumeParseRun.locked_until < now,
+                            ResumeParseRun.status
+                            == ResumeParseStatus.RUNNING.value,
+                            or_(
+                                ResumeParseRun.locked_until.is_(None),
+                                ResumeParseRun.locked_until <= now,
+                            ),
                         ),
                     ),
                 )

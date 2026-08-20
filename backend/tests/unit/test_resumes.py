@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -102,6 +103,26 @@ def test_resume_claim_ownership_rejects_missing_or_stale_runs() -> None:
     assert _owns_claim(run, "worker_stale", 2) is False
     assert _owns_claim(run, "worker_current", 1) is False
     assert _owns_claim(run, "worker_current", 2) is True
+
+
+def test_resume_claim_query_recovers_missing_or_expired_lease() -> None:
+    query_result = MagicMock()
+    query_result.first.return_value = None
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=query_result)
+
+    claim = asyncio.run(
+        ResumeRepository(session).claim_next(
+            worker_id="worker_1",
+            lease_seconds=60,
+        )
+    )
+
+    assert claim is None
+    statement = session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "resume_parse_runs.locked_until IS NULL" in sql
+    assert "resume_parse_runs.locked_until <=" in sql
 
 
 def make_settings(**overrides: object) -> Settings:
