@@ -20,6 +20,7 @@ from artifex.ontology import normalize_ontology_name
 from .dataset_io import append_jsonl, read_latest_jsonl, write_jsonl
 from .dataset_models import DatasetExtractionStatus, DatasetRecord
 from .dataset_quality import validate_annotation
+from .similarity import jaccard_similarity
 
 
 class ExtractionModel(Protocol):
@@ -303,13 +304,13 @@ def _annotation_consistency(annotations: list[dict[str, object]]) -> float:
             for field in exact_fields
         )
         scores.append(
-            _jaccard(
+            jaccard_similarity(
                 _skill_values(primary.get("skills")),
                 _skill_values(annotation.get("skills")),
             )
         )
         scores.append(
-            _jaccard(
+            jaccard_similarity(
                 _text_values(primary.get("responsibilities")),
                 _text_values(annotation.get("responsibilities")),
             )
@@ -340,11 +341,6 @@ def _text_values(value: object) -> set[str]:
 
 def _normalize_text(value: object) -> str:
     return normalize_ontology_name(str(value or ""))
-
-
-def _jaccard(left: set[str], right: set[str]) -> float:
-    union = left | right
-    return len(left & right) / len(union) if union else 1.0
 
 
 def assert_production_extractor_compatible(extractor: JobPostingExtractor) -> None:
