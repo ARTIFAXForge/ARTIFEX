@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import Annotated, cast
 
 import httpx2
@@ -32,6 +33,9 @@ from artifex.agent.failure_summary import (
     LLMAgentFailureSummaryGenerator,
 )
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
+from artifex.agent.operations import AgentOperationQueryService
+from artifex.agent.observer import build_observed_planner
+from artifex.agent.observability.records import UsageRecordSink
 from artifex.agent.runtime import DurableAgentGraphRunner
 from artifex.agent.stream import (
     AgentWorkspaceEventQueryService,
@@ -119,6 +123,19 @@ from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.cleaning import ResumeCleaningService
+
+
+def _observed_planner(planner: AgentTurnPlanner) -> AgentTurnPlanner:
+    """Wrap the real planner so every turn's usage is persisted.
+
+    Observability must never break the Agent loop: the recorder swallows sink
+    failures and leaves the planner result untouched. Records are written to
+    ``../runtime/agent-observations/usage.jsonl``, the same backend-relative
+    directory that the operation API (:class:`AgentOperationQueryService`) and
+    the ``agent_observe`` CLI aggregate from.
+    """
+    sink = UsageRecordSink(Path("../runtime/agent-observations/usage.jsonl"))
+    return build_observed_planner(planner, sink)
 
 
 class AppProvider(Provider):
@@ -307,6 +324,12 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
     ) -> AgentWorkspaceEventReader:
         return AgentWorkspaceEventReader(session_factory)
+
+    @provide(scope=Scope.APP)
+    def provide_agent_operation_query_service(
+        self,
+    ) -> AgentOperationQueryService:
+        return AgentOperationQueryService()
 
     @provide(scope=Scope.APP)
     def provide_owner_bootstrap_service(
@@ -853,7 +876,7 @@ class AppProvider(Provider):
         return DurableAgentGraphRunner(
             session_factory,
             checkpoint_resource.create_saver,
-            planner,
+            _observed_planner(planner),
             settings,
         )
 

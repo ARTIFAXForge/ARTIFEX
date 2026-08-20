@@ -915,6 +915,8 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
         ("/agent/sessions", "post"),
         ("/agent/sessions/{session_id}/messages", "get"),
         ("/agent/events", "get"),
+        ("/agent/operations/observation", "get"),
+        ("/agent/operations/rollout", "get"),
         ("/agent/sessions/{session_id}/runs", "post"),
         ("/agent/runs/{run_id}", "get"),
         ("/agent/actions/{action_id}", "get"),
