@@ -41,7 +41,9 @@ router = APIRouter(
     route_class=AccessControlledRoute,
 )
 
-_IF_MATCH_PATTERN = re.compile(r'^(?:W/)?"?(?P<revision_no>[1-9][0-9]*)"?$')
+_IF_MATCH_PATTERN = re.compile(
+    r'^(?:(?P<bare>[1-9][0-9]*)|(?:W/)?"(?P<quoted>[1-9][0-9]*)")$'
+)
 
 _common_responses = {
     status.HTTP_400_BAD_REQUEST: {
@@ -260,7 +262,9 @@ def _parse_if_match(value: str | None) -> int | None:
     if value is None:
         return None
     match = _IF_MATCH_PATTERN.fullmatch(value.strip())
-    return int(match.group("revision_no")) if match else None
+    if match is None:
+        return None
+    return int(match.group("bare") or match.group("quoted"))
 
 
 def _revision_metadata(revision: Any) -> ExtractionRevisionMetadata:

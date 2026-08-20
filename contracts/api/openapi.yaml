@@ -2795,7 +2795,7 @@ components:
       description: 当前抽取 Revision 的 revision_no，例如 "7"；用于 CAS 并发控制
       schema:
         type: string
-        pattern: '^(W/)?"?[1-9][0-9]*"?$'
+        pattern: '^(?:[1-9][0-9]*|(?:W/)?"[1-9][0-9]*")$'
     ExtractionRevisionNo:
       name: revision_no
       in: path
