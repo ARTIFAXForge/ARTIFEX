@@ -28,8 +28,8 @@ from artifex.agent.authorization import (
     positive_timestamp_revision,
 )
 from artifex.agent.action_integrity import (
-    validate_data_source_create_action,
     validate_persisted_action_decision,
+    validate_persisted_tool_action,
 )
 from artifex.agent.contracts import (
     AGENT_CONTRACT_VERSION,
@@ -63,6 +63,10 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
+from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
+from artifex.agent.tools.jobs import JOB_GET_TOOL, bind_job_get_tool
+from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcome,
@@ -103,10 +107,16 @@ F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
 """Current runtime: ask_me plus formal Human decisions for R2 Tools."""
 
 F1B_TOOL_REGISTRY = ToolRegistry(
-    (DATA_SOURCE_CREATE_TOOL,),
+    (
+        DATA_SOURCE_CREATE_TOOL,
+        JOB_GET_TOOL,
+        JOB_GRAPH_GENERATE_TOOL,
+        JOB_POSTINGS_IMPORT_TOOL,
+        MATCHING_CREATE_TOOL,
+    ),
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
-"""Exact-version production Tool registry; no dynamic discovery or wildcarding."""
+"""Frozen Tool contracts; production reads bind a server-owned handler below."""
 
 _AGENT_BUDGET_SCHEMA_VERSION = "artifex-agent-budget/1.0"
 _AGENT_MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
@@ -203,6 +213,16 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         self._checkpoint_saver_factory = checkpoint_saver_factory
         self._planner = planner
         self._settings = settings
+        self._tool_registry = ToolRegistry(
+            (
+                DATA_SOURCE_CREATE_TOOL,
+                bind_job_get_tool(session_factory),
+                JOB_GRAPH_GENERATE_TOOL,
+                JOB_POSTINGS_IMPORT_TOOL,
+                MATCHING_CREATE_TOOL,
+            ),
+            maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
+        )
 
     async def run_attempt(self, claim: RunLeaseClaim) -> AttemptOutcome:
         """Run until a graph terminal/waiting boundary or propagate cancellation.
@@ -302,8 +322,9 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     checkpoint_head_version=head_version,
                 )
 
+        registry = self._tool_registry
         pipeline = ToolCallPipeline(
-            F1B_TOOL_REGISTRY,
+            registry,
             ToolAdmissionService(),
             PostgresToolActionPort(
                 self._session_factory,
@@ -313,7 +334,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         )
         graph = AgentQueryGraph(
             self._planner,
-            F1B_TOOL_REGISTRY,
+            registry,
             pipeline,
             F1B_RUNTIME_CAPABILITIES,
             checkpointer=checkpoint_adapter,
@@ -493,7 +514,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                         "Pending Agent Action has no persisted ToolInvocation"
                     )
                 try:
-                    validate_data_source_create_action(invocation, action)
+                    validate_persisted_tool_action(invocation, action)
                 except (RuntimeError, ValueError) as error:
                     raise AgentRuntimeContextError(
                         "Pending Agent Action violates its persisted Tool binding"

@@ -219,6 +219,12 @@
   white-space: nowrap;
 }
 
+.jobs-page__skill-category {
+  color: var(--n-600);
+  font-size: var(--text-xs);
+  margin-inline-start: auto;
+}
+
 /* 权重条只呈现服务端返回的 weight，不做任何再加工。 */
 .jobs-page__skill-weight {
   margin-block: var(--space-1) var(--space-1);
@@ -255,5 +261,9 @@
 
   .jobs-page__skill-metrics {
     white-space: normal;
+  }
+
+  .jobs-page__skill-category {
+    margin-inline-start: 0;
   }
 }

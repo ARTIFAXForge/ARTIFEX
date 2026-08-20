@@ -678,6 +678,7 @@ def test_api_request_models_share_strict_base() -> None:
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
+    assert paths["/resumes"]["get"]["operationId"] == "listResumes"
     assert paths["/resumes/{resume_id}"]["delete"]["operationId"] == "deleteResume"
     assert set(paths["/resumes/{resume_id}"]["delete"]["responses"]) == {
         "204",
@@ -1014,6 +1015,8 @@ def test_job_skill_inputs_own_their_evidence() -> None:
     assert job_skill_output["required"] == [
         "skill_id",
         "skill_name",
+        "category",
+        "category_name",
         "weight",
         "confidence",
         "evidence_ids",
@@ -1118,6 +1121,7 @@ OPENAPI_EXAMPLE_CASES = [
     ("MergeSkillsResponse", "skill-merge-response.json"),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
+    ("ResumeListResponse", "resume-list.json"),
     ("MatchListResponse", "match-list.json"),
     ("MatchResponse", "match-detail.json"),
     ("JobGraphResponse", "job-graph.json"),
@@ -1180,7 +1184,7 @@ def test_required_field_examples_match_runtime_models() -> None:
         ExtractionCurrentResponse,
         ExtractionMutationRequest,
     )
-    from artifex.api.schemas.resume import ResumeParseResponse
+    from artifex.api.schemas.resume import ResumeListResponse, ResumeParseResponse
 
     cases = (
         (AgentSessionResponse, "agent-session-created.json"),
@@ -1190,6 +1194,7 @@ def test_required_field_examples_match_runtime_models() -> None:
         (ExtractionCurrentResponse, "extraction-current.json"),
         (ExtractionMutationRequest, "extraction-update-request.json"),
         (ResumeParseResponse, "resume-parse.json"),
+        (ResumeListResponse, "resume-list.json"),
         (TaskResponse, "task-status.json"),
     )
     for model, example_name in cases:

@@ -682,6 +682,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/recommendations/{recommendation_id}",
         "/api/v1/resume-skills/{resume_skill_id}/archive",
         "/api/v1/resume-skills/{resume_skill_id}/unarchive",
+        "/api/v1/resumes",
         "/api/v1/resumes/parse",
         "/api/v1/resumes/{resume_id}",
         "/api/v1/resumes/{resume_id}/archive",

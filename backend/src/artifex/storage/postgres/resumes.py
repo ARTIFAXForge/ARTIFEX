@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TypeGuard
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,15 @@ class ResumeParseClaim:
     workspace_id: str = DEFAULT_WORKSPACE_ID
 
 
+@dataclass(frozen=True, slots=True)
+class ResumeSummaryRow:
+    resume_id: str
+    file_name: str
+    parse_status: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class ResumeRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -51,6 +60,58 @@ class ResumeRepository:
 
     async def flush(self) -> None:
         await self._session.flush()
+
+    async def list(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        keyword: str | None = None,
+        status: ResumeParseStatus | None = None,
+    ) -> tuple[list[ResumeSummaryRow], int]:
+        latest_status = (
+            select(ResumeParseRun.status)
+            .where(ResumeParseRun.resume_id == Resume.resume_id)
+            .order_by(ResumeParseRun.run_no.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        filters = [Resume.deleted_at.is_(None), latest_status.is_not(None)]
+        if keyword:
+            pattern = f"%{keyword}%"
+            filters.append(
+                or_(
+                    Resume.resume_id.ilike(pattern),
+                    Resume.original_file_name.ilike(pattern),
+                )
+            )
+        if status is not None:
+            filters.append(latest_status == status.value)
+
+        statement = select(
+            Resume,
+            latest_status.label("parse_status"),
+        ).where(*filters)
+        total = await self._session.scalar(
+            select(func.count()).select_from(statement.subquery())
+        )
+        result = await self._session.execute(
+            statement
+            .order_by(Resume.updated_at.desc(), Resume.resume_id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        rows = [
+            ResumeSummaryRow(
+                resume_id=resume.resume_id,
+                file_name=resume.original_file_name,
+                parse_status=parse_status,
+                created_at=resume.created_at,
+                updated_at=resume.updated_at,
+            )
+            for resume, parse_status in result.all()
+        ]
+        return rows, int(total or 0)
 
     async def get_active(self, resume_id: str) -> Resume | None:
         return await self._session.scalar(
@@ -83,6 +144,51 @@ class ResumeRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def get_latest_succeeded_run(
+        self,
+        resume_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        statement = (
+            select(ResumeParseRun)
+            .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
+            .where(
+                Resume.resume_id == resume_id,
+                Resume.deleted_at.is_(None),
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+            )
+            .order_by(ResumeParseRun.run_no.desc())
+            .limit(1)
+        )
+        if for_update:
+            statement = statement.with_for_update(of=ResumeParseRun)
+        return await self._session.scalar(statement)
+
+    async def get_succeeded_run(
+        self,
+        resume_id: str,
+        parse_run_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        """Load one exact successful parse run without selecting a newer run."""
+
+        statement = (
+            select(ResumeParseRun)
+            .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
+            .where(
+                Resume.resume_id == resume_id,
+                Resume.deleted_at.is_(None),
+                ResumeParseRun.resume_id == resume_id,
+                ResumeParseRun.parse_run_id == parse_run_id,
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+            )
+        )
+        if for_update:
+            statement = statement.with_for_update(of=ResumeParseRun)
+        return await self._session.scalar(statement)
+
     async def list_run_skills(self, parse_run_id: str) -> list[ResumeRunSkill]:
         values = await self._session.scalars(
             select(ResumeRunSkill)
@@ -97,9 +203,14 @@ class ResumeRepository:
         if not resume_skill_ids:
             return []
         values = await self._session.scalars(
-            select(ResumeJobSkillMapping).where(
+            select(ResumeJobSkillMapping)
+            .where(
                 ResumeJobSkillMapping.resume_skill_id.in_(resume_skill_ids),
                 ResumeJobSkillMapping.is_active.is_(True),
+            )
+            .order_by(
+                ResumeJobSkillMapping.resume_skill_id,
+                ResumeJobSkillMapping.job_skill_id,
             )
         )
         return list(values)
@@ -299,5 +410,6 @@ def _owns_claim(
 __all__ = [
     "ResumeParseClaim",
     "ResumeRepository",
+    "ResumeSummaryRow",
     "_owns_claim",
 ]

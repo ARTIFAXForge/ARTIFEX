@@ -31,6 +31,7 @@ const jobDetail: JobDetail = {
   normalized_name: 'ai_application_engineer',
   version: 3,
   field: 'artificial_intelligence',
+  field_name: '人工智能',
   level: 'junior',
   status: 'published',
   review_status: 'published',
@@ -42,6 +43,8 @@ const jobDetail: JobDetail = {
   required_skills: [{
     skill_id: 'skill_python',
     skill_name: 'Python',
+    category: 'software_development',
+    category_name: '软件研发',
     weight: 0.8,
     confidence: 0.9,
     evidence_ids: ['ev_001'],
@@ -176,6 +179,8 @@ describe('JobsPage detail actions', () => {
       preferred_skills: [{
         skill_id: 'skill_langgraph',
         skill_name: 'LangGraph',
+        category: 'data_ai',
+        category_name: '数据与人工智能',
         weight: 0.6,
         confidence: 0.86,
         evidence_ids: ['ev_003'],
@@ -206,8 +211,10 @@ describe('JobsPage detail actions', () => {
       .closest('section') as HTMLElement
 
     expect(within(requiredGroup).getByText('Python')).toBeVisible()
+    expect(within(requiredGroup).getByText('软件研发')).toBeVisible()
     expect(within(requiredGroup).queryByText('LangGraph')).toBeNull()
     expect(within(preferredGroup).getByText('LangGraph')).toBeVisible()
+    expect(within(preferredGroup).getByText('数据与人工智能')).toBeVisible()
     expect(within(preferredGroup).queryByText('Python')).toBeNull()
 
     // 权重与置信度由服务端返回，界面必须原样呈现而不是丢弃。

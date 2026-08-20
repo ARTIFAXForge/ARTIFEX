@@ -12,6 +12,7 @@
     "job_name",
     "normalized_name",
     "field",
+    "field_name",
     "level",
     "status",
     "review_status",
@@ -55,6 +56,11 @@
       "pattern": "^[a-z][a-z0-9_]*$",
       "minLength": 1,
       "maxLength": 64
+    },
+    "field_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "当前岗位领域的中文显示名称"
     },
     "level": {
       "type": "string",
@@ -145,6 +151,8 @@
       "required": [
         "skill_id",
         "skill_name",
+        "category",
+        "category_name",
         "weight",
         "confidence",
         "evidence_ids"
@@ -155,6 +163,37 @@
         },
         "skill_name": {
           "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "software_development",
+            "data_ai",
+            "digital_tools",
+            "infrastructure_network",
+            "cybersecurity_privacy",
+            "hardware_automation",
+            "science_engineering",
+            "quantitative_methods",
+            "business_finance",
+            "sales_marketing",
+            "operations_supply_chain",
+            "service_customer",
+            "law_policy_compliance",
+            "quality_safety",
+            "domain_knowledge",
+            "design_creative",
+            "education_training",
+            "language_communication",
+            "interpersonal",
+            "management_leadership",
+            "physical_practical"
+          ]
+        },
+        "category_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "技能领域的中文显示名称"
         },
         "weight": {
           "type": "number",

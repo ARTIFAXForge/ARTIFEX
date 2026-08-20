@@ -12,14 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.agent.action_integrity import (
     AgentActionIntegrityError,
-    validate_data_source_create_action,
     validate_persisted_action_decision,
+    validate_persisted_tool_action,
 )
 from artifex.agent.authorization import (
     permissions_for_role,
     positive_timestamp_revision,
 )
 from artifex.agent.contracts import (
+    ActionDigestPayload,
     DecisionOutcome,
     DecisionPath,
     DecisionSource,
@@ -191,7 +192,7 @@ class AgentActionService:
         if bundle is None:
             raise AgentActionNotFoundError(command.action_id)
         run, supervision, invocation, action = bundle
-        _validate_action_integrity(invocation, action)
+        action_payload = _validate_action_integrity(invocation, action)
         request_digest = _decision_request_digest(command)
         replay = await self._repository.get_idempotent_decision(
             workspace_id=command.workspace_id,
@@ -234,7 +235,10 @@ class AgentActionService:
             workspace_id=command.workspace_id,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
-            required_permissions=(Permission.AGENT_RUN, Permission.DATA_MANAGE),
+            required_permissions=(
+                Permission.AGENT_RUN,
+                *action_payload.required_permissions,
+            ),
         )
         next_supervision_revision = supervision.command_sequence + 1
         decision_id = _new_id("agdec")
@@ -470,11 +474,12 @@ def _decision_request_digest(command: HumanActionDecisionCommand) -> str:
 def _validate_action_integrity(
     invocation: AgentToolInvocation,
     action: AgentActionRequest,
-) -> None:
+) -> ActionDigestPayload:
     try:
-        validate_data_source_create_action(invocation, action)
+        _, payload = validate_persisted_tool_action(invocation, action)
     except AgentActionIntegrityError as error:
         raise AgentActionConflictError("Action 完整性校验失败") from error
+    return payload
 
 
 def _validate_decision_integrity(

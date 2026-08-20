@@ -271,6 +271,7 @@ async def get_job(
         job_name=result.job_name,
         normalized_name=result.normalized_name,
         field=result.field,
+        field_name=result.field_name,
         level=result.level,
         status=result.status,
         version=result.version,
@@ -284,6 +285,8 @@ async def get_job(
             JobSkill(
                 skill_id=s.skill_id,
                 skill_name=s.skill_name,
+                category=s.category,
+                category_name=s.category_name,
                 weight=s.weight,
                 confidence=s.confidence,
                 evidence_ids=s.evidence_ids,
@@ -294,6 +297,8 @@ async def get_job(
             JobSkill(
                 skill_id=s.skill_id,
                 skill_name=s.skill_name,
+                category=s.category,
+                category_name=s.category_name,
                 weight=s.weight,
                 confidence=s.confidence,
                 evidence_ids=s.evidence_ids,

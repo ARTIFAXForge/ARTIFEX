@@ -519,7 +519,6 @@ async def get_agent_rollout_state(
 )
 @require_workspace(
     Permission.AGENT_RUN,
-    Permission.DATA_MANAGE,
     allow_api_key=False,
     allow_development=True,
 )

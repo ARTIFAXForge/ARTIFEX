@@ -289,8 +289,8 @@ def test_denied_action_materializes_observation_before_rollback(
     )
     monkeypatch.setattr(
         action_runtime_module,
-        "validate_data_source_create_action",
-        Mock(),
+        "validate_persisted_tool_action",
+        Mock(return_value=(object(), SimpleNamespace(required_permissions=()))),
     )
     monkeypatch.setattr(
         action_runtime_module,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -21,6 +22,29 @@ class ResumeAccepted(BaseModel):
 class ResumeParseAcceptedResponse(BaseModel):
     success: Literal[True]
     data: ResumeAccepted
+    error: None
+    meta: ApiMeta
+
+
+class ResumeSummary(BaseModel):
+    resume_id: str
+    file_name: str
+    parse_status: ResumeParseStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class ResumePage(BaseModel):
+    items: list[ResumeSummary]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
+class ResumeListResponse(BaseModel):
+    success: Literal[True]
+    data: ResumePage
     error: None
     meta: ApiMeta
 
@@ -83,6 +107,9 @@ __all__ = [
     "MappedJobSkill",
     "ResumeAccepted",
     "ResumeParseAcceptedResponse",
+    "ResumeListResponse",
+    "ResumePage",
+    "ResumeSummary",
     "ResumeDetail",
     "ResumeParseResponse",
     "ResumeFailure",

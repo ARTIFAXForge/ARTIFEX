@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "resume_id": "resume_001",
+        "file_name": "resume.pdf",
+        "parse_status": "succeeded",
+        "created_at": "2026-08-03T10:00:00+08:00",
+        "updated_at": "2026-08-03T10:30:00+08:00"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_resume_list",
+    "timestamp": "2026-08-03T10:30:00+08:00"
+  }
+}

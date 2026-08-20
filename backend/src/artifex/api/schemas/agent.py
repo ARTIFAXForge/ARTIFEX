@@ -396,8 +396,11 @@ class AgentRolloutStateData(BaseModel):
     workspace_id: str
     stage: Literal["shadow", "ask_me", "review_for_me", "full_access"]
     updated_at: datetime
-    updated_by: str | None = None
-    reason: str | None = None
+    # The service always returns these nullable fields.  Keep them required so
+    # generated FastAPI OpenAPI matches the static public contract instead of
+    # allowing clients to distinguish two equivalent response shapes.
+    updated_by: str | None
+    reason: str | None
 
 
 class AgentRolloutStateResponse(BaseModel):

@@ -59,6 +59,7 @@ describe('evidence quality API', () => {
       job_name: 'AI 应用工程师',
       normalized_name: 'ai_application_engineer',
       field: 'artificial_intelligence',
+      field_name: '人工智能',
       level: 'junior',
       status: 'published',
       confidence: 0.92,
@@ -71,6 +72,8 @@ describe('evidence quality API', () => {
       required_skills: [{
         skill_id: 'skill_python',
         skill_name: 'Python',
+        category: 'software_development',
+        category_name: '软件研发',
         weight: 0.9,
         confidence: 0.95,
         evidence_ids: ['ev_01'],

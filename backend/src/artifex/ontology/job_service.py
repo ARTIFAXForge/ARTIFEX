@@ -10,7 +10,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.models.enums import JobLevel, RequirementType, ReviewStatus
+from artifex.models.enums import (
+    JobLevel,
+    RequirementType,
+    ReviewStatus,
+    get_skill_category_display_name,
+)
 from artifex.models.job import (
     Job,
     JobResponsibility,
@@ -54,6 +59,8 @@ class JobPageResult:
 class JobSkillResult:
     skill_id: str
     skill_name: str
+    category: str
+    category_name: str
     weight: float
     confidence: float
     evidence_ids: list[str]
@@ -66,6 +73,7 @@ class JobDetailResult:
     job_name: str
     normalized_name: str
     field: str
+    field_name: str
     level: str
     status: str
     version: int
@@ -209,6 +217,8 @@ class JobService:
         return JobSkillResult(
             skill_id=row.skill_id,
             skill_name=row.skill_name,
+            category=row.category,
+            category_name=row.category_name,
             weight=float(row.weight),
             confidence=float(row.confidence),
             evidence_ids=row.evidence_ids,
@@ -277,10 +287,15 @@ class JobService:
 
         for jvs in version.skills:
             skill_name = jvs.skill.name if jvs.skill else ""
+            category = jvs.skill.category if jvs.skill else ""
             evidence_ids = [e.evidence_id for e in jvs.evidences]
             skill_result = JobSkillResult(
                 skill_id=jvs.skill_id,
                 skill_name=skill_name,
+                category=category,
+                category_name=(
+                    get_skill_category_display_name(category) if category else ""
+                ),
                 weight=float(jvs.weight),
                 confidence=float(jvs.confidence),
                 evidence_ids=evidence_ids,
@@ -299,6 +314,11 @@ class JobService:
             job_name=version.job_name,
             normalized_name=job.normalized_name,
             field=job.field,
+            field_name=(
+                job.occupation_field.display_name
+                if job.occupation_field is not None
+                else job.field
+            ),
             level=job.level,
             status=job.status,
             version=version.version,

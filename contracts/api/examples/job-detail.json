@@ -8,6 +8,7 @@
     "job_name": "AI 应用工程师",
     "normalized_name": "ai_application_engineer",
     "field": "artificial_intelligence",
+    "field_name": "人工智能",
     "level": "junior",
     "definition": "面向业务场景设计、开发和集成大模型应用的工程岗位。",
     "core_responsibilities": [
@@ -19,6 +20,8 @@
       {
         "skill_id": "skill_python",
         "skill_name": "Python",
+        "category": "software_development",
+        "category_name": "软件研发",
         "weight": 0.9,
         "confidence": 0.94,
         "evidence_ids": ["ev_001"]
@@ -26,6 +29,8 @@
       {
         "skill_id": "skill_rag",
         "skill_name": "RAG",
+        "category": "data_ai",
+        "category_name": "数据与人工智能",
         "weight": 0.85,
         "confidence": 0.92,
         "evidence_ids": ["ev_002"]
@@ -35,6 +40,8 @@
       {
         "skill_id": "skill_langgraph",
         "skill_name": "LangGraph",
+        "category": "data_ai",
+        "category_name": "数据与人工智能",
         "weight": 0.6,
         "confidence": 0.86,
         "evidence_ids": ["ev_003"]

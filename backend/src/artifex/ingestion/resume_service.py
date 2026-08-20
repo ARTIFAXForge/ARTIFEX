@@ -24,7 +24,7 @@ from artifex.models.resume import (
 )
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.post_commit import add_post_commit_callback
-from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.storage.postgres.resumes import ResumeRepository, ResumeSummaryRow
 
 
 class ResumeNotFoundError(Exception):
@@ -52,6 +52,24 @@ class ResumeAcceptedResult:
     resume_id: str
     file_name: str
     parse_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeSummaryResult:
+    resume_id: str
+    file_name: str
+    parse_status: str
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ResumePageResult:
+    items: list[ResumeSummaryResult]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +102,38 @@ class ResumeService:
         self._file_storage = file_storage
         self._extractor = extractor
         self.max_file_size_bytes = max_file_size_bytes
+
+    @staticmethod
+    def _summary_result(row: ResumeSummaryRow) -> ResumeSummaryResult:
+        return ResumeSummaryResult(
+            resume_id=row.resume_id,
+            file_name=row.file_name,
+            parse_status=row.parse_status,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def list(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        keyword: str | None = None,
+        status: ResumeParseStatus | None = None,
+    ) -> ResumePageResult:
+        rows, total = await self._repository.list(
+            page=page,
+            page_size=page_size,
+            keyword=keyword,
+            status=status,
+        )
+        return ResumePageResult(
+            items=[self._summary_result(row) for row in rows],
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
 
     async def create(
         self,
@@ -351,6 +401,8 @@ __all__ = [
     "ResumeDetailResult",
     "ResumeFileTooLargeError",
     "ResumeNotFoundError",
+    "ResumePageResult",
+    "ResumeSummaryResult",
     "ResumeService",
     "UnsupportedResumeTypeError",
 ]
