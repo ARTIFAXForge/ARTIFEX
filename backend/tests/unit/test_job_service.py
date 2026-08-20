@@ -1087,6 +1087,40 @@ def test_repository_reference_checks_short_circuit_and_query_ids() -> None:
     )
 
 
+def test_repository_resolves_active_skill_names_and_aliases() -> None:
+    session = MagicMock(spec=AsyncSession)
+    canonical = SimpleNamespace(
+        skill_id="skill_python",
+        normalized_name="python",
+    )
+    alias_target = SimpleNamespace(
+        skill_id="skill_postgres",
+        normalized_name="postgresql",
+    )
+    canonical_result = MagicMock()
+    canonical_result.all.return_value = [canonical]
+    alias_result = MagicMock()
+    alias_result.all.return_value = [("postgres", alias_target)]
+    session.scalars = AsyncMock(return_value=canonical_result)
+    session.execute = AsyncMock(return_value=alias_result)
+
+    resolved = asyncio.run(
+        JobRepository(session).get_skills_by_normalized_names(
+            ["python", "postgres"]
+        )
+    )
+
+    assert resolved == {
+        "python": canonical,
+        "postgres": alias_target,
+    }
+    canonical_statement = session.scalars.await_args.args[0]
+    alias_statement = session.execute.await_args.args[0]
+    assert "skills.status !=" in str(canonical_statement)
+    assert "skill_aliases.normalized_alias" in str(alias_statement)
+    assert "skills.status !=" in str(alias_statement)
+
+
 def test_repository_get_version_skills_maps_names_and_evidences() -> None:
     session = MagicMock(spec=AsyncSession)
     scalar_result = MagicMock()

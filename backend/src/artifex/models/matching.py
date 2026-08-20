@@ -31,6 +31,19 @@ class MatchStatus(StrEnum):
     FAILED = "failed"
 
 
+class MatchLevel(StrEnum):
+    EXCELLENT = "excellent"
+    GOOD = "good"
+    FAIR = "fair"
+    POOR = "poor"
+
+
+class CandidateSkillEvidenceSource(StrEnum):
+    SKILLS = "skills"
+    PROJECT_EXPERIENCE = "project_experience"
+    WORK_EXPERIENCE = "work_experience"
+
+
 class SkillMatchType(StrEnum):
     EXACT = "exact"
     EQUIVALENT = "equivalent"
@@ -242,7 +255,9 @@ class LearningPathStep(WorkspaceScoped, Base):
 
 
 __all__ = [
+    "CandidateSkillEvidenceSource",
     "MatchResult",
+    "MatchLevel",
     "MatchStatus",
     "SkillMatchType",
     "RecommendationPriority",

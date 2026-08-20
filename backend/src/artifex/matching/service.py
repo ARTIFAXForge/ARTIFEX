@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
@@ -11,10 +11,13 @@ from artifex.identity.types import WorkspaceContext
 from artifex.models.enums import RequirementType
 from artifex.models.job import JobVersionSkill
 from artifex.models.matching import (
+    CandidateSkillEvidenceSource,
+    MatchLevel,
     MatchResult,
     MatchStatus,
     SkillMatchType,
 )
+from artifex.ontology.skill import normalize_ontology_name
 from artifex.models.resume import (
     ResumeJobSkillMapping,
     ResumeJobSkillMappingType,
@@ -82,7 +85,7 @@ class MatchDetailResult:
     missing_skills: list[MissingSkillDetail]
     advantage_skills: list[AdvantageSkillDetail]
     status: str
-    match_level: str
+    match_level: MatchLevel
     created_at: datetime
     updated_at: datetime
 
@@ -95,7 +98,7 @@ class MatchListItemResult:
     resume_id: str | None
     candidate_name: str | None
     overall_score: float
-    match_level: str
+    match_level: MatchLevel
     status: str
     created_at: datetime
 
@@ -106,7 +109,7 @@ class CandidateSkillInput:
     skill_name: str | None = None
     proficiency_level: str | None = None
     years_experience: float | None = None
-    source: str | None = None
+    source: CandidateSkillEvidenceSource | None = None
     evidence: str | None = None
 
 
@@ -132,7 +135,7 @@ class ListMatchesQuery:
     page_size: int = 20
     job_id: str | None = None
     resume_id: str | None = None
-    status_filter: str | None = None
+    status_filter: MatchStatus | None = None
 
 
 class JobNotFoundError(LookupError):
@@ -145,6 +148,16 @@ class ResumeNotFoundError(LookupError):
 
 class MatchNotFoundError(LookupError):
     pass
+
+
+class InvalidCandidateSourceError(ValueError):
+    pass
+
+
+class CandidateSkillNotFoundError(LookupError):
+    def __init__(self, skill_names: list[str]) -> None:
+        self.skill_names = tuple(skill_names)
+        super().__init__(", ".join(skill_names))
 
 
 class MatchingService:
@@ -167,11 +180,22 @@ class MatchingService:
         if job_detail is None:
             raise JobNotFoundError(command.target_job_id)
 
+        has_resume = command.resume_id is not None
+        has_manual_skills = bool(command.candidate_skills)
+        if has_resume == has_manual_skills:
+            raise InvalidCandidateSourceError(
+                "resume_id 与 candidate_skills 必须且只能提供一个"
+            )
+
         latest_run: ResumeParseRun | None = None
         if command.resume_id is not None:
             latest_run = await self._resume_repository.get_latest_run(command.resume_id)
             if latest_run is None:
                 raise ResumeNotFoundError(command.resume_id)
+
+        candidate_skills = await self._resolve_candidate_skills(
+            command.candidate_skills
+        )
 
         match_id = f"match_{uuid4().hex[:12]}"
 
@@ -193,7 +217,7 @@ class MatchingService:
                 target_job_id=command.target_job_id,
                 resume_id=command.resume_id,
                 candidate_name=command.candidate_name,
-                candidate_skills=command.candidate_skills,
+                candidate_skills=candidate_skills,
                 job_detail=job_detail,
                 latest_run=latest_run,
             )
@@ -252,7 +276,9 @@ class MatchingService:
             page_size=query.page_size,
             job_id=query.job_id,
             resume_id=query.resume_id,
-            status_filter=query.status_filter,
+            status_filter=(
+                query.status_filter.value if query.status_filter is not None else None
+            ),
         )
         items = [self._build_list_item(row) for row in result.items]
         return MatchListResult(
@@ -343,15 +369,53 @@ class MatchingService:
         )
 
     @staticmethod
-    def _get_match_level(score: float) -> str:
+    def _get_match_level(score: float) -> MatchLevel:
         if score >= 0.8:
-            return "excellent"
+            return MatchLevel.EXCELLENT
         elif score >= 0.6:
-            return "good"
+            return MatchLevel.GOOD
         elif score >= 0.4:
-            return "fair"
+            return MatchLevel.FAIR
         else:
-            return "poor"
+            return MatchLevel.POOR
+
+    async def _resolve_candidate_skills(
+        self,
+        candidate_skills: list[CandidateSkillInput],
+    ) -> list[CandidateSkillInput]:
+        if any(
+            item.skill_id is None and item.skill_name is None
+            for item in candidate_skills
+        ):
+            raise InvalidCandidateSourceError(
+                "候选技能必须提供 skill_id 或 skill_name"
+            )
+        names = [
+            normalize_ontology_name(item.skill_name)
+            for item in candidate_skills
+            if item.skill_id is None and item.skill_name is not None
+        ]
+        if not names:
+            return candidate_skills
+        skill_by_name = await self._job_repository.get_skills_by_normalized_names(
+            list(dict.fromkeys(names))
+        )
+        unresolved: list[str] = []
+        resolved: list[CandidateSkillInput] = []
+        for item in candidate_skills:
+            if item.skill_id is not None:
+                resolved.append(item)
+                continue
+            if item.skill_name is None:  # guarded above; keeps narrowing explicit
+                raise RuntimeError("candidate skill identity validation drifted")
+            skill = skill_by_name.get(normalize_ontology_name(item.skill_name))
+            if skill is None:
+                unresolved.append(item.skill_name)
+                continue
+            resolved.append(replace(item, skill_id=skill.skill_id))
+        if unresolved:
+            raise CandidateSkillNotFoundError(unresolved)
+        return resolved
 
     async def _calculate_match(
         self,
@@ -378,7 +442,8 @@ class MatchingService:
         resume_skill_names: dict[str, str] = {}
 
         if resume_id is not None:
-            assert latest_run is not None
+            if latest_run is None:
+                raise InvalidCandidateSourceError("简历解析结果不存在")
             run_skills = await self._resume_repository.list_run_skills(latest_run.parse_run_id)
             resolved_skill_ids = [
                 rs.resume_skill_id for rs in run_skills if rs.resume_skill_id is not None

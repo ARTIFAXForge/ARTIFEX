@@ -3,9 +3,11 @@
 from artifex.matching.service import (
     AdvantageSkillDetail,
     CandidateSkillInput,
+    CandidateSkillNotFoundError,
     CreateMatchCommand,
     GetMatchDetailQuery,
     JobNotFoundError,
+    InvalidCandidateSourceError,
     ListMatchesQuery,
     MatchedSkillDetail,
     MatchDetailResult,
@@ -19,9 +21,11 @@ from artifex.matching.service import (
 __all__ = [
     "AdvantageSkillDetail",
     "CandidateSkillInput",
+    "CandidateSkillNotFoundError",
     "CreateMatchCommand",
     "GetMatchDetailQuery",
     "JobNotFoundError",
+    "InvalidCandidateSourceError",
     "ListMatchesQuery",
     "MatchedSkillDetail",
     "MatchDetailResult",

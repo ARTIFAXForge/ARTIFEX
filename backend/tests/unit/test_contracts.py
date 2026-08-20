@@ -159,6 +159,104 @@ def test_static_openapi_covers_runtime_matching_operations_and_responses() -> No
         ]["schema"] == expected_schema
 
 
+def test_matching_component_schemas_match_runtime_contract() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    static_schemas = static["components"]["schemas"]
+    runtime = create_app().openapi()
+    runtime_schemas = runtime["components"]["schemas"]
+    schema_pairs = {
+        "MatchedSkill": "MatchedSkill",
+        "MissingSkill": "MissingSkill",
+        "AdvantageSkill": "AdvantageSkill",
+        "DimensionScores": "DimensionScores",
+        "MatchDetail": "MatchResult",
+        "MatchListItem": "MatchListItem",
+        "RecommendationItem": "RecommendationItem",
+        "Recommendation": "Recommendation",
+        "LearningPathStep": "LearningPathStep",
+        "LearningPath": "LearningPath",
+    }
+    for runtime_name, static_name in schema_pairs.items():
+        runtime_schema = runtime_schemas[runtime_name]
+        static_schema = static_schemas[static_name]
+        assert set(runtime_schema["properties"]) == set(static_schema["properties"])
+        assert set(runtime_schema["required"]) == set(static_schema["required"])
+        assert runtime_schema["additionalProperties"] is False
+        assert static_schema["additionalProperties"] is False
+
+    enum_properties = (
+        ("MatchedSkill", "MatchedSkill", "match_type"),
+        ("MatchDetail", "MatchResult", "match_level"),
+        ("MatchDetail", "MatchResult", "status"),
+        ("MatchListItem", "MatchListItem", "match_level"),
+        ("MatchListItem", "MatchListItem", "status"),
+        ("RecommendationItem", "RecommendationItem", "priority"),
+    )
+    for runtime_name, static_name, property_name in enum_properties:
+        assert runtime_schemas[runtime_name]["properties"][property_name]["$ref"] == (
+            static_schemas[static_name]["properties"][property_name]["$ref"]
+        )
+
+    runtime_status = next(
+        parameter
+        for parameter in runtime["paths"]["/api/v1/matches"]["get"]["parameters"]
+        if parameter["name"] == "status"
+    )
+    static_status = next(
+        parameter
+        for parameter in static["paths"]["/matches"]["get"]["parameters"]
+        if parameter.get("name") == "status"
+    )
+    assert runtime_status["schema"]["anyOf"][0]["$ref"] == (
+        static_status["schema"]["$ref"]
+    )
+
+
+def test_static_match_request_rejects_ignored_or_ambiguous_inputs() -> None:
+    document = load_openapi_document()
+    validator = Draft202012Validator({
+        "$ref": "#/components/schemas/CreateMatchRequest",
+        "components": document["components"],
+    })
+    invalid_payloads = (
+        {"target_job_id": "job_1"},
+        {
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [{"years_experience": 3}],
+        },
+        {
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "options": {"include_recommendations": True},
+        },
+    )
+    for payload in invalid_payloads:
+        assert list(validator.iter_errors(payload)), payload
+
+    valid_payload = {
+        "target_job_id": "job_1",
+        "candidate_skills": [
+            {
+                "skill_name": "Python",
+                "source": "project_experience",
+                "years_experience": 3,
+            }
+        ],
+        "options": {
+            "include_recommendations": False,
+            "include_learning_path": False,
+        },
+    }
+    assert not list(validator.iter_errors(valid_payload))
+
+
 def test_static_openapi_matches_runtime_graph_operations() -> None:
     from artifex.main import create_app
 

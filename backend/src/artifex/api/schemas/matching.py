@@ -1,27 +1,42 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.models.matching import (
+    CandidateSkillEvidenceSource,
+    MatchLevel,
+    MatchStatus,
+    RecommendationPriority,
+    SkillMatchType,
+)
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class MatchedSkill(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class _StrictResponseModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class MatchedSkill(_StrictResponseModel):
 
     skill_id: str
     skill_name: str
     candidate_evidence: str
-    job_evidence_ids: list[str] = []
+    job_evidence_ids: list[str]
     score: float = Field(ge=0, le=1)
-    match_type: str
+    match_type: SkillMatchType
 
 
-class MissingSkill(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class MissingSkill(_StrictResponseModel):
 
     skill_id: str
     skill_name: str
@@ -29,54 +44,49 @@ class MissingSkill(BaseModel):
     reason: str
 
 
-class AdvantageSkill(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class AdvantageSkill(_StrictResponseModel):
 
     skill_id: str
     skill_name: str
     reason: str
 
 
-class DimensionScores(BaseModel):
+class DimensionScores(_StrictResponseModel):
     required_skills: float = Field(ge=0, le=1)
     preferred_skills: float = Field(ge=0, le=1)
     project_experience: float = Field(ge=0, le=1)
     domain_experience: float = Field(ge=0, le=1)
 
 
-class MatchDetail(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class MatchDetail(_StrictResponseModel):
     match_id: str
     target_job_id: str
-    resume_id: str | None = None
-    candidate_name: str | None = None
+    resume_id: str | None
+    candidate_name: str | None
     overall_score: float = Field(ge=0, le=1)
-    match_level: str
+    match_level: MatchLevel
     dimension_scores: DimensionScores
-    matched_skills: list[MatchedSkill] = []
-    missing_skills: list[MissingSkill] = []
-    advantage_skills: list[AdvantageSkill] = []
-    status: str
+    matched_skills: list[MatchedSkill]
+    missing_skills: list[MissingSkill]
+    advantage_skills: list[AdvantageSkill]
+    status: MatchStatus
     created_at: datetime
     updated_at: datetime
 
 
-class MatchListItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class MatchListItem(_StrictResponseModel):
     match_id: str
     target_job_id: str
-    target_job_title: str | None = None
-    resume_id: str | None = None
-    candidate_name: str | None = None
+    target_job_title: str | None
+    resume_id: str | None
+    candidate_name: str | None
     overall_score: float = Field(ge=0, le=1)
-    match_level: str
-    status: str
+    match_level: MatchLevel
+    status: MatchStatus
     created_at: datetime
 
 
-class MatchListData(BaseModel):
+class MatchListData(_StrictResponseModel):
     items: list[MatchListItem]
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=100)
@@ -102,18 +112,24 @@ class CandidateSkillInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     skill_id: NonEmptyString | None = None
-    skill_name: str | None = None
-    proficiency_level: str | None = None
-    years_experience: float | None = None
-    source: str | None = None
+    skill_name: NonEmptyString | None = None
+    proficiency_level: NonEmptyString | None = None
+    years_experience: float | None = Field(default=None, ge=0)
+    source: CandidateSkillEvidenceSource | None = None
     evidence: str | None = None
+
+    @model_validator(mode="after")
+    def require_skill_identity(self) -> "CandidateSkillInput":
+        if self.skill_id is None and self.skill_name is None:
+            raise ValueError("候选技能必须提供 skill_id 或 skill_name")
+        return self
 
 
 class MatchOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    include_recommendations: bool = False
-    include_learning_path: bool = False
+    include_recommendations: Literal[False] = False
+    include_learning_path: Literal[False] = False
 
 
 class CreateMatchRequest(BaseModel):
@@ -122,31 +138,35 @@ class CreateMatchRequest(BaseModel):
     target_job_id: NonEmptyString
     resume_id: NonEmptyString | None = None
     candidate_name: str | None = None
-    candidate_skills: list[CandidateSkillInput] = []
+    candidate_skills: list[CandidateSkillInput] = Field(default_factory=list)
     options: MatchOptions | None = None
 
+    @model_validator(mode="after")
+    def require_exactly_one_candidate_source(self) -> "CreateMatchRequest":
+        has_resume = self.resume_id is not None
+        has_manual_skills = bool(self.candidate_skills)
+        if has_resume == has_manual_skills:
+            raise ValueError("resume_id 与 candidate_skills 必须且只能提供一个")
+        return self
 
-class RecommendationItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
 
+class RecommendationItem(_StrictResponseModel):
     item_id: str
-    skill_id: str | None = None
+    skill_id: str | None
     title: str
-    priority: str
+    priority: RecommendationPriority
     reason: str
-    evidence_ids: list[str] = []
-    suggested_actions: list[str] = []
+    evidence_ids: list[str]
+    suggested_actions: list[str]
 
 
-class Recommendation(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class Recommendation(_StrictResponseModel):
     recommendation_id: str
     match_id: str
     target_job_id: str
     overall_score: float = Field(ge=0, le=1)
     summary: str
-    items: list[RecommendationItem] = []
+    items: list[RecommendationItem]
     created_at: datetime
 
 
@@ -157,29 +177,24 @@ class RecommendationResponse(BaseModel):
     meta: ApiMeta
 
 
-class LearningResource(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class LearningResource(_StrictResponseModel):
 
     title: str
     url: str | None = None
     type: str | None = None
 
 
-class LearningPathStep(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class LearningPathStep(_StrictResponseModel):
     order: int = Field(ge=1)
     title: str
-    target_skills: list[str] = []
+    target_skills: list[str]
     estimated_weeks: int = Field(ge=1)
     weekly_hours: int = Field(ge=1, le=60)
     deliverable: str
-    resources: list[str] = []
+    resources: list[str]
 
 
-class LearningPath(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class LearningPath(_StrictResponseModel):
     learning_path_id: str
     match_id: str
     target_job_id: str
@@ -188,7 +203,7 @@ class LearningPath(BaseModel):
     total_weeks: int = Field(ge=1)
     total_hours: int = Field(ge=0)
     expected_duration: str
-    steps: list[LearningPathStep] = []
+    steps: list[LearningPathStep]
     created_at: datetime
 
 

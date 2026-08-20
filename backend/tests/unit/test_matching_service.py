@@ -1,21 +1,27 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.api.schemas.matching import DimensionScores
+from artifex.api.routers.matching import create_match
+from artifex.api.schemas.matching import CreateMatchRequest, DimensionScores
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.types import WorkspaceContext
 from artifex.matching.service import (
     CandidateSkillInput,
+    CandidateSkillNotFoundError,
     CreateMatchCommand,
     GetMatchDetailQuery,
+    InvalidCandidateSourceError,
     JobNotFoundError,
     MatchDetailResult,
     MatchingService,
@@ -95,6 +101,70 @@ def make_match_detail_result() -> MatchDetailResult:
         created_at=NOW,
         updated_at=NOW,
     )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"target_job_id": "job_1"},
+        {
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+    ],
+)
+def test_create_match_request_requires_exactly_one_candidate_source(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        CreateMatchRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "candidate_skill",
+    [
+        {},
+        {"years_experience": -1},
+        {"skill_name": "   "},
+    ],
+)
+def test_create_match_request_rejects_invalid_manual_skill(
+    candidate_skill: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        CreateMatchRequest.model_validate({
+            "target_job_id": "job_1",
+            "candidate_skills": [candidate_skill],
+        })
+
+
+@pytest.mark.parametrize(
+    "option_name",
+    ["include_recommendations", "include_learning_path"],
+)
+def test_create_match_request_rejects_unsupported_derived_options(
+    option_name: str,
+) -> None:
+    with pytest.raises(ValidationError):
+        CreateMatchRequest.model_validate({
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "options": {option_name: True},
+        })
+
+
+def test_create_match_request_accepts_current_false_options() -> None:
+    request = CreateMatchRequest.model_validate({
+        "target_job_id": "job_1",
+        "resume_id": "resume_1",
+        "options": {
+            "include_recommendations": False,
+            "include_learning_path": False,
+        },
+    })
+
+    assert request.resume_id == "resume_1"
 
 
 def test_get_match_detail_scopes_query_by_workspace() -> None:
@@ -181,6 +251,168 @@ def test_create_match_batches_extra_skill_name_lookup() -> None:
     assert result.status == MatchStatus.SUCCEEDED.value
     job_repo.get_skills_by_ids.assert_awaited_once_with(["skill_extra"])
     job_repo.get_skill_by_id.assert_not_awaited()
+
+
+def test_create_match_resolves_manual_skill_by_normalized_name() -> None:
+    python = Skill(
+        skill_id="skill_python",
+        name="Python",
+        normalized_name="python",
+        category="software_development",
+        status="published",
+    )
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = [
+        JobVersionSkill(
+            job_version_id="jv_1",
+            skill_id="skill_python",
+            requirement_type=RequirementType.REQUIRED.value,
+            weight=Decimal("1.0"),
+            confidence=Decimal("0.9"),
+            skill=python,
+            evidences=[],
+        )
+    ]
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    job_repo.get_skills_by_normalized_names = AsyncMock(
+        return_value={"python": python}
+    )
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    session = MagicMock(spec=AsyncSession)
+    session.refresh = AsyncMock()
+    service = MatchingService(match_repo, job_repo, MagicMock(), session)
+
+    result = asyncio.run(
+        service.create_match(
+            CreateMatchCommand(
+                workspace=make_workspace(),
+                target_job_id="job_1",
+                candidate_skills=[
+                    CandidateSkillInput(
+                        skill_name="ＰＹＴＨＯＮ",
+                        evidence="项目中使用 Python",
+                    )
+                ],
+            )
+        )
+    )
+
+    job_repo.get_skills_by_normalized_names.assert_awaited_once_with(["python"])
+    assert result.matched_skills[0].skill_id == "skill_python"
+    assert result.matched_skills[0].candidate_evidence == "项目中使用 Python"
+
+
+def test_create_match_rejects_unknown_manual_skill_before_persisting() -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    job_repo.get_skills_by_normalized_names = AsyncMock(return_value={})
+    match_repo = MagicMock(spec=MatchingRepository)
+    service = MatchingService(
+        match_repo,
+        job_repo,
+        MagicMock(spec=ResumeRepository),
+        MagicMock(spec=AsyncSession),
+    )
+
+    with pytest.raises(CandidateSkillNotFoundError, match="未知技能"):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_skills=[CandidateSkillInput(skill_name="未知技能")],
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+
+
+def test_matching_service_rejects_manual_skill_without_identity() -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    match_repo = MagicMock(spec=MatchingRepository)
+    service = MatchingService(
+        match_repo,
+        job_repo,
+        MagicMock(spec=ResumeRepository),
+        MagicMock(spec=AsyncSession),
+    )
+
+    with pytest.raises(InvalidCandidateSourceError):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_skills=[CandidateSkillInput()],
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+
+
+def test_create_match_endpoint_maps_unknown_manual_skill_to_bad_request() -> None:
+    request = MagicMock()
+    request.state.workspace_context = make_workspace()
+    service = MagicMock(spec=MatchingService)
+    service.create_match = AsyncMock(
+        side_effect=CandidateSkillNotFoundError(["未知技能"])
+    )
+
+    response = asyncio.run(
+        create_match(
+            request,
+            CreateMatchRequest(
+                target_job_id="job_1",
+                candidate_skills=[{"skill_name": "未知技能"}],
+            ),
+            service,
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 400
+    body = json.loads(response.body)
+    assert body["error"]["code"] == "CANDIDATE_SKILL_NOT_FOUND"
+    assert "未知技能" in body["error"]["message"]
 
 
 def test_create_match_rejects_missing_job_before_persisting() -> None:
