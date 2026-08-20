@@ -51,13 +51,11 @@
 - `rerun`、`retry-failed` 需要稳定的“任务未终止”“没有可处理条目”“重复提交/冲突”样本。
 - 条目明细需要稳定的 `error_code` 与用户可理解说明的映射规则。
 
-### 4. 统一审核身份与联调样本
+### 4. 资源直接生效与历史状态
 
-- fields 只有 GET/POST `/fields`、GET/PATCH `/fields/{code}` 四个领域专用操作；提交、审核、发布和归档统一使用 `GET /review-items` 与 `POST /review-items/{resource_type}/{resource_id}/transitions`。
-- 后端已确认审核应作为独立页面，不作为 fields 子页面；前端会按 review item 的 `allowed_actions` 展示动作。
-- transition 请求要求 `action`、`expected_status`、`actor_id` 和可选 `note`，其中 reject/archive 必须提供 note。请确认 `actor_id` 来自认证用户、服务端注入还是临时演示身份；确认前前端不发送生命周期写请求。
-- 请提供覆盖六态、note-required、404、409 的稳定无污染样本，并说明审核动作对岗位版本、技能和领域是否使用同一权限规则。
-- 前端独立审核中心已接入 `GET /review-items` 并完成只读联调；当前只展示 `allowed_actions`，上述身份与样本确认完成前不会开放动作按钮。
+- `/review-items` 与简历技能候选审核接口已经从后端契约和前端删除。
+- fields、jobs、skills 和简历目录外技能写入通过校验后直接生效；归档与取消归档使用各资源专用接口。
+- 历史六态字段只用于读取旧数据，不能据此恢复审核页面或 transition 请求。
 
 ## P1：异步任务与部署
 
@@ -126,4 +124,4 @@
 - `GET /jobs` 已进入真实后端、正式 OpenAPI 和共享 Mock。
 - 导入 Worker 已在应用生命周期中启动。
 - `/imports/{task_id}/items`、`rerun`、`retry-failed` 已进入真实后端和正式 OpenAPI。
-- fields 四个 CRUD 操作以及 review 两个统一审核操作已进入真实后端和正式 OpenAPI；旧的 fields/jobs/skills 专用 publish 路由及 fields archive 路由明确不再注册。
+- fields CRUD 与资源专用 archive/unarchive 操作已进入真实后端和正式 OpenAPI；旧 review 操作不再注册。

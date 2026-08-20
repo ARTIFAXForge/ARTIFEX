@@ -7,8 +7,6 @@ export type ResumeParseStatus =
   | 'failed'
   | 'cancelled'
 
-export type ResumeSkillReviewMode = 'manual' | 'skip'
-
 export type ResumeSkillResolutionStatus =
   | 'resolved'
   | 'needs_review'
@@ -21,6 +19,7 @@ export type ResumeSkillResolutionMethod =
   | 'normalized_name'
   | 'fuzzy'
   | 'manual_review'
+  | 'auto_created'
 
 export type ResumeJobSkillMapping = {
   skill_id: string
@@ -62,14 +61,12 @@ export type ResumeAccepted = {
   resume_id: string
   file_name: string
   parse_status: 'pending'
-  skill_review_mode: ResumeSkillReviewMode
 }
 
 export type ResumeDetail = {
   resume_id: string
   file_name: string
   parse_status: ResumeParseStatus
-  skill_review_mode: ResumeSkillReviewMode
   candidate_profile: CandidateProfile | null
   warnings: string[]
   failure: ResumeFailure | null
@@ -77,12 +74,10 @@ export type ResumeDetail = {
 
 export function parseResume(
   file: File,
-  skillReviewMode: ResumeSkillReviewMode = 'manual',
   signal?: AbortSignal,
 ): Promise<ResumeAccepted> {
   const body = new FormData()
   body.append('file', file, file.name)
-  body.append('skill_review_mode', skillReviewMode)
 
   return apiRequest<ResumeAccepted>('/resumes/parse', {
     method: 'POST',

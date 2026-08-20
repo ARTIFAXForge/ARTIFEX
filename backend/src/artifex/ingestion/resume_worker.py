@@ -11,6 +11,7 @@ from uuid import uuid4
 from loguru import logger
 
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
+from artifex.core.async_wait import wait_for_event
 from artifex.core.settings import Settings
 from artifex.extraction.resume import (
     ResumeExtractor,
@@ -79,7 +80,10 @@ class ResumeWorker:
                 claim = None
 
             if claim is None:
-                await self._wait_for_next_poll()
+                await wait_for_event(
+                    self._stop_event,
+                    timeout=self._poll_interval,
+                )
 
     async def _claim_next(self) -> ResumeParseClaim | None:
         async with self._session_factory() as session:
@@ -268,12 +272,5 @@ class ResumeWorker:
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()
-
-    async def _wait_for_next_poll(self) -> None:
-        try:
-            await asyncio.wait_for(self._stop_event.wait(), timeout=self._poll_interval)
-        except TimeoutError:
-            pass
-
 
 __all__ = ["ResumeWorker"]

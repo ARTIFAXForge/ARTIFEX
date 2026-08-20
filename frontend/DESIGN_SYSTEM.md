@@ -1,6 +1,6 @@
 # ARTIFEX AI 原生工作台设计与接口协作规范
 
-> 文档状态：`v2.3`，2026-08-13 已补充单动作资源页例外，并保留 Cookie Session 认证闭环、统一审核写入能力与登录页基线。
+> 文档状态：`v2.4`，2026-08-20 已移除旧资源审核模块，并保留 Cookie Session 认证闭环与登录页基线。
 >
 > 产品方向：以仓库冻结的 `ARTIFEX-WORKBENCH-BASELINE-V1`、ARTIFEX 真实业务对象和两张黑色后端流程图为唯一设计输入。远端前端及第三方产品界面自 2026-08-07 起只保留为历史研究记录，不再指导样式、结构或交互实现。
 >
@@ -175,7 +175,7 @@ Workspace（工作区 / 项目上下文）
    └─ Artifact（清洗结果、证据报告、图谱、评测等独立成果）
 ```
 
-`Session`、`Run`、`Approval` 是拟议 AI 编排对象，当前后端尚未实现。现有 `ImportTask`、`ReviewItem`、`AuditLog` 和 `GraphSnapshot` 只能作为过渡资源映射，不能直接改名冒充会话、运行时审批或完整事件流。
+`Session`、`Run`、`Approval` 是拟议 AI 编排对象，当前后端尚未实现。现有 `ImportTask`、`AuditLog` 和 `GraphSnapshot` 只能作为过渡资源映射，不能直接改名冒充会话、运行时审批或完整事件流。
 
 ### 4.2 产品表面
 
@@ -183,7 +183,7 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 
 1. **身份入口 `/`、`/login` 与 `/accept-invitation`**：根路径直接进入登录；登录与邀请接受沿用米黄浅色双栏、浅色媒体占位、绿色主按钮和中文文案，不设置公开 Landing、注册或找回密码等死入口。已认证但无 Workspace 时进入同一浅暖体系的首个组织创建页，而不是伪工作台。
 2. **AI 工作台 `/app`**：新建任务、继续会话、查看执行过程、证据与成果，是登录后的默认第一视角。
-3. **资源与运营后台**：数据源、领域、导入运行、审核、岗位、技能、图谱和评测等专业页面；共享壳与令牌，但按用户任务分别采用目录、运行流、知识卡、治理队列、时间线或查询画布。
+3. **资源与运营后台**：数据源、领域、导入运行、岗位、技能、图谱、审计和评测等专业页面；共享壳与令牌，但按用户任务分别采用目录、运行流、知识卡、时间线或查询画布。
 
 尚未实现的模块不应显示为正常可点击入口。可以隐藏，或在产品明确要求时以“规划中”禁用状态展示，但不得跳转到静态空壳。
 
@@ -218,7 +218,6 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 └─ 简历解析
 运行与治理
 ├─ 导入运行
-├─ 审核中心
 ├─ 审计日志
 └─ 评测（规划）
 洞察与成果
@@ -242,7 +241,6 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 | ImportTask 详情 | 右侧 Run Inspector 的过渡实现 |
 | 简历解析 | 独立证据资源页 + 可恢复解析详情；不伪造历史列表 |
 | 人岗匹配与学习路径 | 匹配诊断保留在分析资源页；改进建议与学习路径使用匹配上下文内的二级成果页和精确代次深链，不新增一级导航或伪造成果目录 |
-| 审核中心 | Approval Inbox；领域发布审核与运行时安全审批必须分开 |
 | 全部功能窗格 | 命令面板 |
 | 最近访问 | 真实 Session 上线后替换为会话历史；不可直接改名 |
 
@@ -311,7 +309,7 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 
 ### 5.4 主数据区
 
-- 先根据业务关系选择模式：数据源与领域用目录行，导入用运行卡，岗位/技能用知识对象卡，审核用队列，审计用时间线，图谱用控制区与结果画布。
+- 先根据业务关系选择模式：数据源与领域用目录行，导入用运行卡，岗位/技能用知识对象卡，审计用时间线，图谱用控制区与结果画布。
 - 领域对象字段少且同构，主要任务是扫描名称、稳定代码、定义边界和生命周期；桌面使用治理目录，移动端将同一信息顺序堆叠为单列对象。
 - 只有真正需要逐列比较大量同构记录时才使用表格；不以“后台页面”作为默认使用表格的理由。
 - 高频操作靠近对象主标识或页面目标，低频操作进入详情或次级区域。
@@ -510,7 +508,7 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 | `active` | 启用 |
 | `inactive` | 停用 |
 
-岗位版本、技能与领域统一使用以下审核状态；各页面必须复用相同中文标签与颜色语义：
+岗位版本、技能与领域仍可读以下历史兼容状态；各页面必须复用相同中文标签与颜色语义：
 
 | API 值 | 中文标签 | 颜色语义 |
 | --- | --- | --- |
@@ -521,7 +519,7 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 | `published` | 已发布 | 成功绿 |
 | `archived` | 已归档 | 中性灰 |
 
-领域页面承担 fields 的读取、创建和编辑：新建和编辑使用右侧表单抽屉，且只允许 `draft`/`rejected` 编辑。提交、通过、驳回、撤回、发布和归档统一归入独立审核中心。动作入口必须同时满足服务端 `allowed_actions` 与当前角色权限；transition 请求只发送 `action`、`expected_status` 和可选 `note`，`actor_id` 由后端从可信 principal 注入。`reject`、`archive` 必填 `note`，界面必须处理 `403`、`404`、`409` 与重复提交。
+领域页面承担 fields 的读取、创建和编辑：新建和编辑使用右侧表单抽屉，除归档状态外均可编辑；写入成功后由服务端直接发布。历史 `draft`、`needs_review`、`approved`、`rejected` 只用于兼容旧数据，不得重新生成审核入口。
 
 信任等级统一为：
 
@@ -592,7 +590,7 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 | `Session` | 任务会话 | 可恢复的任务上下文；不得用“最近访问”冒充 |
 | `Run` | 运行 | 一次有状态的执行；与领域 `ImportTask` 保持区分 |
 | `Step` / tool call | 执行步骤 | 显示真实工具、资源、状态和错误，不伪造过程 |
-| Runtime `Approval` | 执行审批 | 控制工具副作用；不得与内容发布 `ReviewItem` 混用 |
+| Runtime `Approval` | 执行审批 | 控制工具副作用；不得与历史资源生命周期状态混用 |
 | `Artifact` | 成果 | 可独立查看和复用的业务成果；普通聊天段落不称为成果 |
 | `Evidence` | 证据 | 必须可回到来源和片段，不能只显示置信度数字 |
 | `ImportTask` / `Task` | 导入任务 | 当前导入模块不要简称“作业” |
@@ -663,15 +661,14 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 | 范围 | 当前事实 | UI 规则 |
 | --- | --- | --- |
 | 正式 OpenAPI | 定义当前领域契约与规划能力 | 契约存在不等于部署可用；以 Router、集成测试与真实联调补证 |
-| 真实 FastAPI | 已包含 Cookie Session、工作区、领域资源、统一审核、简历解析、人岗匹配、建议与学习路径等当前页面所需能力 | 只有经过集成验证的能力才能显示为可用 |
-| 前端 | 已接入身份恢复、登录/登出、Owner 初始化、邀请接受、无 Workspace 账号创建首个组织、工作区、账号 SSO 绑定/解绑、简历解析、人岗匹配和主要资源页面；审核 transition 已开放 | 以 `frontend/README.md` 的具体接口与交互事实持续更新，不使用旧数量推断覆盖率；本地 Mock 闭环不等于真实部署通过 |
+| 真实 FastAPI | 已包含 Cookie Session、工作区、领域资源、简历解析、人岗匹配、建议与学习路径等当前页面所需能力；旧资源审核 Router 已移除 | 只有经过集成验证的能力才能显示为可用 |
+| 前端 | 已接入身份恢复、登录/登出、Owner 初始化、邀请接受、无 Workspace 账号创建首个组织、工作区、账号 SSO 绑定/解绑、简历解析、人岗匹配和主要资源页面；旧审核入口已删除 | 以 `frontend/README.md` 的具体接口与交互事实持续更新，不使用旧数量推断覆盖率；本地 Mock 闭环不等于真实部署通过 |
 | 规划接口 | 新岗位发现、岗位演化与评测等 | 仅可隐藏或标记“规划中” |
 | AI 编排 | Workspace 与身份已接入；Session、Message、Run Event、Artifact、运行时 Approval 与附件契约尚未落地 | 不得宣称已接入多轮 AI 工作台 |
 
 真实后端已经具备可以复用的领域能力：
 
 - `ImportTask` 五态、进度、消息、条目状态和错误，可作为导入运行卡与步骤卡。
-- `ReviewItem.allowed_actions` 与六态审核，可作为内容治理卡；它不是运行时工具安全审批。
 - `AuditLog` 记录业务变更，可作为审计引用；它不是完整运行事件流。
 - `ExtractionRun` 已持久化模型、提示词 / Schema 版本、耗时和错误，但当前没有公开 API，前端不可读取。
 - `GraphSnapshot` 可作为首批正式 Artifact；PostgreSQL 是事实库，Neo4j 是可重建的已发布图谱投影。
@@ -698,9 +695,9 @@ ARTIFEX 保留三类彼此清晰的产品表面：
 | Artifact | `GET /sessions/{id}/artifacts`、`GET /artifacts/{id}` | 图谱快照、导入报告、证据报告、岗位版本和评测成果 |
 | Identity / Policy | `GET /me`、`GET/PATCH /sessions/{id}/policy` | `read / write_draft / publish / external_call` 等权限 |
 
-建议数据模型使用独立 PostgreSQL 表：`ai_sessions`、`ai_messages`、`ai_runs`、`ai_run_steps`、`ai_run_events`、`ai_approvals`、`ai_artifacts`、`ai_attachments`。通过 `resource_type + resource_id` 引用现有 ImportTask、ExtractionRun、GraphSnapshot、ReviewItem 等领域事实，不复制事实数据，不把会话数据写进 Neo4j 或 Outbox。
+建议数据模型使用独立 PostgreSQL 表：`ai_sessions`、`ai_messages`、`ai_runs`、`ai_run_steps`、`ai_run_events`、`ai_approvals`、`ai_artifacts`、`ai_attachments`。通过 `resource_type + resource_id` 引用现有 ImportTask、ExtractionRun、GraphSnapshot 等领域事实，不复制事实数据，不把会话数据写进 Neo4j 或 Outbox。
 
-工具必须来自服务端固定注册表，例如 `import_job_postings`、`query_job_graph`、`create_graph_snapshot`、`read_job_evidence`、`transition_review_item`。客户端不得提交任意 URL、数据库查询或系统命令。
+工具必须来自服务端固定注册表，例如 `data_sources.create@1`、`import_job_postings`、`query_job_graph`、`create_graph_snapshot` 和 `read_job_evidence`。客户端不得提交任意 URL、数据库查询或系统命令。
 
 ### 9.8 状态机不可混用
 
@@ -719,7 +716,6 @@ Artifact: creating -> ready | failed -> superseded（可选）
 ```
 
 - `ImportTask.pending/running/succeeded/failed/cancelled` 可以过渡映射到 Run，但 UI 仍显示它是“JD 导入任务”。
-- `ReviewItem.draft/needs_review/approved/rejected/published/archived` 是业务内容生命周期，不能进入 Run 状态。
 - SSE 只负责增量更新；断线恢复必须先读取快照，再按 `sequence` 重放事件。
 - 前端不得用定时器伪造工具步骤、消息增量或进度。
 
@@ -736,7 +732,7 @@ Artifact: creating -> ready | failed -> superseded（可选）
 
 ### 9.10 身份、权限与数据安全
 
-- 用户身份和 `actor_id` 必须由可信认证上下文或服务端注入，不能让普通表单任意填写后执行审核 / 发布。当前审核已由后端从 Cookie Session principal 注入 `actor_id`，前端请求体不得包含该字段。
+- 用户身份必须由可信认证上下文或服务端注入，不能让普通表单任意填写操作者后执行发布、归档或其他写操作。
 - 会话、附件和 Artifact 默认私有；没有正式分享权限、撤销和审计契约前，不提供公开链接。
 - 岗位原文、简历和评测失败样本可能包含敏感信息。时间线默认展示摘要，原文按权限展开，导出前执行脱敏规则。
 - Runtime Approval 默认采用 `ask`；读取、写草稿、发布 / 归档、外部调用分别授权，不能用一个“自动接受全部”开关覆盖所有副作用。
@@ -748,7 +744,7 @@ Artifact: creating -> ready | failed -> superseded（可选）
 
 ### 10.0 已实现的界面基线
 
-当前 `/app` 已冻结为暖中性色任务工作台：紧凑左栏、中央任务输入与按需检查器构成默认首屏。数据源、导入、岗位、领域、技能、图谱、审核与审计均已在固定资源侧栏内完成独立页面重构。
+当前 `/app` 已冻结为暖中性色任务工作台：紧凑左栏、中央任务输入与按需检查器构成默认首屏。数据源、导入、岗位、领域、技能、图谱与审计均已在固定资源侧栏内完成独立页面重构。
 
 创建数据源、导入 JD 及资源编辑使用右侧任务抽屉，主页面保持浏览与判断上下文；抽屉提交继续调用原有真实接口，不复制第二套业务状态。
 
@@ -805,14 +801,10 @@ Artifact: creating -> ready | failed -> superseded（可选）
 
 移动端优先显示任务编号、状态、进度、数据源和更新时间，统计数据进入展开区或详情。
 
-### 10.6 审核中心
+### 10.6 审批边界
 
-- 审核中心位于“任务监控”，是岗位版本、技能和领域共用的独立页面，不作为任一领域详情的子页面。
-- 桌面端使用纵向治理队列，单条记录同时呈现审核对象、资源类型、状态、创建时间和服务端允许动作；移动端保持同一阅读顺序。
-- 资源类型与六态筛选直接请求 `GET /review-items`，筛选变化后回到第一页。
-- `allowed_actions` 是后端计算结果；动作只有同时满足 `allowed_actions` 与当前角色权限时才开放。
-- transition 请求体不得包含 `actor_id`，该身份由后端 principal 注入；`reject`、`archive` 必填 `note`，并覆盖 `403`、`404`、`409`、二次确认、刷新与提交防重。
-- 运行时安全审批必须使用独立的 Runtime Approval 契约，不能复用审核中心状态和文案。
+- 旧资源审核中心和简历技能候选审核已删除，资源写入通过校验后直接生效。
+- Agent Runtime Approval 属于独立的人类行动审批契约，不得复用历史资源状态或文案。
 
 ### 10.7 其他资源页面
 
@@ -838,7 +830,7 @@ Artifact: creating -> ready | failed -> superseded（可选）
 - 第三方 SSO 入口只在后端返回可用方式时展示；用户菜单的“账号与登录方式”面板只按服务端 `enabled/bound` 状态提供绑定/解绑，授权跳转必须匹配 provider 官方 HTTPS 主机、操作类型和有效期。
 - SSO 成功/错误回调应清理地址栏查询参数并显示明确中文反馈；绑定成功必须同时匹配短期 pending 上下文，并由服务端身份列表确认 `bound=true`。`sessionStorage` 只能临时协助回调路由，不能作为登录状态、身份归属或 OAuth state 的依据。
 - 邀请、首个组织创建和第三方 SSO 必须经真实 FastAPI、PostgreSQL、Cookie/CSRF、provider 回调和账号映射端到端验证后才能宣称生产可用；Mock、静态按钮或本地回调模拟都不是该结论的证据。
-- 登录表单在提交前校验必填、邮箱格式与密码规则，提交中防重复并保留可理解错误；审核写入能力依赖真实会话与服务端权限，而非本地假用户。
+- 登录表单在提交前校验必填、邮箱格式与密码规则，提交中防重复并保留可理解错误；业务写入能力依赖真实会话与服务端权限，而非本地假用户。
 - 后端没有多模型或运行策略契约前，不展示可交互模型选择器。
 - 需要视觉预留时使用禁用的“运行策略”区域，并明确“由服务端配置”；不得使用 Opus、Sonnet 等第三方模型名。
 
@@ -907,7 +899,6 @@ src/
 /app/resources/fields
 /app/resources/jobs/:jobId
 /app/runs/imports/:taskId?
-/app/reviews
 /app/artifacts/:artifactId
 ```
 
@@ -1029,7 +1020,7 @@ git diff --check
 1. **规范与事实冻结**：本规范按具体能力事实持续更新，不再维护易漂移的路径/操作总数；建立临时比赛需求追踪矩阵。
 2. **路由与工作台壳**：引入正式路由，拆分 `AppRouter`、`WorkbenchShell`、会话栏、任务画布和检查器；保留旧 `?section=` 兼容跳转。
 3. **精简默认首页**：旧 Dashboard 已从默认入口和源码移除，`/app` 固定为任务入口；运营概览等待按真实接口独立重建。
-4. **过渡集成**：把 ImportTask、条目、AuditLog、ReviewItem 和 GraphSnapshot 通过 adapter 呈现为运行、步骤、审计引用、内容审核和成果；保持原业务名称。
+4. **过渡集成**：把 ImportTask、条目、AuditLog 和 GraphSnapshot 通过 adapter 呈现为运行、步骤、审计引用和成果；保持原业务名称。
 5. **编排契约落地**：评审并实现 Session、Message、Run、Step/Event、Runtime Approval、Artifact 与身份权限；先 OpenAPI 和后端，再接 UI。
 6. **证据与比赛闭环**：补清洗证据、岗位抽取审核、新岗位 / 演化、图谱、简历匹配与评测，形成可复算演示链。
 7. **样式收敛**：迁移稳定后继续削减 `App.css` 与 `motion-theme.css` 中的重复覆盖，完成移动端、可访问性和性能回归。

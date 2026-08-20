@@ -35,7 +35,6 @@ describe('workspace location helpers', () => {
     assert.equal(getWorkspaceHref('fields'), '/app/resources/fields')
     assert.equal(getWorkspaceHref('skills'), '/app/resources/skills')
     assert.equal(getWorkspaceHref('graphs'), '/app/graphs')
-    assert.equal(getWorkspaceHref('reviews'), '/app/reviews')
     assert.equal(getWorkspaceHref('audit'), '/app/audit')
   })
 
@@ -143,19 +142,9 @@ describe('workspace location helpers', () => {
     )
   })
 
-  it('builds canonical history locations for navigation and review details', () => {
+  it('builds canonical history locations for navigation and details', () => {
     assert.equal(
-      getWorkspaceRouteHref(
-        { section: 'reviews' },
-        '?section=reviews&review_type=job_version&review_id=job%2F01',
-      ),
-      '/app/reviews?review_type=job_version&review_id=job%2F01',
-    )
-    assert.equal(
-      getWorkspaceRouteHref(
-        { section: 'dashboard' },
-        '?review_type=job_version&review_id=job%2F01',
-      ),
+      getWorkspaceRouteHref({ section: 'dashboard' }),
       '/app',
     )
     assert.equal(
@@ -225,7 +214,11 @@ describe('workspace location helpers', () => {
       section: 'agent',
     })
     assert.deepEqual(getWorkspaceRoute('/app', '?section=reviews'), {
-      section: 'reviews',
+      section: 'dashboard',
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/reviews'), {
+      section: 'dashboard',
+      isNotFound: true,
     })
     assert.deepEqual(getWorkspaceRoute('/app/runs/imports/task_01'), {
       section: 'imports',

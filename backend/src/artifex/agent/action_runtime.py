@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -14,6 +14,10 @@ from sqlalchemy.exc import IntegrityError
 from artifex.agent.action_integrity import (
     validate_data_source_create_action,
     validate_persisted_action_decision,
+)
+from artifex.agent.authorization import (
+    permissions_for_role,
+    positive_timestamp_revision,
 )
 from artifex.agent.contracts import (
     ActionDigestPayload,
@@ -44,7 +48,7 @@ from artifex.agent.tools.data_sources import (
 from artifex.agent.tools.execution import ToolActionPortError
 from artifex.agent.tools.spec import RegisteredTool
 from artifex.core.settings import Settings
-from artifex.identity.permissions import Permission, WorkspaceRole, role_has_permission
+from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
     DataSourceService,
@@ -600,14 +604,14 @@ class PostgresToolActionPort:
                 and run.workspace_id == self._settings.auth_dev_workspace_id
             )
             permissions = (
-                _permissions_for_role(
+                permissions_for_role(
                     WorkspaceRole.OWNER,
                     reviewer_can_run_agent=False,
                 )
                 if allowed
                 else ()
             )
-            epoch = _positive_timestamp_revision(workspace.updated_at)
+            epoch = positive_timestamp_revision(workspace.updated_at)
         elif run.created_by_actor_type == "user":
             user = await session.scalar(
                 select(User)
@@ -622,7 +626,7 @@ class PostgresToolActionPort:
                 )
                 .with_for_update()
             )
-            epoch = _positive_timestamp_revision(
+            epoch = positive_timestamp_revision(
                 workspace.updated_at,
                 user.updated_at if user is not None else None,
                 membership.updated_at if membership is not None else None,
@@ -634,13 +638,13 @@ class PostgresToolActionPort:
                 except ValueError:
                     pass
                 else:
-                    permissions = _permissions_for_role(
+                    permissions = permissions_for_role(
                         role,
                         reviewer_can_run_agent=workspace.reviewer_can_run_agent,
                     )
         else:
             permissions = ()
-            epoch = _positive_timestamp_revision(workspace.updated_at)
+            epoch = positive_timestamp_revision(workspace.updated_at)
         missing = set(required).difference(permissions)
         if missing:
             raise ToolActionPortError(
@@ -870,32 +874,6 @@ def _receipt_authorization(
         "permissions": [item.value for item in live.permissions],
         "workspace_authz_epoch": live.epoch,
     }
-
-
-def _permissions_for_role(
-    role: WorkspaceRole,
-    *,
-    reviewer_can_run_agent: bool,
-) -> tuple[Permission, ...]:
-    return tuple(
-        permission
-        for permission in Permission
-        if role_has_permission(
-            role,
-            permission,
-            reviewer_can_run_agent=reviewer_can_run_agent,
-        )
-    )
-
-
-def _positive_timestamp_revision(*values: datetime | None) -> int:
-    revisions = [1]
-    for value in values:
-        if value is None:
-            continue
-        aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-        revisions.append(max(1, int(aware.timestamp() * 1_000_000)))
-    return max(revisions)
 
 
 def _new_id(prefix: str) -> str:

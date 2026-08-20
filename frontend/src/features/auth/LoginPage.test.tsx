@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe('LoginPage SSO callback recovery', () => {
   it('shows an SSO error while unavailable and clears only callback parameters', async () => {
-    const safeRedirect = '/app/reviews?status=needs_review'
+    const safeRedirect = '/app/audit?resource_type=job_version'
     const search = new URLSearchParams({
       sso_result: 'error',
       operation: 'login',

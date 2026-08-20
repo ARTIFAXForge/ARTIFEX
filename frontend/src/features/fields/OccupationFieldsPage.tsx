@@ -131,7 +131,7 @@ export function OccupationFieldsPage({
     let message = `领域“${field.display_name}”的信息已更新`
 
     if (editor?.mode === 'create') {
-      message = `领域“${field.display_name}”已创建为草稿`
+      message = `领域“${field.display_name}”已创建并发布`
     }
 
     setEditor(null)
@@ -148,7 +148,7 @@ export function OccupationFieldsPage({
         headingId="occupation-fields-heading"
         eyebrow="Knowledge taxonomy"
         title="领域字典"
-        description="用稳定代码组织岗位知识边界；编辑显示信息，生命周期状态交由统一审核。"
+        description="用稳定代码组织岗位知识边界；创建和编辑由服务端直接发布。"
         actions={
           canEdit ? (
             <button
@@ -270,7 +270,7 @@ export function OccupationFieldsPage({
             <div className="field-directory__empty">
               <ResourceEmpty
                 title="当前阶段没有领域"
-                description={canEdit ? '切换生命周期，或新建一个领域草稿。' : '切换生命周期后重试。'}
+                description={canEdit ? '切换生命周期，或新建一个领域。' : '切换生命周期后重试。'}
                 action={
                   canEdit ? (
                     <button

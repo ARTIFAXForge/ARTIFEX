@@ -13,6 +13,7 @@ from loguru import logger
 from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.core.async_wait import wait_for_event
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -104,7 +105,10 @@ class GraphSyncWorker:
                     processed_event = False
 
                 if not processed_event:
-                    await self._wait_for_next_poll()
+                    await wait_for_event(
+                        self._stop_event,
+                        timeout=self._poll_interval,
+                    )
         finally:
             logger.info("Graph sync worker stopped")
 
@@ -533,16 +537,6 @@ class GraphSyncWorker:
     def _retry_delay(self, retry_count: int) -> timedelta:
         seconds = min(self._retry_base * (2**retry_count), self._retry_max)
         return timedelta(seconds=seconds)
-
-    async def _wait_for_next_poll(self) -> None:
-        try:
-            await asyncio.wait_for(
-                self._stop_event.wait(),
-                timeout=self._poll_interval,
-            )
-        except TimeoutError:
-            pass
-
 
 def _required_string(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)

@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.api.schemas.field import FieldCode
-from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
+from artifex.models.enums import JobLevel, ReviewStatus
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -177,56 +177,8 @@ class JobNoteMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class SkillSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    skill_id: str
-    skill_name: str
-    normalized_name: str
-    category: SkillCategory
-    status: ReviewStatus
-
-
-class SkillDetail(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    skill_id: str
-    skill_name: str
-    normalized_name: str
-    category: SkillCategory
-    description: str | None = None
-    aliases: list[str] = []
-    status: ReviewStatus
-    merged_into_skill_id: str | None = None
-
-
-class CreateSkillRequest(BaseModel):
-    skill_name: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-    ]
-    category: SkillCategory
-    description: NonEmptyString | None = None
-    aliases: list[str] = []
-
-
-class SkillPage(BaseModel):
-    items: list[SkillSummary]
-    page: int = Field(ge=1)
-    page_size: int = Field(ge=1, le=100)
-    total: int = Field(ge=0)
-    has_next: bool
-
-
-class SkillListResponse(BaseModel):
-    success: Literal[True]
-    data: SkillPage
-    error: None
-    meta: ApiMeta
-
-
 __all__ = [
     "CreateJobRequest",
-    "CreateSkillRequest",
     "JobDetail",
     "JobDetailResponse",
     "JobListResponse",
@@ -238,9 +190,5 @@ __all__ = [
     "JobSkill",
     "JobSkillInput",
     "JobSummary",
-    "SkillDetail",
-    "SkillListResponse",
-    "SkillPage",
-    "SkillSummary",
     "UpdateJobRequest",
 ]

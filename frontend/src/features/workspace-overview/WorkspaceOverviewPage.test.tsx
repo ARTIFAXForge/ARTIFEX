@@ -5,14 +5,12 @@ import { getDataSources } from '../data-sources/api'
 import { getHealth } from '../health/api'
 import { getImportTasks } from '../imports/api'
 import { getJobs } from '../jobs/api'
-import { getReviewItems } from '../reviews/api'
 import { WorkspaceOverviewPage } from './WorkspaceOverviewPage'
 
 vi.mock('../data-sources/api', () => ({ getDataSources: vi.fn() }))
 vi.mock('../health/api', () => ({ getHealth: vi.fn() }))
 vi.mock('../imports/api', () => ({ getImportTasks: vi.fn() }))
 vi.mock('../jobs/api', () => ({ getJobs: vi.fn() }))
-vi.mock('../reviews/api', () => ({ getReviewItems: vi.fn() }))
 
 const importTask = {
   task_id: 'task_01',
@@ -50,13 +48,6 @@ describe('WorkspaceOverviewPage', () => {
       total: 18,
       has_next: true,
     })
-    vi.mocked(getReviewItems).mockResolvedValue({
-      items: [],
-      page: 1,
-      page_size: 1,
-      total: 3,
-      has_next: true,
-    })
     vi.mocked(getImportTasks).mockResolvedValue({
       items: [importTask],
       page: 1,
@@ -80,7 +71,6 @@ describe('WorkspaceOverviewPage', () => {
       expect(screen.getByText('服务在线')).toBeInTheDocument()
       expect(screen.getByText('6 个')).toBeInTheDocument()
       expect(screen.getByText('18 个')).toBeInTheDocument()
-      expect(screen.getByText('3 项')).toBeInTheDocument()
     })
     expect(screen.getByText('后端工程师岗位导入')).toBeInTheDocument()
   })
@@ -115,6 +105,6 @@ describe('WorkspaceOverviewPage', () => {
     expect(screen.queryByRole('button', { name: /打开 Agent 预览/ })).not.toBeInTheDocument()
     expect(screen.getByText(/当前角色没有 Agent 运行权限/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /简历解析/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /技能复核/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /技能库/ })).toBeInTheDocument()
   })
 })

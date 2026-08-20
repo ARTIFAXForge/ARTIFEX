@@ -41,7 +41,6 @@ import {
   type CandidateProfile,
   type CandidateResumeSkill,
   type ResumeDetail,
-  type ResumeSkillReviewMode,
 } from './api'
 import {
   collectResumeWarnings,
@@ -53,7 +52,6 @@ import {
   resumeParseStatusLabels,
   resumeSkillResolutionMethodLabels,
   resumeSkillResolutionStatusLabels,
-  resumeSkillReviewModeLabels,
   sortResumeSkillsForReview,
 } from './resumePresentation'
 import './ResumesPage.css'
@@ -143,8 +141,6 @@ type ResumesPageProps = {
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
   onStartMatch?: (resumeId: string) => void
-  /** Omitted when the current role lacks catalog.read on the review queue. */
-  onOpenSkillReviews?: () => void
   onUploadPendingChange?: (isPending: boolean) => void
 }
 
@@ -927,7 +923,6 @@ function ResumeObjectHeader({
                 结构版本 <code>{detail.candidate_profile.schema_version}</code>
               </span>
             )}
-            {detail && <span>{resumeSkillReviewModeLabels[detail.skill_review_mode]}</span>}
           </div>
           {detail?.parse_status === 'succeeded' && (
             <span className="sr-only" role="status" aria-live="polite">
@@ -1113,7 +1108,6 @@ function ResumeResult({
   onRefresh,
   onDelete,
   onStartMatch,
-  onOpenSkillReviews,
 }: {
   state: ActiveResumeDetailState
   uploadNotice: string | null
@@ -1129,10 +1123,7 @@ function ResumeResult({
   onRefresh: () => void
   onDelete: (detail: ResumeDetail) => void
   onStartMatch?: (resumeId: string) => void
-  onOpenSkillReviews?: () => void
 }) {
-  const detail = state.status === 'success' ? state.data : null
-
   return (
     <div className="resume-result-content">
       <ResumeObjectHeader
@@ -1171,30 +1162,6 @@ function ResumeResult({
             <ResumeSummaryContent state={state} />
           </section>
 
-          {detail && (
-            <section className="resume-side__block resume-side__block--settings">
-              <h3>解析设置</h3>
-              <div className="resume-side__setting">
-                <ShieldCheck size={15} aria-hidden="true" />
-                <strong>{resumeSkillReviewModeLabels[detail.skill_review_mode]}</strong>
-              </div>
-              <p className="resume-side__copy">
-                {detail.skill_review_mode === 'manual'
-                  ? '识别为待审核的新技能会进入候选队列，可由具备权限的人员后续复核。'
-                  : '本次解析跳过新技能候选的人工复核流程。'}
-              </p>
-              {detail.skill_review_mode === 'manual' && onOpenSkillReviews && (
-                <button
-                  className="rw-button rw-button--quiet"
-                  type="button"
-                  onClick={onOpenSkillReviews}
-                >
-                  打开技能复核队列
-                </button>
-              )}
-            </section>
-          )}
-
           <section className="resume-side__block resume-side__block--upload">
             <h3>上传新的简历</h3>
             {uploadArea}
@@ -1216,13 +1183,10 @@ export function ResumesPage({
   onResumeSelected,
   onResumeClosed,
   onStartMatch,
-  onOpenSkillReviews,
   onUploadPendingChange,
 }: ResumesPageProps) {
   const activeResumeId = initialResumeId?.trim() || null
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [skillReviewMode, setSkillReviewMode] =
-    useState<ResumeSkillReviewMode>('manual')
   const [uploadState, setUploadState] = useState<UploadState>({ status: 'idle' })
   const [uploadNotice, setUploadNotice] = useState<ResumeNotice | null>(null)
   const [deletedNotice, setDeletedNotice] = useState<ResumeNotice | null>(null)
@@ -1233,7 +1197,6 @@ export function ResumesPage({
   const [dragContextAtStart, setDragContextAtStart] =
     useState<ResumeDragContext | null>(null)
   const [isOpenByIdVisible, setIsOpenByIdVisible] = useState(false)
-  const [reviewModeOpenFor, setReviewModeOpenFor] = useState<string | null>(null)
   const [resumeIdDraft, setResumeIdDraft] = useState<ResumeIdDraft | null>(null)
   const [resumeIdInputError, setResumeIdInputError] = useState<ResumeNotice | null>(null)
   const [detailState, setDetailState] = useState<ResumeDetailState>(
@@ -1244,7 +1207,6 @@ export function ResumesPage({
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [isDeleting, setIsDeleting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const reviewModeInputRef = useRef<HTMLInputElement>(null)
   const resumeIdInputRef = useRef<HTMLInputElement>(null)
   const resumeIdToggleRef = useRef<HTMLButtonElement>(null)
   const restoreResumeIdToggleFocusRef = useRef(false)
@@ -1658,18 +1620,13 @@ export function ResumesPage({
     onUploadPendingChange?.(true)
 
     try {
-      const accepted = await parseResume(
-        selectedFile,
-        skillReviewMode,
-        controller.signal,
-      )
+      const accepted = await parseResume(selectedFile, controller.signal)
       setUploadState({ status: 'idle' })
       setUploadNotice({
         resumeId: accepted.resume_id,
         message: `“${accepted.file_name}”已进入解析队列。`,
       })
       setSelectedFile(null)
-      setReviewModeOpenFor(null)
       setIsOpenByIdVisible(false)
       setResumeIdDraft(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -1708,7 +1665,6 @@ export function ResumesPage({
     }
     setResumeIdInputError(null)
     setDragContextAtStart(null)
-    setReviewModeOpenFor(null)
     setUploadNotice(null)
     setDeletedNotice(null)
     setDeleteError(null)
@@ -1829,64 +1785,6 @@ export function ResumesPage({
     )
   }
 
-  function renderReviewMode() {
-    return (
-      <fieldset className="resume-review-mode">
-        <legend>新技能处理</legend>
-        <label>
-          <input
-            type="radio"
-            name="skill_review_mode"
-            value="manual"
-            ref={skillReviewMode === 'manual' ? reviewModeInputRef : undefined}
-            checked={skillReviewMode === 'manual'}
-            disabled={isUploadFormLocked}
-            onChange={() => setSkillReviewMode('manual')}
-          />
-          <span>
-            <strong>人工复核</strong>
-            <small>服务端会保留待审核候选；当前页只展示状态，推荐。</small>
-          </span>
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="skill_review_mode"
-            value="skip"
-            ref={skillReviewMode === 'skip' ? reviewModeInputRef : undefined}
-            checked={skillReviewMode === 'skip'}
-            disabled={isUploadFormLocked}
-            onChange={() => setSkillReviewMode('skip')}
-          />
-          <span>
-            <strong>仅解析</strong>
-            <small>跳过新技能候选的人工复核流程。</small>
-          </span>
-        </label>
-      </fieldset>
-    )
-  }
-
-  function renderReviewToggle() {
-    const isSkip = skillReviewMode === 'skip'
-    return (
-      <p className="resume-hero__opts" aria-live="polite">
-        {isSkip
-          ? '本次解析将跳过新技能的人工复核'
-          : '新技能默认保留为待人工复核候选'}
-        <span aria-hidden="true"> · </span>
-        <button
-          className="resume-hero__text"
-          type="button"
-          disabled={isUploadFormLocked}
-          onClick={() => setSkillReviewMode(isSkip ? 'manual' : 'skip')}
-        >
-          {isSkip ? '改回人工复核' : '改为仅解析'}
-        </button>
-      </p>
-    )
-  }
-
   function renderUploadError() {
     return uploadState.status === 'error'
       ? <p className="resume-form-error" role="alert">{uploadState.message}</p>
@@ -1955,30 +1853,6 @@ export function ResumesPage({
           {renderSelectedFile()}
           {renderUploadError()}
           {selectedFile && renderUploadSubmit()}
-
-          {reviewModeOpenFor === activeResumeId
-            ? renderReviewMode()
-            : (
-                <div className="resume-review-summary">
-                  <span>
-                    新技能处理
-                    <strong>{resumeSkillReviewModeLabels[skillReviewMode]}</strong>
-                  </span>
-                  <button
-                    className="rw-button rw-button--quiet"
-                    type="button"
-                    disabled={isUploadFormLocked}
-                    onClick={() => {
-                      setReviewModeOpenFor(activeResumeId)
-                      window.requestAnimationFrame(() => {
-                        reviewModeInputRef.current?.focus()
-                      })
-                    }}
-                  >
-                    更改
-                  </button>
-                </div>
-              )}
         </form>
         {renderPrivacyNote()}
       </>
@@ -2157,7 +2031,6 @@ export function ResumesPage({
                 <p className="resume-hero__meta" id="resume-hero-meta">
                   PDF · DOCX · TXT · MD，文本文件需使用 UTF-8；仅上传已获授权的文件，原文件与结果保存在当前工作区。
                 </p>
-                {renderReviewToggle()}
               </form>
             </div>
           ) : visibleDetailState ? (
@@ -2214,7 +2087,6 @@ export function ResumesPage({
                   }}
                   onDelete={openDeleteDialog}
                   onStartMatch={onStartMatch}
-                  onOpenSkillReviews={onOpenSkillReviews}
                 />
               </section>
             </div>

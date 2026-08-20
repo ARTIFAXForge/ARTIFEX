@@ -495,7 +495,7 @@ export function JobsPage({
         (listState.data.items.length === 0 ? (
           <ResourceEmpty
             title="暂无符合条件的岗位"
-            description={canEdit ? '调整筛选条件，或创建首个岗位草稿。' : '调整筛选条件后重试。'}
+            description={canEdit ? '调整筛选条件，或创建首个岗位。' : '调整筛选条件后重试。'}
             action={canEdit ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsCreating(true)}><Plus size={16} aria-hidden="true" />新建岗位</button> : undefined}
           />
         ) : (
@@ -544,7 +544,7 @@ export function JobsPage({
 
       {isCreating && (
         <JobDialog labelledBy="create-job-heading" onClose={() => setIsCreating(false)}>
-          <header><div><small>岗位草稿</small><h3 id="create-job-heading">新建岗位</h3></div><button type="button" onClick={() => setIsCreating(false)} aria-label="关闭">×</button></header>
+          <header><div><small>岗位定义</small><h3 id="create-job-heading">新建岗位</h3></div><button type="button" onClick={() => setIsCreating(false)} aria-label="关闭">×</button></header>
           <form onSubmit={handleCreate}>
             {mutationError && <p className="jobs-page__error" role="alert">{mutationError}</p>}
             <label>岗位名称<input name="job_name" autoFocus required /></label>
@@ -556,7 +556,7 @@ export function JobsPage({
             <label>必需技能关系（JSON，可选）<textarea name="required_skills" rows={6} placeholder={'[{"skill_id":"skill_python","weight":0.8,"confidence":0.9,"evidence_ids":["ev_1"]}]'} /></label>
             <label>优选技能关系（JSON，可选）<textarea name="preferred_skills" rows={6} placeholder="每项同样必须携带真实 evidence_ids" /></label>
             <p className="jobs-page__contract-note">技能关系会按运行时契约校验；不填写时不会生成任何伪技能或证据。</p>
-            <footer><button type="button" onClick={() => setIsCreating(false)}>取消</button><button type="submit" className="jobs-page__primary" disabled={publishedFields.length === 0}>创建草稿</button></footer>
+            <footer><button type="button" onClick={() => setIsCreating(false)}>取消</button><button type="submit" className="jobs-page__primary" disabled={publishedFields.length === 0}>创建岗位</button></footer>
           </form>
         </JobDialog>
       )}

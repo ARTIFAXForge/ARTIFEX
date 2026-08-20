@@ -35,21 +35,20 @@ describe('resume API', () => {
         resume_id: 'resume_01',
         file_name: 'candidate.pdf',
         parse_status: 'pending',
-        skill_review_mode: 'manual',
       }, 202)
     }) as typeof fetch
 
     const file = new File(['resume'], 'candidate.pdf', {
       type: 'application/pdf',
     })
-    const accepted = await parseResume(file, 'manual')
+    const accepted = await parseResume(file)
 
     assert.equal(requestedUrl, '/api/v1/resumes/parse')
     assert.equal(requestedInit?.method, 'POST')
     assert.ok(requestedInit?.body instanceof FormData)
     assert.equal(new Headers(requestedInit?.headers).get('Content-Type'), null)
     const body = requestedInit?.body as FormData
-    assert.equal(body.get('skill_review_mode'), 'manual')
+    assert.equal(body.has('skill_review_mode'), false)
     const uploadedFile = body.get('file')
     assert.ok(uploadedFile instanceof File)
     assert.equal(uploadedFile.name, 'candidate.pdf')
@@ -64,7 +63,6 @@ describe('resume API', () => {
         resume_id: '简历/01',
         file_name: 'candidate.txt',
         parse_status: 'running',
-        skill_review_mode: 'skip',
         candidate_profile: null,
         warnings: [],
         failure: null,
