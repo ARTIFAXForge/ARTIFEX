@@ -15,11 +15,15 @@ from artifex.extraction.revisions import (
     upgrade_payload,
 )
 from artifex.models.enums import ReviewStatus
-from artifex.models.extraction import ExtractionRevision
+from artifex.models.extraction import (
+    ExtractionRevision,
+    ExtractionRevisionIdempotency,
+)
 from artifex.models.job import Job, JobVersion
 from artifex.models.occupation_field import OccupationField
 from artifex.models.skill import Skill
 from artifex.ontology.extraction_revision import (
+    ExtractionMutationResult,
     ExtractionRevisionConflictError,
     ExtractionRevisionService,
     ExtractionValidationError,
@@ -257,6 +261,127 @@ def test_human_noop_is_idempotent_and_does_not_emit_side_effects() -> None:
     repository.add_idempotency.assert_called_once()
     audit.record_extraction_revision.assert_not_called()
     outbox.enqueue_extraction_revision_changed.assert_not_called()
+
+
+def test_idempotency_replay_returns_original_job_version_snapshot() -> None:
+    session = MagicMock()
+    original_revision = ExtractionRevision(
+        revision_id="exrev_original",
+        job_id="job_1",
+        resource_type="job",
+        resource_id="job_1",
+        revision_no=2,
+        source="human",
+        payload=normalize_payload(payload()),
+        payload_digest=payload_digest(payload()),
+        schema_version=CURRENT_EXTRACTION_SCHEMA_VERSION,
+        normalizer_version="extraction-normalizer/1.0",
+        diff_version="extraction-diff/1.0",
+        diff_summary="人工修改。",
+    )
+    session.scalar = AsyncMock(
+        side_effect=[original_revision, original_revision]
+    )
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock(
+        return_value=Job(
+            job_id="job_1",
+            job_number="JOB-000001",
+            normalized_name="python_engineer",
+            field="software_development",
+            level="senior",
+            status="published",
+            current_version=3,
+        )
+    )
+    repository.get_current_job_version = AsyncMock(
+        return_value=JobVersion(
+            job_version_id="jobv_latest",
+            job_id="job_1",
+            version=3,
+            job_name="最新岗位",
+            definition="最新定义",
+            confidence=0.9,
+            review_status="published",
+        )
+    )
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    request_digest = service._request_digest(
+        normalize_payload(payload()),
+        expected_revision_no=1,
+        expected_revision_id=None,
+        source="human",
+        change_reason="人工修订",
+        restored_from_revision_id=None,
+    )
+    repository.get_idempotency = AsyncMock(
+        return_value=ExtractionRevisionIdempotency(
+            request_id="exreq_original",
+            job_id="job_1",
+            idempotency_key="request-1",
+            request_digest=request_digest,
+            revision_id="exrev_original",
+            changed=True,
+            response={
+                "changed": True,
+                "revision_id": "exrev_original",
+                "current_revision_id": "exrev_original",
+                "revision_no": 2,
+                "job_version_id": "jobv_original",
+            },
+        )
+    )
+
+    result = asyncio.run(
+        service.create_human_revision(
+            job_id="job_1",
+            payload=payload(),
+            expected_revision_no=1,
+            idempotency_key="request-1",
+            change_reason="人工修订",
+            actor_id="user_1",
+        )
+    )
+
+    assert result.revision is original_revision
+    assert result.current is original_revision
+    assert result.job_version_id == "jobv_original"
+
+
+def test_idempotency_record_persists_job_version_snapshot() -> None:
+    revision = ExtractionRevision(
+        revision_id="exrev_2",
+        job_id="job_1",
+        resource_type="job",
+        resource_id="job_1",
+        revision_no=2,
+        source="human",
+        payload=normalize_payload(payload()),
+        payload_digest=payload_digest(payload()),
+        schema_version=CURRENT_EXTRACTION_SCHEMA_VERSION,
+        normalizer_version="extraction-normalizer/1.0",
+        diff_version="extraction-diff/1.0",
+        diff_summary="人工修改。",
+    )
+
+    record = ExtractionRevisionService._idempotency_record(
+        job_id="job_1",
+        idempotency_key="request-1",
+        request_digest="digest",
+        result=ExtractionMutationResult(
+            changed=True,
+            current=revision,
+            revision=revision,
+            job_version_id="jobv_2",
+        ),
+    )
+
+    assert record.response["job_version_id"] == "jobv_2"
 
 
 def test_human_write_fails_closed_on_stale_if_match() -> None:

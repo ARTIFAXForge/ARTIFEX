@@ -308,12 +308,17 @@ class ExtractionRevisionService:
                 current = original_current or await self._repository.get_current_revision(
                     job_id
                 )
+                original_job_version_id = existing_request.response.get(
+                    "job_version_id"
+                )
                 return ExtractionMutationResult(
                     changed=existing_request.changed,
                     current=current,
                     revision=revision,
                     job_version_id=(
-                        current_job_version.job_version_id
+                        original_job_version_id
+                        if isinstance(original_job_version_id, str)
+                        else current_job_version.job_version_id
                         if current_job_version is not None
                         else None
                     ),
@@ -726,6 +731,7 @@ class ExtractionRevisionService:
                     result.current.revision_id if result.current is not None else None
                 ),
                 "revision_no": revision_no,
+                "job_version_id": result.job_version_id,
             },
         )
 
