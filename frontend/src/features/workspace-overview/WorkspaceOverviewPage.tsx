@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Bot,
   BriefcaseBusiness,
-  CheckSquare,
   Clock3,
   Database,
   FileText,
@@ -27,7 +26,6 @@ import {
   type ImportTaskSummary,
 } from '../imports/api'
 import { getJobs } from '../jobs/api'
-import { getReviewItems } from '../reviews/api'
 import './WorkspaceOverviewPage.css'
 
 type Loadable<T> =
@@ -39,7 +37,6 @@ type OverviewSnapshot = {
   health: Loadable<'online'>
   dataSources: Loadable<number>
   jobs: Loadable<number>
-  pendingReviews: Loadable<number>
   imports: Loadable<ImportTaskPage>
 }
 
@@ -69,7 +66,6 @@ const initialSnapshot: OverviewSnapshot = {
   health: { status: 'loading' },
   dataSources: { status: 'loading' },
   jobs: { status: 'loading' },
-  pendingReviews: { status: 'loading' },
   imports: { status: 'loading' },
 }
 
@@ -91,11 +87,10 @@ const workflows: WorkflowDefinition[] = [
     id: 'candidates',
     eyebrow: '候选人对象',
     title: '候选人工作流',
-    description: '保留简历证据，完成人工复核，再进入人岗匹配。',
+    description: '保留简历证据，查看技能提取结果，再进入人岗匹配。',
     icon: FileUser,
     steps: [
       { section: 'resumes', label: '简历解析', icon: FileUser },
-      { section: 'resume-skill-reviews', label: '技能复核', icon: CheckSquare },
       { section: 'matching', label: '人岗匹配', icon: Sparkles },
     ],
   },
@@ -108,7 +103,6 @@ const workflows: WorkflowDefinition[] = [
     steps: [
       { section: 'fields', label: '领域字典', icon: FileText },
       { section: 'skills', label: '技能库', icon: Sparkles },
-      { section: 'reviews', label: '审核队列', icon: CheckSquare },
       { section: 'audit', label: '审计记录', icon: Clock3 },
     ],
   },
@@ -255,14 +249,8 @@ export function WorkspaceOverviewPage({
       settle(getHealth(controller.signal)),
       settle(getDataSources({ page: 1, pageSize: 1, signal: controller.signal })),
       settle(getJobs({ page: 1, pageSize: 1, signal: controller.signal })),
-      settle(getReviewItems({
-        page: 1,
-        pageSize: 1,
-        status: 'needs_review',
-        signal: controller.signal,
-      })),
       settle(getImportTasks({ page: 1, pageSize: 4, signal: controller.signal })),
-    ]).then(([health, dataSources, jobs, pendingReviews, imports]) => {
+    ]).then(([health, dataSources, jobs, imports]) => {
       if (controller.signal.aborted) return
       setSnapshot({
         health: health.status === 'success'
@@ -274,9 +262,6 @@ export function WorkspaceOverviewPage({
         jobs: jobs.status === 'success'
           ? { status: 'success', value: jobs.value.total }
           : jobs,
-        pendingReviews: pendingReviews.status === 'success'
-          ? { status: 'success', value: pendingReviews.value.total }
-          : pendingReviews,
         imports,
       })
     })
@@ -309,7 +294,6 @@ export function WorkspaceOverviewPage({
         <Fact label="服务状态" state={snapshot.health} />
         <Fact label="数据源" state={snapshot.dataSources} suffix=" 个" />
         <Fact label="岗位" state={snapshot.jobs} suffix=" 个" />
-        <Fact label="待审核" state={snapshot.pendingReviews} suffix=" 项" />
       </div>
 
       <div className="workspace-overview__layout">

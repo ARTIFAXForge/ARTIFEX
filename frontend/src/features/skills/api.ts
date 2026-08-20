@@ -1,5 +1,5 @@
-import { apiRequest } from '../../api/client'
-import { buildSkillsListPath } from './skillLogic'
+import { apiRequest } from '../../api/client.ts'
+import { buildSkillsListPath } from './skillLogic.ts'
 import type {
   CreateSkillInput,
   GetSkillsOptions,
@@ -7,7 +7,7 @@ import type {
   MergeSkillsResult,
   SkillMutationResult,
   SkillPage,
-} from './types'
+} from './types.ts'
 
 export type {
   CreateSkillInput,
@@ -21,7 +21,19 @@ export type {
   SkillRequestErrorHandler,
   SkillRequestOperation,
   SkillReviewStatus,
-} from './types'
+} from './types.ts'
+
+export type SkillArchiveResult = {
+  resource_type: 'skill'
+  resource_id: string
+  status: 'archived'
+}
+
+export type SkillUnarchiveResult = {
+  resource_type: 'skill'
+  resource_id: string
+  status: 'published' | 'active'
+}
 
 export function getSkills(
   options: GetSkillsOptions = {},
@@ -51,4 +63,24 @@ export function mergeSkills(
     body: JSON.stringify(input),
     signal,
   })
+}
+
+export function archiveSkill(
+  skillId: string,
+  signal?: AbortSignal,
+): Promise<SkillArchiveResult> {
+  return apiRequest<SkillArchiveResult>(
+    `/skills/${encodeURIComponent(skillId)}/archive`,
+    { method: 'POST', signal },
+  )
+}
+
+export function unarchiveSkill(
+  skillId: string,
+  signal?: AbortSignal,
+): Promise<SkillUnarchiveResult> {
+  return apiRequest<SkillUnarchiveResult>(
+    `/skills/${encodeURIComponent(skillId)}/unarchive`,
+    { method: 'POST', signal },
+  )
 }

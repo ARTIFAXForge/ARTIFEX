@@ -400,10 +400,6 @@
   animation: task-workbench-file-lift 520ms cubic-bezier(0.22, 0.8, 0.32, 1) 1;
 }
 
-.task-workbench__nav-link--reviews:hover .task-workbench__nav-icon {
-  animation: task-workbench-check-pop 520ms cubic-bezier(0.22, 0.8, 0.32, 1) 1;
-}
-
 @keyframes task-workbench-sparkle-fill {
   0% {
     fill: transparent;

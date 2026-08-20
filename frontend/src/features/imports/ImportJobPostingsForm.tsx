@@ -33,10 +33,8 @@ type AcceptedResult = {
 
 const BATCH_TEMPLATE = `[
   {
-    "title": "AI 应用工程师",
-    "raw_text": "岗位职责和任职要求",
-    "company": "示例公司",
-    "location": "深圳",
+    "external_id": "source-job-001",
+    "raw_jd": "岗位名称：AI 应用工程师\n岗位职责和任职要求",
     "url": "https://example.com/jobs/1",
     "published_at": "2026-07-20T09:00:00+08:00"
   }
@@ -353,7 +351,7 @@ function getErrorMessage(
   }
 
   if (error instanceof TypeError) {
-    return '无法连接数据服务，请确认共享 Mock 或后端服务已启动'
+    return '无法连接数据服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {
@@ -369,10 +367,7 @@ export function ImportJobPostingsForm({
 }: ImportJobPostingsFormProps) {
   const [mode, setMode] = useState<ImportMode>('single')
   const [externalId, setExternalId] = useState(createExternalId)
-  const [title, setTitle] = useState('')
-  const [company, setCompany] = useState('')
-  const [location, setLocation] = useState('')
-  const [rawText, setRawText] = useState('')
+  const [rawJd, setRawJd] = useState('')
   const [url, setUrl] = useState('')
   const [publishedAt, setPublishedAt] = useState('')
   const [batchText, setBatchText] = useState('')
@@ -449,28 +444,22 @@ export function ImportJobPostingsForm({
 
   function getSingleItem(): RawJobPostingInput | null {
     const normalizedExternalId = externalId.trim()
-    const normalizedTitle = title.trim()
-    const normalizedCompany = company.trim()
-    const normalizedLocation = location.trim()
-    const normalizedRawText = rawText.trim()
+    const normalizedRawJd = rawJd.trim()
     const normalizedUrl = url.trim()
 
-    if (!normalizedTitle || !normalizedRawText) {
+    if (!normalizedRawJd) {
       setSubmitState('error')
-      setSubmitError('请填写岗位名称和 JD 原文')
+      setSubmitError('请填写岗位原始 JD 文本')
       return null
     }
 
     return {
       external_id: normalizedExternalId,
-      title: normalizedTitle,
-      raw_text: normalizedRawText,
-      ...(normalizedCompany ? { company: normalizedCompany } : {}),
-      ...(normalizedLocation ? { location: normalizedLocation } : {}),
-      ...(normalizedUrl ? { url: normalizedUrl } : {}),
-      ...(publishedAt
-        ? { published_at: new Date(publishedAt).toISOString() }
-        : {}),
+      raw_jd: normalizedRawJd,
+      url: normalizedUrl || null,
+      published_at: publishedAt
+        ? new Date(publishedAt).toISOString()
+        : null,
     }
   }
 
@@ -531,10 +520,7 @@ export function ImportJobPostingsForm({
 
       if (mode === 'single') {
         setExternalId(createExternalId())
-        setTitle('')
-        setCompany('')
-        setLocation('')
-        setRawText('')
+        setRawJd('')
         setUrl('')
         setPublishedAt('')
       } else {
@@ -665,51 +651,6 @@ export function ImportJobPostingsForm({
             </div>
 
             <div className="import-job-form__field">
-              <label htmlFor="import-job-title">岗位名称</label>
-              <input
-                id="import-job-title"
-                value={title}
-                onChange={(event) => {
-                  setTitle(event.target.value)
-                }}
-                disabled={isFormDisabled}
-                maxLength={300}
-                placeholder="例如 AI 应用工程师"
-                required
-              />
-            </div>
-
-            <div className="import-job-form__field">
-              <label htmlFor="import-job-company">
-                公司名称 <span>选填</span>
-              </label>
-              <input
-                id="import-job-company"
-                value={company}
-                onChange={(event) => {
-                  setCompany(event.target.value)
-                }}
-                disabled={isFormDisabled}
-                maxLength={300}
-              />
-            </div>
-
-            <div className="import-job-form__field">
-              <label htmlFor="import-job-location">
-                工作地点 <span>选填</span>
-              </label>
-              <input
-                id="import-job-location"
-                value={location}
-                onChange={(event) => {
-                  setLocation(event.target.value)
-                }}
-                disabled={isFormDisabled}
-                maxLength={200}
-              />
-            </div>
-
-            <div className="import-job-form__field">
               <label htmlFor="import-job-url">
                 来源 URL <span>选填</span>
               </label>
@@ -738,12 +679,12 @@ export function ImportJobPostingsForm({
             </div>
 
             <div className="import-job-form__field import-job-form__field--wide">
-              <label htmlFor="import-job-raw-text">JD 原文</label>
+              <label htmlFor="import-job-raw-jd">岗位原始 JD 文本</label>
               <textarea
-                id="import-job-raw-text"
-                value={rawText}
+                id="import-job-raw-jd"
+                value={rawJd}
                 onChange={(event) => {
-                  setRawText(event.target.value)
+                  setRawJd(event.target.value)
                 }}
                 disabled={isFormDisabled}
                 rows={7}
@@ -763,7 +704,7 @@ export function ImportJobPostingsForm({
               <div>
                 <strong>批量 JSON</strong>
                 <p>
-                  每条数据必须包含 title 和 raw_text；未提供 external_id 时前端会自动生成，也可保留来源系统原编号。
+                  每条数据必须包含 raw_jd；未填写 external_id 时前端会自动生成，来源 URL 和发布时间可选。
                 </p>
               </div>
               <label
@@ -860,11 +801,13 @@ export function ImportJobPostingsForm({
                   {previewItems.map((item) => (
                     <li key={item.external_id}>
                       <div>
-                        <strong>{item.title}</strong>
+                        <strong>岗位原始 JD</strong>
                         <code>{item.external_id}</code>
                       </div>
-                      <span>{item.company ?? '未填写公司'}</span>
-                      <span>{item.location ?? '未填写地点'}</span>
+                      <span title={item.raw_jd}>
+                        {item.raw_jd.slice(0, 80)}
+                        {item.raw_jd.length > 80 ? '…' : ''}
+                      </span>
                     </li>
                   ))}
                 </ul>

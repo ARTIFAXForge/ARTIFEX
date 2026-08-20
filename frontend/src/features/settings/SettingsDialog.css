@@ -1,30 +1,3 @@
-:root[data-artifex-accent='graphite'] {
-  --accent: #525252;
-  --accent-hover: #404040;
-  --accent-active: #262626;
-  --accent-soft: #f1f1f1;
-  --accent-line: #d6d6d6;
-  --accent-rgb: 82 82 82;
-}
-
-:root[data-artifex-accent='forest'] {
-  --accent: #35735b;
-  --accent-hover: #2a5f4b;
-  --accent-active: #214a3a;
-  --accent-soft: #e9f2ed;
-  --accent-line: #c3dbcc;
-  --accent-rgb: 53 115 91;
-}
-
-:root[data-artifex-accent='violet'] {
-  --accent: #6d5c98;
-  --accent-hover: #594984;
-  --accent-active: #44376c;
-  --accent-soft: #eeeaf6;
-  --accent-line: #d1c8e5;
-  --accent-rgb: 109 92 152;
-}
-
 .settings-dialog {
   width: min(960px, calc(100vw - 32px));
   height: min(720px, calc(100dvh - 64px));

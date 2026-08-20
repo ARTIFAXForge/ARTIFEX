@@ -152,35 +152,7 @@
   white-space: nowrap;
 }
 
-/*
- * 生命周期胶囊统一取自 tokens.css 的状态色族。此前这里是七组各自硬编码的亮色
- * （不同色温的 info、success 和纯灰等），明度和色温都不成族。
- * 归位规则：未进入流程的中间态（草稿、已归档）用中性色，不占用状态色；
- * 待审核=警告，已通过/已发布=成功，已驳回=失败，未知=警告并显式提示。
- */
-.occupation-field-status--draft {
-  color: var(--n-600);
-  background: var(--n-100);
-  border-color: var(--n-200);
-}
-
-.occupation-field-status--needs-review {
-  color: var(--state-warning);
-  background: var(--state-warning-soft);
-  border-color: var(--state-warning-line);
-}
-
-.occupation-field-status--approved {
-  color: var(--state-success);
-  background: var(--state-success-soft);
-  border-color: var(--state-success-line);
-}
-
-.occupation-field-status--rejected {
-  color: var(--state-error);
-  background: var(--state-error-soft);
-  border-color: var(--state-error-line);
-}
+/* 领域只有已发布与已归档两种生命周期状态。 */
 
 .occupation-field-status--published {
   color: var(--state-success);
@@ -200,6 +172,29 @@
   border-color: var(--state-warning-line);
 }
 
+.app-shell--workbench .field-row__action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.app-shell--workbench .field-row__archive {
+  min-height: 30px;
+  padding-inline: var(--space-2);
+}
+
+.app-shell--workbench .occupation-fields-page__archive-confirm {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.app-shell--workbench .occupation-fields-page__archive-confirm footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 .occupation-field-detail {
   width: min(520px, 100vw);
   height: 100dvh;
@@ -210,11 +205,11 @@
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
   border: 0;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+  box-shadow: -8px 0 24px rgb(var(--ink-rgb) / 0.16);
 }
 
 .occupation-field-detail::backdrop {
-  background: rgba(0, 0, 0, 0.48);
+  background: rgb(var(--ink-rgb) / 0.48);
 }
 
 .occupation-field-detail__panel {
@@ -368,11 +363,11 @@
   color: var(--artifex-text-primary);
   background: var(--artifex-bg-container);
   border: 0;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+  box-shadow: -8px 0 24px rgb(var(--ink-rgb) / 0.16);
 }
 
 .occupation-field-form::backdrop {
-  background: rgba(0, 0, 0, 0.48);
+  background: rgb(var(--ink-rgb) / 0.48);
 }
 
 .occupation-field-form__panel {
@@ -537,7 +532,7 @@
   .resource-page.occupation-fields-page .rw-segmented {
     display: grid;
     width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .resource-page.occupation-fields-page .rw-segmented button {

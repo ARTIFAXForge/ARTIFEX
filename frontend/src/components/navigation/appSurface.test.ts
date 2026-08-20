@@ -16,6 +16,10 @@ const loginStyles = readFileSync(
   new URL('../../features/auth/LoginPage.css', import.meta.url),
   'utf8',
 )
+const appSurfaceSource = readFileSync(
+  new URL('./appSurface.ts', import.meta.url),
+  'utf8',
+)
 const featurePaletteStyles = [
   ['matching', readFileSync(new URL('../../features/matching/MatchingPage.css', import.meta.url), 'utf8')],
   ['development', readFileSync(new URL('../../features/matching/DevelopmentPlanPage.css', import.meta.url), 'utf8')],
@@ -23,9 +27,10 @@ const featurePaletteStyles = [
 ] as const
 
 describe('application surface routing', () => {
-  it('keeps the one-off Agent API test console outside the workbench shell', () => {
-    assert.equal(getAppSurface('/agent-test'), 'agent-test')
+  it('keeps the one-off Agent API test console development-only', () => {
+    assert.equal(getAppSurface('/agent-test'), 'login')
     assert.equal(getAppSurface('/agent-test/extra'), 'login')
+    assert.match(appSurfaceSource, /import\.meta[\s\S]*?env[\s\S]*?DEV/)
   })
 
   it('keeps workspace paths inside the operational console', () => {

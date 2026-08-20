@@ -26,6 +26,8 @@ vi.mock('./api', async (importOriginal) => {
 
 const jobDetail: JobDetail = {
   job_id: 'job_ai_application_engineer',
+  job_number: 'JOB-20260709-0003',
+  note: '保留真实证据链。',
   job_version_id: 'job_version_03',
   job_name: 'AI 应用工程师',
   normalized_name: 'ai_application_engineer',
@@ -119,7 +121,7 @@ beforeEach(() => {
 })
 
 describe('JobsPage detail actions', () => {
-  it('keeps one close control and places evidence quality beside it in the header', async () => {
+  it('keeps one drawer close control and exposes evidence and extraction actions', async () => {
     const user = userEvent.setup()
     const onOpenEvidenceQuality = vi.fn()
 
@@ -137,34 +139,26 @@ describe('JobsPage detail actions', () => {
     ).toBeVisible()
 
     const dialog = screen.getByRole('dialog', { name: jobDetail.job_name })
-    const header = dialog.querySelector(':scope > header')
-    const footer = dialog.querySelector('.jobs-page__detail-actions')
+    const header = dialog.querySelector('.rw-drawer__header')
+    const actions = dialog.querySelector('.jobs-page__drawer-actions')
 
     expect(header).not.toBeNull()
-    expect(footer).not.toBeNull()
+    expect(actions).not.toBeNull()
     expect(
       within(dialog).getAllByRole('button', { name: /关闭/ }),
     ).toHaveLength(1)
-    expect(within(dialog).queryByRole('button', { name: '关闭' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: '关闭' })).toBeVisible()
 
-    const evidenceAction = within(header as HTMLElement).getByRole('button', {
+    const evidenceAction = within(actions as HTMLElement).getByRole('button', {
       name: '查看证据质量',
     })
-    const closeAction = within(header as HTMLElement).getByRole('button', {
-      name: '关闭岗位详情',
+    const extractionAction = within(actions as HTMLElement).getByRole('button', {
+      name: '查看抽取版本',
     })
-    expect(
-      evidenceAction.compareDocumentPosition(closeAction)
-      & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      within(footer as HTMLElement).getAllByRole('button'),
-    ).toHaveLength(1)
-    expect(
-      within(footer as HTMLElement).getByRole('button', {
-        name: '更新岗位版本',
-      }),
-    ).toBeVisible()
+    expect(evidenceAction).toBeVisible()
+    expect(extractionAction).toBeVisible()
+    expect(within(dialog).getByText(jobDetail.job_number)).toBeVisible()
+    expect(within(dialog).getByText(jobDetail.note as string)).toBeVisible()
 
     await user.click(evidenceAction)
     expect(onOpenEvidenceQuality).toHaveBeenCalledWith(jobDetail.job_id)

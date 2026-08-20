@@ -98,7 +98,7 @@ function getErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '无法连接导入任务服务，请确认 Mock 或后端服务已启动'
+    return '无法连接导入任务服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {
@@ -121,7 +121,7 @@ function getDataSourceCatalogErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '无法连接数据源服务，请确认 Mock 或后端服务已启动'
+    return '无法连接数据源服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {

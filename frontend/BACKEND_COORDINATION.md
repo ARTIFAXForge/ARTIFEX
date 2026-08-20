@@ -51,13 +51,11 @@
 - `rerun`、`retry-failed` 需要稳定的“任务未终止”“没有可处理条目”“重复提交/冲突”样本。
 - 条目明细需要稳定的 `error_code` 与用户可理解说明的映射规则。
 
-### 4. 统一审核身份与联调样本
+### 4. 资源生命周期与联调样本
 
-- fields 只有 GET/POST `/fields`、GET/PATCH `/fields/{code}` 四个领域专用操作；提交、审核、发布和归档统一使用 `GET /review-items` 与 `POST /review-items/{resource_type}/{resource_id}/transitions`。
-- 后端已确认审核应作为独立页面，不作为 fields 子页面；前端会按 review item 的 `allowed_actions` 展示动作。
-- transition 请求要求 `action`、`expected_status`、`actor_id` 和可选 `note`，其中 reject/archive 必须提供 note。请确认 `actor_id` 来自认证用户、服务端注入还是临时演示身份；确认前前端不发送生命周期写请求。
-- 请提供覆盖六态、note-required、404、409 的稳定无污染样本，并说明审核动作对岗位版本、技能和领域是否使用同一权限规则。
-- 前端独立审核中心已接入 `GET /review-items` 并完成只读联调；当前只展示 `allowed_actions`，上述身份与样本确认完成前不会开放动作按钮。
+- 运行时已移除统一审核队列及其 transition 端点；前端不再请求 `/review-items` 或 `/resume-skill-candidates`，也不再提供独立审核页面。
+- `ReviewStatus` 仍保留在岗位、领域和技能类型中，用于表达资源生命周期；请以各资源当前 CRUD、版本化和归档 Router 为准，不要据此推断存在审核队列。
+- 如后端未来新增生命周期写接口，请先提供稳定的权限、状态冲突和错误样本，再单独设计前端入口；本批次不恢复旧 approve/reject 范式。
 
 ## P1：异步任务与部署
 
@@ -108,7 +106,7 @@
 ### 8. 共享 Mock 同步
 
 - 仓库 OpenAPI 当前 80 个操作；共享 Mock 当前未通过 Vite 代理暴露可读取的 OpenAPI 路径，请提供最新操作清单或同步方式。
-- 本地 Mock 已补齐 `/agent/*`、`/resume-skill-candidates`、`/workspaces/{id}` 治理三组路由，覆盖 403 / 400 / 404 / 409 分支，仅用于证明请求形状与界面分支。
+- 本地 Mock 仍保留历史治理路由测试夹具；本批次按边界不更新 `frontend/mocks/**`，这些夹具不代表真实后端或当前可见入口。
 - 本地 Mock 实现了 `GET /jobs/{job_id}/evidence-quality`，但真实后端没有该路由，前端会捕获 404 后走客户端回退。请勿据此认为该能力已可用。
 - 请避免共享 Mock 独有字段被误认为真实后端能力。
 

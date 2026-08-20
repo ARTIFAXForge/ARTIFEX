@@ -124,12 +124,13 @@ frontend/src/
 │  │  ├─ ImportsPage.tsx
 │  │  ├─ polling.ts
 │  │  └─ taskActions.ts
-│  └─ reviews/
+│  └─ graphs/
 │     ├─ api.ts
-│     ├─ reviewActions.ts
-│     ├─ reviewPresentation.ts
-│     ├─ ReviewCenterPage.css
-│     └─ ReviewCenterPage.tsx
+│     ├─ graphAxis.ts
+│     ├─ graphExplorerLogic.ts
+│     ├─ GraphExplorer.tsx
+│     ├─ GraphCanvas.tsx
+│     └─ GraphsPage.tsx
 ├─ App.tsx
 ├─ App.css
 ├─ index.css
@@ -157,11 +158,11 @@ frontend/src/
 | `task-workbench/TaskWorkbenchPage.css` | 维护已冻结任务工作台的暖中性色、桌面/手机布局和一次性悬停动效 | 承载资源页面样式或重新引入传统 Dashboard 卡片 |
 | `DataSourcesPage.tsx` | 数据源列表、筛选、分页、加载与错误编排，并通过回调提供“管理导入”入口 | 导入表单、任务请求、全局导航 |
 | `CreateDataSourceForm.tsx` | 数据源创建字段、提交状态和结果反馈 | 列表分页、其他功能 API |
-| `fields/api.ts` | 封装领域列表、新建、详情和编辑四个 CRUD 请求及六态类型 | 审核 transition、表单渲染或页面状态 |
+| `fields/api.ts` | 封装领域列表、新建、详情、编辑和归档请求及生命周期类型 | 表单渲染或页面状态 |
 | `OccupationFieldsPage.tsx` | 编排领域列表、六态筛选、分页、详情、CRUD 入口和变更后刷新 | 运营聚合、审核动作或直接拼装请求体 |
 | `OccupationFieldDetail.tsx` | 独立加载领域详情、展示稳定代码和生效范围，并按真实状态提供编辑入口 | 直接发起写请求、实现提交/发布/归档 |
 | `OccupationFieldFormDrawer.tsx` | 新建草稿与编辑显示信息，保留输入并映射字段级错误 | 修改领域状态、允许编辑稳定代码 |
-| `fields/fieldActions.ts` | 集中维护 `draft`/`rejected` 编辑守卫 | 发起网络请求、审核状态迁移或替代后端最终校验 |
+| `fields/fieldActions.ts` | 集中维护可编辑状态守卫 | 发起网络请求或替代后端最终校验 |
 | `fields/fieldForm.ts` | 对齐 OpenAPI 约束，规范化创建与编辑请求体 | 保存 React 状态或发起网络请求 |
 | `fields/fieldStatus.ts` | 集中维护领域六态标签、生效范围和未知值降级 | 网络请求、页面状态或后端状态修改 |
 | `ImportsPage.tsx` | 编排全局跨数据源任务中心与数据源专属导入视图；负责任务筛选、分页、详情、创建后刷新和活动任务条件轮询 | 自由切换专属视图的数据源、伪造 Worker 状态、实现契约外 cancel |
@@ -173,10 +174,6 @@ frontend/src/
 | `polling.ts` | 定义活动状态、4 秒起步退避和连续失败暂停规则 | 发起网络请求、持有 React 状态 |
 | `taskActions.ts` | 定义 rerun 与 retry-failed 的终态和失败条目守卫 | 发起网络请求、显示确认界面 |
 | `health/api.ts` | 封装基础健康与依赖健康接口 | 推断未返回的服务状态 |
-| `reviews/api.ts` | 封装统一审核队列查询与 transition 请求，以及六态、资源类型、动作和结果类型 | 身份推断、角色策略或页面状态；请求体不得出现 `actor_id` |
-| `reviews/reviewActions.ts` | 取服务端 `allowed_actions` 与当前工作区角色的交集，校验说明必填，构造不含操作者身份的 transition 请求，并应用服务端返回的新状态 | 代替服务端最终权限校验、生成 `actor_id` 或发起网络请求 |
-| `reviews/reviewPresentation.ts` | 集中维护审核状态、资源类型和动作中文映射及未知值降级 | 网络请求、权限判断或状态迁移 |
-| `ReviewCenterPage.tsx` | 编排审核队列筛选、分页、详情和受约束的 transition；提供二次确认、驳回/归档说明、403/404/409 反馈、状态刷新与提交防重 | 提交 `actor_id`、绕过 `allowed_actions`/角色守卫、代替服务端权限校验或充当资源详情页 |
 | `jobs/` | 岗位列表、开放领域筛选、可恢复详情、草稿创建与版本更新 | 伪造 Evidence 正文、实现静态契约中的规划操作 |
 | `skills/` | 技能列表、创建、合并确认及迁移统计 | 技能详情/编辑接口、绕过合并冲突 |
 | `graphs/` | 适配运行时岗位/领域投影、快照构建与内联 JSON 导出 | 假设静态通用 nodes/edges 或下载 URL 契约 |
@@ -195,12 +192,11 @@ frontend/src/
 | 身份入口 | `/login`、`/accept-invitation`；登录后无工作区时进入初始化页 | 登录/恢复、Owner 初始化、邀请接受、首个组织创建、工作区选择和退出 | 用户菜单打开“账号与登录方式”面板，管理 SSO 绑定/解绑 | 前端闭环已实现；真实部署 Cookie、邀请投递与第三方 SSO E2E 待验证 |
 | AI 工作台 | `/app` 根入口 | 新建任务、选择真实上下文、进入真实资源与按需检查器 | Session 契约上线前不开放假发送、假会话或假运行 | 页面结构已实现，编排后端未实现 |
 | 数据源 | 数据与导入 → 数据源 | 类型筛选、创建、列表、分页，以及进入单个数据源的导入管理 | `/app/resources/data-sources/:sourceId/imports` 可刷新恢复 | 已实现 |
-| 领域字典 | 数据管理 → 领域字典 | 六态筛选、列表、分页、详情、新建草稿和 `draft`/`rejected` 编辑 | 详情/表单使用原生 `dialog` + 右侧抽屉；生命周期动作转到审核中心 | 四个 CRUD 已对齐 |
+| 领域字典 | 数据管理 → 领域字典 | 六态筛选、列表、分页、详情、新建草稿和编辑/归档 | 详情/表单使用原生 `dialog` + 右侧抽屉；只调用领域真实 CRUD/归档接口 | CRUD 与归档已对齐 |
 | 导入运行 | 数据与导入 → 导入运行 | 跨数据源筛选、列表、分页和详情；单条/批量创建位于数据源专属导入页 | `/app/runs/imports/:taskId` 可刷新恢复 | 已实现 |
 | 岗位库 | 岗位知识 → 岗位库 | 列表筛选、草稿创建、版本更新、技能/证据 ID 查看 | `/app/resources/jobs/:jobId` 可刷新恢复 | 4 个真实操作已接入 |
 | 技能库 | 岗位知识 → 技能库 | 筛选、创建、合并及迁移统计 | 合并使用二阶段确认 | 3 个真实操作已接入 |
 | 能力图谱 | 岗位知识 → 能力图谱 | 岗位/领域投影、快照构建与 JSON 导出 | 页面按真实运行时形状，不伪造静态 Graph | 4 个真实操作已接入 |
-| 审核队列 | 治理 → 审核队列 | 岗位版本、技能、领域的资源类型/六态筛选、分页和 `allowed_actions` 展示 | Cookie Session 下按 `allowed_actions` 与角色开放 transition；驳回/归档说明必填，动作使用确认对话框 | 读取与写入纵向切片已实现 |
 | 审计记录 | 治理 → 审计记录 | 按资源定位请求、操作者和前后数据 | 只读展开 | GET 已接入 |
 | 健康检查 | 暂无可见入口 | 仅保留请求封装 | 待产品确认 | 部分实现 |
 | 数据清洗与质量 | 规划：数据管理 | 清洗结果、重复与质量证据 | 待真实接口 | 未实现 |
@@ -351,7 +347,7 @@ git diff --check
 - Cookie Session、CSRF 和工作区请求上下文已经接入；审核 transition 请求不含 `actor_id`，后端从认证 `principal` 注入身份，前端按 `allowed_actions` 与角色开放动作；
 - 邀请接受、无工作区账号创建首个组织、当前账号 SSO 身份查询/绑定/解绑已接入仓库现有 Router；前端对一次性 token、授权地址、回调清理、会话恢复和缺失 CSRF 提供客户端守卫，但真实事务和身份安全仍以后端为准；
 - 任务工作台只通过 `GET /health` 显示服务可用性，不在首页聚合业务指标；
-- 数据源创建/列表、领域 CRUD、审核队列读取/迁移、导入任务创建/列表/详情/条目/重跑/失败重试及依赖健康已具备正式请求链路；
+- 数据源创建/列表、领域 CRUD/归档、导入任务创建/列表/详情/条目/重跑/失败重试及依赖健康已具备正式请求链路；资源状态仍保留 `ReviewStatus` 类型，但不再通过独立审核队列页面迁移；
 - 仓库后端已经在应用生命周期中启动 Import Worker，并实现清洗、抽取、任务进度与失败记录；部署环境中的实际状态推进仍需联调确认；
 - 确定性清洗、岗位抽取和技能关系写入已经接入 Import Worker；
 - `result` 字段在仓库后端与共享 Mock 之间结构不同；

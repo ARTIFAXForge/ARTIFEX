@@ -74,9 +74,9 @@ function normalizeUrl(
   value: string | undefined,
   rowNumber: number,
   issues: string[],
-): string | undefined {
+): string | null {
   if (!value) {
-    return undefined
+    return null
   }
 
   try {
@@ -89,7 +89,7 @@ function normalizeUrl(
     return parsedUrl.toString()
   } catch {
     issues.push(`第 ${rowNumber} 条：来源 URL 必须是有效的 HTTP(S) 地址`)
-    return undefined
+    return null
   }
 }
 
@@ -97,16 +97,16 @@ function normalizePublishedAt(
   value: string | undefined,
   rowNumber: number,
   issues: string[],
-): string | undefined {
+): string | null {
   if (!value) {
-    return undefined
+    return null
   }
 
   const timestamp = Date.parse(value)
 
   if (Number.isNaN(timestamp)) {
     issues.push(`第 ${rowNumber} 条：发布时间必须是有效的日期时间`)
-    return undefined
+    return null
   }
 
   return new Date(timestamp).toISOString()
@@ -185,36 +185,12 @@ export function parseJobPostingsBatch(
       rowNumber,
       issues,
     )
-    const title = readRequiredString(
+    const rawJd = readRequiredString(
       row,
-      'title',
-      'title',
+      'raw_jd',
+      'raw_jd',
       rowNumber,
       issues,
-      300,
-    )
-    const rawText = readRequiredString(
-      row,
-      'raw_text',
-      'raw_text',
-      rowNumber,
-      issues,
-    )
-    const company = readOptionalString(
-      row,
-      'company',
-      'company',
-      rowNumber,
-      issues,
-      300,
-    )
-    const location = readOptionalString(
-      row,
-      'location',
-      'location',
-      rowNumber,
-      issues,
-      200,
     )
     const url = normalizeUrl(
       readOptionalString(row, 'url', 'url', rowNumber, issues),
@@ -238,23 +214,16 @@ export function parseJobPostingsBatch(
       issues.push(`第 ${rowNumber} 条：external_id“${externalId}”在本批次中重复`)
     }
 
-    if (
-      issues.length !== issueCountBeforeRow ||
-      !title ||
-      !rawText
-    ) {
+    if (issues.length !== issueCountBeforeRow || !rawJd) {
       return
     }
 
     externalIds.add(externalId)
     items.push({
       external_id: externalId,
-      title,
-      raw_text: rawText,
-      ...(company ? { company } : {}),
-      ...(location ? { location } : {}),
-      ...(url ? { url } : {}),
-      ...(publishedAt ? { published_at: publishedAt } : {}),
+      raw_jd: rawJd,
+      url,
+      published_at: publishedAt,
     })
   })
 

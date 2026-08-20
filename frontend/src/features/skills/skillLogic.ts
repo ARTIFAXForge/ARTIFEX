@@ -3,7 +3,7 @@ import type {
   GetSkillsOptions,
   MergeSkillsInput,
   SkillCategory,
-} from './types'
+} from './types.ts'
 
 export type CreateSkillFormValues = {
   skillName: string

@@ -16,13 +16,11 @@ const workspaceSections = new Set<WorkspaceSection>([
   'data-sources',
   'imports',
   'resumes',
-  'resume-skill-reviews',
   'matching',
   'jobs',
   'fields',
   'skills',
   'graphs',
-  'reviews',
   'audit',
   'workspace-admin',
 ])

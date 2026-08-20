@@ -1,7 +1,11 @@
 export type AppSurface = 'agent-test' | 'invitation' | 'login' | 'workbench'
 
 export function getAppSurface(pathname: string): AppSurface {
-  if (pathname === '/agent-test') {
+  const isDevelopment = Boolean(
+    (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV,
+  )
+
+  if (isDevelopment && pathname === '/agent-test') {
     return 'agent-test'
   }
 

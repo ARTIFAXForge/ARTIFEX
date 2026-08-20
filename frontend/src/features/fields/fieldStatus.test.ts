@@ -9,10 +9,6 @@ import {
 describe('occupation field status presentation', () => {
   it('keeps the backend lifecycle order', () => {
     assert.deepEqual(occupationFieldStatusOrder, [
-      'draft',
-      'needs_review',
-      'approved',
-      'rejected',
       'published',
       'archived',
     ])
@@ -26,16 +22,11 @@ describe('occupation field status presentation', () => {
     })
   })
 
-  it('describes review and rejection states from the shared workflow', () => {
-    assert.deepEqual(getOccupationFieldStatusMeta('needs_review'), {
-      label: '待审核',
-      tone: 'needs-review',
-      scope: '已进入统一审核队列，等待审核结论',
-    })
-    assert.deepEqual(getOccupationFieldStatusMeta('rejected'), {
-      label: '已驳回',
-      tone: 'rejected',
-      scope: '审核未通过，修改后将回到草稿',
+  it('describes archived fields as excluded from future work', () => {
+    assert.deepEqual(getOccupationFieldStatusMeta('archived'), {
+      label: '已归档',
+      tone: 'archived',
+      scope: '不再用于新任务，仅保留历史引用',
     })
   })
 
@@ -52,13 +43,9 @@ describe('occupation field status presentation', () => {
   it('sorts the current page by lifecycle and code without mutating input', () => {
     const fields = Object.freeze([
       Object.freeze({ code: 'zeta', status: 'published' }),
-      Object.freeze({ code: 'beta', status: 'draft' }),
+      Object.freeze({ code: 'beta', status: 'archived' }),
       Object.freeze({ code: 'alpha', status: 'published' }),
       Object.freeze({ code: 'future', status: 'future_stage' }),
-      Object.freeze({ code: 'review', status: 'needs_review' }),
-      Object.freeze({ code: 'approved', status: 'approved' }),
-      Object.freeze({ code: 'rejected', status: 'rejected' }),
-      Object.freeze({ code: 'archived', status: 'archived' }),
     ])
 
     const sorted = sortFieldsByLifecycle(fields)
@@ -66,13 +53,9 @@ describe('occupation field status presentation', () => {
     assert.deepEqual(
       sorted.map((field) => field.code),
       [
-        'beta',
-        'review',
-        'approved',
-        'rejected',
         'alpha',
         'zeta',
-        'archived',
+        'beta',
         'future',
       ],
     )
@@ -84,10 +67,6 @@ describe('occupation field status presentation', () => {
         'beta',
         'alpha',
         'future',
-        'review',
-        'approved',
-        'rejected',
-        'archived',
       ],
     )
   })

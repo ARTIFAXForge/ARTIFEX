@@ -41,13 +41,13 @@ const fields: OccupationField[] = [
     code: 'software_engineering',
     display_name: '软件工程',
     description: '覆盖后端、平台与工程效率岗位。',
-    status: 'draft',
+    status: 'archived',
   },
   {
     code: 'data_engineering',
     display_name: '数据工程',
     description: null,
-    status: 'needs_review',
+    status: 'published',
   },
 ]
 
@@ -79,7 +79,7 @@ describe('OccupationFieldsPage', () => {
     const rows = within(table).getAllByRole('row').slice(1)
     expect(
       rows.map((row) => within(row).getAllByRole('cell')[0].textContent),
-    ).toEqual(['软件工程', '数据工程', '人工智能'])
+    ).toEqual(['人工智能', '数据工程', '软件工程'])
     expect(screen.getByText('尚未补充领域说明。')).toBeVisible()
     expect(screen.queryByText('生效范围')).not.toBeInTheDocument()
     expect(screen.queryByText('稳定代码不可编辑')).not.toBeInTheDocument()
@@ -101,23 +101,23 @@ describe('OccupationFieldsPage', () => {
     await screen.findByRole('table', { name: '领域清单' })
     const filters = screen.getByRole('group', { name: '生命周期筛选' })
     const allButton = within(filters).getByRole('button', { name: '全部' })
-    const reviewButton = within(filters).getByRole('button', {
-      name: '待审核',
+    const publishedButton = within(filters).getByRole('button', {
+      name: '已发布',
     })
 
     expect(allButton).toHaveAttribute('aria-pressed', 'true')
-    expect(reviewButton).toHaveAttribute('aria-pressed', 'false')
+    expect(publishedButton).toHaveAttribute('aria-pressed', 'false')
 
-    await user.click(reviewButton)
-    expect(reviewButton).toHaveAttribute('aria-pressed', 'true')
+    await user.click(publishedButton)
+    expect(publishedButton).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => {
       expect(getOccupationFields).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1, status: 'needs_review' }),
+        expect.objectContaining({ page: 1, status: 'published' }),
       )
     })
     expect(getOccupationFields).toHaveBeenCalledTimes(2)
 
-    await user.click(reviewButton)
+    await user.click(publishedButton)
     expect(getOccupationFields).toHaveBeenCalledTimes(2)
   })
 
@@ -150,10 +150,6 @@ describe('OccupationFieldsPage', () => {
 
   it('renders a full page of long values without hiding stable codes', async () => {
     const statuses = [
-      'draft',
-      'needs_review',
-      'approved',
-      'rejected',
       'published',
       'archived',
     ] as const
@@ -207,7 +203,7 @@ describe('OccupationFieldsPage', () => {
     await user.click(refreshButton)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '无法连接领域服务，请确认共享 Mock 或后端服务已启动',
+      '无法连接领域服务，请确认真实后端服务已启动',
     )
     expect(refreshButton).toBeVisible()
   })
