@@ -20,6 +20,7 @@ from artifex.matching.service import (
     CandidateSkillInput,
     CandidateSkillNotFoundError,
     CreateMatchCommand,
+    DuplicateCandidateSkillError,
     GetMatchDetailQuery,
     InvalidCandidateSourceError,
     JobNotFoundError,
@@ -442,6 +443,86 @@ def test_create_match_rejects_unknown_or_archived_manual_skill_id_before_persist
 
     job_repo.get_skills_by_ids.assert_awaited_once_with([skill_id])
     match_repo.add_match_result.assert_not_called()
+
+
+def test_create_match_rejects_duplicate_canonical_manual_skill_before_persisting() -> None:
+    python = Skill(
+        skill_id="skill_python",
+        name="Python",
+        normalized_name="python",
+        category="software_development",
+        status="published",
+    )
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    job_repo.get_skills_by_ids = AsyncMock(return_value=[python])
+    job_repo.get_skills_by_normalized_names = AsyncMock(
+        return_value={"py": python}
+    )
+    match_repo = MagicMock(spec=MatchingRepository)
+    service = MatchingService(
+        match_repo,
+        job_repo,
+        MagicMock(spec=ResumeRepository),
+        MagicMock(spec=AsyncSession),
+    )
+
+    with pytest.raises(DuplicateCandidateSkillError, match="Python"):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_skills=[
+                        CandidateSkillInput(skill_id="skill_python"),
+                        CandidateSkillInput(skill_name="Py"),
+                    ],
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+
+
+def test_create_match_endpoint_maps_duplicate_manual_skill_to_bad_request() -> None:
+    request = MagicMock()
+    request.state.workspace_context = make_workspace()
+    service = MagicMock(spec=MatchingService)
+    service.create_match = AsyncMock(
+        side_effect=DuplicateCandidateSkillError(["Python"])
+    )
+
+    response = asyncio.run(
+        create_match(
+            request,
+            CreateMatchRequest(
+                target_job_id="job_1",
+                candidate_skills=[
+                    {"skill_id": "skill_python"},
+                    {"skill_name": "Py"},
+                ],
+            ),
+            service,
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 400
+    body = json.loads(response.body)
+    assert body["error"]["code"] == "DUPLICATE_CANDIDATE_SKILL"
+    assert "Python" in body["error"]["message"]
 
 
 def test_create_match_commits_failed_record_before_reraising() -> None:

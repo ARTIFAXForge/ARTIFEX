@@ -161,6 +161,12 @@ class CandidateSkillNotFoundError(LookupError):
         super().__init__(", ".join(skill_names))
 
 
+class DuplicateCandidateSkillError(ValueError):
+    def __init__(self, skill_names: list[str]) -> None:
+        self.skill_names = tuple(skill_names)
+        super().__init__(", ".join(skill_names))
+
+
 class MatchingService:
     def __init__(
         self,
@@ -446,6 +452,19 @@ class MatchingService:
             )
         if unresolved:
             raise CandidateSkillNotFoundError(unresolved)
+        seen_skill_ids: set[str] = set()
+        duplicate_names: list[str] = []
+        for item in resolved:
+            if item.skill_id is None:
+                raise RuntimeError("candidate skill resolution lost its identity")
+            if item.skill_id in seen_skill_ids:
+                duplicate_names.append(item.skill_name or item.skill_id)
+            else:
+                seen_skill_ids.add(item.skill_id)
+        if duplicate_names:
+            raise DuplicateCandidateSkillError(
+                list(dict.fromkeys(duplicate_names))
+            )
         return resolved
 
     async def _calculate_match(
@@ -634,6 +653,7 @@ __all__ = [
     "AdvantageSkillDetail",
     "CandidateSkillInput",
     "CreateMatchCommand",
+    "DuplicateCandidateSkillError",
     "GetMatchDetailQuery",
     "JobNotFoundError",
     "ListMatchesQuery",

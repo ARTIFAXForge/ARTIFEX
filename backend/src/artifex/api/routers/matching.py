@@ -23,6 +23,7 @@ from artifex.matching import (
     CandidateSkillInput,
     CandidateSkillNotFoundError,
     CreateMatchCommand,
+    DuplicateCandidateSkillError,
     GetMatchDetailQuery,
     JobNotFoundError,
     InvalidCandidateSourceError,
@@ -205,6 +206,14 @@ async def create_match(
                 "CANDIDATE_SKILL_NOT_FOUND",
                 "以下候选技能无法在当前技能库中解析: "
                 + ", ".join(error.skill_names),
+            ),
+        )
+    except DuplicateCandidateSkillError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "DUPLICATE_CANDIDATE_SKILL",
+                "候选技能不能重复: " + ", ".join(error.skill_names),
             ),
         )
 
