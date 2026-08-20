@@ -87,7 +87,7 @@ const workflows: WorkflowDefinition[] = [
     id: 'candidates',
     eyebrow: '候选人对象',
     title: '候选人工作流',
-    description: '保留简历证据，并进入人岗匹配。',
+    description: '保留简历证据，查看技能提取结果，再进入人岗匹配。',
     icon: FileUser,
     steps: [
       { section: 'resumes', label: '简历解析', icon: FileUser },
@@ -98,7 +98,7 @@ const workflows: WorkflowDefinition[] = [
     id: 'governance',
     eyebrow: '共享标准',
     title: '标准与治理',
-    description: '维护领域与技能标准，并通过审计记录追踪变更。',
+    description: '维护领域与技能标准，通过审核闸门形成可追溯变更。',
     icon: ShieldCheck,
     steps: [
       { section: 'fields', label: '领域字典', icon: FileText },

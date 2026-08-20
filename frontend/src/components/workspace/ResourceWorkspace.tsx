@@ -172,6 +172,7 @@ export function ResourcePagination({
 type ResourceDrawerProps = {
   eyebrow: string
   title: string
+  labelledBy?: string
   description?: string
   onClose: () => void
   children: ReactNode
@@ -181,6 +182,7 @@ type ResourceDrawerProps = {
 export function ResourceDrawer({
   eyebrow,
   title,
+  labelledBy = 'rw-drawer-title',
   description,
   onClose,
   children,
@@ -201,7 +203,7 @@ export function ResourceDrawer({
     <dialog
       ref={dialogRef}
       className={`rw-drawer ${className}`.trim()}
-      aria-labelledby="rw-drawer-title"
+      aria-labelledby={labelledBy}
       onCancel={(event) => {
         event.preventDefault()
         onClose()
@@ -214,7 +216,7 @@ export function ResourceDrawer({
         <header className="rw-drawer__header">
           <div>
             <span className="rw-eyebrow">{eyebrow}</span>
-            <h2 id="rw-drawer-title">{title}</h2>
+            <h2 id={labelledBy}>{title}</h2>
             {description && <p>{description}</p>}
           </div>
           <button

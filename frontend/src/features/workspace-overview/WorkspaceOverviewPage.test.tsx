@@ -107,6 +107,6 @@ describe('WorkspaceOverviewPage', () => {
     expect(screen.queryByRole('button', { name: /打开 Agent 预览/ })).not.toBeInTheDocument()
     expect(screen.getByText(/当前角色没有 Agent 运行权限/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /简历解析/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /技能库/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /技能复核/ })).not.toBeInTheDocument()
   })
 })

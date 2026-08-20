@@ -136,6 +136,13 @@
   border-left-color: var(--artifex-error);
 }
 
+.account-security-panel__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .account-security-panel__section {
   overflow: hidden;
   border: 1px solid var(--artifex-divider);

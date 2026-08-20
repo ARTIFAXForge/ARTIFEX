@@ -51,11 +51,11 @@
 - `rerun`、`retry-failed` 需要稳定的“任务未终止”“没有可处理条目”“重复提交/冲突”样本。
 - 条目明细需要稳定的 `error_code` 与用户可理解说明的映射规则。
 
-### 4. 资源直接生效与历史状态
+### 4. 资源生命周期与联调样本
 
-- `/review-items` 与简历技能候选审核接口已经从后端契约和前端删除。
-- fields、jobs、skills 和简历目录外技能写入通过校验后直接生效；归档与取消归档使用各资源专用接口。
-- 历史六态字段只用于读取旧数据，不能据此恢复审核页面或 transition 请求。
+- 运行时已移除统一审核队列及其 transition 端点；前端不再请求 `/review-items` 或 `/resume-skill-candidates`，也不再提供独立审核页面。
+- `ReviewStatus` 仍保留在岗位、领域和技能类型中，用于表达资源生命周期；请以各资源当前 CRUD、版本化和归档 Router 为准，不要据此推断存在审核队列。
+- 如后端未来新增生命周期写接口，请先提供稳定的权限、状态冲突和错误样本，再单独设计前端入口；本批次不恢复旧 approve/reject 范式。
 
 ## P1：异步任务与部署
 
@@ -106,7 +106,7 @@
 ### 8. 共享 Mock 同步
 
 - 仓库 OpenAPI 当前 80 个操作；共享 Mock 当前未通过 Vite 代理暴露可读取的 OpenAPI 路径，请提供最新操作清单或同步方式。
-- 本地 Mock 已补齐 `/agent/*`、`/resume-skill-candidates`、`/workspaces/{id}` 治理三组路由，覆盖 403 / 400 / 404 / 409 分支，仅用于证明请求形状与界面分支。
+- 本地 Mock 仍保留历史治理路由测试夹具；本批次按边界不更新 `frontend/mocks/**`，这些夹具不代表真实后端或当前可见入口。
 - 本地 Mock 实现了 `GET /jobs/{job_id}/evidence-quality`，但真实后端没有该路由，前端会捕获 404 后走客户端回退。请勿据此认为该能力已可用。
 - 请避免共享 Mock 独有字段被误认为真实后端能力。
 
@@ -124,4 +124,4 @@
 - `GET /jobs` 已进入真实后端、正式 OpenAPI 和共享 Mock。
 - 导入 Worker 已在应用生命周期中启动。
 - `/imports/{task_id}/items`、`rerun`、`retry-failed` 已进入真实后端和正式 OpenAPI。
-- fields CRUD 与资源专用 archive/unarchive 操作已进入真实后端和正式 OpenAPI；旧 review 操作不再注册。
+- fields 四个 CRUD 操作以及 review 两个统一审核操作已进入真实后端和正式 OpenAPI；旧的 fields/jobs/skills 专用 publish 路由及 fields archive 路由明确不再注册。

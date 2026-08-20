@@ -29,7 +29,10 @@ export function readAccentPreference(): AccentPreference {
     // Migrate the previous warm accent to the neutral palette without
     // changing the user's saved preference into a visible brown surface.
     if (value === 'clay') return 'graphite'
-    return value === 'graphite' || value === 'forest' || value === 'violet'
+    return value === 'blue'
+      || value === 'graphite'
+      || value === 'forest'
+      || value === 'violet'
       ? value
       : 'graphite'
   } catch {

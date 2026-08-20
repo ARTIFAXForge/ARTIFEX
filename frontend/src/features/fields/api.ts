@@ -6,11 +6,18 @@ function getOccupationFieldPath(code: string): string {
   return `${occupationFieldsPath}/${encodeURIComponent(code)}`
 }
 
-export type OccupationFieldStatus =
+export type ReviewStatus =
   | 'draft'
   | 'needs_review'
+  | 'published'
+  | 'archived'
   | 'approved'
   | 'rejected'
+
+/** The API may return the complete ReviewStatus enum even though the UI has two live states. */
+export type OccupationFieldStatus = ReviewStatus
+
+export type OccupationFieldLifecycleStatus =
   | 'published'
   | 'archived'
 
@@ -45,6 +52,18 @@ export type CreateOccupationFieldInput = {
 export type UpdateOccupationFieldInput = {
   display_name?: string
   description?: string | null
+}
+
+export type OccupationFieldArchiveResult = {
+  resource_type: 'occupation_field'
+  resource_id: string
+  status: 'archived'
+}
+
+export type OccupationFieldUnarchiveResult = {
+  resource_type: 'occupation_field'
+  resource_id: string
+  status: 'published' | 'active'
 }
 
 export function getOccupationFields(
@@ -98,5 +117,25 @@ export function updateOccupationField(
       body: JSON.stringify(input),
       signal,
     },
+  )
+}
+
+export function archiveOccupationField(
+  code: string,
+  signal?: AbortSignal,
+): Promise<OccupationFieldArchiveResult> {
+  return apiRequest<OccupationFieldArchiveResult>(
+    `${getOccupationFieldPath(code)}/archive`,
+    { method: 'POST', signal },
+  )
+}
+
+export function unarchiveOccupationField(
+  code: string,
+  signal?: AbortSignal,
+): Promise<OccupationFieldUnarchiveResult> {
+  return apiRequest<OccupationFieldUnarchiveResult>(
+    `${getOccupationFieldPath(code)}/unarchive`,
+    { method: 'POST', signal },
   )
 }

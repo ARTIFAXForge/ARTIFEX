@@ -4,14 +4,12 @@ import { describe, it } from 'node:test'
 import { parseJobPostingsBatch } from './batchImport.ts'
 
 describe('parseJobPostingsBatch', () => {
-  it('accepts an array and normalizes optional fields', () => {
+  it('accepts an array and normalizes the raw JD plus optional fields', () => {
     const result = parseJobPostingsBatch(
       JSON.stringify([
         {
           external_id: 'source-job-1',
-          title: '  AI 应用工程师  ',
-          raw_text: '  岗位职责  ',
-          company: '  示例公司  ',
+          raw_jd: '  岗位职责  ',
           url: 'https://example.com/jobs/1',
           published_at: '2026-07-20T09:00:00+08:00',
         },
@@ -22,9 +20,7 @@ describe('parseJobPostingsBatch', () => {
     assert.deepEqual(result.items, [
       {
         external_id: 'source-job-1',
-        title: 'AI 应用工程师',
-        raw_text: '岗位职责',
-        company: '示例公司',
+        raw_jd: '岗位职责',
         url: 'https://example.com/jobs/1',
         published_at: '2026-07-20T01:00:00.000Z',
       },
@@ -35,8 +31,8 @@ describe('parseJobPostingsBatch', () => {
     const result = parseJobPostingsBatch(
       JSON.stringify({
         items: [
-          { title: '岗位 A', raw_text: '职责 A' },
-          { title: '岗位 B', raw_text: '职责 B' },
+          { raw_jd: '职责 A' },
+          { raw_jd: '职责 B' },
         ],
       }),
     )
@@ -46,13 +42,15 @@ describe('parseJobPostingsBatch', () => {
     assert.match(result.items[0]?.external_id ?? '', /^jd_\d+$/)
     assert.match(result.items[1]?.external_id ?? '', /^jd_\d+$/)
     assert.notEqual(result.items[0]?.external_id, result.items[1]?.external_id)
+    assert.equal(result.items[0]?.url, null)
+    assert.equal(result.items[0]?.published_at, null)
   })
 
   it('rejects duplicate supplied external IDs', () => {
     const result = parseJobPostingsBatch(
       JSON.stringify([
-        { external_id: 'duplicate', title: '岗位 A', raw_text: '职责 A' },
-        { external_id: 'duplicate', title: '岗位 B', raw_text: '职责 B' },
+        { external_id: 'duplicate', raw_jd: '职责 A' },
+        { external_id: 'duplicate', raw_jd: '职责 B' },
       ]),
     )
 
@@ -68,8 +66,7 @@ describe('parseJobPostingsBatch', () => {
     const result = parseJobPostingsBatch(
       JSON.stringify([
         {
-          title: '',
-          raw_text: '职责',
+          raw_jd: '',
           url: 'file:///tmp/job',
           published_at: 'not-a-date',
         },

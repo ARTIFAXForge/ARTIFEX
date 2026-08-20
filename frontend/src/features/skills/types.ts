@@ -91,7 +91,12 @@ export type MergeSkillsResult = {
   collapsed_relation_count: number
 }
 
-export type SkillRequestOperation = 'list' | 'create' | 'merge'
+export type SkillRequestOperation =
+  | 'list'
+  | 'create'
+  | 'merge'
+  | 'archive'
+  | 'unarchive'
 
 export type SkillRequestErrorHandler = (
   error: unknown,

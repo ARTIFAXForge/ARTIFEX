@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { validateOccupationFieldForm } from './fieldForm.ts'
 
 describe('occupation field form validation', () => {
-  it('normalizes a valid draft creation payload', () => {
+  it('normalizes a valid published creation payload', () => {
     assert.deepEqual(
       validateOccupationFieldForm('create', {
         code: ' cyber_security ',
@@ -52,7 +52,7 @@ describe('occupation field form validation', () => {
     assert.match(longNameResult.errors.displayName ?? '', /100/)
   })
 
-  it('omits an empty optional description when creating a draft', () => {
+  it('omits an empty optional description when creating a published field', () => {
     assert.deepEqual(
       validateOccupationFieldForm('create', {
         code: 'data_engineering',

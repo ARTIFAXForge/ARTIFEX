@@ -54,7 +54,7 @@ function getFormErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '无法连接领域服务，请确认共享 Mock 或后端服务已启动'
+    return '无法连接领域服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {
@@ -185,7 +185,7 @@ export function OccupationFieldFormDrawer(
     }
   }
 
-  const title = mode === 'create' ? '新建领域' : '编辑领域信息'
+  const title = mode === 'create' ? '新建已发布领域' : '编辑领域信息'
   let submitLabel = mode === 'create' ? '创建领域' : '保存领域信息'
 
   if (isSubmitting) {
@@ -228,13 +228,13 @@ export function OccupationFieldFormDrawer(
         <div className="occupation-field-form__notice">
           {mode === 'create' ? (
             <>
-              <strong>新领域创建后立即生效</strong>
-              <span>服务端会直接发布，不再进入人工审核队列。</span>
+              <strong>新领域将直接以已发布状态创建</strong>
+              <span>如暂时不用于新任务，可在领域清单中归档。</span>
             </>
           ) : (
             <>
               <strong>领域代码不可修改</strong>
-              <span>编辑仅更新名称和说明；保存后由服务端直接发布。</span>
+              <span>编辑仅更新名称和说明；已归档领域需要先取消归档。</span>
             </>
           )}
         </div>

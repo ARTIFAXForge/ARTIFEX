@@ -155,6 +155,59 @@
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --duration-fast: 120ms;
   --duration-base: 200ms;
+
+  /* Graph workspace surfaces and category colors are shared visualization tokens. */
+  --graph-surface-page: var(--n-25);
+  --graph-surface-canvas: var(--n-50);
+  --graph-surface-panel: var(--n-0);
+  --graph-surface-dock: rgb(255 255 255 / 0.88);
+  --graph-surface-dock-ink: var(--n-800);
+  --graph-on-accent: var(--n-0);
+  --graph-job: #c68a35;
+  --graph-field: #4f83c2;
+  --graph-skill: #2da6a2;
+  --graph-evidence: #7a8490;
+  --graph-source: #936cbd;
+  --graph-unknown: #a46767;
+  --graph-muted: #a1a1a1;
+  --graph-highlight: #315f9d;
+  --graph-selected: #1f714b;
+  --graph-axis-1: #4f83c2;
+  --graph-axis-2: #2d8f89;
+  --graph-axis-3: #936cbd;
+  --graph-axis-4: #b27638;
+  --graph-axis-5: #6f7f47;
+  --graph-axis-6: #a46767;
+  --graph-axis-7: #4e718d;
+  --graph-axis-8: #826b55;
+}
+
+/* Accent palettes are global tokens, not settings-dialog component styles. */
+:root[data-artifex-accent='graphite'] {
+  --accent: #525252;
+  --accent-hover: #404040;
+  --accent-active: #262626;
+  --accent-soft: #f1f1f1;
+  --accent-line: #d6d6d6;
+  --accent-rgb: 82 82 82;
+}
+
+:root[data-artifex-accent='forest'] {
+  --accent: #35735b;
+  --accent-hover: #2a5f4b;
+  --accent-active: #214a3a;
+  --accent-soft: #e9f2ed;
+  --accent-line: #c3dbcc;
+  --accent-rgb: 53 115 91;
+}
+
+:root[data-artifex-accent='violet'] {
+  --accent: #6d5c98;
+  --accent-hover: #594984;
+  --accent-active: #44376c;
+  --accent-soft: #eeeaf6;
+  --accent-line: #d1c8e5;
+  --accent-rgb: 109 92 152;
 }
 
 /*
@@ -230,6 +283,49 @@
     --elevation-float:
       0 1px 2px rgb(0 0 0 / 0.4),
       0 12px 32px -8px rgb(0 0 0 / 0.55);
+
+    --graph-surface-page: #262626;
+    --graph-surface-canvas: #202020;
+    --graph-surface-panel: #303030;
+    --graph-surface-dock: rgb(48 48 48 / 0.9);
+    --graph-surface-dock-ink: #f5f5f5;
+    --graph-on-accent: #303030;
+    --graph-job: #e3aa4e;
+    --graph-field: #82a6e2;
+    --graph-skill: #55c9c4;
+    --graph-evidence: #aeb6c0;
+    --graph-source: #bd96e5;
+    --graph-unknown: #d18a8a;
+    --graph-muted: #919191;
+    --graph-highlight: #9fc2ff;
+    --graph-selected: #69c592;
+  }
+
+  :root:not([data-theme='light'])[data-artifex-accent='graphite'] {
+    --accent: #d0d0d0;
+    --accent-hover: #e5e5e5;
+    --accent-active: #f2f2f2;
+    --accent-soft: #343434;
+    --accent-line: #4c4c4c;
+    --accent-rgb: 208 208 208;
+  }
+
+  :root:not([data-theme='light'])[data-artifex-accent='forest'] {
+    --accent: #7fc3a3;
+    --accent-hover: #9ed4b9;
+    --accent-active: #b7e2cb;
+    --accent-soft: #1d342a;
+    --accent-line: #355a49;
+    --accent-rgb: 127 195 163;
+  }
+
+  :root:not([data-theme='light'])[data-artifex-accent='violet'] {
+    --accent: #b9a8e9;
+    --accent-hover: #cbbbf3;
+    --accent-active: #ddd3fa;
+    --accent-soft: #302c42;
+    --accent-line: #51496e;
+    --accent-rgb: 185 168 233;
   }
 }
 
@@ -298,6 +394,49 @@
   --elevation-float:
     0 1px 2px rgb(0 0 0 / 0.4),
     0 12px 32px -8px rgb(0 0 0 / 0.55);
+
+  --graph-surface-page: #262626;
+  --graph-surface-canvas: #202020;
+  --graph-surface-panel: #303030;
+  --graph-surface-dock: rgb(48 48 48 / 0.9);
+  --graph-surface-dock-ink: #f5f5f5;
+  --graph-on-accent: #303030;
+  --graph-job: #e3aa4e;
+  --graph-field: #82a6e2;
+  --graph-skill: #55c9c4;
+  --graph-evidence: #aeb6c0;
+  --graph-source: #bd96e5;
+  --graph-unknown: #d18a8a;
+  --graph-muted: #919191;
+  --graph-highlight: #9fc2ff;
+  --graph-selected: #69c592;
+}
+
+:root[data-theme='dark'][data-artifex-accent='graphite'] {
+  --accent: #d0d0d0;
+  --accent-hover: #e5e5e5;
+  --accent-active: #f2f2f2;
+  --accent-soft: #343434;
+  --accent-line: #4c4c4c;
+  --accent-rgb: 208 208 208;
+}
+
+:root[data-theme='dark'][data-artifex-accent='forest'] {
+  --accent: #7fc3a3;
+  --accent-hover: #9ed4b9;
+  --accent-active: #b7e2cb;
+  --accent-soft: #1d342a;
+  --accent-line: #355a49;
+  --accent-rgb: 127 195 163;
+}
+
+:root[data-theme='dark'][data-artifex-accent='violet'] {
+  --accent: #b9a8e9;
+  --accent-hover: #cbbbf3;
+  --accent-active: #ddd3fa;
+  --accent-soft: #302c42;
+  --accent-line: #51496e;
+  --accent-rgb: 185 168 233;
 }
 
 /* 浏览器原生控件（滚动条、表单）跟随当前主题 */

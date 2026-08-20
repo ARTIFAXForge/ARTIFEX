@@ -156,7 +156,7 @@
   margin: 0 0 8px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 767px) {
 
   .jobs-page__dialog {
     width: 100%;
@@ -225,6 +225,131 @@
   margin-inline-start: auto;
 }
 
+.app-shell--workbench .rw-drawer.jobs-page__job-drawer .rw-drawer__panel {
+  width: min(780px, 100vw);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .rw-drawer__body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail {
+  gap: var(--space-4);
+  margin-top: 0;
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail dl div {
+  display: grid;
+  gap: 4px;
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail dt {
+  color: var(--n-500);
+  font-size: var(--text-xs);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail dd {
+  margin: 0;
+  color: var(--n-800);
+  font-size: var(--text-sm);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail section {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--n-200);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail h4 {
+  margin: 0 0 var(--space-2);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.app-shell--workbench .jobs-page__drawer-actions,
+.app-shell--workbench .jobs-page__card-actions,
+.app-shell--workbench .jobs-page__archive-confirm footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.app-shell--workbench .jobs-page__drawer-actions {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--n-200);
+}
+
+.app-shell--workbench .jobs-page__job-note {
+  margin: 0;
+  color: var(--n-600);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.app-shell--workbench .jobs-page__note-form,
+.app-shell--workbench .jobs-page__archive-confirm {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  background: var(--n-50);
+}
+
+.app-shell--workbench .jobs-page__note-form label {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--n-700);
+  font-size: var(--text-sm);
+}
+
+.app-shell--workbench .jobs-page__note-form textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 9px 10px;
+  border: 1px solid var(--n-300);
+  border-radius: var(--radius-sm);
+  color: var(--n-800);
+  background: var(--n-0);
+  font: inherit;
+  resize: vertical;
+}
+
+.app-shell--workbench .jobs-page__note-form textarea:focus {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.app-shell--workbench .jobs-page__archive-confirm footer {
+  justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .app-shell--workbench .jobs-page__job-drawer .jobs-page__detail dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-shell--workbench .jobs-page__drawer-actions,
+  .app-shell--workbench .jobs-page__drawer-actions .rw-button {
+    width: 100%;
+  }
+
+  .app-shell--workbench .jobs-page__drawer-actions .rw-button {
+    justify-content: center;
+  }
+}
+
 /* 权重条只呈现服务端返回的 weight，不做任何再加工。 */
 .jobs-page__skill-weight {
   margin-block: var(--space-1) var(--space-1);
@@ -252,7 +377,7 @@
   color: var(--n-500);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 767px) {
 
   .jobs-page__skill-head {
     flex-direction: column;

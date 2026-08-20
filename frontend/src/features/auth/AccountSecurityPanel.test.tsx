@@ -170,7 +170,6 @@ describe('AccountSecurityPanel', () => {
         'cannot remove last login method',
       ),
     )
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
     render(<AccountSecurityPanel onClose={vi.fn()} />)
 
@@ -181,7 +180,10 @@ describe('AccountSecurityPanel', () => {
       within(feishuRow as HTMLElement).getByRole('button', { name: '解绑' }),
     )
 
-    expect(confirm).toHaveBeenCalledOnce()
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      '确认解绑飞书',
+    )
+    await user.click(screen.getByRole('button', { name: '确认解绑' }))
     expect(unbindMySSOIdentity).toHaveBeenCalledOnce()
     expect(unbindMySSOIdentity).toHaveBeenCalledWith(
       'feishu',

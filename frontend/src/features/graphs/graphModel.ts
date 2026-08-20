@@ -226,13 +226,503 @@ export type GraphLayoutOptions = {
   iterations?: number
 }
 
-const graphLayoutPadding = 48
+export type NebulaBounds = {
+  centerX: number
+  centerY: number
+  radiusX: number
+  radiusY: number
+}
+
+export type GraphFootprint = {
+  width: number
+  height: number
+  aspect: number
+  widthUtilization: number
+  heightUtilization: number
+}
+
+export type GraphEdgePresentation = {
+  strokeWidth: number
+  strokeOpacity: number
+}
+
+const graphLayoutPadding = 24
+const maxNebulaAspect = 1.32
+
+function clamp(value: number, lower: number, upper: number): number {
+  return Math.max(lower, Math.min(upper, value))
+}
 
 function getGraphLayoutPadding(width: number, height: number): number {
   return Math.max(
     graphLayoutPadding,
-    Math.min(width, height) * 0.1,
+    Math.min(width, height) * 0.06,
   )
+}
+
+/**
+ * 为总览星云计算近圆的安全边界。
+ *
+ * 宽画布仍先以较大的可用半径为基准，再按 1.32:1 的上限等比收回；这样不会
+ * 重回短边决定的一小团，也不会把节点拉满为随画布比例变化的扁椭圆。
+ */
+export function getNebulaBounds(
+  { width, height }: GraphLayoutOptions,
+): NebulaBounds {
+  const safeWidth = Number.isFinite(width) ? Math.max(0, width) : 0
+  const safeHeight = Number.isFinite(height) ? Math.max(0, height) : 0
+  const centerX = safeWidth / 2
+  const centerY = safeHeight / 2
+  const padding = getGraphLayoutPadding(safeWidth, safeHeight)
+  const availableX = Math.max(0, safeWidth / 2 - padding)
+  const availableY = Math.max(0, safeHeight / 2 - padding)
+
+  if (availableX === 0 || availableY === 0) {
+    return { centerX, centerY, radiusX: availableX, radiusY: availableY }
+  }
+
+  const canvasAspect = availableX / availableY
+  const targetAspect = clamp(canvasAspect, 1, maxNebulaAspect)
+  // 以较大轴为起点并留出一点呼吸空间，随后统一缩放以落回安全边界。
+  const majorRadius = Math.max(availableX, availableY) * 0.985
+  const candidateX = majorRadius
+  const candidateY = majorRadius / targetAspect
+  const fit = Math.min(
+    1,
+    availableX / candidateX,
+    availableY / candidateY,
+  )
+
+  return {
+    centerX,
+    centerY,
+    radiusX: candidateX * fit,
+    radiusY: candidateY * fit,
+  }
+}
+
+/** 量化布局覆盖范围，供纯函数测试和高密度验收共用。 */
+export function measureGraphFootprint(
+  positions: Iterable<GraphPoint>,
+  { width, height }: Pick<GraphLayoutOptions, 'width' | 'height'>,
+): GraphFootprint {
+  const points = [...positions]
+  if (points.length === 0) {
+    return {
+      width: 0,
+      height: 0,
+      aspect: 1,
+      widthUtilization: 0,
+      heightUtilization: 0,
+    }
+  }
+
+  const xValues = points.map((point) => point.x)
+  const yValues = points.map((point) => point.y)
+  const spanWidth = Math.max(...xValues) - Math.min(...xValues)
+  const spanHeight = Math.max(...yValues) - Math.min(...yValues)
+  const safeWidth = Number.isFinite(width) ? Math.max(0, width) : 0
+  const safeHeight = Number.isFinite(height) ? Math.max(0, height) : 0
+
+  return {
+    width: spanWidth,
+    height: spanHeight,
+    aspect: spanHeight > 0 ? spanWidth / spanHeight : 1,
+    widthUtilization: safeWidth > 0 ? spanWidth / safeWidth : 0,
+    heightUtilization: safeHeight > 0 ? spanHeight / safeHeight : 0,
+  }
+}
+
+/**
+ * 节点半径只与可解释的节点类型、连接度和当前密度有关。
+ * 高连接度节点获得明显的尺寸增益；高密度总览仍保持至少 3px 的可辨识半径。
+ */
+export function getGraphNodeRadius({
+  kind,
+  degree,
+  maxDegree,
+  nodeCount,
+}: {
+  kind: GraphNodeKind
+  degree: number
+  maxDegree: number
+  nodeCount: number
+}): number {
+  const baseRadius: Record<GraphNodeKind, number> = {
+    Job: 5.4,
+    Field: 5.8,
+    Skill: 4.1,
+    Evidence: 3.35,
+    Source: 4.4,
+    Unknown: 3.7,
+  }
+  const safeDegree = Math.max(0, degree)
+  const safeMaxDegree = Math.max(1, maxDegree)
+  const prominence = 1 + Math.sqrt(safeDegree / safeMaxDegree) * 0.92
+  const densityScale = nodeCount > 180
+    ? Math.max(0.92, Math.sqrt(180 / Math.max(1, nodeCount)))
+    : 1
+  const radius = baseRadius[kind] * densityScale * prominence
+  return nodeCount > 180 ? Math.max(3, radius) : radius
+}
+
+/**
+ * 连线默认退后，只有悬停、选中或支点关系才承担结构解释职责。宽度以当前缩放
+ * 参与计算，即使 SVG 使用 non-scaling-stroke 也不会固定为同一像素宽度。
+ */
+export function getGraphEdgePresentation({
+  nodeCount,
+  zoom,
+  isFocused,
+  isMuted,
+  isSpoke,
+}: {
+  nodeCount: number
+  zoom: number
+  isFocused: boolean
+  isMuted: boolean
+  isSpoke: boolean
+}): GraphEdgePresentation {
+  const safeZoom = Math.max(0.01, zoom)
+  const zoomWidthScale = clamp(Math.pow(safeZoom, -0.22), 0.62, 1.28)
+  const densityOpacity = nodeCount > 180
+    ? Math.max(0.12, 0.2 * Math.sqrt(180 / Math.max(1, nodeCount)))
+    : 0.22
+  const baseStrokeWidth = isFocused ? 1.85 : isSpoke ? 1.35 : isMuted ? 0.6 : 0.72
+  const strokeOpacity = isFocused ? 0.94 : isSpoke ? 0.76 : isMuted ? 0.055 : densityOpacity
+
+  return {
+    strokeWidth: baseStrokeWidth * zoomWidthScale,
+    strokeOpacity,
+  }
+}
+
+export type ProgressiveGraphOptions = {
+  /**
+   * 初始视图包含根节点在内的节点上限。用户明确展开某个节点后可以超过此上限，
+   * 因为此限制只负责避免首次进入领域图时重新形成 hairball。
+   */
+  maxInitialNodes?: number
+}
+
+/**
+ * 渐进披露得到的可绘制子图。
+ *
+ * `edges` 永远只是原始 GraphModel 边的子集。`parentIdsByNodeId` 是用于分层排布的
+ * 展示层级，其中 Skill -> Evidence 可以由 Job -> Skill 原始关系上的
+ * properties.evidence_ids 与 Evidence.properties.evidence_id 显式匹配得到；
+ * 它不会被伪造成一条图谱边。
+ */
+export type ProgressiveGraph = GraphModel & {
+  rootIds: string[]
+  depthByNodeId: Map<string, number>
+  parentIdsByNodeId: Map<string, string[]>
+  hiddenChildCountByNodeId: Map<string, number>
+  hiddenNodeCount: number
+  hiddenEdgeCount: number
+  initialNodeLimitReached: boolean
+}
+
+const progressiveDepthByKind: Record<GraphNodeKind, number> = {
+  Field: 0,
+  Job: 1,
+  Skill: 2,
+  Evidence: 3,
+  Source: 4,
+  Unknown: 5,
+}
+
+function compareGraphNodes(left: GraphViewNode, right: GraphViewNode): number {
+  const byLabel = left.label.localeCompare(right.label, 'zh-CN')
+  return byLabel || left.id.localeCompare(right.id)
+}
+
+function readStringList(properties: JsonObject, key: string): string[] {
+  const value = properties[key]
+  if (!Array.isArray(value)) return []
+  return [...new Set(value.flatMap((item) => (
+    typeof item === 'string' && item.trim() ? [item.trim()] : []
+  )))].sort()
+}
+
+type ProgressiveHierarchy = {
+  childrenByNodeId: Map<string, Set<string>>
+  parentIdsByNodeId: Map<string, Set<string>>
+}
+
+function buildProgressiveHierarchy(model: GraphModel): ProgressiveHierarchy {
+  const nodeById = new Map(model.nodes.map((node) => [node.id, node]))
+  const childrenByNodeId = new Map<string, Set<string>>()
+  const parentIdsByNodeId = new Map<string, Set<string>>()
+  const evidenceIdsBySkillId = new Map<string, Set<string>>()
+  for (const node of model.nodes) {
+    childrenByNodeId.set(node.id, new Set())
+    parentIdsByNodeId.set(node.id, new Set())
+  }
+
+  function connect(parent: GraphViewNode, child: GraphViewNode) {
+    if (parent.id === child.id) return
+    childrenByNodeId.get(parent.id)?.add(child.id)
+    parentIdsByNodeId.get(child.id)?.add(parent.id)
+  }
+
+  function connectKinds(
+    left: GraphViewNode,
+    right: GraphViewNode,
+    parentKind: GraphNodeKind,
+    childKind: GraphNodeKind,
+  ) {
+    if (left.kind === parentKind && right.kind === childKind) {
+      connect(left, right)
+    } else if (right.kind === parentKind && left.kind === childKind) {
+      connect(right, left)
+    }
+  }
+
+  for (const edge of model.edges) {
+    const source = nodeById.get(edge.source)
+    const target = nodeById.get(edge.target)
+    if (!source || !target) continue
+
+    if (edge.relType === 'BELONGS_TO_FIELD') {
+      connectKinds(source, target, 'Field', 'Job')
+    } else if (edge.relType === 'REQUIRES' || edge.relType === 'PREFERS') {
+      connectKinds(source, target, 'Job', 'Skill')
+      const skill = source.kind === 'Skill' && target.kind === 'Job'
+        ? source
+        : target.kind === 'Skill' && source.kind === 'Job'
+          ? target
+          : null
+      if (skill) {
+        const evidenceIds = evidenceIdsBySkillId.get(skill.id) ?? new Set<string>()
+        for (const evidenceId of readStringList(edge.properties, 'evidence_ids')) {
+          evidenceIds.add(evidenceId)
+        }
+        evidenceIdsBySkillId.set(skill.id, evidenceIds)
+      }
+    } else if (edge.relType === 'FROM_SOURCE') {
+      connectKinds(source, target, 'Evidence', 'Source')
+    }
+  }
+
+  // 实时领域/岗位查询把 evidence_ids 放在 Job -> Skill 的关系属性上。兼容已有
+  // Skill 展示属性中的同名字段，但只按显式业务 ID 相等建立排布父子关系；实际
+  // 绘制边仍使用服务端返回的 SUPPORTED_BY 原始端点。
+  const evidenceByBusinessId = new Map<string, GraphViewNode[]>()
+  for (const evidence of model.nodes.filter((node) => node.kind === 'Evidence')) {
+    const evidenceId = readString(evidence.properties, 'evidence_id')
+    if (!evidenceId) continue
+    const matches = evidenceByBusinessId.get(evidenceId) ?? []
+    matches.push(evidence)
+    evidenceByBusinessId.set(evidenceId, matches)
+  }
+  for (const skill of model.nodes.filter((node) => node.kind === 'Skill')) {
+    const evidenceIds = new Set([
+      ...(evidenceIdsBySkillId.get(skill.id) ?? []),
+      ...readStringList(skill.properties, 'evidence_ids'),
+    ])
+    for (const evidenceId of evidenceIds) {
+      for (const evidence of evidenceByBusinessId.get(evidenceId) ?? []) {
+        connect(skill, evidence)
+      }
+    }
+  }
+
+  return { childrenByNodeId, parentIdsByNodeId }
+}
+
+/**
+ * 从完整模型派生一个可逐层展开的子图。
+ *
+ * 默认领域视图只显示一个 Field 根及其直接 Job 子节点，并把初始节点数限制为
+ * 15。把 Field 放入 expandedNodeIds 会显示其余岗位；展开 Job、Skill、Evidence
+ * 则依次显示 Skill、Evidence、Source。只有祖先已经可见且展开时，后代才会出现，
+ * 因此从 expandedNodeIds 移除一个岗位即可折叠整条派生分支。
+ */
+export function buildProgressiveGraph(
+  model: GraphModel,
+  expandedNodeIds: ReadonlySet<string>,
+  { maxInitialNodes = 15 }: ProgressiveGraphOptions = {},
+): ProgressiveGraph {
+  const emptyMetadata = {
+    rootIds: [] as string[],
+    depthByNodeId: new Map<string, number>(),
+    parentIdsByNodeId: new Map<string, string[]>(),
+    hiddenChildCountByNodeId: new Map<string, number>(),
+    hiddenNodeCount: 0,
+    hiddenEdgeCount: 0,
+    initialNodeLimitReached: false,
+  }
+  if (model.nodes.length === 0) {
+    return { ...model, ...emptyMetadata }
+  }
+
+  const hierarchy = buildProgressiveHierarchy(model)
+  const nodeById = new Map(model.nodes.map((node) => [node.id, node]))
+  const orderedChildren = (nodeId: string): string[] => (
+    [...(hierarchy.childrenByNodeId.get(nodeId) ?? [])]
+      .sort((leftId, rightId) => compareGraphNodes(
+        nodeById.get(leftId)!,
+        nodeById.get(rightId)!,
+      ))
+  )
+  const orderedFields = model.nodes
+    .filter((node) => node.kind === 'Field')
+    .sort((left, right) => {
+      const childDifference = orderedChildren(right.id).length
+        - orderedChildren(left.id).length
+      return childDifference || compareGraphNodes(left, right)
+    })
+  const orderedJobs = model.nodes
+    .filter((node) => node.kind === 'Job')
+    .sort(compareGraphNodes)
+  const orderedNodes = [...model.nodes].sort((left, right) => (
+    progressiveDepthByKind[left.kind] - progressiveDepthByKind[right.kind]
+    || compareGraphNodes(left, right)
+  ))
+  const root = orderedFields[0] ?? orderedJobs[0] ?? orderedNodes[0]
+
+  const normalizedInitialLimit = Number.isFinite(maxInitialNodes)
+    ? Math.max(1, Math.floor(maxInitialNodes))
+    : 15
+  const rootChildren = root.kind === 'Field' ? orderedChildren(root.id) : []
+  const initialChildren = rootChildren.slice(0, normalizedInitialLimit - 1)
+  const visibleIds = new Set<string>([root.id, ...initialChildren])
+
+  // 显式展开了一个被初始上限截断的岗位时，仍让它进入视图；这是用户动作，
+  // 因而可以有意识地突破仅约束首次进入的 maxInitialNodes。
+  for (const childId of rootChildren) {
+    if (expandedNodeIds.has(childId)) visibleIds.add(childId)
+  }
+
+  const revealing = new Set<string>()
+  function revealExpandedChildren(nodeId: string) {
+    if (!visibleIds.has(nodeId) || !expandedNodeIds.has(nodeId)) return
+    if (revealing.has(nodeId)) return
+    revealing.add(nodeId)
+    for (const childId of orderedChildren(nodeId)) {
+      visibleIds.add(childId)
+      revealExpandedChildren(childId)
+    }
+    revealing.delete(nodeId)
+  }
+  for (const nodeId of [...visibleIds]) revealExpandedChildren(nodeId)
+
+  const depthByNodeId = new Map<string, number>()
+  const visibleNodes = orderedNodes.filter((node) => {
+    if (!visibleIds.has(node.id)) return false
+    depthByNodeId.set(node.id, progressiveDepthByKind[node.kind])
+    return true
+  })
+  const visibleEdges = model.edges.filter((edge) => (
+    visibleIds.has(edge.source) && visibleIds.has(edge.target)
+  ))
+  const visibleParentIds = new Map<string, string[]>()
+  const hiddenChildCountByNodeId = new Map<string, number>()
+  for (const node of visibleNodes) {
+    visibleParentIds.set(
+      node.id,
+      [...(hierarchy.parentIdsByNodeId.get(node.id) ?? [])]
+        .filter((parentId) => visibleIds.has(parentId))
+        .sort(),
+    )
+    hiddenChildCountByNodeId.set(
+      node.id,
+      orderedChildren(node.id).filter((childId) => !visibleIds.has(childId)).length,
+    )
+  }
+
+  return {
+    nodes: visibleNodes,
+    edges: visibleEdges,
+    danglingEdgeCount: model.danglingEdgeCount,
+    rootIds: [root.id],
+    depthByNodeId,
+    parentIdsByNodeId: visibleParentIds,
+    hiddenChildCountByNodeId,
+    hiddenNodeCount: model.nodes.length - visibleNodes.length,
+    hiddenEdgeCount: model.edges.length - visibleEdges.length,
+    initialNodeLimitReached: rootChildren.length > initialChildren.length,
+  }
+}
+
+/**
+ * 将渐进子图按 Field -> Job -> Skill -> Evidence -> Source 横向分层。
+ * 可见层会均匀占满横轴；同层节点在安全上下边距之间均匀铺开。排序只依赖
+ * 父层位置、标签和稳定 id，所以数据数组换序或画布 Resize 后仍可复现。
+ */
+export function layoutLayeredGraph(
+  graph: ProgressiveGraph,
+  { width, height }: GraphLayoutOptions,
+): Map<string, GraphPoint> {
+  const positions = new Map<string, GraphPoint>()
+  if (graph.nodes.length === 0) return positions
+
+  const safeWidth = Number.isFinite(width) ? Math.max(1, width) : 1
+  const safeHeight = Number.isFinite(height) ? Math.max(1, height) : 1
+  const horizontalPadding = Math.min(
+    safeWidth / 2,
+    Math.max(24, safeWidth * 0.06),
+  )
+  const verticalPadding = Math.min(
+    safeHeight / 2,
+    Math.max(24, safeHeight * 0.06),
+  )
+  const usableWidth = Math.max(0, safeWidth - horizontalPadding * 2)
+  const usableHeight = Math.max(0, safeHeight - verticalPadding * 2)
+
+  const nodesByDepth = new Map<number, GraphViewNode[]>()
+  for (const node of graph.nodes) {
+    const depth = graph.depthByNodeId.get(node.id)
+      ?? progressiveDepthByKind[node.kind]
+    const layer = nodesByDepth.get(depth) ?? []
+    layer.push(node)
+    nodesByDepth.set(depth, layer)
+  }
+  const depths = [...nodesByDepth.keys()].sort((left, right) => left - right)
+  const allLayersAreSingletons = depths.length > 1
+    && depths.every((depth) => nodesByDepth.get(depth)?.length === 1)
+
+  function parentCenterY(nodeId: string): number | null {
+    const parentPositions = (graph.parentIdsByNodeId.get(nodeId) ?? [])
+      .flatMap((parentId) => {
+        const point = positions.get(parentId)
+        return point ? [point.y] : []
+      })
+    if (parentPositions.length === 0) return null
+    return parentPositions.reduce((total, value) => total + value, 0)
+      / parentPositions.length
+  }
+
+  depths.forEach((depth, layerIndex) => {
+    const layer = [...(nodesByDepth.get(depth) ?? [])]
+    layer.sort((left, right) => {
+      const leftParentY = parentCenterY(left.id)
+      const rightParentY = parentCenterY(right.id)
+      if (leftParentY !== null && rightParentY !== null && leftParentY !== rightParentY) {
+        return leftParentY - rightParentY
+      }
+      if (leftParentY !== null && rightParentY === null) return -1
+      if (leftParentY === null && rightParentY !== null) return 1
+      return compareGraphNodes(left, right)
+    })
+
+    const x = depths.length === 1
+      ? safeWidth / 2
+      : horizontalPadding + usableWidth * layerIndex / (depths.length - 1)
+    layer.forEach((node, nodeIndex) => {
+      const y = layer.length === 1
+        ? allLayersAreSingletons
+          // 1 Field + 1 Job 也是常见的真实结果；交错单节点列，避免整张图退化成
+          // 一条横线，并保证两个轴都能表达关系方向。
+          ? safeHeight * (layerIndex % 2 === 0 ? 0.25 : 0.75)
+          : safeHeight / 2
+        : verticalPadding + usableHeight * nodeIndex / (layer.length - 1)
+      positions.set(node.id, { x, y })
+    })
+  })
+
+  return positions
 }
 
 /** 把节点 id 稳定地映射到 [0, 1)，不依赖数组顺序，也不引入随机抖动。 */
@@ -249,30 +739,51 @@ type NebulaPoint = GraphPoint & { id: string }
 
 /**
  * 给总览节点留出最小可辨识间距。它不是力导向布局：只处理相互碰撞的
- * 点并把点留在同一个圆盘里，因此不会把星团重新拉成长椭圆或外围环。
+ * 点并把点留在近圆星云边界里，因此不会形成外围环。
  */
 function separateNebulaPoints(
   points: NebulaPoint[],
   centerX: number,
   centerY: number,
-  radius: number,
+  radiusX: number,
+  radiusY: number,
 ): void {
   if (points.length < 2) return
-  const minDistance = Math.max(8, Math.min(14, radius * 0.05))
+  const minDistance = Math.max(
+    9,
+    Math.min(
+      14,
+      Math.max(Math.sqrt(points.length) * 0.32, Math.min(radiusX, radiusY) * 0.055),
+    ),
+  )
 
   function keepInside(point: NebulaPoint) {
     const dx = point.x - centerX
     const dy = point.y - centerY
-    const distance = Math.hypot(dx, dy)
-    if (distance <= radius || distance === 0) return
-    const factor = radius / distance
+    if (radiusX <= 0 || radiusY <= 0) {
+      point.x = radiusX > 0
+        ? Math.max(centerX - radiusX, Math.min(centerX + radiusX, point.x))
+        : centerX
+      point.y = radiusY > 0
+        ? Math.max(centerY - radiusY, Math.min(centerY + radiusY, point.y))
+        : centerY
+      return
+    }
+    const normalizedDistance = Math.hypot(dx / radiusX, dy / radiusY)
+    if (normalizedDistance <= 1 || normalizedDistance === 0) return
+    const factor = 0.999999 / normalizedDistance
     point.x = centerX + dx * factor
     point.y = centerY + dy * factor
   }
 
-  // 764 个节点时约 7M 次轻量距离比较，仍远小于一次浏览器布局帧；
-  // 迭代次数固定，保证同一快照在刷新后仍能得到同样的图。
-  for (let iteration = 0; iteration < 40; iteration += 1) {
+  for (const point of points) keepInside(point)
+
+  // 小图多轮消除碰撞；高密度星云的节点本身会缩小，减少迭代可把 764 节点
+  // 的同步布局控制在单帧附近。次数只由节点数决定，因此结果仍然可复现。
+  const maxIterations = points.length >= 500
+    ? 4
+    : points.length >= 260 ? 12 : 40
+  for (let iteration = 0; iteration < maxIterations; iteration += 1) {
     let moved = false
     for (let first = 0; first < points.length; first += 1) {
       const left = points[first]
@@ -284,8 +795,11 @@ function separateNebulaPoints(
         if (distance >= minDistance) continue
         if (distance < 0.001) {
           const angle = stableUnit(`${left.id}:${right.id}:collision`) * Math.PI * 2
-          dx = Math.cos(angle)
-          dy = Math.sin(angle)
+          const ellipseX = Math.cos(angle) * radiusX
+          const ellipseY = Math.sin(angle) * radiusY
+          const ellipseDistance = Math.hypot(ellipseX, ellipseY) || 1
+          dx = ellipseX / ellipseDistance
+          dy = ellipseY / ellipseDistance
           distance = 1
         }
         const push = (minDistance - distance) * 0.6
@@ -305,12 +819,13 @@ function separateNebulaPoints(
 }
 
 /**
- * 总览使用圆盘密度场，而不是黄金角螺旋或强制拉伸的力导向图。
+ * 总览使用近圆密度场，而不是黄金角螺旋或强制拉伸的力导向图。
  *
  * 这组规则对应星团的三个视觉事实：中心密度高、外层密度逐渐降低、边界是
- * 柔和的圆而不是一圈被 clamp 出来的节点。节点 id 作为种子，因此同一个快照
- * 在刷新、筛选和浏览器重开后仍能得到稳定位置；高连接度节点略靠近核心，
- * 让真实关系在总览中更容易形成可读的中心结构。
+ * 柔和的近圆而不是一圈被 clamp 出来的节点。布局先以可用空间较大轴估计星团
+ * 半径，再限制横纵比，避免宽画布把分布直接拉成和画布一样扁的椭圆。节点 id
+ * 作为种子，因此同一个快照在刷新、筛选和浏览器重开后仍能得到稳定位置；高
+ * 连接度节点显著靠近核心，让真实关系在总览中形成可读的中心结构。
  */
 export function layoutGraph(
   model: GraphModel,
@@ -320,16 +835,16 @@ export function layoutGraph(
   const count = model.nodes.length
   if (count === 0) return positions
 
-  const centerX = width / 2
-  const centerY = height / 2
-  const padding = getGraphLayoutPadding(width, height)
-  const usableRadius = Math.max(1, Math.min(width, height) / 2 - padding)
+  const { centerX, centerY, radiusX, radiusY } = getNebulaBounds({ width, height })
   const degrees = new Map<string, number>(model.nodes.map((node) => [node.id, 0]))
   for (const edge of model.edges) {
     degrees.set(edge.source, (degrees.get(edge.source) ?? 0) + 1)
     degrees.set(edge.target, (degrees.get(edge.target) ?? 0) + 1)
   }
   const maxDegree = Math.max(1, ...degrees.values())
+  const degreeValues = [...degrees.values()].sort((left, right) => left - right)
+  const medianDegree = degreeValues[Math.floor(degreeValues.length / 2)] ?? 0
+  const highDegreeRange = Math.max(1, maxDegree - medianDegree)
   const hubId = [...degrees.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
 
   if (count === 1) {
@@ -339,20 +854,22 @@ export function layoutGraph(
 
   for (const node of model.nodes) {
     const degree = degrees.get(node.id) ?? 0
-    const degreeRatio = Math.sqrt(degree / maxDegree)
+    // 只有显著高于该快照中位数的节点向核心收拢。按 maxDegree 直接归一化会
+    // 让近似均匀的 764/1485 图把所有节点一并压向中心，牺牲全景覆盖率。
+    const relativeCoreDegree = Math.max(0, degree - medianDegree) / highDegreeRange
     const angle = stableUnit(`${node.id}:angle`) * Math.PI * 2
       + (stableUnit(`${node.id}:phase`) - 0.5) * 0.12
-    // 适度偏向核心，但不把节点全部挤成一个不可分辨的中心团。
+    // 中心密、边缘疏；连接度高的节点获得额外核心偏置。
     const radialSeed = stableUnit(`${node.id}:radius`)
-    const baseRadial = 0.07 + 0.83 * Math.pow(radialSeed, 1.1)
-    const coreBias = 0.84 + (1 - degreeRatio) * 0.12
+    const baseRadial = 0.045 + 0.93 * Math.pow(radialSeed, 1.28)
+    const coreBias = 1.03 - Math.pow(relativeCoreDegree, 0.65) * 0.46
     const radial = node.id === hubId
       ? 0.025
-      : Math.min(0.95, baseRadial * coreBias + stableUnit(`${node.id}:jitter`) * 0.018)
+      : Math.min(0.985, baseRadial * coreBias + stableUnit(`${node.id}:jitter`) * 0.016)
 
     positions.set(node.id, {
-      x: centerX + usableRadius * radial * Math.cos(angle),
-      y: centerY + usableRadius * radial * Math.sin(angle),
+      x: centerX + radiusX * radial * Math.cos(angle),
+      y: centerY + radiusY * radial * Math.sin(angle),
     })
   }
 
@@ -360,7 +877,13 @@ export function layoutGraph(
     id: node.id,
     ...positions.get(node.id)!,
   }))
-  separateNebulaPoints(points, centerX, centerY, usableRadius * 0.95)
+  separateNebulaPoints(
+    points,
+    centerX,
+    centerY,
+    radiusX * 0.95,
+    radiusY * 0.95,
+  )
   for (const point of points) {
     positions.set(point.id, { x: point.x, y: point.y })
   }

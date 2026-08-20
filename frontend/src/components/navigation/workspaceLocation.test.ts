@@ -5,6 +5,9 @@ import {
   getDataSourceImportsHref,
   getDataSourceImportTaskHref,
   getImportTaskHref,
+  getGraphFieldHref,
+  getGraphJobHref,
+  getGraphSnapshotHref,
   getJobEvidenceQualityHref,
   getJobHref,
   getMatchDevelopmentHref,
@@ -81,6 +84,38 @@ describe('workspace location helpers', () => {
     )
   })
 
+  it('round-trips graph overview and drill-down routes safely', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/graphs'), {
+      section: 'graphs',
+    })
+    assert.equal(
+      getGraphSnapshotHref('snapshot/01'),
+      '/app/graphs/snapshots/snapshot%2F01',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/graphs/snapshots/snapshot%2F01'),
+      { section: 'graphs', snapshotId: 'snapshot/01' },
+    )
+    assert.equal(
+      getGraphFieldHref('人工智能/AI'),
+      '/app/graphs/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute(
+        '/app/graphs/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+      ),
+      { section: 'graphs', graphField: '人工智能/AI' },
+    )
+    assert.equal(
+      getGraphJobHref('岗位/01'),
+      '/app/graphs/jobs/%E5%B2%97%E4%BD%8D%2F01',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/graphs/jobs/%E5%B2%97%E4%BD%8D%2F01'),
+      { section: 'graphs', graphJobId: '岗位/01' },
+    )
+  })
+
   it('round-trips match development and versioned artifact deep links', () => {
     assert.equal(
       getMatchDevelopmentHref('匹配/01', 'recommendations'),
@@ -142,11 +177,7 @@ describe('workspace location helpers', () => {
     )
   })
 
-  it('builds canonical history locations for navigation and details', () => {
-    assert.equal(
-      getWorkspaceRouteHref({ section: 'dashboard' }),
-      '/app',
-    )
+  it('builds canonical history locations for delivered resources', () => {
     assert.equal(
       getWorkspaceRouteHref({
         section: 'data-sources',
@@ -207,6 +238,21 @@ describe('workspace location helpers', () => {
       getWorkspaceRouteHref({ section: 'matching', resumeId: '简历/01' }),
       '/app/analysis/matches?resume_id=%E7%AE%80%E5%8E%86%2F01',
     )
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'graphs',
+        snapshotId: 'snapshot/01',
+      }),
+      '/app/graphs/snapshots/snapshot%2F01',
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'graphs', graphField: '人工智能/AI' }),
+      '/app/graphs/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'graphs', graphJobId: '岗位/01' }),
+      '/app/graphs/jobs/%E5%B2%97%E4%BD%8D%2F01',
+    )
   })
 
   it('restores list, detail and legacy locations after refresh', () => {
@@ -217,6 +263,10 @@ describe('workspace location helpers', () => {
       section: 'dashboard',
     })
     assert.deepEqual(getWorkspaceRoute('/app/reviews'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/reviews/resume-skills'), {
       section: 'dashboard',
       isNotFound: true,
     })
@@ -314,5 +364,21 @@ describe('workspace location helpers', () => {
       ),
       { section: 'dashboard', isNotFound: true },
     )
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/fields'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/fields/%ZZ'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/jobs/job_1/extra'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/unknown/value'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
   })
 })

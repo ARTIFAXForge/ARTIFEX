@@ -102,6 +102,7 @@ export function AccountSecurityPanel({
     callbackFeedback,
   )
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+  const [identityToUnbind, setIdentityToUnbind] = useState<SSOIdentityItem | null>(null)
 
   const loadIdentities = useCallback(async () => {
     listRequestRef.current?.abort()
@@ -160,7 +161,7 @@ export function AccountSecurityPanel({
   }, [loadIdentities])
 
   async function handleBind(provider: SSOProvider) {
-    if (pendingAction || actionRequestRef.current) return
+    if (pendingAction || actionRequestRef.current || identityToUnbind) return
 
     const controller = new AbortController()
     actionRequestRef.current = controller
@@ -204,17 +205,13 @@ export function AccountSecurityPanel({
     }
   }
 
-  async function handleUnbind(identity: SSOIdentityItem) {
-    if (pendingAction || actionRequestRef.current || !identity.bound) return
+  function handleUnbind(identity: SSOIdentityItem) {
+    if (pendingAction || actionRequestRef.current || identityToUnbind || !identity.bound) return
+    setIdentityToUnbind(identity)
+  }
 
+  async function executeUnbind(identity: SSOIdentityItem) {
     const providerName = identity.display_name || getSSOProviderLabel(identity.provider)
-    if (
-      !window.confirm(
-        `确定解绑${providerName}吗？解绑后将不能再用该第三方账号登录。`,
-      )
-    ) {
-      return
-    }
 
     const controller = new AbortController()
     actionRequestRef.current = controller
@@ -313,6 +310,37 @@ export function AccountSecurityPanel({
             <div className="account-security-panel__notice account-security-panel__notice--error" role="alert">
               <strong>操作失败</strong>
               <span>{requestError}</span>
+            </div>
+          )}
+
+          {identityToUnbind && (
+            <div
+              className="account-security-panel__notice account-security-panel__notice--error"
+              role="alertdialog"
+              aria-label="确认解绑登录方式"
+            >
+              <strong>确认解绑{identityToUnbind.display_name || getSSOProviderLabel(identityToUnbind.provider)}？</strong>
+              <span>解绑后将不能再用该第三方账号登录。</span>
+              <div className="account-security-panel__confirm-actions">
+                <button
+                  className="account-security-panel__action account-security-panel__action--danger"
+                  type="button"
+                  onClick={() => {
+                    const identity = identityToUnbind
+                    setIdentityToUnbind(null)
+                    void executeUnbind(identity)
+                  }}
+                >
+                  确认解绑
+                </button>
+                <button
+                  className="account-security-panel__action"
+                  type="button"
+                  onClick={() => setIdentityToUnbind(null)}
+                >
+                  取消
+                </button>
+              </div>
             </div>
           )}
 

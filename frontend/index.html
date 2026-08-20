@@ -25,6 +25,30 @@
       })()
     </script>
     <script>
+      /* Accent preference must join the theme preference in the first frame. */
+      (() => {
+        try {
+          const stored = window.localStorage.getItem('artifex:accent')
+          const accent = stored === 'clay'
+            ? 'graphite'
+            : stored === 'blue'
+              || stored === 'graphite'
+              || stored === 'forest'
+              || stored === 'violet'
+              ? stored
+              : 'graphite'
+
+          if (accent === 'blue') {
+            document.documentElement.removeAttribute('data-artifex-accent')
+          } else {
+            document.documentElement.dataset.artifexAccent = accent
+          }
+        } catch {
+          // 隐私模式下读不到存储；退回默认 graphite 令牌即可。
+        }
+      })()
+    </script>
+    <script>
       /*
        * 主题必须在首帧之前落到 <html> 上。放到 React 里做会先按系统偏好画一帧
        * 再跳到用户选择，暗色用户每次刷新都要被闪一下白。

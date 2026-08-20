@@ -3,5 +3,5 @@ import type { OccupationFieldStatus } from './api'
 export function canEditOccupationField(
   status: OccupationFieldStatus,
 ): boolean {
-  return status !== 'archived'
+  return status === 'published'
 }

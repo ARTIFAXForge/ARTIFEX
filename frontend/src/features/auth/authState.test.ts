@@ -67,10 +67,10 @@ describe('auth redirect helpers', () => {
   it('keeps an internal workbench destination including query and hash', () => {
     assert.equal(
       resolveSafeAppRedirect(
-        '?redirect=%2Fapp%2Faudit%3Fresource_id%3Dresource_1%23detail',
+        '?redirect=%2Fapp%2Fjobs%3Fjob_id%3Djob_1%23detail',
         'https://artifex.test',
       ),
-      '/app/audit?resource_id=resource_1#detail',
+      '/app/jobs?job_id=job_1#detail',
     )
   })
 
@@ -116,7 +116,7 @@ describe('auth redirect helpers', () => {
     const storage = memoryStorage()
     writePendingSSORedirect(
       storage,
-      '/app/audit?resource_id=resource_1',
+      '/app/jobs?job_id=job_1',
       'https://artifex.test',
       1_000,
     )
@@ -127,7 +127,7 @@ describe('auth redirect helpers', () => {
         'https://artifex.test',
         2_000,
       ),
-      '/app/audit?resource_id=resource_1',
+      '/app/jobs?job_id=job_1',
     )
     assert.equal(
       consumePendingSSORedirect(
@@ -179,16 +179,16 @@ describe('auth redirect helpers', () => {
   it('clears one-time SSO callback parameters and preserves other state', () => {
     assert.equal(
       clearSSOCallbackParameters(
-        '?redirect=%2Fapp%2Faudit&sso_result=error&operation=login&provider=wechat&error=INVALID_SSO_STATE&source=notification',
+        '?redirect=%2Fapp%2Fjobs&sso_result=error&operation=login&provider=wechat&error=INVALID_SSO_STATE&source=notification',
       ),
-      '?redirect=%2Fapp%2Faudit&source=notification',
+      '?redirect=%2Fapp%2Fjobs&source=notification',
     )
     assert.equal(
       clearSSOCallbackParameters(
         '?sso_result=success&operation=login&provider=feishu',
-        '/app/audit?resource_type=job_version',
+        '/app/jobs?status=needs_review',
       ),
-      '?redirect=%2Fapp%2Faudit%3Fresource_type%3Djob_version',
+      '?redirect=%2Fapp%2Fjobs%3Fstatus%3Dneeds_review',
     )
   })
 
