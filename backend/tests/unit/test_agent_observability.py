@@ -385,6 +385,20 @@ class TestPlannerUsageRecorder:
         assert record.outcome == "succeeded"
         assert record.model == "fake-model"  # 归因到实际 planner 模型，而非 unknown
 
+    def test_recorder_injects_provider_into_record(self, tmp_path: Path) -> None:
+        path = tmp_path / "usage.jsonl"
+        sink = UsageRecordSink(path)
+        recorder = PlannerUsageRecorder(
+            _FakePlanner(),
+            sink,
+            node="plan",
+            provider="deepseek",
+        )
+        asyncio.run(recorder.plan(_planner_request("run_provider")))
+        records = list(UsageRecordReader([path]).iter_records())
+        assert len(records) == 1
+        assert records[0].provider == "deepseek"
+
     def test_records_failed_turn_outcome(self, tmp_path: Path) -> None:
         path = tmp_path / "usage.jsonl"
         sink = UsageRecordSink(path)

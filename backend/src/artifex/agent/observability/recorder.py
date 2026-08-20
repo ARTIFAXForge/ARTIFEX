@@ -41,18 +41,21 @@ def usage_record_from_planner_turn(
     node: str = "planner",
     latency_ms: int | None = None,
     outcome: str | None = None,
+    provider: str | None = None,
 ) -> UsageRecord:
     """Build one attributed usage record from one planner turn.
 
     The ``outcome`` is left to the caller when a turn is not "succeeded"
     (e.g. a planner failure still consumed tokens before aborting).
+    ``provider`` is injected by the runtime so cost tables can be matched
+    (falls back to ``"unknown"`` when the caller does not know it).
     """
     return UsageRecord.from_usage(
         record_id=record_id or new_record_id(),
         occurred_at=occurred_at,
         usage=turn.usage,
         model=turn.model_name or "unknown",
-        provider="unknown",
+        provider=provider or "unknown",
         run_id=run_id,
         session_id=session_id,
         workspace_id=workspace_id,
@@ -78,6 +81,7 @@ class PlannerUsageRecorder:
         sink: UsageRecordSink,
         *,
         node: str = "planner",
+        provider: str | None = None,
         clock: Any | None = None,
     ) -> None:
         if not isinstance(sink, UsageRecordSink):
@@ -85,6 +89,7 @@ class PlannerUsageRecorder:
         self._planner = planner
         self._sink = sink
         self._node = node
+        self._provider = provider
         self._clock = clock or time
 
     @property
@@ -129,13 +134,12 @@ class PlannerUsageRecorder:
         latency_ms: int,
         outcome: str,
         model: str | None = None,
-        provider: str = "unknown",
     ) -> None:
         record = UsageRecord.from_usage(
             record_id=new_record_id(),
             usage=usage,
             model=model or self._planner_model(),
-            provider=provider,
+            provider=self._provider or "unknown",
             run_id=request.run_id,
             session_id=None,
             workspace_id=request.workspace_id,
