@@ -5,9 +5,13 @@ from decimal import Decimal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
-from artifex.models.enums import JobLevel, ReviewStatus
+from artifex.models.enums import (
+    JobLevel,
+    ReviewStatus,
+    get_skill_category_display_name,
+)
 from artifex.models.extraction import Evidence
 from artifex.models.job import (
     Job,
@@ -51,6 +55,8 @@ class JobDetailRow:
 class JobSkillRow:
     skill_id: str
     skill_name: str
+    category: str
+    category_name: str
     requirement_type: str
     weight: Decimal
     confidence: Decimal
@@ -218,6 +224,7 @@ class JobRepository:
         if include_context:
             options.extend(
                 (
+                    joinedload(Job.occupation_field),
                     selectinload(JobVersion.responsibilities),
                     selectinload(JobVersion.scenarios),
                 )
@@ -319,6 +326,12 @@ class JobRepository:
                 JobSkillRow(
                     skill_id=jvs.skill_id,
                     skill_name=jvs.skill.name if jvs.skill else "",
+                    category=jvs.skill.category if jvs.skill else "",
+                    category_name=(
+                        get_skill_category_display_name(jvs.skill.category)
+                        if jvs.skill
+                        else ""
+                    ),
                     requirement_type=jvs.requirement_type,
                     weight=jvs.weight,
                     confidence=jvs.confidence,

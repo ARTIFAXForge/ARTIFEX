@@ -52,6 +52,12 @@ class AutomaticToolDecisionService:
         elif exact_ref == ("matching.create_match", "1"):
             allowed = _explicit_matching_create_intent(user_message)
             object_name = "creating a person-to-job matching analysis"
+        elif exact_ref == ("job_postings.import", "1"):
+            allowed = _explicit_job_postings_import_intent(user_message)
+            object_name = "creating a JD import task"
+        elif exact_ref == ("graphs.generate_job", "1"):
+            allowed = _explicit_job_graph_generate_intent(user_message)
+            object_name = "queueing a Job graph projection"
         else:
             return ToolIntentDecision(allowed=True)
         if allowed:
@@ -197,6 +203,22 @@ _LEADING_MATCH_ACTION = re.compile(
     r"匹配|分析|评估|计算|对比|比较|创建|生成|"
     r"\bmatch\b|\banaly[sz]e\b|\bassess\b|\bcompare\b|\bcreate\b|\bgenerate\b"
 )
+_JOB_POSTING_OBJECT = re.compile(
+    r"\bjd\b|职位描述|岗位描述|招聘信息|招聘职位|"
+    r"\bjob\s+descriptions?\b|\bjob\s+postings?\b"
+)
+_JOB_POSTING_IMPORT_ACTION = re.compile(
+    r"导入|录入|上传|提交|入库|"
+    r"\bimport\b|\bingest\b|\bupload\b|\bsubmit\b"
+)
+_GRAPH_OBJECT = re.compile(
+    r"知识图谱|岗位图谱|职位图谱|图谱|"
+    r"\bknowledge\s+graphs?\b|\bjob\s+graphs?\b|\bgraphs?\b"
+)
+_GRAPH_GENERATE_ACTION = re.compile(
+    r"生成|构建|重建|同步|投影|刷新|"
+    r"\bgenerate\b|\bbuild\b|\brebuild\b|\bsync\b|\bproject\b|\brefresh\b"
+)
 
 
 def _explicit_data_source_create_intent(user_message: str) -> bool:
@@ -253,6 +275,46 @@ def _explicit_matching_create_intent(user_message: str) -> bool:
     leading = normalized.lstrip(" ,.!?，。！？:：;；")
     leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
     return _LEADING_MATCH_ACTION.match(leading) is not None
+
+
+def _explicit_job_postings_import_intent(user_message: str) -> bool:
+    return _explicit_object_action_intent(
+        user_message,
+        object_pattern=_JOB_POSTING_OBJECT,
+        action_pattern=_JOB_POSTING_IMPORT_ACTION,
+    )
+
+
+def _explicit_job_graph_generate_intent(user_message: str) -> bool:
+    return _explicit_object_action_intent(
+        user_message,
+        object_pattern=_GRAPH_OBJECT,
+        action_pattern=_GRAPH_GENERATE_ACTION,
+    )
+
+
+def _explicit_object_action_intent(
+    user_message: str,
+    *,
+    object_pattern: re.Pattern[str],
+    action_pattern: re.Pattern[str],
+) -> bool:
+    normalized = " ".join(unicodedata.normalize("NFKC", user_message).lower().split())
+    object_match = object_pattern.search(normalized)
+    action_match = action_pattern.search(normalized)
+    if object_match is None or action_match is None:
+        return False
+    if _NEGATION.search(normalized[: action_match.end()]) is not None:
+        return False
+    first_boundary = min(object_match.start(), action_match.start())
+    direct_request = _DIRECT_REQUEST.search(normalized[: first_boundary + 1])
+    if _HOW_TO.search(normalized) is not None and direct_request is None:
+        return False
+    if direct_request is not None:
+        return True
+    leading = normalized.lstrip(" ,.!?，。！？:：;；")
+    leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
+    return action_pattern.match(leading) is not None
 
 
 __all__ = [

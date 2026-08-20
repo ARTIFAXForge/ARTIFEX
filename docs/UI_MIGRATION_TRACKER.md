@@ -260,7 +260,7 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 - 稳定的 `task_id -> job_id[]` 关联；完成导入后不能声称某个岗位列表就是“本次任务成果”。
 - **证据质量**：`GET /jobs/{job_id}/evidence-quality` 后端仍未实现，页面继续走 `GET /jobs/{id}` 的客户端回退并标注“未评估”。
 - **派生结果索引**：`MatchDetail` 不返回 `recommendation_id` / `learning_path_id`，建议与学习路径仍依赖浏览器本地记录，换设备即失联。
-- **简历列表**：没有 `GET /resumes`，简历页与匹配页仍需人工输入解析编号。
+- **简历列表**：已提供 `GET /resumes`，支持分页、简历 ID/文件名关键词和解析状态筛选；详情仍通过 `GET /resumes/{id}` 打开。
 
 ## 7. 清理与远端覆盖说明
 

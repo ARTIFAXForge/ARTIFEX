@@ -14,7 +14,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resume_skills import unarchive_resume_skill
-from artifex.api.routers.resumes import get_resume, parse_resume, unarchive_resume
+from artifex.api.routers.resumes import (
+    get_resume,
+    list_resumes,
+    parse_resume,
+    unarchive_resume,
+)
 from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import Settings
@@ -34,7 +39,9 @@ from artifex.ingestion.resume_service import (
     ResumeDetailResult,
     ResumeFileTooLargeError,
     ResumeNotFoundError,
+    ResumePageResult,
     ResumeService,
+    ResumeSummaryResult,
 )
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
@@ -42,6 +49,7 @@ from artifex.models import Base
 from artifex.models.resume import (
     Resume,
     ResumeParseRun,
+    ResumeParseStatus,
     ResumeRunSkill,
     ResumeSkill,
 )
@@ -62,6 +70,7 @@ from artifex.storage.postgres.resumes import (
     _owns_claim,
     ResumeParseClaim,
     ResumeRepository,
+    ResumeSummaryRow,
 )
 from artifex.storage.postgres.post_commit import run_post_commit_callbacks
 from tests.fakes import FakeStructuredLLMRuntime
@@ -123,6 +132,33 @@ def test_resume_claim_query_recovers_missing_or_expired_lease() -> None:
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "resume_parse_runs.locked_until IS NULL" in sql
     assert "resume_parse_runs.locked_until <=" in sql
+
+
+def test_resume_list_query_filters_active_rows_and_latest_status() -> None:
+    query_result = MagicMock()
+    query_result.all.return_value = []
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    session.execute = AsyncMock(return_value=query_result)
+
+    rows, total = asyncio.run(
+        ResumeRepository(session).list(
+            page=2,
+            page_size=10,
+            keyword="Python",
+            status=ResumeParseStatus.SUCCEEDED,
+        )
+    )
+
+    assert rows == []
+    assert total == 0
+    sql = str(
+        session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    )
+    assert "resumes.deleted_at IS NULL" in sql
+    assert "resumes.resume_id ILIKE" in sql
+    assert "resumes.original_file_name ILIKE" in sql
+    assert "resume_parse_runs.status" in sql
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -1039,6 +1075,97 @@ def test_get_endpoint_returns_nullable_pending_profile() -> None:
     assert "skill_review_mode" not in result["data"]
 
 
+def test_resume_service_lists_summaries_with_filters() -> None:
+    repository = MagicMock(spec=ResumeRepository)
+    repository.list = AsyncMock(
+        return_value=(
+            [
+                ResumeSummaryRow(
+                    resume_id="resume_001",
+                    file_name="candidate.pdf",
+                    parse_status="succeeded",
+                    created_at=datetime(2026, 8, 3, tzinfo=UTC),
+                    updated_at=datetime(2026, 8, 4, tzinfo=UTC),
+                )
+            ],
+            1,
+        )
+    )
+    service, _, _, _ = make_service(repository=repository)
+
+    result = asyncio.run(
+        service.list(
+            page=2,
+            page_size=10,
+            keyword="candidate",
+            status=ResumeParseStatus.SUCCEEDED,
+        )
+    )
+
+    assert result == ResumePageResult(
+        items=[
+            ResumeSummaryResult(
+                resume_id="resume_001",
+                file_name="candidate.pdf",
+                parse_status="succeeded",
+                created_at=datetime(2026, 8, 3, tzinfo=UTC),
+                updated_at=datetime(2026, 8, 4, tzinfo=UTC),
+            )
+        ],
+        page=2,
+        page_size=10,
+        total=1,
+        has_next=False,
+    )
+    assert result.items[0].resume_id == "resume_001"
+    repository.list.assert_awaited_once_with(
+        page=2,
+        page_size=10,
+        keyword="candidate",
+        status=ResumeParseStatus.SUCCEEDED,
+    )
+
+
+def test_list_endpoint_returns_paginated_resume_summaries() -> None:
+    service = MagicMock(spec=ResumeService)
+    service.list = AsyncMock(
+        return_value=ResumePageResult(
+            items=[
+                ResumeSummaryResult(
+                    resume_id="resume_001",
+                    file_name="candidate.pdf",
+                    parse_status="succeeded",
+                    created_at=datetime(2026, 8, 3, tzinfo=UTC),
+                    updated_at=datetime(2026, 8, 4, tzinfo=UTC),
+                )
+            ],
+            page=1,
+            page_size=20,
+            total=1,
+            has_next=False,
+        )
+    )
+
+    result = asyncio.run(
+        list_resumes(
+            service=service,
+            page=1,
+            page_size=20,
+            keyword="candidate",
+            status_filter=ResumeParseStatus.SUCCEEDED,
+        )
+    )
+
+    assert result["data"]["items"][0]["resume_id"] == "resume_001"
+    assert result["data"]["items"][0]["parse_status"] == "succeeded"
+    service.list.assert_awaited_once_with(
+        page=1,
+        page_size=20,
+        keyword="candidate",
+        status=ResumeParseStatus.SUCCEEDED,
+    )
+
+
 def test_resume_service_unarchives_resume_and_clears_purge_schedule() -> None:
     service, repository, _, _ = make_service()
     resume = Resume(
@@ -1294,9 +1421,17 @@ def test_unarchive_resume_skill_endpoint_maps_transition_conflict() -> None:
 
 def test_openapi_declares_async_resume_contract() -> None:
     schema = create_app().openapi()
+    list_operation = schema["paths"]["/api/v1/resumes"]["get"]
     parse = schema["paths"]["/api/v1/resumes/parse"]["post"]
     get = schema["paths"]["/api/v1/resumes/{resume_id}"]["get"]
 
+    assert list_operation["operationId"] == "listResumes"
+    assert list_operation["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ResumeListResponse"}
+    assert {
+        parameter["name"] for parameter in list_operation["parameters"]
+    } == {"page", "page_size", "keyword", "status"}
     assert "202" in parse["responses"]
     assert "200" not in parse["responses"]
     assert parse["responses"]["202"]["content"]["application/json"]["schema"] == {

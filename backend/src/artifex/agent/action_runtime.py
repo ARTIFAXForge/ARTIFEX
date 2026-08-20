@@ -13,6 +13,8 @@ from sqlalchemy.exc import IntegrityError
 
 from artifex.agent.action_integrity import (
     validate_data_source_create_action,
+    validate_job_graph_generate_action,
+    validate_job_postings_import_action,
     validate_matching_create_action,
     validate_persisted_action_decision,
     validate_persisted_tool_action,
@@ -49,6 +51,23 @@ from artifex.agent.tools.data_sources import (
     data_source_create_safe_summary,
 )
 from artifex.agent.tools.execution import ToolActionPortError
+from artifex.agent.tools.graphs import (
+    GenerateJobGraphToolInput,
+    GenerateJobGraphToolOutput,
+    JOB_GRAPH_GENERATE_TOOL,
+    job_graph_generate_resource_bindings,
+    job_graph_generate_safe_summary,
+    validate_current_job_graph_source,
+)
+from artifex.agent.tools.job_postings import (
+    ImportJobPostingsToolInput,
+    ImportJobPostingsToolOutput,
+    JOB_POSTINGS_IMPORT_TOOL,
+    job_postings_import_resource_bindings,
+    job_postings_import_safe_summary,
+    resolved_external_id,
+    validate_current_import_source,
+)
 from artifex.agent.tools.matching import (
     CreateMatchToolInput,
     CreateMatchToolOutput,
@@ -60,10 +79,17 @@ from artifex.agent.tools.matching import (
 )
 from artifex.agent.tools.spec import RegisteredTool
 from artifex.core.settings import Settings
+from artifex.cleaning import JobPostingCleaner
 from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
     DataSourceService,
+)
+from artifex.ingestion.import_service import (
+    ImportJobPostingsCommand,
+    ImportService,
+    RawJobPostingCommand,
+    SourceNotFoundError,
 )
 from artifex.matching.service import (
     BoundMatchConflictError,
@@ -90,13 +116,16 @@ from artifex.models.agent_action import (
     AgentToolReceiptStatus,
 )
 from artifex.models.identity import User, Workspace, WorkspaceMembership
+from artifex.models.data_source import DataSource
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
@@ -306,6 +335,43 @@ class PostgresToolActionPort:
                 summary,
                 matching_create_resource_bindings(preparation, summary),
             )
+        if exact_ref == (
+            JOB_POSTINGS_IMPORT_TOOL.spec.name,
+            JOB_POSTINGS_IMPORT_TOOL.spec.version,
+        ) and isinstance(value, ImportJobPostingsToolInput):
+            source = await session.scalar(
+                select(DataSource).where(DataSource.source_id == value.source_id)
+            )
+            if source is None:
+                raise ToolActionPortError(
+                    "IMPORT_SOURCE_NOT_AVAILABLE",
+                    "The requested Workspace data source is unavailable",
+                )
+            summary = job_postings_import_safe_summary(
+                value,
+                source_id=source.source_id,
+                source_name=source.name,
+                source_type=source.source_type,
+                trust_level=source.trust_level,
+                source_status=source.status,
+                source_updated_at=source.updated_at,
+            )
+            return summary, job_postings_import_resource_bindings(summary)
+        if exact_ref == (
+            JOB_GRAPH_GENERATE_TOOL.spec.name,
+            JOB_GRAPH_GENERATE_TOOL.spec.version,
+        ) and isinstance(value, GenerateJobGraphToolInput):
+            detail = await JobRepository(session).get_published_version_detail(
+                value.job_id,
+                for_update=False,
+            )
+            if detail is None:
+                raise ToolActionPortError(
+                    "JOB_GRAPH_SOURCE_NOT_AVAILABLE",
+                    "The requested Job has no published version available",
+                )
+            summary = job_graph_generate_safe_summary(detail)
+            return summary, job_graph_generate_resource_bindings(detail, summary)
         raise ToolActionPortError(
             "TOOL_ACTION_UNSUPPORTED",
             "The persistent Action runtime does not support this Tool",
@@ -455,6 +521,34 @@ class PostgresToolActionPort:
                     MATCHING_CREATE_TOOL.spec.version,
                 ):
                     return await self._execute_matching_create(
+                        session,
+                        locked=locked,
+                        repository=repository,
+                        invocation=invocation,
+                        action=action,
+                        decision=decision,
+                        context=context,
+                        live=live,
+                    )
+                if exact_ref == (
+                    JOB_POSTINGS_IMPORT_TOOL.spec.name,
+                    JOB_POSTINGS_IMPORT_TOOL.spec.version,
+                ):
+                    return await self._execute_job_postings_import(
+                        session,
+                        locked=locked,
+                        repository=repository,
+                        invocation=invocation,
+                        action=action,
+                        decision=decision,
+                        context=context,
+                        live=live,
+                    )
+                if exact_ref == (
+                    JOB_GRAPH_GENERATE_TOOL.spec.name,
+                    JOB_GRAPH_GENERATE_TOOL.spec.version,
+                ):
+                    return await self._execute_job_graph_generate(
                         session,
                         locked=locked,
                         repository=repository,
@@ -642,6 +736,253 @@ class PostgresToolActionPort:
                 context=context,
                 live=live,
                 error_code="MATCH_RESULT_CONFLICT",
+            )
+        except (TypeError, ValueError):
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="TOOL_OUTPUT_INVALID",
+            )
+
+        return await self._succeed_execution(
+            session,
+            locked=locked,
+            repository=repository,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+            context=context,
+            live=live,
+            output=output,
+        )
+
+    async def _execute_job_postings_import(
+        self,
+        session,
+        *,
+        locked: _LockedAttempt,
+        repository: AgentActionRepository,
+        invocation: AgentToolInvocation,
+        action: AgentActionRequest,
+        decision: AgentActionDecision,
+        context: ToolExecutionContext,
+        live: _LiveAuthorization,
+    ) -> ToolObservation:
+        value, _, resources = validate_job_postings_import_action(
+            invocation,
+            action,
+        )
+        if action.status != AgentActionStatus.APPROVED.value:
+            raise RuntimeError("Approved Agent Decision has invalid Action state")
+
+        source = await session.scalar(
+            select(DataSource)
+            .where(DataSource.source_id == value.source_id)
+            .with_for_update()
+        )
+        if source is None:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="IMPORT_SOURCE_CHANGED",
+            )
+        current_summary = job_postings_import_safe_summary(
+            value,
+            source_id=source.source_id,
+            source_name=source.name,
+            source_type=source.source_type,
+            trust_level=source.trust_level,
+            source_status=source.status,
+            source_updated_at=source.updated_at,
+        )
+        try:
+            source_valid = validate_current_import_source(
+                value,
+                resources,
+                current_summary,
+            )
+        except (TypeError, ValueError):
+            source_valid = False
+        if not source_valid:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="IMPORT_SOURCE_CHANGED",
+            )
+
+        action.status = AgentActionStatus.EXECUTING.value
+        action.row_version += 1
+        action.updated_at = locked.now
+        try:
+            async with session.begin_nested():
+                service = ImportService(
+                    ImportTaskRepository(session),
+                    session,
+                    JobPostingCleaner(),
+                )
+                result = await service.create_job_postings_import_in_transaction(
+                    ImportJobPostingsCommand(
+                        source_id=value.source_id,
+                        items=[
+                            RawJobPostingCommand(
+                                external_id=resolved_external_id(item),
+                                title=None,
+                                company=None,
+                                location=None,
+                                raw_text=item.raw_jd,
+                                url=(str(item.url) if item.url is not None else None),
+                                published_at=item.published_at,
+                            )
+                            for item in value.items
+                        ],
+                    )
+                )
+                output = ImportJobPostingsToolOutput(
+                    task_id=result.task_id,
+                    status=result.status,
+                    accepted_count=result.accepted_count,
+                    rejected_count=result.rejected_count,
+                    submitted_count=len(value.items),
+                ).model_dump(mode="json")
+        except SourceNotFoundError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="IMPORT_SOURCE_CHANGED",
+            )
+        except IntegrityError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="IMPORT_CONFLICT",
+            )
+        except (TypeError, ValueError):
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="TOOL_OUTPUT_INVALID",
+            )
+
+        return await self._succeed_execution(
+            session,
+            locked=locked,
+            repository=repository,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+            context=context,
+            live=live,
+            output=output,
+        )
+
+    async def _execute_job_graph_generate(
+        self,
+        session,
+        *,
+        locked: _LockedAttempt,
+        repository: AgentActionRepository,
+        invocation: AgentToolInvocation,
+        action: AgentActionRequest,
+        decision: AgentActionDecision,
+        context: ToolExecutionContext,
+        live: _LiveAuthorization,
+    ) -> ToolObservation:
+        value, _, resources = validate_job_graph_generate_action(
+            invocation,
+            action,
+        )
+        if action.status != AgentActionStatus.APPROVED.value:
+            raise RuntimeError("Approved Agent Decision has invalid Action state")
+
+        detail = await JobRepository(session).get_published_version_detail(
+            value.job_id,
+            for_update=True,
+        )
+        source_valid = False
+        if detail is not None:
+            try:
+                source_valid = validate_current_job_graph_source(
+                    detail,
+                    resources,
+                    action.safe_summary,
+                )
+            except (TypeError, ValueError):
+                source_valid = False
+        if detail is None or not source_valid:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="JOB_GRAPH_SOURCE_CHANGED",
+            )
+
+        action.status = AgentActionStatus.EXECUTING.value
+        action.row_version += 1
+        action.updated_at = locked.now
+        try:
+            async with session.begin_nested():
+                event = OutboxRepository(session).enqueue_job_published(
+                    job_id=value.job_id,
+                    job_version_id=resources.job_version_id,
+                )
+                await session.flush()
+                output = GenerateJobGraphToolOutput(
+                    event_id=event.event_id,
+                    job_id=value.job_id,
+                    job_version_id=resources.job_version_id,
+                ).model_dump(mode="json")
+        except IntegrityError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="JOB_GRAPH_REQUEST_CONFLICT",
             )
         except (TypeError, ValueError):
             return await self._fail_execution(
@@ -1062,6 +1403,16 @@ def _receipt_observation(
             MATCHING_CREATE_TOOL.spec.version,
         ):
             output = CreateMatchToolOutput.model_validate(receipt.output)
+        elif exact_ref == (
+            JOB_POSTINGS_IMPORT_TOOL.spec.name,
+            JOB_POSTINGS_IMPORT_TOOL.spec.version,
+        ):
+            output = ImportJobPostingsToolOutput.model_validate(receipt.output)
+        elif exact_ref == (
+            JOB_GRAPH_GENERATE_TOOL.spec.name,
+            JOB_GRAPH_GENERATE_TOOL.spec.version,
+        ):
+            output = GenerateJobGraphToolOutput.model_validate(receipt.output)
         else:
             raise RuntimeError("Agent Tool Receipt references an unsupported Tool")
         return ToolObservation(
@@ -1146,6 +1497,22 @@ def _is_supported_tool_value(tool: RegisteredTool, value: BaseModel) -> bool:
         return (
             tool.spec.digest == MATCHING_CREATE_TOOL.spec.digest
             and isinstance(value, CreateMatchToolInput)
+        )
+    if exact_ref == (
+        JOB_POSTINGS_IMPORT_TOOL.spec.name,
+        JOB_POSTINGS_IMPORT_TOOL.spec.version,
+    ):
+        return (
+            tool.spec.digest == JOB_POSTINGS_IMPORT_TOOL.spec.digest
+            and isinstance(value, ImportJobPostingsToolInput)
+        )
+    if exact_ref == (
+        JOB_GRAPH_GENERATE_TOOL.spec.name,
+        JOB_GRAPH_GENERATE_TOOL.spec.version,
+    ):
+        return (
+            tool.spec.digest == JOB_GRAPH_GENERATE_TOOL.spec.digest
+            and isinstance(value, GenerateJobGraphToolInput)
         )
     return False
 

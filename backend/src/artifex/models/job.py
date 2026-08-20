@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    and_,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -17,10 +18,11 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, foreign, mapped_column, relationship
 
 from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
+from artifex.models.occupation_field import OccupationField
 
 
 class Job(WorkspaceScoped, Base):
@@ -76,6 +78,15 @@ class Job(WorkspaceScoped, Base):
     field: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
+    )
+    occupation_field: Mapped[OccupationField | None] = relationship(
+        "OccupationField",
+        primaryjoin=lambda: and_(
+            foreign(Job.workspace_id) == OccupationField.workspace_id,
+            foreign(Job.field) == OccupationField.code,
+        ),
+        viewonly=True,
+        uselist=False,
     )
     level: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")

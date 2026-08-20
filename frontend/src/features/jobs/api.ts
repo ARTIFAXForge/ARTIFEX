@@ -1,4 +1,5 @@
 import { apiRequest } from '../../api/client'
+import type { SkillCategory } from '../skills/types'
 import { buildJobsPath } from './jobQuery'
 import type { JobSkillInput } from './jobForm'
 
@@ -33,6 +34,8 @@ export type JobSummary = {
 export type JobSkill = {
   skill_id: string
   skill_name: string
+  category: SkillCategory
+  category_name: string
   weight: number
   confidence: number
   evidence_ids: string[]
@@ -40,6 +43,7 @@ export type JobSkill = {
 
 export type JobDetail = JobSummary & {
   job_version_id: string
+  field_name: string
   version: number
   definition: string
   review_status: ReviewStatus

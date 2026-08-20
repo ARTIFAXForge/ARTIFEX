@@ -37,6 +37,9 @@ from artifex.agent.contracts import (
 from artifex.agent.permissions.admission import ToolAdmissionService
 from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
+from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
+from artifex.agent.tools.jobs import bind_job_get_tool
 from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.tools.execution import ToolCallPipeline
 from artifex.agent.tools.registry import ToolRegistry
@@ -69,8 +72,19 @@ from artifex.models.base import (
 from artifex.models.data_source import DataSource
 from artifex.models.extraction import Evidence, ExtractionRevision, ExtractionRun
 from artifex.models.identity import Organization, User, Workspace
-from artifex.models.import_task import CleanedJobPosting
-from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.import_task import (
+    CleanedJobPosting,
+    ImportTask,
+    ImportTaskItem,
+)
+from artifex.models.job import (
+    Job,
+    JobResponsibility,
+    JobScenario,
+    JobSkillEvidence,
+    JobVersion,
+    JobVersionSkill,
+)
 from artifex.models.matching import MatchResult
 from artifex.models.occupation_field import OccupationField
 from artifex.models.outbox import OutboxEvent
@@ -112,8 +126,10 @@ _TEST_TABLES = (
     AgentActionDecision.__table__,
     AgentToolReceipt.__table__,
     DataSource.__table__,
+    ImportTask.__table__,
     RawJobPosting.__table__,
     CleanedJobPosting.__table__,
+    ImportTaskItem.__table__,
     ExtractionRun.__table__,
     Evidence.__table__,
     ExtractionRevision.__table__,
@@ -121,6 +137,8 @@ _TEST_TABLES = (
     Skill.__table__,
     Job.__table__,
     JobVersion.__table__,
+    JobResponsibility.__table__,
+    JobScenario.__table__,
     JobVersionSkill.__table__,
     JobSkillEvidence.__table__,
     Resume.__table__,
@@ -809,6 +827,213 @@ def test_approved_data_source_action_persists_terminal_receipt_in_postgres(
     asyncio.run(exercise())
 
 
+def test_jd_import_graph_projection_and_job_query_tools_close_in_postgres() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            action_factory = _schema_bound_session_factory(factory, quoted_schema)
+            settings = _postgres_test_settings().model_copy(
+                update={
+                    "environment": "development",
+                    "auth_mode": "dev_auto_login",
+                    "auth_dev_workspace_id": DEFAULT_WORKSPACE_ID,
+                }
+            )
+            actor_type = "development"
+            actor_id = "dev:local"
+
+            async with factory() as request:
+                await _set_search_path(request, quoted_schema)
+                request.add_all(
+                    [
+                        DataSource(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            source_id="src_agent_jd_import",
+                            name="Agent JD 导入源",
+                            source_type="manual",
+                            license="authorized",
+                            trust_level="high",
+                            status="active",
+                        ),
+                        OccupationField(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            code="data_ai",
+                            display_name="数据与人工智能",
+                            status="published",
+                        ),
+                    ]
+                )
+                await request.flush()
+                request.add(
+                    Job(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        job_id="job_agent_graph",
+                        job_number="JOB-AGENT-GRAPH",
+                        identity_type="concept",
+                        normalized_name="agent_graph_engineer",
+                        field="data_ai",
+                        level="senior",
+                        status="published",
+                        current_version=1,
+                        published_version=1,
+                        note="内部备注不得进入 Agent Tool 输出",
+                    )
+                )
+                await request.flush()
+                request.add(
+                    JobVersion(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        job_version_id="jobv_agent_graph_1",
+                        job_id="job_agent_graph",
+                        version=1,
+                        job_name="图谱平台工程师",
+                        definition="负责岗位知识图谱平台建设",
+                        confidence=1,
+                        review_status="published",
+                    )
+                )
+                await request.commit()
+
+            query_tool = bind_job_get_tool(action_factory)
+            queried = await ToolCallPipeline(
+                ToolRegistry((query_tool,)),
+                ToolAdmissionService(),
+            ).execute(
+                ProposedToolCall(
+                    call_id="call-query-job",
+                    tool_name="jobs.get",
+                    tool_version="1",
+                    arguments={"job_id": "job_agent_graph"},
+                ),
+                context=ToolExecutionContext(
+                    run_id="run_read_only_job",
+                    authorization_snapshot_ref=VersionedRef(
+                        id=f"authz:{DEFAULT_WORKSPACE_ID}:{actor_id}",
+                        revision=1,
+                    ),
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_id=actor_id,
+                    purpose="查询岗位信息",
+                    mode=SupervisionMode.ASK_ME,
+                    permissions=(Permission.AGENT_RUN, Permission.CATALOG_READ),
+                    enabled_decision_sources=(DecisionSource.HUMAN,),
+                    maximum_tool_risk=RiskLevel.R2,
+                ),
+            )
+            assert queried.status is ObservationStatus.SUCCEEDED
+            assert queried.output is not None
+            assert queried.output["job"]["job_version_id"] == "jobv_agent_graph_1"
+            assert "内部备注" not in str(queried.output)
+
+            imported, import_replay, import_pending = await _approved_tool_round_trip(
+                factory=factory,
+                action_factory=action_factory,
+                quoted_schema=quoted_schema,
+                settings=settings,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                tool=JOB_POSTINGS_IMPORT_TOOL,
+                permissions=(Permission.AGENT_RUN, Permission.DATA_MANAGE),
+                purpose="导入用户提供的 JD",
+                call_id="call-import-jd",
+                run_key="jd-import",
+                arguments={
+                    "source_id": "src_agent_jd_import",
+                    "items": [
+                        {
+                            "external_id": "agent-jd-001",
+                            "raw_jd": "图谱平台工程师\n负责 Python 与知识图谱平台建设。",
+                            "url": "https://jobs.example.com/agent-jd-001",
+                        }
+                    ],
+                },
+            )
+            assert imported.status is ObservationStatus.SUCCEEDED
+            assert import_replay == imported
+            assert imported.output is not None
+            assert imported.output["effect"] == "create_job_postings_import_task"
+            assert "raw_jd" not in str(import_pending.summary)
+
+            (
+                projected,
+                projection_replay,
+                projection_pending,
+            ) = await _approved_tool_round_trip(
+                factory=factory,
+                action_factory=action_factory,
+                quoted_schema=quoted_schema,
+                settings=settings,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                tool=JOB_GRAPH_GENERATE_TOOL,
+                permissions=(
+                    Permission.AGENT_RUN,
+                    Permission.KNOWLEDGE_REBUILD,
+                ),
+                purpose="重新生成岗位图谱",
+                call_id="call-generate-job-graph",
+                run_key="job-graph",
+                arguments={"job_id": "job_agent_graph"},
+            )
+            assert projected.status is ObservationStatus.SUCCEEDED
+            assert projection_replay == projected
+            assert projected.output is not None
+            assert projected.output["status"] == "queued"
+            assert projected.output["job_version_id"] == "jobv_agent_graph_1"
+            assert projection_pending.summary["effect"] == "queue_job_graph_projection"
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                assert await observer.scalar(
+                    select(func.count()).select_from(ImportTask)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(RawJobPosting)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(CleanedJobPosting)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(ImportTaskItem)
+                ) == 1
+                assert await observer.scalar(
+                    select(func.count()).select_from(AgentToolReceipt)
+                ) == 2
+                graph_events = (
+                    await observer.scalars(
+                        select(OutboxEvent).where(
+                            OutboxEvent.event_type == "job.published"
+                        )
+                    )
+                ).all()
+                assert len(graph_events) == 1
+                assert graph_events[0].payload == {
+                    "job_id": "job_agent_graph",
+                    "job_version_id": "jobv_agent_graph_1",
+                }
+                receipts = (
+                    await observer.scalars(
+                        select(AgentToolReceipt).order_by(AgentToolReceipt.created_at)
+                    )
+                ).all()
+                assert {receipt.status for receipt in receipts} == {
+                    AgentToolReceiptStatus.SUCCEEDED.value
+                }
+                assert {
+                    receipt.output["effect"]
+                    for receipt in receipts
+                    if receipt.output is not None
+                } == {
+                    "create_job_postings_import_task",
+                    "queue_job_graph_projection",
+                }
+
+    asyncio.run(exercise())
+
+
 def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -> None:
     async def exercise() -> None:
         async with _isolated_postgres() as (engine, quoted_schema):
@@ -1037,6 +1262,180 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
                 await observer.rollback()
 
     asyncio.run(exercise())
+
+
+async def _approved_tool_round_trip(
+    *,
+    factory,
+    action_factory,
+    quoted_schema: str,
+    settings: Settings,
+    actor_type: str,
+    actor_id: str,
+    tool,
+    permissions: tuple[Permission, ...],
+    purpose: str,
+    call_id: str,
+    run_key: str,
+    arguments: dict[str, object],
+):
+    async with factory() as request:
+        await _set_search_path(request, quoted_schema)
+        control = RunControlService(
+            AgentControlRepository(request),
+            OutboxRepository(request),
+            _TEST_READINESS,
+        )
+        created_session = await control.create_session(
+            CreateAgentSessionCommand(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                title=f"Agent Tool {run_key}",
+            )
+        )
+        created_run = await control.create_run(
+            _run_command(
+                created_session.session_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                idempotency_key=f"create-{run_key}-run",
+            )
+        )
+        await request.commit()
+
+    async with factory() as worker:
+        await _set_search_path(worker, quoted_schema)
+        claim = await AgentRunLeaseRepository(worker).claim_runnable_run(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            run_id=created_run.run_id,
+            worker_id=f"agent-{run_key}-worker-1",
+            lease_duration=timedelta(minutes=2),
+        )
+        assert claim is not None
+        await worker.commit()
+
+    context = ToolExecutionContext(
+        run_id=created_run.run_id,
+        authorization_snapshot_ref=VersionedRef(
+            id=f"authz:{DEFAULT_WORKSPACE_ID}:{actor_id}",
+            revision=1,
+        ),
+        workspace_id=DEFAULT_WORKSPACE_ID,
+        actor_id=actor_id,
+        purpose=purpose,
+        mode=SupervisionMode.ASK_ME,
+        permissions=permissions,
+        enabled_decision_sources=(DecisionSource.HUMAN,),
+        maximum_tool_risk=RiskLevel.R2,
+    )
+    pipeline = ToolCallPipeline(
+        ToolRegistry((tool,)),
+        ToolAdmissionService(),
+        PostgresToolActionPort(action_factory, claim, settings),
+    )
+    proposed = await pipeline.execute(
+        ProposedToolCall(
+            call_id=call_id,
+            tool_name=tool.spec.name,
+            tool_version=tool.spec.version,
+            arguments=arguments,
+        ),
+        context=context,
+    )
+    assert proposed.status is ObservationStatus.WAITING_HUMAN
+    pending = proposed.pending_action
+    assert pending is not None
+
+    async with factory() as worker:
+        await _set_search_path(worker, quoted_schema)
+        leases = AgentRunLeaseRepository(worker)
+        checkpoint_version = await leases.publish_checkpoint_head(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            run_id=created_run.run_id,
+            worker_id=claim.worker_id,
+            attempt_count=claim.attempt_count,
+            checkpoint_namespace=(
+                f"run:{created_run.run_id}:attempt:{claim.attempt_count}"
+            ),
+            checkpoint_id=f"checkpoint-{run_key}-action-wait",
+            expected_head_version=None,
+        )
+        assert checkpoint_version == 1
+        settled = await leases.settle_run_attempt(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            run_id=created_run.run_id,
+            worker_id=claim.worker_id,
+            attempt_count=claim.attempt_count,
+            outcome=AgentAttemptOutcome.WAITING_DECISION,
+            budget_state=claim.budget_state,
+            pending_action=pending.model_dump(mode="json"),
+            checkpoint_head_version=checkpoint_version,
+        )
+        assert settled is not None
+        await worker.commit()
+
+    async with factory() as request:
+        await _set_search_path(request, quoted_schema)
+        approved = await AgentActionService(
+            AgentActionRepository(request),
+            AgentControlRepository(request),
+            OutboxRepository(request),
+            request,
+            _TEST_READINESS,
+            environment="development",
+            auth_mode="dev_auto_login",
+            dev_workspace_id=DEFAULT_WORKSPACE_ID,
+        ).decide(
+            HumanActionDecisionCommand(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                action_id=pending.action_id,
+                outcome=DecisionOutcome.APPROVE,
+                expected_action_digest=pending.action_digest,
+                expected_action_version=pending.action_version,
+                idempotency_key=f"approve-{run_key}-action",
+                reason=f"批准 {tool.spec.exact_ref}",
+            )
+        )
+        assert approved.current_decision_id is not None
+        await request.commit()
+
+    async with factory() as worker:
+        await _set_search_path(worker, quoted_schema)
+        resumed_claim = await AgentRunLeaseRepository(worker).claim_runnable_run(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            run_id=created_run.run_id,
+            worker_id=f"agent-{run_key}-worker-2",
+            lease_duration=timedelta(minutes=2),
+        )
+        assert resumed_claim is not None
+        await worker.commit()
+
+    resume = AgentDecisionResume(
+        decision_id=approved.current_decision_id,
+        action_id=pending.action_id,
+        action_version=pending.action_version,
+        action_digest=pending.action_digest,
+        outcome=DecisionOutcome.APPROVE,
+    )
+    resumed_pipeline = ToolCallPipeline(
+        ToolRegistry((tool,)),
+        ToolAdmissionService(),
+        PostgresToolActionPort(action_factory, resumed_claim, settings),
+    )
+    executed = await resumed_pipeline.resume_action(
+        pending,
+        resume,
+        context=context,
+    )
+    replayed = await resumed_pipeline.resume_action(
+        pending,
+        resume,
+        context=context,
+    )
+    return executed, replayed, pending
 
 
 async def _add_matching_resources(session: AsyncSession) -> None:

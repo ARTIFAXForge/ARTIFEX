@@ -324,6 +324,28 @@ def test_service_translates_integrity_error_and_rolls_back() -> None:
     session.rollback.assert_awaited_once_with()
 
 
+def test_composable_import_creation_leaves_rollback_to_outer_transaction() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("conflict"))
+    )
+
+    with pytest.raises(IntegrityError):
+        asyncio.run(
+            ImportService(
+                repository,
+                session,
+                JobPostingCleaner(),
+            ).create_job_postings_import_in_transaction(import_command())
+        )
+
+    session.rollback.assert_not_awaited()
+
+
 def test_repository_lists_filtered_import_tasks() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalar = AsyncMock(return_value=3)

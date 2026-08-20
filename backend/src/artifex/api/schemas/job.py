@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.api.schemas.field import FieldCode
-from artifex.models.enums import JobLevel, ReviewStatus
+from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
 
 NoteString = Annotated[
@@ -50,6 +50,8 @@ class JobSkill(BaseModel):
 
     skill_id: str
     skill_name: str
+    category: SkillCategory
+    category_name: str = Field(min_length=1)
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
     evidence_ids: list[str]
@@ -65,6 +67,7 @@ class JobDetail(BaseModel):
     job_name: str
     normalized_name: str
     field: FieldCode
+    field_name: str = Field(min_length=1)
     level: JobLevel
     status: ReviewStatus
     version: int = Field(ge=1)

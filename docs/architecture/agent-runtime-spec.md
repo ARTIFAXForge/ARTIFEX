@@ -40,12 +40,15 @@
 | Worker、Outbox、Run lease、fencing、Checkpoint 恢复 | 已实现 | Worker 只在短事务中 claim/续租/结算；图执行期间不持有请求 Session。 |
 | 结构化追问 | 已实现 | `waiting_input` 绑定 input ID、版本和权威 checkpoint 版本。 |
 | 正式 Action/Decision/Receipt | 已实现 | R2 Tool 先生成不可变 Action，再等待正式 Decision。 |
-| 生产 Tool Registry | 已实现，两个精确 Tool | 当前注册 `data_sources.create@1` 与 `matching.create_match@1`。 |
+| 生产 Tool Registry | 已实现，五个精确 Tool | 当前注册一个 R1 查询 Tool 与四个 R2 Action Tool；不存在 wildcard 或动态发现。 |
 | 人工审批 | 已启用 | `ask_me` 下只允许当前 Run 创建者提交 Human approve/deny。 |
 | AI 审批 | 契约已预留，运行时未启用 | AI 是正式 Decision Actor，不是建议者；但尚无 Authority/Grant 和 `review_for_me` 执行链。 |
 | `review_for_me` / `full_access` | 未启用 | 请求 API、运行时 capability 与执行 Grant 均未放开。 |
 | 观测与 rollout 查询 | 已实现，只读 | HTTP 只读本机观测汇总和 Workspace rollout 状态；它们不是当前 Tool 授权来源。 |
 | `matching.create_match@1` | 已接入 | 绑定已发布 JobVersion、成功 ResumeParseRun 和审批预览摘要；批准后只创建派生匹配分析记录。 |
+| `job_postings.import@1` | 已接入 | 绑定现有 DataSource 版本；批准后创建 ImportTask，后续复用现有 ImportWorker。审批摘要不含原始 JD。 |
+| `graphs.generate_job@1` | 已接入 | 绑定精确已发布 JobVersion；批准后只在事务中投递 `job.published` Outbox，Neo4j 写入由 GraphSyncWorker 完成。 |
+| `jobs.get@1` | 已接入，只读 | 直接返回有界安全岗位投影，不返回原始 JD、Evidence 正文/ID 或内部备注。 |
 
 ## 3. 运行模型
 
@@ -130,27 +133,38 @@ canonical input -> exact Tool registry -> Schema validation -> current RBAC
 
 ### 4.1 当前生产 Tool
 
-| 字段 | `data_sources.create@1` | `matching.create_match@1` |
-| --- | --- | --- |
-| 风险/副作用 | R2 / `local_transaction` | R2 / `local_transaction` |
-| 并发 | 串行 | 串行 |
-| 必需权限 | `agent.run` + `data.manage` | `agent.run` + `analysis.run` |
-| 当前允许模式 | `ask_me` | `ask_me` |
-| ToolSpec Decision source | Human、AI | Human、AI |
-| 当前 runtime 开关 | 仅 Human；AI source 未启用 | 仅 Human；AI source 未启用 |
-| 幂等/对账 | Invocation key / 按幂等键查找 | Invocation key / 按 Action 查找唯一匹配结果 |
-| 输入和结果边界 | URL 不得含凭据、query 或 fragment；review view 只含受限安全摘要 | 输入只接受 Job/Resume ID；服务端固定资源版本和摘要；输出不含原始简历证据且明确 `employment_decision=false` |
+| Tool | 风险/执行 | 必需权限 | 版本、幂等与输出边界 |
+| --- | --- | --- | --- |
+| `data_sources.create@1` | R2，本地事务，串行 | `agent.run` + `data.manage` | Invocation key；URL 不得含凭据、query 或 fragment；review view 只含受限安全摘要。 |
+| `matching.create_match@1` | R2，本地事务，串行 | `agent.run` + `analysis.run` | 固定 JobVersion 与 ResumeParseRun；同一 Action 只创建一条派生分析结果，且明确 `employment_decision=false`。 |
+| `job_postings.import@1` | R2，本地事务，串行 | `agent.run` + `data.manage` | 单次 1–20 条、单条最多 100,000 字；固定 DataSource 版本；Action 摘要只保留内容 hash/长度，不复制原始 JD；批准后只创建 ImportTask。 |
+| `graphs.generate_job@1` | R2，本地事务，串行 | `agent.run` + `knowledge.rebuild` | 固定已发布 JobVersion 与内容 hash；批准后原子写 `job.published` Outbox + Receipt，返回 `queued` 不表示 Neo4j 已完成。 |
+| `jobs.get@1` | R1，无副作用，并行读 | `agent.run` + `catalog.read` | 无 Decision；服务端短事务读取当前岗位，返回有界定义/职责/场景/技能，不返回 Evidence、原始 JD 或内部 note。 |
 
-在 Planner 给出 ToolCall 后，`AutomaticToolDecisionService` 还会检查当前用户消息是否明确
-要求相应业务动作。数据源 Tool 必须是明确的“创建数据源”请求；匹配 Tool 必须是明确的
-“分析/创建人岗匹配结果”请求，否定句、教程询问和普通疑问不会自动进入 Action。这只是
-意图护栏，**不等于审批**；通过后仍必须经过正式 R2 Action Decision。
+四个 R2 Tool 的 ToolSpec 都允许 Human、AI 正式 Decision，但当前 runtime capability 只启用
+Human；AI Authority/Grant 尚未启用。`jobs.get@1` 没有 Decision source，授权通过后直接执行。
+
+在 Planner 给出 R2 ToolCall 后，`AutomaticToolDecisionService` 还会检查当前用户消息是否明确
+要求相应业务动作。创建数据源、人岗匹配、JD 导入和岗位图谱生成都必须有明确动作意图；
+否定句、教程询问、查询句不会自动进入 Action。这只是意图护栏，**不等于审批**；通过后
+仍必须经过正式 R2 Action Decision。
 
 `matching.create_match@1` 在提议阶段解析当前已发布 JobVersion 与最新成功的
 ResumeParseRun，并把两个精确版本、内容 hash 和审批预览 hash 固化进 Action。执行阶段在
 同一事务中重新读取并锁定这些版本，重新计算预览；任一内容或摘要漂移都会 fail closed。
 成功写入的 `MatchResult` 保存 Action ID、JobVersion、ResumeParseRun、算法版本和 Tool 精确
 版本，且数据库保证同一 Action 最多创建一条业务结果。
+
+`job_postings.import@1` 在提议阶段读取当前 Workspace DataSource，把 source ID、状态、
+trust level、`updated_at` 和内容 hash 固化到 Action。批准后在同一外层事务内重验并锁定
+DataSource，调用现有 ImportService 创建 ImportTask、Raw/CleanedPosting 与 TaskItem，再与
+成功 Receipt 和 RunEvent 一起提交；ImportWorker 继续负责后续抽取，不在 Agent 节点内跑
+LLM。
+
+`graphs.generate_job@1` 在提议与执行阶段都只接受当前已发布 JobVersion，并把岗位定义、
+技能关系和抽取修订投影的摘要绑定到 Action。执行成功的线性化点是 `job.published` Outbox
+与 ToolReceipt 的同事务提交；GraphSyncWorker 消费事件并写 Neo4j，因此 Tool 返回
+`status=queued`，不能被前端解释成图谱已完成。
 
 ## 5. Action、Decision 与 Receipt
 
@@ -195,8 +209,9 @@ Action SHA-256 digest 和 `Idempotency-Key`。AI 的 `approve` / `deny` 仍是�
 
 所有 Agent HTTP 与 WebSocket 路由都要求当前 Workspace 的 `agent.run`，不接受 API key；
 Action Decision 还会从不可变 Action 中读取并重验该 Tool 的精确业务权限，例如
-`data_sources.create@1` 要求 `data.manage`，`matching.create_match@1` 要求
-`analysis.run`。Run 创建、输入回答、Action Decision 与
+`data_sources.create@1` 与 `job_postings.import@1` 要求 `data.manage`，
+`matching.create_match@1` 要求 `analysis.run`，`graphs.generate_job@1` 要求
+`knowledge.rebuild`，`jobs.get@1` 要求 `catalog.read`。Run 创建、输入回答、Action Decision 与
 pause/resume/cancel 都必须携带 `Idempotency-Key`。创建 Run、Decision、提交回答成功时返回
 `202`，表示命令已持久化并唤醒 Worker，不表示 Tool 已在 HTTP 请求内执行完毕。
 

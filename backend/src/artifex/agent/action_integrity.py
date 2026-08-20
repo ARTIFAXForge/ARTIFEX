@@ -18,6 +18,18 @@ from artifex.agent.tools.data_sources import (
     DATA_SOURCE_CREATE_TOOL,
     data_source_create_safe_summary,
 )
+from artifex.agent.tools.graphs import (
+    GenerateJobGraphToolInput,
+    JOB_GRAPH_GENERATE_TOOL,
+    JobGraphActionResources,
+    validate_job_graph_action_resources,
+)
+from artifex.agent.tools.job_postings import (
+    ImportJobPostingsToolInput,
+    JOB_POSTINGS_IMPORT_TOOL,
+    JobPostingsImportActionResources,
+    validate_job_postings_import_action_resources,
+)
 from artifex.agent.tools.execution import invocation_signature
 from artifex.agent.tools.matching import (
     CreateMatchToolInput,
@@ -54,6 +66,18 @@ def validate_persisted_tool_action(
         MATCHING_CREATE_TOOL.spec.version,
     ):
         value, payload, _ = validate_matching_create_action(invocation, action)
+        return value, payload
+    if exact_ref == (
+        JOB_POSTINGS_IMPORT_TOOL.spec.name,
+        JOB_POSTINGS_IMPORT_TOOL.spec.version,
+    ):
+        value, payload, _ = validate_job_postings_import_action(invocation, action)
+        return value, payload
+    if exact_ref == (
+        JOB_GRAPH_GENERATE_TOOL.spec.name,
+        JOB_GRAPH_GENERATE_TOOL.spec.version,
+    ):
+        value, payload, _ = validate_job_graph_generate_action(invocation, action)
         return value, payload
     raise AgentActionIntegrityError(
         "Persisted Agent Action references an unsupported exact Tool"
@@ -183,6 +207,139 @@ def validate_matching_create_action(
     return value, payload, resources
 
 
+def validate_job_postings_import_action(
+    invocation: AgentToolInvocation,
+    action: AgentActionRequest,
+) -> tuple[
+    ImportJobPostingsToolInput,
+    ActionDigestPayload,
+    JobPostingsImportActionResources,
+]:
+    """Recompute the exact JD import input, review, and source binding."""
+
+    try:
+        value = ImportJobPostingsToolInput.model_validate(invocation.canonical_input)
+        payload = ActionDigestPayload.model_validate(action.action_payload)
+        resources = validate_job_postings_import_action_resources(
+            value,
+            payload.resource_bindings,
+            action.safe_summary,
+        )
+        recomputed_input_digest = invocation_signature(
+            ProposedToolCall(
+                call_id=invocation.call_id,
+                tool_name=invocation.tool_name,
+                tool_version=invocation.tool_version,
+                arguments=value.model_dump(mode="json"),
+            )
+        )
+        recomputed_action_digest = action_digest(payload)
+    except (TypeError, ValueError) as error:
+        raise AgentActionIntegrityError(
+            "Persisted JD import Agent Action violates its canonical contract"
+        ) from error
+
+    exact_tool = JOB_POSTINGS_IMPORT_TOOL.spec
+    if not _matches_exact_r2_action(
+        invocation,
+        action,
+        payload,
+        exact_tool=exact_tool,
+        recomputed_input_digest=recomputed_input_digest,
+        recomputed_action_digest=recomputed_action_digest,
+    ):
+        raise AgentActionIntegrityError(
+            "Persisted Agent Action binding no longer matches job_postings.import@1"
+        )
+    return value, payload, resources
+
+
+def validate_job_graph_generate_action(
+    invocation: AgentToolInvocation,
+    action: AgentActionRequest,
+) -> tuple[
+    GenerateJobGraphToolInput,
+    ActionDigestPayload,
+    JobGraphActionResources,
+]:
+    """Recompute the exact graph request, review, and JobVersion binding."""
+
+    try:
+        value = GenerateJobGraphToolInput.model_validate(invocation.canonical_input)
+        payload = ActionDigestPayload.model_validate(action.action_payload)
+        resources = validate_job_graph_action_resources(
+            value,
+            payload.resource_bindings,
+            action.safe_summary,
+        )
+        recomputed_input_digest = invocation_signature(
+            ProposedToolCall(
+                call_id=invocation.call_id,
+                tool_name=invocation.tool_name,
+                tool_version=invocation.tool_version,
+                arguments=value.model_dump(mode="json"),
+            )
+        )
+        recomputed_action_digest = action_digest(payload)
+    except (TypeError, ValueError) as error:
+        raise AgentActionIntegrityError(
+            "Persisted Job graph Agent Action violates its canonical contract"
+        ) from error
+
+    exact_tool = JOB_GRAPH_GENERATE_TOOL.spec
+    if not _matches_exact_r2_action(
+        invocation,
+        action,
+        payload,
+        exact_tool=exact_tool,
+        recomputed_input_digest=recomputed_input_digest,
+        recomputed_action_digest=recomputed_action_digest,
+    ):
+        raise AgentActionIntegrityError(
+            "Persisted Agent Action binding no longer matches graphs.generate_job@1"
+        )
+    return value, payload, resources
+
+
+def _matches_exact_r2_action(
+    invocation: AgentToolInvocation,
+    action: AgentActionRequest,
+    payload: ActionDigestPayload,
+    *,
+    exact_tool,
+    recomputed_input_digest: str,
+    recomputed_action_digest: str,
+) -> bool:
+    return (
+        action.workspace_id == invocation.workspace_id
+        and action.run_id == invocation.run_id
+        and action.invocation_id == invocation.invocation_id
+        and action.action_version == 1
+        and action.input_digest == invocation.input_digest
+        and invocation.input_digest == recomputed_input_digest
+        and invocation.tool_name == exact_tool.name
+        and invocation.tool_version == exact_tool.version
+        and invocation.tool_spec_digest == exact_tool.digest
+        and payload.action_id == action.action_id
+        and payload.invocation_id == invocation.invocation_id
+        and payload.workspace_id == invocation.workspace_id
+        and payload.run_id == invocation.run_id
+        and payload.on_behalf_of_actor_id == invocation.actor_id
+        and payload.effective_mode is SupervisionMode.ASK_ME
+        and payload.tool == exact_tool.exact_ref
+        and payload.canonical_input_digest == invocation.input_digest
+        and payload.purpose == invocation.purpose
+        and payload.required_permissions == exact_tool.contract.required_permissions
+        and payload.risk.status is RiskClassificationStatus.CLASSIFIED
+        and payload.risk.declared_risk is RiskLevel.R2
+        and payload.risk.classified_risk is RiskLevel.R2
+        and payload.risk.effective_risk is RiskLevel.R2
+        and payload.risk.classifier_ref.id == "declared_risk_classifier"
+        and payload.risk.classifier_ref.revision == 1
+        and action.action_digest == recomputed_action_digest
+    )
+
+
 def validate_persisted_action_decision(
     decision: AgentActionDecision,
     action: AgentActionRequest,
@@ -217,6 +374,8 @@ def validate_persisted_action_decision(
 __all__ = [
     "AgentActionIntegrityError",
     "validate_data_source_create_action",
+    "validate_job_graph_generate_action",
+    "validate_job_postings_import_action",
     "validate_matching_create_action",
     "validate_persisted_action_decision",
     "validate_persisted_tool_action",

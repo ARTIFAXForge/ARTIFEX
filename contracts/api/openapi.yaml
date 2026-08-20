@@ -2371,6 +2371,37 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /resumes:
+    get:
+      tags: [resumes]
+      summary: 查询简历列表
+      operationId: listResumes
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/TaskStatus"
+      responses:
+        "200":
+          description: 简历分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/resume-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
   /resumes/parse:
     post:
       tags: [resumes]
@@ -4990,7 +5021,7 @@ components:
     JobSkill:
       type: object
       additionalProperties: false
-      required: [skill_id, skill_name, weight, confidence, evidence_ids]
+      required: [skill_id, skill_name, category, category_name, weight, confidence, evidence_ids]
       properties:
         skill_id:
           type: string
@@ -4998,6 +5029,12 @@ components:
         skill_name:
           type: string
           minLength: 1
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        category_name:
+          type: string
+          minLength: 1
+          description: 技能领域的中文显示名称
         weight:
           type: number
           minimum: 0
@@ -5018,11 +5055,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at]
+          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at]
           properties:
             job_version_id:
               type: string
               minLength: 1
+            field_name:
+              type: string
+              minLength: 1
+              description: 当前岗位领域的中文显示名称
             definition:
               type: string
             review_status:
@@ -5865,6 +5906,23 @@ components:
             - type: "null"
         evidence:
           type: [string, "null"]
+
+    ResumeSummary:
+      type: object
+      required: [resume_id, file_name, parse_status, created_at, updated_at]
+      properties:
+        resume_id:
+          type: string
+        file_name:
+          type: string
+        parse_status:
+          $ref: "#/components/schemas/TaskStatus"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
     CandidateProfile:
       type: object
@@ -6795,6 +6853,21 @@ components:
                 parse_status:
                   type: string
                   const: pending
+
+    ResumeListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              allOf:
+                - $ref: "#/components/schemas/Pagination"
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/ResumeSummary"
 
     ResumeParseResponse:
       allOf:

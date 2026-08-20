@@ -175,6 +175,7 @@ def make_detail_result() -> JobDetailResult:
         job_name="AI 平台工程师",
         normalized_name="ai_platform_engineer",
         field=DYNAMIC_FIELD,
+        field_name="内容运营",
         level=JobLevel.SENIOR.value,
         status=ReviewStatus.PUBLISHED.value,
         version=2,
@@ -188,6 +189,8 @@ def make_detail_result() -> JobDetailResult:
             JobSkillResult(
                 skill_id="skill_python",
                 skill_name="Python",
+                category="software_development",
+                category_name="软件研发",
                 weight=1.0,
                 confidence=0.9,
                 evidence_ids=["evidence_python"],
@@ -253,6 +256,8 @@ def test_service_maps_repository_skill_row() -> None:
         JobSkillRow(
             skill_id="skill_python",
             skill_name="Python",
+            category="software_development",
+            category_name="软件研发",
             requirement_type=RequirementType.REQUIRED.value,
             weight=Decimal("0.75"),
             confidence=Decimal("0.9"),
@@ -263,6 +268,8 @@ def test_service_maps_repository_skill_row() -> None:
     assert result == JobSkillResult(
         skill_id="skill_python",
         skill_name="Python",
+        category="software_development",
+        category_name="软件研发",
         weight=0.75,
         confidence=0.9,
         evidence_ids=["evidence_python"],
@@ -282,7 +289,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         skills=[
             SimpleNamespace(
                 skill_id="skill_python",
-                skill=SimpleNamespace(name="Python"),
+                skill=SimpleNamespace(
+                    name="Python",
+                    category="software_development",
+                ),
                 requirement_type=RequirementType.REQUIRED.value,
                 weight=Decimal("1.0"),
                 confidence=Decimal("0.9"),
@@ -303,8 +313,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         ],
         scenarios=[SimpleNamespace(content="模型训练平台")],
     )
+    job = make_job()
+    job.occupation_field = SimpleNamespace(display_name="人工智能")
     repository.get_by_id_with_version = AsyncMock(
-        return_value=JobDetailRow(job=make_job(), version=version)
+        return_value=JobDetailRow(job=job, version=version)
     )
 
     result = asyncio.run(
@@ -316,7 +328,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.note is None
     assert result.core_responsibilities == ["设计平台架构", "维护服务稳定性"]
     assert result.application_scenarios == ["模型训练平台"]
+    assert result.field_name == "人工智能"
     assert result.required_skills[0].skill_name == "Python"
+    assert result.required_skills[0].category == "software_development"
+    assert result.required_skills[0].category_name == "软件研发"
     assert result.required_skills[0].evidence_ids == ["evidence_python"]
     assert result.preferred_skills[0].skill_name == ""
     assert result.preferred_skills[0].evidence_ids == ["evidence_communication"]
@@ -883,9 +898,13 @@ def test_get_job_endpoint_returns_complete_detail() -> None:
 
     assert result["success"] is True
     assert result["data"]["job_version_id"] == "jv_ai_platform_2"
+    assert result["data"]["field"] == DYNAMIC_FIELD
+    assert result["data"]["field_name"] == "内容运营"
     assert result["data"]["required_skills"][0] == {
         "skill_id": "skill_python",
         "skill_name": "Python",
+        "category": "software_development",
+        "category_name": "软件研发",
         "weight": 1.0,
         "confidence": 0.9,
         "evidence_ids": ["evidence_python"],
@@ -1198,7 +1217,10 @@ def test_repository_get_version_skills_maps_names_and_evidences() -> None:
     scalar_result.all.return_value = [
         SimpleNamespace(
             skill_id="skill_python",
-            skill=SimpleNamespace(name="Python"),
+            skill=SimpleNamespace(
+                name="Python",
+                category="software_development",
+            ),
             requirement_type=RequirementType.REQUIRED.value,
             weight=Decimal("1.0"),
             confidence=Decimal("0.9"),
@@ -1225,6 +1247,8 @@ def test_repository_get_version_skills_maps_names_and_evidences() -> None:
     assert result[0] == JobSkillRow(
         skill_id="skill_python",
         skill_name="Python",
+        category="software_development",
+        category_name="软件研发",
         requirement_type=RequirementType.REQUIRED.value,
         weight=Decimal("1.0"),
         confidence=Decimal("0.9"),

@@ -53,21 +53,19 @@ RAG、长期记忆和自由 Multi-Agent 都建立在这个框架之上，不属�
 
 ### 1.2 尚未实现
 
-- F1c 已交付结构化 input wait、消息重放和精确 Checkpoint 恢复；decision wait、丰富 ContextAssembler 与真实工作台交互仍待后续切片。
-- ActionRequest、ActionDecision、ToolReceipt、Artifact 与第一个真实业务 Tool；F1b 生产 Registry 当前为空。
-- `matching.create_match` 的固定资源版本、业务幂等写入与端到端 Human Decision 闭环。
+- F1c 已交付结构化 input wait、消息重放和精确 Checkpoint 恢复；丰富 ContextAssembler、Artifact 与真实工作台交互仍待后续切片。
 - Run 级 AI 决策 Authority/Grant、AI Reviewer 与 `review_for_me`；`agent.supervise` 权限也未落地。
-- 隔离 PostgreSQL 17 已通过全迁移链升级、0031 降级/再升级和 Agent 控制面原子提交/回滚测试；目标部署库的迁移、checkpoint setup、Worker 启动和崩溃恢复验收仍未执行。
+- 目标部署库的迁移、checkpoint setup、Worker 启动和崩溃恢复验收仍需按发布环境执行；本地或隔离 PostgreSQL 证据不能替代目标环境验收。
 
-### 1.3 本次已实现的 F0 纯内核
+### 1.3 当前已实现的基础与业务闭环
 
 - 新增 persistence-neutral 的严格 Agent、Tool、Action Digest 和 Human / AI / Policy Decision 契约；AI 是可产生正式 approve/deny 的 actor，但 F0 运行时默认关闭所有 Decision source。
 - 新增 Claude Code 式 `plan -> tool -> observe -> plan` LangGraph 内存图、结构化 Planner adapter、实际 LLM request/token 预算和重复动作终止条件；图状态只保存 JSON-safe 数据。
 - 新增 exact `(tool_name, tool_version)` Registry、强制输入/输出 Schema、业务权限、静态+动态风险上限、F0 安全投影和 fail-closed Tool 管线。F0 的 `SAFE_PROJECTION_V1` 是“输出 DTO 已经完成审查”的注册断言，不是通用文本脱敏器；首个真实 Tool 接入时必须提供领域投影/脱敏并补敏感字段负向测试。
 - R0/R1 仅在授权快照与风险上限内调用 handler；R2 只产生等待正式 Human/AI Decision 的边界，F0 不执行副作用；R3 不注册。
-- 外部 Run 命令不能携带 actor/workspace/permissions，必须由服务端生成并在每次 Planner/Tool 前回源刷新 `AgentAuthorizationSnapshot`；Router/IoC 已接线，生产 Registry 仍为空。
-- `matching.create_match` 未注册为 F0 Tool：现有实现仍需要固定 Job/Resume 版本、ActionRequest、幂等业务键和事务 Receipt 后才能接入。
-- F1a/F1b/F1c/F1d 已增加业务表、Alembic、Outbox、Worker、Checkpointer、HTTP 控制 API、结构化 input wait、Workspace 事件恢复与 WebSocket 下行；尚无 Action/Decision、真实 Tool 与前端闭环，因此仍不能称为“产品 Agent 已实现”。
+- 外部 Run 命令不能携带 actor/workspace/permissions，必须由服务端生成并在每次 Planner/Tool 前回源刷新 `AgentAuthorizationSnapshot`；Router/IoC 已接线。
+- 当前 exact-version Registry 注册 `jobs.get@1` R1 Tool，以及 `data_sources.create@1`、`job_postings.import@1`、`graphs.generate_job@1`、`matching.create_match@1` 四个 R2 Tool。R2 已接入不可变 Action、Human Decision、事务 Receipt、资源版本绑定和重放边界。
+- F1a/F1b/F1c/F1d 已增加业务表、Alembic、Outbox、Worker、Checkpointer、HTTP 控制 API、结构化 input wait、Workspace 事件恢复与 WebSocket 下行；后端 Human Decision 与首批真实 Tool 闭环已实现，AI Authority/Grant 和前端完整工作台仍未交付。
 
 验证基线不再写死历史测试数量；每个阶段以当前 checkout 的聚焦回归、全量单测、Ruff、Alembic head 与可选 PostgreSQL 集成结果分别记录，未运行的真实数据库验证不得写成已通过。
 
@@ -973,7 +971,7 @@ F2 通过即可作为首个产品交付；这只是实施顺序，D9 AI 正式�
 - **已实现**：纯内核状态、稳定错误、严格 JSON、Action/Decision Digest、三类 Decision actor、exact-version ToolSpec、Registry、Planner adapter、查询循环和逻辑预算。
 - **已实现**：AI DecisionAuthority、ModeGrant、RunDecisionGrant 的引用绑定；AI 可以作出正式决定，但 runtime source 默认关闭。
 - **已实现（F1a）**：统一 `/agent` 与 `agent_*` 的持久化/OpenAPI 契约和控制事件类型。
-- **待实现**：冻结 F2 `matching.create_match@1` 的业务输入、固定资源版本、E0 golden 与幂等执行；F3 为扩展 allowed_modes 发布 `@2`。
+- **已实现**：F2 `matching.create_match@1` 已冻结业务输入、固定资源版本与幂等执行；F3 扩展模式与 AI Authority/Grant 仍待实现。
 
 ### F1：控制面骨架
 
@@ -981,10 +979,10 @@ F2 通过即可作为首个产品交付；这只是实施顺序，D9 AI 正式�
 
 - **F1a 已实现（2026-08-13）**：`AgentSession`、`AgentRun`、唯一 `AgentSupervisionSession`、`AgentMessage`、哈希链 `AgentRunEvent`，以及 Repository、RunControlService、`/agent` Router、静态/运行时 OpenAPI、请求幂等和事务 Outbox。首期数据库 CHECK 仅接受 `ask_me`。API 只接受 Session + Workspace Header，不接受 API Key；workspace / actor 均由服务端 Principal 注入。
 - **F1a 安全门已实现**：运行接纳不由一个环境布尔值直接开启，而由服务端 `AgentRuntimeReadiness` 同时证明专属 Worker、PostgreSQL Checkpointer、RunLease 就绪；任一探针失败或 Worker 退出即关闭接单。HTTP 不直接运行 LangGraph。
-- **F1b 已实现（2026-08-13，代码与单测）**：专属 AgentWorker、Outbox→RunLease 原子交接、Recovery Sweep/恢复上限、attempt namespace、跨 namespace seed、严格 AsyncPostgresSaver、FencedCheckpointAdapter、权威 checkpoint head、heartbeat 取消、暂停/取消结算屏障、每次 Planner/Tool 前当前 Workspace/RBAC 重验，以及 APP 生命周期接线。部署仍必须先应用当前 Alembic head、单实例运行 `tools/setup_agent_checkpoints.py`，再启用 Worker；未完成这些步骤时 API 保持 503。当前 F1b Tool Registry 为空，不会产生业务副作用。
+- **F1b 已实现（2026-08-13，代码与单测）**：专属 AgentWorker、Outbox→RunLease 原子交接、Recovery Sweep/恢复上限、attempt namespace、跨 namespace seed、严格 AsyncPostgresSaver、FencedCheckpointAdapter、权威 checkpoint head、heartbeat 取消、暂停/取消结算屏障、每次 Planner/Tool 前当前 Workspace/RBAC 重验，以及 APP 生命周期接线。部署仍必须先应用当前 Alembic head、单实例运行 `tools/setup_agent_checkpoints.py`，再启用 Worker；未完成这些步骤时 API 保持 503。当前 Registry 与 Tool 状态以 `agent-runtime-spec.md` 和代码为准。
 - **F1c 已实现（2026-08-14，代码与单测）**：参考 Claude Code `AskUserQuestionTool` 与 `QueryEngine`，增加严格的 `input_request` Planner 输出、独立 `wait_input` 节点、LangGraph `interrupt()`、`Command(resume=...)`、Session 消息重放和回答 API。Worker 只有在 pending ID / version / 权威 checkpoint version 完整时才把 Run 原子结算为 `waiting_input`，并在同一事务写 `INPUT_REQUEST Message + 哈希链 Event` 后释放 lease；回答事务原子写 `INPUT_RESPONSE Message + Event + Outbox`，恢复时重新读取当前 Workspace/RBAC，完成后原子投影 assistant Message。回答输入明确不是 Action 审批。真实 PostgreSQL 并发与迁移 round-trip 仍需部署前验证。
 - **F1d 已实现（2026-08-14，后端代码与验证）**：Alembic 0031 为 RunEvent 增加 Workspace 全局 `stream_sequence`，数据库触发器在写事件事务内串行分配；新增 Workspace 恢复 GET、只下行 WebSocket、Session/Origin/Workspace 权限校验、控制命令幂等回执，并补齐 started/retry/failed/paused/cancelled/manual-repair 等状态事件。隔离 PostgreSQL 17 已通过完整迁移链、0031 降级/再升级和控制面原子提交/回滚测试。当前引擎仍使用 `ainvoke`，所以没有伪造 `assistant.delta`；前端 WebSocket 接入不在本次交付范围。
-- **F2/F3 待实现**：丰富 ContextAssembler、Action/Decision durable wait、首个真实业务 Tool 与 AI/人工正式审批。
+- **F2 已实现，F3 待实现**：Action/Decision durable wait、Human 正式审批和首批真实 Tool 已接入；丰富 ContextAssembler、AI Authority/Grant 与 `review_for_me` 留给 F3。
 
 Claude Code 映射以其真实源码结构为参照：`QueryEngine/query()` 对应 `AgentQueryGraph`，`toolOrchestration + canUseTool` 对应 `ToolCallPipeline + CurrentAgentAuthorizationPort`，`AbortController/Task` 对应 lease heartbeat 取消与 `AgentWorker`。ARTIFEX 不照搬本地 CLI 的进程内信任状态，而把每次调用权限、恢复位置和后台任务所有权落到 Workspace/RBAC、PostgreSQL checkpoint、Outbox 与 fencing transaction 上。
 
