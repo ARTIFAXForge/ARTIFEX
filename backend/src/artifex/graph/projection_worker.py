@@ -15,6 +15,7 @@ from loguru import logger
 from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.core.async_wait import wait_for_event
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -103,7 +104,10 @@ class GraphProjectionWorker:
                     logger.exception("Graph projection worker iteration failed")
                     processed = False
                 if not processed:
-                    await self._wait_for_next_poll()
+                    await wait_for_event(
+                        self._stop_event,
+                        timeout=self._poll_interval,
+                    )
         finally:
             logger.info("Graph projection worker stopped")
 
@@ -325,15 +329,6 @@ class GraphProjectionWorker:
             self._retry_max,
         )
         return timedelta(seconds=seconds)
-
-    async def _wait_for_next_poll(self) -> None:
-        try:
-            await asyncio.wait_for(
-                self._stop_event.wait(),
-                timeout=self._poll_interval,
-            )
-        except TimeoutError:
-            pass
 
     @staticmethod
     async def _cancel_background_task(task: asyncio.Task[None]) -> None:

@@ -18,6 +18,7 @@ from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import JobCleaningResult
+from artifex.core.async_wait import wait_for_event
 from artifex.core.settings import Settings
 from artifex.extraction import (
     JobExtractionError,
@@ -165,7 +166,10 @@ class ImportWorker:
                     processed_task = False
 
                 if not processed_task:
-                    await self._wait_for_next_poll()
+                    await wait_for_event(
+                        self._stop_event,
+                        timeout=self._poll_interval,
+                    )
         finally:
             logger.info("Import worker stopped")
 
@@ -1247,16 +1251,6 @@ class ImportWorker:
         except asyncio.CancelledError:
             with suppress(Exception):
                 await cleanup_task
-
-    async def _wait_for_next_poll(self) -> None:
-        try:
-            await asyncio.wait_for(
-                self._stop_event.wait(),
-                timeout=self._poll_interval,
-            )
-        except TimeoutError:
-            pass
-
 
 def _build_evidences(
     *,

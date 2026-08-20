@@ -27,6 +27,7 @@ from artifex.agent.failure_summary import (
     DeterministicAgentFailureSummaryGenerator,
     deterministic_failure_summary,
 )
+from artifex.core.async_wait import wait_for_event
 from artifex.models.agent import AgentRunStatus, AgentSupervisionStatus
 from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.storage.postgres import AsyncSessionFactory
@@ -422,7 +423,10 @@ class AgentWorker:
             except Exception:
                 logger.exception("Agent wakeup iteration failed")
             if not processed:
-                await self._wait_for_stop(self._poll_interval)
+                await wait_for_event(
+                    self._stop_event,
+                    timeout=self._poll_interval,
+                )
 
     async def _recovery_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -432,7 +436,10 @@ class AgentWorker:
                 raise
             except Exception:
                 logger.exception("Agent recovery sweep failed")
-            await self._wait_for_stop(self._recovery_interval)
+            await wait_for_event(
+                self._stop_event,
+                timeout=self._recovery_interval,
+            )
 
     async def _claim_wakeup(self) -> OutboxEventClaim | None:
         async with self._session_factory() as session:
@@ -1005,12 +1012,6 @@ class AgentWorker:
             raise AgentWakeupHandoffError(
                 "Run repository returned a lease for a different Run"
             )
-
-    async def _wait_for_stop(self, timeout: float) -> None:
-        try:
-            await asyncio.wait_for(self._stop_event.wait(), timeout=timeout)
-        except TimeoutError:
-            pass
 
     @staticmethod
     async def _shield_cleanup(cleanup: Awaitable[object]) -> None:
