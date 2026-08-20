@@ -103,6 +103,23 @@ from artifex.models.resume import (
     ResumeSkillResolutionMethod,
     ResumeSkillResolutionStatus,
 )
+from artifex.models.knowledge_store import (
+    EntityEvidence,
+    ExtractionCache,
+    IngestionJob,
+    IngestionJobStatus,
+    KnowledgeClass,
+    KnowledgeDocument,
+    KnowledgeDocumentStatus,
+    KnowledgeEntity,
+    KnowledgeEntityStatus,
+    KnowledgeRelation,
+    KnowledgeSource,
+    KnowledgeSourceStatus,
+    KnowledgeVersion,
+    SkillCandidate,
+    SkillCandidateStatus,
+)
 
 __all__ = [
     "AgentActionDecision",
@@ -197,4 +214,19 @@ __all__ = [
     "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
+    "EntityEvidence",
+    "ExtractionCache",
+    "IngestionJob",
+    "IngestionJobStatus",
+    "KnowledgeClass",
+    "KnowledgeDocument",
+    "KnowledgeDocumentStatus",
+    "KnowledgeEntity",
+    "KnowledgeEntityStatus",
+    "KnowledgeRelation",
+    "KnowledgeSource",
+    "KnowledgeSourceStatus",
+    "KnowledgeVersion",
+    "SkillCandidate",
+    "SkillCandidateStatus",
 ]
