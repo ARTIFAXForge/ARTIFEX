@@ -145,13 +145,6 @@ class ResumeRepository:
             for value in values
         ]
 
-    async def get_skill_by_normalized_name(
-        self, normalized_name: str
-    ) -> ResumeSkill | None:
-        return await self._session.scalar(
-            select(ResumeSkill).where(ResumeSkill.normalized_name == normalized_name)
-        )
-
     async def get_resume_skill_for_update(
         self, resume_skill_id: str
     ) -> ResumeSkill | None:
@@ -271,37 +264,6 @@ class ResumeRepository:
         run.locked_until = datetime.now(UTC) + timedelta(seconds=lease_seconds)
         await self._session.flush()
         return True
-
-    async def resolve_skill(
-        self, normalized_name: str
-    ) -> tuple[ResumeSkill | None, str | None, bool]:
-        exact = await self._session.scalar(
-            select(ResumeSkill).where(
-                ResumeSkill.normalized_name == normalized_name,
-                ResumeSkill.is_active.is_(True),
-            )
-        )
-        if exact is not None:
-            return exact, "exact_name", False
-
-        aliases = list(
-            await self._session.scalars(
-                select(ResumeSkill)
-                .join(
-                    ResumeSkillAlias,
-                    ResumeSkillAlias.resume_skill_id == ResumeSkill.resume_skill_id,
-                )
-                .where(
-                    ResumeSkillAlias.normalized_alias == normalized_name,
-                    ResumeSkill.is_active.is_(True),
-                )
-                .order_by(ResumeSkill.resume_skill_id)
-            )
-        )
-        unique = {skill.resume_skill_id: skill for skill in aliases}
-        if len(unique) == 1:
-            return next(iter(unique.values())), "alias", False
-        return None, None, len(unique) > 1
 
     async def delete_run_skills(self, parse_run_id: str) -> None:
         await self._session.execute(

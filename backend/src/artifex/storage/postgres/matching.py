@@ -161,41 +161,6 @@ class MatchingRepository:
             steps=list(learning_path.steps),
         )
 
-    async def get_recommendations_by_match_id(
-        self, match_id: str, workspace_id: str | None = None
-    ) -> RecommendationRow | None:
-        query = select(Recommendation).where(Recommendation.match_id == match_id)
-        if workspace_id is not None:
-            query = query.where(Recommendation.workspace_id == workspace_id)
-        query = query.order_by(
-            Recommendation.created_at.desc(), Recommendation.recommendation_id.desc()
-        ).limit(1)
-        recommendation = await self._session.scalar(query)
-        if recommendation is None:
-            return None
-        return await self.get_recommendation_by_id(
-            recommendation.recommendation_id,
-            workspace_id=workspace_id,
-        )
-
-    async def get_learning_path_by_match_id(
-        self, match_id: str, workspace_id: str | None = None
-    ) -> LearningPathRow | None:
-        query = select(LearningPath).where(LearningPath.match_id == match_id)
-        if workspace_id is not None:
-            query = query.where(LearningPath.workspace_id == workspace_id)
-        query = query.order_by(
-            LearningPath.created_at.desc(), LearningPath.learning_path_id.desc()
-        ).limit(1)
-        learning_path = await self._session.scalar(query)
-        if learning_path is None:
-            return None
-        return await self.get_learning_path_by_id(
-            learning_path.learning_path_id,
-            workspace_id=workspace_id,
-        )
-
-
 __all__ = [
     "LearningPathRow",
     "MatchListItemRow",
