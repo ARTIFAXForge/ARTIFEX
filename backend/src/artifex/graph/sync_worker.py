@@ -14,6 +14,7 @@ from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.retry import capped_exponential_backoff
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -423,7 +424,11 @@ class GraphSyncWorker:
                     event,
                     error=error,
                     max_retries=max_retries,
-                    retry_delay=self._retry_delay(event.retry_count),
+                    retry_delay=capped_exponential_backoff(
+                        base_seconds=self._retry_base,
+                        maximum_seconds=self._retry_max,
+                        retry_count=event.retry_count,
+                    ),
                 )
                 result = (event.retry_count, event.status)
                 await session.commit()
@@ -533,10 +538,6 @@ class GraphSyncWorker:
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
-
-    def _retry_delay(self, retry_count: int) -> timedelta:
-        seconds = min(self._retry_base * (2**retry_count), self._retry_max)
-        return timedelta(seconds=seconds)
 
 def _required_string(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)
