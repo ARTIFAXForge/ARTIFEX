@@ -166,7 +166,6 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return False
-                assert run is not None
                 await repository.delete_run_skills(claim.parse_run_id)
                 rows: list[ResumeRunSkill] = []
                 for index, skill in enumerate(outcome.result.skills):
@@ -250,7 +249,6 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return
-                assert run is not None
                 run.status = ResumeParseStatus.FAILED.value
                 run.error_code = "RESUME_PARSE_FAILED"
                 run.error_message = f"简历解析失败：{type(error).__name__}"
@@ -267,7 +265,6 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return
-                assert run is not None
                 run.status = ResumeParseStatus.PENDING.value
                 run.locked_by = None
                 run.locked_until = None

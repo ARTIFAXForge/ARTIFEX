@@ -55,7 +55,11 @@ from artifex.ontology.resume_skill_service import (
     ResumeSkillTransitionError,
 )
 from artifex.storage.files import ResumeFileStorage
-from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
+from artifex.storage.postgres.resumes import (
+    _owns_claim,
+    ResumeParseClaim,
+    ResumeRepository,
+)
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -71,6 +75,30 @@ def make_extractor() -> MagicMock:
     extractor.schema_version = "1.0.0"
     extractor.extractor_version = "llm-resume-extractor/1.0.0"
     return extractor
+
+
+def test_resume_claim_ownership_rejects_missing_or_stale_runs() -> None:
+    run = ResumeParseRun(
+        parse_run_id="rprun_ownership",
+        resume_id="resume_ownership",
+        run_no=1,
+        status="running",
+        attempt_count=2,
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+        locked_by="worker_current",
+        locked_until=datetime.now(UTC),
+    )
+
+    assert _owns_claim(None, "worker_current", 2) is False
+    assert _owns_claim(run, "worker_stale", 2) is False
+    assert _owns_claim(run, "worker_current", 1) is False
+    assert _owns_claim(run, "worker_current", 2) is True
 
 
 def make_settings(**overrides: object) -> Settings:

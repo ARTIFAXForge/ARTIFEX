@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import TypeGuard
 
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -504,7 +505,11 @@ class ResumeRepository:
         )
 
 
-def _owns_claim(run: ResumeParseRun | None, worker_id: str, attempt_count: int) -> bool:
+def _owns_claim(
+    run: ResumeParseRun | None,
+    worker_id: str,
+    attempt_count: int,
+) -> TypeGuard[ResumeParseRun]:
     return bool(
         run is not None
         and run.status == ResumeParseStatus.RUNNING.value
