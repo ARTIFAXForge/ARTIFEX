@@ -352,16 +352,76 @@ class AgentWorkspaceEventPageResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentLatency(BaseModel):
+    """Agent 观测延迟百分位（毫秒）。"""
+
+    p50: int | None = Field(ge=0)
+    p95: int | None = Field(ge=0)
+    p99: int | None = Field(ge=0)
+
+
+class AgentObservationSummaryData(BaseModel):
+    """Agent 观测摘要：对外暴露的关键指标子集。
+
+    聚合 :class:`ObservationSummary` 结果，聚焦 p50/p95/p99 延迟、
+    cost_per_accepted_usd、success_rate 等业务口径，不暴露 per_model 明细。
+    """
+
+    total_records: int = Field(ge=0)
+    total_requests: int = Field(ge=0)
+    total_input_tokens: int = Field(ge=0)
+    total_output_tokens: int = Field(ge=0)
+    total_cache_read_tokens: int = Field(ge=0)
+    total_cache_write_tokens: int = Field(ge=0)
+    latency_ms: AgentLatency
+    cache_hit_rate: float | None = Field(ge=0, le=1)
+    empty_result_rate: float | None = Field(ge=0, le=1)
+    success_rate: float | None = Field(ge=0, le=1)
+    expert_intervention_rate: float | None = Field(ge=0, le=1)
+    accepted_count: int = Field(ge=0)
+    total_cost_usd: float = Field(ge=0)
+    cost_per_accepted_usd: float | None = Field(ge=0)
+
+
+class AgentObservationSummaryResponse(BaseModel):
+    success: Literal[True]
+    data: AgentObservationSummaryData
+    error: None
+    meta: ApiMeta
+
+
+class AgentRolloutStateData(BaseModel):
+    """按 Workspace 的 Agent 放量状态。"""
+
+    workspace_id: str
+    stage: Literal["shadow", "ask_me", "review_for_me", "full_access"]
+    updated_at: datetime
+    updated_by: str | None = None
+    reason: str | None = None
+
+
+class AgentRolloutStateResponse(BaseModel):
+    success: Literal[True]
+    data: AgentRolloutStateData
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
     "AgentActionData",
     "AgentActionResponse",
+    "AgentLatency",
     "AgentMessageData",
     "AgentMessagePageData",
     "AgentMessagePageResponse",
     "AgentConnectionReadyFrame",
     "AgentEventFrame",
     "AgentHeartbeatFrame",
+    "AgentObservationSummaryData",
+    "AgentObservationSummaryResponse",
     "AgentResyncRequiredFrame",
+    "AgentRolloutStateData",
+    "AgentRolloutStateResponse",
     "AgentRunControlRequest",
     "AgentRunData",
     "AgentRunEventData",

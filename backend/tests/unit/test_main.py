@@ -628,6 +628,8 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/agent/actions/{action_id}",
         "/api/v1/agent/actions/{action_id}/decision",
         "/api/v1/agent/events",
+        "/api/v1/agent/operations/observation",
+        "/api/v1/agent/operations/rollout",
         "/api/v1/agent/runs/{run_id}",
         "/api/v1/agent/runs/{run_id}/cancel",
         "/api/v1/agent/runs/{run_id}/events",
