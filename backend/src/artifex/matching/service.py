@@ -22,6 +22,7 @@ from artifex.models.resume import (
     ResumeJobSkillMapping,
     ResumeJobSkillMappingType,
     ResumeParseRun,
+    ResumeParseStatus,
 )
 from artifex.storage.postgres.jobs import JobDetailRow, JobRepository
 from artifex.storage.postgres.matching import (
@@ -196,8 +197,14 @@ class MatchingService:
 
         latest_run: ResumeParseRun | None = None
         if command.resume_id is not None:
+            resume = await self._resume_repository.get_active(command.resume_id)
+            if resume is None:
+                raise ResumeNotFoundError(command.resume_id)
             latest_run = await self._resume_repository.get_latest_run(command.resume_id)
-            if latest_run is None:
+            if (
+                latest_run is None
+                or latest_run.status != ResumeParseStatus.SUCCEEDED.value
+            ):
                 raise ResumeNotFoundError(command.resume_id)
 
         candidate_skills = await self._resolve_candidate_skills(

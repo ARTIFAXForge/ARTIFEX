@@ -35,6 +35,7 @@ from artifex.models.matching import (
     MatchResult,
     MatchStatus,
 )
+from artifex.models.resume import ResumeParseStatus
 from artifex.models.skill import Skill
 from artifex.recommendation.service import (
     GetLearningPathQuery,
@@ -696,6 +697,107 @@ def test_create_match_rejects_missing_resume_before_persisting() -> None:
                     workspace=make_workspace(),
                     target_job_id="job_1",
                     resume_id="resume_missing",
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+    match_repo.flush.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "parse_status",
+    [
+        ResumeParseStatus.PENDING.value,
+        ResumeParseStatus.RUNNING.value,
+        ResumeParseStatus.FAILED.value,
+        ResumeParseStatus.CANCELLED.value,
+    ],
+)
+def test_create_match_rejects_resume_without_succeeded_parse(
+    parse_status: str,
+) -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    resume_repo = MagicMock(spec=ResumeRepository)
+    resume_repo.get_active = AsyncMock(return_value=SimpleNamespace(resume_id="resume_1"))
+    resume_repo.get_latest_run = AsyncMock(
+        return_value=SimpleNamespace(
+            parse_run_id="rprun_1",
+            status=parse_status,
+        )
+    )
+    resume_repo.list_run_skills = AsyncMock(return_value=[])
+    session = MagicMock(spec=AsyncSession)
+    session.refresh = AsyncMock()
+    service = MatchingService(match_repo, job_repo, resume_repo, session)
+
+    with pytest.raises(ResumeNotFoundError):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    resume_id="resume_1",
+                )
+            )
+        )
+
+    match_repo.add_match_result.assert_not_called()
+    match_repo.flush.assert_not_awaited()
+
+
+def test_create_match_rejects_archived_resume_before_persisting() -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    match_repo = MagicMock(spec=MatchingRepository)
+    match_repo.flush = AsyncMock()
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    resume_repo = MagicMock(spec=ResumeRepository)
+    resume_repo.get_active = AsyncMock(return_value=None)
+    resume_repo.get_latest_run = AsyncMock(
+        return_value=SimpleNamespace(
+            parse_run_id="rprun_1",
+            status=ResumeParseStatus.SUCCEEDED.value,
+        )
+    )
+    resume_repo.list_run_skills = AsyncMock(return_value=[])
+    session = MagicMock(spec=AsyncSession)
+    session.refresh = AsyncMock()
+    service = MatchingService(match_repo, job_repo, resume_repo, session)
+
+    with pytest.raises(ResumeNotFoundError):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    resume_id="resume_1",
                 )
             )
         )
