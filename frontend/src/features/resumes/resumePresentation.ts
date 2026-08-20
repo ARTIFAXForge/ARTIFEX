@@ -5,7 +5,6 @@ import type {
   ResumeParseStatus,
   ResumeSkillResolutionMethod,
   ResumeSkillResolutionStatus,
-  ResumeSkillReviewMode,
 } from './api.ts'
 
 const resumeSkillResolutionPriority: Record<
@@ -24,11 +23,6 @@ export const resumeParseStatusLabels: Record<ResumeParseStatus, string> = {
   succeeded: '解析完成',
   failed: '解析失败',
   cancelled: '已取消',
-}
-
-export const resumeSkillReviewModeLabels: Record<ResumeSkillReviewMode, string> = {
-  manual: '人工复核',
-  skip: '仅解析',
 }
 
 export const resumeSkillResolutionStatusLabels: Record<
@@ -50,6 +44,7 @@ export const resumeSkillResolutionMethodLabels: Record<
   normalized_name: '规范名匹配',
   fuzzy: '相似度匹配',
   manual_review: '人工确认',
+  auto_created: '自动创建',
 }
 
 export const resumeMappingTypeLabels = {

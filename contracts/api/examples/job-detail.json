@@ -8,6 +8,7 @@
     "job_name": "AI 应用工程师",
     "normalized_name": "ai_application_engineer",
     "field": "artificial_intelligence",
+    "field_name": "人工智能",
     "level": "junior",
     "definition": "面向业务场景设计、开发和集成大模型应用的工程岗位。",
     "core_responsibilities": [
@@ -19,6 +20,8 @@
       {
         "skill_id": "skill_python",
         "skill_name": "Python",
+        "category": "software_development",
+        "category_name": "软件研发",
         "weight": 0.9,
         "confidence": 0.94,
         "evidence_ids": ["ev_001"]
@@ -26,6 +29,8 @@
       {
         "skill_id": "skill_rag",
         "skill_name": "RAG",
+        "category": "data_ai",
+        "category_name": "数据与人工智能",
         "weight": 0.85,
         "confidence": 0.92,
         "evidence_ids": ["ev_002"]
@@ -35,6 +40,8 @@
       {
         "skill_id": "skill_langgraph",
         "skill_name": "LangGraph",
+        "category": "data_ai",
+        "category_name": "数据与人工智能",
         "weight": 0.6,
         "confidence": 0.86,
         "evidence_ids": ["ev_003"]
@@ -42,23 +49,12 @@
     ],
     "application_scenarios": ["智能客服", "企业知识库"],
     "status": "published",
+    "review_status": "published",
+    "change_reason": "补充岗位技能证据",
     "confidence": 0.91,
     "version": 3,
-    "updated_at": "2026-07-09T10:30:00+08:00",
-    "evidence": [
-      {
-        "evidence_id": "ev_001",
-        "source_id": "src_job_board_001",
-        "raw_posting_id": "raw_job_001",
-        "segment_id": "seg_python_requirement",
-        "source_type": "job_board",
-        "source_name": "示例招聘网站",
-        "url": "https://example.com/jobs/001",
-        "collected_at": "2026-07-09T09:00:00+08:00",
-        "text_span": "熟悉 Python，有大模型应用开发经验",
-        "confidence": 0.94
-      }
-    ]
+    "created_at": "2026-07-09T09:00:00+08:00",
+    "updated_at": "2026-07-09T10:30:00+08:00"
   },
   "error": null,
   "meta": {

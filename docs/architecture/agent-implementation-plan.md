@@ -1,10 +1,14 @@
 # ARTIFEX Agent 实施方案
 
-> 文档性质：实施与验收基线。技术契约以 [agent-foundation-framework.md](./agent-foundation-framework.md) 为准；产品叙事见 [agent-integration-report.md](./agent-integration-report.md)。
+> 文档性质：实施与验收路线图。当前已启用的运行时契约以
+> [agent-runtime-spec.md](./agent-runtime-spec.md) 为准；本文件保留阶段计划、验收目标和
+> 尚未交付的工作包，不以历史状态快照替代当前代码事实。
 >
-> 初始审计基线：2026-08-12，feature/migrate-pydantic-ai-langgraph（基于 61b564d）。当前 checkout 校准见 [agent-foundation-framework.md](./agent-foundation-framework.md)，不应将本行当作实时 HEAD。
+> 历史审计基线：2026-08-12，feature/migrate-pydantic-ai-langgraph（基于 61b564d）。当前
+> checkout 校准见 [agent-runtime-spec.md](./agent-runtime-spec.md)，不应将本行当作实时 HEAD。
 >
-> 状态说明：四条结构化 AI 叶子流程的 LangGraph 结构迁移与 Agent F0 纯内核已经实现。2026-08-13 已完成 F1a 持久化控制面与 F1b 可恢复执行骨架；2026-08-14 已完成 F1c 结构化追问、durable input wait、消息重放、回答幂等提交、精确 Checkpoint 恢复和 assistant 最终消息投影，并完成 F1d Workspace 持久事件日志、全局 `stream_sequence`、恢复 GET、只下行 WebSocket、控制命令幂等回执和运行状态事件。隔离 PostgreSQL 17 已通过完整迁移链、0031 降级/再升级和控制面事务测试；目标部署库仍需执行 Alembic 0031 与显式 checkpoint setup 后才能开启 Worker，未就绪时创建/恢复 Run 继续 fail-closed 返回 503。当前交付只修改后端，前端从轮询迁移到 WebSocket 仍是独立工作。Action/Decision 审批闭环仍属于 F2/F3。
+> 历史状态快照：以下阶段叙述记录 2026-08-14 的实施计划。当前状态（包括已启用的
+> Action/Decision/Tool）只见 [Agent 运行时规格](./agent-runtime-spec.md)。
 >
 > 首个纵向切片：`ask_me` 人岗匹配审批闭环；首期唯一 R2 Tool 为 `matching.create_match`。
 >

@@ -7,8 +7,6 @@ export type ResumeParseStatus =
   | 'failed'
   | 'cancelled'
 
-export type ResumeSkillReviewMode = 'manual' | 'skip'
-
 export type ResumeSkillResolutionStatus =
   | 'resolved'
   | 'needs_review'
@@ -21,6 +19,7 @@ export type ResumeSkillResolutionMethod =
   | 'normalized_name'
   | 'fuzzy'
   | 'manual_review'
+  | 'auto_created'
 
 export type ResumeJobSkillMapping = {
   skill_id: string
@@ -62,27 +61,60 @@ export type ResumeAccepted = {
   resume_id: string
   file_name: string
   parse_status: 'pending'
-  skill_review_mode: ResumeSkillReviewMode
 }
 
 export type ResumeDetail = {
   resume_id: string
   file_name: string
   parse_status: ResumeParseStatus
-  skill_review_mode: ResumeSkillReviewMode
   candidate_profile: CandidateProfile | null
   warnings: string[]
   failure: ResumeFailure | null
 }
 
+export type ResumeSummary = {
+  resume_id: string
+  file_name: string
+  parse_status: ResumeParseStatus
+  created_at: string
+  updated_at: string
+}
+
+export type ResumePage = {
+  items: ResumeSummary[]
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+}
+
+export type GetResumesOptions = {
+  page?: number
+  pageSize?: number
+  keyword?: string
+  status?: ResumeParseStatus
+  signal?: AbortSignal
+}
+
+export function getResumes(options: GetResumesOptions = {}): Promise<ResumePage> {
+  const query = new URLSearchParams({
+    page: String(options.page ?? 1),
+    page_size: String(options.pageSize ?? 20),
+  })
+  if (options.keyword) query.set('keyword', options.keyword)
+  if (options.status) query.set('status', options.status)
+
+  return apiRequest<ResumePage>(`/resumes?${query.toString()}`, {
+    signal: options.signal,
+  })
+}
+
 export function parseResume(
   file: File,
-  skillReviewMode: ResumeSkillReviewMode = 'manual',
   signal?: AbortSignal,
 ): Promise<ResumeAccepted> {
   const body = new FormData()
   body.append('file', file, file.name)
-  body.append('skill_review_mode', skillReviewMode)
 
   return apiRequest<ResumeAccepted>('/resumes/parse', {
     method: 'POST',

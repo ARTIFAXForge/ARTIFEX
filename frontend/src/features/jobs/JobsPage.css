@@ -219,6 +219,12 @@
   white-space: nowrap;
 }
 
+.jobs-page__skill-category {
+  color: var(--n-600);
+  font-size: var(--text-xs);
+  margin-inline-start: auto;
+}
+
 .app-shell--workbench .rw-drawer.jobs-page__job-drawer .rw-drawer__panel {
   width: min(780px, 100vw);
 }
@@ -380,5 +386,9 @@
 
   .jobs-page__skill-metrics {
     white-space: normal;
+  }
+
+  .jobs-page__skill-category {
+    margin-inline-start: 0;
   }
 }

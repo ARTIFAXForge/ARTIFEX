@@ -114,6 +114,7 @@ function JobSkillGroup({
             <li key={skill.skill_id}>
               <div className="jobs-page__skill-head">
                 <strong>{skill.skill_name}</strong>
+                <span className="jobs-page__skill-category">{skill.category_name}</span>
                 <span className="jobs-page__skill-metrics">
                   权重 {percent(skill.weight)} · 置信度 {percent(skill.confidence)}
                 </span>
@@ -697,7 +698,7 @@ export function JobsPage({
                 <div><dt>业务岗位编号</dt><dd><code>{displayedDetailState.data.job_number}</code></dd></div>
                 <div><dt>岗位 ID</dt><dd><code>{displayedDetailState.data.job_id}</code></dd></div>
                 <div><dt>版本</dt><dd>v{displayedDetailState.data.version}</dd></div>
-                <div><dt>领域</dt><dd><code>{displayedDetailState.data.field}</code></dd></div>
+                <div><dt>领域</dt><dd>{displayedDetailState.data.field_name} <code>{displayedDetailState.data.field}</code></dd></div>
                 <div><dt>层级</dt><dd>{levelLabels[displayedDetailState.data.level]}</dd></div>
                 <div><dt>状态</dt><dd>{statusLabels[displayedDetailState.data.status]}</dd></div>
                 <div><dt>更新时间</dt><dd>{formatDateTime(displayedDetailState.data.updated_at)}</dd></div>

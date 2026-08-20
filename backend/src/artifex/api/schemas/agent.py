@@ -11,6 +11,7 @@ from artifex.agent.contracts import (
     DecisionSource,
     SupervisionMode,
 )
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
@@ -63,8 +64,8 @@ OptionalReason = Annotated[
 ]
 
 
-class StrictAgentRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+class StrictAgentRequest(StrictRequestModel):
+    model_config = ConfigDict(allow_inf_nan=False)
 
 
 class CreateAgentSessionRequest(StrictAgentRequest):
@@ -125,7 +126,7 @@ class AgentSessionData(BaseModel):
     session_id: str
     workspace_id: str
     created_by_actor_id: str
-    title: str | None = None
+    title: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -278,10 +279,8 @@ class AgentWorkspaceEventPageData(BaseModel):
 
 
 class AgentConnectionReadyFrame(BaseModel):
-    type: Literal["connection.ready"] = "connection.ready"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
+    type: Literal["connection.ready"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
     connection_id: str
     generation: int = Field(ge=1)
     workspace_id: str
@@ -290,29 +289,23 @@ class AgentConnectionReadyFrame(BaseModel):
 
 
 class AgentEventFrame(BaseModel):
-    type: Literal["agent.event"] = "agent.event"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
+    type: Literal["agent.event"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
     event: AgentWorkspaceEventData
 
 
 class AgentResyncRequiredFrame(BaseModel):
-    type: Literal["connection.resync_required"] = "connection.resync_required"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
-    reason: Literal["cursor_gap"] = "cursor_gap"
+    type: Literal["connection.resync_required"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
+    reason: Literal["cursor_gap"]
     requested_after_sequence: int = Field(ge=0)
     available_from_sequence: int = Field(ge=1)
     head_sequence: int = Field(ge=0)
 
 
 class AgentHeartbeatFrame(BaseModel):
-    type: Literal["connection.heartbeat"] = "connection.heartbeat"
-    schema_version: Literal["artifex-agent-stream/1.0"] = (
-        "artifex-agent-stream/1.0"
-    )
+    type: Literal["connection.heartbeat"]
+    schema_version: Literal["artifex-agent-stream/1.0"]
     head_sequence: int = Field(ge=0)
     sent_at: datetime
 
@@ -359,16 +352,79 @@ class AgentWorkspaceEventPageResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentLatency(BaseModel):
+    """Agent 观测延迟百分位（毫秒）。"""
+
+    p50: int | None = Field(ge=0)
+    p95: int | None = Field(ge=0)
+    p99: int | None = Field(ge=0)
+
+
+class AgentObservationSummaryData(BaseModel):
+    """Agent 观测摘要：对外暴露的关键指标子集。
+
+    聚合 :class:`ObservationSummary` 结果，聚焦 p50/p95/p99 延迟、
+    cost_per_accepted_usd、success_rate 等业务口径，不暴露 per_model 明细。
+    """
+
+    total_records: int = Field(ge=0)
+    total_requests: int = Field(ge=0)
+    total_input_tokens: int = Field(ge=0)
+    total_output_tokens: int = Field(ge=0)
+    total_cache_read_tokens: int = Field(ge=0)
+    total_cache_write_tokens: int = Field(ge=0)
+    latency_ms: AgentLatency
+    cache_hit_rate: float | None = Field(ge=0, le=1)
+    empty_result_rate: float | None = Field(ge=0, le=1)
+    success_rate: float | None = Field(ge=0, le=1)
+    expert_intervention_rate: float | None = Field(ge=0, le=1)
+    accepted_count: int = Field(ge=0)
+    total_cost_usd: float = Field(ge=0)
+    cost_per_accepted_usd: float | None = Field(ge=0)
+
+
+class AgentObservationSummaryResponse(BaseModel):
+    success: Literal[True]
+    data: AgentObservationSummaryData
+    error: None
+    meta: ApiMeta
+
+
+class AgentRolloutStateData(BaseModel):
+    """按 Workspace 的 Agent 放量状态。"""
+
+    workspace_id: str
+    stage: Literal["shadow", "ask_me", "review_for_me", "full_access"]
+    updated_at: datetime
+    # The service always returns these nullable fields.  Keep them required so
+    # generated FastAPI OpenAPI matches the static public contract instead of
+    # allowing clients to distinguish two equivalent response shapes.
+    updated_by: str | None
+    reason: str | None
+
+
+class AgentRolloutStateResponse(BaseModel):
+    success: Literal[True]
+    data: AgentRolloutStateData
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
     "AgentActionData",
     "AgentActionResponse",
+    "AgentLatency",
     "AgentMessageData",
     "AgentMessagePageData",
     "AgentMessagePageResponse",
     "AgentConnectionReadyFrame",
     "AgentEventFrame",
     "AgentHeartbeatFrame",
+    "AgentObservationSummaryData",
+    "AgentObservationSummaryResponse",
     "AgentResyncRequiredFrame",
+    "AgentRolloutStateData",
+    "AgentRolloutStateResponse",
     "AgentRunControlRequest",
     "AgentRunData",
     "AgentRunEventData",

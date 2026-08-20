@@ -12,6 +12,22 @@ from artifex.storage.postgres.matching import (
     MatchingRepository,
     RecommendationRow,
 )
+from artifex.storage.postgres.knowledge_store import KnowledgeStoreRepository
+from artifex.storage.postgres.knowledge_lifecycle import (
+    DocumentIngestResult,
+    DynamicDocumentLifecycle,
+    ExtractionCacheResult,
+    PersistentExtractionCache,
+)
+from artifex.storage.postgres.knowledge_facts import (
+    EvidenceFirstValidationError,
+    KnowledgeFactsRepository,
+    PersistedKnowledgeFacts,
+)
+from artifex.storage.postgres.knowledge_ingestion import (
+    KnowledgeIngestionClaim,
+    KnowledgeIngestionRepository,
+)
 
 __all__ = [
     "AsyncSessionFactory",
@@ -24,4 +40,14 @@ __all__ = [
     "MatchListResult",
     "MatchingRepository",
     "RecommendationRow",
+    "KnowledgeStoreRepository",
+    "DocumentIngestResult",
+    "DynamicDocumentLifecycle",
+    "ExtractionCacheResult",
+    "PersistentExtractionCache",
+    "EvidenceFirstValidationError",
+    "KnowledgeFactsRepository",
+    "PersistedKnowledgeFacts",
+    "KnowledgeIngestionClaim",
+    "KnowledgeIngestionRepository",
 ]

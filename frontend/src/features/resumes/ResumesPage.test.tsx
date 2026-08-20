@@ -21,7 +21,6 @@ const acceptedResume: ResumeAccepted = {
   resume_id: 'resume_01',
   file_name: 'candidate.pdf',
   parse_status: 'pending',
-  skill_review_mode: 'manual',
 }
 
 const succeededResume: ResumeDetail = {
@@ -188,7 +187,6 @@ describe('ResumesPage', () => {
     await waitFor(() => {
       expect(mockedParseResume).toHaveBeenCalledWith(
         file,
-        'manual',
         expect.any(AbortSignal),
       )
       expect(onResumeSelected).toHaveBeenCalledWith('resume_01')
@@ -269,45 +267,6 @@ describe('ResumesPage', () => {
     expect(screen.getByText('拖入简历，提取技能证据')).toBeVisible()
   })
 
-  it('toggles the stage A review policy and submits the selected value', async () => {
-    const acceptedSkipResume = {
-      ...acceptedResume,
-      skill_review_mode: 'skip' as const,
-    }
-    mockedParseResume.mockResolvedValue(acceptedSkipResume)
-    const user = userEvent.setup()
-    const onResumeSelected = vi.fn()
-    render(
-      <ResumesPage
-        canManage
-        onResumeSelected={onResumeSelected}
-        onResumeClosed={vi.fn()}
-      />,
-    )
-
-    const reviewStatus = screen.getByText('新技能默认保留为待人工复核候选')
-    expect(reviewStatus).toBeVisible()
-    expect(reviewStatus.closest('.resume-hero__opts')).toHaveAttribute('aria-live', 'polite')
-    await user.click(screen.getByRole('button', { name: '改为仅解析' }))
-    expect(screen.getByText('本次解析将跳过新技能的人工复核')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '改回人工复核' }))
-    expect(screen.getByText('新技能默认保留为待人工复核候选')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '改为仅解析' }))
-
-    const file = new File(['resume'], 'candidate.txt', { type: 'text/plain' })
-    await user.upload(screen.getByLabelText('选择简历文件'), file)
-    await user.click(screen.getByRole('button', { name: '开始解析' }))
-
-    await waitFor(() => {
-      expect(mockedParseResume).toHaveBeenCalledWith(
-        file,
-        'skip',
-        expect.any(AbortSignal),
-      )
-      expect(onResumeSelected).toHaveBeenCalledWith('resume_01')
-    })
-  })
-
   it('focuses and closes the compact resume ID form with Escape', async () => {
     const user = userEvent.setup()
     render(<ResumeRouteHarness />)
@@ -346,7 +305,6 @@ describe('ResumesPage', () => {
     expect(screen.getByRole('button', { name: '换一个文件' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '移除已选文件' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '打开已有编号' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '改为仅解析' })).toBeDisabled()
   })
 
   it('keeps the intake and result layouts mutually exclusive', async () => {
@@ -386,24 +344,12 @@ describe('ResumesPage', () => {
     expect(document.querySelectorAll('#resumes-heading')).toHaveLength(1)
   })
 
-  it('reveals compact upload controls only when the user needs them', async () => {
+  it('reveals the compact upload submit only after a file is selected', async () => {
     mockedGetResume.mockResolvedValue(succeededResume)
     const user = userEvent.setup()
     render(<ResumeRouteHarness initialResumeId="resume_01" />)
 
     await screen.findByText('Python')
-    expect(screen.queryByRole('group', { name: '新技能处理' }))
-      .not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '开始解析' }))
-      .not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '更改' }))
-    const reviewMode = screen.getByRole('group', { name: '新技能处理' })
-    expect(reviewMode).toBeVisible()
-    await waitFor(() => {
-      expect(within(reviewMode).getByRole('radio', { name: /^人工复核/ }))
-        .toHaveFocus()
-    })
     expect(screen.queryByRole('button', { name: '开始解析' }))
       .not.toBeInTheDocument()
 
@@ -411,7 +357,6 @@ describe('ResumesPage', () => {
       screen.getByLabelText('选择简历文件'),
       new File(['resume'], 'replacement.txt', { type: 'text/plain' }),
     )
-    expect(screen.getByRole('group', { name: '新技能处理' })).toBeVisible()
     expect(screen.getByRole('button', { name: '开始解析' })).toBeEnabled()
   })
 
@@ -509,7 +454,6 @@ describe('ResumesPage', () => {
     expect(input).toBeDisabled()
     expect(screen.getByRole('button', { name: '选择文件', exact: true })).toBeDisabled()
     expect(screen.getByRole('button', { name: '打开已有编号' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '改为仅解析' })).toBeDisabled()
     await user.click(intake)
     expect(clickFileInput).not.toHaveBeenCalled()
 
@@ -556,8 +500,6 @@ describe('ResumesPage', () => {
     fireEvent.drop(workspace, { dataTransfer })
     expect(screen.queryByText('松开以上传新简历')).not.toBeInTheDocument()
     expect(screen.getByText('replacement.txt')).toBeVisible()
-    expect(screen.getByText('新技能处理')).toBeVisible()
-    expect(screen.getByRole('button', { name: '更改' })).toBeVisible()
     expect(screen.getByRole('button', { name: '开始解析' })).toBeEnabled()
   })
 

@@ -38,6 +38,7 @@ from artifex.agent.contracts import (
     ToolObservation,
 )
 from artifex.agent.planner import AgentTurnPlanner, PlannerExecutionError
+from artifex.agent.permissions import AutomaticToolDecisionService
 from artifex.agent.progress import AgentProgressSink, NullAgentProgressSink
 from artifex.agent.digest import tool_output_digest
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry, invocation_signature
@@ -46,7 +47,7 @@ from artifex.identity.permissions import Permission
 from artifex.models.agent import AgentRunEventType
 
 
-AGENT_GRAPH_VERSION = "agent-query-graph/1.2.0"
+AGENT_GRAPH_VERSION = "agent-query-graph/1.3.0"
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -92,6 +93,7 @@ class AgentQueryGraph:
         checkpointer: BaseCheckpointSaver | None = None,
         authorization_port: CurrentAgentAuthorizationPort | None = None,
         progress_sink: AgentProgressSink | None = None,
+        tool_decision_service: AutomaticToolDecisionService | None = None,
     ) -> None:
         self._planner = planner
         self._registry = registry
@@ -99,6 +101,9 @@ class AgentQueryGraph:
         self._capabilities = capabilities
         self._authorization_port = authorization_port
         self._progress_sink = progress_sink or NullAgentProgressSink()
+        self._tool_decision_service = (
+            tool_decision_service or AutomaticToolDecisionService()
+        )
         self._compiled = self._build(checkpointer)
 
     async def ainvoke(
@@ -467,6 +472,29 @@ class AgentQueryGraph:
                 max_calls = registered.spec.contract.max_calls_per_run
             except ToolNotFoundError:
                 max_calls = 1
+            if registered is not None:
+                intent_decision = self._tool_decision_service.decide(
+                    registered,
+                    user_message=request.user_message,
+                )
+                if not intent_decision.allowed:
+                    observations.append(
+                        ToolObservation(
+                            call_id=call.call_id,
+                            tool_name=call.tool_name,
+                            tool_version=call.tool_version,
+                            status=ObservationStatus.DENIED,
+                            error_code=(
+                                intent_decision.error_code or "TOOL_INTENT_NOT_EXPLICIT"
+                            ),
+                            message=(
+                                intent_decision.reason
+                                or "Automatic Tool decision denied the call"
+                            ),
+                            input_digest=signature,
+                        ).model_dump(mode="json")
+                    )
+                    continue
             reservation = reserve_tool_call(
                 request.budget,
                 budget_state,

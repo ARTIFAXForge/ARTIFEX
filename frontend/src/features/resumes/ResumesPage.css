@@ -290,17 +290,6 @@
   line-height: 20px;
 }
 
-.resume-hero__opts {
-  margin: 8px 0 0;
-  color: var(--rw-ink-faint);
-  font-size: 12px;
-  line-height: 20px;
-}
-
-.resumes-page .resume-hero__opts .resume-hero__text {
-  font-size: 12px;
-}
-
 .resume-result-workspace {
   position: relative;
   min-width: 0;
@@ -405,16 +394,6 @@
   font-size: 12px;
 }
 
-.resume-review-mode {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.resume-review-mode legend,
 .resume-open-form > label {
   margin-bottom: 2px;
   color: var(--rw-ink);
@@ -422,45 +401,6 @@
   font-weight: 650;
 }
 
-.resume-review-mode label {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 10px;
-  border: 1px solid var(--rw-line);
-  border-radius: var(--rw-radius-sm);
-  background: var(--rw-surface);
-  cursor: pointer;
-}
-
-.resume-review-mode label:has(input:checked) {
-  border-color: color-mix(in srgb, var(--rw-accent) 62%, var(--rw-line));
-  background: color-mix(in srgb, var(--rw-accent-soft) 46%, var(--rw-surface));
-}
-
-.resumes-page .resume-review-mode input[type='radio'] {
-  flex: 0 0 16px;
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
-  min-height: 16px;
-  padding: 0;
-  margin: 2px 0 0;
-  border-radius: 50%;
-  accent-color: var(--rw-accent-hover);
-}
-
-.resume-review-mode span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.resume-review-mode strong {
-  font-size: 12px;
-}
-
-.resume-review-mode small,
 .resume-open-form p,
 .resume-privacy-note p {
   margin: 0;
@@ -520,32 +460,6 @@
   border: 1px solid var(--rw-line-strong);
   border-radius: var(--rw-radius-sm);
   background: var(--rw-surface);
-}
-
-.resume-review-summary {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--rw-ink-soft);
-  font-size: 12px;
-}
-
-.resume-review-summary > span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-  overflow-wrap: anywhere;
-}
-
-.resume-review-summary strong {
-  color: var(--rw-ink);
-  font-size: 12px;
-}
-
-.resume-review-summary .rw-button {
-  flex: 0 0 auto;
 }
 
 .resume-open-form-disclosure {
@@ -613,11 +527,6 @@
   min-width: 0;
   padding: 22px;
   flex-direction: column;
-}
-
-.resume-review-mode label:has(input:disabled) {
-  cursor: not-allowed;
-  opacity: 0.68;
 }
 
 .resource-page.resumes-page .resume-result-panel > .rw-feedback {
@@ -1326,7 +1235,6 @@
   .resource-page.resumes-page .resume-hero__text,
   .resource-page.resumes-page .resume-hero__idtoggle,
   .resource-page.resumes-page .resume-hero__idclose,
-  .resource-page.resumes-page .resume-review-summary .rw-button,
   .resource-page.resumes-page .resume-open-form-disclosure > summary,
   .resource-page.resumes-page .resume-upload-submit,
   .resource-page.resumes-page .resume-open-form input,
@@ -1518,7 +1426,6 @@
 @media (forced-colors: active) {
   .resume-drop-overlay,
   .resume-selected-file,
-  .resume-review-mode label,
   .resume-profile-summary,
   .resume-warnings,
   .resume-profile-section--skills,
@@ -1767,18 +1674,6 @@
   text-transform: uppercase;
 }
 
-.resume-side__setting {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--rw-ink);
-  font-size: 13px;
-}
-
-.resume-side__setting svg {
-  color: var(--rw-success);
-}
-
 .resume-side__copy,
 .resume-side__placeholder,
 .resume-side-upload__hint {
@@ -1899,14 +1794,6 @@
 
 .resume-side .resume-selected-file {
   min-width: 0;
-}
-
-.resume-side .resume-review-summary {
-  margin-top: 2px;
-}
-
-.resume-side .resume-review-mode {
-  margin-top: 2px;
 }
 
 .resume-side .resume-privacy-note {
@@ -2478,16 +2365,12 @@
     grid-row: 2;
   }
 
-  .resume-side__block--settings {
+  .resume-side__block--upload {
     grid-row: 3;
   }
 
-  .resume-side__block--upload {
-    grid-row: 4;
-  }
-
   .resume-side__block--open-by-id {
-    grid-row: 5;
+    grid-row: 4;
   }
 
   .resume-profile-summary {
@@ -2758,7 +2641,6 @@
   .resume-warnings,
   .resume-more-menu__surface,
   .resume-selected-file,
-  .resume-review-mode label,
   .resume-confidence-bar,
   .resume-profile-summary__bar,
   .resume-delete-dialog {

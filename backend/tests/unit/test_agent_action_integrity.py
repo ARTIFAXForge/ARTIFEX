@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,6 +11,9 @@ import pytest
 from artifex.agent.action_integrity import (
     AgentActionIntegrityError,
     validate_data_source_create_action,
+    validate_job_graph_generate_action,
+    validate_job_postings_import_action,
+    validate_matching_create_action,
     validate_persisted_action_decision,
 )
 from artifex.agent.action_service import (
@@ -36,7 +40,27 @@ from artifex.agent.tools.data_sources import (
     data_source_create_safe_summary,
 )
 from artifex.agent.tools.execution import invocation_signature
+from artifex.agent.tools.graphs import (
+    GenerateJobGraphToolInput,
+    JOB_GRAPH_GENERATE_TOOL,
+    job_graph_generate_resource_bindings,
+    job_graph_generate_safe_summary,
+)
+from artifex.agent.tools.job_postings import (
+    ImportJobPostingsToolInput,
+    JOB_POSTINGS_IMPORT_TOOL,
+    JobPostingImportItemInput,
+    job_postings_import_resource_bindings,
+    job_postings_import_safe_summary,
+)
+from artifex.agent.tools.matching import (
+    CreateMatchToolInput,
+    MATCHING_CREATE_TOOL,
+    matching_create_resource_bindings,
+    matching_create_safe_summary,
+)
 from artifex.identity.permissions import Permission
+from artifex.matching.service import BoundMatchPreparation, MatchDetailResult
 from artifex.models.agent_action import (
     AgentActionDecision,
     AgentActionRequest,
@@ -44,8 +68,11 @@ from artifex.models.agent_action import (
     AgentDecisionStatus,
     AgentToolInvocation,
 )
+from artifex.models.matching import MatchLevel
+from artifex.models.job import Job, JobVersion, JobVersionSkill
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
+from artifex.storage.postgres.jobs import JobDetailRow
 from artifex.storage.postgres.outbox import OutboxRepository
 
 
@@ -82,6 +109,90 @@ def test_persisted_data_source_action_fails_closed_on_tampering(tamper) -> None:
 
     with pytest.raises(AgentActionIntegrityError):
         validate_data_source_create_action(invocation, action)
+
+
+def test_persisted_matching_action_binds_resources_and_review_summary() -> None:
+    invocation, action = _matching_action_bundle()
+
+    value, payload, resources = validate_matching_create_action(invocation, action)
+
+    assert value.target_job_id == "job_1"
+    assert payload.tool == MATCHING_CREATE_TOOL.spec.exact_ref
+    assert resources.job_version_id == "jobv_1"
+    assert resources.resume_parse_run_id == "parse_1"
+
+    action.safe_summary = {**action.safe_summary, "overall_score": 0.01}
+    with pytest.raises(AgentActionIntegrityError):
+        validate_matching_create_action(invocation, action)
+
+
+def test_persisted_jd_import_action_binds_hashed_input_and_source_version() -> None:
+    value = ImportJobPostingsToolInput(
+        source_id="src_1",
+        items=(JobPostingImportItemInput(raw_jd="负责 Python 平台"),),
+    )
+    summary = job_postings_import_safe_summary(
+        value,
+        source_id="src_1",
+        source_name="招聘站",
+        source_type="job_board",
+        trust_level="high",
+        source_status="active",
+        source_updated_at=NOW,
+    )
+    invocation, action = _generic_r2_action_bundle(
+        tool=JOB_POSTINGS_IMPORT_TOOL,
+        value=value,
+        summary=summary,
+        resource_bindings=job_postings_import_resource_bindings(summary),
+        action_id="agact_import_1",
+        invocation_id="aginv_import_1",
+        call_id="call_import_1",
+        purpose="导入用户提供的 JD",
+    )
+
+    validated, payload, resources = validate_job_postings_import_action(
+        invocation,
+        action,
+    )
+
+    assert validated == value
+    assert payload.tool == JOB_POSTINGS_IMPORT_TOOL.spec.exact_ref
+    assert resources.source_id == "src_1"
+    assert "负责 Python 平台" not in str(action.safe_summary)
+
+    action.safe_summary["submitted_count"] = 2
+    with pytest.raises(AgentActionIntegrityError):
+        validate_job_postings_import_action(invocation, action)
+
+
+def test_persisted_job_graph_action_binds_exact_published_version() -> None:
+    detail = _job_graph_detail()
+    value = GenerateJobGraphToolInput(job_id="job_1")
+    summary = job_graph_generate_safe_summary(detail)
+    invocation, action = _generic_r2_action_bundle(
+        tool=JOB_GRAPH_GENERATE_TOOL,
+        value=value,
+        summary=summary,
+        resource_bindings=job_graph_generate_resource_bindings(detail, summary),
+        action_id="agact_graph_1",
+        invocation_id="aginv_graph_1",
+        call_id="call_graph_1",
+        purpose="重新生成岗位图谱",
+    )
+
+    validated, payload, resources = validate_job_graph_generate_action(
+        invocation,
+        action,
+    )
+
+    assert validated == value
+    assert payload.tool == JOB_GRAPH_GENERATE_TOOL.spec.exact_ref
+    assert resources.job_version_id == "jobv_1"
+
+    invocation.tool_spec_digest = "f" * 64
+    with pytest.raises(AgentActionIntegrityError):
+        validate_job_graph_generate_action(invocation, action)
 
 
 def test_persisted_decision_revalidates_signed_contract_and_current_projection() -> None:
@@ -182,6 +293,85 @@ def test_human_decision_is_formal_atomic_wakeup_and_never_executes_tool() -> Non
     repository.flush.assert_awaited_once()
 
 
+def test_matching_action_decision_uses_exact_analysis_permission() -> None:
+    invocation, action = _matching_action_bundle()
+    run = SimpleNamespace(
+        workspace_id="workspace_1",
+        run_id="run_1",
+        session_id="session_1",
+        status="waiting_decision",
+        state_version=3,
+        event_sequence=2,
+        last_event_hash="d" * 64,
+        next_attempt_at=None,
+        updated_at=NOW,
+    )
+    supervision = SimpleNamespace(
+        supervision_session_id="supervision_1",
+        status="waiting_decision",
+        command_sequence=0,
+        pending_action_id=action.action_id,
+        pending_action_version=action.action_version,
+        updated_at=NOW,
+    )
+    repository = MagicMock(spec=AgentActionRepository)
+    repository.get_owned_action_bundle = AsyncMock(
+        return_value=(run, supervision, invocation, action)
+    )
+    repository.get_idempotent_decision = AsyncMock(return_value=None)
+    repository.get_current_decision = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    workspace = SimpleNamespace(
+        workspace_id="workspace_1",
+        deleted_at=None,
+        updated_at=NOW,
+        reviewer_can_run_agent=False,
+    )
+    user = SimpleNamespace(user_id="user_1", status="active", updated_at=NOW)
+    membership = SimpleNamespace(role="analyst", updated_at=NOW)
+    session = MagicMock()
+    session.scalar = AsyncMock(side_effect=[workspace, user, membership])
+    service = AgentActionService(
+        repository,
+        MagicMock(spec=AgentControlRepository),
+        MagicMock(spec=OutboxRepository),
+        session,
+        AgentRuntimeReadiness(
+            worker_ready=True,
+            checkpointer_ready=True,
+            run_lease_ready=True,
+        ),
+        environment="test",
+        auth_mode="session",
+        dev_workspace_id="workspace_1",
+    )
+
+    snapshot = asyncio.run(
+        service.decide(
+            HumanActionDecisionCommand(
+                workspace_id="workspace_1",
+                actor_type="user",
+                actor_id="user_1",
+                action_id=action.action_id,
+                outcome=DecisionOutcome.APPROVE,
+                expected_action_digest=action.action_digest,
+                expected_action_version=1,
+                idempotency_key="approve_match_1",
+            )
+        )
+    )
+
+    assert snapshot.status is AgentActionStatus.APPROVED
+    persisted = repository.add_decision.call_args.args[0]
+    assert persisted.permission_snapshot["permissions"] == [
+        "workspace.read",
+        "data.read",
+        "catalog.read",
+        "analysis.run",
+        "agent.run",
+    ]
+
+
 def _action_bundle(
     *,
     actor_id: str = "user_1",
@@ -258,6 +448,227 @@ def _action_bundle(
         updated_at=NOW,
     )
     return invocation, action
+
+
+def _matching_action_bundle() -> tuple[AgentToolInvocation, AgentActionRequest]:
+    value = CreateMatchToolInput(
+        target_job_id="job_1",
+        resume_id="resume_1",
+    )
+    detail = MatchDetailResult(
+        match_id="match_preview",
+        target_job_id="job_1",
+        resume_id="resume_1",
+        candidate_name=None,
+        overall_score=0.75,
+        dimension_scores={
+            "required_skills": 0.8,
+            "preferred_skills": 0.7,
+            "project_experience": 0.78,
+            "domain_experience": 0.77,
+        },
+        matched_skills=[],
+        missing_skills=[],
+        advantage_skills=[],
+        status="succeeded",
+        error_message=None,
+        match_level=MatchLevel.GOOD,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    preparation = BoundMatchPreparation(
+        workspace_id="workspace_1",
+        target_job_id="job_1",
+        job_version_id="jobv_1",
+        job_version_number=1,
+        job_title="AI 工程师",
+        resume_id="resume_1",
+        resume_parse_run_id="parse_1",
+        resume_run_no=1,
+        algorithm_version="e0.1",
+        job_snapshot={"job_version_id": "jobv_1", "skills": []},
+        resume_snapshot={"parse_run_id": "parse_1", "skills": []},
+        detail=detail,
+    )
+    summary = matching_create_safe_summary(preparation)
+    call = ProposedToolCall(
+        call_id="call_match_1",
+        tool_name=MATCHING_CREATE_TOOL.spec.name,
+        tool_version=MATCHING_CREATE_TOOL.spec.version,
+        arguments=value.model_dump(mode="json"),
+    )
+    input_digest = invocation_signature(call)
+    invocation = AgentToolInvocation(
+        invocation_id="aginv_match_1",
+        workspace_id="workspace_1",
+        run_id="run_1",
+        call_id=call.call_id,
+        tool_name=call.tool_name,
+        tool_version=call.tool_version,
+        tool_spec_digest=MATCHING_CREATE_TOOL.spec.digest,
+        canonical_input=value.model_dump(mode="json"),
+        input_digest=input_digest,
+        purpose="创建匹配诊断记录",
+        actor_id="user_1",
+        authorization_snapshot_id="authz_1",
+        authorization_snapshot_revision=1,
+        created_at=NOW,
+    )
+    payload = ActionDigestPayload(
+        action_id="agact_match_1",
+        invocation_id=invocation.invocation_id,
+        workspace_id=invocation.workspace_id,
+        run_id=invocation.run_id,
+        on_behalf_of_actor_id=invocation.actor_id,
+        effective_mode=SupervisionMode.ASK_ME,
+        tool=MATCHING_CREATE_TOOL.spec.exact_ref,
+        canonical_input_digest=input_digest,
+        purpose=invocation.purpose,
+        risk=RiskAssessment(
+            declared_risk=RiskLevel.R2,
+            classifier_ref=VersionedRef(
+                id="declared_risk_classifier",
+                revision=1,
+            ),
+            status=RiskClassificationStatus.CLASSIFIED,
+            classified_risk=RiskLevel.R2,
+            effective_risk=RiskLevel.R2,
+            reason_code="declared_risk",
+        ),
+        resource_bindings=matching_create_resource_bindings(preparation, summary),
+        required_permissions=MATCHING_CREATE_TOOL.spec.contract.required_permissions,
+    )
+    action = AgentActionRequest(
+        action_id=payload.action_id,
+        workspace_id=invocation.workspace_id,
+        run_id=invocation.run_id,
+        invocation_id=invocation.invocation_id,
+        action_version=1,
+        action_digest=action_digest(payload),
+        action_payload=payload.model_dump(mode="json"),
+        input_digest=input_digest,
+        safe_summary=summary,
+        status=AgentActionStatus.WAITING_DECISION.value,
+        row_version=1,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    return invocation, action
+
+
+def _generic_r2_action_bundle(
+    *,
+    tool,
+    value,
+    summary: dict[str, object],
+    resource_bindings,
+    action_id: str,
+    invocation_id: str,
+    call_id: str,
+    purpose: str,
+) -> tuple[AgentToolInvocation, AgentActionRequest]:
+    call = ProposedToolCall(
+        call_id=call_id,
+        tool_name=tool.spec.name,
+        tool_version=tool.spec.version,
+        arguments=value.model_dump(mode="json"),
+    )
+    input_digest = invocation_signature(call)
+    invocation = AgentToolInvocation(
+        invocation_id=invocation_id,
+        workspace_id="workspace_1",
+        run_id="run_1",
+        call_id=call.call_id,
+        tool_name=call.tool_name,
+        tool_version=call.tool_version,
+        tool_spec_digest=tool.spec.digest,
+        canonical_input=value.model_dump(mode="json"),
+        input_digest=input_digest,
+        purpose=purpose,
+        actor_id="user_1",
+        authorization_snapshot_id="authz_1",
+        authorization_snapshot_revision=1,
+        created_at=NOW,
+    )
+    payload = ActionDigestPayload(
+        action_id=action_id,
+        invocation_id=invocation_id,
+        workspace_id="workspace_1",
+        run_id="run_1",
+        on_behalf_of_actor_id="user_1",
+        effective_mode=SupervisionMode.ASK_ME,
+        tool=tool.spec.exact_ref,
+        canonical_input_digest=input_digest,
+        purpose=purpose,
+        risk=RiskAssessment(
+            declared_risk=RiskLevel.R2,
+            classifier_ref=VersionedRef(
+                id="declared_risk_classifier",
+                revision=1,
+            ),
+            status=RiskClassificationStatus.CLASSIFIED,
+            classified_risk=RiskLevel.R2,
+            effective_risk=RiskLevel.R2,
+            reason_code="declared_risk",
+        ),
+        resource_bindings=resource_bindings,
+        required_permissions=tool.spec.contract.required_permissions,
+    )
+    action = AgentActionRequest(
+        action_id=action_id,
+        workspace_id="workspace_1",
+        run_id="run_1",
+        invocation_id=invocation_id,
+        action_version=1,
+        action_digest=action_digest(payload),
+        action_payload=payload.model_dump(mode="json"),
+        input_digest=input_digest,
+        safe_summary=summary,
+        status=AgentActionStatus.WAITING_DECISION.value,
+        row_version=1,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    return invocation, action
+
+
+def _job_graph_detail() -> JobDetailRow:
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        identity_type="concept",
+        normalized_name="ai_engineer",
+        field="data_ai",
+        level="senior",
+        status="published",
+        current_version=1,
+        published_version=1,
+        current_extraction_revision_id="exrev_1",
+        extraction_revision_no=1,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    version = JobVersion(
+        job_version_id="jobv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台",
+        confidence=Decimal("0.9"),
+        review_status="published",
+        published_at=NOW,
+    )
+    relation = JobVersionSkill(
+        job_version_skill_id="jobvskill_1",
+        job_version_id="jobv_1",
+        skill_id="skill_python",
+        requirement_type="required",
+        weight=Decimal("1"),
+        confidence=Decimal("0.9"),
+    )
+    relation.evidences = []
+    version.skills = [relation]
+    return JobDetailRow(job=job, version=version)
 
 
 def _decision(action: AgentActionRequest) -> AgentActionDecision:

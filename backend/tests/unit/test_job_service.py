@@ -30,6 +30,7 @@ from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
     JobDetailResult,
+    JobFieldNotFoundError,
     JobMutationResult,
     JobNoteUpdateResult,
     JobNumberGenerator,
@@ -174,6 +175,7 @@ def make_detail_result() -> JobDetailResult:
         job_name="AI 平台工程师",
         normalized_name="ai_platform_engineer",
         field=DYNAMIC_FIELD,
+        field_name="内容运营",
         level=JobLevel.SENIOR.value,
         status=ReviewStatus.PUBLISHED.value,
         version=2,
@@ -187,6 +189,8 @@ def make_detail_result() -> JobDetailResult:
             JobSkillResult(
                 skill_id="skill_python",
                 skill_name="Python",
+                category="software_development",
+                category_name="软件研发",
                 weight=1.0,
                 confidence=0.9,
                 evidence_ids=["evidence_python"],
@@ -252,6 +256,8 @@ def test_service_maps_repository_skill_row() -> None:
         JobSkillRow(
             skill_id="skill_python",
             skill_name="Python",
+            category="software_development",
+            category_name="软件研发",
             requirement_type=RequirementType.REQUIRED.value,
             weight=Decimal("0.75"),
             confidence=Decimal("0.9"),
@@ -262,6 +268,8 @@ def test_service_maps_repository_skill_row() -> None:
     assert result == JobSkillResult(
         skill_id="skill_python",
         skill_name="Python",
+        category="software_development",
+        category_name="软件研发",
         weight=0.75,
         confidence=0.9,
         evidence_ids=["evidence_python"],
@@ -281,7 +289,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         skills=[
             SimpleNamespace(
                 skill_id="skill_python",
-                skill=SimpleNamespace(name="Python"),
+                skill=SimpleNamespace(
+                    name="Python",
+                    category="software_development",
+                ),
                 requirement_type=RequirementType.REQUIRED.value,
                 weight=Decimal("1.0"),
                 confidence=Decimal("0.9"),
@@ -302,8 +313,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         ],
         scenarios=[SimpleNamespace(content="模型训练平台")],
     )
+    job = make_job()
+    job.occupation_field = SimpleNamespace(display_name="人工智能")
     repository.get_by_id_with_version = AsyncMock(
-        return_value=JobDetailRow(job=make_job(), version=version)
+        return_value=JobDetailRow(job=job, version=version)
     )
 
     result = asyncio.run(
@@ -315,7 +328,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.note is None
     assert result.core_responsibilities == ["设计平台架构", "维护服务稳定性"]
     assert result.application_scenarios == ["模型训练平台"]
+    assert result.field_name == "人工智能"
     assert result.required_skills[0].skill_name == "Python"
+    assert result.required_skills[0].category == "software_development"
+    assert result.required_skills[0].category_name == "软件研发"
     assert result.required_skills[0].evidence_ids == ["evidence_python"]
     assert result.preferred_skills[0].skill_name == ""
     assert result.preferred_skills[0].evidence_ids == ["evidence_communication"]
@@ -333,6 +349,7 @@ def test_service_get_detail_rejects_unknown_job() -> None:
 
 def test_service_creates_complete_draft_graph() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(
         return_value=["skill_python", "skill_kubernetes"]
     )
@@ -388,6 +405,7 @@ def test_service_creates_complete_draft_graph() -> None:
     assert persisted_version.confidence == Decimal("0.8")
     assert persisted_version.review_status == ReviewStatus.PUBLISHED.value
     assert persisted_version.change_reason == "初始创建"
+    repository.check_field_is_active.assert_awaited_once_with(DYNAMIC_FIELD)
     assert [
         call.args[0].requirement_type
         for call in repository.add_skill.call_args_list
@@ -428,6 +446,7 @@ def test_service_create_rejects_skill_in_both_requirement_lists() -> None:
 
 def test_service_create_rejects_unknown_skill_before_writing() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(return_value=["skill_python"])
     repository.check_evidences_exist = AsyncMock()
 
@@ -448,8 +467,54 @@ def test_service_create_rejects_unknown_skill_before_writing() -> None:
     repository.add_job.assert_not_called()
 
 
+def test_service_create_rejects_archived_skill_before_writing() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
+    repository.check_skills_exist = AsyncMock(return_value=[])
+    repository.check_evidences_exist = AsyncMock()
+
+    with pytest.raises(SkillNotFoundError, match="skill_archived"):
+        asyncio.run(
+            JobService(repository, MagicMock()).create_draft(
+                job_name="AI 平台工程师",
+                field=DYNAMIC_FIELD,
+                definition="负责 AI 平台建设",
+                required_skills=[skill_payload("skill_archived")],
+                preferred_skills=[],
+                core_responsibilities=[],
+                application_scenarios=[],
+            )
+        )
+
+    repository.check_evidences_exist.assert_not_awaited()
+    repository.add_job.assert_not_called()
+
+
+def test_service_create_rejects_unavailable_field_before_writing() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=False)
+    repository.check_skills_exist = AsyncMock()
+
+    with pytest.raises(JobFieldNotFoundError, match=DYNAMIC_FIELD):
+        asyncio.run(
+            JobService(repository, MagicMock()).create_draft(
+                job_name="AI 平台工程师",
+                field=DYNAMIC_FIELD,
+                definition="负责 AI 平台建设",
+                required_skills=[],
+                preferred_skills=[],
+                core_responsibilities=[],
+                application_scenarios=[],
+            )
+        )
+
+    repository.check_skills_exist.assert_not_awaited()
+    repository.add_job.assert_not_called()
+
+
 def test_service_create_rolls_back_duplicate_job() -> None:
     repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
     repository.check_skills_exist = AsyncMock(return_value=[])
     repository.check_evidences_exist = AsyncMock(return_value=[])
     repository.flush = AsyncMock(
@@ -803,6 +868,7 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
 @pytest.mark.parametrize(
     ("service_error", "expected_status", "expected_code"),
     [
+        (JobFieldNotFoundError("领域不存在"), 404, "FIELD_NOT_FOUND"),
         (SkillNotFoundError("技能不存在"), 404, "SKILL_NOT_FOUND"),
         (EvidenceNotFoundError("证据不存在"), 404, "EVIDENCE_NOT_FOUND"),
         (SkillConflictError("技能冲突"), 409, "SKILL_CONFLICT"),
@@ -832,9 +898,13 @@ def test_get_job_endpoint_returns_complete_detail() -> None:
 
     assert result["success"] is True
     assert result["data"]["job_version_id"] == "jv_ai_platform_2"
+    assert result["data"]["field"] == DYNAMIC_FIELD
+    assert result["data"]["field_name"] == "内容运营"
     assert result["data"]["required_skills"][0] == {
         "skill_id": "skill_python",
         "skill_name": "Python",
+        "category": "software_development",
+        "category_name": "软件研发",
         "weight": 1.0,
         "confidence": 0.9,
         "evidence_ids": ["evidence_python"],
@@ -1055,7 +1125,7 @@ def test_repository_get_detail_handles_missing_and_present_rows(
     assert "job_ai_platform" in statement.compile().params.values()
 
 
-def test_repository_reference_checks_short_circuit_and_query_ids() -> None:
+def test_repository_reference_checks_short_circuit_and_query_active_ids() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalars = AsyncMock()
     repository = JobRepository(session)
@@ -1082,9 +1152,63 @@ def test_repository_reference_checks_short_circuit_and_query_ids() -> None:
     assert ["skill_python", "skill_missing"] in (
         skill_statement.compile().params.values()
     )
+    assert ReviewStatus.ARCHIVED.value in skill_statement.compile().params.values()
     assert ["evidence_python", "evidence_missing"] in (
         evidence_statement.compile().params.values()
     )
+    assert skill_statement._for_update_arg is not None
+
+
+@pytest.mark.parametrize(("database_value", "expected"), [(DYNAMIC_FIELD, True), (None, False)])
+def test_repository_checks_published_field_under_lock(
+    database_value: str | None,
+    expected: bool,
+) -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=database_value)
+
+    result = asyncio.run(JobRepository(session).check_field_is_active(DYNAMIC_FIELD))
+
+    assert result is expected
+    statement = session.scalar.await_args.args[0]
+    params = statement.compile().params.values()
+    assert DYNAMIC_FIELD in params
+    assert ReviewStatus.PUBLISHED.value in params
+    assert statement._for_update_arg is not None
+
+
+def test_repository_resolves_active_skill_names_and_aliases() -> None:
+    session = MagicMock(spec=AsyncSession)
+    canonical = SimpleNamespace(
+        skill_id="skill_python",
+        normalized_name="python",
+    )
+    alias_target = SimpleNamespace(
+        skill_id="skill_postgres",
+        normalized_name="postgresql",
+    )
+    canonical_result = MagicMock()
+    canonical_result.all.return_value = [canonical]
+    alias_result = MagicMock()
+    alias_result.all.return_value = [("postgres", alias_target)]
+    session.scalars = AsyncMock(return_value=canonical_result)
+    session.execute = AsyncMock(return_value=alias_result)
+
+    resolved = asyncio.run(
+        JobRepository(session).get_skills_by_normalized_names(
+            ["python", "postgres"]
+        )
+    )
+
+    assert resolved == {
+        "python": canonical,
+        "postgres": alias_target,
+    }
+    canonical_statement = session.scalars.await_args.args[0]
+    alias_statement = session.execute.await_args.args[0]
+    assert "skills.status !=" in str(canonical_statement)
+    assert "skill_aliases.normalized_alias" in str(alias_statement)
+    assert "skills.status !=" in str(alias_statement)
 
 
 def test_repository_get_version_skills_maps_names_and_evidences() -> None:
@@ -1093,7 +1217,10 @@ def test_repository_get_version_skills_maps_names_and_evidences() -> None:
     scalar_result.all.return_value = [
         SimpleNamespace(
             skill_id="skill_python",
-            skill=SimpleNamespace(name="Python"),
+            skill=SimpleNamespace(
+                name="Python",
+                category="software_development",
+            ),
             requirement_type=RequirementType.REQUIRED.value,
             weight=Decimal("1.0"),
             confidence=Decimal("0.9"),
@@ -1120,6 +1247,8 @@ def test_repository_get_version_skills_maps_names_and_evidences() -> None:
     assert result[0] == JobSkillRow(
         skill_id="skill_python",
         skill_name="Python",
+        category="software_development",
+        category_name="软件研发",
         requirement_type=RequirementType.REQUIRED.value,
         weight=Decimal("1.0"),
         confidence=Decimal("0.9"),

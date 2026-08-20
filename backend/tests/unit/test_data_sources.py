@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +53,18 @@ def make_data_source_result(**overrides: str) -> DataSourceResult:
         description=item.description,
         status=item.status,
     )
+
+
+def test_create_data_source_request_rejects_unknown_fields() -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        CreateDataSourceRequest.model_validate(
+            {
+                "name": "Example Jobs",
+                "source_type": "job_board",
+                "trust_level": "medium",
+                "status": "active",
+            }
+        )
 
 
 def test_service_creates_active_data_source() -> None:

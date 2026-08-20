@@ -1,7 +1,7 @@
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, File, UploadFile, status
+from fastapi import APIRouter, File, Query, UploadFile, status
 from fastapi.responses import JSONResponse, Response
 
 from artifex.api.access import AccessControlledRoute, require_workspace
@@ -15,9 +15,12 @@ from artifex.api.schemas.archive import (
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.resume import (
     ResumeAccepted,
+    ResumeListResponse,
     ResumeParseAcceptedResponse,
     ResumeDetail,
+    ResumePage,
     ResumeParseResponse,
+    ResumeSummary,
 )
 from artifex.ingestion.resume_service import (
     InvalidResumeFileError,
@@ -28,6 +31,7 @@ from artifex.ingestion.resume_service import (
     UnsupportedResumeTypeError,
 )
 from artifex.identity.permissions import Permission
+from artifex.models.resume import ResumeParseStatus
 
 
 router = APIRouter(
@@ -35,8 +39,54 @@ router = APIRouter(
 )
 
 
+@router.get(
+    "",
+    operation_id="listResumes",
+    response_model=ResumeListResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "model": ErrorResponse,
+            "description": "请求参数不合法",
+        }
+    },
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def list_resumes(
+    service: FromDishka[ResumeService],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    keyword: str | None = Query(default=None),
+    status_filter: ResumeParseStatus | None = Query(default=None, alias="status"),
+) -> dict[str, object]:
+    """查询未归档简历，支持 ID/文件名关键词、解析状态筛选和分页。"""
+    result = await service.list(
+        page=page,
+        page_size=page_size,
+        keyword=keyword,
+        status=status_filter,
+    )
+    data = ResumePage(
+        items=[
+            ResumeSummary(
+                resume_id=item.resume_id,
+                file_name=item.file_name,
+                parse_status=item.parse_status,
+                created_at=item.created_at,
+                updated_at=item.updated_at,
+            )
+            for item in result.items
+        ],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.has_next,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
 @router.post(
     "/parse",
+    operation_id="parseResume",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ResumeParseAcceptedResponse,
     responses={
@@ -89,6 +139,7 @@ async def parse_resume(
 
 @router.get(
     "/{resume_id}",
+    operation_id="getResume",
     response_model=ResumeParseResponse,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )
@@ -166,6 +217,7 @@ async def unarchive_resume(
 
 @router.delete(
     "/{resume_id}",
+    operation_id="deleteResume",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
 )

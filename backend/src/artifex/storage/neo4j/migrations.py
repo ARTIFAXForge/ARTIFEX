@@ -296,8 +296,10 @@ def load_neo4j_migrations(
         name = str(entry["name"])
         up_path = entry["up"]
         down_path = entry["down"]
-        assert isinstance(up_path, Path)
-        assert isinstance(down_path, Path)
+        if not isinstance(up_path, Path) or not isinstance(down_path, Path):
+            raise Neo4jMigrationError(
+                f"Neo4j migration {version} resolved to invalid file paths"
+            )
         up_source = up_path.read_text(encoding="utf-8")
         down_source = down_path.read_text(encoding="utf-8")
         up_statements = split_cypher_statements(up_source)

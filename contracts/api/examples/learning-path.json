@@ -2,26 +2,34 @@
   "success": true,
   "data": {
     "learning_path_id": "path_001",
+    "match_id": "match_001",
+    "target_job_id": "job_ai_application_engineer",
+    "requested_time_budget_weeks": 5,
+    "weekly_hours": 10,
+    "total_weeks": 5,
+    "total_hours": 50,
+    "expected_duration": "约5周（每周10小时）",
     "steps": [
       {
         "order": 1,
         "title": "掌握向量数据库基础",
         "target_skills": ["向量数据库", "语义检索"],
         "estimated_weeks": 2,
-        "deliverable": "完成一个岗位 JD 语义检索 Demo"
+        "weekly_hours": 10,
+        "deliverable": "完成一个岗位 JD 语义检索 Demo",
+        "resources": ["向量数据库官方文档", "语义检索官方文档"]
       },
       {
         "order": 2,
         "title": "实现 RAG 应用闭环",
         "target_skills": ["RAG", "Prompt Engineering"],
         "estimated_weeks": 3,
-        "deliverable": "完成一个企业知识库问答 Demo"
+        "weekly_hours": 10,
+        "deliverable": "完成一个企业知识库问答 Demo",
+        "resources": ["RAG 官方文档", "Prompt Engineering 官方文档"]
       }
     ],
-    "generated_from": {
-      "match_id": "match_001",
-      "target_job_id": "job_ai_application_engineer"
-    }
+    "created_at": "2026-07-09T10:30:00+08:00"
   },
   "error": null,
   "meta": {

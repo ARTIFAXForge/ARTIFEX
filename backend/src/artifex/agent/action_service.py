@@ -12,10 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.agent.action_integrity import (
     AgentActionIntegrityError,
-    validate_data_source_create_action,
     validate_persisted_action_decision,
+    validate_persisted_tool_action,
+)
+from artifex.agent.authorization import (
+    permissions_for_role,
+    positive_timestamp_revision,
 )
 from artifex.agent.contracts import (
+    ActionDigestPayload,
     DecisionOutcome,
     DecisionPath,
     DecisionSource,
@@ -25,7 +30,7 @@ from artifex.agent.control import AgentRuntimeReadiness, AgentRunsUnavailableErr
 from artifex.agent.decisions import HumanDecisionActor, create_action_decision
 from artifex.agent.digest import canonical_digest
 from artifex.agent.events import agent_run_event_hash
-from artifex.identity.permissions import Permission, WorkspaceRole, role_has_permission
+from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.models.agent import (
     AgentRun,
     AgentRunEvent,
@@ -187,7 +192,7 @@ class AgentActionService:
         if bundle is None:
             raise AgentActionNotFoundError(command.action_id)
         run, supervision, invocation, action = bundle
-        _validate_action_integrity(invocation, action)
+        action_payload = _validate_action_integrity(invocation, action)
         request_digest = _decision_request_digest(command)
         replay = await self._repository.get_idempotent_decision(
             workspace_id=command.workspace_id,
@@ -230,7 +235,10 @@ class AgentActionService:
             workspace_id=command.workspace_id,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
-            required_permissions=(Permission.AGENT_RUN, Permission.DATA_MANAGE),
+            required_permissions=(
+                Permission.AGENT_RUN,
+                *action_payload.required_permissions,
+            ),
         )
         next_supervision_revision = supervision.command_sequence + 1
         decision_id = _new_id("agdec")
@@ -364,14 +372,9 @@ class AgentActionService:
         else:
             raise AgentActionPermissionError("Agent Action 不允许该主体类型审批")
 
-        permissions = tuple(
-            permission
-            for permission in Permission
-            if role_has_permission(
-                role,
-                permission,
-                reviewer_can_run_agent=workspace.reviewer_can_run_agent,
-            )
+        permissions = permissions_for_role(
+            role,
+            reviewer_can_run_agent=workspace.reviewer_can_run_agent,
         )
         missing = set(required_permissions).difference(permissions)
         if missing:
@@ -379,7 +382,7 @@ class AgentActionService:
                 "当前主体缺少 Action 所需权限: "
                 + ",".join(sorted(item.value for item in missing))
             )
-        epoch = _positive_timestamp_revision(*timestamps)
+        epoch = positive_timestamp_revision(*timestamps)
         return _PermissionSnapshot(
             ref=VersionedRef(
                 id=f"authz:{workspace_id}:{actor_id}",
@@ -471,11 +474,12 @@ def _decision_request_digest(command: HumanActionDecisionCommand) -> str:
 def _validate_action_integrity(
     invocation: AgentToolInvocation,
     action: AgentActionRequest,
-) -> None:
+) -> ActionDigestPayload:
     try:
-        validate_data_source_create_action(invocation, action)
+        _, payload = validate_persisted_tool_action(invocation, action)
     except AgentActionIntegrityError as error:
         raise AgentActionConflictError("Action 完整性校验失败") from error
+    return payload
 
 
 def _validate_decision_integrity(
@@ -519,16 +523,6 @@ def _action_snapshot(
         created_at=action.created_at,
         updated_at=action.updated_at,
     )
-
-
-def _positive_timestamp_revision(*values: datetime | None) -> int:
-    revisions = [1]
-    for value in values:
-        if value is None:
-            continue
-        aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-        revisions.append(max(1, int(aware.timestamp() * 1_000_000)))
-    return max(revisions)
 
 
 def _new_id(prefix: str) -> str:

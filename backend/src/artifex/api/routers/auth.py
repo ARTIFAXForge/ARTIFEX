@@ -198,6 +198,7 @@ async def get_current_user(
                         "workspace_id": settings.auth_dev_workspace_id,
                         "workspace_name": settings.auth_dev_workspace_id,
                         "role": "owner",
+                        "reviewer_can_run_agent": False,
                     }
                 ],
             }
@@ -221,6 +222,9 @@ async def get_current_user(
                     "workspace_id": item.workspace.workspace_id,
                     "workspace_name": item.workspace.name,
                     "role": item.role,
+                    "reviewer_can_run_agent": (
+                        item.workspace.reviewer_can_run_agent
+                    ),
                 }
                 for item in workspaces
             ],
@@ -232,7 +236,16 @@ async def get_current_user(
     "/bootstrap/complete",
     operation_id="completeOwnerBootstrap",
     response_model=SessionResponse,
-    responses={status.HTTP_409_CONFLICT: {"description": "邮箱已存在"}},
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "首次登录会话或初始化数据无效",
+            "model": ErrorResponse,
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": "邮箱已存在或 owner 已完成初始化",
+            "model": ErrorResponse,
+        },
+    },
 )
 @require_access(bootstrap_allowed=True)
 async def complete_owner_bootstrap(

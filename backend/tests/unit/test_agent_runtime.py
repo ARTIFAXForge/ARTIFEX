@@ -33,6 +33,7 @@ from artifex.agent.runtime import (
     PostgresCurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline
+from artifex.agent.tools.jobs import PostgresJobGetHandler
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
@@ -524,8 +525,16 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
         captures["graphs"][0]
     )
     assert graph_planner is planner
-    assert registry is F1B_TOOL_REGISTRY
-    assert len(registry) == 1
+    assert registry is not F1B_TOOL_REGISTRY
+    assert len(registry) == 5
+    assert registry.resolve("data_sources.create", "1") is not None
+    assert registry.resolve("job_postings.import", "1") is not None
+    assert registry.resolve("graphs.generate_job", "1") is not None
+    assert isinstance(
+        registry.resolve("jobs.get", "1").handler,
+        PostgresJobGetHandler,
+    )
+    assert registry.resolve("matching.create_match", "1") is not None
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
     assert isinstance(progress_sink, PostgresAgentProgressSink)

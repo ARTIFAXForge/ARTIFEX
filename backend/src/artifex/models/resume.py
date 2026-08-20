@@ -126,6 +126,12 @@ class ResumeParseRun(WorkspaceScoped, Base):
     __tablename__ = "resume_parse_runs"
     __table_args__ = (
         UniqueConstraint("resume_id", "run_no", name="uq_resume_parse_runs_resume_no"),
+        UniqueConstraint(
+            "workspace_id",
+            "resume_id",
+            "parse_run_id",
+            name="uq_resume_parse_runs_workspace_resume_run",
+        ),
         CheckConstraint("run_no > 0", name="ck_resume_parse_runs_run_no"),
         CheckConstraint(
             "attempt_count >= 0", name="ck_resume_parse_runs_attempt_count"

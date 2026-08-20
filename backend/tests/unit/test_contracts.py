@@ -1,3 +1,4 @@
+import ast
 import json
 from copy import deepcopy
 from collections.abc import Sequence
@@ -55,6 +56,36 @@ def load_openapi_schemas() -> dict[str, Any]:
     return load_openapi_document()["components"]["schemas"]
 
 
+def openapi_component_shape(
+    document: dict[str, Any],
+    schema_name: str,
+) -> tuple[set[str], set[str]]:
+    schemas = document["components"]["schemas"]
+
+    def collect(
+        node: dict[str, Any],
+        seen: frozenset[str],
+    ) -> tuple[set[str], set[str]]:
+        reference = node.get("$ref")
+        if isinstance(reference, str):
+            referenced_name = reference.rsplit("/", maxsplit=1)[-1]
+            if referenced_name in seen:
+                return set(), set()
+            return collect(
+                schemas[referenced_name],
+                seen | {referenced_name},
+            )
+        properties = set((node.get("properties") or {}).keys())
+        required = set(node.get("required") or [])
+        for part in node.get("allOf") or []:
+            part_properties, part_required = collect(part, seen)
+            properties.update(part_properties)
+            required.update(part_required)
+        return properties, required
+
+    return collect(schemas[schema_name], frozenset({schema_name}))
+
+
 def test_openapi_internal_references_exist() -> None:
     document = load_openapi_document()
     references: list[str] = []
@@ -88,9 +119,566 @@ def test_auth_providers_contract_is_removed() -> None:
     assert "IdentityProviderResponse" not in document["components"]["schemas"]
 
 
+def test_current_user_workspace_access_exposes_reviewer_agent_flag() -> None:
+    workspace_access = load_openapi_schemas()["WorkspaceAccessItem"]
+
+    assert "reviewer_can_run_agent" in workspace_access["required"]
+    assert workspace_access["properties"]["reviewer_can_run_agent"]["type"] == (
+        "boolean"
+    )
+
+
+def test_static_openapi_covers_runtime_matching_operations_and_responses() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    http_methods = {"delete", "get", "head", "options", "patch", "post", "put"}
+    static_operations = {
+        (path, method)
+        for path, path_item in static["paths"].items()
+        for method in path_item
+        if method in http_methods
+    }
+    runtime_operations = {
+        (path.removeprefix("/api/v1"), method)
+        for path, path_item in runtime["paths"].items()
+        for method in path_item
+        if method in http_methods
+    }
+
+    assert runtime_operations <= static_operations
+
+    operations = (
+        ("/matches", "get", "200", "MatchListResponse"),
+        ("/matches", "post", "201", "MatchResponse"),
+        ("/matches/{match_id}", "get", "200", "MatchResponse"),
+        (
+            "/recommendations",
+            "post",
+            "201",
+            "RecommendationResponse",
+        ),
+        (
+            "/recommendations/{recommendation_id}",
+            "get",
+            "200",
+            "RecommendationResponse",
+        ),
+        ("/learning-paths", "post", "201", "LearningPathResponse"),
+        (
+            "/learning-paths/{learning_path_id}",
+            "get",
+            "200",
+            "LearningPathResponse",
+        ),
+    )
+    for path, method, success_status, response_schema in operations:
+        static_operation = static["paths"][path][method]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"][method]
+        expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
+
+        assert static_operation["operationId"] == runtime_operation["operationId"]
+        assert set(static_operation["responses"]) == set(
+            runtime_operation["responses"]
+        )
+        assert static_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+        assert runtime_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+
+
+def test_matching_component_schemas_match_runtime_contract() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    static_schemas = static["components"]["schemas"]
+    runtime = create_app().openapi()
+    runtime_schemas = runtime["components"]["schemas"]
+    schema_pairs = {
+        "MatchedSkill": "MatchedSkill",
+        "MissingSkill": "MissingSkill",
+        "AdvantageSkill": "AdvantageSkill",
+        "DimensionScores": "DimensionScores",
+        "MatchDetail": "MatchResult",
+        "MatchListItem": "MatchListItem",
+        "RecommendationItem": "RecommendationItem",
+        "Recommendation": "Recommendation",
+        "LearningPathStep": "LearningPathStep",
+        "LearningPath": "LearningPath",
+    }
+    for runtime_name, static_name in schema_pairs.items():
+        runtime_schema = runtime_schemas[runtime_name]
+        static_schema = static_schemas[static_name]
+        assert set(runtime_schema["properties"]) == set(static_schema["properties"])
+        assert set(runtime_schema["required"]) == set(static_schema["required"])
+        assert runtime_schema["additionalProperties"] is False
+        assert static_schema["additionalProperties"] is False
+
+    enum_properties = (
+        ("MatchedSkill", "MatchedSkill", "match_type"),
+        ("MatchDetail", "MatchResult", "match_level"),
+        ("MatchDetail", "MatchResult", "status"),
+        ("MatchListItem", "MatchListItem", "match_level"),
+        ("MatchListItem", "MatchListItem", "status"),
+        ("RecommendationItem", "RecommendationItem", "priority"),
+    )
+    for runtime_name, static_name, property_name in enum_properties:
+        assert runtime_schemas[runtime_name]["properties"][property_name]["$ref"] == (
+            static_schemas[static_name]["properties"][property_name]["$ref"]
+        )
+
+    runtime_status = next(
+        parameter
+        for parameter in runtime["paths"]["/api/v1/matches"]["get"]["parameters"]
+        if parameter["name"] == "status"
+    )
+    static_status = next(
+        parameter
+        for parameter in static["paths"]["/matches"]["get"]["parameters"]
+        if parameter.get("name") == "status"
+    )
+    assert runtime_status["schema"]["anyOf"][0]["$ref"] == (
+        static_status["schema"]["$ref"]
+    )
+
+
+def test_job_detail_component_matches_runtime_contract() -> None:
+    from artifex.api.schemas.job import JobDetail
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    static_schemas = static["components"]["schemas"]
+    static_summary = static_schemas["JobSummary"]
+    static_detail_extension = static_schemas["JobDetail"]["allOf"][1]
+    static_properties = {
+        **static_summary["properties"],
+        **static_detail_extension["properties"],
+    }
+    static_required = {
+        *static_summary["required"],
+        *static_detail_extension["required"],
+    }
+    runtime_schema = create_app().openapi()["components"]["schemas"]["JobDetail"]
+    model_properties = set(JobDetail.model_fields)
+    model_required = {
+        name for name, field in JobDetail.model_fields.items() if field.is_required()
+    }
+    data_schema = load_json(DATA_CONTRACTS / "job.schema.json")
+
+    assert set(static_properties) == set(runtime_schema["properties"]) == (
+        model_properties
+    )
+    assert static_required == set(runtime_schema["required"]) == model_required
+    assert set(data_schema["properties"]) == model_properties
+    assert set(data_schema["required"]) == model_required
+    assert "evidence" not in static_properties
+    assert "evidence" not in data_schema["properties"]
+
+
+def test_shared_openapi_component_shapes_match_runtime() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    shared_names = sorted(
+        set(static["components"]["schemas"])
+        & set(runtime["components"]["schemas"])
+    )
+    mismatches: dict[str, dict[str, list[str]]] = {}
+    for schema_name in shared_names:
+        static_properties, static_required = openapi_component_shape(
+            static,
+            schema_name,
+        )
+        runtime_properties, runtime_required = openapi_component_shape(
+            runtime,
+            schema_name,
+        )
+        if (
+            static_properties != runtime_properties
+            or static_required != runtime_required
+        ):
+            mismatches[schema_name] = {
+                "properties_only_static": sorted(
+                    static_properties - runtime_properties
+                ),
+                "properties_only_runtime": sorted(
+                    runtime_properties - static_properties
+                ),
+                "required_only_static": sorted(static_required - runtime_required),
+                "required_only_runtime": sorted(runtime_required - static_required),
+            }
+
+    assert not mismatches, json.dumps(mismatches, ensure_ascii=False, indent=2)
+
+
+def test_static_match_request_rejects_ignored_or_ambiguous_inputs() -> None:
+    document = load_openapi_document()
+    validator = Draft202012Validator({
+        "$ref": "#/components/schemas/CreateMatchRequest",
+        "components": document["components"],
+    })
+    invalid_payloads = (
+        {"target_job_id": "job_1"},
+        {
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [{"years_experience": 3}],
+        },
+        {
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "options": {"include_recommendations": True},
+        },
+    )
+    for payload in invalid_payloads:
+        assert list(validator.iter_errors(payload)), payload
+
+    valid_payload = {
+        "target_job_id": "job_1",
+        "candidate_skills": [
+            {
+                "skill_name": "Python",
+                "source": "project_experience",
+                "years_experience": 3,
+            }
+        ],
+        "options": {
+            "include_recommendations": False,
+            "include_learning_path": False,
+        },
+    }
+    assert not list(validator.iter_errors(valid_payload))
+
+
+def test_static_openapi_matches_runtime_graph_operations() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    operations = (
+        ("/graphs/jobs/{job_id}", "get", "200", "JobGraphResponse"),
+        ("/graphs/fields/{field}", "get", "200", "FieldGraphResponse"),
+        ("/graphs/snapshots", "post", "201", "SnapshotBuildResponse"),
+        (
+            "/graphs/snapshots/{snapshot_id}/export",
+            "get",
+            "200",
+            "SnapshotExportResponse",
+        ),
+    )
+
+    for path, method, success_status, response_schema in operations:
+        static_operation = static["paths"][path][method]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"][method]
+        expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
+
+        assert static_operation["operationId"] == runtime_operation["operationId"]
+        assert set(static_operation["responses"]) == set(
+            runtime_operation["responses"]
+        )
+        assert static_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+        assert runtime_operation["responses"][success_status]["content"][
+            "application/json"
+        ]["schema"] == expected_schema
+
+        static_parameters = set()
+        for parameter in static_operation.get("parameters", []):
+            if "$ref" in parameter:
+                parameter_name = parameter["$ref"].rsplit("/", maxsplit=1)[-1]
+                parameter = static["components"]["parameters"][parameter_name]
+            static_parameters.add(parameter["name"])
+        runtime_parameters = {
+            parameter["name"] for parameter in runtime_operation.get("parameters", [])
+        }
+        assert static_parameters == runtime_parameters
+
+    static_request = static["paths"]["/graphs/snapshots"]["post"]["requestBody"]
+    runtime_request = runtime["paths"]["/api/v1/graphs/snapshots"]["post"][
+        "requestBody"
+    ]
+    expected_request = {"$ref": "#/components/schemas/SnapshotCreateRequest"}
+    assert static_request["content"]["application/json"]["schema"] == expected_request
+    assert runtime_request["content"]["application/json"]["schema"] == expected_request
+
+
+def test_runtime_operation_ids_match_static_contract() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    http_methods = {"delete", "get", "patch", "post", "put"}
+    mismatches = []
+
+    for static_path, static_path_item in static["paths"].items():
+        runtime_path_item = runtime["paths"].get(f"/api/v1{static_path}")
+        if runtime_path_item is None:
+            continue
+        for method in http_methods & static_path_item.keys() & runtime_path_item.keys():
+            static_operation_id = static_path_item[method].get("operationId")
+            runtime_operation_id = runtime_path_item[method].get("operationId")
+            if static_operation_id != runtime_operation_id:
+                mismatches.append(
+                    (
+                        static_path,
+                        method,
+                        static_operation_id,
+                        runtime_operation_id,
+                    )
+                )
+
+    assert mismatches == []
+
+
+def test_runtime_and_static_domain_response_statuses_match() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    ignored_statuses = {"401", "403", "422"}
+
+    def operations(
+        document: dict[str, Any],
+    ) -> dict[str, tuple[str, str, set[str]]]:
+        result: dict[str, tuple[str, str, set[str]]] = {}
+        for path, path_item in document["paths"].items():
+            for method, operation in path_item.items():
+                if not isinstance(operation, dict):
+                    continue
+                operation_id = operation.get("operationId")
+                if not isinstance(operation_id, str):
+                    continue
+                result[operation_id] = (
+                    path,
+                    method,
+                    set(operation.get("responses", {})) - ignored_statuses,
+                )
+        return result
+
+    static_operations = operations(static)
+    runtime_operations = operations(runtime)
+    mismatches = {
+        operation_id: {
+            "runtime": sorted(runtime_operations[operation_id][2]),
+            "static": sorted(static_operations[operation_id][2]),
+        }
+        for operation_id in sorted(runtime_operations.keys() & static_operations.keys())
+        if runtime_operations[operation_id][2] != static_operations[operation_id][2]
+    }
+
+    assert not mismatches, json.dumps(mismatches, ensure_ascii=False, indent=2)
+
+
+def test_handled_domain_errors_are_declared_in_both_openapi_documents() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+
+    def declared_statuses(document: dict[str, Any]) -> dict[str, set[str]]:
+        return {
+            operation["operationId"]: set(operation.get("responses", {}))
+            for path_item in document["paths"].values()
+            for operation in path_item.values()
+            if isinstance(operation, dict)
+            and isinstance(operation.get("operationId"), str)
+        }
+
+    static_statuses = declared_statuses(static)
+    runtime_statuses = declared_statuses(runtime)
+
+    def status_code(node: ast.expr | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return str(node.value)
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "status"
+            and node.attr.startswith("HTTP_")
+        ):
+            return node.attr.split("_", maxsplit=2)[1]
+        return None
+
+    missing: dict[str, dict[str, list[str]]] = {}
+    router_root = ROOT / "backend" / "src" / "artifex" / "api" / "routers"
+    for path in sorted(router_root.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in tree.body:
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            operation_id: str | None = None
+            for decorator in function.decorator_list:
+                if not (
+                    isinstance(decorator, ast.Call)
+                    and isinstance(decorator.func, ast.Attribute)
+                    and isinstance(decorator.func.value, ast.Name)
+                    and decorator.func.value.id == "router"
+                ):
+                    continue
+                for keyword in decorator.keywords:
+                    if (
+                        keyword.arg == "operation_id"
+                        and isinstance(keyword.value, ast.Constant)
+                        and isinstance(keyword.value.value, str)
+                    ):
+                        operation_id = keyword.value.value
+            if operation_id is None or operation_id not in runtime_statuses:
+                continue
+
+            handled: set[str] = set()
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                call_name = (
+                    call.func.id
+                    if isinstance(call.func, ast.Name)
+                    else call.func.attr
+                    if isinstance(call.func, ast.Attribute)
+                    else None
+                )
+                if call_name not in {"HTTPException", "JSONResponse", "_error"}:
+                    continue
+                code_node = (
+                    call.args[0]
+                    if call_name == "_error" and call.args
+                    else next(
+                        (
+                            keyword.value
+                            for keyword in call.keywords
+                            if keyword.arg == "status_code"
+                        ),
+                        None,
+                    )
+                )
+                if (code := status_code(code_node)) is not None:
+                    handled.add(code)
+
+            missing_runtime = handled - runtime_statuses[operation_id]
+            missing_static = handled - static_statuses.get(operation_id, set())
+            if missing_runtime or missing_static:
+                missing[operation_id] = {
+                    "runtime": sorted(missing_runtime),
+                    "static": sorted(missing_static),
+                }
+
+    assert not missing, json.dumps(missing, ensure_ascii=False, indent=2)
+
+
+def test_ingestion_request_schemas_forbid_unknown_fields() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()["components"]["schemas"]
+    runtime = create_app().openapi()["components"]["schemas"]
+    for schema_name in (
+        "CreateDataSourceRequest",
+        "RawJobPostingInput",
+        "ImportJobPostingsRequest",
+    ):
+        assert static[schema_name]["additionalProperties"] is False
+        assert runtime[schema_name]["additionalProperties"] is False
+
+
+def test_workspace_update_contract_requires_non_null_change() -> None:
+    from artifex.main import create_app
+
+    documents = (load_openapi_document(), create_app().openapi())
+    invalid_payloads = (
+        {},
+        {"name": None},
+        {"reviewer_can_run_agent": None},
+        {"name": None, "reviewer_can_run_agent": None},
+    )
+    valid_payloads = (
+        {"name": "Production"},
+        {"reviewer_can_run_agent": False},
+    )
+    for document in documents:
+        validator = Draft202012Validator({
+            "$ref": "#/components/schemas/UpdateWorkspaceRequest",
+            "components": document["components"],
+        })
+        for payload in invalid_payloads:
+            assert list(validator.iter_errors(payload)), payload
+        for payload in valid_payloads:
+            assert not list(validator.iter_errors(payload)), payload
+
+
+def test_strict_request_model_has_one_backend_definition() -> None:
+    source_root = ROOT / "backend" / "src" / "artifex"
+    definitions = []
+    for path in source_root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        definitions.extend(
+            str(path.relative_to(source_root))
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "StrictRequestModel"
+        )
+
+    assert definitions == ["api/schemas/common.py"]
+
+
+def test_shared_api_string_constraints_have_one_definition() -> None:
+    schema_root = ROOT / "backend" / "src" / "artifex" / "api" / "schemas"
+    definitions: dict[str, list[str]] = {
+        "NonEmptyString": [],
+        "RequiredName": [],
+    }
+    for path in schema_root.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id in definitions:
+                    definitions[target.id].append(path.name)
+
+    assert definitions == {
+        "NonEmptyString": ["common.py"],
+        "RequiredName": ["common.py"],
+    }
+
+
+def test_api_request_models_share_strict_base() -> None:
+    schema_root = ROOT / "backend" / "src" / "artifex" / "api" / "schemas"
+    direct_base_by_model: dict[str, list[str]] = {}
+    for path in schema_root.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if not (
+                node.name.endswith(("Request", "Input"))
+                or node.name in {"MatchOptions", "StrictAgentRequest"}
+            ):
+                continue
+            direct_base_by_model[node.name] = [
+                ast.unparse(base) for base in node.bases
+            ]
+
+    assert direct_base_by_model
+    invalid = {
+        model_name: bases
+        for model_name, bases in direct_base_by_model.items()
+        if not set(bases).intersection({"StrictRequestModel", "StrictAgentRequest"})
+    }
+    assert not invalid, invalid
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
+    assert paths["/resumes"]["get"]["operationId"] == "listResumes"
     assert paths["/resumes/{resume_id}"]["delete"]["operationId"] == "deleteResume"
     assert set(paths["/resumes/{resume_id}"]["delete"]["responses"]) == {
         "204",
@@ -148,8 +736,6 @@ EXAMPLE_CASES = [
     ("job", "job.schema.json", "job-detail.json", ("data",), False),
     ("skill", "skill.schema.json", "skill-list.json", ("data", "items"), True),
     ("resume", "resume.schema.json", "resume-parse.json", ("data",), False),
-    ("job_graph", "graph.schema.json", "job-graph.json", ("data",), False),
-    ("field_graph", "graph.schema.json", "field-graph.json", ("data",), False),
     (
         "extraction_revision",
         "extraction-revision.schema.json",
@@ -273,6 +859,16 @@ def test_job_extraction_fixture_matches_intermediate_schema() -> None:
 def test_job_cleaning_result_matches_intermediate_schema() -> None:
     schema = load_json(DATA_CONTRACTS / "job-cleaning.schema.json")
     result = load_json(ROOT / "backend/tests/fixtures/job_cleaning_result.json")
+
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    assert not list(validator.iter_errors(result))
+
+
+def test_graph_fixture_matches_shared_data_schema() -> None:
+    schema = load_json(DATA_CONTRACTS / "graph.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/graph.json")
 
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
@@ -419,6 +1015,8 @@ def test_job_skill_inputs_own_their_evidence() -> None:
     assert job_skill_output["required"] == [
         "skill_id",
         "skill_name",
+        "category",
+        "category_name",
         "weight",
         "confidence",
         "evidence_ids",
@@ -523,6 +1121,16 @@ OPENAPI_EXAMPLE_CASES = [
     ("MergeSkillsResponse", "skill-merge-response.json"),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
+    ("ResumeListResponse", "resume-list.json"),
+    ("MatchListResponse", "match-list.json"),
+    ("MatchResponse", "match-detail.json"),
+    ("JobGraphResponse", "job-graph.json"),
+    ("FieldGraphResponse", "field-graph.json"),
+    ("SnapshotCreateRequest", "graph-snapshot-create-request.json"),
+    ("SnapshotBuildResponse", "graph-snapshot-created.json"),
+    ("SnapshotExportResponse", "graph-snapshot-export.json"),
+    ("RecommendationResponse", "recommendation.json"),
+    ("LearningPathResponse", "learning-path.json"),
 ]
 
 
@@ -538,3 +1146,100 @@ def test_new_examples_match_openapi_schema(
     errors = list(validator.iter_errors(load_json(API_EXAMPLES / example_name)))
 
     assert not errors, "\n".join(error.message for error in errors)
+
+
+def test_matching_examples_match_runtime_response_models() -> None:
+    from artifex.api.schemas.matching import (
+        LearningPathResponse,
+        MatchListResponse,
+        MatchResponse,
+        RecommendationResponse,
+    )
+
+    cases = (
+        (MatchListResponse, "match-list.json"),
+        (MatchResponse, "match-detail.json"),
+        (RecommendationResponse, "recommendation.json"),
+        (LearningPathResponse, "learning-path.json"),
+    )
+    for response_model, example_name in cases:
+        response_model.model_validate(load_json(API_EXAMPLES / example_name))
+
+
+def test_job_detail_example_matches_runtime_response_model() -> None:
+    from artifex.api.schemas.job import JobDetailResponse
+
+    JobDetailResponse.model_validate(load_json(API_EXAMPLES / "job-detail.json"))
+
+
+def test_required_field_examples_match_runtime_models() -> None:
+    from artifex.api.schemas.agent import (
+        AgentConnectionReadyFrame,
+        AgentEventFrame,
+        AgentResyncRequiredFrame,
+        AgentSessionResponse,
+    )
+    from artifex.api.schemas.data_source import TaskResponse
+    from artifex.api.schemas.extraction import (
+        ExtractionCurrentResponse,
+        ExtractionMutationRequest,
+    )
+    from artifex.api.schemas.resume import ResumeListResponse, ResumeParseResponse
+
+    cases = (
+        (AgentSessionResponse, "agent-session-created.json"),
+        (AgentConnectionReadyFrame, "agent-stream-ready.json"),
+        (AgentEventFrame, "agent-stream-event.json"),
+        (AgentResyncRequiredFrame, "agent-stream-resync-required.json"),
+        (ExtractionCurrentResponse, "extraction-current.json"),
+        (ExtractionMutationRequest, "extraction-update-request.json"),
+        (ResumeParseResponse, "resume-parse.json"),
+        (ResumeListResponse, "resume-list.json"),
+        (TaskResponse, "task-status.json"),
+    )
+    for model, example_name in cases:
+        model.model_validate(load_json(API_EXAMPLES / example_name))
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "responsibilities",
+        "application_scenarios",
+        "skills",
+        "overall_confidence",
+        "warnings",
+    ),
+)
+def test_extraction_mutation_rejects_missing_contract_fields(
+    field_name: str,
+) -> None:
+    from pydantic import ValidationError
+
+    from artifex.api.schemas.extraction import ExtractionMutationRequest
+
+    payload = load_json(API_EXAMPLES / "extraction-update-request.json")
+    payload["payload"].pop(field_name)
+
+    with pytest.raises(ValidationError):
+        ExtractionMutationRequest.model_validate(payload)
+
+
+def test_graph_examples_match_runtime_models() -> None:
+    from artifex.api.schemas.graph import (
+        FieldGraphResponse,
+        JobGraphResponse,
+        SnapshotBuildResponse,
+        SnapshotCreateRequest,
+        SnapshotExportResponse,
+    )
+
+    cases = (
+        (JobGraphResponse, "job-graph.json"),
+        (FieldGraphResponse, "field-graph.json"),
+        (SnapshotCreateRequest, "graph-snapshot-create-request.json"),
+        (SnapshotBuildResponse, "graph-snapshot-created.json"),
+        (SnapshotExportResponse, "graph-snapshot-export.json"),
+    )
+    for response_model, example_name in cases:
+        response_model.model_validate(load_json(API_EXAMPLES / example_name))

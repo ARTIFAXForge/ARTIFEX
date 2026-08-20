@@ -37,6 +37,9 @@ class OutboxEventType(StrEnum):
     SKILL_MERGED = "skill.merged"
     SKILL_RESOLUTION_REQUESTED = "skill.resolution.requested"
     AGENT_RUN_WAKEUP = "agent.run.wakeup"
+    KNOWLEDGE_UPDATED = "knowledge.updated"
+    KNOWLEDGE_DELETED = "knowledge.deleted"
+    GRAPHRAG_EXPORT_REQUIRED = "graphrag.export.required"
 
 
 class OutboxEvent(WorkspaceScoped, Base):

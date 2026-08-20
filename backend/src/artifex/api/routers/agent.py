@@ -39,6 +39,7 @@ from artifex.agent.action_service import (
     AgentActionService,
     HumanActionDecisionCommand,
 )
+from artifex.agent.operations import AgentOperationQueryService
 from artifex.agent.stream import (
     AgentWorkspaceEventQueryService,
     AgentWorkspaceEventReader,
@@ -55,6 +56,10 @@ from artifex.api.schemas.agent import (
     AgentConnectionReadyFrame,
     AgentEventFrame,
     AgentHeartbeatFrame,
+    AgentObservationSummaryData,
+    AgentObservationSummaryResponse,
+    AgentRolloutStateData,
+    AgentRolloutStateResponse,
     AgentResyncRequiredFrame,
     AgentRunControlRequest,
     AgentRunData,
@@ -441,6 +446,59 @@ async def get_agent_action(
     return api_success(data.model_dump(mode="json"))
 
 
+@router.get(
+    "/operations/observation",
+    operation_id="getAgentObservationSummary",
+    summary="查询 Agent 观测摘要",
+    description=(
+        "聚合本机离线观测平面（runtime/agent-observations 下的 usage 记录），"
+        "返回 p50/p95/p99 延迟、cost_per_accepted_usd、success_rate 等关键指标。"
+        "目录无记录时返回全零空摘要。"
+    ),
+    response_model=AgentObservationSummaryResponse,
+    responses=validation_error_response,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_observation_summary(
+    request: Request,
+    service: FromDishka[AgentOperationQueryService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    summary = await service.observation_summary()
+    data = AgentObservationSummaryData.model_validate(summary)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/operations/rollout",
+    operation_id="getAgentRolloutState",
+    summary="查询当前 Workspace 的 Agent 放量状态",
+    description=(
+        "读取本机离线发布平面（runtime/agent-rollout/state.jsonl）中当前请求者"
+        "所属 workspace 的放量阶段；无记录时返回默认 shadow 阶段。"
+    ),
+    response_model=AgentRolloutStateResponse,
+    responses=validation_error_response,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_rollout_state(
+    request: Request,
+    service: FromDishka[AgentOperationQueryService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    state = await service.rollout_state(workspace.workspace_id)
+    data = AgentRolloutStateData.model_validate(state)
+    return api_success(data.model_dump(mode="json"))
+
+
 @router.post(
     "/actions/{action_id}/decision",
     operation_id="decideAgentAction",
@@ -461,7 +519,6 @@ async def get_agent_action(
 )
 @require_workspace(
     Permission.AGENT_RUN,
-    Permission.DATA_MANAGE,
     allow_api_key=False,
     allow_development=True,
 )
@@ -818,7 +875,9 @@ async def _serve_agent_event_downlink(
             bounds=bounds,
         ):
             frame = AgentResyncRequiredFrame(
+                type="connection.resync_required",
                 schema_version=_STREAM_SCHEMA_VERSION,
+                reason="cursor_gap",
                 requested_after_sequence=after_sequence,
                 available_from_sequence=bounds.available_from_sequence,
                 head_sequence=bounds.head_sequence,
@@ -828,6 +887,7 @@ async def _serve_agent_event_downlink(
             return
 
         ready = AgentConnectionReadyFrame(
+            type="connection.ready",
             schema_version=_STREAM_SCHEMA_VERSION,
             connection_id=f"agconn_{uuid4().hex}",
             generation=1,
@@ -865,6 +925,7 @@ async def _serve_agent_event_downlink(
                     from_attributes=True,
                 )
                 frame = AgentEventFrame(
+                    type="agent.event",
                     schema_version=_STREAM_SCHEMA_VERSION,
                     event=event_data,
                 )
@@ -882,6 +943,7 @@ async def _serve_agent_event_downlink(
             now = loop.time()
             if now >= next_heartbeat_at:
                 heartbeat = AgentHeartbeatFrame(
+                    type="connection.heartbeat",
                     schema_version=_STREAM_SCHEMA_VERSION,
                     head_sequence=known_head_sequence,
                     sent_at=datetime.now(UTC),

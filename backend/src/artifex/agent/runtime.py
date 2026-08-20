@@ -8,7 +8,7 @@ small lease/head transactions while LangGraph is executing.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -23,9 +23,13 @@ from artifex.agent.checkpoint import (
     RunLeaseFence,
 )
 from artifex.agent.action_runtime import PostgresToolActionPort
+from artifex.agent.authorization import (
+    permissions_for_role,
+    positive_timestamp_revision,
+)
 from artifex.agent.action_integrity import (
-    validate_data_source_create_action,
     validate_persisted_action_decision,
+    validate_persisted_tool_action,
 )
 from artifex.agent.contracts import (
     AGENT_CONTRACT_VERSION,
@@ -59,6 +63,10 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
+from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
+from artifex.agent.tools.jobs import JOB_GET_TOOL, bind_job_get_tool
+from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcome,
@@ -70,7 +78,6 @@ from artifex.core.settings import Settings
 from artifex.identity.permissions import (
     Permission,
     WorkspaceRole,
-    role_has_permission,
 )
 from artifex.models.agent import (
     AgentMessage,
@@ -100,10 +107,16 @@ F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
 """Current runtime: ask_me plus formal Human decisions for R2 Tools."""
 
 F1B_TOOL_REGISTRY = ToolRegistry(
-    (DATA_SOURCE_CREATE_TOOL,),
+    (
+        DATA_SOURCE_CREATE_TOOL,
+        JOB_GET_TOOL,
+        JOB_GRAPH_GENERATE_TOOL,
+        JOB_POSTINGS_IMPORT_TOOL,
+        MATCHING_CREATE_TOOL,
+    ),
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
-"""Exact-version production Tool registry; no dynamic discovery or wildcarding."""
+"""Frozen Tool contracts; production reads bind a server-owned handler below."""
 
 _AGENT_BUDGET_SCHEMA_VERSION = "artifex-agent-budget/1.0"
 _AGENT_MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
@@ -200,6 +213,16 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         self._checkpoint_saver_factory = checkpoint_saver_factory
         self._planner = planner
         self._settings = settings
+        self._tool_registry = ToolRegistry(
+            (
+                DATA_SOURCE_CREATE_TOOL,
+                bind_job_get_tool(session_factory),
+                JOB_GRAPH_GENERATE_TOOL,
+                JOB_POSTINGS_IMPORT_TOOL,
+                MATCHING_CREATE_TOOL,
+            ),
+            maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
+        )
 
     async def run_attempt(self, claim: RunLeaseClaim) -> AttemptOutcome:
         """Run until a graph terminal/waiting boundary or propagate cancellation.
@@ -299,8 +322,9 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     checkpoint_head_version=head_version,
                 )
 
+        registry = self._tool_registry
         pipeline = ToolCallPipeline(
-            F1B_TOOL_REGISTRY,
+            registry,
             ToolAdmissionService(),
             PostgresToolActionPort(
                 self._session_factory,
@@ -310,7 +334,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         )
         graph = AgentQueryGraph(
             self._planner,
-            F1B_TOOL_REGISTRY,
+            registry,
             pipeline,
             F1B_RUNTIME_CAPABILITIES,
             checkpointer=checkpoint_adapter,
@@ -490,7 +514,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                         "Pending Agent Action has no persisted ToolInvocation"
                     )
                 try:
-                    validate_data_source_create_action(invocation, action)
+                    validate_persisted_tool_action(invocation, action)
                 except (RuntimeError, ValueError) as error:
                     raise AgentRuntimeContextError(
                         "Pending Agent Action violates its persisted Tool binding"
@@ -732,7 +756,7 @@ def _authorization_snapshot(
             raise AgentRuntimeActorRejectedError(
                 "Development actor is outside the configured local boundary"
             )
-        permissions = _permissions_for_role(
+        permissions = permissions_for_role(
             WorkspaceRole.OWNER,
             reviewer_can_run_agent=False,
         )
@@ -761,7 +785,7 @@ def _authorization_snapshot(
                 # An unknown persisted role is no authority at all.
                 pass
             else:
-                permissions = _permissions_for_role(
+                permissions = permissions_for_role(
                     role,
                     reviewer_can_run_agent=workspace.reviewer_can_run_agent,
                 )
@@ -770,8 +794,8 @@ def _authorization_snapshot(
             "Agent Run actor type is unsupported in F1b"
         )
 
-    authz_epoch = _positive_timestamp_revision(*timestamps[4:])
-    snapshot_revision = _positive_timestamp_revision(*timestamps)
+    authz_epoch = positive_timestamp_revision(*timestamps[4:])
+    snapshot_revision = positive_timestamp_revision(*timestamps)
     return AgentAuthorizationSnapshot(
         snapshot_ref=VersionedRef(
             id=f"authz:{run.run_id}:attempt:{claim.attempt_count}",
@@ -782,32 +806,6 @@ def _authorization_snapshot(
         permissions=permissions,
         workspace_authz_epoch=authz_epoch,
     )
-
-
-def _permissions_for_role(
-    role: WorkspaceRole,
-    *,
-    reviewer_can_run_agent: bool,
-) -> tuple[Permission, ...]:
-    return tuple(
-        permission
-        for permission in Permission
-        if role_has_permission(
-            role,
-            permission,
-            reviewer_can_run_agent=reviewer_can_run_agent,
-        )
-    )
-
-
-def _positive_timestamp_revision(*values: datetime | None) -> int:
-    revisions = [1]
-    for value in values:
-        if value is None:
-            continue
-        aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-        revisions.append(max(1, int(aware.timestamp() * 1_000_000)))
-    return max(revisions)
 
 
 def _authoritative_head(

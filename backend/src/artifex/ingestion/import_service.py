@@ -134,6 +134,23 @@ class ImportService:
     async def create_job_postings_import(
         self, command: ImportJobPostingsCommand
     ) -> ImportAcceptedResult:
+        try:
+            return await self.create_job_postings_import_in_transaction(command)
+        except IntegrityError as error:
+            await self._session.rollback()
+            raise ImportConflictError from error
+
+    async def create_job_postings_import_in_transaction(
+        self,
+        command: ImportJobPostingsCommand,
+    ) -> ImportAcceptedResult:
+        """Create an import task without owning rollback or commit.
+
+        Request handlers keep using :meth:`create_job_postings_import`, while
+        the Agent Action runtime composes this method with its immutable
+        Invocation, Decision, Receipt, and Event in one outer transaction.
+        """
+
         if not await self._repository.source_exists(command.source_id):
             raise SourceNotFoundError(command.source_id)
 
@@ -266,17 +283,13 @@ class ImportService:
             progress=0,
             message="岗位数据已完成清洗，等待后续处理",
         )
-        try:
-            self._repository.add_task(task)
-            self._repository.add_raw_postings(raw_postings)
-            await self._repository.flush()
-            self._repository.add_cleaned_postings(cleaned_postings)
-            await self._repository.flush()
-            self._repository.add_task_items(task_items)
-            await self._repository.flush()
-        except IntegrityError as error:
-            await self._session.rollback()
-            raise ImportConflictError from error
+        self._repository.add_task(task)
+        self._repository.add_raw_postings(raw_postings)
+        await self._repository.flush()
+        self._repository.add_cleaned_postings(cleaned_postings)
+        await self._repository.flush()
+        self._repository.add_task_items(task_items)
+        await self._repository.flush()
 
         return ImportAcceptedResult(
             task_id=task.task_id,

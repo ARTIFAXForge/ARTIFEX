@@ -40,6 +40,7 @@ validation_error_response = {
 
 @router.get(
     "",
+    operation_id="listDataSources",
     response_model=DataSourceListResponse,
     responses=validation_error_response,
 )
@@ -68,6 +69,7 @@ async def list_data_sources(
 
 @router.post(
     "",
+    operation_id="createDataSource",
     status_code=status.HTTP_201_CREATED,
     response_model=DataSourceResponse,
     responses={

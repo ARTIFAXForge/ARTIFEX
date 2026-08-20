@@ -3,12 +3,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.api.schemas.field import FieldCode
 from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
 
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 NoteString = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
@@ -50,6 +50,8 @@ class JobSkill(BaseModel):
 
     skill_id: str
     skill_name: str
+    category: SkillCategory
+    category_name: str = Field(min_length=1)
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
     evidence_ids: list[str]
@@ -65,17 +67,18 @@ class JobDetail(BaseModel):
     job_name: str
     normalized_name: str
     field: FieldCode
+    field_name: str = Field(min_length=1)
     level: JobLevel
     status: ReviewStatus
     version: int = Field(ge=1)
     definition: str
     confidence: float = Field(ge=0, le=1)
     review_status: ReviewStatus
-    change_reason: str | None = None
-    core_responsibilities: list[str] = []
-    application_scenarios: list[str] = []
-    required_skills: list[JobSkill] = []
-    preferred_skills: list[JobSkill] = []
+    change_reason: str | None
+    core_responsibilities: list[str]
+    application_scenarios: list[str]
+    required_skills: list[JobSkill]
+    preferred_skills: list[JobSkill]
     created_at: datetime
     updated_at: datetime
 
@@ -87,9 +90,7 @@ class JobDetailResponse(BaseModel):
     meta: ApiMeta
 
 
-class JobSkillInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class JobSkillInput(StrictRequestModel):
     skill_id: NonEmptyString
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
@@ -103,9 +104,7 @@ class JobSkillInput(BaseModel):
         return v
 
 
-class CreateJobRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateJobRequest(StrictRequestModel):
     job_name: NonEmptyString
     field: FieldCode
     level: JobLevel | None = None
@@ -156,9 +155,7 @@ class JobMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class UpdateJobRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class UpdateJobRequest(StrictRequestModel):
     note: NoteString | None
 
 
@@ -177,56 +174,8 @@ class JobNoteMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class SkillSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    skill_id: str
-    skill_name: str
-    normalized_name: str
-    category: SkillCategory
-    status: ReviewStatus
-
-
-class SkillDetail(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    skill_id: str
-    skill_name: str
-    normalized_name: str
-    category: SkillCategory
-    description: str | None = None
-    aliases: list[str] = []
-    status: ReviewStatus
-    merged_into_skill_id: str | None = None
-
-
-class CreateSkillRequest(BaseModel):
-    skill_name: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-    ]
-    category: SkillCategory
-    description: NonEmptyString | None = None
-    aliases: list[str] = []
-
-
-class SkillPage(BaseModel):
-    items: list[SkillSummary]
-    page: int = Field(ge=1)
-    page_size: int = Field(ge=1, le=100)
-    total: int = Field(ge=0)
-    has_next: bool
-
-
-class SkillListResponse(BaseModel):
-    success: Literal[True]
-    data: SkillPage
-    error: None
-    meta: ApiMeta
-
-
 __all__ = [
     "CreateJobRequest",
-    "CreateSkillRequest",
     "JobDetail",
     "JobDetailResponse",
     "JobListResponse",
@@ -238,9 +187,5 @@ __all__ = [
     "JobSkill",
     "JobSkillInput",
     "JobSummary",
-    "SkillDetail",
-    "SkillListResponse",
-    "SkillPage",
-    "SkillSummary",
     "UpdateJobRequest",
 ]
