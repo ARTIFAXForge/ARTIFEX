@@ -11,6 +11,7 @@ from artifex.api.access import (
     require_workspace,
 )
 from artifex.api.responses import api_success
+from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.workspace import (
     ApiKeyListResponse,
     ApiKeyResponse,
@@ -37,6 +38,19 @@ from artifex.identity.workspaces import (
 
 
 router = APIRouter(tags=["organizations"], route_class=AccessControlledRoute)
+
+_bad_request_response = {
+    "model": ErrorResponse,
+    "description": "请求参数或资源状态不合法",
+}
+_not_found_response = {
+    "model": ErrorResponse,
+    "description": "Workspace、成员或 API Key 不存在",
+}
+_conflict_response = {
+    "model": ErrorResponse,
+    "description": "成员关系或 Workspace 状态冲突",
+}
 
 
 @router.get(
@@ -80,6 +94,7 @@ async def list_organizations(
     operation_id="createOrganization",
     status_code=status.HTTP_201_CREATED,
     response_model=OrganizationCreatedResponse,
+    responses={status.HTTP_400_BAD_REQUEST: _bad_request_response},
 )
 @require_access()
 async def create_organization(
@@ -121,6 +136,7 @@ async def create_organization(
     "/workspaces/{workspace_id}",
     operation_id="getWorkspace",
     response_model=WorkspaceResponse,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
 )
 @require_workspace(Permission.WORKSPACE_READ, path=True)
 async def get_workspace(
@@ -137,6 +153,10 @@ async def get_workspace(
     "/workspaces/{workspace_id}",
     operation_id="updateWorkspace",
     response_model=WorkspaceResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: _bad_request_response,
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+    },
 )
 @require_workspace(
     Permission.WORKSPACE_CONFIGURE,
@@ -167,6 +187,7 @@ async def update_workspace(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     response_model=None,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
 )
 @require_workspace(Permission.WORKSPACE_DELETE, path=True, allow_api_key=False)
 async def delete_workspace(
@@ -186,6 +207,10 @@ async def delete_workspace(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     response_model=None,
+    responses={
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+        status.HTTP_409_CONFLICT: _conflict_response,
+    },
 )
 @require_workspace(Permission.WORKSPACE_TRANSFER, path=True, allow_api_key=False)
 async def transfer_workspace(
@@ -238,6 +263,7 @@ async def list_workspace_members(
     operation_id="inviteWorkspaceMember",
     status_code=status.HTTP_201_CREATED,
     response_model=InvitationResponse,
+    responses={status.HTTP_409_CONFLICT: _conflict_response},
 )
 @require_workspace(Permission.MEMBER_MANAGE, path=True, allow_api_key=False)
 async def invite_workspace_member(
@@ -273,6 +299,10 @@ async def invite_workspace_member(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     response_model=None,
+    responses={
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+        status.HTTP_409_CONFLICT: _conflict_response,
+    },
 )
 @require_workspace(Permission.MEMBER_MANAGE, path=True, allow_api_key=False)
 async def change_workspace_member_role(
@@ -300,6 +330,10 @@ async def change_workspace_member_role(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     response_model=None,
+    responses={
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+        status.HTTP_409_CONFLICT: _conflict_response,
+    },
 )
 @require_workspace(Permission.MEMBER_MANAGE, path=True, allow_api_key=False)
 async def remove_workspace_member(
@@ -321,6 +355,7 @@ async def remove_workspace_member(
     operation_id="createWorkspaceApiKey",
     status_code=status.HTTP_201_CREATED,
     response_model=ApiKeyResponse,
+    responses={status.HTTP_400_BAD_REQUEST: _bad_request_response},
 )
 @require_workspace(Permission.API_KEY_MANAGE, path=True, allow_api_key=False)
 async def create_workspace_api_key(
@@ -363,6 +398,7 @@ async def list_workspace_api_keys(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     response_model=None,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
 )
 @require_workspace(Permission.API_KEY_MANAGE, path=True, allow_api_key=False)
 async def revoke_workspace_api_key(

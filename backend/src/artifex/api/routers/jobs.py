@@ -243,7 +243,6 @@ async def unarchive_job(
     operation_id="getJob",
     response_model=JobDetailResponse,
     responses={
-        **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "岗位不存在",

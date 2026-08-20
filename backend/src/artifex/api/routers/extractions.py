@@ -45,18 +45,27 @@ _IF_MATCH_PATTERN = re.compile(
     r'^(?:(?P<bare>[1-9][0-9]*)|(?:W/)?"(?P<quoted>[1-9][0-9]*)")$'
 )
 
-_common_responses = {
+_validation_response = {
+    "model": ErrorResponse,
+    "description": "请求参数或 If-Match 不合法",
+}
+_not_found_response = {
+    "model": ErrorResponse,
+    "description": "岗位或抽取版本不存在",
+}
+_conflict_response = {
+    "model": ErrorResponse,
+    "description": "抽取版本冲突、源数据变化或幂等键冲突",
+}
+_mutation_responses = {
     status.HTTP_400_BAD_REQUEST: {
-        "model": ErrorResponse,
-        "description": "请求参数或 If-Match 不合法",
+        **_validation_response,
     },
     status.HTTP_404_NOT_FOUND: {
-        "model": ErrorResponse,
-        "description": "岗位或抽取版本不存在",
+        **_not_found_response,
     },
     status.HTTP_409_CONFLICT: {
-        "model": ErrorResponse,
-        "description": "抽取版本冲突、源数据变化或幂等键冲突",
+        **_conflict_response,
     },
 }
 
@@ -65,7 +74,7 @@ _common_responses = {
     "",
     operation_id="getCurrentExtraction",
     response_model=ExtractionCurrentResponse,
-    responses=_common_responses,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
 )
 @require_workspace(Permission.CATALOG_READ)
 async def get_current_extraction(
@@ -84,7 +93,7 @@ async def get_current_extraction(
     operation_id="updateCurrentExtraction",
     response_model=ExtractionMutationResponse,
     responses={
-        **_common_responses,
+        **_mutation_responses,
         status.HTTP_428_PRECONDITION_REQUIRED: {
             "model": ErrorResponse,
             "description": "必须提供 If-Match",
@@ -139,7 +148,10 @@ async def update_current_extraction(
     "/revisions",
     operation_id="listExtractionRevisions",
     response_model=ExtractionRevisionListResponse,
-    responses=_common_responses,
+    responses={
+        status.HTTP_400_BAD_REQUEST: _validation_response,
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+    },
 )
 @require_workspace(Permission.CATALOG_READ)
 async def list_extraction_revisions(
@@ -170,7 +182,10 @@ async def list_extraction_revisions(
     "/revisions/{revision_no}",
     operation_id="getExtractionRevision",
     response_model=ExtractionRevisionResponse,
-    responses=_common_responses,
+    responses={
+        status.HTTP_400_BAD_REQUEST: _validation_response,
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+    },
 )
 @require_workspace(Permission.CATALOG_READ)
 async def get_extraction_revision(
@@ -194,7 +209,7 @@ async def get_extraction_revision(
     operation_id="restoreExtractionRevision",
     response_model=ExtractionMutationResponse,
     responses={
-        **_common_responses,
+        **_mutation_responses,
         status.HTTP_428_PRECONDITION_REQUIRED: {
             "model": ErrorResponse,
             "description": "必须提供 If-Match",

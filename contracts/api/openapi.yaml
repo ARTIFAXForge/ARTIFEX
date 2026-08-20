@@ -708,6 +708,20 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: OAuth state 已过期
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: 第三方令牌或用户信息接口失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /auth/sso/{provider}/callback:
     get:
@@ -893,6 +907,20 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: OAuth state 已过期
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: 第三方令牌或用户信息接口失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /users/me/sso-identities:
     get:
@@ -1013,8 +1041,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
     delete:
       tags: [organizations]
       summary: 删除 Workspace
@@ -1028,6 +1060,8 @@ paths:
           description: Workspace 已软删除
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /workspaces/{workspace_id}/transfer:
     post:
@@ -1048,6 +1082,8 @@ paths:
       responses:
         "204":
           description: 所有权已转让，原 owner 降为 admin
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
 
@@ -1088,6 +1124,8 @@ paths:
       responses:
         "204":
           description: 角色已修改
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
     delete:
@@ -1099,6 +1137,8 @@ paths:
       responses:
         "204":
           description: 成员已移除
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
 
@@ -1165,6 +1205,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiKeyResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
 
   /workspaces/{workspace_id}/api-keys/{api_key_id}:
     delete:
@@ -1205,6 +1247,8 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/data-source-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
     post:
       tags: [data-sources]
       summary: 创建数据源
@@ -1233,6 +1277,8 @@ paths:
                 $ref: "#/components/schemas/DataSourceResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /imports:
     get:
@@ -1260,6 +1306,8 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/import-task-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
 
   /fields:
     get:
@@ -1418,6 +1466,12 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/import-task-accepted.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /imports/{task_id}:
     get:
@@ -1552,6 +1606,8 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/job-list.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
     post:
       tags: [jobs]
       summary: 创建岗位并立即生效
@@ -1748,6 +1804,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           description: Current Revision、源数据或 Idempotency-Key 冲突
           content:
@@ -1777,6 +1835,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExtractionRevisionListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -1798,6 +1858,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExtractionRevisionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -1834,6 +1896,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           description: Current Revision、源数据或 Idempotency-Key 冲突
           content:

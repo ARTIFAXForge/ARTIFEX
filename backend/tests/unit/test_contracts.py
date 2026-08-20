@@ -1,3 +1,4 @@
+import ast
 import json
 from copy import deepcopy
 from collections.abc import Sequence
@@ -436,6 +437,140 @@ def test_runtime_operation_ids_match_static_contract() -> None:
                 )
 
     assert mismatches == []
+
+
+def test_runtime_and_static_domain_response_statuses_match() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    ignored_statuses = {"401", "403", "422"}
+
+    def operations(
+        document: dict[str, Any],
+    ) -> dict[str, tuple[str, str, set[str]]]:
+        result: dict[str, tuple[str, str, set[str]]] = {}
+        for path, path_item in document["paths"].items():
+            for method, operation in path_item.items():
+                if not isinstance(operation, dict):
+                    continue
+                operation_id = operation.get("operationId")
+                if not isinstance(operation_id, str):
+                    continue
+                result[operation_id] = (
+                    path,
+                    method,
+                    set(operation.get("responses", {})) - ignored_statuses,
+                )
+        return result
+
+    static_operations = operations(static)
+    runtime_operations = operations(runtime)
+    mismatches = {
+        operation_id: {
+            "runtime": sorted(runtime_operations[operation_id][2]),
+            "static": sorted(static_operations[operation_id][2]),
+        }
+        for operation_id in sorted(runtime_operations.keys() & static_operations.keys())
+        if runtime_operations[operation_id][2] != static_operations[operation_id][2]
+    }
+
+    assert not mismatches, json.dumps(mismatches, ensure_ascii=False, indent=2)
+
+
+def test_handled_domain_errors_are_declared_in_both_openapi_documents() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+
+    def declared_statuses(document: dict[str, Any]) -> dict[str, set[str]]:
+        return {
+            operation["operationId"]: set(operation.get("responses", {}))
+            for path_item in document["paths"].values()
+            for operation in path_item.values()
+            if isinstance(operation, dict)
+            and isinstance(operation.get("operationId"), str)
+        }
+
+    static_statuses = declared_statuses(static)
+    runtime_statuses = declared_statuses(runtime)
+
+    def status_code(node: ast.expr | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return str(node.value)
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "status"
+            and node.attr.startswith("HTTP_")
+        ):
+            return node.attr.split("_", maxsplit=2)[1]
+        return None
+
+    missing: dict[str, dict[str, list[str]]] = {}
+    router_root = ROOT / "backend" / "src" / "artifex" / "api" / "routers"
+    for path in sorted(router_root.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in tree.body:
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            operation_id: str | None = None
+            for decorator in function.decorator_list:
+                if not (
+                    isinstance(decorator, ast.Call)
+                    and isinstance(decorator.func, ast.Attribute)
+                    and isinstance(decorator.func.value, ast.Name)
+                    and decorator.func.value.id == "router"
+                ):
+                    continue
+                for keyword in decorator.keywords:
+                    if (
+                        keyword.arg == "operation_id"
+                        and isinstance(keyword.value, ast.Constant)
+                        and isinstance(keyword.value.value, str)
+                    ):
+                        operation_id = keyword.value.value
+            if operation_id is None or operation_id not in runtime_statuses:
+                continue
+
+            handled: set[str] = set()
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                call_name = (
+                    call.func.id
+                    if isinstance(call.func, ast.Name)
+                    else call.func.attr
+                    if isinstance(call.func, ast.Attribute)
+                    else None
+                )
+                if call_name not in {"HTTPException", "JSONResponse", "_error"}:
+                    continue
+                code_node = (
+                    call.args[0]
+                    if call_name == "_error" and call.args
+                    else next(
+                        (
+                            keyword.value
+                            for keyword in call.keywords
+                            if keyword.arg == "status_code"
+                        ),
+                        None,
+                    )
+                )
+                if (code := status_code(code_node)) is not None:
+                    handled.add(code)
+
+            missing_runtime = handled - runtime_statuses[operation_id]
+            missing_static = handled - static_statuses.get(operation_id, set())
+            if missing_runtime or missing_static:
+                missing[operation_id] = {
+                    "runtime": sorted(missing_runtime),
+                    "static": sorted(missing_static),
+                }
+
+    assert not missing, json.dumps(missing, ensure_ascii=False, indent=2)
 
 
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:

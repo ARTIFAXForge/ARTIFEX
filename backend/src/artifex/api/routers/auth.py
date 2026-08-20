@@ -236,7 +236,16 @@ async def get_current_user(
     "/bootstrap/complete",
     operation_id="completeOwnerBootstrap",
     response_model=SessionResponse,
-    responses={status.HTTP_409_CONFLICT: {"description": "邮箱已存在"}},
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "首次登录会话或初始化数据无效",
+            "model": ErrorResponse,
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": "邮箱已存在或 owner 已完成初始化",
+            "model": ErrorResponse,
+        },
+    },
 )
 @require_access(bootstrap_allowed=True)
 async def complete_owner_bootstrap(
