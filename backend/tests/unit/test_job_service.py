@@ -448,6 +448,28 @@ def test_service_create_rejects_unknown_skill_before_writing() -> None:
     repository.add_job.assert_not_called()
 
 
+def test_service_create_rejects_archived_skill_before_writing() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_skills_exist = AsyncMock(return_value=[])
+    repository.check_evidences_exist = AsyncMock()
+
+    with pytest.raises(SkillNotFoundError, match="skill_archived"):
+        asyncio.run(
+            JobService(repository, MagicMock()).create_draft(
+                job_name="AI 平台工程师",
+                field=DYNAMIC_FIELD,
+                definition="负责 AI 平台建设",
+                required_skills=[skill_payload("skill_archived")],
+                preferred_skills=[],
+                core_responsibilities=[],
+                application_scenarios=[],
+            )
+        )
+
+    repository.check_evidences_exist.assert_not_awaited()
+    repository.add_job.assert_not_called()
+
+
 def test_service_create_rolls_back_duplicate_job() -> None:
     repository = MagicMock(spec=JobRepository)
     repository.check_skills_exist = AsyncMock(return_value=[])
@@ -1055,7 +1077,7 @@ def test_repository_get_detail_handles_missing_and_present_rows(
     assert "job_ai_platform" in statement.compile().params.values()
 
 
-def test_repository_reference_checks_short_circuit_and_query_ids() -> None:
+def test_repository_reference_checks_short_circuit_and_query_active_ids() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalars = AsyncMock()
     repository = JobRepository(session)
@@ -1082,6 +1104,7 @@ def test_repository_reference_checks_short_circuit_and_query_ids() -> None:
     assert ["skill_python", "skill_missing"] in (
         skill_statement.compile().params.values()
     )
+    assert ReviewStatus.ARCHIVED.value in skill_statement.compile().params.values()
     assert ["evidence_python", "evidence_missing"] in (
         evidence_statement.compile().params.values()
     )

@@ -16,9 +16,12 @@ from artifex.extraction.revisions import (
 )
 from artifex.models.extraction import ExtractionRevision
 from artifex.models.job import Job, JobVersion
+from artifex.models.occupation_field import OccupationField
+from artifex.models.skill import Skill
 from artifex.ontology.extraction_revision import (
     ExtractionRevisionConflictError,
     ExtractionRevisionService,
+    ExtractionValidationError,
 )
 
 
@@ -286,5 +289,55 @@ def test_human_write_fails_closed_on_stale_if_match() -> None:
                 idempotency_key="req-1",
                 change_reason="过期修改",
                 actor_id="user_1",
+            )
+        )
+
+
+def test_relational_projection_rejects_archived_catalog_skill() -> None:
+    session = MagicMock()
+    session.add = MagicMock()
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(
+        side_effect=[
+            OccupationField(
+                code="software_development",
+                display_name="软件开发",
+                status="published",
+            ),
+            Skill(
+                skill_id="skill_python",
+                name="Python",
+                normalized_name="python",
+                category="software_development",
+                status="archived",
+            ),
+        ]
+    )
+    repository = MagicMock()
+    repository.get_current_job_version = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        normalized_name="python_engineer",
+        field="software_development",
+        level="senior",
+        status="published",
+        current_version=1,
+    )
+
+    with pytest.raises(ExtractionValidationError, match="技能已归档: skill_python"):
+        asyncio.run(
+            service._apply_relational_projection(
+                job=job,
+                payload=payload(),
+                change_reason=None,
+                source="ai",
             )
         )

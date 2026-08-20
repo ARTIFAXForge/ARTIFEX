@@ -532,7 +532,9 @@ class ExtractionRevisionService:
                 )
                 self._session.add(skill)
                 await self._repository.flush()
-            elif skill.status != ReviewStatus.ARCHIVED.value:
+            elif skill.status == ReviewStatus.ARCHIVED.value:
+                raise ExtractionValidationError(f"技能已归档: {skill_id}")
+            else:
                 # AI/import revisions are already effective; a legacy draft or
                 # review-state catalog row must not block the current snapshot.
                 skill.status = ReviewStatus.PUBLISHED.value

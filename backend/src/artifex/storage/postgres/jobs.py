@@ -220,7 +220,10 @@ class JobRepository:
         if not skill_ids:
             return []
         result = await self._session.scalars(
-            select(Skill.skill_id).where(Skill.skill_id.in_(skill_ids))
+            select(Skill.skill_id).where(
+                Skill.skill_id.in_(skill_ids),
+                Skill.status != ReviewStatus.ARCHIVED.value,
+            )
         )
         return list(result.all())
 
