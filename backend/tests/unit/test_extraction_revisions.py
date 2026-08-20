@@ -343,6 +343,11 @@ def test_relational_projection_rejects_archived_catalog_skill() -> None:
             )
         )
 
+    session.add.assert_not_called()
+    session.execute.assert_not_awaited()
+    repository.flush.assert_not_awaited()
+    assert job.current_version == 1
+
 
 def test_relational_projection_rejects_archived_occupation_field() -> None:
     session = MagicMock()
@@ -387,3 +392,64 @@ def test_relational_projection_rejects_archived_occupation_field() -> None:
     statement = session.scalar.await_args.args[0]
     assert ReviewStatus.PUBLISHED.value in statement.compile().params.values()
     assert statement._for_update_arg is not None
+    session.add.assert_not_called()
+    session.execute.assert_not_awaited()
+    repository.flush.assert_not_awaited()
+    assert job.current_version == 1
+
+
+def test_revision_rejects_unknown_job_version_before_writing() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=None)
+    repository = MagicMock()
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        normalized_name="python_engineer",
+        field="software_development",
+        level="senior",
+        status="published",
+        current_version=1,
+    )
+    repository.get_job_for_update = AsyncMock(return_value=job)
+    repository.get_current_job_version = AsyncMock(
+        return_value=JobVersion(
+            job_version_id="jobv_1",
+            job_id="job_1",
+            version=1,
+            job_name="Python 工程师",
+            definition="负责后端服务。",
+            confidence=0.9,
+            review_status="published",
+        )
+    )
+    repository.get_current_revision = AsyncMock(return_value=None)
+    repository.add_revision = MagicMock()
+    repository.flush = AsyncMock()
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload(skills=[])
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+    original_revision_no = job.extraction_revision_no
+
+    with pytest.raises(ExtractionValidationError, match="关联的岗位版本不存在"):
+        asyncio.run(
+            service.create_ai_revision(
+                job_id="job_1",
+                payload=candidate,
+                base_revision_id=None,
+                run_id="run_1",
+                source_revision_id="source_1",
+                source_content_digest="digest_1",
+                job_version_id="jobv_missing",
+            )
+        )
+
+    repository.add_revision.assert_not_called()
+    repository.flush.assert_not_awaited()
+    assert job.current_extraction_revision_id is None
+    assert job.extraction_revision_no == original_revision_no
