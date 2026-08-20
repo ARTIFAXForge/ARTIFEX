@@ -4693,6 +4693,7 @@ components:
 
     CreateDataSourceRequest:
       type: object
+      additionalProperties: false
       required: [name, source_type, trust_level]
       properties:
         name:
@@ -4755,6 +4756,7 @@ components:
 
     RawJobPostingInput:
       type: object
+      additionalProperties: false
       required: [external_id, raw_jd]
       properties:
         external_id:
@@ -4773,6 +4775,7 @@ components:
 
     ImportJobPostingsRequest:
       type: object
+      additionalProperties: false
       required: [source_id, items]
       properties:
         source_id:

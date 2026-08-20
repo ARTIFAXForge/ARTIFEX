@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.identity.permissions import (
     ApiKeyRole,
@@ -17,10 +18,6 @@ RequiredName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
 ]
-
-
-class StrictRequestModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class CreateOrganizationRequest(StrictRequestModel):

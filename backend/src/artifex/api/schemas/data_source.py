@@ -3,6 +3,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
 
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
 from artifex.models.import_task import ImportItemStatus, TaskStatus
 
@@ -10,7 +11,7 @@ from artifex.models.import_task import ImportItemStatus, TaskStatus
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class CreateDataSourceRequest(BaseModel):
+class CreateDataSourceRequest(StrictRequestModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
     ]
@@ -80,7 +81,7 @@ class DataSourceListResponse(BaseModel):
 DataSourceRead = DataSource
 
 
-class RawJobPostingInput(BaseModel):
+class RawJobPostingInput(StrictRequestModel):
     """One JD source record; external_id is source identity, not job_number."""
 
     external_id: Annotated[
@@ -91,7 +92,7 @@ class RawJobPostingInput(BaseModel):
     published_at: datetime | None = None
 
 
-class ImportJobPostingsRequest(BaseModel):
+class ImportJobPostingsRequest(StrictRequestModel):
     source_id: NonEmptyString
     items: list[RawJobPostingInput] = Field(min_length=1)
 

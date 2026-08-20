@@ -573,6 +573,35 @@ def test_handled_domain_errors_are_declared_in_both_openapi_documents() -> None:
     assert not missing, json.dumps(missing, ensure_ascii=False, indent=2)
 
 
+def test_ingestion_request_schemas_forbid_unknown_fields() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()["components"]["schemas"]
+    runtime = create_app().openapi()["components"]["schemas"]
+    for schema_name in (
+        "CreateDataSourceRequest",
+        "RawJobPostingInput",
+        "ImportJobPostingsRequest",
+    ):
+        assert static[schema_name]["additionalProperties"] is False
+        assert runtime[schema_name]["additionalProperties"] is False
+
+
+def test_strict_request_model_has_one_backend_definition() -> None:
+    source_root = ROOT / "backend" / "src" / "artifex"
+    definitions = []
+    for path in source_root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        definitions.extend(
+            str(path.relative_to(source_root))
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "StrictRequestModel"
+        )
+
+    assert definitions == ["api/schemas/common.py"]
+
+
 def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
     paths = load_openapi_document()["paths"]
 
