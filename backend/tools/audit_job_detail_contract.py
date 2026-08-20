@@ -7,6 +7,7 @@ CHECKS = (
     "tests/unit/test_contracts.py::test_job_detail_component_matches_runtime_contract",
     "tests/unit/test_contracts.py::test_job_detail_example_matches_runtime_response_model",
     "tests/unit/test_contracts.py::test_new_examples_match_openapi_schema[JobDetailResponse-job-detail.json]",
+    "tests/unit/test_contracts.py::test_api_example_data_matches_data_schema[job-job.schema.json-job-detail.json-value_path0-False]",
     "tests/unit/test_job_service.py::test_get_job_endpoint_returns_complete_detail",
 )
 

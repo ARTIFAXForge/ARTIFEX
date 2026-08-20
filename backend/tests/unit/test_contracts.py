@@ -265,12 +265,16 @@ def test_job_detail_component_matches_runtime_contract() -> None:
     model_required = {
         name for name, field in JobDetail.model_fields.items() if field.is_required()
     }
+    data_schema = load_json(DATA_CONTRACTS / "job.schema.json")
 
     assert set(static_properties) == set(runtime_schema["properties"]) == (
         model_properties
     )
     assert static_required == set(runtime_schema["required"]) == model_required
+    assert set(data_schema["properties"]) == model_properties
+    assert set(data_schema["required"]) == model_required
     assert "evidence" not in static_properties
+    assert "evidence" not in data_schema["properties"]
 
 
 def test_shared_openapi_component_shapes_match_runtime() -> None:
