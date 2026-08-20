@@ -8,7 +8,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.identity.types import WorkspaceContext
-from artifex.models.enums import RequirementType
+from artifex.models.enums import RequirementType, ReviewStatus
 from artifex.models.job import JobVersionSkill
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
@@ -396,21 +396,44 @@ class MatchingService:
             raise InvalidCandidateSourceError(
                 "候选技能必须提供 skill_id 或 skill_name"
             )
+        skill_ids = [
+            item.skill_id
+            for item in candidate_skills
+            if item.skill_id is not None
+        ]
         names = [
             normalize_ontology_name(item.skill_name)
             for item in candidate_skills
             if item.skill_id is None and item.skill_name is not None
         ]
-        if not names:
-            return candidate_skills
-        skill_by_name = await self._job_repository.get_skills_by_normalized_names(
-            list(dict.fromkeys(names))
+        skills_by_id = (
+            await self._job_repository.get_skills_by_ids(
+                list(dict.fromkeys(skill_ids))
+            )
+            if skill_ids
+            else []
+        )
+        skill_by_id = {
+            skill.skill_id: skill
+            for skill in skills_by_id
+            if skill.status != ReviewStatus.ARCHIVED.value
+        }
+        skill_by_name = (
+            await self._job_repository.get_skills_by_normalized_names(
+                list(dict.fromkeys(names))
+            )
+            if names
+            else {}
         )
         unresolved: list[str] = []
         resolved: list[CandidateSkillInput] = []
         for item in candidate_skills:
             if item.skill_id is not None:
-                resolved.append(item)
+                skill = skill_by_id.get(item.skill_id)
+                if skill is None:
+                    unresolved.append(item.skill_id)
+                    continue
+                resolved.append(replace(item, skill_name=skill.name))
                 continue
             if item.skill_name is None:  # guarded above; keeps narrowing explicit
                 raise RuntimeError("candidate skill identity validation drifted")
@@ -418,7 +441,9 @@ class MatchingService:
             if skill is None:
                 unresolved.append(item.skill_name)
                 continue
-            resolved.append(replace(item, skill_id=skill.skill_id))
+            resolved.append(
+                replace(item, skill_id=skill.skill_id, skill_name=skill.name)
+            )
         if unresolved:
             raise CandidateSkillNotFoundError(unresolved)
         return resolved
@@ -481,12 +506,14 @@ class MatchingService:
                         "confidence": 1.0,
                         "evidence": cs.evidence or cs.skill_name or "",
                     }
+                    resume_skill_names[cs.skill_id] = cs.skill_name or cs.skill_id
 
         all_job_skill_ids = set(jvs.skill_id for jvs in required_job_skills + preferred_job_skills)
         extra_skill_ids = [
             skill_id
             for skill_id in resume_skill_map
             if skill_id not in all_job_skill_ids
+            and skill_id not in resume_skill_names
         ]
         if extra_skill_ids:
             extra_skills = await self._job_repository.get_skills_by_ids(extra_skill_ids)

@@ -249,7 +249,15 @@ def test_create_match_batches_extra_skill_name_lookup() -> None:
         return_value=JobDetailRow(job=SimpleNamespace(), version=version)
     )
     job_repo.get_skills_by_ids = AsyncMock(
-        return_value=[Skill(skill_id="skill_extra", name="额外技能", normalized_name="额外技能")]
+        return_value=[
+            Skill(
+                skill_id="skill_extra",
+                name="额外技能",
+                normalized_name="额外技能",
+                category="data_ai",
+                status="published",
+            )
+        ]
     )
 
     match_repo = MagicMock(spec=MatchingRepository)
@@ -261,12 +269,18 @@ def test_create_match_batches_extra_skill_name_lookup() -> None:
     command = CreateMatchCommand(
         workspace=make_workspace(),
         target_job_id="job_1",
-        candidate_skills=[CandidateSkillInput(skill_id="skill_extra", skill_name="额外技能")],
+        candidate_skills=[
+            CandidateSkillInput(
+                skill_id="skill_extra",
+                skill_name="客户端提供的非规范名称",
+            )
+        ],
     )
 
     result = asyncio.run(service.create_match(command))
 
     assert result.status == MatchStatus.SUCCEEDED.value
+    assert result.advantage_skills[0].skill_name == "额外技能"
     job_repo.get_skills_by_ids.assert_awaited_once_with(["skill_extra"])
     job_repo.get_skill_by_id.assert_not_awaited()
 
@@ -370,6 +384,66 @@ def test_create_match_rejects_unknown_manual_skill_before_persisting() -> None:
     match_repo.add_match_result.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("returned_skills", "skill_id"),
+    [
+        ([], "skill_missing"),
+        (
+            [
+                Skill(
+                    skill_id="skill_archived",
+                    name="归档技能",
+                    normalized_name="归档技能",
+                    category="data_ai",
+                    status="archived",
+                )
+            ],
+            "skill_archived",
+        ),
+    ],
+)
+def test_create_match_rejects_unknown_or_archived_manual_skill_id_before_persisting(
+    returned_skills: list[Skill],
+    skill_id: str,
+) -> None:
+    version = JobVersion(
+        job_version_id="jv_1",
+        job_id="job_1",
+        version=1,
+        job_name="AI 工程师",
+        definition="负责 AI 平台建设",
+        confidence=Decimal("0.9"),
+        review_status="published",
+    )
+    version.skills = []
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock(
+        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    job_repo.get_skills_by_ids = AsyncMock(return_value=returned_skills)
+    match_repo = MagicMock(spec=MatchingRepository)
+    service = MatchingService(
+        match_repo,
+        job_repo,
+        MagicMock(spec=ResumeRepository),
+        MagicMock(spec=AsyncSession),
+    )
+
+    with pytest.raises(CandidateSkillNotFoundError, match=skill_id):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_skills=[CandidateSkillInput(skill_id=skill_id)],
+                )
+            )
+        )
+
+    job_repo.get_skills_by_ids.assert_awaited_once_with([skill_id])
+    match_repo.add_match_result.assert_not_called()
+
+
 def test_create_match_commits_failed_record_before_reraising() -> None:
     version = JobVersion(
         job_version_id="jv_1",
@@ -384,6 +458,17 @@ def test_create_match_commits_failed_record_before_reraising() -> None:
     job_repo = MagicMock(spec=JobRepository)
     job_repo.get_by_id_with_version = AsyncMock(
         return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+    )
+    job_repo.get_skills_by_ids = AsyncMock(
+        return_value=[
+            Skill(
+                skill_id="skill_python",
+                name="Python",
+                normalized_name="python",
+                category="software_development",
+                status="published",
+            )
+        ]
     )
     match_repo = MagicMock(spec=MatchingRepository)
     match_repo.flush = AsyncMock()
