@@ -114,10 +114,18 @@ def test_worker_uses_shared_retry_limit_for_sweep_and_failure(
 
     assert asyncio.run(worker.run_once()) is False
     asyncio.run(worker._record_batch_failure((claim(),), RuntimeError("unavailable")))
+    asyncio.run(
+        worker._record_batch_failure(
+            (claim(retry_count=2),),
+            RuntimeError("still unavailable"),
+        )
+    )
 
     assert RecordingExtractionRepository.sweeps == [4]
     assert RecordingExtractionRepository.failures[0][0] == 4
     next_retry_at = RecordingExtractionRepository.failures[0][1]
     failed_at = RecordingExtractionRepository.failures[0][2]
     assert next_retry_at - failed_at == timedelta(seconds=2)
-    assert worker._retry_delay(claim(retry_count=2)) == timedelta(seconds=8)
+    later_retry_at = RecordingExtractionRepository.failures[1][1]
+    later_failure_at = RecordingExtractionRepository.failures[1][2]
+    assert later_retry_at - later_failure_at == timedelta(seconds=8)

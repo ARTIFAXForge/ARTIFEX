@@ -148,6 +148,8 @@ class WorkspaceService:
         return workspace
 
     async def delete_workspace(self, workspace_id: str) -> None:
+        if workspace_id == DEFAULT_WORKSPACE_ID:
+            raise WorkspaceConflictError("默认 Workspace 不能删除")
         workspace = await self._repository.get_workspace(
             workspace_id,
             for_update=True,
@@ -217,6 +219,14 @@ class WorkspaceService:
             raise WorkspaceConflictError("当前账号不是 Workspace owner")
         if target is None:
             raise MembershipNotFoundError(target_user_id)
+        target_user = await self._repository.get_user(
+            target_user_id,
+            for_update=True,
+        )
+        if target_user is None:
+            raise MembershipNotFoundError(target_user_id)
+        if target_user.status != "active":
+            raise WorkspaceConflictError("目标成员账号已禁用")
         current.role = WorkspaceRole.ADMIN.value
         await self._repository.flush()
         target.role = WorkspaceRole.OWNER.value

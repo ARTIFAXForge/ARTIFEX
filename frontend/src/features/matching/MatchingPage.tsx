@@ -1154,7 +1154,6 @@ function MatchingPageContent({
         headingId="matching-heading"
         eyebrow="Talent fit"
         title="人岗匹配与能力差距"
-        description="从真实岗位与简历或人工技能出发，形成可追溯的匹配诊断、改进建议和学习路径。"
         actions={
           <button
             className="rw-button rw-button--primary"
@@ -1477,7 +1476,6 @@ export function MatchingPage({ canAnalyze = true, ...props }: MatchingPageProps)
           headingId="matching-heading"
           eyebrow="Talent fit"
           title="人岗匹配与能力差距"
-          description="从真实岗位与候选证据形成可追溯的匹配诊断。"
         />
         <ResourceFeedback tone="notice" title="当前角色没有人岗分析权限">
           请联系工作区管理员授予分析权限；页面不会发送匹配、建议或学习路径请求。

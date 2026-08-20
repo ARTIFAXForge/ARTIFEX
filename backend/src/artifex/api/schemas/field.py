@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import ReviewStatus
 
@@ -25,13 +26,13 @@ Description = Annotated[
 ]
 
 
-class CreateOccupationFieldRequest(BaseModel):
+class CreateOccupationFieldRequest(StrictRequestModel):
     code: FieldCode
     display_name: DisplayName
     description: Description | None = None
 
 
-class UpdateOccupationFieldRequest(BaseModel):
+class UpdateOccupationFieldRequest(StrictRequestModel):
     display_name: DisplayName | None = None
     description: Description | None = None
 

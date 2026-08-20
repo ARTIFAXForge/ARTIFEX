@@ -25,6 +25,7 @@ import {
   layoutGraph,
   type GraphFilters,
   type GraphNodeKind,
+  type GraphPoint,
   type GraphViewNode,
 } from './graphModel'
 import type { GraphSnapshotExport } from './types'
@@ -33,7 +34,8 @@ import './GraphCanvas.css'
 const defaultCanvasWidth = 1100
 const defaultCanvasHeight = 700
 const minZoom = 0.65
-const maxZoom = 2.4
+// 密集图谱需要更高倍率来区分相邻节点；保留 800% 安全上限，避免无限放大造成失去画布定位。
+const maxZoom = 8
 const zoomStep = 0.15
 
 /** 技术栈标签与后端 SkillCategory 枚举一一对应，未登记的值原样显示。 */
@@ -71,12 +73,12 @@ const jobLevelLabels: Record<string, string> = {
 }
 
 const nodeRadius: Record<GraphNodeKind, number> = {
-  Job: 12,
-  Field: 10,
-  Skill: 9,
-  Evidence: 6,
-  Source: 8,
-  Unknown: 6,
+  Job: 4,
+  Field: 3.6,
+  Skill: 2.9,
+  Evidence: 2.2,
+  Source: 3.2,
+  Unknown: 2.5,
 }
 
 const hopOptions = [1, 2, 3] as const
@@ -99,6 +101,15 @@ type CanvasDrag = {
   clientY: number
   panX: number
   panY: number
+}
+
+type NodeDrag = {
+  pointerId: number
+  nodeId: string
+  clientX: number
+  clientY: number
+  pointX: number
+  pointY: number
 }
 
 function toggleInSet<T>(set: Set<T>, value: T): Set<T> {
@@ -179,6 +190,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const [detailId, setDetailId] = useState<string | null>(null)
   const [view, setView] = useState<'graph' | 'table'>('graph')
   const [keyboardNodeId, setKeyboardNodeId] = useState<string | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [activeFilterMenu, setActiveFilterMenu] =
     useState<FilterMenuKey | null>(null)
   const filterDockRef = useRef<HTMLDivElement>(null)
@@ -187,8 +199,14 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const detailReturnFocusRef = useRef<SVGCircleElement | null>(null)
   const inspectorRef = useRef<HTMLElement>(null)
   const nodeElementRefs = useRef(new Map<string, SVGCircleElement>())
-  const detailOpenTimerRef = useRef<number | null>(null)
   const dragRef = useRef<CanvasDrag | null>(null)
+  const nodeDragRef = useRef<NodeDrag | null>(null)
+  const suppressNextNodeClickRef = useRef(false)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [manualPositionState, setManualPositionState] = useState<{
+    layout: Map<string, GraphPoint>
+    positions: Map<string, GraphPoint>
+  }>(() => ({ layout: new Map(), positions: new Map() }))
   const [canvasSize, setCanvasSize] = useState<CanvasSize>({
     width: defaultCanvasWidth,
     height: defaultCanvasHeight,
@@ -200,6 +218,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   })
   const [isPanning, setIsPanning] = useState(false)
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
+  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null)
 
   const canvasWidth = canvasSize.width
   const canvasHeight = canvasSize.height
@@ -228,24 +247,14 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
     return () => observer.disconnect()
   }, [])
 
-  function clearPendingDetail() {
-    if (detailOpenTimerRef.current === null) return
-    window.clearTimeout(detailOpenTimerRef.current)
-    detailOpenTimerRef.current = null
-  }
-
   function scheduleDetail(nodeId: string, trigger: SVGCircleElement) {
-    clearPendingDetail()
+    setSelectedNodeId(nodeId)
     detailReturnFocusRef.current = trigger
-    // 等待浏览器确认这不是双击；否则第一次 click 会先打开检查器。
-    detailOpenTimerRef.current = window.setTimeout(() => {
-      detailOpenTimerRef.current = null
-      setDetailId(nodeId)
-    }, 220)
+    setDetailId(nodeId)
   }
 
   function openDetail(nodeId: string, trigger: SVGCircleElement) {
-    clearPendingDetail()
+    setSelectedNodeId(nodeId)
     detailReturnFocusRef.current = trigger
     setDetailId(nodeId)
   }
@@ -256,8 +265,21 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
     if (returnTarget?.isConnected) returnTarget.focus()
   }
 
+  function clearGraphSelection() {
+    setSelectedNodeId(null)
+    setDetailId(null)
+    setPivotId(null)
+    setHoveredNodeId(null)
+    setMaxHops(2)
+  }
+
   function focusPivot(nodeId: string) {
-    clearPendingDetail()
+    if (pivotId === nodeId) {
+      clearGraphSelection()
+      return
+    }
+    setSelectedNodeId(nodeId)
+    setDetailId(null)
     setPivotId(nodeId)
     setMaxHops(2)
     // 搜索负责定位节点；设为支点后必须恢复完整数据，才能展开它的真实邻居。
@@ -306,10 +328,24 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
     [canvasHeight, canvasWidth, filtered, activePivotId],
   )
 
-  const positions = useMemo(
-    () => ego?.positions ?? overview ?? new Map<string, { x: number; y: number }>(),
+  const basePositions = useMemo(
+    () => ego?.positions ?? overview ?? new Map<string, GraphPoint>(),
     [ego, overview],
   )
+  const manualPositions = useMemo(
+    () => (manualPositionState.layout === basePositions
+      ? manualPositionState.positions
+      : new Map<string, GraphPoint>()),
+    [basePositions, manualPositionState],
+  )
+  const positions = useMemo(() => {
+    if (manualPositions.size === 0) return basePositions
+    const next = new Map(basePositions)
+    for (const [nodeId, point] of manualPositions) {
+      if (next.has(nodeId)) next.set(nodeId, point)
+    }
+    return next
+  }, [basePositions, manualPositions])
   const hops = ego?.hops ?? null
 
   /** 支点视图只画进入布局的节点，其余按"未纳入"如实计数，不画在角落充数。 */
@@ -343,7 +379,8 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   const pivotNode: GraphViewNode | null = activePivotId
     ? nodeById.get(activePivotId) ?? null
     : null
-  const emphasisNodeId = detailNode?.id
+  const emphasisNodeId = selectedNodeId
+    ?? detailNode?.id
     ?? hoveredNodeId
     ?? activePivotId
     ?? null
@@ -360,6 +397,10 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
     }
     return { nodeIds, edgeIds }
   }, [emphasisNodeId, filtered.edges, positions])
+  const edgeVisualScale = Math.max(
+    0.28,
+    1 / Math.sqrt(Math.max(1, viewport.scale)),
+  )
 
   useEffect(() => {
     if (!activeFilterMenu && !detailNode) return
@@ -402,12 +443,6 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   useEffect(() => {
     if (detailNode) inspectorRef.current?.focus()
   }, [detailNode])
-
-  useEffect(() => () => {
-    if (detailOpenTimerRef.current !== null) {
-      window.clearTimeout(detailOpenTimerRef.current)
-    }
-  }, [])
 
   const hiddenByFilter = model.nodes.length - filtered.nodes.length
   const outsideHops = ego ? filtered.nodes.length - visibleNodes.length : 0
@@ -465,6 +500,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   function handleCanvasPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
     if (event.button !== 0 || event.target !== event.currentTarget) return
 
+    clearGraphSelection()
     dragRef.current = {
       pointerId: event.pointerId,
       clientX: event.clientX,
@@ -472,7 +508,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
       panX: viewport.x,
       panY: viewport.y,
     }
-    event.currentTarget.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
     setIsPanning(false)
   }
 
@@ -498,11 +534,86 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
   function finishCanvasPointer(event: ReactPointerEvent<SVGSVGElement>) {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
     }
     dragRef.current = null
     setIsPanning(false)
+  }
+
+  function handleNodePointerDown(
+    event: ReactPointerEvent<SVGCircleElement>,
+    nodeId: string,
+  ) {
+    if (event.button !== 0) return
+    const point = positions.get(nodeId)
+    if (!point) return
+
+    setSelectedNodeId(nodeId)
+    setHoveredNodeId(nodeId)
+    nodeDragRef.current = {
+      pointerId: event.pointerId,
+      nodeId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      pointX: point.x,
+      pointY: point.y,
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    svgRef.current?.setPointerCapture?.(event.pointerId)
+  }
+
+  function handleNodePointerMove(event: ReactPointerEvent<SVGElement>) {
+    const drag = nodeDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const svg = svgRef.current
+    if (!svg) return
+    const rect = svg.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+
+    const deltaX = (event.clientX - drag.clientX)
+      * (canvasWidth / rect.width)
+      / viewport.scale
+    const deltaY = (event.clientY - drag.clientY)
+      * (canvasHeight / rect.height)
+      / viewport.scale
+    if (Math.abs(deltaX) + Math.abs(deltaY) < 0.01) return
+
+    const nextPoint = {
+      x: drag.pointX + deltaX,
+      y: drag.pointY + deltaY,
+    }
+    nodeDragRef.current = {
+      ...drag,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      pointX: nextPoint.x,
+      pointY: nextPoint.y,
+    }
+    suppressNextNodeClickRef.current = true
+    setDraggingNodeId(drag.nodeId)
+    setManualPositionState((current) => {
+      const next = current.layout === basePositions
+        ? new Map(current.positions)
+        : new Map<string, GraphPoint>()
+      next.set(drag.nodeId, nextPoint)
+      return { layout: basePositions, positions: next }
+    })
+  }
+
+  function finishNodePointer(event: ReactPointerEvent<SVGElement>) {
+    const drag = nodeDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
+    }
+    if (svgRef.current?.hasPointerCapture?.(event.pointerId)) {
+      svgRef.current.releasePointerCapture?.(event.pointerId)
+    }
+    nodeDragRef.current = null
+    setDraggingNodeId(null)
   }
 
   return (
@@ -620,6 +731,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                 checked={filters.kinds.has(kind)}
                 onChange={() => setFilters({ ...filters, kinds: toggleInSet(filters.kinds, kind) })}
               />
+              <span className="graph-canvas__checkbox-mark" aria-hidden="true">✓</span>
               <span className={`graph-canvas__swatch graph-canvas__swatch--${kind.toLowerCase()}`} aria-hidden="true" />
               <span>{graphNodeKindLabels[kind]}</span>
               <span className="graph-canvas__count">
@@ -645,6 +757,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                 checked={filters.relTypes.has(relType)}
                 onChange={() => setFilters({ ...filters, relTypes: toggleInSet(filters.relTypes, relType) })}
               />
+              <span className="graph-canvas__checkbox-mark" aria-hidden="true">✓</span>
               <span>{graphRelationLabels[relType] ?? relType}</span>
               <span className="graph-canvas__count">
                 {model.edges.filter((edge) => edge.relType === relType).length}
@@ -674,6 +787,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                     skillCategories: toggleInSet(filters.skillCategories, category),
                   })}
                 />
+                <span className="graph-canvas__checkbox-mark" aria-hidden="true">✓</span>
                 <span>{skillCategoryLabels[category] ?? category}</span>
                 <span className="graph-canvas__count">
                   {model.nodes.filter((node) => node.skillCategory === category).length}
@@ -704,6 +818,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                     jobLevels: toggleInSet(filters.jobLevels, level),
                   })}
                 />
+                <span className="graph-canvas__checkbox-mark" aria-hidden="true">✓</span>
                 <span>{jobLevelLabels[level] ?? level}</span>
                 <span className="graph-canvas__count">
                   {model.nodes.filter((node) => node.jobLevel === level).length}
@@ -735,7 +850,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
       )}
 
       <div
-        className={`graph-canvas__stage${detailNode ? ' has-inspector' : ''}`}
+        className={`graph-canvas__stage${view === 'graph' ? ' is-graph' : ' is-table'}${detailNode ? ' has-inspector' : ''}`}
         ref={stageRef}
       >
         {view === 'graph' ? (
@@ -743,7 +858,8 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
             <p className="graph-canvas__empty">当前筛选条件下没有可显示的节点。</p>
           ) : (
             <svg
-              className={`graph-canvas__svg${ego ? ' is-ego' : ''}${isPanning ? ' is-panning' : ''}`}
+              ref={svgRef}
+              className={`graph-canvas__svg${ego ? ' is-ego' : ''}${isPanning ? ' is-panning' : ''}${draggingNodeId ? ' is-dragging-node' : ''}`}
               viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
               role="group"
               aria-label={pivotNode
@@ -751,9 +867,18 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                 : `图谱总览，${visibleNodes.length} 个节点、${visibleEdges.length} 条关系。完整数据可切换到表格视图。`}
               onWheel={handleCanvasWheel}
               onPointerDown={handleCanvasPointerDown}
-              onPointerMove={handleCanvasPointerMove}
-              onPointerUp={finishCanvasPointer}
-              onPointerCancel={finishCanvasPointer}
+              onPointerMove={(event) => {
+                handleCanvasPointerMove(event)
+                handleNodePointerMove(event)
+              }}
+              onPointerUp={(event) => {
+                finishCanvasPointer(event)
+                finishNodePointer(event)
+              }}
+              onPointerCancel={(event) => {
+                finishCanvasPointer(event)
+                finishNodePointer(event)
+              }}
             >
             <g
               className="graph-canvas__viewport"
@@ -780,12 +905,21 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                     && (edge.source === activePivotId || edge.target === activePivotId))
                   const isFocused = Boolean(emphasis?.edgeIds.has(edge.id) || touchesPivot)
                   const isMuted = Boolean(emphasis && !isFocused)
+                  const baseStrokeWidth = isFocused ? 1.8 : touchesPivot ? 1.5 : 0.8
+                  const baseOpacity = isMuted ? 0.14 : isFocused
+                    ? 0.92
+                    : touchesPivot ? 0.85 : 0.38
                   return (
                     <line
                       key={edge.id}
                       x1={source.x} y1={source.y}
                       x2={target.x} y2={target.y}
                       className={`graph-canvas__edge${touchesPivot ? ' is-spoke' : ''}${isFocused ? ' is-focused' : ''}${isMuted ? ' is-muted' : ''}`}
+                      style={{
+                        strokeWidth: baseStrokeWidth * edgeVisualScale,
+                        opacity: baseOpacity * edgeVisualScale,
+                      }}
+                      vectorEffect="non-scaling-stroke"
                     />
                   )
                 })}
@@ -804,7 +938,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                     <g
                       key={node.id}
                       transform={`translate(${point.x} ${point.y})`}
-                      className={`graph-canvas__node graph-canvas__node--${node.kind.toLowerCase()}${hopClass}${isPivot ? ' is-pivot' : ''}${isFocused ? ' is-focused' : ''}${isMuted ? ' is-muted' : ''}`}
+                      className={`graph-canvas__node graph-canvas__node--${node.kind.toLowerCase()}${hopClass}${isPivot ? ' is-pivot' : ''}${node.id === selectedNodeId ? ' is-selected' : ''}${draggingNodeId === node.id ? ' is-dragging' : ''}${isFocused ? ' is-focused' : ''}${isMuted ? ' is-muted' : ''}`}
                     >
                       <title>{graphNodeKindLabels[node.kind]}：{node.label}</title>
                       <circle
@@ -816,8 +950,23 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                         tabIndex={node.id === keyboardFocusId ? 0 : -1}
                         role="button"
                         aria-label={`${graphNodeKindLabels[node.kind]}：${node.label}${hop === null ? '' : `，距支点 ${hop} 跳`}。方向键切换节点，回车查看详情，空格设为支点`}
-                        onClick={(event) => scheduleDetail(node.id, event.currentTarget)}
+                        onClick={(event) => {
+                          if (suppressNextNodeClickRef.current) {
+                            suppressNextNodeClickRef.current = false
+                            return
+                          }
+                          if (node.id === activePivotId) {
+                            if (detailId === node.id) {
+                              clearGraphSelection()
+                            } else {
+                              openDetail(node.id, event.currentTarget)
+                            }
+                            return
+                          }
+                          scheduleDetail(node.id, event.currentTarget)
+                        }}
                         onDoubleClick={() => focusPivot(node.id)}
+                        onPointerDown={(event) => handleNodePointerDown(event, node.id)}
                         onPointerEnter={() => setHoveredNodeId(node.id)}
                         onPointerLeave={() => setHoveredNodeId(null)}
                         onFocus={() => setKeyboardNodeId(node.id)}
@@ -854,6 +1003,12 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
           <div className="graph-canvas__table-wrap">
             <table className="graph-canvas__table">
               <caption>关系列表（{visibleEdges.length} 条）</caption>
+              <colgroup>
+                <col className="graph-canvas__table-col graph-canvas__table-col--source" />
+                <col className="graph-canvas__table-col graph-canvas__table-col--relation" />
+                <col className="graph-canvas__table-col graph-canvas__table-col--target" />
+                <col className="graph-canvas__table-col graph-canvas__table-col--properties" />
+              </colgroup>
               <thead>
                 <tr><th scope="col">起点</th><th scope="col">关系</th><th scope="col">终点</th><th scope="col">属性</th></tr>
               </thead>
@@ -919,7 +1074,13 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
                       <li key={edge.id}>
                         <span aria-hidden="true">{isOutgoing ? '→' : '←'}</span>
                         <strong>{graphRelationLabels[edge.relType] ?? edge.relType}</strong>
-                        <button type="button" onClick={() => setDetailId(otherId)}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedNodeId(otherId)
+                            setDetailId(otherId)
+                          }}
+                        >
                           {other?.label ?? otherId}
                         </button>
                       </li>
@@ -936,7 +1097,7 @@ export function GraphCanvas({ snapshot }: GraphCanvasProps): ReactNode {
 
       {view === 'graph' && visibleNodes.length > 0 && (
         <p className="graph-canvas__hint">
-          单击节点看详情，双击设为支点；滚轮缩放、拖拽平移，键盘方向键可切换节点
+          单击节点看详情，点击空白清除选中，再次点击当前支点取消支点；拖动节点或分支调整位置，双击设为支点；滚轮缩放、拖拽空白处平移，键盘方向键可切换节点
           {ego ? '，只有支点与第一跳显示名称' : ''}。
         </p>
       )}

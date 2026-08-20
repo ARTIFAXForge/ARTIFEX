@@ -308,12 +308,17 @@ class ExtractionRevisionService:
                 current = original_current or await self._repository.get_current_revision(
                     job_id
                 )
+                original_job_version_id = existing_request.response.get(
+                    "job_version_id"
+                )
                 return ExtractionMutationResult(
                     changed=existing_request.changed,
                     current=current,
                     revision=revision,
                     job_version_id=(
-                        current_job_version.job_version_id
+                        original_job_version_id
+                        if isinstance(original_job_version_id, str)
+                        else current_job_version.job_version_id
                         if current_job_version is not None
                         else None
                     ),
@@ -352,6 +357,22 @@ class ExtractionRevisionService:
             return result
 
         await self._validate_evidence_references(canonical_payload)
+        linked_job_version: JobVersion | None = None
+        if job_version_id is not None:
+            linked_job_version = await self._session.scalar(
+                select(JobVersion).where(
+                    JobVersion.job_version_id == job_version_id,
+                    JobVersion.job_id == job.job_id,
+                )
+            )
+            if linked_job_version is None:
+                raise ExtractionValidationError(
+                    f"关联的岗位版本不存在: {job_version_id}"
+                )
+            if linked_job_version.version != job.current_version:
+                raise ExtractionValidationError(
+                    "关联的岗位版本不是当前岗位版本，拒绝切换抽取 Current"
+                )
         parent_payload = current.payload if current is not None else None
         effective_source_revision_id = (
             source_revision_id
@@ -402,24 +423,13 @@ class ExtractionRevisionService:
                 source=source,
             )
         else:
+            if linked_job_version is None:
+                raise RuntimeError("岗位版本预校验结果丢失")
             job.current_extraction_revision_id = revision.revision_id
             job.extraction_revision_no = revision.revision_no
             job.status = "published"
             job.published_version = job.current_version
-            version = await self._session.scalar(
-                select(JobVersion).where(
-                    JobVersion.job_version_id == effective_job_version_id,
-                    JobVersion.job_id == job.job_id,
-                )
-            )
-            if version is None:
-                raise ExtractionValidationError(
-                    f"关联的岗位版本不存在: {effective_job_version_id}"
-                )
-            if version.version != job.current_version:
-                raise ExtractionValidationError(
-                    "关联的岗位版本不是当前岗位版本，拒绝切换抽取 Current"
-                )
+            version = linked_job_version
             await self._archive_other_published_versions(
                 job_id=job.job_id,
                 keep_version_id=version.job_version_id,
@@ -479,6 +489,36 @@ class ExtractionRevisionService:
         change_reason: str | None,
         source: str,
     ) -> str:
+        field_code = str(payload["field"])
+        field = await self._session.scalar(
+            select(OccupationField)
+            .where(
+                OccupationField.code == field_code,
+                OccupationField.status == ReviewStatus.PUBLISHED.value,
+            )
+            .with_for_update()
+        )
+        if field is None or field.status != ReviewStatus.PUBLISHED.value:
+            raise ExtractionValidationError(
+                f"职业领域不存在或未发布: {field_code}"
+            )
+
+        skills = list(payload.get("skills", []))
+        resolved_skills: dict[str, Skill | None] = {}
+        for item in skills:
+            skill_id = str(item["skill_id"])
+            skill = await self._session.scalar(
+                select(Skill).where(Skill.skill_id == skill_id).with_for_update()
+            )
+            if skill is None and source not in {
+                ExtractionRevisionSource.AI.value,
+                ExtractionRevisionSource.IMPORT.value,
+            }:
+                raise ExtractionValidationError(f"技能不存在: {skill_id}")
+            if skill is not None and skill.status == ReviewStatus.ARCHIVED.value:
+                raise ExtractionValidationError(f"技能已归档: {skill_id}")
+            resolved_skills[skill_id] = skill
+
         current_version = await self._repository.get_current_job_version(job.job_id)
         version_number = (job.current_version + 1) if current_version is not None else 1
         version = JobVersion(
@@ -501,28 +541,14 @@ class ExtractionRevisionService:
         job.published_version = version_number
         job.status = "published"
         job.normalized_name = normalize_ontology_name(str(payload["title"]))
-        field_code = str(payload["field"])
-        field = await self._session.scalar(
-            select(OccupationField).where(OccupationField.code == field_code)
-        )
-        if field is None:
-            raise ExtractionValidationError(f"职业领域不存在: {field_code}")
         job.field = field_code
         job.level = str(payload["level"])
         await self._repository.flush()
 
-        skills = list(payload.get("skills", []))
         for item in skills:
             skill_id = str(item["skill_id"])
-            skill = await self._session.scalar(
-                select(Skill).where(Skill.skill_id == skill_id).with_for_update()
-            )
+            skill = resolved_skills[skill_id]
             if skill is None:
-                if source not in {
-                    ExtractionRevisionSource.AI.value,
-                    ExtractionRevisionSource.IMPORT.value,
-                }:
-                    raise ExtractionValidationError(f"技能不存在: {skill_id}")
                 skill = Skill(
                     skill_id=skill_id,
                     name=str(item["name"]),
@@ -532,7 +558,7 @@ class ExtractionRevisionService:
                 )
                 self._session.add(skill)
                 await self._repository.flush()
-            elif skill.status != ReviewStatus.ARCHIVED.value:
+            else:
                 # AI/import revisions are already effective; a legacy draft or
                 # review-state catalog row must not block the current snapshot.
                 skill.status = ReviewStatus.PUBLISHED.value
@@ -705,6 +731,7 @@ class ExtractionRevisionService:
                     result.current.revision_id if result.current is not None else None
                 ),
                 "revision_no": revision_no,
+                "job_version_id": result.job_version_id,
             },
         )
 

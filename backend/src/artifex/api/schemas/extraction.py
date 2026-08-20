@@ -6,15 +6,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from typing_extensions import Annotated
 
+from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import JobLevel
 from artifex.models.extraction import ExtractionRevisionSource
 
 
-NonEmptyString = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1),
-]
 Confidence = Annotated[float, Field(ge=0, le=1)]
 
 
@@ -22,8 +19,8 @@ class ExtractionText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: NonEmptyString
-    confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    confidence: Confidence
+    evidence_ids: list[NonEmptyString]
 
 
 class ExtractionSkill(BaseModel):
@@ -31,9 +28,9 @@ class ExtractionSkill(BaseModel):
 
     skill_id: NonEmptyString
     name: NonEmptyString
-    required: bool = True
-    weight: Confidence = 1.0
-    confidence: Confidence = 1.0
+    required: bool
+    weight: Confidence
+    confidence: Confidence
     evidence_ids: list[NonEmptyString] = Field(min_length=1)
     category: NonEmptyString | None = None
 
@@ -48,11 +45,11 @@ class ExtractionPayload(BaseModel):
     ]
     level: JobLevel
     definition: ExtractionText
-    responsibilities: list[ExtractionText] = Field(default_factory=list)
-    application_scenarios: list[ExtractionText] = Field(default_factory=list)
-    skills: list[ExtractionSkill] = Field(default_factory=list)
-    overall_confidence: Confidence = 1.0
-    warnings: list[NonEmptyString] = Field(default_factory=list)
+    responsibilities: list[ExtractionText]
+    application_scenarios: list[ExtractionText]
+    skills: list[ExtractionSkill]
+    overall_confidence: Confidence
+    warnings: list[NonEmptyString]
 
 
 class ExtractionRevisionData(BaseModel):
@@ -131,9 +128,7 @@ class ExtractionRevisionListResponse(BaseModel):
     meta: ApiMeta
 
 
-class ExtractionMutationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExtractionMutationRequest(StrictRequestModel):
     payload: ExtractionPayload
     reason: NonEmptyString
 
@@ -141,7 +136,7 @@ class ExtractionMutationRequest(BaseModel):
 class ExtractionMutationData(BaseModel):
     changed: bool
     current: ExtractionRevisionData
-    revision: ExtractionRevisionData | None = None
+    revision: ExtractionRevisionData | None
 
 
 class ExtractionMutationResponse(BaseModel):
@@ -151,9 +146,7 @@ class ExtractionMutationResponse(BaseModel):
     meta: ApiMeta
 
 
-class ExtractionRestoreRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExtractionRestoreRequest(StrictRequestModel):
     reason: NonEmptyString | None = None
 
 

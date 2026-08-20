@@ -18,7 +18,6 @@ type ResourcePageHeaderProps = {
   headingId?: string
   eyebrow: string
   title: string
-  description: string
   actions?: ReactNode
   context?: ReactNode
 }
@@ -28,7 +27,6 @@ export function ResourcePageHeader({
   headingId,
   eyebrow,
   title,
-  description,
   actions,
   context,
 }: ResourcePageHeaderProps) {
@@ -41,7 +39,6 @@ export function ResourcePageHeader({
         <div className="rw-header__copy">
           <span className="rw-eyebrow">{eyebrow}</span>
           <h1 id={headingId}>{title}</h1>
-          <p>{description}</p>
         </div>
       </div>
       {(actions || context) && (

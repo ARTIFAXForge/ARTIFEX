@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from 'react'
@@ -9,8 +10,13 @@ import {
   Archive,
   Download,
   FolderOpen,
+  GripVertical,
   Maximize2,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Search,
   X,
 } from 'lucide-react'
@@ -46,6 +52,11 @@ import './GraphsPage.css'
 
 type GraphQueryKind = 'job' | 'field'
 type GraphWorkspaceMode = 'explore' | 'snapshots'
+
+const graphPanelMinWidth = 320
+const graphPanelDefaultWidth = 360
+const graphCanvasMinWidth = 360
+const graphSplitDividerWidth = 10
 
 const isMockPreview = import.meta.env.VITE_ARTIFEX_PREVIEW_MODE === 'mock'
 
@@ -542,11 +553,22 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
   const [isCreateSnapshotOpen, setIsCreateSnapshotOpen] = useState(false)
   const [isOpenSnapshotOpen, setIsOpenSnapshotOpen] = useState(false)
   const [isGraphViewerOpen, setIsGraphViewerOpen] = useState(false)
+  const [isGraphPanelVisible, setIsGraphPanelVisible] = useState(true)
+  const [graphPanelWidth, setGraphPanelWidth] = useState(
+    graphPanelDefaultWidth,
+  )
+  const [graphPanelAriaMaxWidth, setGraphPanelAriaMaxWidth] = useState(
+    graphPanelDefaultWidth,
+  )
+  const [isCanvasCollapsed, setIsCanvasCollapsed] = useState(false)
+  const [isResizingGraphPanel, setIsResizingGraphPanel] = useState(false)
   const [openViewerAfterSnapshotDialog, setOpenViewerAfterSnapshotDialog] =
     useState(false)
   const createSnapshotInputRef = useRef<HTMLInputElement>(null)
   const openSnapshotInputRef = useRef<HTMLInputElement>(null)
   const graphViewerTitleRef = useRef<HTMLHeadingElement>(null)
+  const graphViewerReturnFocusRef = useRef<HTMLElement | null>(null)
+  const graphSplitRef = useRef<HTMLDivElement>(null)
   const [queryState, setQueryState] = useState<GraphQueryState>({
     status: 'idle',
   })
@@ -571,6 +593,180 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
       exportControllerRef.current?.abort()
     }
   }, [])
+
+  useEffect(() => {
+    if (!isGraphViewerOpen) return
+
+    const focusTarget = window.setTimeout(() => {
+      graphViewerTitleRef.current?.focus()
+    }, 0)
+
+    function toggleGraphWorkspaceShortcut(event: KeyboardEvent) {
+      const target = event.target
+      const isEditingText = target instanceof HTMLElement
+        && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+
+      if (isEditingText) return
+
+      if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        setIsGraphPanelVisible((visible) => !visible)
+      } else if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'g') {
+        event.preventDefault()
+        setIsCanvasCollapsed((collapsed) => !collapsed)
+      }
+    }
+
+    window.addEventListener('keydown', toggleGraphWorkspaceShortcut)
+    return () => {
+      window.clearTimeout(focusTarget)
+      window.removeEventListener('keydown', toggleGraphWorkspaceShortcut)
+    }
+  }, [isGraphViewerOpen])
+
+  function getGraphSplitWidth() {
+    return graphSplitRef.current?.getBoundingClientRect().width ?? 0
+  }
+
+  function getGraphPanelExpandedMaxWidth() {
+    return Math.floor(
+      getGraphSplitWidth() - graphSplitDividerWidth - graphCanvasMinWidth,
+    )
+  }
+
+  function getGraphPanelCollapsedMaxWidth() {
+    return Math.floor(getGraphSplitWidth() - graphSplitDividerWidth)
+  }
+
+  function setGraphPanelWidthWithinBounds(nextWidth: number) {
+    const expandedMaxWidth = getGraphPanelExpandedMaxWidth()
+    const collapsedMaxWidth = getGraphPanelCollapsedMaxWidth()
+
+    if (nextWidth > expandedMaxWidth) {
+      setIsCanvasCollapsed(true)
+      setGraphPanelWidth(Math.min(
+        Math.max(graphPanelMinWidth, collapsedMaxWidth),
+        Math.max(graphPanelMinWidth, Math.round(nextWidth)),
+      ))
+      return
+    }
+
+    setIsCanvasCollapsed(false)
+    setGraphPanelWidth(Math.max(
+      graphPanelMinWidth,
+      Math.min(expandedMaxWidth, Math.round(nextWidth)),
+    ))
+  }
+
+  function adjustGraphPanelWidth(delta: number) {
+    setGraphPanelWidthWithinBounds(graphPanelWidth + delta)
+  }
+
+  useEffect(() => {
+    if (!isGraphViewerOpen) return
+
+    const split = graphSplitRef.current
+    if (!split) return
+
+    function updateGraphPanelAriaMaxWidth() {
+      const width = split?.getBoundingClientRect().width ?? 0
+      const expandedMaxWidth = width
+        - graphSplitDividerWidth
+        - graphCanvasMinWidth
+      const collapsedMaxWidth = width - graphSplitDividerWidth
+
+      if (
+        width > 0
+        && !isCanvasCollapsed
+        && graphPanelWidth > expandedMaxWidth
+      ) {
+        setIsCanvasCollapsed(true)
+        setGraphPanelWidth((currentWidth) => Math.min(
+          Math.max(graphPanelMinWidth, collapsedMaxWidth),
+          Math.max(graphPanelMinWidth, currentWidth),
+        ))
+      }
+
+      const maxWidth = isCanvasCollapsed
+        ? collapsedMaxWidth
+        : expandedMaxWidth
+      setGraphPanelAriaMaxWidth(Math.max(graphPanelMinWidth, Math.floor(maxWidth)))
+    }
+
+    updateGraphPanelAriaMaxWidth()
+    const resizeObserver = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(updateGraphPanelAriaMaxWidth)
+    resizeObserver?.observe(split)
+
+    return () => resizeObserver?.disconnect()
+  }, [graphPanelWidth, isCanvasCollapsed, isGraphViewerOpen])
+
+  useEffect(() => {
+    if (!isResizingGraphPanel) return
+
+    function handlePointerMove(event: PointerEvent) {
+      const split = graphSplitRef.current
+      if (!split) return
+
+      const rect = split.getBoundingClientRect()
+      const requestedWidth = Math.floor(event.clientX - rect.left)
+      const expandedMaxWidth = Math.floor(
+        rect.width - graphSplitDividerWidth - graphCanvasMinWidth,
+      )
+      const collapsedMaxWidth = Math.floor(
+        rect.width - graphSplitDividerWidth,
+      )
+
+      if (requestedWidth > expandedMaxWidth) {
+        setIsCanvasCollapsed(true)
+        setGraphPanelWidth(Math.min(
+          Math.max(graphPanelMinWidth, collapsedMaxWidth),
+          Math.max(graphPanelMinWidth, requestedWidth),
+        ))
+        return
+      }
+
+      setIsCanvasCollapsed(false)
+      setGraphPanelWidth(Math.max(
+        graphPanelMinWidth,
+        Math.min(expandedMaxWidth, requestedWidth),
+      ))
+    }
+
+    function stopResizing() {
+      setIsResizingGraphPanel(false)
+    }
+
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', stopResizing)
+    window.addEventListener('pointercancel', stopResizing)
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', stopResizing)
+      window.removeEventListener('pointercancel', stopResizing)
+    }
+  }, [isResizingGraphPanel])
+
+  function openGraphViewer() {
+    graphViewerReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    setIsGraphPanelVisible(true)
+    setIsCanvasCollapsed(false)
+    setIsGraphViewerOpen(true)
+  }
+
+  function closeGraphViewer() {
+    setIsGraphViewerOpen(false)
+    setIsCanvasCollapsed(false)
+    setIsResizingGraphPanel(false)
+    const returnTarget = graphViewerReturnFocusRef.current
+    graphViewerReturnFocusRef.current = null
+    if (returnTarget?.isConnected) {
+      window.setTimeout(() => returnTarget.focus(), 0)
+    }
+  }
 
   async function handleGraphQuery(
     event: FormEvent<HTMLFormElement>,
@@ -695,7 +891,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
             setOpenViewerAfterSnapshotDialog(true)
             setIsOpenSnapshotOpen(false)
           } else {
-            setIsGraphViewerOpen(true)
+            openGraphViewer()
           }
         }
       }
@@ -733,77 +929,88 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
 
   return (
     <section className="resource-page graphs-page" aria-labelledby="graphs-heading">
-      <ResourcePageHeader
-        icon={Network}
-        headingId="graphs-heading"
-        eyebrow="Knowledge projection"
-        title="能力图谱"
-        description="探索岗位、技能、证据与来源的真实投影，或把当前图谱保存为可复用快照。"
-      />
+      <div
+        ref={graphSplitRef}
+        className={`graphs-split graphs-immersive-workspace${isGraphViewerOpen && snapshotExportState.status === 'success' ? ' is-canvas-open' : ''}${!isGraphPanelVisible ? ' is-panel-hidden' : ''}${isCanvasCollapsed ? ' is-canvas-collapsed' : ''}${isResizingGraphPanel ? ' is-resizing' : ''}`}
+        style={{ '--graphs-panel-width': `${graphPanelWidth}px` } as CSSProperties}
+        aria-label="能力图谱工作区"
+        role="region"
+      >
+        <div
+          id="graphs-split-panel"
+          className="graphs-split__panel"
+          aria-label="能力图谱页面内容"
+        >
+          <ResourcePageHeader
+            icon={Network}
+            headingId="graphs-heading"
+            eyebrow="Knowledge projection"
+            title="能力图谱"
+          />
 
-      <div className="graphs-mode-bar">
-        <div className="rw-segmented" role="group" aria-label="图谱工作模式">
-          <button
-            type="button"
-            aria-pressed={workspaceMode === 'explore'}
-            className={workspaceMode === 'explore' ? 'is-active' : ''}
-            onClick={() => setWorkspaceMode('explore')}
-          >
-            <Network size={14} aria-hidden="true" /> 探索
-          </button>
-          <button
-            type="button"
-            aria-pressed={workspaceMode === 'snapshots'}
-            className={workspaceMode === 'snapshots' ? 'is-active' : ''}
-            onClick={() => setWorkspaceMode('snapshots')}
-          >
-            <Archive size={14} aria-hidden="true" /> 快照
-          </button>
-        </div>
-
-        {workspaceMode === 'snapshots' && (
-          <div className="graphs-snapshot-actions" aria-label="快照操作">
-            {canRebuild && (
+          <div className="graphs-mode-bar">
+            <div className="rw-segmented" role="group" aria-label="图谱工作模式">
               <button
                 type="button"
-                onClick={() => {
-                  setPendingSnapshot(null)
-                  if (snapshotBuildState.status === 'error') {
-                    setSnapshotBuildState({ status: 'idle' })
-                  }
-                  setIsCreateSnapshotOpen(true)
-                }}
+                aria-pressed={workspaceMode === 'explore'}
+                className={workspaceMode === 'explore' ? 'is-active' : ''}
+                onClick={() => setWorkspaceMode('explore')}
               >
-                <Archive size={14} aria-hidden="true" /> 创建快照
+                <Network size={14} aria-hidden="true" /> 探索
               </button>
+              <button
+                type="button"
+                aria-pressed={workspaceMode === 'snapshots'}
+                className={workspaceMode === 'snapshots' ? 'is-active' : ''}
+                onClick={() => setWorkspaceMode('snapshots')}
+              >
+                <Archive size={14} aria-hidden="true" /> 快照
+              </button>
+            </div>
+
+            {workspaceMode === 'snapshots' && (
+              <div className="graphs-snapshot-actions" aria-label="快照操作">
+                {canRebuild && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingSnapshot(null)
+                      if (snapshotBuildState.status === 'error') {
+                        setSnapshotBuildState({ status: 'idle' })
+                      }
+                      setIsCreateSnapshotOpen(true)
+                    }}
+                  >
+                    <Archive size={14} aria-hidden="true" /> 创建快照
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (snapshotExportState.status === 'error') {
+                      setSnapshotExportState({ status: 'idle' })
+                    }
+                    setIsOpenSnapshotOpen(true)
+                  }}
+                >
+                  <FolderOpen size={14} aria-hidden="true" /> 打开快照
+                </button>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (snapshotExportState.status === 'error') {
-                  setSnapshotExportState({ status: 'idle' })
-                }
-                setIsOpenSnapshotOpen(true)
-              }}
-            >
-              <FolderOpen size={14} aria-hidden="true" /> 打开快照
-            </button>
+
+            <div className="graphs-runtime-boundary">
+              <ResourceFeedback tone="notice" title="运行时事实边界">
+                <span>查询与快照来自现有图谱接口；JSON 下载由浏览器生成。</span>
+                {isMockPreview && (
+                  <span className="graphs-mock-boundary">
+                    本地 Mock 额外生成 108 个岗位，只用于百岗布局与筛选验证，不代表真实服务或数据库结果。
+                  </span>
+                )}
+              </ResourceFeedback>
+            </div>
           </div>
-        )}
-      </div>
 
-      <div className="graphs-runtime-boundary">
-        <ResourceFeedback tone="notice" title="运行时事实边界">
-          <span>查询与快照来自现有图谱接口；JSON 下载由浏览器生成。</span>
-          {isMockPreview && (
-            <span className="graphs-mock-boundary">
-              本地 Mock 额外生成 108 个岗位，只用于百岗布局与筛选验证，不代表真实服务或数据库结果。
-            </span>
-          )}
-        </ResourceFeedback>
-      </div>
-
-      <div className={`rw-graph-studio rw-graph-studio--${workspaceMode}`}>
+          <div className={`rw-graph-studio rw-graph-studio--${workspaceMode}`}>
         {workspaceMode === 'explore' && (
           <aside className="rw-graph-studio__controls" aria-label="图谱控制区">
             <section className="graphs-query-panel">
@@ -851,7 +1058,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
               {queryState.status === 'success' && (
                 <ResourceEmpty
                   title={`${queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}已就绪`}
-                  description={`${queryState.identifier} 的投影结果在弹窗中查看；关闭后可继续查询其他标识。`}
+                  description={`${queryState.identifier} 的投影结果在查询面板中查看；关闭后可继续查询其他标识。`}
                   action={(
                     <button
                       type="button"
@@ -882,7 +1089,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
                       <button
                         type="button"
                         className="is-primary"
-                        onClick={() => setIsGraphViewerOpen(true)}
+                        onClick={openGraphViewer}
                       >
                         <Maximize2 size={14} aria-hidden="true" /> 打开图谱
                       </button>
@@ -934,7 +1141,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
                   <div>
                     <h2>从一个快照开始</h2>
                     <p>
-                      创建当前投影的快照，或输入已有快照 ID。图谱会在独立的大视窗中打开。
+                      创建当前投影的快照，或输入已有快照 ID。图谱会在主界面的三栏工作区中打开。
                     </p>
                     {!canRebuild && (
                       <small>当前角色没有知识重建权限，只能打开和导出已有快照。</small>
@@ -945,6 +1152,113 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
             </>
           )}
         </main>
+        </div>
+        </div>
+
+        {isGraphViewerOpen
+          && snapshotExportState.status === 'success'
+          && isGraphPanelVisible && (
+          <button
+            type="button"
+            className="graphs-split__resizer"
+            role="separator"
+            aria-label="调整图谱页面栏宽度"
+            aria-orientation="vertical"
+            aria-valuemin={graphPanelMinWidth}
+            aria-valuemax={graphPanelAriaMaxWidth}
+            aria-valuenow={graphPanelWidth}
+            title="拖动调整页面栏宽度"
+            onPointerDown={(event) => {
+              event.preventDefault()
+              setIsResizingGraphPanel(true)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft') {
+                event.preventDefault()
+                adjustGraphPanelWidth(-32)
+              } else if (event.key === 'ArrowRight') {
+                event.preventDefault()
+                adjustGraphPanelWidth(32)
+              } else if (event.key === 'Home') {
+                event.preventDefault()
+                setGraphPanelWidthWithinBounds(graphPanelMinWidth)
+              } else if (event.key === 'End') {
+                event.preventDefault()
+                setGraphPanelWidthWithinBounds(getGraphPanelCollapsedMaxWidth())
+              }
+            }}
+          >
+            <GripVertical size={14} aria-hidden="true" />
+          </button>
+        )}
+
+        {isGraphViewerOpen
+          && snapshotExportState.status === 'success'
+          && !isCanvasCollapsed && (
+          <main
+            id="graphs-split-canvas"
+            className="graphs-split__canvas graphs-immersive-canvas"
+            aria-label="星云图谱"
+          >
+            <header className="graphs-split__canvas-bar graphs-immersive-canvas__bar">
+              <div className="graphs-split__canvas-identity graphs-immersive-canvas__identity">
+                <span>能力图谱</span>
+                <h2 ref={graphViewerTitleRef} tabIndex={-1}>星云图谱</h2>
+              </div>
+              <div className="graphs-split__canvas-actions graphs-immersive-canvas__actions">
+                <button
+                  type="button"
+                  className="graphs-split__icon-button"
+                  onClick={() => setIsGraphPanelVisible((visible) => !visible)}
+                  aria-controls="graphs-split-panel"
+                  aria-label={isGraphPanelVisible ? '隐藏图谱页面栏' : '显示图谱页面栏'}
+                  title={`${isGraphPanelVisible ? '隐藏' : '显示'}图谱页面栏（Ctrl+Alt+B）`}
+                >
+                  {isGraphPanelVisible
+                    ? <PanelLeftClose size={15} aria-hidden="true" />
+                    : <PanelLeftOpen size={15} aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="graphs-split__icon-button"
+                  onClick={() => setIsCanvasCollapsed((collapsed) => !collapsed)}
+                  aria-controls="graphs-split-canvas"
+                  aria-label={isCanvasCollapsed ? '显示图谱栏' : '隐藏图谱栏'}
+                  title="显示/隐藏图谱栏（Ctrl+Alt+G）"
+                >
+                  <PanelRightClose size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={closeGraphViewer}
+                >
+                  <X size={15} aria-hidden="true" /> 关闭图谱
+                </button>
+              </div>
+            </header>
+            <div className="graphs-split__canvas-body graphs-immersive-canvas__body">
+              <GraphCanvas
+                key={`${snapshotExportState.data.snapshot_id}:${snapshotExportState.data.created_at}:${snapshotExportState.data.nodes.length}:${snapshotExportState.data.edges.length}`}
+                snapshot={snapshotExportState.data}
+              />
+            </div>
+          </main>
+        )}
+
+        {isGraphViewerOpen
+          && snapshotExportState.status === 'success'
+          && isCanvasCollapsed && (
+          <button
+            type="button"
+            className="graphs-split__canvas-toggle"
+            onClick={() => setIsCanvasCollapsed(false)}
+            aria-controls="graphs-split-canvas"
+            aria-label="显示图谱栏"
+            title="显示/隐藏图谱栏（Ctrl+Alt+G）"
+          >
+            <PanelRightOpen size={15} aria-hidden="true" /> 显示图谱
+          </button>
+        )}
       </div>
 
       <GraphsDialog
@@ -1073,7 +1387,7 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
         onAfterClose={() => {
           if (!openViewerAfterSnapshotDialog) return
           setOpenViewerAfterSnapshotDialog(false)
-          setIsGraphViewerOpen(true)
+          openGraphViewer()
         }}
       >
         <article className="graphs-action-dialog__body">
@@ -1126,51 +1440,6 @@ export function GraphsPage({ canRebuild = true }: GraphsPageProps = {}) {
         </article>
       </GraphsDialog>
 
-      <GraphsDialog
-        open={isGraphViewerOpen && snapshotExportState.status === 'success'}
-        className="graphs-visualizer-dialog"
-        labelledBy="graphs-visualizer-title"
-        initialFocusRef={graphViewerTitleRef}
-        onRequestClose={() => setIsGraphViewerOpen(false)}
-      >
-        {snapshotExportState.status === 'success' && (
-          <article className="graphs-visualizer">
-            <header className="graphs-visualizer__header">
-              <div className="graphs-visualizer__identity">
-                <span>快照图谱</span>
-                <h2 id="graphs-visualizer-title" ref={graphViewerTitleRef} tabIndex={-1}>
-                  {snapshotExportState.data.snapshot_id}
-                </h2>
-                <p>
-                  {snapshotExportState.data.label ?? '未设置标签'}
-                  <span aria-hidden="true"> · </span>
-                  {snapshotExportState.data.nodes.length.toLocaleString()} 个节点
-                  <span aria-hidden="true"> · </span>
-                  {snapshotExportState.data.edges.length.toLocaleString()} 条关系
-                </p>
-              </div>
-              <div className="graphs-visualizer__actions">
-                <button type="button" onClick={() => downloadSnapshot(snapshotExportState.data)}>
-                  <Download size={14} aria-hidden="true" /> 下载 JSON
-                </button>
-                <button
-                  type="button"
-                  aria-label="关闭图谱视窗"
-                  onClick={() => setIsGraphViewerOpen(false)}
-                >
-                  <X size={17} aria-hidden="true" />
-                </button>
-              </div>
-            </header>
-            <div className="graphs-visualizer__canvas">
-              <GraphCanvas
-                key={`${snapshotExportState.data.snapshot_id}:${snapshotExportState.data.created_at}:${snapshotExportState.data.nodes.length}:${snapshotExportState.data.edges.length}`}
-                snapshot={snapshotExportState.data}
-              />
-            </div>
-          </article>
-        )}
-      </GraphsDialog>
     </section>
   )
 }

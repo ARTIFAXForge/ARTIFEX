@@ -220,6 +220,7 @@ def test_local_dev_auto_login_exposes_frontend_identity_only(
                 "workspace_id": "ws_default",
                 "workspace_name": "ws_default",
                 "role": "owner",
+                "reviewer_can_run_agent": False,
             }
         ],
     }

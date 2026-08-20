@@ -33,6 +33,7 @@ from artifex.identity.permissions import Permission
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
+    JobFieldNotFoundError,
     JobNotFoundError,
     JobService,
     JobTransitionError,
@@ -114,7 +115,7 @@ async def list_jobs(
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
-            "description": "请求引用的技能不存在",
+            "description": "请求引用的职业领域、技能或证据不存在或不可用",
         },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
@@ -144,6 +145,11 @@ async def create_job(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("SKILL_NOT_FOUND", str(error)),
+        )
+    except JobFieldNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("FIELD_NOT_FOUND", str(error)),
         )
     except EvidenceNotFoundError as error:
         return JSONResponse(
@@ -237,7 +243,6 @@ async def unarchive_job(
     operation_id="getJob",
     response_model=JobDetailResponse,
     responses={
-        **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "岗位不存在",

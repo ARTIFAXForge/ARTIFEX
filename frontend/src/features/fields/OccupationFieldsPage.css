@@ -36,6 +36,13 @@
   flex-wrap: wrap;
 }
 
+.resource-page.occupation-fields-page .field-directory__filters {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2) 12px;
+}
+
 .resource-page.occupation-fields-page .field-directory__feedback,
 .resource-page.occupation-fields-page .field-directory__empty {
   padding: 0 20px;
@@ -537,6 +544,11 @@
     min-width: 0;
     min-height: 44px;
     padding: 0 6px;
+  }
+
+  .resource-page.occupation-fields-page .field-directory__filters {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
   }
 
   .resource-page.occupation-fields-page .field-directory__feedback,

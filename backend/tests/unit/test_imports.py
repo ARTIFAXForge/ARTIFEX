@@ -10,6 +10,7 @@ import yaml
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -100,20 +101,39 @@ def import_command() -> ImportJobPostingsCommand:
     )
 
 
-def test_import_request_only_accepts_raw_jd_as_job_content() -> None:
-    item = RawJobPostingInput.model_validate(
-        {
-            "external_id": "job_001",
-            "raw_jd": "AI Engineer\nBuild reliable AI systems.",
-            "job_number": "CLIENT-001",
-            "title": "ignored client field",
-        }
-    )
-
-    assert item.model_dump(exclude_none=True) == {
-        "external_id": "job_001",
-        "raw_jd": "AI Engineer\nBuild reliable AI systems.",
-    }
+@pytest.mark.parametrize(
+    ("model", "payload"),
+    [
+        (
+            RawJobPostingInput,
+            {
+                "external_id": "job_001",
+                "raw_jd": "AI Engineer\nBuild reliable AI systems.",
+                "job_number": "CLIENT-001",
+                "title": "ignored client field",
+            },
+        ),
+        (
+            ImportJobPostingsRequest,
+            {
+                "source_id": "src_001",
+                "items": [
+                    {
+                        "external_id": "job_001",
+                        "raw_jd": "AI Engineer\nBuild reliable AI systems.",
+                    }
+                ],
+                "mode": "replace",
+            },
+        ),
+    ],
+)
+def test_import_requests_reject_unknown_fields(
+    model: type[RawJobPostingInput] | type[ImportJobPostingsRequest],
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        model.model_validate(payload)
 
 
 def make_import_task(**overrides: object) -> ImportTask:

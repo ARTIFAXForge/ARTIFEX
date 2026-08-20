@@ -18,6 +18,7 @@ from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import JobCleaningResult
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
 from artifex.extraction import (
     JobExtractionError,
@@ -165,7 +166,10 @@ class ImportWorker:
                     processed_task = False
 
                 if not processed_task:
-                    await self._wait_for_next_poll()
+                    await wait_for_event(
+                        self._stop_event,
+                        timeout=self._poll_interval,
+                    )
         finally:
             logger.info("Import worker stopped")
 
@@ -226,7 +230,7 @@ class ImportWorker:
                     if isinstance(result, BaseException):
                         raise result
             finally:
-                await _cancel_background_task(task_lease_heartbeat)
+                await cancel_and_wait(task_lease_heartbeat)
 
             await self._refresh_task(task_id)
             return True
@@ -431,7 +435,7 @@ class ImportWorker:
                         task_started_at=task_started_at,
                     )
             finally:
-                await _cancel_background_task(item_lease_heartbeat)
+                await cancel_and_wait(item_lease_heartbeat)
         except asyncio.CancelledError:
             if claimed_item is not None:
                 await self._shield_cleanup(
@@ -1248,16 +1252,6 @@ class ImportWorker:
             with suppress(Exception):
                 await cleanup_task
 
-    async def _wait_for_next_poll(self) -> None:
-        try:
-            await asyncio.wait_for(
-                self._stop_event.wait(),
-                timeout=self._poll_interval,
-            )
-        except TimeoutError:
-            pass
-
-
 def _build_evidences(
     *,
     extraction_id: str,
@@ -1323,12 +1317,6 @@ def _llm_error_code(error: Exception) -> str:
 
 def _elapsed_ms(started_at: float) -> float:
     return round((perf_counter() - started_at) * 1000, 2)
-
-
-async def _cancel_background_task(task: asyncio.Task[None]) -> None:
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
 
 
 def _stable_id(prefix: str, *parts: str) -> str:

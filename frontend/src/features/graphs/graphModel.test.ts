@@ -164,6 +164,42 @@ test('layoutGraph 处理空图与单节点图', () => {
   assert.ok(Number.isFinite(positions.get('n1')!.x))
 })
 
+test('layoutGraph 形成居中的圆形星团，不把节点排成外围椭圆', () => {
+  const nodes = Array.from({ length: 180 }, (_, index) => ({
+    element_id: `nebula-${index}`,
+    labels: ['Skill'],
+    properties: {
+      skill_id: `skill_${index}`,
+      name: `技能 ${index}`,
+    },
+  }))
+  const model = buildGraphModel(snapshot({ nodes, edges: [] }))
+  const positions = layoutGraph(model, { width: 1200, height: 600 })
+  const center = { x: 600, y: 300 }
+  const radii = [...positions.values()].map((point) => (
+    Math.hypot(point.x - center.x, point.y - center.y)
+  ))
+  const xValues = [...positions.values()].map((point) => point.x)
+  const yValues = [...positions.values()].map((point) => point.y)
+  const xSpan = Math.max(...xValues) - Math.min(...xValues)
+  const ySpan = Math.max(...yValues) - Math.min(...yValues)
+  let minimumDistance = Infinity
+  for (const [index, left] of [...positions.values()].entries()) {
+    for (const right of [...positions.values()].slice(index + 1)) {
+      minimumDistance = Math.min(
+        minimumDistance,
+        Math.hypot(left.x - right.x, left.y - right.y),
+      )
+    }
+  }
+
+  assert.ok(Math.max(...radii) <= 240, '节点必须落在短边定义的圆形安全区内')
+  assert.ok(radii.filter((radius) => radius < 120).length > 60, '核心区域应保持高密度')
+  assert.ok(radii.filter((radius) => radius > 210).length < 30, '外圈不能形成连续环')
+  assert.ok(Math.abs(xSpan - ySpan) < 80, '总览应保持接近正圆，而不是横向椭圆')
+  assert.ok(minimumDistance >= 11, '节点之间必须保留可辨识间距')
+})
+
 test('summariseGraph 按数量倒序统计节点类型与关系类型', () => {
   const model = buildGraphModel(snapshot())
   const summary = summariseGraph(model)

@@ -147,6 +147,16 @@ class FakeClassifier:
         ]
 
 
+class FailingClassifier(FakeClassifier):
+    async def classify_batch(
+        self,
+        records: list[DatasetRecord],
+        fields: tuple[FieldCatalogEntry, ...],
+    ) -> list[FieldRelabelOutcome]:
+        self.calls += 1
+        raise ConnectionError("classifier unavailable")
+
+
 class DetailedUsageRuntime(FakeStructuredLLMRuntime):
     provider = "test.local"
     endpoint_hostname = "llm.example.com"
@@ -293,6 +303,26 @@ def test_field_relabel_changes_only_field_values_and_resumes(tmp_path: Path) -> 
     assert classifier.calls == 1
     assert second[0].annotation == first[0].annotation
     assert read_jsonl(tmp_path / "records.jsonl")[0].annotation == annotation
+
+
+def test_field_relabel_persists_final_batch_failure(tmp_path: Path) -> None:
+    record = make_record("field-failure")
+    classifier = FailingClassifier()
+    result = asyncio.run(
+        FieldRelabelBuilder(
+            classifier,
+            fields=FIELDS,
+            concurrency=1,
+            max_attempts=1,
+        ).build([record], tmp_path)
+    )
+
+    state = json.loads((tmp_path / "field_relabel_state.jsonl").read_text())
+    assert classifier.calls == 1
+    assert state["status"] == "failed"
+    assert state["error_type"] == "ConnectionError"
+    assert state["error_message"] == "classifier unavailable"
+    assert result[0].annotation == record.annotation
 
 
 @pytest.mark.parametrize(

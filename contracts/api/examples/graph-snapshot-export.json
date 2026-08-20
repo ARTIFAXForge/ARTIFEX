@@ -1,0 +1,51 @@
+{
+  "success": true,
+  "data": {
+    "snapshot_id": "snapshot_001",
+    "label": "演示快照",
+    "created_at": "2026-08-19T10:30:00+08:00",
+    "nodes": [
+      {
+        "element_id": "4:demo:1",
+        "labels": ["Job"],
+        "properties": {
+          "job_id": "job_ai_application_engineer",
+          "name": "AI 应用工程师"
+        }
+      },
+      {
+        "element_id": "4:demo:2",
+        "labels": ["Skill"],
+        "properties": {
+          "skill_id": "skill_python",
+          "name": "Python"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source_element_id": "4:demo:1",
+        "target_element_id": "4:demo:2",
+        "relationship_id": "5:demo:1",
+        "rel_type": "REQUIRES",
+        "properties": {
+          "type": "REQUIRES",
+          "weight": 0.9
+        }
+      }
+    ],
+    "stats": {
+      "job_count": 1,
+      "skill_count": 1,
+      "field_count": 1,
+      "evidence_count": 0,
+      "source_count": 0,
+      "edge_count": 1
+    }
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_graph_export_001",
+    "timestamp": "2026-08-19T10:30:00+08:00"
+  }
+}

@@ -8,7 +8,7 @@ small lease/head transactions while LangGraph is executing.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -23,6 +23,10 @@ from artifex.agent.checkpoint import (
     RunLeaseFence,
 )
 from artifex.agent.action_runtime import PostgresToolActionPort
+from artifex.agent.authorization import (
+    permissions_for_role,
+    positive_timestamp_revision,
+)
 from artifex.agent.action_integrity import (
     validate_data_source_create_action,
     validate_persisted_action_decision,
@@ -70,7 +74,6 @@ from artifex.core.settings import Settings
 from artifex.identity.permissions import (
     Permission,
     WorkspaceRole,
-    role_has_permission,
 )
 from artifex.models.agent import (
     AgentMessage,
@@ -732,7 +735,7 @@ def _authorization_snapshot(
             raise AgentRuntimeActorRejectedError(
                 "Development actor is outside the configured local boundary"
             )
-        permissions = _permissions_for_role(
+        permissions = permissions_for_role(
             WorkspaceRole.OWNER,
             reviewer_can_run_agent=False,
         )
@@ -761,7 +764,7 @@ def _authorization_snapshot(
                 # An unknown persisted role is no authority at all.
                 pass
             else:
-                permissions = _permissions_for_role(
+                permissions = permissions_for_role(
                     role,
                     reviewer_can_run_agent=workspace.reviewer_can_run_agent,
                 )
@@ -770,8 +773,8 @@ def _authorization_snapshot(
             "Agent Run actor type is unsupported in F1b"
         )
 
-    authz_epoch = _positive_timestamp_revision(*timestamps[4:])
-    snapshot_revision = _positive_timestamp_revision(*timestamps)
+    authz_epoch = positive_timestamp_revision(*timestamps[4:])
+    snapshot_revision = positive_timestamp_revision(*timestamps)
     return AgentAuthorizationSnapshot(
         snapshot_ref=VersionedRef(
             id=f"authz:{run.run_id}:attempt:{claim.attempt_count}",
@@ -782,32 +785,6 @@ def _authorization_snapshot(
         permissions=permissions,
         workspace_authz_epoch=authz_epoch,
     )
-
-
-def _permissions_for_role(
-    role: WorkspaceRole,
-    *,
-    reviewer_can_run_agent: bool,
-) -> tuple[Permission, ...]:
-    return tuple(
-        permission
-        for permission in Permission
-        if role_has_permission(
-            role,
-            permission,
-            reviewer_can_run_agent=reviewer_can_run_agent,
-        )
-    )
-
-
-def _positive_timestamp_revision(*values: datetime | None) -> int:
-    revisions = [1]
-    for value in values:
-        if value is None:
-            continue
-        aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-        revisions.append(max(1, int(aware.timestamp() * 1_000_000)))
-    return max(revisions)
 
 
 def _authoritative_head(

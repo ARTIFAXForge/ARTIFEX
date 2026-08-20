@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from artifex.models.job import Job
-from artifex.models.matching import LearningPathStep, MatchResult, RecommendationItem
+from artifex.models.matching import (
+    LearningPath,
+    LearningPathStep,
+    MatchResult,
+    Recommendation,
+    RecommendationItem,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +35,7 @@ class MatchListResult:
 class RecommendationRow:
     recommendation_id: str
     match_id: str
+    created_at: datetime
     items: list[RecommendationItem]
 
 
@@ -35,7 +43,10 @@ class RecommendationRow:
 class LearningPathRow:
     learning_path_id: str
     match_id: str
-    target_job_id: str
+    requested_time_budget_weeks: int | None
+    total_weeks: int
+    weekly_hours: int
+    created_at: datetime
     steps: list[LearningPathStep]
 
 
@@ -46,8 +57,14 @@ class MatchingRepository:
     def add_match_result(self, match: MatchResult) -> None:
         self._session.add(match)
 
+    def add_recommendation(self, recommendation: Recommendation) -> None:
+        self._session.add(recommendation)
+
     def add_recommendation_items(self, items: list[RecommendationItem]) -> None:
         self._session.add_all(items)
+
+    def add_learning_path(self, learning_path: LearningPath) -> None:
+        self._session.add(learning_path)
 
     def add_learning_path_steps(self, steps: list[LearningPathStep]) -> None:
         self._session.add_all(steps)
@@ -100,7 +117,7 @@ class MatchingRepository:
         for match in result:
             job_title = None
             if match.target_job and match.target_job.versions:
-                job_title = match.target_job.versions[0].title
+                job_title = match.target_job.versions[0].job_name
             items.append(MatchListItemRow(match=match, job_title=job_title))
 
         return MatchListResult(items=items, total=total, page=page, page_size=page_size)
@@ -108,79 +125,41 @@ class MatchingRepository:
     async def get_recommendation_by_id(
         self, recommendation_id: str, workspace_id: str | None = None
     ) -> RecommendationRow | None:
-        query = select(RecommendationItem).where(
-            RecommendationItem.recommendation_id == recommendation_id
-        )
+        query = select(Recommendation).where(
+            Recommendation.recommendation_id == recommendation_id
+        ).options(selectinload(Recommendation.items))
         if workspace_id is not None:
-            query = query.where(RecommendationItem.workspace_id == workspace_id)
-        query = query.order_by(RecommendationItem.sort_order.asc())
-        items = list((await self._session.scalars(query)).all())
-        if not items:
+            query = query.where(Recommendation.workspace_id == workspace_id)
+        recommendation = await self._session.scalar(query)
+        if recommendation is None:
             return None
         return RecommendationRow(
-            recommendation_id=recommendation_id,
-            match_id=items[0].match_id,
-            items=items,
+            recommendation_id=recommendation.recommendation_id,
+            match_id=recommendation.match_id,
+            created_at=recommendation.created_at,
+            items=list(recommendation.items),
         )
 
     async def get_learning_path_by_id(
         self, learning_path_id: str, workspace_id: str | None = None
     ) -> LearningPathRow | None:
-        query = select(LearningPathStep).where(
-            LearningPathStep.learning_path_id == learning_path_id
-        )
+        query = select(LearningPath).where(
+            LearningPath.learning_path_id == learning_path_id
+        ).options(selectinload(LearningPath.steps))
         if workspace_id is not None:
-            query = query.where(LearningPathStep.workspace_id == workspace_id)
-        query = query.order_by(LearningPathStep.step_order.asc())
-        steps = list((await self._session.scalars(query)).all())
-        if not steps:
-            return None
-        match = await self.get_match_by_id(steps[0].match_id, workspace_id=workspace_id)
-        if match is None:
+            query = query.where(LearningPath.workspace_id == workspace_id)
+        learning_path = await self._session.scalar(query)
+        if learning_path is None:
             return None
         return LearningPathRow(
-            learning_path_id=learning_path_id,
-            match_id=steps[0].match_id,
-            target_job_id=match.target_job_id,
-            steps=steps,
+            learning_path_id=learning_path.learning_path_id,
+            match_id=learning_path.match_id,
+            requested_time_budget_weeks=learning_path.requested_time_budget_weeks,
+            total_weeks=learning_path.total_weeks,
+            weekly_hours=learning_path.weekly_hours,
+            created_at=learning_path.created_at,
+            steps=list(learning_path.steps),
         )
-
-    async def get_recommendations_by_match_id(
-        self, match_id: str, workspace_id: str | None = None
-    ) -> RecommendationRow | None:
-        query = select(RecommendationItem).where(RecommendationItem.match_id == match_id)
-        if workspace_id is not None:
-            query = query.where(RecommendationItem.workspace_id == workspace_id)
-        query = query.order_by(RecommendationItem.sort_order.asc())
-        items = list((await self._session.scalars(query)).all())
-        if not items:
-            return None
-        return RecommendationRow(
-            recommendation_id=items[0].recommendation_id,
-            match_id=match_id,
-            items=items,
-        )
-
-    async def get_learning_path_by_match_id(
-        self, match_id: str, workspace_id: str | None = None
-    ) -> LearningPathRow | None:
-        query = select(LearningPathStep).where(LearningPathStep.match_id == match_id)
-        if workspace_id is not None:
-            query = query.where(LearningPathStep.workspace_id == workspace_id)
-        query = query.order_by(LearningPathStep.step_order.asc())
-        steps = list((await self._session.scalars(query)).all())
-        if not steps:
-            return None
-        match = await self.get_match_by_id(match_id, workspace_id=workspace_id)
-        if match is None:
-            return None
-        return LearningPathRow(
-            learning_path_id=steps[0].learning_path_id,
-            match_id=match_id,
-            target_job_id=match.target_job_id,
-            steps=steps,
-        )
-
 
 __all__ = [
     "LearningPathRow",

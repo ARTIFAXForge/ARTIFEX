@@ -587,7 +587,6 @@ function WorkbenchApp({
             <small>{workspaceSectionGroups[activeSection]}</small>
             <strong>{workspaceSectionLabels[activeSection]}</strong>
           </span>
-          <span className="service-indicator"><span aria-hidden="true" />真实资源工作台</span>
           <ThemeToggle />
           <div className="app-topbar__workbench-user">
             <UserMenu
@@ -652,34 +651,12 @@ function WorkbenchApp({
         <main
           ref={workspaceContentRef}
           id="workspace-content"
-          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'reviews' ? ' workspace-content--reviews' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'reviews' ? ' workspace-content--reviews' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
           aria-hidden={isNavigationOpen || undefined}
           inert={isNavigationOpen || undefined}
           aria-busy={isContentTransitioning || undefined}
           tabIndex={-1}
         >
-          {activeSection !== 'dashboard' && activeSection !== 'reviews' && (
-            <nav className="workspace-breadcrumb" aria-label="面包屑">
-              <button type="button" onClick={() => selectSection('dashboard')}>工作区概览</button>
-              <span aria-hidden="true">/</span>
-              <span>{workspaceSectionGroups[activeSection]}</span>
-              <span aria-hidden="true">/</span>
-              <strong>{workspaceSectionLabels[activeSection]}</strong>
-              {route.sourceId && (
-                <>
-                  <span aria-hidden="true">/</span>
-                  <span>
-                    {knownSource?.source_id === route.sourceId ? knownSource.name : '数据源'}
-                  </span>
-                </>
-              )}
-              {route.importTaskId && <><span aria-hidden="true">/</span><code>{route.importTaskId}</code></>}
-              {route.jobId && <><span aria-hidden="true">/</span><code>{route.jobId}</code></>}
-              {route.jobEvidenceQuality && <><span aria-hidden="true">/</span><span>证据质量</span></>}
-              {route.resumeId && <><span aria-hidden="true">/</span><code>{route.resumeId}</code></>}
-              {route.matchId && <><span aria-hidden="true">/</span><code>{route.matchId}</code></>}
-            </nav>
-          )}
           {/* Scoped to the content column so a page-level throw keeps the
               shell, rail and workspace switcher usable. */}
           <AppErrorBoundary resetKey={getWorkspaceRouteHref(route)}>

@@ -53,22 +53,6 @@ class RawJobPostingRepository:
         )
         return set(result.all())
 
-    async def update_processing_status(
-        self,
-        *,
-        raw_posting_id: str,
-        status: TaskStatus | str,
-    ) -> RawJobPosting:
-        raw_posting = await self.get(raw_posting_id)
-        if raw_posting is None:
-            raise LookupError("原始岗位不存在")
-
-        raw_posting.processing_status = (
-            status.value if isinstance(status, TaskStatus) else status
-        )
-        await self._session.flush()
-        return raw_posting
-
     async def list(
         self,
         *,

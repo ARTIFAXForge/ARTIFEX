@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -143,7 +143,7 @@ describe('GraphsPage snapshot workspace', () => {
     expect(screen.queryByTestId('graph-canvas')).toBeNull()
   })
 
-  it('opens a loaded snapshot in one large viewer and restores focus on close', async () => {
+  it('opens a loaded snapshot in an inline three-pane workspace', async () => {
     const user = userEvent.setup()
     render(<GraphsPage />)
 
@@ -157,27 +157,136 @@ describe('GraphsPage snapshot workspace', () => {
     await user.type(idInput, snapshotExport.snapshot_id)
     await user.click(within(openDialog).getByRole('button', { name: '读取并打开' }))
 
-    const viewer = await screen.findByRole('dialog', {
-      name: snapshotExport.snapshot_id,
+    const workspace = await screen.findByRole('region', {
+      name: '能力图谱工作区',
     })
-    expect(within(viewer).getByTestId('graph-canvas')).toHaveTextContent(
+    expect(within(workspace).getByTestId('graph-canvas')).toHaveTextContent(
       snapshotExport.snapshot_id,
     )
-    expect(screen.getByTestId('graph-canvas').closest('dialog')).toBe(viewer)
     expect(
-      within(viewer).getByRole('heading', { name: snapshotExport.snapshot_id }),
+      within(workspace).getByRole('heading', { name: '星云图谱' }),
     ).toHaveFocus()
+    expect(within(workspace).getByRole('separator')).toBeVisible()
+    expect(within(workspace).getByRole('button', { name: '探索' })).toBeVisible()
+    expect(within(workspace).getByRole('button', { name: '打开快照' })).toBeVisible()
+    expect(within(workspace).getByText('运行时事实边界')).toBeVisible()
+    expect(within(workspace).getByRole('button', { name: '打开图谱' })).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: snapshotExport.snapshot_id })).toBeNull()
     expect(mockedGetGraphSnapshotExport).toHaveBeenCalledWith(
       snapshotExport.snapshot_id,
       expect.any(AbortSignal),
     )
 
-    await user.click(within(viewer).getByRole('button', { name: '关闭图谱视窗' }))
+    const openGraphButton = within(workspace).getByRole('button', { name: '打开图谱' })
+    await user.click(openGraphButton)
+    await user.click(within(workspace).getByRole('button', { name: '关闭图谱' }))
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: snapshotExport.snapshot_id }))
-        .toBeNull()
+      expect(screen.queryByTestId('graph-canvas')).toBeNull()
     })
-    expect(openButton).toHaveFocus()
+    expect(openGraphButton).toHaveFocus()
+    expect(screen.getByRole('button', { name: '打开快照' })).toBeVisible()
+  })
+
+  it('collapses and restores the canvas at the drag threshold and honors keyboard bounds', async () => {
+    const user = userEvent.setup()
+    render(<GraphsPage />)
+
+    const workspace = screen.getByRole('region', { name: '能力图谱工作区' })
+    vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 1200,
+      bottom: 800,
+      left: 0,
+      width: 1200,
+      height: 800,
+      toJSON: () => ({}),
+    })
+
+    await user.click(screen.getByRole('button', { name: '快照' }))
+    await user.click(screen.getByRole('button', { name: '打开快照' }))
+    const openDialog = screen.getByRole('dialog', { name: '打开图谱快照' })
+    const idInput = within(openDialog).getByLabelText('快照 ID')
+    await user.type(idInput, snapshotExport.snapshot_id)
+    await user.click(within(openDialog).getByRole('button', { name: '读取并打开' }))
+
+    const separator = await within(workspace).findByRole('separator')
+    await waitFor(() => expect(separator).toHaveAttribute('aria-valuemax', '830'))
+
+    fireEvent.pointerDown(separator, { clientX: 360 })
+    fireEvent.pointerMove(window, { clientX: 1100 })
+    await waitFor(() => {
+      expect(screen.queryByTestId('graph-canvas')).toBeNull()
+    })
+    expect(screen.getByRole('button', { name: '显示图谱栏' })).toBeVisible()
+
+    fireEvent.pointerMove(window, { clientX: 360 })
+    await waitFor(() => {
+      expect(screen.getByTestId('graph-canvas')).toBeVisible()
+    })
+    fireEvent.pointerUp(window)
+
+    fireEvent.keyDown(separator, { key: 'Home' })
+    await waitFor(() => expect(separator).toHaveAttribute('aria-valuenow', '320'))
+    fireEvent.keyDown(separator, { key: 'End' })
+    await waitFor(() => expect(screen.queryByTestId('graph-canvas')).toBeNull())
+    expect(separator).toHaveAttribute('aria-valuenow', '1190')
+  })
+
+  it('supports independent panel and canvas shortcuts without unmounting the page panel', async () => {
+    const user = userEvent.setup()
+    render(<GraphsPage />)
+
+    await user.click(screen.getByRole('button', { name: '快照' }))
+    await user.click(screen.getByRole('button', { name: '打开快照' }))
+    const openDialog = screen.getByRole('dialog', { name: '打开图谱快照' })
+    const idInput = within(openDialog).getByLabelText('快照 ID')
+    await user.type(idInput, snapshotExport.snapshot_id)
+    await user.click(within(openDialog).getByRole('button', { name: '读取并打开' }))
+
+    const workspace = await screen.findByRole('region', { name: '能力图谱工作区' })
+    const panel = within(workspace).getByLabelText('能力图谱页面内容')
+    expect(panel).toBeInTheDocument()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'b',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+    }))
+    await waitFor(() => expect(workspace).toHaveClass('is-panel-hidden'))
+    expect(panel).toBeInTheDocument()
+    expect(screen.getByTestId('graph-canvas')).toBeVisible()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'g',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+    }))
+    await waitFor(() => expect(screen.queryByTestId('graph-canvas')).toBeNull())
+    expect(workspace).toHaveClass('is-panel-hidden')
+    expect(screen.getByRole('button', { name: '显示图谱栏' })).toHaveAttribute(
+      'aria-controls',
+      'graphs-split-canvas',
+    )
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'g',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+    }))
+    await waitFor(() => expect(screen.getByTestId('graph-canvas')).toBeVisible())
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'b',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+    }))
+    await waitFor(() => expect(workspace).not.toHaveClass('is-panel-hidden'))
   })
 
   it('hides snapshot creation when the current role cannot rebuild knowledge', async () => {

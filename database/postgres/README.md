@@ -93,6 +93,12 @@ erDiagram
 
     JOB_VERSION_SKILLS ||--o{ JOB_SKILL_EVIDENCES : supported_by
     EVIDENCES ||--o{ JOB_SKILL_EVIDENCES : proves
+
+    JOBS ||--o{ MATCH_RESULTS : targeted_by
+    MATCH_RESULTS ||--o{ RECOMMENDATIONS : produces
+    RECOMMENDATIONS ||--o{ RECOMMENDATION_ITEMS : contains
+    MATCH_RESULTS ||--o{ LEARNING_PATHS : produces
+    LEARNING_PATHS ||--o{ LEARNING_PATH_STEPS : contains
 ```
 
 ## 来源和原始数据
@@ -713,6 +719,46 @@ PRIMARY KEY (job_version_skill_id, evidence_id)
 目标侧已经存在的别名或证据关联不计入迁移数。Outbox Worker 根据事件更新
 Neo4j 中的 `Skill` 节点和岗位技能关系。
 
+## 人岗匹配与发展建议
+
+`match_results` 保存一次匹配计算及其技能差距。`recommendations` 和
+`learning_paths` 是可独立读取的聚合根；子项表不再承担聚合是否存在的判定，因而
+“没有缺失技能”的建议仍会持久化为空建议，而不是在创建后立即变成 404。
+
+### `recommendations` 与 `recommendation_items`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `recommendation_id` | `varchar(64)` PK | 建议版本 ID，例如 `rec_*` |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `created_at` | `timestamptz` | 聚合创建时间 |
+
+`recommendation_items` 通过 `(workspace_id, recommendation_id)` 外键关联父记录，
+父记录删除时级联删除子项。查询建议必须先按 Workspace 定位父记录，再加载按
+`sort_order` 排序的子项；不能通过“是否至少有一条子项”判断建议是否存在。
+
+### `learning_paths` 与 `learning_path_steps`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `learning_path_id` | `varchar(64)` PK | 学习路径版本 ID，例如 `path_*` |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `requested_time_budget_weeks` | `integer` | 调用方指定的周数预算，可空 |
+| `total_weeks` | `integer` | 创建响应采用的总周数 |
+| `weekly_hours` | `integer` | 创建响应采用的每周工时 |
+| `created_at` | `timestamptz` | 聚合创建时间 |
+
+`learning_path_steps` 通过 `(workspace_id, learning_path_id)` 外键关联父记录。
+读取学习路径时，`total_hours` 和 `expected_duration` 必须由父记录持久化的
+`total_weeks` 与 `weekly_hours` 计算，不能再次累加步骤默认值覆盖调用方预算。
+`requested_time_budget_weeks`、`total_weeks` 和 `weekly_hours` 均要求为正数。
+
+以上父表和历史子项回填由 migration `20260819_0041` 完成。目标岗位若与匹配记录
+中的 `target_job_id` 不一致，生成建议或学习路径必须返回 409
+`TARGET_JOB_MISMATCH`，且不产生任何聚合或子项写入。
+
 ## 审计和 Neo4j 同步
 
 ### `audit_logs`
@@ -792,22 +838,36 @@ aggregate 仍可由多个进程并行。若进程死在 Neo4j 提交后、Postgr
 ### `graph_snapshots`
 
 保存 `/api/v1/graphs/snapshots` 从 Neo4j 当前投影生成的不可变领域图快照。Neo4j
-仍是可重建的查询投影，PostgreSQL 负责保存快照的筛选条件和导出依据，避免后续导出
-受实时图变化影响。
+仍是可重建的查询投影，PostgreSQL 保存完整节点、边和统计快照，避免后续导出受实时
+图变化影响。当前 API 创建的是 Workspace 全量快照，不接受领域、来源或审核状态筛选。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `snapshot_id` | `text` PK | `snapshot_*` |
-| `field` | `varchar(64)` | 快照领域代码 |
-| `source_ids` | `jsonb` | 创建快照时使用的来源筛选 |
-| `include_statuses` | `jsonb` | 创建快照时使用的审核状态筛选 |
-| `snapshot_note` | `text` | 可选快照说明 |
-| `graph_data` | `jsonb` | 符合 graph contract 的不可变图数据 |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `label` | `varchar(200)` | 可选人工标签 |
+| `job_count` | `integer` | 岗位节点数 |
+| `skill_count` | `integer` | 技能节点数 |
+| `field_count` | `integer` | 领域节点数 |
+| `evidence_count` | `integer` | 证据节点数 |
+| `source_count` | `integer` | 来源节点数 |
+| `edge_count` | `integer` | 关系数 |
+| `payload` | `jsonb` | Neo4j 完整节点、边和统计信息 |
+| `rebuild_started_at` | `timestamptz` | 请求重建时的开始时间，可空 |
+| `rebuild_completed_at` | `timestamptz` | 请求重建时的完成时间，可空 |
+| `status` | `varchar(20)` | `ready`、`building` 或 `failed` |
 | `created_at` | `timestamptz` | 创建时间 |
 
-该表由 `20260727_0014` 创建。`snapshot_id` 必须使用 `snapshot_` 前缀，`field`
-外键引用 `occupation_fields.code` 并遵循统一的小写下划线格式；
-`(field, created_at)` 索引用于按领域定位最近快照。
+该表由 `20260727_0014` 创建。`POST /graphs/snapshots` 接受 `rebuild` 与 `label`；
+`rebuild=true` 时先从 PostgreSQL 权威数据重建当前 Workspace 的 Neo4j 投影，再保存
+完整快照。`GET /graphs/snapshots/{snapshot_id}/export` 直接返回持久化的 JSON 节点、
+边与统计信息，不提供未实现的 GraphML/CSV 下载链接。`created_at` 索引用于按时间定位
+快照，所有计数字段均不得为负数。
+
+岗位和领域查询 API 分别返回 `JobGraphData` 与 `FieldGraphData` 的投影读取结构；快照
+导出返回带 Neo4j `element_id` 端点的 `SnapshotExportData`。它们是外部 HTTP 契约，
+不等同于 `contracts/data/graph.schema.json` 定义的标准化交换图格式，二者不得再共用
+同一组 API 示例或在不做显式转换时互相替代。
 
 ## 索引建议
 
@@ -836,8 +896,8 @@ CREATE INDEX idx_outbox_events_pending
     ON outbox_events (status, locked_until, available_at, created_at)
     WHERE status = 'pending';
 
-CREATE INDEX ix_graph_snapshots_field_created_at
-    ON graph_snapshots (field, created_at);
+CREATE INDEX ix_graph_snapshots_created_at
+    ON graph_snapshots (created_at);
 ```
 
 不要提前为所有字段创建索引。新索引应由实际查询和 `EXPLAIN ANALYZE` 结果驱动。
@@ -886,7 +946,9 @@ CREATE INDEX ix_graph_snapshots_field_created_at
 未来人岗匹配通过
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 
-匹配、推荐、岗位演化和评测的其他表，在相关功能进入开发时再单独设计和迁移。
+匹配、推荐和学习路径表由 `20260809_0028` 创建基础子项结构，并由
+`20260819_0041` 增加可持久化的建议与学习路径聚合根。岗位演化和评测的其他表，
+在相关功能进入开发时再单独设计和迁移。
 
 ## 验证要求
 

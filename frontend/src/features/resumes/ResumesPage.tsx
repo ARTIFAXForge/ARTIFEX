@@ -1292,13 +1292,6 @@ export function ResumesPage({
       : selectedFile
         ? '准备开始解析'
         : '拖入简历，提取技能证据'
-  const heroSub = isHeroDragging
-    ? '将读取这份文件并进入解析队列。'
-    : uploadState.status === 'submitting'
-      ? '上传完成后会自动跳到解析结果，请不要关闭页面。'
-      : selectedFile
-        ? '解析在服务端进行，完成前可以留在本页等待自动刷新。'
-        : '解析完成后在同一页查看技能映射、置信度、教育与项目经历，每条结论都能回到原文。'
   const visiblePendingDelete = pendingDelete && (
     isDeleting || pendingDelete.resume_id === activeResumeId
   )
@@ -2059,7 +2052,6 @@ export function ResumesPage({
           headingId="resumes-heading"
           eyebrow="Resume evidence"
           title="简历解析"
-          description="上传已获授权的简历，查看结构化经历、技能映射和可追溯证据。"
           context={<span>PDF · DOCX · TXT · MD</span>}
         />
       )}
@@ -2124,7 +2116,6 @@ export function ResumesPage({
                     )}
 
                 <p className="resume-hero__lead">{heroLead}</p>
-                <p className="resume-hero__sub">{heroSub}</p>
 
                 <div className="resume-hero__actions">
                   {selectedFile

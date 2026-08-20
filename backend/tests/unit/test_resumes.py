@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resume_skills import unarchive_resume_skill
@@ -28,6 +30,7 @@ from artifex.extraction.resume import (
     calculate_experience_months,
 )
 from artifex.ingestion.resume_service import (
+    ResumeConflictError,
     ResumeDetailResult,
     ResumeFileTooLargeError,
     ResumeNotFoundError,
@@ -55,7 +58,12 @@ from artifex.ontology.resume_skill_service import (
     ResumeSkillTransitionError,
 )
 from artifex.storage.files import ResumeFileStorage
-from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
+from artifex.storage.postgres.resumes import (
+    _owns_claim,
+    ResumeParseClaim,
+    ResumeRepository,
+)
+from artifex.storage.postgres.post_commit import run_post_commit_callbacks
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -71,6 +79,50 @@ def make_extractor() -> MagicMock:
     extractor.schema_version = "1.0.0"
     extractor.extractor_version = "llm-resume-extractor/1.0.0"
     return extractor
+
+
+def test_resume_claim_ownership_rejects_missing_or_stale_runs() -> None:
+    run = ResumeParseRun(
+        parse_run_id="rprun_ownership",
+        resume_id="resume_ownership",
+        run_no=1,
+        status="running",
+        attempt_count=2,
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+        locked_by="worker_current",
+        locked_until=datetime.now(UTC),
+    )
+
+    assert _owns_claim(None, "worker_current", 2) is False
+    assert _owns_claim(run, "worker_stale", 2) is False
+    assert _owns_claim(run, "worker_current", 1) is False
+    assert _owns_claim(run, "worker_current", 2) is True
+
+
+def test_resume_claim_query_recovers_missing_or_expired_lease() -> None:
+    query_result = MagicMock()
+    query_result.first.return_value = None
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=query_result)
+
+    claim = asyncio.run(
+        ResumeRepository(session).claim_next(
+            worker_id="worker_1",
+            lease_seconds=60,
+        )
+    )
+
+    assert claim is None
+    statement = session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "resume_parse_runs.locked_until IS NULL" in sql
+    assert "resume_parse_runs.locked_until <=" in sql
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -102,6 +154,7 @@ def make_service(
         storage.save = AsyncMock()
         storage.delete = AsyncMock()
     session = MagicMock(spec=AsyncSession)
+    session.info = {}
     session.rollback = AsyncMock()
     service = ResumeService(repository, session, storage, make_extractor(), 1024)
     return service, repository, storage, session
@@ -800,6 +853,36 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     repository.flush.assert_awaited_once_with()
 
 
+@pytest.mark.parametrize(
+    ("database_error", "expected_error"),
+    [
+        (RuntimeError("database unavailable"), RuntimeError),
+        (
+            IntegrityError("INSERT", {}, Exception("duplicate")),
+            ResumeConflictError,
+        ),
+    ],
+)
+def test_service_removes_saved_resume_when_database_write_fails(
+    database_error: BaseException,
+    expected_error: type[BaseException],
+) -> None:
+    service, repository, storage, session = make_service()
+    repository.flush = AsyncMock(side_effect=database_error)
+
+    with pytest.raises(expected_error):
+        asyncio.run(
+            service.create(
+                file_name="candidate.txt",
+                declared_content_type="text/plain",
+                content=b"Python backend",
+            )
+        )
+
+    session.rollback.assert_awaited_once_with()
+    storage.delete.assert_awaited_once_with("resumes/resume_test/source.txt")
+
+
 def test_service_accepts_images_with_real_storage(tmp_path: Path) -> None:
     storage = ResumeFileStorage(tmp_path)
     service, repository, _, _ = make_service(storage=storage)
@@ -969,13 +1052,155 @@ def test_resume_service_unarchives_resume_and_clears_purge_schedule() -> None:
         purge_after=datetime.now(UTC),
     )
     repository.get_for_update = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=None)
 
     result = asyncio.run(service.unarchive(resume.resume_id))
 
     assert result.status == "active"
     assert resume.deleted_at is None
     assert resume.purge_after is None
+    repository.get_latest_run.assert_awaited_once_with(
+        resume.resume_id,
+        for_update=True,
+    )
     repository.flush.assert_awaited_once_with()
+
+
+def test_resume_unarchive_requeues_cancelled_parse_run() -> None:
+    service, repository, _, _ = make_service()
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_001/source.txt",
+        deleted_at=datetime.now(UTC),
+    )
+    run = ResumeParseRun(
+        parse_run_id="rprun_001",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status="cancelled",
+        attempt_count=2,
+        skill_review_mode="auto",
+        cleaning_result={"segments": []},
+        cleaned_content_hash="c" * 64,
+        model_name="test-model",
+        parser_version="resume-cleaner/1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="llm-resume-extractor/1.0.0",
+        extraction_fingerprint="b" * 64,
+        parsed_result={"skills": []},
+        overall_confidence=Decimal("0.8"),
+        warnings=["stale"],
+        input_tokens=10,
+        output_tokens=5,
+        latency_ms=20,
+        error_code="CANCELLED",
+        error_message="archived",
+        started_at=datetime.now(UTC),
+        finished_at=datetime.now(UTC),
+    )
+    repository.get_for_update = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=run)
+    repository.delete_run_skills = AsyncMock()
+
+    result = asyncio.run(service.unarchive(resume.resume_id))
+
+    assert result.status == "active"
+    assert run.status == "pending"
+    assert run.attempt_count == 2
+    assert run.cleaning_result is None
+    assert run.cleaned_content_hash is None
+    assert run.parsed_result is None
+    assert run.overall_confidence is None
+    assert run.warnings == []
+    assert run.input_tokens is None
+    assert run.output_tokens is None
+    assert run.latency_ms is None
+    assert run.error_code is None
+    assert run.error_message is None
+    assert run.locked_by is None
+    assert run.locked_until is None
+    assert run.started_at is None
+    assert run.finished_at is None
+    repository.get_latest_run.assert_awaited_once_with(
+        resume.resume_id,
+        for_update=True,
+    )
+    repository.delete_run_skills.assert_awaited_once_with(run.parse_run_id)
+
+
+@pytest.mark.parametrize("parse_status", ["pending", "running"])
+def test_resume_archive_completes_cancelled_parse_run(parse_status: str) -> None:
+    service, repository, _, _ = make_service()
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_001/source.txt",
+    )
+    run = ResumeParseRun(
+        parse_run_id="rprun_001",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status=parse_status,
+        attempt_count=1,
+        skill_review_mode="auto",
+        model_name="test-model",
+        parser_version="resume-cleaner/1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="llm-resume-extractor/1.0.0",
+        extraction_fingerprint="b" * 64,
+        warnings=[],
+        locked_by="worker_001" if parse_status == "running" else None,
+        locked_until=datetime.now(UTC) if parse_status == "running" else None,
+    )
+    repository.get_for_update = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=run)
+
+    result = asyncio.run(service.archive(resume.resume_id))
+
+    assert result.status == "archived"
+    assert run.status == "cancelled"
+    assert run.finished_at is not None
+    assert run.locked_by is None
+    assert run.locked_until is None
+    assert resume.deleted_at == run.finished_at
+    repository.get_latest_run.assert_awaited_once_with(
+        resume.resume_id,
+        for_update=True,
+    )
+    repository.flush.assert_awaited_once_with()
+
+
+def test_resume_delete_locks_active_record_before_removing_file() -> None:
+    service, repository, storage, session = make_service()
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_001/source.txt",
+    )
+    repository.get_for_update = AsyncMock(return_value=resume)
+    repository.hard_delete = AsyncMock()
+
+    asyncio.run(service.delete(resume.resume_id))
+
+    repository.get_for_update.assert_awaited_once_with(resume.resume_id)
+    repository.hard_delete.assert_awaited_once_with(resume)
+    storage.delete.assert_not_awaited()
+
+    asyncio.run(run_post_commit_callbacks(session))
+
+    storage.delete.assert_awaited_once_with(resume.object_key)
 
 
 def test_resume_service_unarchive_is_idempotent_for_active_resume() -> None:
@@ -993,6 +1218,7 @@ def test_resume_service_unarchive_is_idempotent_for_active_resume() -> None:
     result = asyncio.run(service.unarchive(resume.resume_id))
 
     assert result.status == "active"
+    repository.get_latest_run.assert_not_called()
     repository.flush.assert_not_awaited()
 
 

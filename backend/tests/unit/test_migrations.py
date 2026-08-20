@@ -16,7 +16,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260818_0040"]
+    assert script.get_heads() == ["20260819_0041"]
+    assert script.get_revision("20260819_0041").down_revision == "20260818_0040"
     assert script.get_revision("20260818_0040").down_revision == "20260817_0039"
     assert script.get_revision("20260817_0039").down_revision == "20260816_0038"
     assert script.get_revision("20260816_0038").down_revision == "20260816_0037"
@@ -64,6 +65,34 @@ def test_job_number_migration_backfills_and_protects_system_number() -> None:
     assert "op.alter_column(\"jobs\", \"job_number\", nullable=False)" in upgrade
     assert 'op.create_unique_constraint("uq_jobs_job_number"' in upgrade
     assert "job_number_seq" in upgrade
+
+
+def test_recommendation_aggregate_migration_backfills_children_and_is_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260819_0041_add_recommendation_aggregates.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.create_table(\n        "recommendations"' in upgrade
+    assert 'op.create_table(\n        "learning_paths"' in upgrade
+    assert "FROM recommendation_items" in upgrade
+    assert "FROM learning_path_steps" in upgrade
+    assert "requested_time_budget_weeks" in upgrade
+    assert "fk_recommendation_items_workspace_recommendation" in upgrade
+    assert "fk_learning_path_steps_workspace_path" in upgrade
+    assert downgrade.index(
+        '"fk_learning_path_steps_workspace_path"'
+    ) < downgrade.index('op.drop_table("learning_paths")')
+    assert downgrade.index(
+        '"fk_recommendation_items_workspace_recommendation"'
+    ) < downgrade.index('op.drop_table("recommendations")')
 
 
 def test_extraction_revision_migration_has_baseline_and_projection_state() -> None:

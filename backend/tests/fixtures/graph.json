@@ -1,0 +1,44 @@
+{
+  "graph_id": "graph_job_ai_application_engineer_v3",
+  "graph_version": "graph_v20260709_001",
+  "schema_version": "1.0.0",
+  "job_id": "job_ai_application_engineer",
+  "view": "skill",
+  "level": "skill_point",
+  "nodes": [
+    {
+      "node_id": "job_ai_application_engineer",
+      "node_type": "job",
+      "label": "AI 应用工程师",
+      "properties": {
+        "level": "junior",
+        "confidence": 0.91
+      }
+    },
+    {
+      "node_id": "skill_python",
+      "node_type": "skill",
+      "label": "Python",
+      "properties": {
+        "category": "software_development"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge_job_python",
+      "source": "job_ai_application_engineer",
+      "target": "skill_python",
+      "edge_type": "requires_skill",
+      "properties": {
+        "weight": 0.9,
+        "confidence": 0.94,
+        "evidence_ids": ["ev_001"]
+      }
+    }
+  ],
+  "legend": {
+    "job": "岗位",
+    "skill": "技能"
+  }
+}

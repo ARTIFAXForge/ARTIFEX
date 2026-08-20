@@ -127,7 +127,6 @@ export function EvidenceQualityPage({
         headingId="evidence-quality-heading"
         eyebrow="Evidence quality"
         title={report ? `${report.job_name}的证据质量` : '岗位证据质量'}
-        description="汇总证据治理策略的检查结果，保留未评估项，不把引用完整度当作事实正确率。"
         actions={(
           <button className="rw-button evidence-quality-back" type="button" onClick={onBack}>
             <ArrowLeft size={17} aria-hidden="true" />
