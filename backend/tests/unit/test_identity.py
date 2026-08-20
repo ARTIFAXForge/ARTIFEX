@@ -695,6 +695,88 @@ def test_bootstrap_credentials_are_deleted_only_after_database_commit(
     assert not credentials_path.exists()
 
 
+def test_complete_bootstrap_locks_email_before_account_lookup() -> None:
+    user = User(
+        user_id="usr_owner",
+        email="initial-owner@example.com",
+        email_normalized="initial-owner@example.com",
+        display_name="Initial Owner",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_owner",
+        user_id=user.user_id,
+        provider="local",
+        subject=user.email,
+    )
+    credential = LocalPasswordCredential(
+        identity_id=identity.identity_id,
+        password_hash=PasswordHasher().hash("owner-bootstrap-password"),
+        bootstrap=True,
+    )
+    bootstrap_session = AuthSession(
+        session_id="ses_bootstrap",
+        user_id=user.user_id,
+        token_hash="a" * 64,
+        csrf_token_hash="b" * 64,
+        bootstrap_restricted=True,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        last_seen_at=datetime.now(UTC),
+    )
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session = AsyncMock(return_value=bootstrap_session)
+    repository.get_local_login_by_user_id = AsyncMock(
+        return_value=LocalLoginRecord(user, identity, credential)
+    )
+    repository.lock_email_identity = AsyncMock()
+
+    async def lookup_after_email_lock(
+        email_normalized: str,
+        *,
+        for_update: bool = False,
+    ) -> None:
+        assert email_normalized == "owner@example.com"
+        assert for_update is True
+        repository.lock_email_identity.assert_awaited_once_with(email_normalized)
+        return None
+
+    repository.get_user_by_email = AsyncMock(side_effect=lookup_after_email_lock)
+    repository.list_user_workspaces = AsyncMock(
+        return_value=(
+            OrganizationWorkspaceRow(
+                organization=organization,
+                workspace=workspace,
+                role=WorkspaceRole.OWNER.value,
+            ),
+        )
+    )
+    service = AuthService(repository, PasswordHasher(), _settings())
+
+    asyncio.run(
+        service.complete_bootstrap(
+            session_id=bootstrap_session.session_id,
+            email="Owner@Example.COM",
+            password="new-owner-password",
+            display_name="Owner",
+            organization_name="Example Org",
+            workspace_name="Production",
+        )
+    )
+
+    repository.lock_email_identity.assert_awaited_once_with("owner@example.com")
+
+
 def test_login_rate_limiter_uses_shared_account_and_ip_buckets() -> None:
     repository = MagicMock(spec=LoginThrottleRepository)
     repository.reserve_attempt = AsyncMock(return_value=None)
