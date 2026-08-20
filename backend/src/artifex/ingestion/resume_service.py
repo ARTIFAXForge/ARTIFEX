@@ -146,10 +146,12 @@ class ResumeService:
                 )
             )
             await self._repository.flush()
-        except IntegrityError as error:
+        except BaseException as error:
             await self._session.rollback()
             await self._file_storage.delete(object_key)
-            raise ResumeConflictError from error
+            if isinstance(error, IntegrityError):
+                raise ResumeConflictError from error
+            raise
         return ResumeAcceptedResult(
             resume_id=resume_id,
             file_name=safe_name,

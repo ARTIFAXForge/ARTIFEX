@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resume_skills import unarchive_resume_skill
@@ -28,6 +29,7 @@ from artifex.extraction.resume import (
     calculate_experience_months,
 )
 from artifex.ingestion.resume_service import (
+    ResumeConflictError,
     ResumeDetailResult,
     ResumeFileTooLargeError,
     ResumeNotFoundError,
@@ -826,6 +828,36 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
         extractor_version=extractor.extractor_version,
     )
     repository.flush.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize(
+    ("database_error", "expected_error"),
+    [
+        (RuntimeError("database unavailable"), RuntimeError),
+        (
+            IntegrityError("INSERT", {}, Exception("duplicate")),
+            ResumeConflictError,
+        ),
+    ],
+)
+def test_service_removes_saved_resume_when_database_write_fails(
+    database_error: BaseException,
+    expected_error: type[BaseException],
+) -> None:
+    service, repository, storage, session = make_service()
+    repository.flush = AsyncMock(side_effect=database_error)
+
+    with pytest.raises(expected_error):
+        asyncio.run(
+            service.create(
+                file_name="candidate.txt",
+                declared_content_type="text/plain",
+                content=b"Python backend",
+            )
+        )
+
+    session.rollback.assert_awaited_once_with()
+    storage.delete.assert_awaited_once_with("resumes/resume_test/source.txt")
 
 
 def test_service_accepts_images_with_real_storage(tmp_path: Path) -> None:
