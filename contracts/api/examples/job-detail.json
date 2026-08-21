@@ -53,6 +53,14 @@
     "change_reason": "补充岗位技能证据",
     "confidence": 0.91,
     "version": 3,
+    "quality_scores": {
+      "evaluation_id": "jdeval_example_001",
+      "rubric_version": "jd_offline_rubric_v2.0",
+      "data_record_score": 88,
+      "content_quality_score": 81,
+      "extraction_evidence_score": 92,
+      "jd_quality_score": 85.9
+    },
     "created_at": "2026-07-09T09:00:00+08:00",
     "updated_at": "2026-07-09T10:30:00+08:00"
   },

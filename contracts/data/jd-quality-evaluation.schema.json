@@ -1,0 +1,572 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/jd-quality-evaluation.schema.json",
+  "$defs": {
+    "ContentQualityDimensionScores": {
+      "additionalProperties": false,
+      "properties": {
+        "b1_core_content_completeness": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B1 Core Content Completeness",
+          "type": "number"
+        },
+        "b2_responsibility_specificity": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B2 Responsibility Specificity",
+          "type": "number"
+        },
+        "b3_requirement_specificity": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B3 Requirement Specificity",
+          "type": "number"
+        },
+        "b4_internal_consistency": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B4 Internal Consistency",
+          "type": "number"
+        },
+        "b5_information_density": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B5 Information Density",
+          "type": "number"
+        },
+        "b6_extractability": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B6 Extractability",
+          "type": "number"
+        },
+        "b7_evidence_friendliness": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "B7 Evidence Friendliness",
+          "type": "number"
+        }
+      },
+      "required": [
+        "b1_core_content_completeness",
+        "b2_responsibility_specificity",
+        "b3_requirement_specificity",
+        "b4_internal_consistency",
+        "b5_information_density",
+        "b6_extractability",
+        "b7_evidence_friendliness"
+      ],
+      "title": "ContentQualityDimensionScores",
+      "type": "object"
+    },
+    "DataRecordDimensionScores": {
+      "additionalProperties": false,
+      "properties": {
+        "a1_raw_content_integrity": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "A1 Raw Content Integrity",
+          "type": "number"
+        },
+        "a2_source_metadata": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "A2 Source Metadata",
+          "type": "number"
+        },
+        "a3_time_and_version": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "A3 Time And Version",
+          "type": "number"
+        },
+        "a4_reproducibility": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "A4 Reproducibility",
+          "type": "number"
+        },
+        "a5_deduplication_and_lineage": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "A5 Deduplication And Lineage",
+          "type": "number"
+        }
+      },
+      "required": [
+        "a1_raw_content_integrity",
+        "a2_source_metadata",
+        "a3_time_and_version",
+        "a4_reproducibility",
+        "a5_deduplication_and_lineage"
+      ],
+      "title": "DataRecordDimensionScores",
+      "type": "object"
+    },
+    "ExtractionEvidenceDimensionScores": {
+      "additionalProperties": false,
+      "properties": {
+        "c1_evidence_reference_validity": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "C1 Evidence Reference Validity",
+          "type": "number"
+        },
+        "c2_semantic_support": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "C2 Semantic Support",
+          "type": "number"
+        },
+        "c3_relation_strength": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "C3 Relation Strength",
+          "type": "number"
+        },
+        "c4_entity_normalization": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "C4 Entity Normalization",
+          "type": "number"
+        },
+        "c5_schema_and_business_constraints": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "C5 Schema And Business Constraints",
+          "type": "number"
+        },
+        "c6_reproducibility": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "C6 Reproducibility",
+          "type": "number"
+        }
+      },
+      "required": [
+        "c1_evidence_reference_validity",
+        "c2_semantic_support",
+        "c3_relation_strength",
+        "c4_entity_normalization",
+        "c5_schema_and_business_constraints",
+        "c6_reproducibility"
+      ],
+      "title": "ExtractionEvidenceDimensionScores",
+      "type": "object"
+    },
+    "JobDuplicateAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "cluster_id": {
+          "title": "Cluster Id",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "CANONICAL_CONTENT",
+            "EXACT_CONTENT_DUPLICATE"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "representative": {
+          "title": "Representative",
+          "type": "boolean"
+        },
+        "lineage_root_id": {
+          "title": "Lineage Root Id",
+          "type": "string"
+        },
+        "content_novelty_score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Content Novelty Score",
+          "type": "number"
+        },
+        "independent_signal_weight": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Independent Signal Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cluster_id",
+        "relation",
+        "representative",
+        "lineage_root_id",
+        "content_novelty_score",
+        "independent_signal_weight"
+      ],
+      "title": "JobDuplicateAssessment",
+      "type": "object"
+    },
+    "JobObservedStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "observed_status": {
+          "enum": [
+            "unknown",
+            "active",
+            "inactive",
+            "closed"
+          ],
+          "title": "Observed Status",
+          "type": "string"
+        },
+        "status_observed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status Observed At"
+        },
+        "activity_estimate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Activity Estimate"
+        },
+        "current_active_count_eligible": {
+          "title": "Current Active Count Eligible",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "observed_status",
+        "status_observed_at",
+        "activity_estimate",
+        "current_active_count_eligible"
+      ],
+      "title": "JobObservedStatus",
+      "type": "object"
+    },
+    "JobQualityDimensionScores": {
+      "additionalProperties": false,
+      "properties": {
+        "data_record": {
+          "$ref": "#/$defs/DataRecordDimensionScores"
+        },
+        "content_quality": {
+          "$ref": "#/$defs/ContentQualityDimensionScores"
+        },
+        "extraction_evidence": {
+          "$ref": "#/$defs/ExtractionEvidenceDimensionScores"
+        }
+      },
+      "required": [
+        "data_record",
+        "content_quality",
+        "extraction_evidence"
+      ],
+      "title": "JobQualityDimensionScores",
+      "type": "object"
+    },
+    "JobQualityFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "enum": [
+            "A1_raw_content_integrity",
+            "A2_source_metadata",
+            "A3_time_and_version",
+            "A4_reproducibility",
+            "A5_deduplication_and_lineage",
+            "B1_core_content_completeness",
+            "B2_responsibility_specificity",
+            "B3_requirement_specificity",
+            "B4_internal_consistency",
+            "B5_information_density",
+            "B6_extractability",
+            "B7_evidence_friendliness",
+            "C1_evidence_reference_validity",
+            "C2_semantic_support",
+            "C3_relation_strength",
+            "C4_entity_normalization",
+            "C5_schema_and_business_constraints",
+            "C6_reproducibility"
+          ],
+          "title": "Dimension",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "minor",
+            "major",
+            "critical"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "message": {
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "pattern": "^seg_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "title": "Evidence Segment Ids",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "evidence_not_available": {
+          "title": "Evidence Not Available",
+          "type": "boolean"
+        },
+        "machine_reason_code": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Machine Reason Code"
+        },
+        "remediation": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remediation"
+        },
+        "source": {
+          "enum": [
+            "rule",
+            "llm"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dimension",
+        "severity",
+        "message",
+        "evidence_segment_ids",
+        "evidence_not_available",
+        "machine_reason_code",
+        "remediation",
+        "source"
+      ],
+      "title": "JobQualityFinding",
+      "type": "object"
+    },
+    "JobQualityScores": {
+      "additionalProperties": false,
+      "properties": {
+        "data_record_score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Data Record Score",
+          "type": "number"
+        },
+        "content_quality_score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Content Quality Score",
+          "type": "number"
+        },
+        "extraction_evidence_score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Extraction Evidence Score",
+          "type": "number"
+        },
+        "jd_quality_score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Jd Quality Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "data_record_score",
+        "content_quality_score",
+        "extraction_evidence_score",
+        "jd_quality_score"
+      ],
+      "title": "JobQualityScores",
+      "type": "object"
+    },
+    "JobQualityUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_extraction": {
+          "title": "Allow Extraction",
+          "type": "boolean"
+        },
+        "graph_eligibility": {
+          "title": "Graph Eligibility",
+          "type": "boolean"
+        },
+        "allow_formal_graph_publish": {
+          "title": "Allow Formal Graph Publish",
+          "type": "boolean"
+        },
+        "allow_ontology_expansion": {
+          "title": "Allow Ontology Expansion",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allow_extraction",
+        "graph_eligibility",
+        "allow_formal_graph_publish",
+        "allow_ontology_expansion"
+      ],
+      "title": "JobQualityUsage",
+      "type": "object"
+    },
+    "JobQualityVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "cleaning_schema_version": {
+          "title": "Cleaning Schema Version",
+          "type": "string"
+        },
+        "extraction_schema_version": {
+          "title": "Extraction Schema Version",
+          "type": "string"
+        },
+        "extractor_version": {
+          "title": "Extractor Version",
+          "type": "string"
+        },
+        "verifier_version": {
+          "title": "Verifier Version",
+          "type": "string"
+        },
+        "ontology_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ontology Version"
+        }
+      },
+      "required": [
+        "cleaning_schema_version",
+        "extraction_schema_version",
+        "extractor_version",
+        "verifier_version",
+        "ontology_version"
+      ],
+      "title": "JobQualityVersions",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "jd_id": {
+      "title": "Jd Id",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "rubric_version": {
+      "const": "jd_offline_rubric_v2.0",
+      "title": "Rubric Version",
+      "type": "string"
+    },
+    "score_scope": {
+      "const": "offline_snapshot",
+      "title": "Score Scope",
+      "type": "string"
+    },
+    "score_status": {
+      "const": "scored",
+      "title": "Score Status",
+      "type": "string"
+    },
+    "scores": {
+      "$ref": "#/$defs/JobQualityScores"
+    },
+    "dimension_scores": {
+      "$ref": "#/$defs/JobQualityDimensionScores"
+    },
+    "status": {
+      "$ref": "#/$defs/JobObservedStatus"
+    },
+    "duplicate": {
+      "$ref": "#/$defs/JobDuplicateAssessment"
+    },
+    "usage": {
+      "$ref": "#/$defs/JobQualityUsage"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/JobQualityFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Limitations",
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "versions": {
+      "$ref": "#/$defs/JobQualityVersions"
+    }
+  },
+  "required": [
+    "schema_version",
+    "jd_id",
+    "snapshot_id",
+    "rubric_version",
+    "score_scope",
+    "score_status",
+    "scores",
+    "dimension_scores",
+    "status",
+    "duplicate",
+    "usage",
+    "findings",
+    "limitations",
+    "versions"
+  ],
+  "title": "ARTIFEX JD Quality Evaluation",
+  "type": "object",
+  "description": "岗位解析完成后的单快照质量评测结果；分数范围为 0 到 100，综合分固定使用 30%/45%/25% 权重。"
+}

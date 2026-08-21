@@ -29,6 +29,7 @@ from artifex.storage.postgres.jobs import (
     JobSkillRow,
     JobSummaryRow,
 )
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 
 
@@ -67,6 +68,16 @@ class JobSkillResult:
 
 
 @dataclass(frozen=True, slots=True)
+class JobQualityScoreResult:
+    evaluation_id: str
+    rubric_version: str
+    data_record_score: float
+    content_quality_score: float
+    extraction_evidence_score: float
+    jd_quality_score: float
+
+
+@dataclass(frozen=True, slots=True)
 class JobDetailResult:
     job_id: str
     job_version_id: str
@@ -89,6 +100,7 @@ class JobDetailResult:
     updated_at: object
     job_number: str = ""
     note: str | None = None
+    quality_scores: JobQualityScoreResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,10 +201,12 @@ class JobService:
         session: AsyncSession,
         outbox_repository: OutboxRepository | None = None,
         job_number_generator: JobNumberGenerator | None = None,
+        quality_evaluation_repository: JobQualityEvaluationRepository | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._outbox_repository = outbox_repository
+        self._quality_evaluation_repository = quality_evaluation_repository
         self._job_number_generator = job_number_generator or JobNumberGenerator(
             session
         )
@@ -307,6 +321,22 @@ class JobService:
 
         core_responsibilities = [r.content for r in version.responsibilities]
         application_scenarios = [s.content for s in version.scenarios]
+        quality_scores = None
+        if self._quality_evaluation_repository is not None:
+            evaluation = await self._quality_evaluation_repository.get_latest_for_job_version(
+                version.job_version_id
+            )
+            if evaluation is not None:
+                quality_scores = JobQualityScoreResult(
+                    evaluation_id=evaluation.evaluation_id,
+                    rubric_version=evaluation.rubric_version,
+                    data_record_score=float(evaluation.data_record_score),
+                    content_quality_score=float(evaluation.content_quality_score),
+                    extraction_evidence_score=float(
+                        evaluation.extraction_evidence_score
+                    ),
+                    jd_quality_score=float(evaluation.jd_quality_score),
+                )
 
         return JobDetailResult(
             job_id=job.job_id,
@@ -334,6 +364,7 @@ class JobService:
             updated_at=job.updated_at,
             job_number=job.job_number,
             note=job.note,
+            quality_scores=quality_scores,
         )
 
     async def create_draft(

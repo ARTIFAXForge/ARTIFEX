@@ -99,6 +99,16 @@ class ImportTaskPageResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ImportTaskItemQualityScoresResult:
+    evaluation_id: str
+    rubric_version: str
+    data_record_score: float
+    content_quality_score: float
+    extraction_evidence_score: float
+    jd_quality_score: float
+
+
+@dataclass(frozen=True, slots=True)
 class ImportTaskItemResult:
     item_id: int
     raw_posting_id: str | None
@@ -109,6 +119,7 @@ class ImportTaskItemResult:
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    quality_scores: ImportTaskItemQualityScoresResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +438,22 @@ class ImportService:
                     error_message=item.error_message,
                     created_at=item.created_at,
                     updated_at=item.updated_at,
+                    quality_scores=(
+                        ImportTaskItemQualityScoresResult(
+                            evaluation_id=item.quality_scores.evaluation_id,
+                            rubric_version=item.quality_scores.rubric_version,
+                            data_record_score=item.quality_scores.data_record_score,
+                            content_quality_score=(
+                                item.quality_scores.content_quality_score
+                            ),
+                            extraction_evidence_score=(
+                                item.quality_scores.extraction_evidence_score
+                            ),
+                            jd_quality_score=item.quality_scores.jd_quality_score,
+                        )
+                        if item.quality_scores is not None
+                        else None
+                    ),
                 )
                 for item in items
             ],

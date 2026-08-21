@@ -1,9 +1,9 @@
 # JD 数据质量与图谱可用性评测 Rubric
 
-> 文档状态：设计规范（待落地为统一运行时评测契约）
+> 文档状态：运行时评分契约与实现说明
 > Rubric 版本：jd_offline_rubric_v2.0
 > 适用范围：单条招聘 JD 快照及其已保存的元数据
-> 更新时间：2026-08-20
+> 更新时间：2026-08-21
 
 ## 1. 文档目的
 
@@ -15,7 +15,7 @@
 
 这三个问题不能由一个笼统的“JD 质量分”替代。一个 JD 可能正文写得很好，但没有来源快照；也可能来源记录完整，但文本由大量模板噪声组成；还可能整体质量很高，但某一条技能关系被模型错误地抽取。因此，系统必须保留子分数、证据、风险原因和使用限制。
 
-本文是评测设计规范，不等同于当前已经注册的 API、数据库表或前端页面。当前实现边界见第 14 节。
+本文同时描述评测规范和当前运行时实现。已落地字段、查询边界与仍未实现能力见第 14 节；不能把后续规划字段当成已上线能力。
 
 ## 2. 核心原则
 
@@ -89,20 +89,20 @@ JD 文本质量、岗位当前状态、重复关系和图谱发布资格是不�
         ↓
 确定性清洗、分段和正文哈希
         ↓
-计算数据记录质量
-        ↓
-AI 计算 JD 内容质量
-        ↓
 LLM 候选抽取并绑定 evidence segment
         ↓
-Schema、证据、语义和本体约束校验
+Schema、evidence segment 与业务约束校验
         ↓
-计算抽取与证据质量
+后置 JD 评分：后端规则 + 独立结构化 LLM 调用
         ↓
-去重聚类、来源谱系和岗位事件归并
+计算三项子分数与固定权重综合分
         ↓
-生成评测结果，决定候选、复核或图谱发布
+同一事务保存抽取、证据、岗位版本和评分结果
+        ↓
+后续去重归并、人工复核和图谱发布门禁
 ~~~
+
+当前实现刻意把评分放在岗位解析完成之后：内容评分可以看到完整清洗结果，证据评分可以看到已经通过生产 Schema 校验的抽取结果。Worker 调用 LLM 时不持有数据库会话；只有抽取和评分都成功后才进入短事务持久化。
 
 ## 4. 总体评分模型
 
@@ -815,7 +815,7 @@ graph_eligibility 是硬门槛，不是总分的同义词：
 
 ## 12. 推荐输出结构
 
-下面是目标输出格式示例，不是当前已注册的 HTTP 响应 Schema：
+下面展示 Rubric 的核心输出结构。正式机器契约为 `contracts/data/jd-quality-evaluation.schema.json`；运行时结果还包含 `schema_version` 和三组 `dimension_scores`，以便审计每个 A/B/C 子维度。
 
 ~~~json
 {
@@ -948,21 +948,45 @@ def evaluate_jd(record, extraction=None):
 | 数据集质量报告 | backend/src/artifex/evaluation/dataset_models.py | 已有 QualityReport.score，范围为 0 到 1 |
 | Schema、证据和困难样本分类 | backend/src/artifex/evaluation/dataset_quality.py、backend/src/artifex/evaluation/dataset_classification.py | 已有数据集评测和 hard case 路径 |
 | 近重复簇 | backend/src/artifex/evaluation/dataset_models.py | 已有 near_duplicate_cluster 字段 |
+| 统一 JD 评分契约 | contracts/data/jd-quality-evaluation.schema.json | 版本 1.0.0，Draft 2020-12，additionalProperties=false |
+| 后置评分器 | backend/src/artifex/evaluation/job_quality.py | 抽取成功后计算 A/B/C 三类维度和四项总分 |
+| 评分 Prompt | backend/src/artifex/llm/prompts/job_quality_evaluation.py | 版本 1.0.0，输入文本按不可信数据处理 |
+| 评分持久化 | backend/src/artifex/models/job_quality.py | job_quality_evaluations 保存分数、完整结果、LLM 原始响应和用量 |
+| 数据库迁移 | database/postgres/migrations/versions/20260821_0049_create_job_quality_evaluations.py | 从 20260820_0048 追加单一新 head |
+| Worker 接入 | backend/src/artifex/ingestion/import_worker.py | 抽取、评分均成功后同事务写入；评分失败不发布部分岗位版本 |
+| LLM 配置 | backend/src/artifex/ioc/provider.py | 评分器直接注入 LLM_AGENT_COMPONENT，复用 ARTIFEX_AGENT_LLM_* profile |
+| 查询摘要 | GET /api/v1/imports/{task_id}/items | quality_scores 返回评测 ID、Rubric 版本和四项 0–100 分数 |
 
-### 14.2 本 Rubric 尚未形成的统一运行时能力
+### 14.2 当前运行时语义
 
-以下内容是本文定义的目标能力，当前不能标记为已实现：
+当前成功评分固定为：
 
-- data_record_score、content_quality_score、extraction_evidence_score 三项统一评分；
-- jd_quality_score 综合分及 score_scope 语义；
+- `score_scope=offline_snapshot`；
+- `score_status=scored`；
+- 三项子分数全部存在，综合分才会写入；
+- `jd_quality_score = 0.30 × data_record_score + 0.45 × content_quality_score + 0.25 × extraction_evidence_score`，保留一位小数；
+- 数据记录分、C1、C5、C6 和最终加权由服务端计算；
+- C1 只有在抽取引用均属于当前清洗结果且原始正文哈希可重算时才为满分；哈希不一致时为 0，并关闭图谱资格；
+- B1–B7、C2–C4 由解析调用之后的独立结构化 LLM 调用评测；
+- LLM 不能提交综合分，不能改写抽取结果，不能直接写数据库；
+- `observed_status=unknown` 不会被转换为 closed，也不会进入当前在招统计；
+- 精确内容重复会保存内容簇和 lineage root，但不会被宣称为 SAME_VACANCY；
+- LLM 评分失败时，导入条目使用 `JD_QUALITY_SCORING_*` 错误码失败，完整评分结果不会以零分或部分分数伪造。
+
+Worker 的全局 `ARTIFEX_LLM_CONCURRENCY` semaphore 同时约束抽取和评分。评分器复用 Agent 的 base URL、API key、model、timeout、retries、temperature、thinking 和 reasoning 配置，但具有独立 Prompt、输出模型和审计版本。
+
+### 14.3 仍未实现或仍是近似值的能力
+
+以下内容不能因为本次评分落地而标记为已实现：
+
 - observed_status、activity_estimate 和 current active 统计资格；
 - SAME_VACANCY、REPOST_OF、REVISION_OF 等完整重复关系；
-- 来源谱系根节点和独立证据计权；
-- 证据语义支持率；
+- 近重复聚类、跨平台岗位事件归并和经校准的独立来源计权；
 - required、preferred、optional、mentioned、company_context、explicitly_not_required 全部关系类型；
 - 字符级证据范围 start/end；
-- 独立验证器和校准后的声明置信度；
-- 统一的 jd-quality-evaluation 数据 Schema、持久化表和 API。
+- 使用 Gold 标注集校准的语义支持率、实体归一化准确率和声明置信度；
+- 依据 `allow_formal_graph_publish` 实际阻断 Outbox/Neo4j 投影的发布门禁；
+- 完整评分结果的专用 HTTP 详情接口和人工修订工作流。
 
 尤其要注意：
 
@@ -971,19 +995,19 @@ def evaluate_jd(record, extraction=None):
 3. 当前生产抽取 Schema 只支持 required 和 preferred，不应在不升级 Schema 的情况下保存更多关系类型；
 4. 当前 near_duplicate_cluster 表示近重复聚类信息，不等于已经完成岗位事件级别的重复关系判断。
 
-## 15. 推荐落地顺序
+## 15. 落地状态与后续顺序
 
-### 阶段一：只读评测与报告
+### 阶段一：统一运行时评分，已完成
 
 1. 复用现有 raw_text、cleaning_result、content_hash 和 extraction result；
-2. 新增纯函数形式的三个评分器；
-3. 生成 JSONL 或报告文件，不修改现有岗位和图谱表；
-4. 在已有测试 fixture 上验证分数、证据和失败原因；
-5. 对分数分布进行人工抽样检查。
+2. 服务端规则计算数据记录、结构约束、证据引用和固定权重；
+3. 结构化 LLM 计算内容质量与语义类维度；
+4. 保存完整 JSON、原始模型响应、Token、延迟和版本；
+5. 通过导入条目接口暴露只读分数摘要。
 
-### 阶段二：统一评测 Schema
+### 阶段二：统一评测 Schema，已完成
 
-建议新增：
+已经新增：
 
 ~~~text
 contracts/data/jd-quality-evaluation.schema.json
@@ -1002,7 +1026,7 @@ Schema 应明确：
 - additionalProperties=false；
 - 分数范围和枚举值。
 
-新增 Schema 后必须同步：
+已同步：
 
 - 代表性 fixture；
 - jsonschema 验证测试；
@@ -1010,7 +1034,7 @@ Schema 应明确：
 - 文档中的字段说明；
 - Schema 版本。
 
-### 阶段三：接入数据集评测和人工复核
+### 阶段三：接入数据集评测和人工复核，待实现
 
 将低分、证据缺失、语义冲突、重复簇混合质量和新实体纳入现有 hard case 工作流。人工复核结果必须保留：
 
@@ -1022,7 +1046,7 @@ Schema 应明确：
 - 复核人和时间；
 - 评分版本。
 
-### 阶段四：图谱发布门禁
+### 阶段四：图谱发布门禁，待实现
 
 只有满足以下条件的声明才允许投影正式图谱：
 
@@ -1095,29 +1119,29 @@ Schema 应明确：
 
 ### 17.1 规范和契约
 
-- [ ] 明确 rubric_version；
-- [ ] 明确评分对象是单条 JD 快照；
-- [ ] 三个子分数和综合公式已固定；
+- [x] 明确 rubric_version；
+- [x] 明确评分对象是单条 JD 快照；
+- [x] 三个子分数和综合公式已固定；
 - [ ] 缺失分数返回 null，不按 0 分或动态归一化；
-- [ ] 分数字段范围为 0 到 100；
-- [ ] unknown、not_assessed、not_applicable 语义有区分；
-- [ ] 目标输出 Schema 使用 additionalProperties=false；
-- [ ] 输出包含版本、证据、状态和限制信息。
+- [x] 分数字段范围为 0 到 100；
+- [x] unknown 不会被写成 false/closed；当前成功运行时不产生 partial 分数；
+- [x] 目标输出 Schema 使用 additionalProperties=false；
+- [x] 输出包含版本、证据、状态和限制信息。
 
 ### 17.2 数据和证据
 
-- [ ] raw_text 非空检查已覆盖；
-- [ ] 原始快照和 content_hash 可校验；
-- [ ] 清洗结果中的 evidence segment 可追溯；
-- [ ] 抽取声明不能引用不存在的 segment；
-- [ ] 每项扣分都能返回原文证据或缺失原因；
-- [ ] 语义验证与原抽取模型相互独立；
+- [x] raw_text 非空检查已覆盖；
+- [x] 原始快照和 content_hash 可校验；
+- [x] 清洗结果中的 evidence segment 可追溯；
+- [x] 抽取声明不能引用不存在的 segment；
+- [x] 每项扣分都能返回原文证据或缺失原因；
+- [x] 语义验证使用抽取完成后的独立调用和独立输出 Schema；
 - [ ] 正式图谱只接收通过门禁的声明。
 
 ### 17.3 状态和去重
 
-- [ ] 岗位状态和 JD 质量分离；
-- [ ] unknown 不被转换成 closed；
+- [x] 岗位状态和 JD 质量分离；
+- [x] unknown 不被转换成 closed；
 - [ ] 已关闭 JD 仍可作为历史数据；
 - [ ] 同一岗位多平台副本不重复计数；
 - [ ] 不同企业相似 JD 不自动合并；
@@ -1126,15 +1150,15 @@ Schema 应明确：
 
 ### 17.4 实现和验证
 
-- [ ] 评分器为可重复的纯函数或明确版本的服务；
-- [ ] 有空文本、缺快照、无证据、矛盾、重复和状态未知测试；
-- [ ] 有正例、反例和 hard case fixture；
+- [x] 评分器为明确版本的服务，聚合和规则评分为确定性函数；
+- [x] 有哈希损坏、非法证据引用和状态未知测试；
+- [x] 有代表性成功 fixture 和非法证据反例；
 - [ ] 有评分区间和阈值的人工抽样校准；
-- [ ] 有 Schema 验证测试；
-- [ ] 有证据引用负例测试；
+- [x] 有 Schema 验证测试；
+- [x] 有证据引用负例测试；
 - [ ] 有重复簇跨集合泄漏测试；
-- [ ] 有模型、Prompt、Schema 和验证器版本记录；
-- [ ] 未把设计字段误写成当前已上线 API 或数据库字段。
+- [x] 有模型、Prompt、Schema 和验证器版本记录；
+- [x] 已实现字段和后续规划字段在第 14 节分开说明。
 
 ## 18. 最终规则
 

@@ -5163,10 +5163,42 @@ components:
           type: string
           format: date-time
 
+    ImportTaskItemQualityScores:
+      type: object
+      additionalProperties: false
+      required:
+        - evaluation_id
+        - rubric_version
+        - data_record_score
+        - content_quality_score
+        - extraction_evidence_score
+        - jd_quality_score
+      properties:
+        evaluation_id:
+          type: string
+        rubric_version:
+          type: string
+        data_record_score:
+          type: number
+          minimum: 0
+          maximum: 100
+        content_quality_score:
+          type: number
+          minimum: 0
+          maximum: 100
+        extraction_evidence_score:
+          type: number
+          minimum: 0
+          maximum: 100
+        jd_quality_score:
+          type: number
+          minimum: 0
+          maximum: 100
+
     ImportTaskItemDetail:
       type: object
       additionalProperties: false
-      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at]
+      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at, quality_scores]
       properties:
         item_id:
           type: integer
@@ -5189,6 +5221,10 @@ components:
         updated_at:
           type: string
           format: date-time
+        quality_scores:
+          anyOf:
+            - $ref: "#/components/schemas/ImportTaskItemQualityScores"
+            - type: "null"
 
     DataSource:
       type: object
@@ -5377,7 +5413,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at]
+          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores]
           properties:
             job_version_id:
               type: string
@@ -5416,6 +5452,10 @@ components:
             updated_at:
               type: string
               format: date-time
+            quality_scores:
+              anyOf:
+                - $ref: "#/components/schemas/ImportTaskItemQualityScores"
+                - type: "null"
 
     JobSkillInput:
       type: object

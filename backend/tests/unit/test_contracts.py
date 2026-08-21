@@ -871,6 +871,45 @@ def test_job_cleaning_result_matches_intermediate_schema() -> None:
     assert not list(validator.iter_errors(result))
 
 
+def test_jd_quality_fixture_matches_post_extraction_schema() -> None:
+    from artifex.evaluation import JobQualityEvaluationResult
+
+    schema = load_json(DATA_CONTRACTS / "jd-quality-evaluation.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/jd_quality_evaluation.json")
+
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    assert not list(validator.iter_errors(result))
+    JobQualityEvaluationResult.model_validate(result)
+    assert set(schema["properties"]) == set(
+        JobQualityEvaluationResult.model_fields
+    )
+    assert set(schema["required"]) == {
+        name
+        for name, field in JobQualityEvaluationResult.model_fields.items()
+        if field.is_required()
+    }
+
+
+def test_jd_quality_contract_keeps_fixed_weighted_score_semantics() -> None:
+    schema = load_json(DATA_CONTRACTS / "jd-quality-evaluation.schema.json")
+    result = load_json(ROOT / "backend/tests/fixtures/jd_quality_evaluation.json")
+    scores = result["scores"]
+
+    expected = round(
+        0.30 * scores["data_record_score"]
+        + 0.45 * scores["content_quality_score"]
+        + 0.25 * scores["extraction_evidence_score"],
+        1,
+    )
+
+    assert scores["jd_quality_score"] == expected
+    assert schema["properties"]["score_scope"]["const"] == "offline_snapshot"
+    assert schema["properties"]["score_status"]["const"] == "scored"
+    assert schema["additionalProperties"] is False
+
+
 def test_graph_fixture_matches_shared_data_schema() -> None:
     schema = load_json(DATA_CONTRACTS / "graph.schema.json")
     result = load_json(ROOT / "backend/tests/fixtures/graph.json")

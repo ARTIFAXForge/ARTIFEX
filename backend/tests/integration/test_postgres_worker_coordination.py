@@ -1002,6 +1002,7 @@ def test_postgres_terminal_transition_enqueues_resolution_once() -> None:
                 worker_session,  # type: ignore[arg-type]
                 MagicMock(),
                 settings,
+                quality_evaluator=MagicMock(),
                 import_repository_factory=BarrierImportTaskRepository,
                 skill_resolution_notifier=notifier,
             )

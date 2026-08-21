@@ -12,7 +12,7 @@ from artifex.api.schemas.archive import (
     UnarchiveData,
     UnarchiveResponse,
 )
-from artifex.api.schemas.data_source import ErrorResponse
+from artifex.api.schemas.data_source import ErrorResponse, ImportTaskItemQualityScores
 from artifex.api.schemas.field import FieldCode
 from artifex.api.schemas.job import (
     CreateJobRequest,
@@ -307,6 +307,18 @@ async def get_job(
         ],
         created_at=result.created_at,
         updated_at=result.updated_at,
+        quality_scores=(
+            ImportTaskItemQualityScores(
+                evaluation_id=result.quality_scores.evaluation_id,
+                rubric_version=result.quality_scores.rubric_version,
+                data_record_score=result.quality_scores.data_record_score,
+                content_quality_score=result.quality_scores.content_quality_score,
+                extraction_evidence_score=result.quality_scores.extraction_evidence_score,
+                jd_quality_score=result.quality_scores.jd_quality_score,
+            )
+            if result.quality_scores is not None
+            else None
+        ),
     )
     return api_success(data.model_dump(mode="json"))
 

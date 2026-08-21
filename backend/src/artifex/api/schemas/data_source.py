@@ -157,6 +157,15 @@ class ImportTaskListResponse(BaseModel):
     meta: ApiMeta
 
 
+class ImportTaskItemQualityScores(BaseModel):
+    evaluation_id: str
+    rubric_version: str
+    data_record_score: float = Field(ge=0, le=100)
+    content_quality_score: float = Field(ge=0, le=100)
+    extraction_evidence_score: float = Field(ge=0, le=100)
+    jd_quality_score: float = Field(ge=0, le=100)
+
+
 class ImportTaskItemDetail(BaseModel):
     item_id: int = Field(ge=1)
     raw_posting_id: str | None
@@ -167,6 +176,7 @@ class ImportTaskItemDetail(BaseModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    quality_scores: ImportTaskItemQualityScores | None
 
 
 class ImportTaskItemPage(BaseModel):

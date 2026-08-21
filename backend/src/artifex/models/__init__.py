@@ -50,6 +50,7 @@ from artifex.models.extraction import (
 from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
@@ -183,6 +184,7 @@ __all__ = [
     "JobSkillEvidence",
     "JobVersion",
     "JobVersionSkill",
+    "JobQualityEvaluation",
     "Skill",
     "SkillAlias",
     "SkillPairReviewRecord",

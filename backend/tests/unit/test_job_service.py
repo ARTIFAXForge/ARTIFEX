@@ -36,6 +36,7 @@ from artifex.ontology.job_service import (
     JobNumberGenerator,
     JobNotFoundError,
     JobPageResult,
+    JobQualityScoreResult,
     JobService,
     JobSkillInput,
     JobSkillResult,
@@ -50,6 +51,7 @@ from artifex.storage.postgres.jobs import (
     JobSkillRow,
     JobSummaryRow,
 )
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 
 
 NOW = datetime(2026, 7, 28, 8, 30, tzinfo=UTC)
@@ -199,6 +201,14 @@ def make_detail_result() -> JobDetailResult:
         preferred_skills=[],
         created_at=NOW,
         updated_at=NOW,
+        quality_scores=JobQualityScoreResult(
+            evaluation_id="jdeval_job_001",
+            rubric_version="jd_offline_rubric_v2.0",
+            data_record_score=88.0,
+            content_quality_score=81.0,
+            extraction_evidence_score=92.0,
+            jd_quality_score=85.9,
+        ),
     )
 
 
@@ -278,6 +288,17 @@ def test_service_maps_repository_skill_row() -> None:
 
 def test_service_get_detail_maps_skills_and_child_lists() -> None:
     repository = MagicMock(spec=JobRepository)
+    quality_repository = MagicMock(spec=JobQualityEvaluationRepository)
+    quality_repository.get_latest_for_job_version = AsyncMock(
+        return_value=SimpleNamespace(
+            evaluation_id="jdeval_job_001",
+            rubric_version="jd_offline_rubric_v2.0",
+            data_record_score=Decimal("88.00"),
+            content_quality_score=Decimal("81.00"),
+            extraction_evidence_score=Decimal("92.00"),
+            jd_quality_score=Decimal("85.90"),
+        )
+    )
     version = SimpleNamespace(
         job_version_id="jv_ai_platform_2",
         job_name="AI 平台工程师",
@@ -320,7 +341,11 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     )
 
     result = asyncio.run(
-        JobService(repository, MagicMock()).get_detail("job_ai_platform")
+        JobService(
+            repository,
+            MagicMock(),
+            quality_evaluation_repository=quality_repository,
+        ).get_detail("job_ai_platform")
     )
 
     assert result.version == 2
@@ -335,6 +360,17 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.required_skills[0].evidence_ids == ["evidence_python"]
     assert result.preferred_skills[0].skill_name == ""
     assert result.preferred_skills[0].evidence_ids == ["evidence_communication"]
+    assert result.quality_scores == JobQualityScoreResult(
+        evaluation_id="jdeval_job_001",
+        rubric_version="jd_offline_rubric_v2.0",
+        data_record_score=88.0,
+        content_quality_score=81.0,
+        extraction_evidence_score=92.0,
+        jd_quality_score=85.9,
+    )
+    quality_repository.get_latest_for_job_version.assert_awaited_once_with(
+        "jv_ai_platform_2"
+    )
 
 
 def test_service_get_detail_rejects_unknown_job() -> None:

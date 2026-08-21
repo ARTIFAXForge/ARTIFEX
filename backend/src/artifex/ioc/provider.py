@@ -49,6 +49,7 @@ from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
+from artifex.evaluation import JobQualityEvaluator
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
@@ -122,6 +123,7 @@ from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.post_commit import (
@@ -539,6 +541,13 @@ class AppProvider(Provider):
         return JobRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_quality_evaluation_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobQualityEvaluationRepository:
+        return JobQualityEvaluationRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_outbox_repository(
         self,
         session: AsyncSession,
@@ -704,8 +713,14 @@ class AppProvider(Provider):
         repository: JobRepository,
         session: AsyncSession,
         outbox_repository: OutboxRepository,
+        quality_evaluation_repository: JobQualityEvaluationRepository,
     ) -> JobService:
-        return JobService(repository, session, outbox_repository)
+        return JobService(
+            repository,
+            session,
+            outbox_repository,
+            quality_evaluation_repository=quality_evaluation_repository,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_matching_service(
@@ -791,6 +806,17 @@ class AppProvider(Provider):
         return JobPostingExtractor(llm_runtime, settings)
 
     @provide(scope=Scope.APP)
+    def provide_job_quality_evaluator(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+        settings: Settings,
+    ) -> JobQualityEvaluator:
+        return JobQualityEvaluator(llm_runtime, settings)
+
+    @provide(scope=Scope.APP)
     def provide_resume_extractor(
         self,
         llm_runtime: Annotated[
@@ -836,6 +862,7 @@ class AppProvider(Provider):
         self,
         session_factory: AsyncSessionFactory,
         extractor: JobPostingExtractor,
+        quality_evaluator: JobQualityEvaluator,
         settings: Settings,
         skill_resolution_worker: SkillResolutionWorker,
         llm_capacity_limiter: LLMCapacityLimiter,
@@ -847,6 +874,7 @@ class AppProvider(Provider):
             session_factory,
             extractor,
             settings,
+            quality_evaluator=quality_evaluator,
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
             extraction_revision_service_factory=extraction_revision_service_factory,

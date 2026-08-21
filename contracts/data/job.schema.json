@@ -25,7 +25,8 @@
     "application_scenarios",
     "version",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "quality_scores"
   ],
   "properties": {
     "job_id": {
@@ -142,9 +143,59 @@
     },
     "version": {
       "type": "integer"
+    },
+    "quality_scores": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/job_quality_scores"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
+    "job_quality_scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evaluation_id",
+        "rubric_version",
+        "data_record_score",
+        "content_quality_score",
+        "extraction_evidence_score",
+        "jd_quality_score"
+      ],
+      "properties": {
+        "evaluation_id": {
+          "type": "string"
+        },
+        "rubric_version": {
+          "type": "string"
+        },
+        "data_record_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "content_quality_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "extraction_evidence_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "jd_quality_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
     "job_skill": {
       "type": "object",
       "additionalProperties": false,

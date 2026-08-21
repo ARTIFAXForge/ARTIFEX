@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
-from artifex.api.schemas.data_source import ApiMeta
+from artifex.api.schemas.data_source import ApiMeta, ImportTaskItemQualityScores
 from artifex.api.schemas.field import FieldCode
 from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
@@ -81,6 +81,7 @@ class JobDetail(BaseModel):
     preferred_skills: list[JobSkill]
     created_at: datetime
     updated_at: datetime
+    quality_scores: ImportTaskItemQualityScores | None
 
 
 class JobDetailResponse(BaseModel):

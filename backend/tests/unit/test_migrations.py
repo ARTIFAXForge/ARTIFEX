@@ -10,6 +10,7 @@ from sqlalchemy.schema import CreateTable
 from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
 from artifex.models.matching import MatchResult
+from artifex.models.job_quality import JobQualityEvaluation
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -109,6 +110,41 @@ def test_job_search_migration_adds_indexed_fuzzy_and_relation_paths() -> None:
     assert "ix_job_version_skills_skill_workspace_lookup" in source
     assert "ix_graph_projection_states_workspace_freshness" in source
     assert "DROP EXTENSION" not in source
+
+
+def test_job_quality_migration_persists_scores_provenance_and_raw_output() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260821_0049_create_job_quality_evaluations.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.create_table(\n        "job_quality_evaluations"' in upgrade
+    assert "uq_job_quality_evaluations_snapshot_extraction_rubric" in upgrade
+    assert "data_record_score" in upgrade
+    assert "content_quality_score" in upgrade
+    assert "extraction_evidence_score" in upgrade
+    assert "jd_quality_score" in upgrade
+    assert "llm_assessment" in upgrade
+    assert "evaluation_result" in upgrade
+    assert "raw_response" in upgrade
+    assert "ck_job_quality_evaluations_usage" in upgrade
+    assert 'op.drop_table("job_quality_evaluations")' in downgrade
+
+    ddl = str(
+        CreateTable(JobQualityEvaluation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "NUMERIC(5, 2)" in ddl
+    assert "jd_quality_score >= 0 AND jd_quality_score <= 100" in ddl
+    assert "input_tokens >= 0 AND output_tokens >= 0 AND latency_ms >= 0" in ddl
 
 
 def test_match_result_status_check_uses_persisted_enum_values() -> None:

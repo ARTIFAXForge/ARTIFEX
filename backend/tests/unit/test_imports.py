@@ -411,6 +411,7 @@ def test_repository_lists_failed_import_items_with_error_details() -> None:
             error_message="模型输出超过最大重试次数",
             created_at=now,
             updated_at=now,
+            evaluation_id=None,
         )
     ]
     session.execute = AsyncMock(return_value=query_result)
@@ -442,6 +443,7 @@ def test_repository_lists_failed_import_items_with_error_details() -> None:
     page_query = session.execute.await_args.args[0]
     assert "import_task_items.status" in str(count_query)
     assert "LEFT OUTER JOIN raw_job_postings" in str(page_query)
+    assert "LATERAL" in str(page_query)
     assert ImportItemStatus.FAILED.value in page_query.compile().params.values()
     assert page_query._offset_clause.value == 1
     assert page_query._limit_clause.value == 1
@@ -840,6 +842,7 @@ def test_list_import_task_items_endpoint_returns_failure_details() -> None:
         "error_message": "模型输出超过最大重试次数",
         "created_at": now.isoformat().replace("+00:00", "Z"),
         "updated_at": now.isoformat().replace("+00:00", "Z"),
+        "quality_scores": None,
     }
     service.list_task_items.assert_awaited_once_with(
         "task_import_001",

@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0.0",
+  "jd_id": "job_001",
+  "snapshot_id": "raw_job_001",
+  "rubric_version": "jd_offline_rubric_v2.0",
+  "score_scope": "offline_snapshot",
+  "score_status": "scored",
+  "scores": {
+    "data_record_score": 83.0,
+    "content_quality_score": 88.5,
+    "extraction_evidence_score": 94.0,
+    "jd_quality_score": 88.2
+  },
+  "dimension_scores": {
+    "data_record": {
+      "a1_raw_content_integrity": 100.0,
+      "a2_source_metadata": 100.0,
+      "a3_time_and_version": 60.0,
+      "a4_reproducibility": 100.0,
+      "a5_deduplication_and_lineage": 55.0
+    },
+    "content_quality": {
+      "b1_core_content_completeness": 80.0,
+      "b2_responsibility_specificity": 90.0,
+      "b3_requirement_specificity": 85.0,
+      "b4_internal_consistency": 100.0,
+      "b5_information_density": 90.0,
+      "b6_extractability": 95.0,
+      "b7_evidence_friendliness": 85.0
+    },
+    "extraction_evidence": {
+      "c1_evidence_reference_validity": 100.0,
+      "c2_semantic_support": 95.0,
+      "c3_relation_strength": 90.0,
+      "c4_entity_normalization": 85.0,
+      "c5_schema_and_business_constraints": 100.0,
+      "c6_reproducibility": 80.0
+    }
+  },
+  "status": {
+    "observed_status": "unknown",
+    "status_observed_at": null,
+    "activity_estimate": null,
+    "current_active_count_eligible": false
+  },
+  "duplicate": {
+    "cluster_id": "content_sha256:dc94efbbac699a9ac77bf89e688924bbe09aa357e075bb0cdb6d7f2a83728c7d",
+    "relation": "CANONICAL_CONTENT",
+    "representative": true,
+    "lineage_root_id": "raw_job_001",
+    "content_novelty_score": 1.0,
+    "independent_signal_weight": 1.0
+  },
+  "usage": {
+    "allow_extraction": true,
+    "graph_eligibility": true,
+    "allow_formal_graph_publish": true,
+    "allow_ontology_expansion": false
+  },
+  "findings": [
+    {
+      "dimension": "A3_time_and_version",
+      "severity": "info",
+      "message": "当前快照未单独保存 first_seen_at 与 last_seen_at。",
+      "evidence_segment_ids": [],
+      "evidence_not_available": true,
+      "machine_reason_code": "FIRST_LAST_SEEN_NOT_TRACKED",
+      "remediation": "采集侧补充首次和最近观测时间，并保留刷新记录。",
+      "source": "rule"
+    },
+    {
+      "dimension": "A5_deduplication_and_lineage",
+      "severity": "info",
+      "message": "当前流程只完成精确内容去重，未评测近重复岗位事件关系。",
+      "evidence_segment_ids": [],
+      "evidence_not_available": true,
+      "machine_reason_code": "NEAR_DUPLICATE_NOT_ASSESSED",
+      "remediation": "在岗位事件归并阶段补充近重复候选和来源谱系判断。",
+      "source": "rule"
+    },
+    {
+      "dimension": "C6_reproducibility",
+      "severity": "info",
+      "message": "当前岗位本体目录没有独立版本号。",
+      "evidence_segment_ids": [],
+      "evidence_not_available": true,
+      "machine_reason_code": "ONTOLOGY_VERSION_UNAVAILABLE",
+      "remediation": "为岗位领域和技能本体发布不可变版本标识。",
+      "source": "rule"
+    },
+    {
+      "dimension": "B1_core_content_completeness",
+      "severity": "minor",
+      "message": "JD 未明确学历和薪资。",
+      "evidence_segment_ids": [
+        "seg_title"
+      ],
+      "evidence_not_available": false,
+      "machine_reason_code": "CORE_FIELDS_PARTIAL",
+      "remediation": "补充学历和薪资字段，或明确不限与面议。",
+      "source": "llm"
+    }
+  ],
+  "limitations": [
+    "未执行外部网站访问",
+    "未验证当前投递状态",
+    "未从外部数据源核实企业身份",
+    "实体归一化分数尚未使用 Gold 标注集校准"
+  ],
+  "versions": {
+    "cleaning_schema_version": "1.0.0",
+    "extraction_schema_version": "1.3.0",
+    "extractor_version": "llm-job-extractor/1.4.0",
+    "verifier_version": "jd-quality-evaluator/1.0.0",
+    "ontology_version": null
+  }
+}
