@@ -58,6 +58,7 @@ class ClaimedImportWorkItem:
     worker_id: str
     attempt_count: int
     reclaimed: bool
+    base_revision_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,8 +8,31 @@ const resourceWorkspaceStyles = readFileSync(
   new URL('../../styles/resource-workspace.css', import.meta.url),
   'utf8',
 )
+const tokenStyles = readFileSync(
+  new URL('../../styles/tokens.css', import.meta.url),
+  'utf8',
+)
+const loginStyles = readFileSync(
+  new URL('../../features/auth/LoginPage.css', import.meta.url),
+  'utf8',
+)
+const appSurfaceSource = readFileSync(
+  new URL('./appSurface.ts', import.meta.url),
+  'utf8',
+)
+const featurePaletteStyles = [
+  ['matching', readFileSync(new URL('../../features/matching/MatchingPage.css', import.meta.url), 'utf8')],
+  ['development', readFileSync(new URL('../../features/matching/DevelopmentPlanPage.css', import.meta.url), 'utf8')],
+  ['graphs', readFileSync(new URL('../../features/graphs/GraphsPage.css', import.meta.url), 'utf8')],
+] as const
 
 describe('application surface routing', () => {
+  it('keeps the one-off Agent API test console development-only', () => {
+    assert.equal(getAppSurface('/agent-test'), 'login')
+    assert.equal(getAppSurface('/agent-test/extra'), 'login')
+    assert.match(appSurfaceSource, /import\.meta[\s\S]*?env[\s\S]*?DEV/)
+  })
+
   it('keeps workspace paths inside the operational console', () => {
     assert.equal(getAppSurface('/app'), 'workbench')
     assert.equal(getAppSurface('/app/imports'), 'workbench')
@@ -46,6 +69,95 @@ describe('workspace transition feedback', () => {
 })
 
 describe('resource workspace presentation safeguards', () => {
+  it('keeps workbench accents neutral without recoloring the login surface', () => {
+    const paletteRule = [
+      ...resourceWorkspaceStyles.matchAll(/\.app-shell--workbench\s*\{([^}]*)\}/g),
+    ].find((match) => /--accent-rgb\s*:/.test(match[1]))
+
+    assert.ok(paletteRule)
+    assert.match(paletteRule[1], /--accent:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--accent-hover:\s*var\(--n-800\)/)
+    assert.match(paletteRule[1], /--accent-active:\s*var\(--n-900\)/)
+    assert.match(paletteRule[1], /--accent-soft:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--accent-line:\s*var\(--selected-line\)/)
+    assert.match(paletteRule[1], /--accent-rgb:\s*var\(--workbench-accent-rgb\)/)
+    assert.match(paletteRule[1], /--artifex-brand:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--artifex-brand-hover:\s*var\(--n-800\)/)
+    assert.match(paletteRule[1], /--artifex-brand-active:\s*var\(--n-900\)/)
+    assert.match(paletteRule[1], /--artifex-brand-light:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--artifex-info:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--state-info:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--state-info-soft:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--state-info-line:\s*var\(--selected-line\)/)
+    assert.match(paletteRule[1], /--artifex-selection-text:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--artifex-selection-hover:\s*var\(--n-800\)/)
+    assert.match(paletteRule[1], /--artifex-selection-bg:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--artifex-selection-border:\s*var\(--selected-line\)/)
+    assert.match(paletteRule[1], /--motion-blue:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--motion-violet:\s*var\(--n-800\)/)
+    assert.match(paletteRule[1], /--motion-info-soft:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--rw-accent:\s*var\(--artifex-brand\)/)
+    assert.match(paletteRule[1], /--rw-accent-hover:\s*var\(--artifex-brand-hover\)/)
+    assert.match(paletteRule[1], /--rw-accent-strong:\s*var\(--n-800\)/)
+    assert.match(paletteRule[1], /--rw-accent-soft:\s*var\(--artifex-brand-light\)/)
+    assert.match(paletteRule[1], /--rw-info:\s*var\(--n-700\)/)
+    assert.match(paletteRule[1], /--rw-info-soft:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--focus-ring:\s*2px solid var\(--n-700\)/)
+    assert.match(
+      paletteRule[1],
+      /--focus-glow:\s*0 0 0 3px rgb\(var\(--workbench-accent-rgb\) \/ 0\.18\)/,
+    )
+    assert.match(paletteRule[1], /--motion-focus:\s*var\(--focus-glow\)/)
+    assert.match(
+      paletteRule[1],
+      /-webkit-tap-highlight-color:\s*rgb\(var\(--workbench-accent-rgb\) \/ 0\.16\)/,
+    )
+    assert.doesNotMatch(paletteRule[1], /#[\da-f]{3,8}\b/i)
+
+    assert.deepEqual(
+      [...tokenStyles.matchAll(/--workbench-accent-rgb:\s*([\d ]+);/g)]
+        .map((match) => match[1].trim()),
+      ['64 64 64', '201 201 201', '201 201 201'],
+    )
+    assert.match(tokenStyles, /--accent:\s*#2f6fd0/)
+    assert.match(loginStyles, /--login-accent:\s*var\(--accent\)/)
+    assert.match(
+      resourceWorkspaceStyles,
+      /\.app-shell--workbench :is\([\s\S]*?progress[\s\S]*?\)\s*\{\s*accent-color:\s*var\(--n-700\)/,
+    )
+    assert.match(
+      resourceWorkspaceStyles,
+      /\.app-shell--workbench ::selection\s*\{[^}]*background:\s*var\(--n-700\)/,
+    )
+
+    const localPaletteDeclaration = /--(?:accent(?:-(?:hover|active|soft|line|rgb))?|artifex-brand(?:-(?:hover|active|light))?|artifex-info|state-info(?:-(?:soft|line))?|artifex-selection-(?:text|hover|bg|border)|rw-accent(?:-(?:hover|strong|soft))?|rw-info(?:-soft)?|focus-(?:ring|glow)|motion-(?:blue|violet|info-soft|focus))\s*:/
+    for (const [feature, styles] of featurePaletteStyles) {
+      assert.doesNotMatch(
+        styles,
+        localPaletteDeclaration,
+        `${feature} must inherit the shared workbench palette`,
+      )
+    }
+  })
+
+  it('keeps graph controls above a full-row canvas', () => {
+    const studioRule = resourceWorkspaceStyles.match(
+      /\.rw-graph-studio\s*\{([^}]*)\}/,
+    )
+    const controlsRule = resourceWorkspaceStyles.match(
+      /\.rw-graph-studio__controls\s*\{([^}]*)\}/,
+    )
+
+    assert.ok(studioRule)
+    assert.ok(controlsRule)
+    assert.match(
+      studioRule[1],
+      /grid-template-columns\s*:\s*minmax\(0,\s*1fr\)/,
+    )
+    assert.doesNotMatch(controlsRule[1], /position\s*:\s*sticky/)
+    assert.match(controlsRule[1], /grid-template-columns\s*:\s*repeat\(auto-fit,/)
+  })
+
   it('keeps responsive run metrics on the canonical rendered class', () => {
     const metricRules = [
       ...resourceWorkspaceStyles.matchAll(/\.rw-run-metrics\s*\{([^}]*)\}/g),
@@ -57,7 +169,7 @@ describe('resource workspace presentation safeguards', () => {
     assert.doesNotMatch(resourceWorkspaceStyles, /\.rw-run-card__metrics\s*\{/)
   })
 
-  it('keeps solid focus outlines when color-mix is unsupported', () => {
+  it('draws focus rings from tokens rather than color-mix', () => {
     const interactiveFocusRule = resourceWorkspaceStyles.match(
       /\.resource-page :is\(button, input, select, textarea, summary, a\):focus-visible,\s*\.rw-drawer :is\(button, input, select, textarea, summary, a\):focus-visible\s*\{([^}]*)\}/,
     )
@@ -67,13 +179,14 @@ describe('resource workspace presentation safeguards', () => {
 
     assert.ok(interactiveFocusRule)
     assert.ok(fieldFocusRule)
+    // 焦点必须可见，且不能依赖 color-mix 支持——令牌只用 rgb() 通道语法。
+    assert.match(interactiveFocusRule[1], /outline\s*:\s*var\(--focus-ring\)/)
     assert.match(
       interactiveFocusRule[1],
-      /outline\s*:\s*2px solid var\(--rw-accent\);\s*outline\s*:\s*2px solid color-mix/,
+      /outline-offset\s*:\s*var\(--focus-offset\)/,
     )
-    assert.match(
-      fieldFocusRule[1],
-      /outline\s*:\s*3px solid var\(--rw-accent-soft\);\s*outline\s*:\s*3px solid color-mix/,
-    )
+    assert.match(fieldFocusRule[1], /box-shadow\s*:\s*var\(--focus-glow\)/)
+    assert.doesNotMatch(interactiveFocusRule[1], /color-mix/)
+    assert.doesNotMatch(fieldFocusRule[1], /color-mix/)
   })
 })

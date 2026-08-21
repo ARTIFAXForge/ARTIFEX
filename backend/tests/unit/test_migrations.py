@@ -1,9 +1,15 @@
 from pathlib import Path
+import subprocess
+import sys
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable
 
+from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
+from artifex.models.matching import MatchResult
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -13,7 +19,26 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260809_0028"]
+    assert script.get_heads() == ["20260820_0048"]
+    assert script.get_revision("20260820_0048").down_revision == "20260819_0047"
+    assert script.get_revision("20260819_0047").down_revision == "20260819_0046"
+    assert script.get_revision("20260819_0046").down_revision == "20260819_0045"
+    assert script.get_revision("20260819_0045").down_revision == "20260819_0044"
+    assert script.get_revision("20260819_0044").down_revision == "20260819_0043"
+    assert script.get_revision("20260819_0043").down_revision == "20260819_0042"
+    assert script.get_revision("20260819_0042").down_revision == "20260819_0041"
+    assert script.get_revision("20260819_0041").down_revision == "20260818_0040"
+    assert script.get_revision("20260818_0040").down_revision == "20260817_0039"
+    assert script.get_revision("20260817_0039").down_revision == "20260816_0038"
+    assert script.get_revision("20260816_0038").down_revision == "20260816_0037"
+    assert script.get_revision("20260816_0037").down_revision == "20260816_0036"
+    assert script.get_revision("20260816_0036").down_revision == "20260816_0035"
+    assert script.get_revision("20260816_0035").down_revision == "20260816_0034"
+    assert script.get_revision("20260816_0034").down_revision == "20260816_0033"
+    assert script.get_revision("20260816_0033").down_revision == "20260815_0032"
+    assert script.get_revision("20260814_0031").down_revision == "20260813_0030"
+    assert script.get_revision("20260813_0030").down_revision == "20260813_0029"
+    assert script.get_revision("20260813_0029").down_revision == "20260809_0028"
     assert script.get_revision("20260809_0028").down_revision == "20260809_0027"
     assert script.get_revision("20260809_0027").down_revision == "20260809_0026"
     assert script.get_revision("20260809_0026").down_revision == "20260808_0025"
@@ -28,6 +53,405 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_agent_match_provenance_migration_binds_exact_tenant_resources() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260820_0048_add_agent_match_provenance.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "uq_job_versions_workspace_job_version_id" in upgrade
+    assert "uq_resume_parse_runs_workspace_resume_run" in upgrade
+    assert '["workspace_id", "target_job_id", "job_version_id"]' in upgrade
+    assert '["workspace_id", "resume_id", "resume_parse_run_id"]' in upgrade
+    assert '["workspace_id", "agent_action_id"]' in upgrade
+    assert "ck_match_results_agent_provenance" in upgrade
+    assert "agent_action_id IS NOT NULL" in upgrade
+    assert "origin_tool_name IS NOT NULL" in upgrade
+    assert "origin_tool_version IS NOT NULL" in upgrade
+    assert "uq_match_results_agent_action" in upgrade
+    assert downgrade.index(
+        '"fk_match_results_workspace_job_version"'
+    ) < downgrade.index('op.drop_column("match_results", "job_version_id")')
+    assert downgrade.index(
+        '"uq_resume_parse_runs_workspace_resume_run"'
+    ) > downgrade.index('op.drop_column("match_results", "job_version_id")')
+
+
+def test_match_result_status_check_uses_persisted_enum_values() -> None:
+    ddl = str(CreateTable(MatchResult.__table__).compile(dialect=postgresql.dialect()))
+
+    assert "status IN ('pending', 'running', 'succeeded', 'failed')" in ddl
+    assert "<MatchStatus." not in ddl
+
+
+def test_job_number_migration_backfills_and_protects_system_number() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260818_0040_add_job_number_and_note.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    assert "CREATE SEQUENCE job_number_seq" in upgrade
+    assert 'sa.Column("job_number", sa.String(length=32), nullable=True)' in upgrade
+    assert 'sa.Column("note", sa.Text(), nullable=True)' in upgrade
+    assert "row_number() OVER" in upgrade
+    assert "ORDER BY created_at ASC, job_id ASC" in upgrade
+    assert "op.alter_column(\"jobs\", \"job_number\", nullable=False)" in upgrade
+    assert 'op.create_unique_constraint("uq_jobs_job_number"' in upgrade
+    assert "job_number_seq" in upgrade
+
+
+def test_recommendation_aggregate_migration_backfills_children_and_is_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260819_0041_add_recommendation_aggregates.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.create_table(\n        "recommendations"' in upgrade
+    assert 'op.create_table(\n        "learning_paths"' in upgrade
+    assert "FROM recommendation_items" in upgrade
+    assert "FROM learning_path_steps" in upgrade
+    assert "requested_time_budget_weeks" in upgrade
+    assert "fk_recommendation_items_workspace_recommendation" in upgrade
+    assert "fk_learning_path_steps_workspace_path" in upgrade
+    assert downgrade.index(
+        '"fk_learning_path_steps_workspace_path"'
+    ) < downgrade.index('op.drop_table("learning_paths")')
+    assert downgrade.index(
+        '"fk_recommendation_items_workspace_recommendation"'
+    ) < downgrade.index('op.drop_table("recommendations")')
+
+
+def test_extraction_revision_migration_has_baseline_and_projection_state() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0036_extraction_revisions_and_graph_projection.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    create_order = [
+        'op.create_table(\n        "extraction_revisions"',
+        'op.create_table(\n        "extraction_revision_idempotency"',
+        'op.create_table(\n        "graph_projection_states"',
+    ]
+    assert [upgrade.index(statement) for statement in create_order] == sorted(
+        upgrade.index(statement) for statement in create_order
+    )
+    assert "ck_extraction_revisions_payload_digest" in upgrade
+    assert "base_revision_id" in upgrade
+    assert "current_extraction_revision_id" in upgrade
+    assert "source-posting" in upgrade
+    assert "review_status <> 'rejected'" in upgrade
+    assert "skip_invalid_or_incomplete" in upgrade
+    assert "ON CONFLICT (workspace_id, resource_type, resource_id, revision_no)" in upgrade
+    assert "desired_revision_no" in upgrade
+    assert "':baseline'" not in upgrade
+    assert "':payload'" not in upgrade
+    assert 'op.drop_table("graph_projection_states")' in downgrade
+    assert 'op.drop_table("extraction_revision_idempotency")' in downgrade
+    assert 'op.drop_table("extraction_revisions")' in downgrade
+
+
+def test_postgres_migrations_generate_offline_sql_through_extraction_head() -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "alembic",
+            "upgrade",
+            "20260816_0037",
+            "--sql",
+        ],
+        cwd=ROOT / "backend",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "CREATE UNIQUE INDEX uq_cleaned_job_postings_canonical_content_hash" in (
+        completed.stdout
+    )
+    assert "CREATE TABLE extraction_revisions" in completed.stdout
+    assert "CREATE TABLE graph_projection_states" in completed.stdout
+    assert "ADD COLUMN status VARCHAR(20) DEFAULT 'pending' NOT NULL" in completed.stdout
+    assert "SELECT revision_id, payload" not in completed.stdout
+
+
+def test_graph_projection_retry_migration_is_terminal_and_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0037_bound_graph_projection_retries.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "ck_graph_projection_states_status" in upgrade
+    assert "status IN ('pending', 'synced', 'failed')" in upgrade
+    assert "desired_revision_no = synced_revision_no" in upgrade
+    assert "ix_graph_projection_states_status_due" in upgrade
+    assert 'op.drop_column("graph_projection_states", "status")' in downgrade
+
+    model_index_names = {index.name for index in GraphProjectionState.__table__.indexes}
+    assert "ix_graph_projection_states_due" in model_index_names
+    assert "ix_graph_projection_states_status_due" in model_index_names
+
+
+def test_review_workflow_migration_drops_legacy_constraint_before_backfill() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0038_remove_extraction_review_workflows.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    drop_constraint = upgrade.index(
+        'op.drop_constraint(\n'
+        '        "ck_resume_parse_runs_skill_review_mode",\n'
+        '        "resume_parse_runs",'
+    )
+    backfill = upgrade.index(
+        'op.execute(sa.text("UPDATE resume_parse_runs SET skill_review_mode = \'auto\'"))'
+    )
+    create_constraint = upgrade.index(
+        'op.create_check_constraint(\n'
+        '        "ck_resume_parse_runs_skill_review_mode",\n'
+        '        "resume_parse_runs",'
+    )
+
+    assert drop_constraint < backfill < create_constraint
+
+    drop_resolution_constraint = upgrade.index(
+        'op.drop_constraint(\n'
+        '        "ck_resume_run_skills_resolution_method",\n'
+        '        "resume_run_skills",'
+    )
+    materialization = upgrade.index("DO $$")
+    create_resolution_constraint = upgrade.index(
+        'op.create_check_constraint(\n'
+        '        "ck_resume_run_skills_resolution_method",\n'
+        '        "resume_run_skills",'
+    )
+
+    assert drop_resolution_constraint < materialization < create_resolution_constraint
+
+
+def test_agent_control_plane_migration_preserves_f1a_boundaries() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260813_0029_create_agent_control_plane.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    create_order = [
+        'op.create_table(\n        "agent_sessions"',
+        'op.create_table(\n        "agent_runs"',
+        'op.create_table(\n        "agent_supervision_sessions"',
+        'op.create_table(\n        "agent_messages"',
+        'op.create_table(\n        "agent_run_events"',
+    ]
+    drop_order = [
+        'op.drop_table("agent_run_events")',
+        'op.drop_table("agent_messages")',
+        'op.drop_table("agent_supervision_sessions")',
+        'op.drop_table("agent_runs")',
+        'op.drop_table("agent_sessions")',
+    ]
+
+    assert [upgrade.index(statement) for statement in create_order] == sorted(
+        upgrade.index(statement) for statement in create_order
+    )
+    assert [downgrade.index(statement) for statement in drop_order] == sorted(
+        downgrade.index(statement) for statement in drop_order
+    )
+    assert 'sa.Column("request_digest", sa.String(length=64), nullable=False)' in upgrade
+    assert "ck_agent_runs_request_digest" in upgrade
+    assert "pause_requested" in upgrade
+    assert "uq_agent_runs_session_idempotency" in upgrade
+    assert "uq_agent_messages_pending_input_response" in upgrade
+    assert "ck_agent_run_events_hash_chain" in upgrade
+    assert 'op.create_table(\n        "checkpoints"' not in upgrade
+    assert 'op.create_table(\n        "checkpoint_blobs"' not in upgrade
+    assert 'op.create_table(\n        "checkpoint_writes"' not in upgrade
+
+
+def test_agent_reasoning_effort_migration_is_nullable_and_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260815_0032_add_agent_reasoning_effort.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'sa.Column("requested_reasoning_effort"' in upgrade
+    assert 'sa.Column("effective_reasoning_effort"' in upgrade
+    assert "ck_agent_runs_reasoning_effort" in upgrade
+    assert "requested_reasoning_effort = effective_reasoning_effort" in upgrade
+    assert '"minimal"' in source
+    assert 'op.drop_column("agent_runs", "effective_reasoning_effort")' in downgrade
+    assert 'op.drop_column("agent_runs", "requested_reasoning_effort")' in downgrade
+
+
+def test_agent_action_plane_migration_is_tenant_bound_and_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0033_create_agent_action_plane.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    create_order = [
+        'op.create_table(\n        "agent_tool_invocations"',
+        'op.create_table(\n        "agent_action_requests"',
+        'op.create_table(\n        "agent_action_decisions"',
+        'op.create_table(\n        "agent_tool_receipts"',
+    ]
+    assert [upgrade.index(statement) for statement in create_order] == sorted(
+        upgrade.index(statement) for statement in create_order
+    )
+    assert "uq_agent_tool_invocations_workspace_run_invocation" in upgrade
+    assert "fk_agent_action_requests_workspace_run_invocation" in upgrade
+    assert "fk_agent_action_decisions_workspace_run_action" in upgrade
+    assert "fk_agent_tool_receipts_workspace_run_action_decision" in upgrade
+    assert "fk_agent_action_requests_current_decision" in upgrade
+    assert "fk_agent_supervision_pending_action" in upgrade
+    assert "deferrable=True" in upgrade
+    assert upgrade.index("agent_action_decisions") < upgrade.index(
+        '"fk_agent_action_requests_current_decision"'
+    )
+    assert downgrade.index('"fk_agent_supervision_pending_action"') < downgrade.index(
+        'op.drop_table("agent_action_requests")'
+    )
+    assert downgrade.index(
+        '"fk_agent_action_requests_current_decision"'
+    ) < downgrade.index('op.drop_table("agent_action_decisions")')
+
+
+def test_agent_authz_revision_migration_widens_timestamp_revision_to_bigint() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260816_0034_widen_agent_authz_revision.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"authorization_snapshot_revision"' in upgrade
+    assert "type_=sa.BigInteger()" in upgrade
+    assert "existing_type=sa.Integer()" in upgrade
+    assert "type_=sa.Integer()" in downgrade
+    assert "existing_type=sa.BigInteger()" in downgrade
+
+
+def test_agent_run_lease_migration_is_additive_and_backfills_existing_runs() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260813_0030_add_agent_run_leases.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"next_attempt_at"' in upgrade
+    assert '"recovery_count"' in upgrade
+    assert 'op.create_table(\n        "agent_run_leases"' in upgrade
+    assert "fk_agent_run_leases_workspace_run" in upgrade
+    assert "ck_agent_run_leases_active_shape" in upgrade
+    assert "ix_agent_runs_recovery_due" in upgrade
+    assert "ix_agent_run_leases_expiry" in upgrade
+    assert "UPDATE agent_runs SET next_attempt_at = created_at" in upgrade
+    assert "INSERT INTO agent_run_leases" in upgrade
+    assert downgrade.index('op.drop_table("agent_run_leases")') < downgrade.index(
+        'op.drop_column("agent_runs", "next_attempt_at")'
+    )
+    assert 'op.create_table(\n        "checkpoints"' not in upgrade
+
+
+def test_agent_workspace_stream_migration_allocates_sequences_transactionally() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260814_0031_add_agent_workspace_event_stream.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.create_table(\n        "agent_workspace_event_streams"' in upgrade
+    assert 'sa.Column("stream_sequence", sa.BigInteger(), nullable=True)' in upgrade
+    assert "row_number() OVER" in upgrade
+    assert "PARTITION BY workspace_id" in upgrade
+    assert "assign_agent_workspace_stream_sequence" in upgrade
+    assert "BEFORE INSERT ON agent_run_events" in upgrade
+    assert "uq_agent_run_events_workspace_stream_sequence" in upgrade
+    assert 'op.create_table(\n        "agent_run_control_receipts"' in upgrade
+    assert "uq_agent_run_control_receipts_idempotency" in upgrade
+    assert downgrade.index(
+        'op.drop_table("agent_run_control_receipts")'
+    ) < downgrade.index('op.drop_column("agent_run_events", "stream_sequence")')
 
 
 def test_workspace_scope_downgrade_guard_runs_before_schema_changes() -> None:

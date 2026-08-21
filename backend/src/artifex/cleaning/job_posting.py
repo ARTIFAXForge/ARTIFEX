@@ -77,14 +77,10 @@ class JobPostingCleaner:
     def clean(
         self,
         *,
-        title: str,
         raw_text: str,
+        title: str | None = None,
         content_type: str | None = None,
     ) -> JobCleaningResult:
-        normalized_title = _normalize_line(title)
-        if not normalized_title:
-            raise EmptyJobPostingError("岗位标题清洗后为空")
-
         markdown, converted_html = self._convert_to_markdown(
             raw_text,
             content_type=content_type,
@@ -93,12 +89,23 @@ class JobPostingCleaner:
         if not body_segments:
             raise EmptyJobPostingError("岗位正文清洗后为空")
 
+        normalized_title = _normalize_line(title) if title is not None else ""
+        title_source = title.strip() if title is not None else ""
+        if title is None:
+            title_source = body_segments[0][1]
+            normalized_title = body_segments[0][2]
+            body_segments = body_segments[1:]
+        if not normalized_title:
+            raise EmptyJobPostingError("岗位标题清洗后为空")
+        if not body_segments:
+            raise EmptyJobPostingError("岗位正文清洗后为空")
+
         segments = (
             EvidenceSegment(
                 segment_id="seg_title",
                 kind=SegmentKind.TITLE,
                 text=normalized_title,
-                source_text=title.strip(),
+                source_text=title_source,
                 source_order=0,
             ),
             *(

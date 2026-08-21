@@ -265,7 +265,11 @@ class AuthService:
             raise BootstrapCompletionError("当前账号不是待初始化 owner")
 
         email_normalized = normalize_email(email)
-        existing = await self._repository.get_user_by_email(email_normalized)
+        await self._repository.lock_email_identity(email_normalized)
+        existing = await self._repository.get_user_by_email(
+            email_normalized,
+            for_update=True,
+        )
         if existing is not None and existing.user_id != record.user.user_id:
             raise AccountConflictError("该邮箱已被使用")
 
@@ -303,8 +307,14 @@ class AuthService:
             bootstrap_restricted=False,
             now=now,
         )
-        with suppress(OSError):
-            self._settings.auth_bootstrap_credentials_path.unlink(missing_ok=True)
+
+        def remove_bootstrap_credentials() -> None:
+            with suppress(OSError):
+                self._settings.auth_bootstrap_credentials_path.unlink(
+                    missing_ok=True
+                )
+
+        self._repository.add_after_commit(remove_bootstrap_credentials)
         return issued
 
     async def accept_invitation(
@@ -357,7 +367,16 @@ class AuthService:
                 password_hash=self._password_hasher.hash(password),
                 password_changed_at=now,
             )
-            self._repository.add(user, identity, credential)
+            # These models intentionally use foreign-key identifiers without ORM
+            # relationships. Persist each dependency level before the membership
+            # lookups below trigger autoflush, otherwise PostgreSQL may insert the
+            # identity before its parent user.
+            self._repository.add(user)
+            await self._repository.flush()
+            self._repository.add(identity)
+            await self._repository.flush()
+            self._repository.add(credential)
+            await self._repository.flush()
         else:
             record = await self._repository.get_local_login_by_user_id(
                 user.user_id,

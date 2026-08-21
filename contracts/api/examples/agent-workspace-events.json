@@ -1,0 +1,61 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "event_id": "agent_event_013",
+        "stream_sequence": 1042,
+        "session_id": "agent_session_001",
+        "run_id": "agent_run_001",
+        "run_sequence": 13,
+        "event_type": "run.input_requested",
+        "run": {
+          "run_id": "agent_run_001",
+          "session_id": "agent_session_001",
+          "status": "waiting_input",
+          "revision": 5,
+          "last_event_sequence": 13
+        },
+        "message": {
+          "message_id": "agent_message_013",
+          "session_id": "agent_session_001",
+          "run_id": "agent_run_001",
+          "sequence": 4,
+          "role": "assistant",
+          "message_type": "input_request",
+          "content_schema_version": "artifex-agent-message/1.0",
+          "content": {
+            "pending_input_id": "agin_001",
+            "pending_input_version": 1,
+            "checkpoint_version": 4,
+            "questions": [
+              {
+                "question_id": "target_job",
+                "prompt": "候选人要匹配哪个岗位？",
+                "options": []
+              }
+            ]
+          },
+          "pending_input_id": "agin_001",
+          "created_at": "2026-08-14T10:01:00Z"
+        },
+        "payload": {
+          "status": "waiting_input",
+          "revision": 5,
+          "pending_input_id": "agin_001",
+          "message_id": "agent_message_013"
+        },
+        "occurred_at": "2026-08-14T10:01:00Z"
+      }
+    ],
+    "after_sequence": 1041,
+    "next_after_sequence": 1042,
+    "has_more": false,
+    "head_sequence": 1042
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_agent_workspace_events_001",
+    "timestamp": "2026-08-14T10:01:01Z"
+  }
+}

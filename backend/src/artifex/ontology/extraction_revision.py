@@ -1,0 +1,749 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+import json
+from typing import Any, Mapping
+from uuid import uuid4
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.extraction.revisions import (
+    CURRENT_EXTRACTION_SCHEMA_VERSION,
+    DIFF_VERSION,
+    NORMALIZER_VERSION,
+    build_diff,
+    diff_summary,
+    normalize_payload,
+    payload_digest,
+    upgrade_payload,
+)
+from artifex.models.extraction import (
+    Evidence,
+    ExtractionRevision,
+    ExtractionRevisionIdempotency,
+    ExtractionRevisionSource,
+)
+from artifex.models.enums import ReviewStatus
+from artifex.models.job import (
+    Job,
+    JobResponsibility,
+    JobScenario,
+    JobSkillEvidence,
+    JobVersion,
+    JobVersionSkill,
+)
+from artifex.models.occupation_field import OccupationField
+from artifex.models.skill import Skill
+from artifex.ontology import normalize_ontology_name
+from artifex.storage.postgres.audit import AuditLogRepository
+from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.outbox import OutboxRepository
+
+
+class ExtractionNotFoundError(LookupError):
+    pass
+
+
+class ExtractionRevisionNotFoundError(LookupError):
+    pass
+
+
+class ExtractionRevisionConflictError(ValueError):
+    pass
+
+
+class ExtractionSourceChangedError(ValueError):
+    pass
+
+
+class ExtractionValidationError(ValueError):
+    pass
+
+
+class ExtractionRevisionIdempotencyConflictError(ValueError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionMutationResult:
+    changed: bool
+    current: ExtractionRevision | None
+    revision: ExtractionRevision | None
+    job_version_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionPageResult:
+    items: tuple[ExtractionRevision, ...]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
+
+
+class ExtractionRevisionService:
+    """Write all extraction-owned state through immutable revisions."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        repository: ExtractionRepository,
+        audit_repository: AuditLogRepository,
+        outbox_repository: OutboxRepository,
+    ) -> None:
+        self._session = session
+        self._repository = repository
+        self._audit_repository = audit_repository
+        self._outbox_repository = outbox_repository
+
+    async def get_current(self, job_id: str) -> ExtractionRevision:
+        current = await self._repository.get_current_revision(job_id)
+        if current is None:
+            raise ExtractionNotFoundError(job_id)
+        return current
+
+    async def list_history(
+        self,
+        *,
+        job_id: str,
+        page: int,
+        page_size: int,
+    ) -> ExtractionPageResult:
+        if page < 1 or page_size < 1:
+            raise ValueError("分页参数必须为正数")
+        items, total = await self._repository.list_revisions(
+            job_id=job_id,
+            page=page,
+            page_size=page_size,
+        )
+        if not items and total == 0:
+            raise ExtractionNotFoundError(job_id)
+        return ExtractionPageResult(
+            items=tuple(items),
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
+
+    async def get_revision(self, *, job_id: str, revision_no: int) -> ExtractionRevision:
+        revision = await self._repository.get_revision(
+            job_id=job_id,
+            revision_no=revision_no,
+        )
+        if revision is None:
+            raise ExtractionRevisionNotFoundError(f"{job_id}@{revision_no}")
+        return revision
+
+    async def create_human_revision(
+        self,
+        *,
+        job_id: str,
+        payload: Mapping[str, Any],
+        expected_revision_no: int,
+        idempotency_key: str,
+        change_reason: str,
+        actor_id: str,
+        request_id: str | None = None,
+    ) -> ExtractionMutationResult:
+        return await self._create_revision(
+            job_id=job_id,
+            payload=payload,
+            source=ExtractionRevisionSource.HUMAN.value,
+            expected_revision_no=expected_revision_no,
+            idempotency_key=idempotency_key,
+            change_reason=change_reason,
+            created_by=actor_id,
+            request_id=request_id,
+        )
+
+    async def restore_revision(
+        self,
+        *,
+        job_id: str,
+        target_revision_no: int,
+        expected_revision_no: int,
+        idempotency_key: str,
+        change_reason: str | None,
+        actor_id: str,
+        request_id: str | None = None,
+    ) -> ExtractionMutationResult:
+        current = await self.get_current(job_id)
+        target = await self.get_revision(
+            job_id=job_id,
+            revision_no=target_revision_no,
+        )
+        if (
+            target.source_content_digest is not None
+            and current.source_content_digest is not None
+            and target.source_content_digest != current.source_content_digest
+        ):
+            raise ExtractionSourceChangedError(job_id)
+        payload = upgrade_payload(target.payload, target.schema_version)
+        return await self._create_revision(
+            job_id=job_id,
+            payload=payload,
+            source=ExtractionRevisionSource.RESTORE.value,
+            expected_revision_no=expected_revision_no,
+            idempotency_key=idempotency_key,
+            change_reason=change_reason or f"恢复抽取版本 v{target_revision_no}",
+            created_by=actor_id,
+            restored_from_revision_id=target.revision_id,
+            source_revision_id=target.revision_id,
+            source_content_digest=target.source_content_digest,
+            request_id=request_id,
+        )
+
+    async def create_ai_revision(
+        self,
+        *,
+        job_id: str,
+        payload: Mapping[str, Any],
+        base_revision_id: str | None,
+        run_id: str | None,
+        source_revision_id: str | None,
+        source_content_digest: str | None,
+        job_version_id: str | None = None,
+        request_id: str | None = None,
+    ) -> ExtractionMutationResult:
+        return await self._create_revision(
+            job_id=job_id,
+            payload=payload,
+            source=ExtractionRevisionSource.AI.value,
+            expected_revision_id=base_revision_id,
+            change_reason="AI 抽取自动生效",
+            created_by=None,
+            run_id=run_id,
+            source_revision_id=source_revision_id,
+            source_content_digest=source_content_digest,
+            job_version_id=job_version_id,
+            request_id=request_id,
+        )
+
+    async def create_import_baseline(
+        self,
+        *,
+        job_id: str,
+        payload: Mapping[str, Any],
+        source_content_digest: str | None,
+        job_version_id: str,
+        request_id: str | None = None,
+    ) -> ExtractionMutationResult:
+        return await self._create_revision(
+            job_id=job_id,
+            payload=payload,
+            source=ExtractionRevisionSource.IMPORT.value,
+            change_reason="历史数据基线迁移",
+            created_by=None,
+            source_content_digest=source_content_digest,
+            job_version_id=job_version_id,
+            request_id=request_id,
+        )
+
+    async def _create_revision(
+        self,
+        *,
+        job_id: str,
+        payload: Mapping[str, Any],
+        source: str,
+        expected_revision_no: int | None = None,
+        expected_revision_id: str | None = None,
+        idempotency_key: str | None = None,
+        change_reason: str | None,
+        created_by: str | None,
+        run_id: str | None = None,
+        restored_from_revision_id: str | None = None,
+        source_revision_id: str | None = None,
+        source_content_digest: str | None = None,
+        job_version_id: str | None = None,
+        request_id: str | None = None,
+    ) -> ExtractionMutationResult:
+        canonical_payload = self._canonical_payload(payload)
+        request_digest = self._request_digest(
+            canonical_payload,
+            expected_revision_no=expected_revision_no,
+            expected_revision_id=expected_revision_id,
+            source=source,
+            change_reason=change_reason,
+            restored_from_revision_id=restored_from_revision_id,
+        )
+
+        job = await self._repository.get_job_for_update(job_id)
+        if job is None:
+            raise ExtractionNotFoundError(job_id)
+        current_job_version = await self._repository.get_current_job_version(job_id)
+
+        existing_request = None
+        if idempotency_key:
+            existing_request = await self._repository.get_idempotency(
+                job_id=job_id,
+                idempotency_key=idempotency_key,
+            )
+            if existing_request is not None:
+                if existing_request.request_digest != request_digest:
+                    raise ExtractionRevisionIdempotencyConflictError(
+                        "Idempotency-Key 已绑定其他抽取修改请求"
+                    )
+                revision = None
+                if existing_request.revision_id:
+                    revision = await self._session.scalar(
+                        select(ExtractionRevision).where(
+                            ExtractionRevision.revision_id
+                            == existing_request.revision_id
+                        )
+                    )
+                original_current_id = existing_request.response.get(
+                    "current_revision_id"
+                )
+                original_current = None
+                if isinstance(original_current_id, str):
+                    original_current = await self._session.scalar(
+                        select(ExtractionRevision).where(
+                            ExtractionRevision.revision_id == original_current_id
+                        )
+                    )
+                current = original_current or await self._repository.get_current_revision(
+                    job_id
+                )
+                original_job_version_id = existing_request.response.get(
+                    "job_version_id"
+                )
+                return ExtractionMutationResult(
+                    changed=existing_request.changed,
+                    current=current,
+                    revision=revision,
+                    job_version_id=(
+                        original_job_version_id
+                        if isinstance(original_job_version_id, str)
+                        else current_job_version.job_version_id
+                        if current_job_version is not None
+                        else None
+                    ),
+                )
+
+        current = await self._repository.get_current_revision(job_id)
+        self._check_precondition(
+            current,
+            expected_revision_no=expected_revision_no,
+            expected_revision_id=expected_revision_id,
+        )
+
+        if current is not None and payload_digest(current.payload) == payload_digest(
+            canonical_payload
+        ):
+            result = ExtractionMutationResult(
+                changed=False,
+                current=current,
+                revision=None,
+                job_version_id=(
+                    current_job_version.job_version_id
+                    if current_job_version is not None
+                    else None
+                ),
+            )
+            if idempotency_key:
+                self._repository.add_idempotency(
+                    self._idempotency_record(
+                        job_id=job_id,
+                        idempotency_key=idempotency_key,
+                        request_digest=request_digest,
+                        result=result,
+                    )
+                )
+                await self._repository.flush()
+            return result
+
+        await self._validate_evidence_references(canonical_payload)
+        linked_job_version: JobVersion | None = None
+        if job_version_id is not None:
+            linked_job_version = await self._session.scalar(
+                select(JobVersion).where(
+                    JobVersion.job_version_id == job_version_id,
+                    JobVersion.job_id == job.job_id,
+                )
+            )
+            if linked_job_version is None:
+                raise ExtractionValidationError(
+                    f"关联的岗位版本不存在: {job_version_id}"
+                )
+            if linked_job_version.version != job.current_version:
+                raise ExtractionValidationError(
+                    "关联的岗位版本不是当前岗位版本，拒绝切换抽取 Current"
+                )
+        parent_payload = current.payload if current is not None else None
+        effective_source_revision_id = (
+            source_revision_id
+            if source_revision_id is not None
+            else current.source_revision_id
+            if current is not None
+            else None
+        )
+        effective_source_content_digest = (
+            source_content_digest
+            if source_content_digest is not None
+            else current.source_content_digest
+            if current is not None
+            else None
+        )
+        diff = build_diff(parent_payload, canonical_payload)
+        revision = ExtractionRevision(
+            revision_id=f"exrev_{uuid4().hex}",
+            job_id=job_id,
+            resource_type="job",
+            resource_id=job_id,
+            revision_no=(current.revision_no + 1) if current is not None else 1,
+            parent_revision_id=current.revision_id if current is not None else None,
+            restored_from_revision_id=restored_from_revision_id,
+            source=source,
+            run_id=run_id,
+            created_by=created_by,
+            change_reason=change_reason,
+            payload=canonical_payload,
+            payload_digest=payload_digest(canonical_payload),
+            schema_version=CURRENT_EXTRACTION_SCHEMA_VERSION,
+            normalizer_version=NORMALIZER_VERSION,
+            diff_version=DIFF_VERSION,
+            source_revision_id=effective_source_revision_id,
+            source_content_digest=effective_source_content_digest,
+            diff_from_parent=diff,
+            diff_summary=diff_summary(diff),
+        )
+        self._repository.add_revision(revision)
+        await self._repository.flush()
+
+        effective_job_version_id = job_version_id
+        if effective_job_version_id is None:
+            effective_job_version_id = await self._apply_relational_projection(
+                job=job,
+                payload=canonical_payload,
+                change_reason=change_reason,
+                source=source,
+            )
+        else:
+            if linked_job_version is None:
+                raise RuntimeError("岗位版本预校验结果丢失")
+            job.current_extraction_revision_id = revision.revision_id
+            job.extraction_revision_no = revision.revision_no
+            job.status = "published"
+            job.published_version = job.current_version
+            version = linked_job_version
+            await self._archive_other_published_versions(
+                job_id=job.job_id,
+                keep_version_id=version.job_version_id,
+            )
+            version.review_status = ReviewStatus.PUBLISHED.value
+            version.published_at = datetime.now(UTC)
+            version.change_reason = change_reason
+
+        job.current_extraction_revision_id = revision.revision_id
+        job.extraction_revision_no = revision.revision_no
+
+        await self._repository.upsert_graph_projection_state(
+            job_id=job_id,
+            revision_no=revision.revision_no,
+            revision_id=revision.revision_id,
+        )
+        self._audit_repository.record_extraction_revision(
+            job_id=job_id,
+            revision_id=revision.revision_id,
+            source=source,
+            before_revision_id=current.revision_id if current is not None else None,
+            diff=diff,
+            change_reason=change_reason,
+            actor_id=created_by,
+            request_id=request_id,
+            actor_type="system" if created_by is None else "user",
+        )
+        self._outbox_repository.enqueue_extraction_revision_changed(
+            job_id=job_id,
+            revision_id=revision.revision_id,
+            revision_no=revision.revision_no,
+        )
+
+        result = ExtractionMutationResult(
+            changed=True,
+            current=revision,
+            revision=revision,
+            job_version_id=effective_job_version_id,
+        )
+        if idempotency_key:
+            self._repository.add_idempotency(
+                self._idempotency_record(
+                    job_id=job_id,
+                    idempotency_key=idempotency_key,
+                    request_digest=request_digest,
+                    result=result,
+                )
+            )
+        await self._repository.flush()
+        return result
+
+    async def _apply_relational_projection(
+        self,
+        *,
+        job: Job,
+        payload: Mapping[str, Any],
+        change_reason: str | None,
+        source: str,
+    ) -> str:
+        field_code = str(payload["field"])
+        field = await self._session.scalar(
+            select(OccupationField)
+            .where(
+                OccupationField.code == field_code,
+                OccupationField.status == ReviewStatus.PUBLISHED.value,
+            )
+            .with_for_update()
+        )
+        if field is None or field.status != ReviewStatus.PUBLISHED.value:
+            raise ExtractionValidationError(
+                f"职业领域不存在或未发布: {field_code}"
+            )
+
+        skills = list(payload.get("skills", []))
+        resolved_skills: dict[str, Skill | None] = {}
+        for item in skills:
+            skill_id = str(item["skill_id"])
+            skill = await self._session.scalar(
+                select(Skill).where(Skill.skill_id == skill_id).with_for_update()
+            )
+            if skill is None and source not in {
+                ExtractionRevisionSource.AI.value,
+                ExtractionRevisionSource.IMPORT.value,
+            }:
+                raise ExtractionValidationError(f"技能不存在: {skill_id}")
+            if skill is not None and skill.status == ReviewStatus.ARCHIVED.value:
+                raise ExtractionValidationError(f"技能已归档: {skill_id}")
+            resolved_skills[skill_id] = skill
+
+        current_version = await self._repository.get_current_job_version(job.job_id)
+        version_number = (job.current_version + 1) if current_version is not None else 1
+        version = JobVersion(
+            job_version_id=f"jobv_{uuid4().hex}",
+            job_id=job.job_id,
+            version=version_number,
+            job_name=str(payload["title"]),
+            definition=str(payload["definition"]["text"]),
+            confidence=payload.get("overall_confidence", 1.0),
+            review_status=ReviewStatus.PUBLISHED.value,
+            change_reason=change_reason or f"{source} extraction revision",
+            published_at=datetime.now(UTC),
+        )
+        self._session.add(version)
+        await self._archive_other_published_versions(
+            job_id=job.job_id,
+            keep_version_id=version.job_version_id,
+        )
+        job.current_version = version_number
+        job.published_version = version_number
+        job.status = "published"
+        job.normalized_name = normalize_ontology_name(str(payload["title"]))
+        job.field = field_code
+        job.level = str(payload["level"])
+        await self._repository.flush()
+
+        for item in skills:
+            skill_id = str(item["skill_id"])
+            skill = resolved_skills[skill_id]
+            if skill is None:
+                skill = Skill(
+                    skill_id=skill_id,
+                    name=str(item["name"]),
+                    normalized_name=normalize_ontology_name(str(item["name"])),
+                    category=str(item.get("category") or "domain_knowledge"),
+                    status="published",
+                )
+                self._session.add(skill)
+                await self._repository.flush()
+            else:
+                # AI/import revisions are already effective; a legacy draft or
+                # review-state catalog row must not block the current snapshot.
+                skill.status = ReviewStatus.PUBLISHED.value
+
+            relation = JobVersionSkill(
+                job_version_skill_id=f"jobvs_{uuid4().hex}",
+                job_version_id=version.job_version_id,
+                skill_id=skill.skill_id,
+                requirement_type="required" if item.get("required", True) else "preferred",
+                weight=item.get("weight", 1.0),
+                confidence=item.get("confidence", 1.0),
+            )
+            self._session.add(relation)
+            for evidence_id in sorted(set(item.get("evidence_ids", []))):
+                self._session.add(
+                    JobSkillEvidence(
+                        job_version_skill_id=relation.job_version_skill_id,
+                        evidence_id=evidence_id,
+                    )
+                )
+
+        for index, item in enumerate(payload.get("responsibilities", [])):
+            self._session.add(
+                JobResponsibility(
+                    responsibility_id=f"jr_{uuid4().hex}",
+                    job_version_id=version.job_version_id,
+                    content=str(item["text"]),
+                    sort_order=index,
+                    confidence=item.get("confidence", 1.0),
+                )
+            )
+        for index, item in enumerate(payload.get("application_scenarios", [])):
+            self._session.add(
+                JobScenario(
+                    scenario_id=f"js_{uuid4().hex}",
+                    job_version_id=version.job_version_id,
+                    content=str(item["text"]),
+                    sort_order=index,
+                )
+            )
+        await self._repository.flush()
+        return version.job_version_id
+
+    async def _archive_other_published_versions(
+        self,
+        *,
+        job_id: str,
+        keep_version_id: str,
+    ) -> None:
+        await self._session.execute(
+            update(JobVersion)
+            .where(
+                JobVersion.job_id == job_id,
+                JobVersion.job_version_id != keep_version_id,
+                JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+            )
+            .values(review_status=ReviewStatus.ARCHIVED.value)
+        )
+
+    async def _validate_evidence_references(
+        self,
+        payload: Mapping[str, Any],
+    ) -> None:
+        evidence_ids = {
+            str(evidence_id)
+            for key in (
+                "definition",
+                "responsibilities",
+                "application_scenarios",
+            )
+            for item in (
+                [payload[key]]
+                if key == "definition"
+                else payload.get(key, [])
+            )
+            for evidence_id in item.get("evidence_ids", [])
+        }
+        evidence_ids.update(
+            str(evidence_id)
+            for skill in payload.get("skills", [])
+            for evidence_id in skill.get("evidence_ids", [])
+        )
+        if not evidence_ids:
+            return
+        rows = await self._session.scalars(
+            select(Evidence).where(Evidence.evidence_id.in_(evidence_ids))
+        )
+        present = {row.evidence_id for row in rows.all()}
+        missing = sorted(evidence_ids - present)
+        if missing:
+            raise ExtractionValidationError(
+                f"引用的 Evidence 不存在: {', '.join(missing)}"
+            )
+
+    @staticmethod
+    def _canonical_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+        try:
+            return normalize_payload(payload)
+        except Exception as error:
+            raise ExtractionValidationError(str(error)) from error
+
+    @staticmethod
+    def _check_precondition(
+        current: ExtractionRevision | None,
+        *,
+        expected_revision_no: int | None,
+        expected_revision_id: str | None,
+    ) -> None:
+        if expected_revision_no is not None:
+            actual = current.revision_no if current is not None else 0
+            if actual != expected_revision_no:
+                raise ExtractionRevisionConflictError(
+                    f"当前抽取版本为 {actual}，请求基于 {expected_revision_no}"
+                )
+        if expected_revision_id is not None:
+            actual_id = current.revision_id if current is not None else None
+            if actual_id != expected_revision_id:
+                raise ExtractionRevisionConflictError("抽取版本已被其他写入更新")
+
+    @staticmethod
+    def _request_digest(
+        payload: Mapping[str, Any],
+        *,
+        expected_revision_no: int | None,
+        expected_revision_id: str | None,
+        source: str,
+        change_reason: str | None,
+        restored_from_revision_id: str | None,
+    ) -> str:
+        data = {
+            "payload": payload,
+            "expected_revision_no": expected_revision_no,
+            "expected_revision_id": expected_revision_id,
+            "source": source,
+            "change_reason": change_reason,
+            "restored_from_revision_id": restored_from_revision_id,
+        }
+        return sha256(
+            json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            .encode("utf-8")
+        ).hexdigest()
+
+    @staticmethod
+    def _idempotency_record(
+        *,
+        job_id: str,
+        idempotency_key: str,
+        request_digest: str,
+        result: ExtractionMutationResult,
+    ) -> ExtractionRevisionIdempotency:
+        revision_id = result.revision.revision_id if result.revision else None
+        revision_no = (
+            result.revision.revision_no
+            if result.revision is not None
+            else result.current.revision_no
+            if result.current is not None
+            else None
+        )
+        return ExtractionRevisionIdempotency(
+            request_id=f"exreq_{uuid4().hex}",
+            job_id=job_id,
+            idempotency_key=idempotency_key,
+            request_digest=request_digest,
+            revision_id=revision_id,
+            changed=result.changed,
+            response={
+                "changed": result.changed,
+                "revision_id": revision_id,
+                "current_revision_id": (
+                    result.current.revision_id if result.current is not None else None
+                ),
+                "revision_no": revision_no,
+                "job_version_id": result.job_version_id,
+            },
+        )
+
+
+__all__ = [
+    "ExtractionMutationResult",
+    "ExtractionNotFoundError",
+    "ExtractionPageResult",
+    "ExtractionRevisionConflictError",
+    "ExtractionRevisionIdempotencyConflictError",
+    "ExtractionRevisionNotFoundError",
+    "ExtractionRevisionService",
+    "ExtractionSourceChangedError",
+    "ExtractionValidationError",
+]

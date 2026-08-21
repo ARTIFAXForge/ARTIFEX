@@ -1,64 +1,48 @@
 {
   "success": true,
   "data": {
-    "snapshot_id": "snapshot_ai_20260709_001",
-    "graph_version": "graph_v20260709_001",
-    "schema_version": "1.0.0",
-    "field": "artificial_intelligence",
-    "view": "technology-stack",
-    "level": "skill_point",
-    "nodes": [
+    "field": {
+      "code": "artificial_intelligence",
+      "name": "人工智能"
+    },
+    "jobs": [
       {
-        "node_id": "stack_llm_application",
-        "node_type": "technology_stack",
-        "label": "大模型应用",
-        "properties": {
-          "confidence": 0.95
-        }
-      },
+        "job_id": "job_ai_application_engineer",
+        "name": "AI 应用工程师",
+        "field": "artificial_intelligence",
+        "status": "published",
+        "version": 3
+      }
+    ],
+    "skill_edges": [
       {
-        "node_id": "job_ai_application_engineer",
-        "node_type": "job",
-        "label": "AI 应用工程师",
-        "properties": {
-          "level": "junior"
-        }
-      },
-      {
-        "node_id": "skill_rag",
-        "node_type": "skill",
-        "label": "RAG",
-        "properties": {
+        "relationship": {
+          "type": "REQUIRES",
+          "edge_id": "edge_job_rag",
+          "job_id": "job_ai_application_engineer",
+          "weight": 0.85,
+          "confidence": 0.9
+        },
+        "skill": {
+          "skill_id": "skill_rag",
+          "name": "RAG",
           "category": "data_ai"
         }
       }
     ],
-    "edges": [
-      {
-        "edge_id": "edge_rag_stack",
-        "source": "skill_rag",
-        "target": "stack_llm_application",
-        "edge_type": "belongs_to_stack",
-        "properties": {
-          "weight": 1.0,
-          "confidence": 0.95
+    "evidences_by_job": {
+      "job_ai_application_engineer": [
+        {
+          "evidence": {
+            "evidence_id": "ev_002",
+            "confidence": 0.9
+          },
+          "source": {
+            "source_id": "src_001",
+            "name": "示例岗位数据"
+          }
         }
-      },
-      {
-        "edge_id": "edge_job_rag",
-        "source": "job_ai_application_engineer",
-        "target": "skill_rag",
-        "edge_type": "requires_skill",
-        "properties": {
-          "weight": 0.85,
-          "confidence": 0.9
-        }
-      }
-    ],
-    "legend": {
-      "job": "岗位",
-      "skill": "技能",
-      "technology_stack": "技术栈"
+      ]
     }
   },
   "error": null,

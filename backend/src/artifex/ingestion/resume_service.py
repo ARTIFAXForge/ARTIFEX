@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -20,10 +21,10 @@ from artifex.models.resume import (
     Resume,
     ResumeParseRun,
     ResumeParseStatus,
-    ResumeSkillReviewMode,
 )
 from artifex.storage.files import ResumeFileStorage
-from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.storage.postgres.post_commit import add_post_commit_callback
+from artifex.storage.postgres.resumes import ResumeRepository, ResumeSummaryRow
 
 
 class ResumeNotFoundError(Exception):
@@ -51,7 +52,24 @@ class ResumeAcceptedResult:
     resume_id: str
     file_name: str
     parse_status: str
-    skill_review_mode: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeSummaryResult:
+    resume_id: str
+    file_name: str
+    parse_status: str
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ResumePageResult:
+    items: list[ResumeSummaryResult]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,10 +77,15 @@ class ResumeDetailResult:
     resume_id: str
     file_name: str
     parse_status: str
-    skill_review_mode: str
     candidate_profile: dict[str, Any] | None
     warnings: list[str]
     failure: dict[str, str] | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeArchiveResult:
+    resume_id: str
+    status: str
 
 
 class ResumeService:
@@ -80,13 +103,44 @@ class ResumeService:
         self._extractor = extractor
         self.max_file_size_bytes = max_file_size_bytes
 
+    @staticmethod
+    def _summary_result(row: ResumeSummaryRow) -> ResumeSummaryResult:
+        return ResumeSummaryResult(
+            resume_id=row.resume_id,
+            file_name=row.file_name,
+            parse_status=row.parse_status,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def list(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        keyword: str | None = None,
+        status: ResumeParseStatus | None = None,
+    ) -> ResumePageResult:
+        rows, total = await self._repository.list(
+            page=page,
+            page_size=page_size,
+            keyword=keyword,
+            status=status,
+        )
+        return ResumePageResult(
+            items=[self._summary_result(row) for row in rows],
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
+
     async def create(
         self,
         *,
         file_name: str | None,
         declared_content_type: str | None,
         content: bytes,
-        skill_review_mode: ResumeSkillReviewMode = ResumeSkillReviewMode.MANUAL,
     ) -> ResumeAcceptedResult:
         safe_name = _safe_file_name(file_name)
         if not content:
@@ -109,7 +163,6 @@ class ResumeService:
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
             extractor_version=self._extractor.extractor_version,
-            skill_review_mode=skill_review_mode.value,
         )
         await self._file_storage.save(object_key, content)
         try:
@@ -131,7 +184,9 @@ class ResumeService:
                     run_no=1,
                     status=ResumeParseStatus.PENDING.value,
                     attempt_count=0,
-                    skill_review_mode=skill_review_mode.value,
+                    # Kept only as a compatibility marker; it no longer
+                    # controls parsing or exposes an API option.
+                    skill_review_mode="auto",
                     model_name=self._extractor.model_name,
                     parser_version=RESUME_PARSER_VERSION,
                     prompt_version=self._extractor.prompt_version,
@@ -142,15 +197,16 @@ class ResumeService:
                 )
             )
             await self._repository.flush()
-        except IntegrityError as error:
+        except BaseException as error:
             await self._session.rollback()
             await self._file_storage.delete(object_key)
-            raise ResumeConflictError from error
+            if isinstance(error, IntegrityError):
+                raise ResumeConflictError from error
+            raise
         return ResumeAcceptedResult(
             resume_id=resume_id,
             file_name=safe_name,
             parse_status=ResumeParseStatus.PENDING.value,
-            skill_review_mode=skill_review_mode.value,
         )
 
     async def get(self, resume_id: str) -> ResumeDetailResult:
@@ -174,18 +230,73 @@ class ResumeService:
             resume_id=resume.resume_id,
             file_name=resume.original_file_name,
             parse_status=run.status,
-            skill_review_mode=run.skill_review_mode,
             candidate_profile=profile,
             warnings=list(run.warnings or []),
             failure=failure,
         )
 
     async def delete(self, resume_id: str) -> None:
-        resume = await self._repository.get_active(resume_id)
-        if resume is None:
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None or resume.deleted_at is not None:
             raise ResumeNotFoundError(resume_id)
         await self._repository.hard_delete(resume)
-        await self._file_storage.delete(resume.object_key)
+        add_post_commit_callback(
+            self._session,
+            lambda: self._file_storage.delete(resume.object_key),
+        )
+
+    async def archive(self, resume_id: str) -> ResumeArchiveResult:
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None or resume.deleted_at is not None:
+            raise ResumeNotFoundError(resume_id)
+        run = await self._repository.get_latest_run(
+            resume_id,
+            for_update=True,
+        )
+        archived_at = datetime.now(UTC)
+        if run is not None and run.status in {
+            ResumeParseStatus.PENDING.value,
+            ResumeParseStatus.RUNNING.value,
+        }:
+            run.status = ResumeParseStatus.CANCELLED.value
+            run.finished_at = archived_at
+            run.locked_by = None
+            run.locked_until = None
+        resume.deleted_at = archived_at
+        await self._repository.flush()
+        return ResumeArchiveResult(resume_id=resume.resume_id, status="archived")
+
+    async def unarchive(self, resume_id: str) -> ResumeArchiveResult:
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None:
+            raise ResumeNotFoundError(resume_id)
+        if resume.deleted_at is None:
+            return ResumeArchiveResult(resume_id=resume.resume_id, status="active")
+        run = await self._repository.get_latest_run(
+            resume_id,
+            for_update=True,
+        )
+        if run is not None and run.status == ResumeParseStatus.CANCELLED.value:
+            await self._repository.delete_run_skills(run.parse_run_id)
+            run.status = ResumeParseStatus.PENDING.value
+            run.cleaning_result = None
+            run.cleaned_content_hash = None
+            run.parsed_result = None
+            run.overall_confidence = None
+            run.warnings = []
+            run.input_tokens = None
+            run.output_tokens = None
+            run.latency_ms = None
+            run.error_code = None
+            run.error_message = None
+            run.locked_by = None
+            run.locked_until = None
+            run.started_at = None
+            run.finished_at = None
+        resume.deleted_at = None
+        resume.purge_after = None
+        await self._repository.flush()
+        return ResumeArchiveResult(resume_id=resume.resume_id, status="active")
 
     async def _build_skills(
         self, parse_run_id: str, run: ResumeParseRun
@@ -285,10 +396,13 @@ def _detect_content_type(content: bytes, file_name: str) -> str:
 __all__ = [
     "InvalidResumeFileError",
     "ResumeAcceptedResult",
+    "ResumeArchiveResult",
     "ResumeConflictError",
     "ResumeDetailResult",
     "ResumeFileTooLargeError",
     "ResumeNotFoundError",
+    "ResumePageResult",
+    "ResumeSummaryResult",
     "ResumeService",
     "UnsupportedResumeTypeError",
 ]

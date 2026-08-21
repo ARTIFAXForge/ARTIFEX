@@ -5,6 +5,8 @@ import {
   type FormEvent,
 } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   Merge,
   Plus,
   RefreshCw,
@@ -13,11 +15,12 @@ import {
 } from 'lucide-react'
 import {
   ResourceEmpty,
+  ResourceDrawer,
   ResourceFeedback,
   ResourcePageHeader,
   ResourcePagination,
 } from '../../components/workspace/ResourceWorkspace'
-import { getSkills } from './api'
+import { archiveSkill, getSkills, unarchiveSkill } from './api'
 import { CreateSkillDrawer } from './CreateSkillDrawer'
 import { MergeSkillsDrawer } from './MergeSkillsDrawer'
 import { getSkillRequestErrorMessage } from './skillErrors'
@@ -33,6 +36,7 @@ import type {
   SkillMutationResult,
   SkillPage,
   SkillRequestErrorHandler,
+  SkillItem,
   SkillReviewStatus,
 } from './types'
 import './SkillsPage.css'
@@ -50,6 +54,8 @@ type SkillFilters = {
   status: SkillReviewStatus | ''
 }
 
+type ArchiveTarget = Pick<SkillItem, 'skill_id' | 'skill_name' | 'status'>
+
 const emptyFilters: SkillFilters = {
   keyword: '',
   category: '',
@@ -57,10 +63,12 @@ const emptyFilters: SkillFilters = {
 }
 
 export type SkillsPageProps = {
+  /** Mirrors the server's catalog.edit guard on POST /skills and /skills/merge. */
+  canEdit?: boolean
   onRequestError?: SkillRequestErrorHandler
 }
 
-export function SkillsPage({ onRequestError }: SkillsPageProps) {
+export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) {
   const requestErrorHandlerRef = useRef(onRequestError)
   const [filterForm, setFilterForm] = useState<SkillFilters>(emptyFilters)
   const [activeFilters, setActiveFilters] =
@@ -74,6 +82,10 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
     useState<SkillMutationResult | null>(null)
   const [mergeResult, setMergeResult] =
     useState<MergeSkillsResult | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null)
+  const [archiveError, setArchiveError] = useState<string | null>(null)
+  const [isArchiving, setIsArchiving] = useState(false)
+  const archiveControllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     requestErrorHandlerRef.current = onRequestError
@@ -118,6 +130,10 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
     requestVersion,
   ])
 
+  useEffect(() => {
+    return () => archiveControllerRef.current?.abort()
+  }, [])
+
   function startReload({ fromFirstPage = false } = {}) {
     setState({ status: 'loading' })
 
@@ -157,6 +173,48 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
     startReload({ fromFirstPage: true })
   }
 
+  function requestArchive(skill: ArchiveTarget) {
+    setArchiveError(null)
+    setArchiveTarget(skill)
+  }
+
+  async function confirmArchive() {
+    if (!archiveTarget) return
+    archiveControllerRef.current?.abort()
+    const controller = new AbortController()
+    archiveControllerRef.current = controller
+    setIsArchiving(true)
+    setArchiveError(null)
+
+    try {
+      if (archiveTarget.status === 'archived') {
+        await unarchiveSkill(archiveTarget.skill_id, controller.signal)
+      } else {
+        await archiveSkill(archiveTarget.skill_id, controller.signal)
+      }
+
+      if (controller.signal.aborted) return
+      setCreatedSkill(null)
+      setMergeResult(null)
+      setArchiveTarget(null)
+      startReload({ fromFirstPage: true })
+    } catch (error: unknown) {
+      if (!controller.signal.aborted) {
+        setArchiveError(
+          getSkillRequestErrorMessage(
+            error,
+            archiveTarget.status === 'archived' ? 'unarchive' : 'archive',
+          ),
+        )
+      }
+    } finally {
+      if (archiveControllerRef.current === controller) {
+        archiveControllerRef.current = null
+        setIsArchiving(false)
+      }
+    }
+  }
+
   const hasActiveFilters = Boolean(
     activeFilters.keyword || activeFilters.category || activeFilters.status,
   )
@@ -178,24 +236,25 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
         headingId="skills-page-heading"
         eyebrow="Capability atlas"
         title="技能库"
-        description="检索规范技能、别名和分类；创建新概念，或以可确认的迁移流程收敛重复项。"
         actions={
-          <>
-          <button
-            className="rw-button"
-            type="button"
-            onClick={() => setMergeOpen(true)}
-          >
-            <Merge size={15} aria-hidden="true" />合并技能
-          </button>
-          <button
-            className="rw-button rw-button--primary"
-            type="button"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus size={16} aria-hidden="true" />新建技能
-          </button>
-          </>
+          canEdit ? (
+            <>
+            <button
+              className="rw-button"
+              type="button"
+              onClick={() => setMergeOpen(true)}
+            >
+              <Merge size={15} aria-hidden="true" />合并技能
+            </button>
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus size={16} aria-hidden="true" />新建技能
+            </button>
+            </>
+          ) : undefined
         }
       />
 
@@ -262,7 +321,6 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
       >
         <div className="rw-commandbar__lead">
           <strong>技能图册</strong>
-          <span>关键词、分类与治理状态可以组合筛选</span>
         </div>
 
         <label className="rw-control rw-control--wide">
@@ -356,7 +414,13 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
         (state.data.items.length === 0 ? (
           <ResourceEmpty
             title={hasActiveFilters ? '没有匹配的技能' : '技能库暂时为空'}
-            description={hasActiveFilters ? '调整或清除筛选条件后重试。' : '创建第一个规范技能，开始沉淀技能知识。'}
+            description={
+              hasActiveFilters
+                ? '调整或清除筛选条件后重试。'
+                : canEdit
+                  ? '创建第一个规范技能，开始沉淀技能知识。'
+                  : '技能库还没有内容，请等待数据管理员创建。'
+            }
             action={hasActiveFilters ? (
               <button
                 className="rw-button"
@@ -365,7 +429,7 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
               >
                 清除筛选
               </button>
-            ) : (
+            ) : canEdit ? (
               <button
                 className="rw-button rw-button--primary"
                 type="button"
@@ -373,7 +437,7 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
               >
                 <Plus size={16} aria-hidden="true" />新建技能
               </button>
-            )}
+            ) : undefined}
           />
         ) : (
           <div className="rw-card-grid rw-skill-grid" aria-live="polite">
@@ -398,7 +462,15 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
                     {skill.aliases.length > 0 ? skill.aliases.slice(0, 3).map((alias) => <span key={alias}>{alias}</span>) : <span>无别名</span>}
                     {skill.aliases.length > 3 && <span>+{skill.aliases.length - 3}</span>}
                   </div>
-                  {skill.merged_into_skill_id ? <code title={skill.merged_into_skill_id}>已合并</code> : <span>规范项</span>}
+                  <div className="skills-page__card-actions">
+                    {skill.merged_into_skill_id ? <code title={skill.merged_into_skill_id}>已合并</code> : <span>规范项</span>}
+                    {canEdit && (
+                      <button className="rw-button rw-button--quiet" type="button" onClick={() => requestArchive(skill)}>
+                        {skill.status === 'archived' ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
+                        {skill.status === 'archived' ? '取消归档' : '归档'}
+                      </button>
+                    )}
+                  </div>
                 </footer>
               </article>
             ))}
@@ -438,6 +510,22 @@ export function SkillsPage({ onRequestError }: SkillsPageProps) {
           onMerged={handleMerged}
           onRequestError={onRequestError}
         />
+      )}
+
+      {archiveTarget && (
+        <ResourceDrawer
+          eyebrow="确认技能操作"
+          title={archiveTarget.status === 'archived' ? '取消归档技能' : '归档技能'}
+          labelledBy="skill-archive-heading"
+          description={archiveTarget.status === 'archived' ? '技能将恢复为已发布状态。' : '归档后技能不再作为当前规范项，但历史引用会保留。'}
+          onClose={() => { if (!isArchiving) setArchiveTarget(null) }}
+        >
+          <div className="skills-page__archive-confirm">
+            <p><strong>{archiveTarget.skill_name}</strong>（<code>{archiveTarget.skill_id}</code>）</p>
+            {archiveError && <ResourceFeedback tone="error" title="操作失败">{archiveError}</ResourceFeedback>}
+            <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>取消</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? '处理中……' : archiveTarget.status === 'archived' ? '确认取消归档' : '确认归档'}</button></footer>
+          </div>
+        </ResourceDrawer>
       )}
     </section>
   )

@@ -1,5 +1,29 @@
 """Domain and persistence models."""
 
+from artifex.models.agent import (
+    AgentMessage,
+    AgentMessageRole,
+    AgentMessageType,
+    AgentRun,
+    AgentRunControlReceipt,
+    AgentRunEvent,
+    AgentRunEventType,
+    AgentRunLease,
+    AgentRunStatus,
+    AgentSession,
+    AgentSupervisionSession,
+    AgentSupervisionStatus,
+    AgentWorkspaceEventStream,
+)
+from artifex.models.agent_action import (
+    AgentActionDecision,
+    AgentActionRequest,
+    AgentActionStatus,
+    AgentDecisionStatus,
+    AgentToolInvocation,
+    AgentToolReceipt,
+    AgentToolReceiptStatus,
+)
 from artifex.models.audit import AuditLog
 from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
@@ -17,9 +41,13 @@ from artifex.models.enums import (
 )
 from artifex.models.extraction import (
     Evidence,
+    ExtractionRevision,
+    ExtractionRevisionIdempotency,
+    ExtractionRevisionSource,
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.import_task import (
@@ -44,9 +72,11 @@ from artifex.models.identity import (
     WorkspaceMembership,
 )
 from artifex.models.matching import (
+    LearningPath,
     LearningPathStep,
     MatchResult,
     MatchStatus,
+    Recommendation,
     RecommendationItem,
     RecommendationPriority,
     SkillMatchType,
@@ -73,8 +103,45 @@ from artifex.models.resume import (
     ResumeSkillResolutionMethod,
     ResumeSkillResolutionStatus,
 )
+from artifex.models.knowledge_store import (
+    EntityEvidence,
+    ExtractionCache,
+    IngestionJob,
+    IngestionJobStatus,
+    KnowledgeClass,
+    KnowledgeDocument,
+    KnowledgeDocumentStatus,
+    KnowledgeEntity,
+    KnowledgeEntityStatus,
+    KnowledgeRelation,
+    KnowledgeSource,
+    KnowledgeSourceStatus,
+    KnowledgeVersion,
+    SkillCandidate,
+    SkillCandidateStatus,
+)
 
 __all__ = [
+    "AgentActionDecision",
+    "AgentActionRequest",
+    "AgentActionStatus",
+    "AgentDecisionStatus",
+    "AgentMessage",
+    "AgentMessageRole",
+    "AgentMessageType",
+    "AgentRun",
+    "AgentRunControlReceipt",
+    "AgentRunEvent",
+    "AgentRunEventType",
+    "AgentRunLease",
+    "AgentRunStatus",
+    "AgentSession",
+    "AgentSupervisionSession",
+    "AgentSupervisionStatus",
+    "AgentToolInvocation",
+    "AgentToolReceipt",
+    "AgentToolReceiptStatus",
+    "AgentWorkspaceEventStream",
     "AuditLog",
     "AuthIdentity",
     "AuthLoginThrottle",
@@ -91,8 +158,13 @@ __all__ = [
     "ReviewStatus",
     "SkillCategory",
     "Evidence",
+    "ExtractionRevision",
+    "ExtractionRevisionIdempotency",
+    "ExtractionRevisionSource",
     "ExtractionRun",
     "ExtractionStatus",
+    "GraphProjectionState",
+    "GraphProjectionStatus",
     "GraphSnapshot",
     "Job",
     "JobSkillEvidence",
@@ -104,6 +176,7 @@ __all__ = [
     "CleanedJobPosting",
     "ImportTask",
     "ImportTaskItem",
+    "LearningPath",
     "LearningPathStep",
     "LocalPasswordCredential",
     "MatchResult",
@@ -112,6 +185,7 @@ __all__ = [
     "OrganizationMembership",
     "SSOOAuthState",
     "RawJobPosting",
+    "Recommendation",
     "RecommendationItem",
     "RecommendationPriority",
     "SkillMatchType",
@@ -140,4 +214,19 @@ __all__ = [
     "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
+    "EntityEvidence",
+    "ExtractionCache",
+    "IngestionJob",
+    "IngestionJobStatus",
+    "KnowledgeClass",
+    "KnowledgeDocument",
+    "KnowledgeDocumentStatus",
+    "KnowledgeEntity",
+    "KnowledgeEntityStatus",
+    "KnowledgeRelation",
+    "KnowledgeSource",
+    "KnowledgeSourceStatus",
+    "KnowledgeVersion",
+    "SkillCandidate",
+    "SkillCandidateStatus",
 ]

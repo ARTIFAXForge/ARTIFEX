@@ -6,23 +6,41 @@
   "additionalProperties": false,
   "required": [
     "job_id",
+    "job_number",
+    "note",
     "job_version_id",
     "job_name",
     "normalized_name",
     "field",
+    "field_name",
     "level",
     "status",
+    "review_status",
+    "change_reason",
     "confidence",
     "definition",
     "core_responsibilities",
     "required_skills",
     "preferred_skills",
     "application_scenarios",
-    "version"
+    "version",
+    "created_at",
+    "updated_at"
   ],
   "properties": {
     "job_id": {
       "type": "string"
+    },
+    "job_number": {
+      "type": "string",
+      "pattern": "^JOB-[0-9]+$",
+      "readOnly": true
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "job_version_id": {
       "type": "string"
@@ -38,6 +56,11 @@
       "pattern": "^[a-z][a-z0-9_]*$",
       "minLength": 1,
       "maxLength": 64
+    },
+    "field_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "当前岗位领域的中文显示名称"
     },
     "level": {
       "type": "string",
@@ -60,10 +83,31 @@
         "rejected"
       ]
     },
+    "review_status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "needs_review",
+        "published",
+        "archived",
+        "approved",
+        "rejected"
+      ]
+    },
+    "change_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "confidence": {
       "type": "number",
       "minimum": 0,
       "maximum": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
     },
     "updated_at": {
       "type": "string",
@@ -98,12 +142,6 @@
     },
     "version": {
       "type": "integer"
-    },
-    "evidence": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/evidence"
-      }
     }
   },
   "$defs": {
@@ -113,6 +151,8 @@
       "required": [
         "skill_id",
         "skill_name",
+        "category",
+        "category_name",
         "weight",
         "confidence",
         "evidence_ids"
@@ -123,6 +163,37 @@
         },
         "skill_name": {
           "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "software_development",
+            "data_ai",
+            "digital_tools",
+            "infrastructure_network",
+            "cybersecurity_privacy",
+            "hardware_automation",
+            "science_engineering",
+            "quantitative_methods",
+            "business_finance",
+            "sales_marketing",
+            "operations_supply_chain",
+            "service_customer",
+            "law_policy_compliance",
+            "quality_safety",
+            "domain_knowledge",
+            "design_creative",
+            "education_training",
+            "language_communication",
+            "interpersonal",
+            "management_leadership",
+            "physical_practical"
+          ]
+        },
+        "category_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "技能领域的中文显示名称"
         },
         "weight": {
           "type": "number",
@@ -142,65 +213,6 @@
             "type": "string",
             "minLength": 1
           }
-        }
-      }
-    },
-    "evidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "evidence_id",
-        "source_id",
-        "raw_posting_id",
-        "segment_id",
-        "text_span",
-        "confidence"
-      ],
-      "properties": {
-        "evidence_id": {
-          "type": "string"
-        },
-        "source_id": {
-          "type": "string"
-        },
-        "raw_posting_id": {
-          "type": "string"
-        },
-        "segment_id": {
-          "type": "string",
-          "pattern": "^seg_[A-Za-z0-9_-]+$"
-        },
-        "source_type": {
-          "type": "string",
-          "enum": [
-            "job_board",
-            "company_site",
-            "public_dataset",
-            "industry_report",
-            "technical_community",
-            "manual",
-            "resume_sample"
-          ]
-        },
-        "source_name": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string",
-          "format": "uri"
-        },
-        "collected_at": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "text_span": {
-          "type": "string",
-          "minLength": 1
-        },
-        "confidence": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
         }
       }
     }

@@ -8,13 +8,21 @@ import pytest
 from artifex.models import Base
 from artifex.models.job import Job
 from artifex.models.skill import Skill
+from artifex.ontology.job_service import JobService
 from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
+
+
+class FixedJobNumberGenerator:
+    async def next(self) -> str:
+        return "JOB-000999"
 
 
 def make_job(*, current_version: int = 1) -> Job:
     return Job(
         job_id="job_001",
+        job_number="JOB-000001",
         identity_type="source_posting",
         normalized_name="机器学习工程师",
         field="artificial_intelligence",
@@ -45,11 +53,15 @@ def test_repository_creates_first_extracted_job_version() -> None:
     set_workspace_scope(session, "ws_default")
     job = make_job()
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(side_effect=[job.job_id, job])
+    session.scalar = AsyncMock(side_effect=[job.field, None])
     session.flush = AsyncMock()
 
     version = asyncio.run(
-        JobSkillRepository(session).create_extracted_job_version(
+        JobService(
+            JobRepository(session),
+            session,
+            job_number_generator=FixedJobNumberGenerator(),
+        ).create_extracted_job_version(
             job_id=job.job_id,
             job_version_id="jobv_001",
             normalized_name=job.normalized_name,
@@ -63,19 +75,22 @@ def test_repository_creates_first_extracted_job_version() -> None:
 
     assert version.job_id == job.job_id
     assert version.version == 1
-    assert version.review_status == "draft"
-    session.add.assert_called_once_with(version)
+    assert version.review_status == "published"
+    assert version.published_at is not None
+    persisted_job = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], Job)
+    )
+    assert persisted_job.job_number == "JOB-000999"
+    assert any(call.args[0] is version for call in session.add.call_args_list)
     session.flush.assert_awaited_once_with()
     assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
     assert "job-id:" in str(session.execute.await_args.args[0])
     assert session.execute.await_args.args[1] == {
         "job_id": f"ws_default:{job.job_id}"
     }
-    insert_query = session.scalar.await_args_list[0].args[0]
-    insert_parameters = set(insert_query.compile().params.values())
-    assert "source_posting" in insert_parameters
-    assert "ws_default" in insert_parameters
-    lock_query = session.scalar.await_args_list[1].args[0]
+    lock_query = session.scalar.await_args.args[0]
     assert lock_query._for_update_arg is not None
     assert job.job_id in lock_query.compile().params.values()
 
@@ -85,11 +100,15 @@ def test_repository_increments_existing_job_version_under_lock() -> None:
     set_workspace_scope(session, "ws_default")
     job = make_job(current_version=2)
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(side_effect=[None, job])
+    session.scalar = AsyncMock(side_effect=["data_engineering", job])
     session.flush = AsyncMock()
 
     version = asyncio.run(
-        JobSkillRepository(session).create_extracted_job_version(
+        JobService(
+            JobRepository(session),
+            session,
+            job_number_generator=FixedJobNumberGenerator(),
+        ).create_extracted_job_version(
             job_id=job.job_id,
             job_version_id="jobv_003",
             normalized_name="高级机器学习工程师",
@@ -114,6 +133,7 @@ def test_repository_does_not_reuse_job_by_normalized_name() -> None:
     set_workspace_scope(session, "ws_default")
     separate_job = Job(
         job_id="job_source_posting_002",
+        job_number="JOB-000002",
         identity_type="source_posting",
         normalized_name="机器学习工程师",
         field="artificial_intelligence",
@@ -122,11 +142,15 @@ def test_repository_does_not_reuse_job_by_normalized_name() -> None:
         current_version=1,
     )
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(side_effect=[separate_job.job_id, separate_job])
+    session.scalar = AsyncMock(side_effect=[separate_job.field, None])
     session.flush = AsyncMock()
 
     version = asyncio.run(
-        JobSkillRepository(session).create_extracted_job_version(
+        JobService(
+            JobRepository(session),
+            session,
+            job_number_generator=FixedJobNumberGenerator(),
+        ).create_extracted_job_version(
             job_id=separate_job.job_id,
             job_version_id="jobv_source_posting_002",
             normalized_name=separate_job.normalized_name,
@@ -140,8 +164,13 @@ def test_repository_does_not_reuse_job_by_normalized_name() -> None:
 
     assert version.job_id == separate_job.job_id
     assert version.version == 1
-    lookup_query = session.scalar.await_args_list[1].args[0]
-    assert separate_job.job_id in lookup_query.compile().params.values()
+    persisted_job = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], Job)
+    )
+    assert persisted_job.job_id == separate_job.job_id
+    assert persisted_job.job_number == "JOB-000999"
 
 
 def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
@@ -161,6 +190,7 @@ def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
     )
 
     assert result is skill
+    assert skill.status == "published"
     assert session.execute.await_count == 1
     assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
 
@@ -182,6 +212,7 @@ def test_repository_resolves_existing_alias_before_inserting() -> None:
     )
 
     assert result is skill
+    assert skill.status == "published"
     assert session.execute.await_count == 1
 
 
@@ -202,6 +233,7 @@ def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
     )
 
     assert result is created
+    assert created.status == "published"
     assert session.execute.await_count == 2
     insert_statement = session.execute.await_args_list[1].args[0]
     params = insert_statement.compile().params.values()
@@ -232,6 +264,7 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
     )
 
     assert result is target
+    assert target.status == "published"
 
 
 def test_repository_rejects_archived_skill_without_merge_target() -> None:
@@ -275,6 +308,13 @@ def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:
     assert evidence_fk.ondelete == "RESTRICT"
 
     jobs_table = Base.metadata.tables["jobs"]
+    assert jobs_table.c.job_number.nullable is False
+    assert jobs_table.c.note.nullable is True
+    assert {
+        constraint.name
+        for constraint in jobs_table.constraints
+        if constraint.name == "uq_jobs_job_number"
+    } == {"uq_jobs_job_number"}
     assert jobs_table.c.identity_type.server_default is not None
     indexes = {index.name: index for index in jobs_table.indexes}
     assert indexes["ix_jobs_normalized_name"].unique is False

@@ -1,0 +1,455 @@
+/*
+ * ARTIFEX 设计令牌 · 唯一事实来源
+ *
+ * 全站 19.6k 行 CSS 几乎全部通过 var() 取值，各 feature 的 --rw-* / --artifex-*
+ * / --review-* 等族都是层层别名回下面这几组原语。因此界面的整体观感由本文件
+ * 决定：改这里的值，全站跟随；令牌名不能改，改名会断掉所有消费端。
+ *
+ * 视觉语言参照 Claude 桌面端：靠留白、字阶和极淡的明度差建立层次，而不是靠
+ * 描边把每一块内容框起来。四条规则：
+ *
+ *   1. 中性阶梯是纯中性灰。全站面、线、字都取自这一条阶梯，不混入棕灰或米黄。
+ *   2. 主界面基本无彩色。强调色只用于链接、聚焦环和极少数点缀控件，按钮一律
+ *      中性，选中态用同族浅填充而不是着色。
+ *   3. 亮色下侧边栏比主内容略深，边界再用一条很轻的发丝线辅助；暗色下侧边栏
+ *      明显更深、主内容反而更亮。两套主题的明度方向不同，所以侧边栏不能挂在
+ *      中性阶梯上，它有自己的一组令牌（--sidebar-*）。
+ *   4. 描边是最后手段。需要分隔时优先用间距，其次用底色差，实在需要线时用
+ *      --n-200 级别的发丝线，不用 --n-300 以上。
+ */
+
+:root {
+  /* ---- 1. 中性阶梯（黑白灰，低 = 面，高 = 字）---- */
+  --n-0: #ffffff;    /* 卡面 */
+  --n-25: #ffffff;   /* 页面底 / 主工作面 */
+  --n-50: #f7f7f7;   /* 凹陷面、次操作按钮 */
+  --n-100: #f0f0f0;  /* 细分填充、代码底 */
+  --n-150: #e8e8e8;  /* 轨道、进度槽 */
+  --n-200: #e0e0e0;  /* 发丝线 */
+  --n-300: #d0d0d0;  /* 描边（尽量少用） */
+  --n-400: #a6a6a6;  /* 禁用文字 */
+  --n-500: #737373;  /* 占位文字 4.8:1 */
+  --n-600: #525252;  /* 次要文字 7.5:1 */
+  --n-700: #404040;  /* 强调正文 */
+  --n-800: #262626;  /* 正文 */
+  --n-900: #171717;  /* 标题 */
+
+  /*
+   * ---- 2. 侧边栏（不挂中性阶梯，两套主题的明度方向相反）----
+   * 文字与主内容区共用纯中性灰，仅用明度拉开层级。
+   */
+  --sidebar-bg: #f7f7f7;
+  --sidebar-ink: #525252;
+  --sidebar-ink-strong: #171717;
+  --sidebar-ink-soft: #737373;
+  /* 两侧同色，边界只剩这一条线，所以它要比普通分割线更深才立得住 */
+  --sidebar-line: #d8d8d8;
+  --sidebar-item-hover: #f2f2f2;
+  --sidebar-item-active: transparent;
+
+  /* ---- 3. 强调色（只用于链接、聚焦环和个别点缀控件）---- */
+  --accent: #2f6fd0;
+  --accent-hover: #275ba8;
+  --accent-active: #1f4a89;
+  --accent-soft: #eaf1fb;
+  --accent-line: #c2d7f2;
+
+  /* ---- 4. 状态色族（ink 在卡面上均 ≥ 4.5:1）---- */
+  --state-success: #3f7d4e;
+  --state-success-soft: #eef5ef;
+  --state-success-line: #c7ddcc;
+
+  --state-warning: #525252;
+  --state-warning-soft: #f1f1f1;
+  --state-warning-line: #d6d6d6;
+
+  --state-error: #a93636;
+  --state-error-soft: #f8eded;
+  --state-error-line: #e6c9c9;
+
+  --state-info: #525252;
+  --state-info-soft: #f1f1f1;
+  --state-info-line: #d6d6d6;
+
+  /* ---- 5. 组件令牌 ---- */
+
+  /*
+   * 按钮不着色。主操作是抬起的实面，次操作是凹陷的同族浅灰，破坏性操作只在
+   * 文字和描边上带状态色。整个界面里彩色按钮的数量应该接近零。
+   */
+  --btn-primary-face: var(--n-900);
+  --btn-primary-face-hover: var(--n-800);
+  --btn-primary-face-active: var(--n-700);
+  --btn-primary-ink: #fafafa;
+
+  --btn-face: var(--n-0);
+  --btn-face-hover: var(--n-50);
+  --btn-face-active: var(--n-100);
+  --btn-recessed: var(--n-50);
+  --btn-recessed-hover: var(--n-100);
+  --btn-line: var(--n-300);
+  --btn-line-soft: var(--n-200);
+  --btn-line-hover: var(--n-400);
+  --btn-ink: var(--n-800);
+  --btn-ink-soft: var(--n-600);
+  --btn-lift: 0 1px 2px rgb(var(--ink-rgb) / 0.05);
+
+  /* 选中 / 当前项：同族浅填充，不着色 */
+  --selected-face: var(--n-100);
+  --selected-ink: var(--n-900);
+  --selected-line: var(--n-200);
+
+  /*
+   * 抬升只有两级，且都很轻——层次主要由留白承担，阴影只用来把浮层从底面上
+   * 提起来。
+   */
+  --elevation-raised: 0 1px 2px rgb(var(--ink-rgb) / 0.05);
+  --elevation-float:
+    0 1px 2px rgb(var(--ink-rgb) / 0.06),
+    0 12px 32px -8px rgb(var(--ink-rgb) / 0.14);
+
+  --surface-glass: rgb(255 255 255 / 0.85);
+
+  /* 恒暗表面：全局导航抽屉这类刻意做成深色的浮层，不随主题翻转 */
+  --surface-inverse: #1f1f1f;
+  --surface-inverse-raised: #2b2b2b;
+  --surface-inverse-line: #444444;
+  --surface-inverse-ink: #f5f5f5;
+  --surface-inverse-ink-soft: #b3b3b3;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+
+  --accent-rgb: 47 111 208;
+  /* 工作台可单独切换为中性色；保留全局 accent-rgb 供登录等公开界面使用。 */
+  --workbench-accent-rgb: 64 64 64;
+  --ink-rgb: 23 23 23;
+  --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.2);
+
+  /* ---- 6. 排版与节奏 ---- */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 30px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+
+  /* Graph workspace surfaces and category colors are shared visualization tokens. */
+  --graph-surface-page: var(--n-25);
+  --graph-surface-canvas: var(--n-50);
+  --graph-surface-panel: var(--n-0);
+  --graph-surface-dock: rgb(255 255 255 / 0.88);
+  --graph-surface-dock-ink: var(--n-800);
+  --graph-on-accent: var(--n-0);
+  --graph-job: #c68a35;
+  --graph-field: #4f83c2;
+  --graph-skill: #2da6a2;
+  --graph-evidence: #7a8490;
+  --graph-source: #936cbd;
+  --graph-unknown: #a46767;
+  --graph-muted: #a1a1a1;
+  --graph-highlight: #315f9d;
+  --graph-selected: #1f714b;
+  --graph-axis-1: #4f83c2;
+  --graph-axis-2: #2d8f89;
+  --graph-axis-3: #936cbd;
+  --graph-axis-4: #b27638;
+  --graph-axis-5: #6f7f47;
+  --graph-axis-6: #a46767;
+  --graph-axis-7: #4e718d;
+  --graph-axis-8: #826b55;
+}
+
+/* Accent palettes are global tokens, not settings-dialog component styles. */
+:root[data-artifex-accent='graphite'] {
+  --accent: #525252;
+  --accent-hover: #404040;
+  --accent-active: #262626;
+  --accent-soft: #f1f1f1;
+  --accent-line: #d6d6d6;
+  --accent-rgb: 82 82 82;
+}
+
+:root[data-artifex-accent='forest'] {
+  --accent: #35735b;
+  --accent-hover: #2a5f4b;
+  --accent-active: #214a3a;
+  --accent-soft: #e9f2ed;
+  --accent-line: #c3dbcc;
+  --accent-rgb: 53 115 91;
+}
+
+:root[data-artifex-accent='violet'] {
+  --accent: #6d5c98;
+  --accent-hover: #594984;
+  --accent-active: #44376c;
+  --accent-soft: #eeeaf6;
+  --accent-line: #d1c8e5;
+  --accent-rgb: 109 92 152;
+}
+
+/*
+ * 暗色令牌。注意主内容与侧边栏的明度关系在这里是反过来的：主内容 --n-25 比
+ * 侧边栏 --sidebar-bg 更亮，让工作区浮在更深的导航之上。
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --n-0: #303030;
+    --n-25: #262626;
+    --n-50: #2c2c2c;
+    --n-100: #333333;
+    --n-150: #3a3a3a;
+    --n-200: #3d3d3d;
+    --n-300: #4c4c4c;
+    --n-400: #707070;
+    --n-500: #909090;
+    --n-600: #aaaaaa;
+    --n-700: #c7c7c7;
+    --n-800: #e0e0e0;
+    --n-900: #f5f5f5;
+
+    --sidebar-bg: #1f1f1f;
+    --sidebar-ink: #cccccc;
+    --sidebar-ink-strong: #f0f0f0;
+    --sidebar-ink-soft: #8a8a8a;
+    /* 暗色下两侧本就异色，边界线只需勾一下轮廓 */
+    --sidebar-line: #353535;
+    --sidebar-item-hover: #2b2b2b;
+    /* 当前项不铺底色，靠字重和亮度表达——和亮色保持同一套交互语言 */
+    --sidebar-item-active: transparent;
+
+    --accent: #7aa7e8;
+    --accent-hover: #98bcf0;
+    --accent-active: #b6d0f5;
+    --accent-soft: #22303f;
+    --accent-line: #33465c;
+
+    --state-success: #7cc08c;
+    --state-success-soft: #1e2a20;
+    --state-success-line: #2f4636;
+
+    --state-warning: #d0d0d0;
+    --state-warning-soft: #2b2b2b;
+    --state-warning-line: #4a4a4a;
+
+    --state-error: #e08585;
+    --state-error-soft: #2e1f1f;
+    --state-error-line: #4d3232;
+
+    --state-info: #b5b5b5;
+    --state-info-soft: #2b2b2b;
+    --state-info-line: #4a4a4a;
+
+    /* 暗色里主操作反过来：亮面配深字 */
+    --btn-primary-face: #e8e8e8;
+    --btn-primary-face-hover: #f2f2f2;
+    --btn-primary-face-active: #d8d8d8;
+    --btn-primary-ink: #1f1f1f;
+
+    --selected-face: #343434;
+    --selected-ink: var(--n-900);
+    --selected-line: #3d3d3d;
+
+    --surface-glass: rgb(38 38 38 / 0.85);
+
+    --accent-rgb: 122 167 232;
+    --workbench-accent-rgb: 201 201 201;
+    --ink-rgb: 0 0 0;
+    --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.32);
+
+    --elevation-raised: 0 1px 2px rgb(0 0 0 / 0.32);
+    --elevation-float:
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 12px 32px -8px rgb(0 0 0 / 0.55);
+
+    --graph-surface-page: #262626;
+    --graph-surface-canvas: #202020;
+    --graph-surface-panel: #303030;
+    --graph-surface-dock: rgb(48 48 48 / 0.9);
+    --graph-surface-dock-ink: #f5f5f5;
+    --graph-on-accent: #303030;
+    --graph-job: #e3aa4e;
+    --graph-field: #82a6e2;
+    --graph-skill: #55c9c4;
+    --graph-evidence: #aeb6c0;
+    --graph-source: #bd96e5;
+    --graph-unknown: #d18a8a;
+    --graph-muted: #919191;
+    --graph-highlight: #9fc2ff;
+    --graph-selected: #69c592;
+  }
+
+  :root:not([data-theme='light'])[data-artifex-accent='graphite'] {
+    --accent: #d0d0d0;
+    --accent-hover: #e5e5e5;
+    --accent-active: #f2f2f2;
+    --accent-soft: #343434;
+    --accent-line: #4c4c4c;
+    --accent-rgb: 208 208 208;
+  }
+
+  :root:not([data-theme='light'])[data-artifex-accent='forest'] {
+    --accent: #7fc3a3;
+    --accent-hover: #9ed4b9;
+    --accent-active: #b7e2cb;
+    --accent-soft: #1d342a;
+    --accent-line: #355a49;
+    --accent-rgb: 127 195 163;
+  }
+
+  :root:not([data-theme='light'])[data-artifex-accent='violet'] {
+    --accent: #b9a8e9;
+    --accent-hover: #cbbbf3;
+    --accent-active: #ddd3fa;
+    --accent-soft: #302c42;
+    --accent-line: #51496e;
+    --accent-rgb: 185 168 233;
+  }
+}
+
+:root[data-theme='dark'] {
+  --n-0: #303030;
+  --n-25: #262626;
+  --n-50: #2c2c2c;
+  --n-100: #333333;
+  --n-150: #3a3a3a;
+  --n-200: #3d3d3d;
+  --n-300: #4c4c4c;
+  --n-400: #707070;
+  --n-500: #909090;
+  --n-600: #aaaaaa;
+  --n-700: #c7c7c7;
+  --n-800: #e0e0e0;
+  --n-900: #f5f5f5;
+
+  --sidebar-bg: #1f1f1f;
+  --sidebar-ink: #cccccc;
+  --sidebar-ink-strong: #f0f0f0;
+  --sidebar-ink-soft: #8a8a8a;
+  --sidebar-line: #353535;
+  --sidebar-item-hover: #2b2b2b;
+  --sidebar-item-active: transparent;
+
+  --accent: #7aa7e8;
+  --accent-hover: #98bcf0;
+  --accent-active: #b6d0f5;
+  --accent-soft: #22303f;
+  --accent-line: #33465c;
+
+  --state-success: #7cc08c;
+  --state-success-soft: #1e2a20;
+  --state-success-line: #2f4636;
+
+  --state-warning: #d0d0d0;
+  --state-warning-soft: #2b2b2b;
+  --state-warning-line: #4a4a4a;
+
+  --state-error: #e08585;
+  --state-error-soft: #2e1f1f;
+  --state-error-line: #4d3232;
+
+  --state-info: #b5b5b5;
+  --state-info-soft: #2b2b2b;
+  --state-info-line: #4a4a4a;
+
+  --btn-primary-face: #e8e8e8;
+  --btn-primary-face-hover: #f2f2f2;
+  --btn-primary-face-active: #d8d8d8;
+  --btn-primary-ink: #1f1f1f;
+
+  --selected-face: #343434;
+  --selected-ink: var(--n-900);
+  --selected-line: #3d3d3d;
+
+  --surface-glass: rgb(38 38 38 / 0.85);
+
+  --accent-rgb: 122 167 232;
+  --workbench-accent-rgb: 201 201 201;
+  --ink-rgb: 0 0 0;
+  --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.32);
+
+  --elevation-raised: 0 1px 2px rgb(0 0 0 / 0.32);
+  --elevation-float:
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 12px 32px -8px rgb(0 0 0 / 0.55);
+
+  --graph-surface-page: #262626;
+  --graph-surface-canvas: #202020;
+  --graph-surface-panel: #303030;
+  --graph-surface-dock: rgb(48 48 48 / 0.9);
+  --graph-surface-dock-ink: #f5f5f5;
+  --graph-on-accent: #303030;
+  --graph-job: #e3aa4e;
+  --graph-field: #82a6e2;
+  --graph-skill: #55c9c4;
+  --graph-evidence: #aeb6c0;
+  --graph-source: #bd96e5;
+  --graph-unknown: #d18a8a;
+  --graph-muted: #919191;
+  --graph-highlight: #9fc2ff;
+  --graph-selected: #69c592;
+}
+
+:root[data-theme='dark'][data-artifex-accent='graphite'] {
+  --accent: #d0d0d0;
+  --accent-hover: #e5e5e5;
+  --accent-active: #f2f2f2;
+  --accent-soft: #343434;
+  --accent-line: #4c4c4c;
+  --accent-rgb: 208 208 208;
+}
+
+:root[data-theme='dark'][data-artifex-accent='forest'] {
+  --accent: #7fc3a3;
+  --accent-hover: #9ed4b9;
+  --accent-active: #b7e2cb;
+  --accent-soft: #1d342a;
+  --accent-line: #355a49;
+  --accent-rgb: 127 195 163;
+}
+
+:root[data-theme='dark'][data-artifex-accent='violet'] {
+  --accent: #b9a8e9;
+  --accent-hover: #cbbbf3;
+  --accent-active: #ddd3fa;
+  --accent-soft: #302c42;
+  --accent-line: #51496e;
+  --accent-rgb: 185 168 233;
+}
+
+/* 浏览器原生控件（滚动条、表单）跟随当前主题 */
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

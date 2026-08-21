@@ -1,10 +1,17 @@
-# PostgreSQL 当前已实现表关系图
+# PostgreSQL 关系图历史快照（2026-07-22）
 
-本文档记录 2026-07-22 当前连接的 PostgreSQL 实例。数据库 Alembic revision 为
+本文档只记录 2026-07-22 当时连接的 PostgreSQL 实例：数据库 Alembic revision 为
 `20260721_0011 (head)`，`public` Schema 中共有 19 张业务表；Alembic 自身的
-`alembic_version` 表不计入业务表。
+`alembic_version` 表不计入业务表。它不是当前 checkout 的完整 Schema，也不能用来
+判断当前数据库是否已应用后续迁移。
 
-下图以数据库中的物理外键为准，并与当前 SQLAlchemy `Base.metadata` 和 Alembic
+当前结构的权威来源是 `backend/src/artifex/models/` 与
+`database/postgres/migrations/versions/`。此快照之后至少新增了匹配表、Agent 控制面
+、Agent Run lease 与 Workspace Agent 事件流迁移（`20260809_0028`、`20260813_0029`、
+`20260813_0030`、`20260814_0031`）；需要
+当前 ERD 时应重新连接目标数据库并按实际 `alembic current` 生成，不能在本图上增量猜测。
+
+下图以当时数据库中的物理外键为准，并与当时的 SQLAlchemy `Base.metadata` 和 Alembic
 migration 链交叉核对。`audit_logs` 与 `outbox_events` 使用逻辑资源引用，不设置业务表
 外键，因此作为独立实体显示。
 
@@ -237,12 +244,14 @@ erDiagram
 | `20260720_0009` | 新增 `skill_aliases`、`audit_logs` |
 | `20260721_0010` | 新增 `job_version_sources`、`job_responsibilities`、`job_scenarios`，并为 `jobs` 增加 `published_version` |
 | `20260721_0011` | 为清洗结果增加内容去重链路，为抽取记录增加指纹及可空的岗位版本外键 |
+| `20260814_0031` | 新增 Workspace Agent 事件序号头、Run 控制幂等回执，并为每条 RunEvent 分配 Workspace 全局 `stream_sequence`；本行是迁移说明，不表示历史 ERD 已重绘 |
 
 ## 校验边界
 
-- `alembic current` 与 `alembic heads` 均为 `20260721_0011 (head)`。
-- 实例只读反射确认 19 张业务表以及图中全部物理外键。
-- SQLAlchemy `Base.metadata` 同样注册了 19 张业务表。
-- `alembic check` 仍报告三类非关系级差异：清洗去重组合索引未在 ORM 中声明、岗位
+- 当时 `alembic current` 与 `alembic heads` 均为 `20260721_0011 (head)`；该结果只
+  对本快照日期有效。
+- 当时实例只读反射确认 19 张业务表以及图中全部物理外键。
+- 当时 SQLAlchemy `Base.metadata` 同样注册了 19 张业务表。
+- 当时 `alembic check` 报告三类非关系级差异：清洗去重组合索引未在 ORM 中声明、岗位
   版本审核索引命名不一致，以及 `jobs.normalized_name` 在数据库中是唯一索引而 ORM
   表达为唯一约束。这些差异不改变本图的实体关系，本次文档更新未修改模型或 migration。

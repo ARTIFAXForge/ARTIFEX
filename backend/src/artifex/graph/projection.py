@@ -102,6 +102,7 @@ class JobGraphProjection:
     published_at: datetime | None
     skills: tuple[GraphSkillRelation, ...]
     workspace_id: str = DEFAULT_WORKSPACE_ID
+    projection_revision: int | None = None
 
     def to_cypher_parameters(self) -> dict[str, object]:
         return {
@@ -122,6 +123,7 @@ class JobGraphProjection:
                     if self.published_at is not None
                     else None
                 ),
+                "projection_revision": self.projection_revision or self.version,
             },
             "skills": [skill.to_cypher_parameters() for skill in self.skills],
         }

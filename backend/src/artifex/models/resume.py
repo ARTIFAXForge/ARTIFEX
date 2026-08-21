@@ -36,6 +36,9 @@ class ResumeParseStatus(StrEnum):
 
 
 class ResumeSkillReviewMode(StrEnum):
+    # AUTO is the only mode emitted by the current API. MANUAL and SKIP remain
+    # readable for rows created before the review workflow was removed.
+    AUTO = "auto"
     MANUAL = "manual"
     SKIP = "skip"
 
@@ -53,6 +56,7 @@ class ResumeSkillResolutionMethod(StrEnum):
     NORMALIZED_NAME = "normalized_name"
     FUZZY = "fuzzy"
     MANUAL_REVIEW = "manual_review"
+    AUTO_CREATED = "auto_created"
 
 
 class ResumeSkillReviewStatus(StrEnum):
@@ -122,6 +126,12 @@ class ResumeParseRun(WorkspaceScoped, Base):
     __tablename__ = "resume_parse_runs"
     __table_args__ = (
         UniqueConstraint("resume_id", "run_no", name="uq_resume_parse_runs_resume_no"),
+        UniqueConstraint(
+            "workspace_id",
+            "resume_id",
+            "parse_run_id",
+            name="uq_resume_parse_runs_workspace_resume_run",
+        ),
         CheckConstraint("run_no > 0", name="ck_resume_parse_runs_run_no"),
         CheckConstraint(
             "attempt_count >= 0", name="ck_resume_parse_runs_attempt_count"
@@ -131,7 +141,7 @@ class ResumeParseRun(WorkspaceScoped, Base):
             name="ck_resume_parse_runs_status",
         ),
         CheckConstraint(
-            "skill_review_mode IN ('manual', 'skip')",
+            "skill_review_mode IN ('auto', 'manual', 'skip')",
             name="ck_resume_parse_runs_skill_review_mode",
         ),
         CheckConstraint(
@@ -178,7 +188,7 @@ class ResumeParseRun(WorkspaceScoped, Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     skill_review_mode: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="manual", server_default=text("'manual'")
+        String(20), nullable=False, default="auto", server_default=text("'auto'")
     )
     cleaning_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     cleaned_content_hash: Mapped[str | None] = mapped_column(String(64))
@@ -405,7 +415,8 @@ class ResumeRunSkill(WorkspaceScoped, Base):
         ),
         CheckConstraint(
             "resolution_method IS NULL OR resolution_method IN "
-            "('exact_name', 'alias', 'normalized_name', 'fuzzy', 'manual_review')",
+            "('exact_name', 'alias', 'normalized_name', 'fuzzy', 'manual_review', "
+            "'auto_created')",
             name="ck_resume_run_skills_resolution_method",
         ),
         CheckConstraint(

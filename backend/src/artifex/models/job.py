@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    and_,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -17,15 +18,17 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, foreign, mapped_column, relationship
 
 from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
+from artifex.models.occupation_field import OccupationField
 
 
 class Job(WorkspaceScoped, Base):
     __tablename__ = "jobs"
     __table_args__ = (
+        UniqueConstraint("job_number", name="uq_jobs_job_number"),
         CheckConstraint(
             "level IN ('intern', 'junior', 'intermediate', 'senior', 'expert')",
             name="ck_jobs_level",
@@ -63,6 +66,8 @@ class Job(WorkspaceScoped, Base):
     )
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_number: Mapped[str] = mapped_column(String(32), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     identity_type: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -74,10 +79,27 @@ class Job(WorkspaceScoped, Base):
         String(64),
         nullable=False,
     )
+    occupation_field: Mapped[OccupationField | None] = relationship(
+        "OccupationField",
+        primaryjoin=lambda: and_(
+            foreign(Job.workspace_id) == OccupationField.workspace_id,
+            foreign(Job.field) == OccupationField.code,
+        ),
+        viewonly=True,
+        uselist=False,
+    )
     level: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_extraction_revision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("extraction_revisions.revision_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    extraction_revision_no: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -99,6 +121,12 @@ class JobVersion(WorkspaceScoped, Base):
     __tablename__ = "job_versions"
     __table_args__ = (
         UniqueConstraint("job_id", "version", name="uq_job_versions_job_version"),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "job_version_id",
+            name="uq_job_versions_workspace_job_version_id",
+        ),
         CheckConstraint("version > 0", name="ck_job_versions_version"),
         CheckConstraint(
             "confidence >= 0 AND confidence <= 1",

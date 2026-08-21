@@ -6,6 +6,12 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.archive import (
+    ArchiveData,
+    ArchiveResponse,
+    UnarchiveData,
+    UnarchiveResponse,
+)
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.field import (
     CreateOccupationFieldRequest,
@@ -119,6 +125,57 @@ async def create_occupation_field(
     return api_success(data.model_dump(mode="json"))
 
 
+@router.post(
+    "/{code}/archive",
+    operation_id="archiveOccupationField",
+    response_model=ArchiveResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def archive_occupation_field(
+    code: FieldCode,
+    service: FromDishka[OccupationFieldService],
+) -> Any:
+    try:
+        result = await service.archive(code)
+    except OccupationFieldNotFoundError:
+        return _not_found()
+    data = ArchiveData(
+        resource_type="occupation_field",
+        resource_id=result.code,
+        status="archived",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{code}/unarchive",
+    operation_id="unarchiveOccupationField",
+    response_model=UnarchiveResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def unarchive_occupation_field(
+    code: FieldCode,
+    service: FromDishka[OccupationFieldService],
+) -> Any:
+    try:
+        result = await service.unarchive(code)
+    except OccupationFieldNotFoundError:
+        return _not_found()
+    except OccupationFieldTransitionError as error:
+        return _transition_conflict(error)
+    data = UnarchiveData(
+        resource_type="occupation_field",
+        resource_id=result.code,
+        status="published",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
 @router.get(
     "/{code}",
     operation_id="getOccupationField",
@@ -183,4 +240,4 @@ async def update_occupation_field(
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["router"]
+__all__ = ["archive_occupation_field", "router", "unarchive_occupation_field"]

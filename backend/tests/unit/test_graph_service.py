@@ -6,7 +6,10 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
+from artifex.api.schemas.graph import SnapshotCreateRequest
+from artifex.main import create_app
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.ontology.graph_service import (
     FieldGraphNotFoundError,
@@ -46,6 +49,59 @@ class _FakeNeoResult:
 
     async def consume(self) -> None:
         self.consumed = True
+
+
+def test_snapshot_create_request_rejects_obsolete_filter_shape() -> None:
+    with pytest.raises(ValidationError):
+        SnapshotCreateRequest.model_validate(
+            {
+                "field": "ai",
+                "source_ids": ["src_1"],
+            }
+        )
+
+
+def test_graph_routes_publish_typed_success_responses() -> None:
+    openapi = create_app().openapi()
+    expected = {
+        ("/api/v1/graphs/jobs/{job_id}", "get", "200"): "JobGraphResponse",
+        ("/api/v1/graphs/fields/{field}", "get", "200"): "FieldGraphResponse",
+        ("/api/v1/graphs/snapshots", "post", "201"): "SnapshotBuildResponse",
+        (
+            "/api/v1/graphs/snapshots/{snapshot_id}/export",
+            "get",
+            "200",
+        ): "SnapshotExportResponse",
+    }
+
+    for (path, method, status_code), schema_name in expected.items():
+        schema = openapi["paths"][path][method]["responses"][status_code]["content"][
+            "application/json"
+        ]["schema"]
+        assert schema == {"$ref": f"#/components/schemas/{schema_name}"}
+
+    assert (
+        openapi["paths"]["/api/v1/graphs/snapshots"]["post"]["operationId"]
+        == "createGraphSnapshot"
+    )
+
+
+def test_graph_snapshot_model_matches_persisted_constraints() -> None:
+    constraint_names = {
+        constraint.name for constraint in GraphSnapshot.__table__.constraints
+    }
+    index_names = {index.name for index in GraphSnapshot.__table__.indexes}
+
+    assert {
+        "ck_graph_snapshots_status",
+        "ck_graph_snapshots_job_count",
+        "ck_graph_snapshots_skill_count",
+        "ck_graph_snapshots_field_count",
+        "ck_graph_snapshots_evidence_count",
+        "ck_graph_snapshots_source_count",
+        "ck_graph_snapshots_edge_count",
+    } <= constraint_names
+    assert "ix_graph_snapshots_created_at" in index_names
 
 
 class _FakeNeoTransaction:
@@ -189,8 +245,16 @@ def test_read_field_graph_raises_when_missing() -> None:
 def test_read_full_graph_returns_nodes_edges_and_stats() -> None:
     transaction = _FakeNeoTransaction()
     transaction.script_result(_FakeNeoResult(records=[
-        {"labels": ["Job"], "properties": {"job_id": "j1"}},
-        {"labels": ["Skill"], "properties": {"skill_id": "s1"}},
+        {
+            "element_id": "4:xxx:1",
+            "labels": ["Job"],
+            "properties": {"job_id": "j1"},
+        },
+        {
+            "element_id": "4:xxx:2",
+            "labels": ["Skill"],
+            "properties": {"skill_id": "s1"},
+        },
     ]))
     transaction.script_result(_FakeNeoResult(records=[
         {
@@ -222,6 +286,13 @@ def test_read_full_graph_returns_nodes_edges_and_stats() -> None:
     assert result["edges"][0]["rel_type"] == "REQUIRES"
     assert result["edges"][0]["properties"]["type"] == "REQUIRES"
     assert result["stats"]["job_count"] == 1
+
+    # 每个节点必须带 element_id，否则边的两个端点无法关联回节点，导出图无法绘制。
+    node_element_ids = {node["element_id"] for node in result["nodes"]}
+    assert node_element_ids == {"4:xxx:1", "4:xxx:2"}
+    edge = result["edges"][0]
+    assert edge["source_element_id"] in node_element_ids
+    assert edge["target_element_id"] in node_element_ids
 
 
 def _make_service() -> tuple[GraphService, MagicMock, MagicMock]:
@@ -287,7 +358,11 @@ def test_graph_service_build_snapshot_persists_graph_payload() -> None:
     service, pg_factory, neo_factory = _make_service()
     neo_tx = _FakeNeoTransaction()
     neo_tx.script_result(_FakeNeoResult(records=[
-        {"labels": ["Job"], "properties": {"job_id": "j1"}},
+        {
+            "element_id": "4:xxx:1",
+            "labels": ["Job"],
+            "properties": {"job_id": "j1"},
+        },
     ]))
     neo_tx.script_result(_FakeNeoResult(records=[]))
     neo_tx.script_result(_FakeNeoResult(single_record={

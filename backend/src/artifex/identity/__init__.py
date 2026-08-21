@@ -2,6 +2,7 @@ from artifex.identity.access import (
     AccessRequirement,
     Principal,
     RequestAuthorizer,
+    WebSocketAuthorizer,
     WorkspaceContext,
 )
 from artifex.identity.auth import AuthService, LoginRateLimiter
@@ -29,6 +30,7 @@ __all__ = [
     "Permission",
     "Principal",
     "RequestAuthorizer",
+    "WebSocketAuthorizer",
     "SSOProviderRegistry",
     "SSOService",
     "SSOStateService",

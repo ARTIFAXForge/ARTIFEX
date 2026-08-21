@@ -1,15 +1,24 @@
+import type { WorkspaceRole } from '../../features/auth/api'
+// A value import, so the extension is required by the Node test runner.
+import {
+  roleHasPermission,
+  type Permission,
+} from '../../features/auth/permissions.ts'
 import type { NavigationIconName } from './NavigationIcon'
 
 export type WorkspaceSection =
   | 'dashboard'
+  | 'agent'
   | 'data-sources'
   | 'imports'
+  | 'resumes'
+  | 'matching'
   | 'jobs'
   | 'fields'
   | 'skills'
   | 'graphs'
-  | 'reviews'
   | 'audit'
+  | 'workspace-admin'
 
 export type NavigationItem = {
   id: string
@@ -17,48 +26,81 @@ export type NavigationItem = {
   description: string
   icon: NavigationIconName
   status: 'available' | 'planned'
+  badge?: string
   section?: WorkspaceSection
+  /**
+   * The permission the server requires to read this section at all. Sections
+   * every role can read leave it undefined; the server remains the authority
+   * either way. Listing it here keeps the rail, the global panel and the route
+   * guard from drifting apart.
+   */
+  permission?: Permission
 }
 
 export type NavigationGroup = {
   id: string
-  label: string
+  /**
+   * 没有标题的组渲染成置顶的平铺区（不带分组头、不可折叠），用来放常驻入口。
+   * 这样导航自然分成两层：上面是「随时都要进的地方」，下面是按业务链路分的组。
+   */
+  label?: string
+  /** Render this group in the rail's always-visible area above object workflows. */
+  pinned?: boolean
+  placement?: 'main' | 'utility'
   items: NavigationItem[]
 }
 
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
-  dashboard: '任务工作台',
+  dashboard: '工作区概览',
+  agent: 'Agent 工作台',
   'data-sources': '数据源',
   imports: '导入运行',
+  resumes: '简历解析',
+  matching: '人岗匹配',
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
   graphs: '能力图谱',
-  reviews: '审核队列',
   audit: '审计记录',
+  'workspace-admin': '工作区设置',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   dashboard: '工作区',
-  'data-sources': '数据与导入',
-  imports: '数据与导入',
-  jobs: '岗位知识',
-  fields: '岗位知识',
-  skills: '岗位知识',
-  graphs: '岗位知识',
-  reviews: '治理',
+  agent: '协作能力',
+  'data-sources': '岗位',
+  imports: '岗位',
+  jobs: '岗位',
+  graphs: '岗位',
+  resumes: '候选人',
+  matching: '候选人',
+  fields: '治理',
+  skills: '治理',
   audit: '治理',
+  'workspace-admin': '工作区',
 }
 
+/*
+ * 导航按用户实际操作的对象组织，而不是按系统实现层或 Agent 能力组织。
+ *
+ * 岗位线遵循：
+ *   选择数据源 → 提交 JD → 查看导入状态与条目 → 处理失败 → 查看岗位
+ *   → 核验证据 → 查看图谱。
+ * 候选人线遵循：简历解析 → 人岗匹配。
+ * 领域、技能与审计是横向治理能力。
+ *
+ * Agent 只是一种介入这些对象工作流的方式。当前运行端只能使用固定的
+ * job_research v1，工作流目录、真实上下文选择和稳定会话历史仍未完成，因此它
+ * 独立为带「预览」标记的入口，不占据默认首页，但在工作区侧栏中固定置顶。
+ */
 export const navigationGroups: NavigationGroup[] = [
   {
-    id: 'workspace',
-    label: '工作区',
+    id: 'overview',
     items: [
       {
         id: 'dashboard',
-        label: '任务工作台',
-        description: '从真实数据、运行或知识对象进入工作流',
+        label: '工作区概览',
+        description: '查看真实状态并从岗位、候选人或治理对象进入工作流',
         icon: 'dashboard',
         status: 'available',
         section: 'dashboard',
@@ -66,8 +108,8 @@ export const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
-    id: 'data-and-imports',
-    label: '数据与导入',
+    id: 'job-workflow',
+    label: '岗位工作流',
     items: [
       {
         id: 'data-sources',
@@ -85,12 +127,6 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'imports',
       },
-    ],
-  },
-  {
-    id: 'knowledge',
-    label: '岗位知识',
-    items: [
       {
         id: 'jobs',
         label: '岗位库',
@@ -99,6 +135,45 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'jobs',
       },
+      {
+        id: 'graphs',
+        label: '能力图谱',
+        description: '读取岗位和领域图谱并治理快照',
+        icon: 'graph',
+        status: 'available',
+        section: 'graphs',
+      },
+    ],
+  },
+  {
+    id: 'candidate-workflow',
+    label: '候选人工作流',
+    items: [
+      {
+        id: 'resumes',
+        label: '简历解析',
+        description: '上传简历并查看结构化技能证据',
+        icon: 'resume',
+        status: 'available',
+        section: 'resumes',
+        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        permission: 'data.manage',
+      },
+      {
+        id: 'matching',
+        label: '人岗匹配',
+        description: '诊断岗位适配度、能力差距与学习路径',
+        icon: 'matching',
+        status: 'available',
+        section: 'matching',
+        permission: 'analysis.run',
+      },
+    ],
+  },
+  {
+    id: 'governance',
+    label: '标准与治理',
+    items: [
       {
         id: 'fields',
         label: '领域字典',
@@ -116,34 +191,49 @@ export const navigationGroups: NavigationGroup[] = [
         section: 'skills',
       },
       {
-        id: 'graphs',
-        label: '能力图谱',
-        description: '读取岗位和领域图谱并治理快照',
-        icon: 'graph',
-        status: 'available',
-        section: 'graphs',
-      },
-    ],
-  },
-  {
-    id: 'governance',
-    label: '治理',
-    items: [
-      {
-        id: 'reviews',
-        label: '审核队列',
-        description: '查看真实审核状态与服务端允许动作',
-        icon: 'review',
-        status: 'available',
-        section: 'reviews',
-      },
-      {
         id: 'audit',
         label: '审计记录',
         description: '按资源追踪变更前后数据与请求编号',
         icon: 'history',
         status: 'available',
         section: 'audit',
+        permission: 'audit.read',
+      },
+    ],
+  },
+  {
+    id: 'agent-capability',
+    label: '协作能力',
+    pinned: true,
+    items: [
+      {
+        id: 'agent',
+        label: 'Agent 工作台',
+        description: '在固定岗位研究工作流内发起并监督 Agent 运行',
+        icon: 'agent',
+        status: 'available',
+        badge: '预览',
+        section: 'agent',
+        permission: 'agent.run',
+      },
+    ],
+  },
+  {
+    id: 'workspace-utility',
+    label: '工作区',
+    placement: 'utility',
+    items: [
+      {
+        id: 'workspace-admin',
+        label: '工作区设置',
+        description: '管理成员角色、邀请、API 密钥与工作区归属',
+        icon: 'settings',
+        status: 'available',
+        section: 'workspace-admin',
+        // Reading the workspace needs only workspace.read, but the page exists
+        // to manage it; member.manage is the narrowest permission that makes
+        // any panel on it actionable.
+        permission: 'member.manage',
       },
     ],
   },
@@ -159,3 +249,35 @@ export const availableNavigationItems = navigationGroups
 export const navigationItemBySection = Object.fromEntries(
   availableNavigationItems.map((item) => [item.section, item]),
 ) as Record<WorkspaceSection, NavigationItem & { section: WorkspaceSection }>
+
+export function canRoleReachSection(
+  role: WorkspaceRole | null | undefined,
+  section: WorkspaceSection,
+): boolean {
+  const permission = navigationItemBySection[section]?.permission
+  return permission ? roleHasPermission(role, permission) : true
+}
+
+export function isNavigationItemVisible(
+  item: NavigationItem,
+  role: WorkspaceRole | null | undefined,
+): boolean {
+  return item.permission ? roleHasPermission(role, item.permission) : true
+}
+
+/**
+ * Drops sections the current role cannot read, then drops groups left empty.
+ * A section the server would answer 403 for is removed rather than disabled:
+ * a disabled row still suggests the capability exists behind some toggle.
+ */
+export function getNavigationGroupsForRole(
+  role: WorkspaceRole | null | undefined,
+  groups: NavigationGroup[] = navigationGroups,
+): NavigationGroup[] {
+  return groups.flatMap((group) => {
+    const items = group.items.filter((item) =>
+      isNavigationItemVisible(item, role),
+    )
+    return items.length > 0 ? [{ ...group, items }] : []
+  })
+}

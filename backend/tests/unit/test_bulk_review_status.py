@@ -22,6 +22,7 @@ from artifex.ontology.bulk_review_status import (
 def make_job() -> Job:
     return Job(
         job_id="job_001",
+        job_number="JOB-000001",
         normalized_name="机器学习工程师",
         field="artificial_intelligence",
         level="senior",

@@ -3,33 +3,58 @@ import type { LucideIcon } from 'lucide-react'
 import {
   ArrowUp,
   BookOpen,
-  CheckSquare,
+  Bot,
   ChevronDown,
   Clock3,
   Database,
   Download,
   FileText,
+  FileUser,
   Network,
   PanelLeft,
   PanelRightOpen,
   Plus,
   Search,
+  UsersRound,
   WandSparkles,
   Workflow,
   X,
 } from 'lucide-react'
 import type { WorkspaceSection } from '../../components/navigation/navigationConfig'
+import { AgentRunTimeline } from '../agent/AgentRunTimeline'
+import { useAgentRun } from '../agent/useAgentRun'
 import { getHealth } from '../health/api'
 import { getImportTasks, type ImportTaskSummary } from '../imports/api'
 import './TaskWorkbenchPage.css'
+
+/**
+ * The server validates workflow_name/workflow_version but exposes no registry
+ * to discover them, so the workbench pins the one workflow the backend team
+ * confirmed. Replace this once an enumeration endpoint exists.
+ */
+const defaultWorkflowName = 'job_research'
+const defaultWorkflowVersion = '1'
 
 type TaskWorkbenchPageProps = {
   onNavigate: (section: WorkspaceSection) => void
   onOpenImportTask?: (taskId: string) => void
   embedded?: boolean
+  /** Mirrors the server's agent.run guard on every /agent route. */
+  canRunAgent?: boolean
+  /**
+   * Scopes the Agent event stream. The socket cannot send the workspace
+   * header, so the id has to travel with the connection instead.
+   */
+  workspaceId?: string
 }
 
-type RailGroup = 'workspace' | 'recent' | 'data' | 'knowledge' | 'governance'
+type RailGroup =
+  | 'workspace'
+  | 'recent'
+  | 'data'
+  | 'knowledge'
+  | 'analysis'
+  | 'governance'
 type ServiceState = 'checking' | 'ready' | 'unavailable'
 type RecentImportsState =
   | { status: 'loading' }
@@ -49,6 +74,7 @@ const isDesktopPreview =
 const dataItems: ResourceItem[] = [
   { section: 'data-sources', label: '数据源', icon: Database, badge: 'JD' },
   { section: 'imports', label: '导入运行', icon: Download },
+  { section: 'resumes', label: '简历解析', icon: FileUser },
 ]
 
 const knowledgeItems: ResourceItem[] = [
@@ -58,8 +84,11 @@ const knowledgeItems: ResourceItem[] = [
   { section: 'graphs', label: '能力图谱', icon: Network },
 ]
 
+const analysisItems: ResourceItem[] = [
+  { section: 'matching', label: '人岗匹配', icon: UsersRound },
+]
+
 const governanceItems: ResourceItem[] = [
-  { section: 'reviews', label: '审核队列', icon: CheckSquare },
   { section: 'audit', label: '审计记录', icon: Clock3 },
 ]
 
@@ -151,7 +180,15 @@ export function TaskWorkbenchPage({
   onNavigate,
   onOpenImportTask,
   embedded = false,
+  canRunAgent = false,
+  workspaceId,
 }: TaskWorkbenchPageProps) {
+  const [taskDraft, setTaskDraft] = useState('')
+  const agent = useAgentRun({
+    workflowName: defaultWorkflowName,
+    workflowVersion: defaultWorkflowVersion,
+    workspaceId,
+  })
   const [isRailOpen, setIsRailOpen] = useState(false)
   const [isCompactLayout, setIsCompactLayout] = useState(() =>
     window.matchMedia('(max-width: 959px)').matches,
@@ -161,6 +198,7 @@ export function TaskWorkbenchPage({
     recent: true,
     data: true,
     knowledge: true,
+    analysis: true,
     governance: true,
   })
   const [serviceState, setServiceState] = useState<ServiceState>('checking')
@@ -171,6 +209,8 @@ export function TaskWorkbenchPage({
   const railRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
+    if (embedded) return
+
     const media = window.matchMedia('(max-width: 959px)')
     const handleChange = () => {
       setIsCompactLayout(media.matches)
@@ -178,9 +218,11 @@ export function TaskWorkbenchPage({
     }
     media.addEventListener('change', handleChange)
     return () => media.removeEventListener('change', handleChange)
-  }, [])
+  }, [embedded])
 
   useEffect(() => {
+    if (embedded) return
+
     if (!isCompactLayout || !isRailOpen) return
 
     const rail = railRef.current
@@ -219,9 +261,11 @@ export function TaskWorkbenchPage({
       document.body.style.overflow = previousOverflow
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isCompactLayout, isRailOpen])
+  }, [embedded, isCompactLayout, isRailOpen])
 
   useEffect(() => {
+    if (embedded) return
+
     const controller = new AbortController()
     void getHealth(controller.signal)
       .then(() => {
@@ -231,9 +275,11 @@ export function TaskWorkbenchPage({
         if (!controller.signal.aborted) setServiceState('unavailable')
       })
     return () => controller.abort()
-  }, [])
+  }, [embedded])
 
   useEffect(() => {
+    if (embedded) return
+
     const controller = new AbortController()
     void getImportTasks({ page: 1, pageSize: 3, signal: controller.signal })
       .then((data) => {
@@ -245,7 +291,7 @@ export function TaskWorkbenchPage({
         if (!controller.signal.aborted) setRecentImports({ status: 'error' })
       })
     return () => controller.abort()
-  }, [])
+  }, [embedded])
 
   function toggleGroup(id: RailGroup) {
     setOpenGroups((current) => ({ ...current, [id]: !current[id] }))
@@ -272,8 +318,8 @@ export function TaskWorkbenchPage({
 
   return (
     <div className={workbenchClassName}>
-      <a className="skip-link" href="#task-workbench-main">跳至主要内容</a>
-      <header className="task-workbench__topbar">
+      {!embedded && <a className="skip-link" href="#task-workbench-main">跳至主要内容</a>}
+      {!embedded && <header className="task-workbench__topbar">
         <div className="task-workbench__topbar-left">
           <button
             ref={mobileMenuRef}
@@ -314,10 +360,10 @@ export function TaskWorkbenchPage({
           <PanelRightOpen aria-hidden="true" size={15} strokeWidth={1.8} />
           <span>检查器</span>
         </button>
-      </header>
+      </header>}
 
       <div className="task-workbench__body">
-        <aside
+        {!embedded && <aside
           ref={railRef}
           className={`task-workbench__rail${isRailOpen ? ' is-open' : ''}`}
           aria-label="项目与资源导航"
@@ -331,25 +377,49 @@ export function TaskWorkbenchPage({
             </div>
             <div className="task-workbench__rail-tools" aria-label="暂不可用的工作区工具">
               <button className="task-workbench__rail-tool" type="button" disabled title="命令搜索待契约接入"><Search aria-hidden="true" size={15} /></button>
-              <button className="task-workbench__rail-tool" type="button" disabled title="Agent 任务接口尚未提供"><Plus aria-hidden="true" size={16} /></button>
+              <button
+                className="task-workbench__rail-tool"
+                type="button"
+                disabled={!canRunAgent}
+                title={canRunAgent ? '开始一项新任务' : '当前角色没有 Agent 运行权限'}
+                onClick={() => {
+                  agent.reset()
+                  setTaskDraft('')
+                  document.getElementById('task-workbench-input')?.focus()
+                }}
+              >
+                <Plus aria-hidden="true" size={16} />
+              </button>
             </div>
           </div>
 
-          <button className="task-workbench__new-task" type="button" disabled title="服务端 Session / Run 尚未提供">
+          <button
+            className="task-workbench__new-task"
+            type="button"
+            disabled={!canRunAgent}
+            title={canRunAgent ? '清空当前运行并开始新任务' : '当前角色没有 Agent 运行权限'}
+            onClick={() => {
+              agent.reset()
+              setTaskDraft('')
+              setIsRailOpen(false)
+              document.getElementById('task-workbench-input')?.focus()
+            }}
+          >
             <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
-            发起岗位任务
+            发起 Agent 任务
           </button>
 
           <nav className="task-workbench__rail-nav" aria-label="工作区资源">
             <RailSection id="workspace" label="工作区" isOpen={openGroups.workspace} onToggle={toggleGroup}>
-              <button className="task-workbench__nav-link task-workbench__nav-link--dashboard is-active" type="button" onClick={() => handleNavigate('dashboard')}>
+              <button className="task-workbench__nav-link task-workbench__nav-link--dashboard is-active" type="button" onClick={() => handleNavigate('agent')}>
                 <span className="task-workbench__nav-icon task-workbench__nav-icon--sparkles" aria-hidden="true"><Workflow size={16} strokeWidth={1.7} /></span>
-                任务工作台
+                Agent 工作台
               </button>
             </RailSection>
 
             <RailSection id="data" label="数据与导入" isOpen={openGroups.data} onToggle={toggleGroup}><ResourceLinks items={dataItems} onNavigate={handleNavigate} /></RailSection>
             <RailSection id="knowledge" label="岗位知识" isOpen={openGroups.knowledge} onToggle={toggleGroup}><ResourceLinks items={knowledgeItems} onNavigate={handleNavigate} /></RailSection>
+            <RailSection id="analysis" label="分析与提升" isOpen={openGroups.analysis} onToggle={toggleGroup}><ResourceLinks items={analysisItems} onNavigate={handleNavigate} /></RailSection>
             <RailSection id="governance" label="治理" isOpen={openGroups.governance} onToggle={toggleGroup}><ResourceLinks items={governanceItems} onNavigate={handleNavigate} /></RailSection>
 
             <RailSection id="recent" label="最近导入" isOpen={openGroups.recent} onToggle={toggleGroup}>
@@ -364,9 +434,9 @@ export function TaskWorkbenchPage({
               ))}
             </RailSection>
           </nav>
-        </aside>
+        </aside>}
 
-        {isRailOpen && <button className="task-workbench__rail-backdrop" type="button" aria-label="关闭工作区导航" onClick={() => { setIsRailOpen(false); window.requestAnimationFrame(() => mobileMenuRef.current?.focus()) }} />}
+        {!embedded && isRailOpen && <button className="task-workbench__rail-backdrop" type="button" aria-label="关闭工作区导航" onClick={() => { setIsRailOpen(false); window.requestAnimationFrame(() => mobileMenuRef.current?.focus()) }} />}
 
         <MainElement
           id="task-workbench-main"
@@ -376,16 +446,91 @@ export function TaskWorkbenchPage({
           inert={isCompactLayout && isRailOpen ? true : undefined}
         >
           <div className="task-workbench__reading-column">
-            <h1 id="task-workbench-title">想先处理哪项任务？</h1>
-            <section className="task-workbench__composer" aria-label="岗位任务输入（待接入）">
+            <header className="task-workbench__agent-intro">
+              <div className="task-workbench__agent-eyebrow">
+                <Bot size={16} strokeWidth={1.7} aria-hidden="true" />
+                <span>Agent 工作台</span>
+                <em>预览</em>
+              </div>
+              <h1 id="task-workbench-title">在明确边界内发起 Agent 任务</h1>
+              <p>
+                当前只接入固定的 <code>job_research v1</code> 工作流。它可以创建并监督真实运行，但还不能选择工作流、绑定真实资源上下文或恢复稳定会话历史。
+              </p>
+              <div className="task-workbench__agent-scope" aria-label="Agent 当前能力范围">
+                <span><strong>运行模式</strong> Ask me</span>
+                <span><strong>监督能力</strong> 暂停、恢复、取消、追问</span>
+              </div>
+            </header>
+            <form
+              className="task-workbench__composer"
+              aria-label="岗位任务输入"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!canRunAgent) return
+                void agent.submit(taskDraft).then((accepted) => {
+                  if (accepted) setTaskDraft('')
+                })
+              }}
+            >
               <label className="task-workbench__sr-only" htmlFor="task-workbench-input">任务描述</label>
-              <textarea id="task-workbench-input" disabled placeholder="先选择数据源、导入记录或岗位作为真实上下文；Agent Session / Run 接口接入后可在这里发起任务。" rows={2} />
+              <textarea
+                id="task-workbench-input"
+                value={taskDraft}
+                disabled={!canRunAgent || agent.isSubmitting}
+                placeholder={
+                  canRunAgent
+                    ? '描述你要交给 Agent 的岗位任务，例如「梳理后端工程师岗位的核心技能要求」。'
+                    : '当前角色没有 Agent 运行权限，仅所有者、管理员、数据管理员和分析师可以发起任务。'
+                }
+                rows={2}
+                onChange={(event) => setTaskDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                    event.currentTarget.form?.requestSubmit()
+                  }
+                }}
+              />
               <div className="task-workbench__composer-bottom">
                 <button className="task-workbench__context-button" type="button" disabled title="真实上下文选择器待资源引用契约接入"><Plus aria-hidden="true" size={14} />添加真实上下文</button>
-                <button className="task-workbench__send-button" type="button" disabled title="服务端 Session / Run 尚未提供" aria-label="任务服务待接入，暂不可发送"><ArrowUp aria-hidden="true" size={17} /></button>
+                <button
+                  className="task-workbench__send-button"
+                  type="submit"
+                  disabled={!canRunAgent || agent.isSubmitting || !taskDraft.trim()}
+                  title={canRunAgent ? '发起任务（Ctrl/Cmd + Enter）' : '当前角色没有 Agent 运行权限'}
+                  aria-label={agent.isSubmitting ? '正在发起任务' : '发起任务'}
+                >
+                  <ArrowUp aria-hidden="true" size={17} />
+                </button>
               </div>
-            </section>
-            <p className="task-workbench__composer-note">当前仅开放真实资源与治理流程；不会生成伪会话、伪运行或伪成果。</p>
+            </form>
+
+            {agent.error && (
+              <p className="task-workbench__composer-error" role="alert">
+                {agent.error}
+                <button type="button" onClick={agent.dismissError}>关闭</button>
+              </p>
+            )}
+
+            {agent.run ? (
+              <AgentRunTimeline
+                run={agent.run}
+                events={agent.events}
+                messages={agent.messages}
+                pendingInput={agent.pendingInput}
+                answerErrors={agent.answerErrors}
+                isControlPending={agent.isControlPending}
+                isAnswering={agent.isAnswering}
+                streamStatus={agent.streamStatus}
+                onControl={(action) => void agent.control(action)}
+                onAnswer={(answers) => void agent.answer(answers)}
+              />
+            ) : (
+              <p className="task-workbench__composer-note">
+                {canRunAgent
+                  ? '发起后这里会按服务端真实事件展开运行时间线；不会生成伪会话、伪运行或伪成果。'
+                  : '当前仅开放真实资源与治理流程；不会生成伪会话、伪运行或伪成果。'}
+              </p>
+            )}
           </div>
         </MainElement>
       </div>

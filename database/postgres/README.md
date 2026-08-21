@@ -1,8 +1,8 @@
 # PostgreSQL 数据设计
 
-PostgreSQL 是 ARTIFEX 的事实数据库，用于保存可追溯的业务数据和处理状态，包括数据源、导入任务、原始岗位、LLM 抽取记录、证据、岗位版本、技能词典、审核记录和审计日志。
+PostgreSQL 是 ARTIFEX 的事实数据库，用于保存可追溯的业务数据和处理状态，包括数据源、导入任务、原始岗位、LLM 抽取记录、证据、岗位版本、技能词典、历史状态和审计日志。
 
-Neo4j 只保存由 PostgreSQL 派生出的岗位能力图谱。模型输出必须先经过结构校验和业务审核，再进入正式岗位数据或同步到 Neo4j。
+Neo4j 只保存由 PostgreSQL 派生出的岗位能力图谱。AI 输出先经过 JSON/Pydantic、Evidence、规范化和技能去重等确定性校验，校验成功后直接写入当前抽取 Revision；概念岗位和全局 Skill 的人工审核仍是独立工作流。
 
 ## 目录结构
 
@@ -33,10 +33,10 @@ database/postgres/
 | 来源层 | 数据来自哪里 | `data_sources` |
 | 原始层 | 原始和确定性清洗后的数据 | `raw_job_postings`、`cleaned_job_postings` |
 | 任务层 | 导入和处理状态 | `import_tasks`、`import_task_items` |
-| 抽取层 | LLM 运行记录和原文证据 | `extraction_runs`、`evidences` |
+| 抽取层 | LLM 运行记录、原文证据和完整快照 | `extraction_runs`、`evidences`、`extraction_revisions` |
 | 业务层 | 审核后的岗位和技能 | `jobs`、`job_versions`、`skills` |
 | 关系层 | 岗位、技能、来源和证据关系 | `job_version_sources`、`job_version_skills`、`job_skill_evidences` |
-| 支撑层 | 审计与可靠同步 | `audit_logs`、`outbox_events` |
+| 支撑层 | 审计、幂等与可靠同步 | `audit_logs`、`outbox_events`、`extraction_revision_idempotency`、`graph_projection_states` |
 
 ## 账号与 Workspace 隔离
 
@@ -93,6 +93,12 @@ erDiagram
 
     JOB_VERSION_SKILLS ||--o{ JOB_SKILL_EVIDENCES : supported_by
     EVIDENCES ||--o{ JOB_SKILL_EVIDENCES : proves
+
+    JOBS ||--o{ MATCH_RESULTS : targeted_by
+    MATCH_RESULTS ||--o{ RECOMMENDATIONS : produces
+    RECOMMENDATIONS ||--o{ RECOMMENDATION_ITEMS : contains
+    MATCH_RESULTS ||--o{ LEARNING_PATHS : produces
+    LEARNING_PATHS ||--o{ LEARNING_PATH_STEPS : contains
 ```
 
 ## 来源和原始数据
@@ -343,13 +349,62 @@ segment 写入 `evidences`，再把每个技能引用的 segment 映射为本次
 `evidence_id`，最终写入 `job_version_skills` 和 `job_skill_evidences`。整个成功结果
 与任务明细终态在同一个 PostgreSQL 事务中提交，任一关联失败时不会留下半成品。
 
+### `extraction_revisions`
+
+`extraction_revisions` 是一条 JD 的完整抽取快照，也是 AI 抽取和人工修订的唯一
+版本事实源。migration `20260816_0036` 为历史 `source_posting` 岗位从现有
+PostgreSQL 关系投影创建 `import` 基线，并把它们标记为当前生效。每次实际修改只追加
+一行 Revision；历史 payload、结构化 diff 和摘要不可原地修改。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `revision_id` | `text` PK | Revision 稳定 ID |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `job_id` | `text` FK | 所属 source-posting 岗位 |
+| `resource_type` / `resource_id` | `text` | 当前固定为 `job` 和 `job_id` |
+| `revision_no` | `integer` | 单调递增版本号；与资源唯一 |
+| `parent_revision_id` | `text` | 直接父版本 |
+| `restored_from_revision_id` | `text` | 恢复操作的目标版本，可空 |
+| `source` | `varchar(20)` | `ai`、`human`、`import` 或 `restore` |
+| `run_id` | `text` FK，可空 | 产生该版本的 ExtractionRun |
+| `created_by` / `created_at` | `text` / `timestamptz` | 创建主体与时间 |
+| `change_reason` | `text` | 人工修改原因或系统原因 |
+| `payload` | `jsonb` | 完整 JD 快照，含技能关系与 Evidence ID |
+| `payload_digest` | `char(64)` | 规范化 payload 的 SHA-256 |
+| `schema_version` | `varchar(50)` | 快照 schema 版本 |
+| `normalizer_version` / `diff_version` | `varchar(50)` | 规范化与 diff 算法版本 |
+| `source_revision_id` / `source_content_digest` | `text` / `char(64)` | 原始清洗输入版本/摘要 |
+| `diff_from_parent` / `diff_summary` | `jsonb` / `text` | 确定性结构化差异与可读摘要 |
+
+`jobs.current_extraction_revision_id` 和 `jobs.extraction_revision_no` 是显式 Current
+指针，禁止通过“最新 created_at”推断当前版本。人工 PUT 和历史 restore 使用
+`If-Match` + `Idempotency-Key`；并发失败返回 409，重复请求重放第一次结果，无实际变化
+时返回 `changed=false` 且不创建空 Revision。所有 PostgreSQL Current、岗位关系、审计、
+Outbox 和图 Desired State 更新在一个事务内完成。
+
+AI 的慢运行在领取时记录 `base_revision_id`，写入时必须匹配当前指针；人工修订或另一条
+AI 结果已经前进 Current 时，旧 AI 结果不能覆盖新版本。恢复旧版本会创建新的
+`source=restore` Revision，不会把 Current 指针直接改回历史行；若源内容摘要已变化，
+恢复返回冲突。
+
+### `graph_projection_states`
+
+该表记录每个岗位的 Neo4j Desired/同步水位：`desired_revision_no` 只前进，
+`synced_revision_no` 在批量投影成功后前进。`status` 为 `pending`、`synced` 或
+`failed`：Worker 只领取 `pending` 且 Desired 尚未追上的状态；失败按退避重试，达到
+`ARTIFEX_GRAPH_SYNC_MAX_RETRIES` 后转为 `failed`，不会无限重试。更高的 Revision 会把
+旧失败状态重置为 `pending`；同版本根因修复后用
+`backend/tools/requeue_failed_graph_projections.py --job-id <job_id>` 显式重入队。
+租约、重试次数、下一次重试时间和错误摘要用于 Worker 故障恢复。它不是业务事实源，Neo4j
+也不得反向修改 Revision。
+
 ## 岗位及版本
 
 ### `occupation_fields`
 
 `occupation_fields` 是岗位领域的动态字典，由 migration `20260720_0008` 创建。
-领域 `code` 是不可变的稳定标识；创建后为 `draft`，发布为 `published` 后才进入新的
-LLM 岗位抽取任务，归档后不再参与新任务但仍允许历史岗位引用。`jobs.field` 通过外键
+领域 `code` 是不可变的稳定标识；创建后直接为 `published`，归档后不再参与新的
+LLM 岗位抽取任务但仍允许历史岗位引用。`jobs.field` 通过外键
 引用该表，新增领域不再需要修改数据库 `CHECK` 约束或重新发布枚举代码。
 
 Label Studio 使用的 31 个岗位职能领域由
@@ -384,6 +439,8 @@ Label Studio 使用的 31 个岗位职能领域由
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_id` | `text` PK | 例如 `job_*` |
+| `job_number` | `varchar(32)` UK | 后端生成的只读业务编号，例如 `JOB-000123`；不接受外部写入 |
+| `note` | `text` | 人工补充备注，可空；不参与岗位身份、去重或抽取 |
 | `identity_type` | `varchar(30)` | `concept` 或 `source_posting` |
 | `normalized_name` | `varchar(300)` | 归一化岗位名称 |
 | `field` | `varchar(64)` FK | 所属领域，引用 `occupation_fields.code` |
@@ -391,6 +448,8 @@ Label Studio 使用的 31 个岗位职能领域由
 | `status` | `varchar(30)` | 岗位当前状态 |
 | `current_version` | `integer` | 当前版本号 |
 | `published_version` | `integer` | 当前对外生效的发布版本号，可空 |
+| `current_extraction_revision_id` | `text` FK，可空 | source-posting 岗位当前抽取 Revision 的显式指针 |
+| `extraction_revision_no` | `integer`，可空 | 当前抽取 Revision 编号 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -398,10 +457,16 @@ Label Studio 使用的 31 个岗位职能领域由
 
 ```sql
 CHECK (identity_type IN ('concept', 'source_posting'))
+UNIQUE (job_number)
 CREATE UNIQUE INDEX uq_jobs_concept_normalized_name
     ON jobs (normalized_name)
     WHERE identity_type = 'concept';
 ```
+
+`job_id` 仍是数据库和 Domain 主键；`job_number` 是面向业务展示的独立编号。
+`20260818_0040` 为历史岗位一次性回填 `JOB-000001` 起的编号，并把
+`job_number_seq` 推进到回填最大值。之后由应用从 PostgreSQL sequence 原子领取编号，
+因此多进程、多 Worker 和多实例不会依赖进程内计数或 `COUNT(*) + 1`。
 
 ### `job_versions`
 
@@ -430,7 +495,8 @@ CHECK (version > 0)
 CHECK (confidence BETWEEN 0 AND 1)
 ```
 
-审核状态遵循：
+历史岗位版本仍保留以下状态值以兼容既有数据；AI 抽取成功后直接写入 `published`，
+人工修改通过新 Revision 生效，业务对象的停用通过归档接口完成：
 
 ```text
 draft → needs_review → approved → published → archived
@@ -438,6 +504,11 @@ draft → needs_review → approved → published → archived
             └→ draft（withdraw）
 approved ─────→ draft（withdraw）
 ```
+
+`identity_type = 'source_posting'` 且存在 `current_extraction_revision_id` 的岗位不进入
+任何 AI 审核队列。其 `job_versions.review_status = 'published'` 表示当前快照可供查询
+和图构建使用。全局 `skills` 和 `occupation_fields` 创建后直接为 `published`；归档时
+写入 `archived`。Agent 的人类行动审批是独立的控制面，不属于本数据状态机。
 
 ### `job_version_sources`
 
@@ -538,13 +609,8 @@ CHECK (merged_into_skill_id IS NULL OR merged_into_skill_id <> skill_id)
 `POST /api/v1/skills` 只负责创建规范技能词典项，不携带岗位证据。
 岗位 JD 中“某岗位要求某技能”的证据应在建立 `job_version_skills` 关系时写入，
 再通过 `job_skill_evidences` 关联，不能把关系证据直接挂到 `skills`。
-新建技能的初始状态固定为 `draft`。
-
-技能与岗位版本、领域共用 `/api/v1/review-items/{resource_type}/{resource_id}/transitions`
-状态迁移接口。事务内使用 `SELECT ... FOR UPDATE` 锁定资源并校验
-`expected_status`，只有 `approved` 可执行 `publish`。发布成功时在同一事务写入
-审计日志与 `skill.published` Outbox；归档时写入 `skill.archived`。当前没有用户
-系统，因此暂由请求传入 `actor_id`，接入认证后应由服务端身份替代。
+新建技能的初始状态固定为 `published`。技能归档通过
+`POST /api/v1/skills/{skill_id}/archive` 完成；技能合并仍是独立的目录维护操作。
 
 ### `skill_aliases`
 
@@ -631,8 +697,8 @@ PRIMARY KEY (job_version_skill_id, evidence_id)
 `POST /api/v1/skills/merge` 必须在一个 PostgreSQL 事务中完成全部迁移：
 
 1. 使用 `SELECT ... FOR UPDATE` 锁定目标技能和所有来源技能。
-2. 目标和来源状态只允许 `draft`、`needs_review`、`approved` 或 `published`；
-   拒绝目标技能出现在来源列表、来源 ID 重复、状态为 `archived/rejected`、
+2. 目标和来源状态只允许未归档状态；拒绝目标技能出现在来源列表、来源 ID 重复、
+   状态为 `archived/rejected`、
    `merged_into_skill_id` 非空，或任一技能不存在。这些冲突返回 `400`、`404`
    或 `409`，事务不产生任何写入。
 3. 把每个来源技能的规范名称转成目标技能别名，并把来源技能已有别名迁移到
@@ -652,6 +718,46 @@ PRIMARY KEY (job_version_skill_id, evidence_id)
 实际改写 `skill_id` 的关系数、迁移后新增的证据关联数和被折叠的关系数。
 目标侧已经存在的别名或证据关联不计入迁移数。Outbox Worker 根据事件更新
 Neo4j 中的 `Skill` 节点和岗位技能关系。
+
+## 人岗匹配与发展建议
+
+`match_results` 保存一次匹配计算及其技能差距。`recommendations` 和
+`learning_paths` 是可独立读取的聚合根；子项表不再承担聚合是否存在的判定，因而
+“没有缺失技能”的建议仍会持久化为空建议，而不是在创建后立即变成 404。
+
+### `recommendations` 与 `recommendation_items`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `recommendation_id` | `varchar(64)` PK | 建议版本 ID，例如 `rec_*` |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `created_at` | `timestamptz` | 聚合创建时间 |
+
+`recommendation_items` 通过 `(workspace_id, recommendation_id)` 外键关联父记录，
+父记录删除时级联删除子项。查询建议必须先按 Workspace 定位父记录，再加载按
+`sort_order` 排序的子项；不能通过“是否至少有一条子项”判断建议是否存在。
+
+### `learning_paths` 与 `learning_path_steps`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `learning_path_id` | `varchar(64)` PK | 学习路径版本 ID，例如 `path_*` |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `requested_time_budget_weeks` | `integer` | 调用方指定的周数预算，可空 |
+| `total_weeks` | `integer` | 创建响应采用的总周数 |
+| `weekly_hours` | `integer` | 创建响应采用的每周工时 |
+| `created_at` | `timestamptz` | 聚合创建时间 |
+
+`learning_path_steps` 通过 `(workspace_id, learning_path_id)` 外键关联父记录。
+读取学习路径时，`total_hours` 和 `expected_duration` 必须由父记录持久化的
+`total_weeks` 与 `weekly_hours` 计算，不能再次累加步骤默认值覆盖调用方预算。
+`requested_time_budget_weeks`、`total_weeks` 和 `weekly_hours` 均要求为正数。
+
+以上父表和历史子项回填由 migration `20260819_0041` 完成。目标岗位若与匹配记录
+中的 `target_job_id` 不一致，生成建议或学习路径必须返回 409
+`TARGET_JOB_MISMATCH`，且不产生任何聚合或子项写入。
 
 ## 审计和 Neo4j 同步
 
@@ -732,22 +838,36 @@ aggregate 仍可由多个进程并行。若进程死在 Neo4j 提交后、Postgr
 ### `graph_snapshots`
 
 保存 `/api/v1/graphs/snapshots` 从 Neo4j 当前投影生成的不可变领域图快照。Neo4j
-仍是可重建的查询投影，PostgreSQL 负责保存快照的筛选条件和导出依据，避免后续导出
-受实时图变化影响。
+仍是可重建的查询投影，PostgreSQL 保存完整节点、边和统计快照，避免后续导出受实时
+图变化影响。当前 API 创建的是 Workspace 全量快照，不接受领域、来源或审核状态筛选。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `snapshot_id` | `text` PK | `snapshot_*` |
-| `field` | `varchar(64)` | 快照领域代码 |
-| `source_ids` | `jsonb` | 创建快照时使用的来源筛选 |
-| `include_statuses` | `jsonb` | 创建快照时使用的审核状态筛选 |
-| `snapshot_note` | `text` | 可选快照说明 |
-| `graph_data` | `jsonb` | 符合 graph contract 的不可变图数据 |
+| `workspace_id` | `text` FK | Workspace 隔离边界 |
+| `label` | `varchar(200)` | 可选人工标签 |
+| `job_count` | `integer` | 岗位节点数 |
+| `skill_count` | `integer` | 技能节点数 |
+| `field_count` | `integer` | 领域节点数 |
+| `evidence_count` | `integer` | 证据节点数 |
+| `source_count` | `integer` | 来源节点数 |
+| `edge_count` | `integer` | 关系数 |
+| `payload` | `jsonb` | Neo4j 完整节点、边和统计信息 |
+| `rebuild_started_at` | `timestamptz` | 请求重建时的开始时间，可空 |
+| `rebuild_completed_at` | `timestamptz` | 请求重建时的完成时间，可空 |
+| `status` | `varchar(20)` | `ready`、`building` 或 `failed` |
 | `created_at` | `timestamptz` | 创建时间 |
 
-该表由 `20260727_0014` 创建。`snapshot_id` 必须使用 `snapshot_` 前缀，`field`
-外键引用 `occupation_fields.code` 并遵循统一的小写下划线格式；
-`(field, created_at)` 索引用于按领域定位最近快照。
+该表由 `20260727_0014` 创建。`POST /graphs/snapshots` 接受 `rebuild` 与 `label`；
+`rebuild=true` 时先从 PostgreSQL 权威数据重建当前 Workspace 的 Neo4j 投影，再保存
+完整快照。`GET /graphs/snapshots/{snapshot_id}/export` 直接返回持久化的 JSON 节点、
+边与统计信息，不提供未实现的 GraphML/CSV 下载链接。`created_at` 索引用于按时间定位
+快照，所有计数字段均不得为负数。
+
+岗位和领域查询 API 分别返回 `JobGraphData` 与 `FieldGraphData` 的投影读取结构；快照
+导出返回带 Neo4j `element_id` 端点的 `SnapshotExportData`。它们是外部 HTTP 契约，
+不等同于 `contracts/data/graph.schema.json` 定义的标准化交换图格式，二者不得再共用
+同一组 API 示例或在不做显式转换时互相替代。
 
 ## 索引建议
 
@@ -776,8 +896,8 @@ CREATE INDEX idx_outbox_events_pending
     ON outbox_events (status, locked_until, available_at, created_at)
     WHERE status = 'pending';
 
-CREATE INDEX ix_graph_snapshots_field_created_at
-    ON graph_snapshots (field, created_at);
+CREATE INDEX ix_graph_snapshots_created_at
+    ON graph_snapshots (created_at);
 ```
 
 不要提前为所有字段创建索引。新索引应由实际查询和 `EXPLAIN ANALYZE` 结果驱动。
@@ -806,26 +926,29 @@ CREATE INDEX ix_graph_snapshots_field_created_at
     与 aggregate 顺序索引）
 17. `graph_snapshots`（已由 `20260727_0014` 创建）
 18. 简历域表（由 `20260803_0019` 创建基础表，`20260804_0020` 增强技能关系，
-    `20260805_0021` 增加新技能审核队列，`20260805_0022` 增加解析审核策略）：
+    后续 migration 将历史审核字段迁移为自动生效兼容状态）：
     `resumes`、`resume_parse_runs`、`resume_skills`、
     `resume_skill_aliases`、`resume_skill_relations`、
     `resume_skill_review_candidates`、`resume_run_skills`、`resume_job_skill_mappings`
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
-`resume_skill_relations` 保存上下位、相关和禁止等价关系，`resume_run_skills` 保存
-规则融合后的置信度以及 resolved、needs_review、unresolved 或 ambiguous 状态。
-目录外技能以规范化名称聚合到 `resume_skill_review_candidates`。人工审核通过后创建
-`resume_skills` 和必要别名，并将关联的 `resume_run_skills` 回写为 `resolved`；驳回后
-保留候选及证据用于审计，并将关联记录标为 `unresolved`。该目录是简历抽取的受控词表，
-不直接等同于岗位技能目录。
-`resume_parse_runs.skill_review_mode` 保存每次解析采用的技能审核策略：`manual`
-会将目录外技能送入审核队列，`skip` 会直接返回抽取结果并将目录外技能标记为
-`unresolved`，不会写入审核队列或正式技能目录。
+目录内技能直接关联，目录外技能按规范化名称创建或复用 `resume_skills`，并将
+`resume_run_skills` 写为 `resolved`；全局 canonical Skill 和简历技能都不再进入
+人工审批队列。`resume_skill_relations` 保存上下位、相关和禁止等价关系，
+`resume_run_skills` 保存规则融合后的置信度以及 resolved、unresolved 或 ambiguous 状态。
+
+历史的 `resume_skill_review_candidates`、`resume_parse_runs.skill_review_mode` 和
+相关状态字段仍保留用于旧数据迁移与读取兼容，但新 API、Worker 和契约不再产生或消费
+审批任务。简历及简历技能分别通过
+`POST /api/v1/resumes/{resume_id}/archive` 和
+`POST /api/v1/resume-skills/{resume_skill_id}/archive` 软归档。
 未来人岗匹配通过
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 
-匹配、推荐、岗位演化和评测的其他表，在相关功能进入开发时再单独设计和迁移。
+匹配、推荐和学习路径表由 `20260809_0028` 创建基础子项结构，并由
+`20260819_0041` 增加可持久化的建议与学习路径聚合根。岗位演化和评测的其他表，
+在相关功能进入开发时再单独设计和迁移。
 
 ## 验证要求
 

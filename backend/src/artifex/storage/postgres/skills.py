@@ -117,6 +117,16 @@ class SkillRepository:
         await self._session.flush()
         return skill
 
+    async def flush(self) -> None:
+        await self._session.flush()
+
+    async def get_skill_for_update(self, skill_id: str) -> Skill | None:
+        return await self._session.scalar(
+            select(Skill)
+            .where(Skill.skill_id == skill_id)
+            .with_for_update()
+        )
+
     async def lock_normalized_names(self, normalized_names: set[str]) -> None:
         await lock_skill_names(self._session, normalized_names)
 
@@ -182,6 +192,7 @@ class SkillRepository:
             merged_skill_ids=merged_skill_ids,
         )
 
+        skill_by_id[target_skill_id].status = ReviewStatus.PUBLISHED.value
         for skill_id in merged_skill_ids:
             source = skill_by_id[skill_id]
             source.status = ReviewStatus.ARCHIVED.value

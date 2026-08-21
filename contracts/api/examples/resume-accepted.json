@@ -3,8 +3,7 @@
   "data": {
     "resume_id": "resume_001",
     "file_name": "resume.pdf",
-    "parse_status": "pending",
-    "skill_review_mode": "manual"
+    "parse_status": "pending"
   },
   "error": null,
   "meta": {

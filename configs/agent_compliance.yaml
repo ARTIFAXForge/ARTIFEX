@@ -1,0 +1,14 @@
+# Agent 发布合规配置（示例）
+#
+# gate 含义（对应实施方案第 10 章合规清单）：
+#   hitl            自动决策具备人工复核与申诉渠道（PIPL 第 24 条 / GDPR Art.22）
+#   audit_retention 审计留存天数（PIPL 要求 >= 1095 天）
+#   model_attribution 模型署名/登记义务，如 ["glm-4"]（"Built with glm-4"）
+#   sbom            第三方许可清单文件路径（SBOM / LICENSE / NOTICE）
+#   r3_disabled     R3 高影响 Tool 未注册为 Agent 工具
+schema_version: "artifex-agent-compliance/1.0"
+hitl_enabled: false
+audit_retention_days: 0
+model_attributions: []
+sbom_path: null
+r3_tool_registered: false

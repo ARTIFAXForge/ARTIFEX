@@ -13,19 +13,26 @@ from artifex.api.schemas.matching import (
     DimensionScores,
     MatchDetail,
     MatchListItem,
+    MatchListResponse,
+    MatchResponse,
     MatchedSkill,
     MissingSkill,
 )
 from artifex.identity.permissions import Permission
 from artifex.matching import (
     CandidateSkillInput,
+    CandidateSkillNotFoundError,
     CreateMatchCommand,
+    DuplicateCandidateSkillError,
     GetMatchDetailQuery,
     JobNotFoundError,
+    InvalidCandidateSourceError,
     ListMatchesQuery,
+    MatchDetailResult,
     MatchingService,
     ResumeNotFoundError,
 )
+from artifex.models.matching import MatchStatus
 
 router = APIRouter(
     prefix="/matches",
@@ -42,9 +49,54 @@ validation_error_response = {
 }
 
 
+def _to_match_detail(result: MatchDetailResult) -> MatchDetail:
+    return MatchDetail(
+        match_id=result.match_id,
+        target_job_id=result.target_job_id,
+        resume_id=result.resume_id,
+        candidate_name=result.candidate_name,
+        overall_score=result.overall_score,
+        match_level=result.match_level,
+        dimension_scores=DimensionScores(**result.dimension_scores),
+        matched_skills=[
+            MatchedSkill(
+                skill_id=item.skill_id,
+                skill_name=item.skill_name,
+                candidate_evidence=item.candidate_evidence,
+                job_evidence_ids=item.job_evidence_ids,
+                score=item.score,
+                match_type=item.match_type,
+            )
+            for item in result.matched_skills
+        ],
+        missing_skills=[
+            MissingSkill(
+                skill_id=item.skill_id,
+                skill_name=item.skill_name,
+                importance=item.importance,
+                reason=item.reason,
+            )
+            for item in result.missing_skills
+        ],
+        advantage_skills=[
+            AdvantageSkill(
+                skill_id=item.skill_id,
+                skill_name=item.skill_name,
+                reason=item.reason,
+            )
+            for item in result.advantage_skills
+        ],
+        status=result.status,
+        error_message=result.error_message,
+        created_at=result.created_at,
+        updated_at=result.updated_at,
+    )
+
+
 @router.get(
     "",
     operation_id="listMatches",
+    response_model=MatchListResponse,
     responses=validation_error_response,
 )
 @require_workspace(Permission.ANALYSIS_RUN)
@@ -55,7 +107,7 @@ async def list_matches(
     page_size: int = Query(default=20, ge=1, le=100),
     job_id: str | None = Query(default=None),
     resume_id: str | None = Query(default=None),
-    status_filter: str | None = Query(default=None, alias="status"),
+    status_filter: MatchStatus | None = Query(default=None, alias="status"),
 ) -> Any:
     workspace = request.state.workspace_context
     query = ListMatchesQuery(
@@ -94,6 +146,7 @@ async def list_matches(
     "",
     operation_id="createMatch",
     status_code=status.HTTP_201_CREATED,
+    response_model=MatchResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -138,53 +191,40 @@ async def create_match(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("RESUME_NOT_FOUND", "简历不存在或未完成解析"),
         )
+    except InvalidCandidateSourceError:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "INVALID_CANDIDATE_SOURCE",
+                "简历与人工候选技能必须且只能提供一种",
+            ),
+        )
+    except CandidateSkillNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "CANDIDATE_SKILL_NOT_FOUND",
+                "以下候选技能无法在当前技能库中解析: "
+                + ", ".join(error.skill_names),
+            ),
+        )
+    except DuplicateCandidateSkillError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(
+                "DUPLICATE_CANDIDATE_SKILL",
+                "候选技能不能重复: " + ", ".join(error.skill_names),
+            ),
+        )
 
-    data = MatchDetail(
-        match_id=result.match_id,
-        target_job_id=result.target_job_id,
-        resume_id=result.resume_id,
-        candidate_name=result.candidate_name,
-        overall_score=result.overall_score,
-        match_level=result.match_level,
-        dimension_scores=DimensionScores(**result.dimension_scores),
-        matched_skills=[
-            MatchedSkill(
-                skill_id=s.skill_id,
-                skill_name=s.skill_name,
-                candidate_evidence=s.candidate_evidence,
-                job_evidence_ids=s.job_evidence_ids,
-                score=s.score,
-                match_type=s.match_type,
-            )
-            for s in result.matched_skills
-        ],
-        missing_skills=[
-            MissingSkill(
-                skill_id=s.skill_id,
-                skill_name=s.skill_name,
-                importance=s.importance,
-                reason=s.reason,
-            )
-            for s in result.missing_skills
-        ],
-        advantage_skills=[
-            AdvantageSkill(
-                skill_id=s.skill_id,
-                skill_name=s.skill_name,
-                reason=s.reason,
-            )
-            for s in result.advantage_skills
-        ],
-        status=result.status,
-        created_at=result.created_at,
-        updated_at=result.updated_at,
-    )
+    data = _to_match_detail(result)
     return api_success(data.model_dump(mode="json"))
 
 
 @router.get(
     "/{match_id}",
     operation_id="getMatch",
+    response_model=MatchResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
@@ -208,46 +248,7 @@ async def get_match(
             content=api_error("MATCH_NOT_FOUND", "匹配记录不存在"),
         )
 
-    data = MatchDetail(
-        match_id=result.match_id,
-        target_job_id=result.target_job_id,
-        resume_id=result.resume_id,
-        candidate_name=result.candidate_name,
-        overall_score=result.overall_score,
-        match_level=result.match_level,
-        dimension_scores=DimensionScores(**result.dimension_scores),
-        matched_skills=[
-            MatchedSkill(
-                skill_id=s.skill_id,
-                skill_name=s.skill_name,
-                candidate_evidence=s.candidate_evidence,
-                job_evidence_ids=s.job_evidence_ids,
-                score=s.score,
-                match_type=s.match_type,
-            )
-            for s in result.matched_skills
-        ],
-        missing_skills=[
-            MissingSkill(
-                skill_id=s.skill_id,
-                skill_name=s.skill_name,
-                importance=s.importance,
-                reason=s.reason,
-            )
-            for s in result.missing_skills
-        ],
-        advantage_skills=[
-            AdvantageSkill(
-                skill_id=s.skill_id,
-                skill_name=s.skill_name,
-                reason=s.reason,
-            )
-            for s in result.advantage_skills
-        ],
-        status=result.status,
-        created_at=result.created_at,
-        updated_at=result.updated_at,
-    )
+    data = _to_match_detail(result)
     return api_success(data.model_dump(mode="json"))
 
 

@@ -10,7 +10,8 @@ import { getOccupationFieldStatusMeta } from './fieldStatus'
 type OccupationFieldDetailProps = {
   code: string
   onClose: () => void
-  onEdit: (field: OccupationField) => void
+  /** Omitted when the current role lacks catalog.edit. */
+  onEdit?: (field: OccupationField) => void
 }
 
 type DetailState =
@@ -28,7 +29,7 @@ function getDetailErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '无法连接领域服务，请确认共享 Mock 或后端服务已启动'
+    return '无法连接领域服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {
@@ -186,11 +187,11 @@ export function OccupationFieldDetail({
               <div>
                 <h3 id="occupation-field-actions-heading">领域操作</h3>
                 <p>
-                  基本信息仅可在草稿或已驳回状态编辑；生命周期操作统一在独立审核页面处理。
+                  基本信息可在已发布状态编辑；归档与取消归档会影响领域是否参与新任务。
                 </p>
               </div>
 
-              {canEditOccupationField(visibleState.data.status) && (
+              {onEdit && canEditOccupationField(visibleState.data.status) && (
                 <div className="occupation-field-detail__action-buttons">
                   <button
                     type="button"
@@ -201,16 +202,12 @@ export function OccupationFieldDetail({
                 </div>
               )}
 
-              {visibleState.data.status === 'rejected' ? (
+              {!canEditOccupationField(visibleState.data.status) && (
                 <small>
-                  保存修改后，服务端会将该领域状态自动恢复为草稿。
+                  {visibleState.data.status === 'archived'
+                    ? '已归档领域不可直接修改，请先取消归档后再编辑。'
+                    : '当前领域状态不可直接修改，请先完成状态治理后再编辑。'}
                 </small>
-              ) : (
-                !canEditOccupationField(visibleState.data.status) && (
-                  <small>
-                    当前状态不可在领域详情中修改，请前往独立审核页面处理允许的后续动作。
-                  </small>
-                )
               )}
             </section>
           </div>

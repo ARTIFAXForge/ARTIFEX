@@ -22,7 +22,7 @@ PostgreSQL
 - `GET /api/v1/activity-records`：按人物、行为类型和地点筛选，并通过 `limit`、`offset` 分页。
 
 本文只增加业务代码，直接复用仓库已经存在的 PostgreSQL Engine、`AsyncSessionFactory`、请求级 `AsyncSession`、Dishka 容器以及 Alembic 连接配置。不要复制本文代码去创建第二套 Engine、Session 或容器。
-> 仓库基线说明：`Base` 从 `artifex.models` 导出，全局 API 前缀在 `artifex.api.router` 中设置为 `/api/v1`，各业务 Router 单独使用 `DishkaRoute`。Alembic head 取决于当前 checkout 的分支和提交，不能从其他 checkout 推断；开始迁移前必须在正在开发的目录执行 `uv run alembic heads`。本文迁移示例以本次实际确认的 `20260713_0002` 为父版本。
+> 仓库基线说明：`Base` 从 `artifex.models` 导出，全局 API 前缀在 `artifex.api.router` 中设置为 `/api/v1`，各业务 Router 单独使用 `DishkaRoute`。Alembic head 取决于当前 checkout 的分支和提交，不能从其他 checkout 推断；开始迁移前必须在正在开发的目录执行 `uv run alembic heads`。本文迁移示例使用 `<current_head>` 占位，不代表当前仓库的 revision。
 
 ## 1. 先分析业务需求
 
@@ -255,7 +255,7 @@ uv run alembic current
 - `heads` 显示代码仓库中的最新迁移。
 - `current` 显示当前数据库已经执行到的版本；它需要连接现有 PostgreSQL。
 
-本次实际开发 checkout 中，`heads` 和 `current` 都是 `20260713_0002 (head)`，所以示例迁移的 `down_revision` 使用 `20260713_0002`。如果你切换了分支或提交，结果可能不同，必须以正在操作的 checkout 中 `uv run alembic heads` 的输出为准。
+本文不固定某个 checkout 的 `heads` 或 `current` 值；示例迁移的 `down_revision` 必须替换为你实际执行 `uv run alembic heads` 得到的当前 head。切换分支、提交或数据库后，不能沿用本文旧示例中的 revision。
 
 ### 4.2 自动生成迁移
 
@@ -287,7 +287,7 @@ script_location = %(here)s/../database/postgres/migrations
 
 ### 4.3 人工检查迁移文件
 
-下面是基于当前 head 的完整示例。实际自动生成结果可能有不同 revision ID，但 `upgrade()`、`downgrade()`、字段、约束和索引应等价。
+下面是迁移结构示例。实际自动生成结果的 revision ID 和 `down_revision` 会随 checkout 变化；只保留经过人工检查的 `upgrade()`、`downgrade()`、字段、约束和索引。
 
 文件：`database/postgres/migrations/versions/f50b3937cd45_create_activity_records_table.py`（示例 ID；以重新执行命令后的实际文件名为准）
 
@@ -295,7 +295,7 @@ script_location = %(here)s/../database/postgres/migrations
 """create activity records table
 
 Revision ID: f50b3937cd45
-Revises: 20260713_0002
+Revises: <current_head>
 Create Date: 2026-07-17
 """
 
@@ -307,7 +307,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "f50b3937cd45"
-down_revision: str | None = "20260713_0002"
+down_revision: str | None = "<current_head>"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

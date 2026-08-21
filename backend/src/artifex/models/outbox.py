@@ -29,12 +29,17 @@ class OutboxStatus(StrEnum):
 
 
 class OutboxEventType(StrEnum):
+    EXTRACTION_REVISION_CHANGED = "extraction.revision.changed"
     JOB_PUBLISHED = "job.published"
     JOB_ARCHIVED = "job.archived"
     SKILL_PUBLISHED = "skill.published"
     SKILL_ARCHIVED = "skill.archived"
     SKILL_MERGED = "skill.merged"
     SKILL_RESOLUTION_REQUESTED = "skill.resolution.requested"
+    AGENT_RUN_WAKEUP = "agent.run.wakeup"
+    KNOWLEDGE_UPDATED = "knowledge.updated"
+    KNOWLEDGE_DELETED = "knowledge.deleted"
+    GRAPHRAG_EXPORT_REQUIRED = "graphrag.export.required"
 
 
 class OutboxEvent(WorkspaceScoped, Base):

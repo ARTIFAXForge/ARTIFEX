@@ -1,14 +1,19 @@
+/*
+ * 登录页此前自带一套暖米黄 + 墨绿的独立配色，和进入工作台后的界面像两个产品，
+ * 而且写死了 color-scheme: light，暗色用户从登录页跳进工作台会被闪一下。
+ * 现在这些局部令牌全部改为引用全局令牌，登录页跟着主题一起走。
+ */
 .login-page {
   --login-page-inset: clamp(18px, 2.2vw, 44px);
-  --login-panel: #edece1;
-  --login-media-panel: #f7f4ea;
-  --login-field: #fffef9;
-  --login-ink: #0b130e;
-  --login-muted: #58615b;
-  --login-line: rgba(11, 19, 14, 0.14);
-  --login-accent: #17623a;
-  --login-accent-hover: #104b2c;
-  --login-accent-soft: #dce8da;
+  --login-panel: var(--n-25);
+  --login-media-panel: var(--n-50);
+  --login-field: var(--n-0);
+  --login-ink: var(--n-900);
+  --login-muted: var(--n-600);
+  --login-line: var(--n-200);
+  --login-accent: var(--accent);
+  --login-accent-hover: var(--accent-hover);
+  --login-accent-soft: var(--accent-soft);
   min-height: 100dvh;
   display: grid;
   place-items: center;
@@ -20,7 +25,6 @@
     var(--login-panel) 0 50%,
     var(--login-media-panel) 50% 100%
   );
-  color-scheme: light;
 }
 
 .login-surface {
@@ -163,7 +167,7 @@
   background: var(--login-field);
   border: 0;
   border-radius: 15px;
-  box-shadow: 0 5px 18px rgba(35, 54, 43, 0.055);
+  box-shadow: var(--elevation-raised);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -272,8 +276,7 @@
   gap: 7px;
 }
 
-.login-field-group label,
-.login-password-label {
+.login-field-group label {
   color: var(--login-ink);
   font-size: 12px;
   font-weight: 650;
@@ -301,7 +304,7 @@
   background: var(--login-field);
   border: 0;
   border-radius: 15px;
-  box-shadow: 0 5px 18px rgba(35, 54, 43, 0.055);
+  box-shadow: var(--elevation-raised);
   transition: box-shadow 160ms ease;
 }
 
@@ -316,20 +319,20 @@
 
 .login-input-shell:focus-within {
   box-shadow:
-    0 0 0 3px rgba(23, 98, 58, 0.18),
-    0 5px 18px rgba(35, 54, 43, 0.06);
+    var(--focus-glow),
+    var(--elevation-raised);
 }
 
 .login-input-shell.is-invalid {
   box-shadow:
-    0 0 0 1px var(--artifex-error, #a53d49),
-    0 5px 18px rgba(35, 54, 43, 0.055);
+    0 0 0 1px var(--artifex-error, #b91c1c),
+    var(--elevation-raised);
 }
 
 .login-input-shell.is-invalid:focus-within {
   box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--artifex-error, #a53d49) 18%, transparent),
-    0 5px 18px rgba(35, 54, 43, 0.06);
+    0 0 0 3px color-mix(in srgb, var(--artifex-error, #b91c1c) 18%, transparent),
+    var(--elevation-raised);
 }
 
 .login-input-shell input {
@@ -346,7 +349,7 @@
 }
 
 .login-input-shell input::placeholder {
-  color: #6f766f;
+  color: var(--n-500);
   opacity: 1;
 }
 
@@ -379,8 +382,8 @@
 .login-form__error {
   margin: 0;
   padding: 10px 12px;
-  color: var(--artifex-error, #a53d49);
-  background: color-mix(in srgb, var(--artifex-error, #a53d49) 8%, transparent);
+  color: var(--artifex-error, #b91c1c);
+  background: color-mix(in srgb, var(--artifex-error, #b91c1c) 8%, transparent);
   border-radius: 10px;
   font-size: 12px;
   line-height: 1.55;
@@ -397,7 +400,7 @@
 }
 
 .login-field-error {
-  color: var(--artifex-error, #d54941) !important;
+  color: var(--artifex-error, #b91c1c) !important;
   font-size: 12px !important;
   line-height: 1.5 !important;
 }
@@ -419,14 +422,15 @@
   gap: 8px;
   margin-top: 1px;
   padding: 10px 16px;
-  color: #f9fbf5;
-  background: var(--login-accent);
+  /* 主操作靠明度而不是色相，和工作台内的按钮保持同一套语言 */
+  color: var(--btn-primary-ink);
+  background: var(--btn-primary-face);
   border: 0;
-  border-radius: 15px;
-  box-shadow: 0 8px 20px rgba(23, 98, 58, 0.16);
+  border-radius: var(--radius-md);
+  box-shadow: none;
   font: inherit;
-  font-size: 13px;
-  font-weight: 680;
+  font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
   transition:
     background-color 150ms ease,
@@ -486,7 +490,7 @@
 
 .login-unavailable button:hover:not(:disabled) {
   color: var(--login-accent-hover);
-  border-color: rgba(23, 98, 58, 0.34);
+  border-color: rgb(var(--accent-rgb) / 0.34);
 }
 
 .login-unavailable button:disabled {
@@ -526,11 +530,12 @@
   display: grid;
   place-items: center;
   overflow: hidden;
+  /* 品牌短片占位面：改为强调色的低饱和渐层，随主题走 */
   background:
-    radial-gradient(circle at 20% 14%, rgba(255, 255, 255, 0.72), transparent 31%),
-    linear-gradient(150deg, #e7eddc 0%, #dce9dc 52%, #cbded5 100%);
+    radial-gradient(circle at 20% 14%, rgb(var(--accent-rgb) / 0.12), transparent 34%),
+    linear-gradient(150deg, var(--accent-soft) 0%, var(--n-50) 58%, var(--n-100) 100%);
   border-radius: 20px;
-  box-shadow: 0 18px 46px rgba(35, 54, 43, 0.1);
+  box-shadow: var(--elevation-float);
 }
 
 .login-media__placeholder {
@@ -547,9 +552,9 @@
   place-items: center;
   margin-bottom: 19px;
   color: var(--login-accent);
-  background: rgba(255, 254, 249, 0.72);
+  background: var(--surface-glass);
   border-radius: 50%;
-  box-shadow: 0 10px 28px rgba(35, 54, 43, 0.09);
+  box-shadow: var(--elevation-raised);
 }
 
 .login-media__placeholder strong {

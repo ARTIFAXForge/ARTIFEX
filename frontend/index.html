@@ -24,10 +24,59 @@
         )
       })()
     </script>
+    <script>
+      /* Accent preference must join the theme preference in the first frame. */
+      (() => {
+        try {
+          const stored = window.localStorage.getItem('artifex:accent')
+          const accent = stored === 'clay'
+            ? 'graphite'
+            : stored === 'blue'
+              || stored === 'graphite'
+              || stored === 'forest'
+              || stored === 'violet'
+              ? stored
+              : 'graphite'
+
+          if (accent === 'blue') {
+            document.documentElement.removeAttribute('data-artifex-accent')
+          } else {
+            document.documentElement.dataset.artifexAccent = accent
+          }
+        } catch {
+          // 隐私模式下读不到存储；退回默认 graphite 令牌即可。
+        }
+      })()
+    </script>
+    <script>
+      /*
+       * 主题必须在首帧之前落到 <html> 上。放到 React 里做会先按系统偏好画一帧
+       * 再跳到用户选择，暗色用户每次刷新都要被闪一下白。
+       */
+      (() => {
+        try {
+          const stored = window.localStorage.getItem('artifex:theme')
+          if (stored === 'light' || stored === 'dark') {
+            document.documentElement.dataset.theme = stored
+          }
+        } catch {
+          // 隐私模式下读不到存储；退回跟随系统即可。
+        }
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ARTIFEX 工作台" />
-    <meta name="theme-color" content="#fbfaf6" />
+    <meta
+      name="theme-color"
+      content="#fafafa"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#09090b"
+      media="(prefers-color-scheme: dark)"
+    />
     <title>ARTIFEX</title>
   </head>
   <body>

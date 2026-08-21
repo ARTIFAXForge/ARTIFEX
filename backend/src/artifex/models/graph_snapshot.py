@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import DateTime, Integer, String, func, text
+from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +14,22 @@ from artifex.models.data_source import Base
 
 class GraphSnapshot(WorkspaceScoped, Base):
     __tablename__ = "graph_snapshots"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('ready', 'building', 'failed')",
+            name="ck_graph_snapshots_status",
+        ),
+        CheckConstraint("job_count >= 0", name="ck_graph_snapshots_job_count"),
+        CheckConstraint("skill_count >= 0", name="ck_graph_snapshots_skill_count"),
+        CheckConstraint("field_count >= 0", name="ck_graph_snapshots_field_count"),
+        CheckConstraint(
+            "evidence_count >= 0",
+            name="ck_graph_snapshots_evidence_count",
+        ),
+        CheckConstraint("source_count >= 0", name="ck_graph_snapshots_source_count"),
+        CheckConstraint("edge_count >= 0", name="ck_graph_snapshots_edge_count"),
+        Index("ix_graph_snapshots_created_at", "created_at"),
+    )
 
     snapshot_id: Mapped[str] = mapped_column(
         String,

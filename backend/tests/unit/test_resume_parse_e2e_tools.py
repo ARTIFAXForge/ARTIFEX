@@ -22,94 +22,51 @@ def load_module(path: Path, name: str) -> ModuleType:
     return module
 
 
-def test_resume_e2e_entry_points_select_their_fixed_modes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_resume_e2e_entry_point_uses_automatic_resolution() -> None:
     common = load_module(COMMON_TOOL, "_resume_parse_e2e")
-    calls: list[tuple[str, list[str] | None]] = []
-    monkeypatch.setattr(
-        common,
-        "main",
-        lambda mode, argv=None: calls.append((mode, argv)) or 0,
-    )
-    manual = load_module(
-        TOOLS / "run_resume_manual_e2e.py",
-        "run_resume_manual_e2e_test",
-    )
-    skip = load_module(
-        TOOLS / "run_resume_skip_review_e2e.py",
-        "run_resume_skip_review_e2e_test",
+    assert common.parse_args(["--input", "resume.pdf"]).output_root == (
+        common.DEFAULT_OUTPUT_ROOT / "auto"
     )
 
-    assert manual.main(["--input", "resume.pdf"]) == 0
-    assert skip.main(["--input", "resume.pdf"]) == 0
-    assert calls == [
-        ("manual", ["--input", "resume.pdf"]),
-        ("skip", ["--input", "resume.pdf"]),
-    ]
 
-
-def test_skip_verification_rejects_review_side_effects() -> None:
-    tool = load_module(COMMON_TOOL, "resume_parse_e2e_skip_test")
+def test_auto_verification_accepts_resolved_out_of_catalog_skill() -> None:
+    tool = load_module(COMMON_TOOL, "resume_parse_e2e_auto_test")
     result = {
         "candidate_profile": {
             "skills": [
                 {
                     "skill_name": "LangGraph",
-                    "resolution_status": "unresolved",
+                    "resolution_status": "resolved",
+                    "resolution_method": "auto_created",
                 }
             ]
         }
     }
 
-    verification = tool.verify_review_mode(
-        review_mode="skip",
-        result=result,
-        candidates=[],
-    )
+    verification = tool.verify_auto_resolution(result=result)
 
-    assert verification["passed"] is True
-    assert verification["review_candidate_count"] == 0
-    with pytest.raises(tool.ResumeE2EError, match="创建了审核候选"):
-        tool.verify_review_mode(
-            review_mode="skip",
-            result=result,
-            candidates=[{"candidate_id": "rscand_001"}],
-        )
+    assert verification == {
+        "skill_count": 1,
+        "needs_review_skill_count": 0,
+        "passed": True,
+    }
 
 
-def test_manual_verification_requires_queue_candidate_for_pending_skill() -> None:
-    tool = load_module(COMMON_TOOL, "resume_parse_e2e_manual_test")
+def test_auto_verification_rejects_review_side_effect() -> None:
+    tool = load_module(COMMON_TOOL, "resume_parse_e2e_review_test")
     result = {
         "candidate_profile": {
             "skills": [
                 {
-                    "skill_name": "Lang Graph",
+                    "skill_name": "LangGraph",
                     "resolution_status": "needs_review",
                 }
             ]
         }
     }
 
-    verification = tool.verify_review_mode(
-        review_mode="manual",
-        result=result,
-        candidates=[
-            {
-                "candidate_id": "rscand_001",
-                "proposed_name": "LangGraph",
-            }
-        ],
-    )
-
-    assert verification["needs_review_skill_count"] == 1
-    assert verification["review_candidate_ids"] == ["rscand_001"]
-    with pytest.raises(tool.ResumeE2EError, match="未进入审核队列"):
-        tool.verify_review_mode(
-            review_mode="manual",
-            result=result,
-            candidates=[],
-        )
+    with pytest.raises(tool.ResumeE2EError, match="needs_review"):
+        tool.verify_auto_resolution(result=result)
 
 
 def test_input_and_output_validation_is_non_destructive(tmp_path: Path) -> None:

@@ -4,6 +4,8 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from artifex.models import Base
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.storage.postgres.outbox import OutboxRepository
@@ -147,13 +149,33 @@ def test_repository_enqueues_skill_resolution_request_without_committing() -> No
     session.commit.assert_not_called()
 
 
+def test_repository_enqueues_agent_run_wakeup_without_committing() -> None:
+    session = MagicMock()
+    repository = OutboxRepository(session)
+
+    event = repository.enqueue_agent_run_wakeup("run_001")
+
+    assert OutboxEventType.AGENT_RUN_WAKEUP.value == "agent.run.wakeup"
+    assert event.event_type == "agent.run.wakeup"
+    assert event.aggregate_type == "agent_run"
+    assert event.aggregate_id == "run_001"
+    assert event.payload == {"run_id": "run_001"}
+    session.add.assert_called_once_with(event)
+    session.commit.assert_not_called()
+
+
 def test_repository_claims_pending_event_with_skip_locked() -> None:
     session = MagicMock()
     event = make_event()
     session.scalar = AsyncMock(return_value=event)
     now = datetime(2026, 7, 19, 12, tzinfo=UTC)
 
-    result = asyncio.run(OutboxRepository(session).claim_next_event(now=now))
+    result = asyncio.run(
+        OutboxRepository(session).claim_next_event(
+            event_types=(OutboxEventType.JOB_PUBLISHED,),
+            now=now,
+        )
+    )
 
     assert result is event
     statement = session.scalar.await_args.args[0]
@@ -162,6 +184,8 @@ def test_repository_claims_pending_event_with_skip_locked() -> None:
     compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
     assert "outbox_events.status = 'pending'" in compiled
     assert "outbox_events.available_at <=" in compiled
+    assert "outbox_events.event_type IN ('job.published')" in compiled
+    assert OutboxEventType.AGENT_RUN_WAKEUP.value not in compiled
 
 
 def test_repository_filters_claim_by_event_types() -> None:
@@ -311,18 +335,48 @@ def test_repository_claims_filtered_event_batch_with_skip_locked() -> None:
     assert "LIMIT 100" in compiled
 
 
-def test_repository_does_not_query_for_empty_event_type_filter() -> None:
+def test_repository_rejects_missing_or_empty_single_claim_whitelist() -> None:
     session = MagicMock()
     session.scalar = AsyncMock()
+    repository = OutboxRepository(session)
+
+    with pytest.raises(TypeError):
+        repository.claim_next_event()  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="at least one explicit event type"):
+        asyncio.run(
+            repository.claim_next_event(event_types=None)  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValueError, match="at least one explicit event type"):
+        asyncio.run(repository.claim_next_event(event_types=()))
+    with pytest.raises(ValueError, match="at least one explicit event type"):
+        asyncio.run(repository.claim_next_event(event_types=("   ",)))
+    with pytest.raises(ValueError, match="must be an explicit sequence"):
+        asyncio.run(
+            repository.claim_next_event(
+                event_types=OutboxEventType.JOB_PUBLISHED,  # type: ignore[arg-type]
+            )
+        )
+
+    session.scalar.assert_not_awaited()
+
+
+def test_repository_rejects_missing_or_empty_batch_claim_whitelist() -> None:
+    session = MagicMock()
     session.scalars = AsyncMock()
     repository = OutboxRepository(session)
 
-    next_event = asyncio.run(repository.claim_next_event(event_types=()))
-    events = asyncio.run(repository.claim_events(event_types=(), limit=10))
+    with pytest.raises(TypeError):
+        repository.claim_events(limit=10)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="at least one explicit event type"):
+        asyncio.run(repository.claim_events(event_types=(), limit=10))
+    with pytest.raises(ValueError, match="at least one explicit event type"):
+        asyncio.run(
+            repository.claim_events(
+                event_types=None,  # type: ignore[arg-type]
+                limit=10,
+            )
+        )
 
-    assert next_event is None
-    assert events == ()
-    session.scalar.assert_not_awaited()
     session.scalars.assert_not_awaited()
 
 

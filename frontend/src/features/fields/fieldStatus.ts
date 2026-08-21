@@ -1,10 +1,6 @@
-import type { OccupationFieldStatus } from './api'
+import type { OccupationFieldLifecycleStatus } from './api'
 
 export type OccupationFieldStatusTone =
-  | 'draft'
-  | 'needs-review'
-  | 'approved'
-  | 'rejected'
   | 'published'
   | 'archived'
   | 'unknown'
@@ -20,41 +16,17 @@ type OccupationFieldStatusDefinition = OccupationFieldStatusMeta & {
 }
 
 const occupationFieldStatusDefinitions: Record<
-  OccupationFieldStatus,
+  OccupationFieldLifecycleStatus,
   OccupationFieldStatusDefinition
 > = {
-  draft: {
-    order: 0,
-    label: '草稿',
-    tone: 'draft',
-    scope: '尚未提交审核，可修改基本信息',
-  },
-  needs_review: {
-    order: 1,
-    label: '待审核',
-    tone: 'needs-review',
-    scope: '已进入统一审核队列，等待审核结论',
-  },
-  approved: {
-    order: 2,
-    label: '已通过',
-    tone: 'approved',
-    scope: '审核已通过，等待发布',
-  },
-  rejected: {
-    order: 3,
-    label: '已驳回',
-    tone: 'rejected',
-    scope: '审核未通过，修改后将回到草稿',
-  },
   published: {
-    order: 4,
+    order: 0,
     label: '已发布',
     tone: 'published',
     scope: '用于后续岗位抽取与领域归类',
   },
   archived: {
-    order: 5,
+    order: 1,
     label: '已归档',
     tone: 'archived',
     scope: '不再用于新任务，仅保留历史引用',
@@ -62,7 +34,7 @@ const occupationFieldStatusDefinitions: Record<
 }
 
 export const occupationFieldStatusOrder = (
-  Object.keys(occupationFieldStatusDefinitions) as OccupationFieldStatus[]
+  Object.keys(occupationFieldStatusDefinitions) as OccupationFieldLifecycleStatus[]
 ).sort(
   (left, right) =>
     occupationFieldStatusDefinitions[left].order -
@@ -79,7 +51,7 @@ export function getOccupationFieldStatusMeta(
     )
   ) {
     const { label, tone, scope } = occupationFieldStatusDefinitions[
-      status as OccupationFieldStatus
+      status as OccupationFieldLifecycleStatus
     ]
 
     return { label, tone, scope }
@@ -92,4 +64,27 @@ export function getOccupationFieldStatusMeta(
     tone: 'unknown',
     scope: '未识别的契约状态，请联系后端确认',
   }
+}
+
+export function sortFieldsByLifecycle<
+  T extends { status: string; code: string },
+>(items: readonly T[]): T[] {
+  return [...items].sort((left, right) => {
+    const leftOrder = occupationFieldStatusOrder.indexOf(
+      left.status as OccupationFieldLifecycleStatus,
+    )
+    const rightOrder = occupationFieldStatusOrder.indexOf(
+      right.status as OccupationFieldLifecycleStatus,
+    )
+    const normalizedLeft =
+      leftOrder < 0 ? Number.MAX_SAFE_INTEGER : leftOrder
+    const normalizedRight =
+      rightOrder < 0 ? Number.MAX_SAFE_INTEGER : rightOrder
+
+    if (normalizedLeft !== normalizedRight) {
+      return normalizedLeft - normalizedRight
+    }
+
+    return left.code.localeCompare(right.code)
+  })
 }

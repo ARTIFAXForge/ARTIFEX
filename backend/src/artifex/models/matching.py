@@ -8,12 +8,15 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -27,6 +30,19 @@ class MatchStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+
+class MatchLevel(StrEnum):
+    EXCELLENT = "excellent"
+    GOOD = "good"
+    FAIR = "fair"
+    POOR = "poor"
+
+
+class CandidateSkillEvidenceSource(StrEnum):
+    SKILLS = "skills"
+    PROJECT_EXPERIENCE = "project_experience"
+    WORK_EXPERIENCE = "work_experience"
 
 
 class SkillMatchType(StrEnum):
@@ -43,9 +59,9 @@ class RecommendationPriority(StrEnum):
     LOW = "low"
 
 
-_MATCH_STATUS_VALUES = ", ".join(repr(value) for value in MatchStatus)
+_MATCH_STATUS_VALUES = ", ".join(repr(value.value) for value in MatchStatus)
 _RECOMMENDATION_PRIORITY_VALUES = ", ".join(
-    repr(value) for value in RecommendationPriority
+    repr(value.value) for value in RecommendationPriority
 )
 
 
@@ -60,9 +76,61 @@ class MatchResult(WorkspaceScoped, Base):
             "overall_score IS NULL OR (overall_score >= 0 AND overall_score <= 1)",
             name="ck_match_results_overall_score",
         ),
+        CheckConstraint(
+            "(agent_action_id IS NULL AND origin_tool_name IS NULL AND "
+            "origin_tool_version IS NULL) OR ("
+            "agent_action_id IS NOT NULL AND job_version_id IS NOT NULL AND "
+            "resume_id IS NOT NULL AND "
+            "resume_parse_run_id IS NOT NULL AND "
+            "algorithm_version IS NOT NULL AND "
+            "origin_tool_name IS NOT NULL AND origin_tool_version IS NOT NULL AND "
+            "origin_tool_name = 'matching.create_match' AND "
+            "origin_tool_version = '1')",
+            name="ck_match_results_agent_provenance",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "target_job_id", "job_version_id"],
+            [
+                "job_versions.workspace_id",
+                "job_versions.job_id",
+                "job_versions.job_version_id",
+            ],
+            name="fk_match_results_workspace_job_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "resume_id", "resume_parse_run_id"],
+            [
+                "resume_parse_runs.workspace_id",
+                "resume_parse_runs.resume_id",
+                "resume_parse_runs.parse_run_id",
+            ],
+            name="fk_match_results_workspace_resume_parse_run",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "agent_action_id"],
+            ["agent_action_requests.workspace_id", "agent_action_requests.action_id"],
+            name="fk_match_results_workspace_agent_action",
+            ondelete="RESTRICT",
+        ),
         Index("ix_match_results_job", "target_job_id"),
         Index("ix_match_results_resume", "resume_id"),
         Index("ix_match_results_status_created", "status", "created_at"),
+        Index(
+            "uq_match_results_agent_action",
+            "workspace_id",
+            "agent_action_id",
+            unique=True,
+            postgresql_where=text("agent_action_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_match_results_provenance",
+            "workspace_id",
+            "job_version_id",
+            "resume_parse_run_id",
+            "created_at",
+        ),
     )
 
     match_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -72,6 +140,12 @@ class MatchResult(WorkspaceScoped, Base):
     resume_id: Mapped[str | None] = mapped_column(
         String(64), ForeignKey("resumes.resume_id", ondelete="SET NULL"), nullable=True
     )
+    job_version_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    resume_parse_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    agent_action_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    algorithm_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    origin_tool_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    origin_tool_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     candidate_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=MatchStatus.PENDING.value
@@ -97,9 +171,41 @@ class MatchResult(WorkspaceScoped, Base):
     target_job = relationship("Job", lazy="selectin")
 
 
+class Recommendation(WorkspaceScoped, Base):
+    __tablename__ = "recommendations"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "recommendation_id",
+            name="uq_recommendations_workspace_recommendation",
+        ),
+        Index("ix_recommendations_match_created", "match_id", "created_at"),
+    )
+
+    recommendation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    match_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    items: Mapped[list[RecommendationItem]] = relationship(
+        back_populates="recommendation",
+        cascade="all, delete-orphan",
+        order_by="RecommendationItem.sort_order.asc()",
+    )
+
+
 class RecommendationItem(WorkspaceScoped, Base):
     __tablename__ = "recommendation_items"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "recommendation_id"],
+            ["recommendations.workspace_id", "recommendations.recommendation_id"],
+            name="fk_recommendation_items_workspace_recommendation",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             f"priority IN ({_RECOMMENDATION_PRIORITY_VALUES})",
             name="ck_recommendation_items_priority",
@@ -130,10 +236,53 @@ class RecommendationItem(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    recommendation: Mapped[Recommendation] = relationship(back_populates="items")
+
+
+class LearningPath(WorkspaceScoped, Base):
+    __tablename__ = "learning_paths"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "learning_path_id",
+            name="uq_learning_paths_workspace_path",
+        ),
+        CheckConstraint(
+            "requested_time_budget_weeks IS NULL OR requested_time_budget_weeks > 0",
+            name="ck_learning_paths_requested_weeks",
+        ),
+        CheckConstraint("total_weeks > 0", name="ck_learning_paths_total_weeks"),
+        CheckConstraint("weekly_hours > 0", name="ck_learning_paths_weekly_hours"),
+        Index("ix_learning_paths_match_created", "match_id", "created_at"),
+    )
+
+    learning_path_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    match_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+    )
+    requested_time_budget_weeks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
+    weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    steps: Mapped[list[LearningPathStep]] = relationship(
+        back_populates="learning_path",
+        cascade="all, delete-orphan",
+        order_by="LearningPathStep.step_order.asc()",
+    )
+
 
 class LearningPathStep(WorkspaceScoped, Base):
     __tablename__ = "learning_path_steps"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "learning_path_id"],
+            ["learning_paths.workspace_id", "learning_paths.learning_path_id"],
+            name="fk_learning_path_steps_workspace_path",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             "step_order > 0",
             name="ck_learning_path_steps_order",
@@ -161,12 +310,18 @@ class LearningPathStep(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    learning_path: Mapped[LearningPath] = relationship(back_populates="steps")
+
 
 __all__ = [
+    "CandidateSkillEvidenceSource",
     "MatchResult",
+    "MatchLevel",
     "MatchStatus",
     "SkillMatchType",
     "RecommendationPriority",
+    "Recommendation",
     "RecommendationItem",
+    "LearningPath",
     "LearningPathStep",
 ]

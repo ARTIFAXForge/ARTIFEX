@@ -11,7 +11,7 @@
 }
 
 .account-security-panel::backdrop {
-  background: rgba(45, 39, 34, 0.34);
+  background: rgb(var(--ink-rgb) / 0.44);
   backdrop-filter: blur(2px);
 }
 
@@ -21,7 +21,7 @@
   background: var(--artifex-bg-container);
   border: 1px solid var(--artifex-border);
   border-radius: 16px;
-  box-shadow: 0 28px 80px rgba(72, 57, 45, 0.2);
+  box-shadow: var(--elevation-float);
   animation: account-security-panel-in 160ms ease-out both;
 }
 
@@ -134,6 +134,13 @@
 
 .account-security-panel__notice--error {
   border-left-color: var(--artifex-error);
+}
+
+.account-security-panel__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .account-security-panel__section {

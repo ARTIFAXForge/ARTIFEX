@@ -3,11 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
-from artifex.models.enums import JobLevel, ReviewStatus
+from artifex.models.enums import (
+    JobLevel,
+    ReviewStatus,
+    get_skill_category_display_name,
+)
 from artifex.models.extraction import Evidence
 from artifex.models.job import (
     Job,
@@ -17,7 +21,14 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
-from artifex.models.skill import Skill
+from artifex.models.occupation_field import OccupationField
+from artifex.models.skill import Skill, SkillAlias
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
+
+
+_LOCK_JOB_ID = text(
+    "SELECT pg_advisory_xact_lock(hashtextextended('job-id:' || :job_id, 0))"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +41,8 @@ class JobSummaryRow:
     status: str
     confidence: float
     updated_at: object | None
+    job_number: str = ""
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +55,8 @@ class JobDetailRow:
 class JobSkillRow:
     skill_id: str
     skill_name: str
+    category: str
+    category_name: str
     requirement_type: str
     weight: Decimal
     confidence: Decimal
@@ -99,6 +114,8 @@ class JobRepository:
             rows.append(
                 JobSummaryRow(
                     job_id=job.job_id,
+                    job_number=job.job_number,
+                    note=job.note,
                     job_name=version.job_name,
                     normalized_name=job.normalized_name,
                     field=job.field,
@@ -110,6 +127,14 @@ class JobRepository:
             )
 
         return rows, int(total or 0)
+
+    async def lock_job_identity(self, job_id: str) -> None:
+        """Serialize creation/versioning for one workspace-scoped Job identity."""
+        workspace_id = get_workspace_scope(self._session)
+        await self._session.execute(
+            _LOCK_JOB_ID,
+            {"job_id": f"{workspace_id}:{job_id}"},
+        )
 
     async def get_by_id(self, job_id: str) -> Job | None:
         return await self._session.scalar(
@@ -134,26 +159,81 @@ class JobRepository:
         )
 
     async def get_by_id_with_version(self, job_id: str) -> JobDetailRow | None:
-        stmt = (
-            select(Job, JobVersion)
-            .join(JobVersion, JobVersion.job_id == Job.job_id)
-            .where(
+        result = await self._session.execute(
+            self._version_detail_statement(include_context=True).where(
                 Job.job_id == job_id,
                 JobVersion.version == Job.current_version,
             )
-            .options(
-                selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
-                selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
-                selectinload(JobVersion.responsibilities),
-                selectinload(JobVersion.scenarios),
-            )
         )
-        result = await self._session.execute(stmt)
         row = result.first()
         if row is None:
             return None
         job, version = row
         return JobDetailRow(job=job, version=version)
+
+    async def get_published_version_detail(
+        self,
+        job_id: str,
+        *,
+        for_update: bool = False,
+    ) -> JobDetailRow | None:
+        """Load the exact published JobVersion selected by the Job head."""
+
+        statement = self._version_detail_statement(include_context=False).where(
+            Job.job_id == job_id,
+            Job.published_version.is_not(None),
+            JobVersion.version == Job.published_version,
+            JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+        )
+        if for_update:
+            statement = statement.with_for_update(of=(Job, JobVersion))
+        row = (await self._session.execute(statement)).first()
+        if row is None:
+            return None
+        job, version = row
+        return JobDetailRow(job=job, version=version)
+
+    async def get_exact_version_detail(
+        self,
+        job_id: str,
+        job_version_id: str,
+        *,
+        for_update: bool = False,
+    ) -> JobDetailRow | None:
+        """Load one immutable JobVersion without falling back to a newer head."""
+
+        statement = self._version_detail_statement(include_context=False).where(
+            Job.job_id == job_id,
+            JobVersion.job_id == job_id,
+            JobVersion.job_version_id == job_version_id,
+        )
+        if for_update:
+            statement = statement.with_for_update(of=(Job, JobVersion))
+        row = (await self._session.execute(statement)).first()
+        if row is None:
+            return None
+        job, version = row
+        return JobDetailRow(job=job, version=version)
+
+    @staticmethod
+    def _version_detail_statement(*, include_context: bool):
+        options = [
+            selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
+            selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
+        ]
+        if include_context:
+            options.extend(
+                (
+                    joinedload(Job.occupation_field),
+                    selectinload(JobVersion.responsibilities),
+                    selectinload(JobVersion.scenarios),
+                )
+            )
+        return (
+            select(Job, JobVersion)
+            .join(JobVersion, JobVersion.job_id == Job.job_id)
+            .options(*options)
+        )
 
     async def get_skill_by_id(self, skill_id: str) -> Skill | None:
         return await self._session.scalar(
@@ -168,13 +248,57 @@ class JobRepository:
         )
         return list(result.all())
 
+    async def get_skills_by_normalized_names(
+        self,
+        normalized_names: list[str],
+    ) -> dict[str, Skill]:
+        if not normalized_names:
+            return {}
+        active_skill = Skill.status != ReviewStatus.ARCHIVED.value
+        canonical = (
+            await self._session.scalars(
+                select(Skill).where(
+                    Skill.normalized_name.in_(normalized_names),
+                    active_skill,
+                )
+            )
+        ).all()
+        resolved = {skill.normalized_name: skill for skill in canonical}
+        alias_rows = (
+            await self._session.execute(
+                select(SkillAlias.normalized_alias, Skill)
+                .join(Skill, Skill.skill_id == SkillAlias.skill_id)
+                .where(
+                    SkillAlias.normalized_alias.in_(normalized_names),
+                    active_skill,
+                )
+            )
+        ).all()
+        for normalized_alias, skill in alias_rows:
+            resolved.setdefault(normalized_alias, skill)
+        return resolved
+
     async def check_skills_exist(self, skill_ids: list[str]) -> list[str]:
         if not skill_ids:
             return []
         result = await self._session.scalars(
-            select(Skill.skill_id).where(Skill.skill_id.in_(skill_ids))
+            select(Skill.skill_id).where(
+                Skill.skill_id.in_(skill_ids),
+                Skill.status != ReviewStatus.ARCHIVED.value,
+            ).with_for_update()
         )
         return list(result.all())
+
+    async def check_field_is_active(self, field_code: str) -> bool:
+        result = await self._session.scalar(
+            select(OccupationField.code)
+            .where(
+                OccupationField.code == field_code,
+                OccupationField.status == ReviewStatus.PUBLISHED.value,
+            )
+            .with_for_update()
+        )
+        return result is not None
 
     async def check_evidences_exist(self, evidence_ids: list[str]) -> list[str]:
         if not evidence_ids:
@@ -202,6 +326,12 @@ class JobRepository:
                 JobSkillRow(
                     skill_id=jvs.skill_id,
                     skill_name=jvs.skill.name if jvs.skill else "",
+                    category=jvs.skill.category if jvs.skill else "",
+                    category_name=(
+                        get_skill_category_display_name(jvs.skill.category)
+                        if jvs.skill
+                        else ""
+                    ),
                     requirement_type=jvs.requirement_type,
                     weight=jvs.weight,
                     confidence=jvs.confidence,

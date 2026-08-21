@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from artifex.cleaning import JobPostingCleaner
+from artifex.core.files import atomic_text_writer, atomic_write_text
 from artifex.evaluation.dataset_models import DatasetRecord
 
 
@@ -91,15 +92,10 @@ def read_latest_jsonl(path: Path) -> dict[str, DatasetRecord]:
 
 
 def write_jsonl(path: Path, records: Iterable[DatasetRecord]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
-    with temporary.open("w", encoding="utf-8") as stream:
+    with atomic_text_writer(path) as stream:
         for record in sorted(records, key=lambda item: item.record_id):
             stream.write(record.model_dump_json(exclude_none=False))
             stream.write("\n")
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.replace(path)
 
 
 def append_jsonl(path: Path, record: DatasetRecord) -> None:
@@ -112,7 +108,7 @@ def append_jsonl(path: Path, record: DatasetRecord) -> None:
 
 
 def write_json(path: Path, value: Any) -> None:
-    _atomic_write(
+    atomic_write_text(
         path,
         json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
     )
@@ -124,13 +120,6 @@ def fingerprint_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(content, encoding="utf-8")
-    temporary.replace(path)
 
 
 def _required_string(item: dict[str, Any], name: str, index: int) -> str:

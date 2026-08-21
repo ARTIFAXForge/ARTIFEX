@@ -3,15 +3,12 @@ import { describe, it } from 'node:test'
 import {
   getOccupationFieldStatusMeta,
   occupationFieldStatusOrder,
+  sortFieldsByLifecycle,
 } from './fieldStatus.ts'
 
 describe('occupation field status presentation', () => {
   it('keeps the backend lifecycle order', () => {
     assert.deepEqual(occupationFieldStatusOrder, [
-      'draft',
-      'needs_review',
-      'approved',
-      'rejected',
       'published',
       'archived',
     ])
@@ -25,16 +22,11 @@ describe('occupation field status presentation', () => {
     })
   })
 
-  it('describes review and rejection states from the shared workflow', () => {
-    assert.deepEqual(getOccupationFieldStatusMeta('needs_review'), {
-      label: '待审核',
-      tone: 'needs-review',
-      scope: '已进入统一审核队列，等待审核结论',
-    })
-    assert.deepEqual(getOccupationFieldStatusMeta('rejected'), {
-      label: '已驳回',
-      tone: 'rejected',
-      scope: '审核未通过，修改后将回到草稿',
+  it('describes archived fields as excluded from future work', () => {
+    assert.deepEqual(getOccupationFieldStatusMeta('archived'), {
+      label: '已归档',
+      tone: 'archived',
+      scope: '不再用于新任务，仅保留历史引用',
     })
   })
 
@@ -46,5 +38,36 @@ describe('occupation field status presentation', () => {
     })
 
     assert.equal(getOccupationFieldStatusMeta('   ').label, '未知状态')
+  })
+
+  it('sorts the current page by lifecycle and code without mutating input', () => {
+    const fields = Object.freeze([
+      Object.freeze({ code: 'zeta', status: 'published' }),
+      Object.freeze({ code: 'beta', status: 'archived' }),
+      Object.freeze({ code: 'alpha', status: 'published' }),
+      Object.freeze({ code: 'future', status: 'future_stage' }),
+    ])
+
+    const sorted = sortFieldsByLifecycle(fields)
+
+    assert.deepEqual(
+      sorted.map((field) => field.code),
+      [
+        'alpha',
+        'zeta',
+        'beta',
+        'future',
+      ],
+    )
+    assert.notEqual(sorted, fields)
+    assert.deepEqual(
+      fields.map((field) => field.code),
+      [
+        'zeta',
+        'beta',
+        'alpha',
+        'future',
+      ],
+    )
   })
 })

@@ -1,4 +1,4 @@
-"""两个简历解析 E2E 入口共用的实现。"""
+"""运行技能自动生效的简历解析 E2E。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 import time
 import traceback
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -18,7 +18,6 @@ from fastapi.testclient import TestClient
 from artifex.core.settings import Settings
 
 
-ReviewMode = Literal["manual", "skip"]
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT_ROOT = REPOSITORY_ROOT / "outputs" / "resume-e2e"
 TERMINAL_PARSE_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
@@ -34,7 +33,7 @@ MEDIA_TYPES = {
 
 
 class ResumeE2EError(RuntimeError):
-    """A user-actionable resume E2E failure."""
+    """A user-actionable end-to-end validation failure."""
 
 
 def make_run_id(now: datetime | None = None) -> str:
@@ -42,17 +41,9 @@ def make_run_id(now: datetime | None = None) -> str:
     return f"{timestamp}-{uuid4().hex[:8]}"
 
 
-def parse_args(
-    argv: Sequence[str] | None,
-    *,
-    review_mode: ReviewMode,
-) -> argparse.Namespace:
+def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description=(
-            "运行简历解析 E2E（"
-            + ("人工审核" if review_mode == "manual" else "免审核")
-            + "模式）"
-        )
+        description="运行简历解析 E2E（技能自动生效模式）"
     )
     parser.add_argument(
         "--input",
@@ -63,7 +54,7 @@ def parse_args(
     parser.add_argument(
         "--output-root",
         type=Path,
-        default=DEFAULT_OUTPUT_ROOT / review_mode,
+        default=DEFAULT_OUTPUT_ROOT / "auto",
         help="报告输出根目录；每次运行会创建唯一子目录",
     )
     parser.add_argument(
@@ -175,24 +166,19 @@ def submit_resume(
     *,
     input_path: Path,
     media_type: str,
-    review_mode: ReviewMode,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     with input_path.open("rb") as handle:
         response = client.post(
             "/api/v1/resumes/parse",
             files={"file": (input_path.name, handle, media_type)},
-            data={"skill_review_mode": review_mode},
         )
     data, payload = _require_success_data(
         response,
         operation="提交简历解析",
         accepted_statuses={202},
     )
-    if data.get("skill_review_mode") != review_mode:
-        raise ResumeE2EError(
-            "解析受理响应中的 skill_review_mode 不匹配: "
-            f"expected={review_mode}, actual={data.get('skill_review_mode')}"
-        )
+    if "skill_review_mode" in data:
+        raise ResumeE2EError("解析受理响应仍暴露已删除的 skill_review_mode")
     return data, {
         "method": "POST",
         "path": "/api/v1/resumes/parse",
@@ -200,7 +186,6 @@ def submit_resume(
         "request": {
             "file_name": input_path.name,
             "media_type": media_type,
-            "skill_review_mode": review_mode,
         },
         "response": payload,
     }
@@ -210,7 +195,6 @@ def wait_for_result(
     client: TestClient,
     *,
     resume_id: str,
-    review_mode: ReviewMode,
     timeout_seconds: float,
     poll_interval: float,
 ) -> tuple[dict[str, Any], int, list[dict[str, Any]]]:
@@ -234,11 +218,8 @@ def wait_for_result(
                 "response": payload,
             }
         )
-        if data.get("skill_review_mode") != review_mode:
-            raise ResumeE2EError(
-                "解析结果中的 skill_review_mode 不匹配: "
-                f"expected={review_mode}, actual={data.get('skill_review_mode')}"
-            )
+        if "skill_review_mode" in data:
+            raise ResumeE2EError("解析结果仍暴露已删除的 skill_review_mode")
         parse_status = data.get("parse_status")
         if parse_status in TERMINAL_PARSE_STATUSES:
             if parse_status != "succeeded":
@@ -251,54 +232,7 @@ def wait_for_result(
         time.sleep(poll_interval)
 
 
-def list_review_candidates_for_resume(
-    client: TestClient,
-    *,
-    resume_id: str,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    page = 1
-    matches: list[dict[str, Any]] = []
-    records: list[dict[str, Any]] = []
-    while True:
-        path = "/api/v1/resume-skill-candidates"
-        response = client.get(path, params={"page": page, "page_size": 100})
-        data, payload = _require_success_data(
-            response,
-            operation="查询简历技能审核队列",
-            accepted_statuses={200},
-        )
-        records.append(
-            {
-                "method": "GET",
-                "path": path,
-                "query": {"page": page, "page_size": 100},
-                "status_code": response.status_code,
-                "response": payload,
-            }
-        )
-        items = data.get("items")
-        if not isinstance(items, list):
-            raise ResumeE2EError("审核队列响应缺少 items 数组")
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            evidence = item.get("evidence_examples")
-            if isinstance(evidence, list) and any(
-                isinstance(example, Mapping) and example.get("resume_id") == resume_id
-                for example in evidence
-            ):
-                matches.append(item)
-        if data.get("has_next") is not True:
-            return matches, records
-        page += 1
-
-
-def verify_review_mode(
-    *,
-    review_mode: ReviewMode,
-    result: Mapping[str, Any],
-    candidates: Sequence[Mapping[str, Any]],
-) -> dict[str, Any]:
+def verify_auto_resolution(*, result: Mapping[str, Any]) -> dict[str, Any]:
     profile = result.get("candidate_profile")
     if not isinstance(profile, Mapping):
         raise ResumeE2EError("成功结果缺少 candidate_profile")
@@ -311,32 +245,14 @@ def verify_review_mode(
         if isinstance(skill, Mapping)
         and skill.get("resolution_status") == "needs_review"
     ]
-    if review_mode == "manual":
-        candidate_names = {
-            "".join(str(item.get("proposed_name", "")).split()).casefold()
-            for item in candidates
-        }
-        missing_candidates = [
-            skill.get("skill_name")
-            for skill in needs_review
-            if "".join(str(skill.get("skill_name", "")).split()).casefold()
-            not in candidate_names
-        ]
-        if missing_candidates:
-            raise ResumeE2EError(
-                f"manual 模式的待审核技能未进入审核队列: {missing_candidates}"
-            )
-    else:
-        if candidates:
-            raise ResumeE2EError("skip 模式仍为本次简历创建了审核候选")
-        if needs_review:
-            raise ResumeE2EError("skip 模式结果中仍存在 needs_review 技能")
+    if needs_review:
+        raise ResumeE2EError(
+            "简历结果仍包含 needs_review 技能，自动生效流程未完成: "
+            f"{[skill.get('skill_name') for skill in needs_review]}"
+        )
     return {
-        "review_mode": review_mode,
         "skill_count": len(skills),
         "needs_review_skill_count": len(needs_review),
-        "review_candidate_count": len(candidates),
-        "review_candidate_ids": [item.get("candidate_id") for item in candidates],
         "passed": True,
     }
 
@@ -344,21 +260,18 @@ def verify_review_mode(
 def run_resume_e2e(
     args: argparse.Namespace,
     *,
-    review_mode: ReviewMode,
     run_id: str,
     output_dir: Path,
 ) -> dict[str, Any]:
     from artifex.main import create_app
 
-    started_at = datetime.now().astimezone()
     started = time.monotonic()
     input_path, media_type = resolve_input(args.input)
     report: dict[str, Any] = {
-        "format": "artifex-resume-e2e-report-v2",
+        "format": "artifex-resume-e2e-report-v3",
         "run_id": run_id,
         "status": "running",
-        "skill_review_mode": review_mode,
-        "started_at": started_at,
+        "started_at": datetime.now().astimezone(),
         "input": {
             "path": str(input_path),
             "file_name": input_path.name,
@@ -375,7 +288,6 @@ def run_resume_e2e(
             client,
             input_path=input_path,
             media_type=media_type,
-            review_mode=review_mode,
         )
         transcript.append(accepted_record)
         resume_id = accepted.get("resume_id")
@@ -384,21 +296,11 @@ def run_resume_e2e(
         result, poll_attempts, poll_records = wait_for_result(
             client,
             resume_id=resume_id,
-            review_mode=review_mode,
             timeout_seconds=args.timeout_seconds,
             poll_interval=args.poll_interval,
         )
         transcript.extend(poll_records)
-        candidates, candidate_records = list_review_candidates_for_resume(
-            client,
-            resume_id=resume_id,
-        )
-        transcript.extend(candidate_records)
-        verification = verify_review_mode(
-            review_mode=review_mode,
-            result=result,
-            candidates=candidates,
-        )
+        verification = verify_auto_resolution(result=result)
 
     report.update(
         {
@@ -407,7 +309,6 @@ def run_resume_e2e(
             "accepted": accepted,
             "resume_id": resume_id,
             "result": result,
-            "review_candidates": candidates,
             "verification": verification,
             "poll_attempts": poll_attempts,
             "duration_seconds": round(time.monotonic() - started, 3),
@@ -420,11 +321,8 @@ def run_resume_e2e(
     return report
 
 
-def main(
-    review_mode: ReviewMode,
-    argv: Sequence[str] | None = None,
-) -> int:
-    args = parse_args(argv, review_mode=review_mode)
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
     run_id = make_run_id()
     output_dir: Path | None = None
     report: dict[str, Any] = {}
@@ -433,12 +331,11 @@ def main(
         assert_non_production(settings.environment)
         input_path, _ = resolve_input(args.input)
         output_dir = create_output_directory(args.output_root, run_id)
-        print(f"[mode] {review_mode}")
+        print("[mode] auto")
         print(f"[input] {input_path}")
         print(f"[output] {output_dir}")
         report = run_resume_e2e(
             args,
-            review_mode=review_mode,
             run_id=run_id,
             output_dir=output_dir,
         )
@@ -456,10 +353,9 @@ def main(
                     report = loaded_report
             report.update(
                 {
-                    "format": "artifex-resume-e2e-report-v2",
+                    "format": "artifex-resume-e2e-report-v3",
                     "run_id": run_id,
                     "status": "failed",
-                    "skill_review_mode": review_mode,
                     "finished_at": datetime.now().astimezone(),
                     "error": {
                         "type": type(error).__name__,
@@ -469,10 +365,7 @@ def main(
                 }
             )
             write_json(output_dir / "report.json", report)
-            print(
-                f"诊断报告：{output_dir / 'report.json'}",
-                file=sys.stderr,
-            )
+            print(f"诊断报告：{output_dir / 'report.json'}", file=sys.stderr)
         print(
             f"简历 E2E 失败：{type(error).__name__}: {error}",
             file=sys.stderr,
@@ -483,8 +376,7 @@ def main(
     print(
         "简历 E2E 通过："
         f"技能 {verification['skill_count']} 个，"
-        f"待审核 {verification['needs_review_skill_count']} 个，"
-        f"审核候选 {verification['review_candidate_count']} 个。"
+        f"待审核 {verification['needs_review_skill_count']} 个。"
     )
     print(f"完整报告：{output_dir / 'report.json'}")
     return 0
@@ -499,5 +391,5 @@ __all__ = [
     "parse_args",
     "resolve_input",
     "run_resume_e2e",
-    "verify_review_mode",
+    "verify_auto_resolution",
 ]

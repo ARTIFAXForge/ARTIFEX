@@ -10,6 +10,7 @@ import yaml
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +22,10 @@ from artifex.api.routers.imports import (
     rerun_import_task,
     retry_failed_import_task,
 )
-from artifex.api.schemas.data_source import ImportJobPostingsRequest
+from artifex.api.schemas.data_source import (
+    ImportJobPostingsRequest,
+    RawJobPostingInput,
+)
 from artifex.cleaning import JobPostingCleaner
 from artifex.ingestion.import_service import (
     ImportAcceptedResult,
@@ -63,20 +67,16 @@ def import_payload() -> ImportJobPostingsRequest:
         items=[
             {
                 "external_id": "job_new",
-                "title": "AI Engineer",
-                "company": "Example",
-                "raw_text": "Build reliable AI systems.",
+                "raw_jd": "AI Engineer\nBuild reliable AI systems.",
                 "url": "https://example.com/jobs/1",
             },
             {
                 "external_id": "job_existing",
-                "title": "Data Engineer",
-                "raw_text": "Build data pipelines.",
+                "raw_jd": "Data Engineer\nBuild data pipelines.",
             },
             {
                 "external_id": "job_new",
-                "title": "Repeated AI Engineer",
-                "raw_text": "Duplicate in the same request.",
+                "raw_jd": "Repeated AI Engineer\nDuplicate in the same request.",
             },
         ],
     )
@@ -89,16 +89,51 @@ def import_command() -> ImportJobPostingsCommand:
         items=[
             RawJobPostingCommand(
                 external_id=item.external_id,
-                title=item.title,
-                company=item.company,
-                location=item.location,
-                raw_text=item.raw_text,
+                title=None,
+                company=None,
+                location=None,
+                raw_text=item.raw_jd,
                 url=str(item.url) if item.url is not None else None,
                 published_at=item.published_at,
             )
             for item in payload.items
         ],
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "payload"),
+    [
+        (
+            RawJobPostingInput,
+            {
+                "external_id": "job_001",
+                "raw_jd": "AI Engineer\nBuild reliable AI systems.",
+                "job_number": "CLIENT-001",
+                "title": "ignored client field",
+            },
+        ),
+        (
+            ImportJobPostingsRequest,
+            {
+                "source_id": "src_001",
+                "items": [
+                    {
+                        "external_id": "job_001",
+                        "raw_jd": "AI Engineer\nBuild reliable AI systems.",
+                    }
+                ],
+                "mode": "replace",
+            },
+        ),
+    ],
+)
+def test_import_requests_reject_unknown_fields(
+    model: type[RawJobPostingInput] | type[ImportJobPostingsRequest],
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        model.model_validate(payload)
 
 
 def make_import_task(**overrides: object) -> ImportTask:
@@ -287,6 +322,28 @@ def test_service_translates_integrity_error_and_rolls_back() -> None:
         )
 
     session.rollback.assert_awaited_once_with()
+
+
+def test_composable_import_creation_leaves_rollback_to_outer_transaction() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("conflict"))
+    )
+
+    with pytest.raises(IntegrityError):
+        asyncio.run(
+            ImportService(
+                repository,
+                session,
+                JobPostingCleaner(),
+            ).create_job_postings_import_in_transaction(import_command())
+        )
+
+    session.rollback.assert_not_awaited()
 
 
 def test_repository_lists_filtered_import_tasks() -> None:
@@ -687,6 +744,10 @@ def test_import_endpoint_returns_accepted_task() -> None:
         "accepted_count": 1,
         "rejected_count": 2,
     }
+    command = service.create_job_postings_import.await_args.args[0]
+    assert command.items[0].raw_text == "AI Engineer\nBuild reliable AI systems."
+    assert command.items[0].title is None
+    assert not hasattr(command.items[0], "job_number")
 
 
 def test_list_import_tasks_endpoint_returns_pagination() -> None:

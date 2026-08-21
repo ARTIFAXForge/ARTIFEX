@@ -6,6 +6,12 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.archive import (
+    ArchiveData,
+    ArchiveResponse,
+    UnarchiveData,
+    UnarchiveResponse,
+)
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.skill import (
     CreateSkillRequest,
@@ -31,6 +37,7 @@ from artifex.ontology.skill_service import (
     SkillMergeConflictError,
     SkillNotFoundError,
     SkillService,
+    SkillTransitionError,
     SkillValidationError,
 )
 
@@ -145,6 +152,66 @@ async def create_skill(
 
 
 @router.post(
+    "/{skill_id}/archive",
+    operation_id="archiveSkill",
+    response_model=ArchiveResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def archive_skill(
+    skill_id: str,
+    service: FromDishka[SkillService],
+) -> Any:
+    try:
+        result = await service.archive_skill(skill_id)
+    except SkillNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("SKILL_NOT_FOUND", "技能不存在"),
+        )
+    data = ArchiveData(
+        resource_type="skill",
+        resource_id=result.skill_id,
+        status="archived",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{skill_id}/unarchive",
+    operation_id="unarchiveSkill",
+    response_model=UnarchiveResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def unarchive_skill(
+    skill_id: str,
+    service: FromDishka[SkillService],
+) -> Any:
+    try:
+        result = await service.unarchive_skill(skill_id)
+    except SkillNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("SKILL_NOT_FOUND", "技能不存在"),
+        )
+    except SkillTransitionError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("SKILL_INVALID_TRANSITION", str(error)),
+        )
+    data = UnarchiveData(
+        resource_type="skill",
+        resource_id=result.skill_id,
+        status="published",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
     "/merge",
     operation_id="mergeSkills",
     response_model=MergeSkillsResponse,
@@ -216,6 +283,8 @@ async def merge_skills(
 
 __all__ = [
     "create_skill",
+    "archive_skill",
+    "unarchive_skill",
     "list_skills",
     "merge_skills",
     "router",

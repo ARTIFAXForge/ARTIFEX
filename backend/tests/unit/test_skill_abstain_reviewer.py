@@ -662,6 +662,24 @@ def test_policy_fingerprint_is_stable_secret_free_and_config_sensitive() -> None
         )
         assert changed.policy_fingerprint != baseline.policy_fingerprint
 
+    deepseek_off = SkillAbstainReviewer(
+        CapturingRuntime(),
+        make_settings(
+            resume_llm_base_url="https://api.deepseek.com",
+            resume_llm_model="deepseek-v4-flash",
+            resume_llm_reasoning_effort="off",
+        ),
+    )
+    deepseek_high = SkillAbstainReviewer(
+        CapturingRuntime(),
+        make_settings(
+            resume_llm_base_url="https://api.deepseek.com",
+            resume_llm_model="deepseek-v4-flash",
+            resume_llm_reasoning_effort="high",
+        ),
+    )
+    assert deepseek_off.policy_fingerprint != deepseek_high.policy_fingerprint
+
     changed_strategy = SkillAbstainReviewer(
         JsonObjectRuntime(),
         make_settings(),

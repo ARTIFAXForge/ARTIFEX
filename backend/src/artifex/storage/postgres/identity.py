@@ -20,6 +20,10 @@ from artifex.models.identity import (
     WorkspaceInvitation,
     WorkspaceMembership,
 )
+from artifex.storage.postgres.post_commit import (
+    add_post_commit_callback,
+    PostCommitCallback,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +79,9 @@ class IdentityRepository:
 
     async def delete(self, instance: object) -> None:
         await self._session.delete(instance)
+
+    def add_after_commit(self, callback: PostCommitCallback) -> None:
+        add_post_commit_callback(self._session, callback)
 
     async def get_user(self, user_id: str, *, for_update: bool = False) -> User | None:
         statement = select(User).where(User.user_id == user_id)

@@ -6,6 +6,12 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.archive import (
+    ArchiveData,
+    ArchiveResponse,
+    UnarchiveData,
+    UnarchiveResponse,
+)
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.field import FieldCode
 from artifex.api.schemas.job import (
@@ -15,6 +21,8 @@ from artifex.api.schemas.job import (
     JobListResponse,
     JobMutationResponse,
     JobMutationResult,
+    JobNoteMutationResponse,
+    JobNoteMutationResult,
     JobPage,
     JobSkill,
     JobSummary,
@@ -25,8 +33,10 @@ from artifex.identity.permissions import Permission
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
+    JobFieldNotFoundError,
     JobNotFoundError,
     JobService,
+    JobTransitionError,
     SkillConflictError,
     SkillNotFoundError,
 )
@@ -76,6 +86,8 @@ async def list_jobs(
         items=[
             JobSummary(
                 job_id=item.job_id,
+                job_number=item.job_number,
+                note=item.note,
                 job_name=item.job_name,
                 normalized_name=item.normalized_name,
                 field=item.field,
@@ -103,7 +115,7 @@ async def list_jobs(
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
-            "description": "请求引用的技能不存在",
+            "description": "请求引用的职业领域、技能或证据不存在或不可用",
         },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
@@ -116,13 +128,14 @@ async def create_job(
     payload: CreateJobRequest,
     service: FromDishka[JobService],
 ) -> Any:
-    """创建岗位草稿。"""
+    """创建岗位并立即生效。"""
     try:
         result = await service.create_draft(
             job_name=payload.job_name,
             field=payload.field,
             level=payload.level,
             definition=payload.definition,
+            note=payload.note,
             required_skills=[s.model_dump() for s in payload.required_skills],
             preferred_skills=[s.model_dump() for s in payload.preferred_skills],
             core_responsibilities=payload.core_responsibilities,
@@ -132,6 +145,11 @@ async def create_job(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("SKILL_NOT_FOUND", str(error)),
+        )
+    except JobFieldNotFoundError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("FIELD_NOT_FOUND", str(error)),
         )
     except EvidenceNotFoundError as error:
         return JSONResponse(
@@ -151,9 +169,71 @@ async def create_job(
 
     data = JobMutationResult(
         job_id=result.job_id,
+        job_number=result.job_number,
+        note=result.note,
         status=result.status,
         version=result.version,
         change_log_id=result.change_log_id,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{job_id}/archive",
+    operation_id="archiveJob",
+    response_model=ArchiveResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def archive_job(
+    job_id: str,
+    service: FromDishka[JobService],
+) -> Any:
+    try:
+        result = await service.archive_job(job_id)
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    data = ArchiveData(
+        resource_type="job",
+        resource_id=result.job_id,
+        status="archived",
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{job_id}/unarchive",
+    operation_id="unarchiveJob",
+    response_model=UnarchiveResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def unarchive_job(
+    job_id: str,
+    service: FromDishka[JobService],
+) -> Any:
+    try:
+        result = await service.unarchive_job(job_id)
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except JobTransitionError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("JOB_INVALID_TRANSITION", str(error)),
+        )
+    data = UnarchiveData(
+        resource_type="job",
+        resource_id=result.job_id,
+        status="published",
     )
     return api_success(data.model_dump(mode="json"))
 
@@ -163,7 +243,6 @@ async def create_job(
     operation_id="getJob",
     response_model=JobDetailResponse,
     responses={
-        **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "岗位不存在",
@@ -186,10 +265,13 @@ async def get_job(
 
     data = JobDetail(
         job_id=result.job_id,
+        job_number=result.job_number,
+        note=result.note,
         job_version_id=result.job_version_id,
         job_name=result.job_name,
         normalized_name=result.normalized_name,
         field=result.field,
+        field_name=result.field_name,
         level=result.level,
         status=result.status,
         version=result.version,
@@ -203,6 +285,8 @@ async def get_job(
             JobSkill(
                 skill_id=s.skill_id,
                 skill_name=s.skill_name,
+                category=s.category,
+                category_name=s.category_name,
                 weight=s.weight,
                 confidence=s.confidence,
                 evidence_ids=s.evidence_ids,
@@ -213,6 +297,8 @@ async def get_job(
             JobSkill(
                 skill_id=s.skill_id,
                 skill_name=s.skill_name,
+                category=s.category,
+                category_name=s.category_name,
                 weight=s.weight,
                 confidence=s.confidence,
                 evidence_ids=s.evidence_ids,
@@ -228,16 +314,16 @@ async def get_job(
 @router.patch(
     "/{job_id}",
     operation_id="updateJob",
-    response_model=JobMutationResponse,
+    response_model=JobNoteMutationResponse,
     responses={
         **validation_error_response,
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
-            "description": "岗位或技能不存在",
+            "description": "岗位不存在",
         },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
-            "description": "岗位当前状态不能编辑或技能冲突",
+            "description": "岗位当前状态不能编辑",
         },
     },
 )
@@ -247,44 +333,16 @@ async def update_job(
     payload: UpdateJobRequest,
     service: FromDishka[JobService],
 ) -> Any:
-    """人工优化岗位信息，创建新版本。"""
+    """更新岗位备注；岗位结构化内容由 extraction API 负责。"""
     try:
-        result = await service.update_job(
+        result = await service.update_note(
             job_id=job_id,
-            definition=payload.definition,
-            change_reason=payload.change_reason,
-            required_skills=(
-                [s.model_dump() for s in payload.required_skills]
-                if payload.required_skills is not None
-                else None
-            ),
-            preferred_skills=(
-                [s.model_dump() for s in payload.preferred_skills]
-                if payload.preferred_skills is not None
-                else None
-            ),
-            core_responsibilities=payload.core_responsibilities,
-            application_scenarios=payload.application_scenarios,
+            note=payload.note,
         )
     except JobNotFoundError:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("JOB_NOT_FOUND", "岗位不存在"),
-        )
-    except SkillNotFoundError as error:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=api_error("SKILL_NOT_FOUND", str(error)),
-        )
-    except EvidenceNotFoundError as error:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=api_error("EVIDENCE_NOT_FOUND", str(error)),
-        )
-    except SkillConflictError as error:
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content=api_error("SKILL_CONFLICT", str(error)),
         )
     except JobConflictError as error:
         return JSONResponse(
@@ -292,13 +350,20 @@ async def update_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
-    data = JobMutationResult(
+    data = JobNoteMutationResult(
         job_id=result.job_id,
-        status=result.status,
-        version=result.version,
-        change_log_id=result.change_log_id,
+        job_number=result.job_number,
+        note=result.note,
     )
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["create_job", "get_job", "list_jobs", "router", "update_job"]
+__all__ = [
+    "archive_job",
+    "create_job",
+    "get_job",
+    "list_jobs",
+    "router",
+    "unarchive_job",
+    "update_job",
+]

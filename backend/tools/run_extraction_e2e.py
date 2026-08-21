@@ -7,8 +7,8 @@
 该工具会验证公开 HTTP 契约，同时让应用中的真实 ImportWorker 和 GraphSyncWorker
 在 FastAPI 生命周期中运行：
 
-DataSource -> 原始 JD 导入 -> LLM 抽取 -> 审核/发布 ->
-事务型 outbox -> Neo4j 投影 -> PostgreSQL/Neo4j 导出。
+DataSource -> 原始 JD 导入 -> LLM 抽取并直接生效 ->
+事务型 Outbox -> Neo4j 投影 -> PostgreSQL/Neo4j 导出。
 
 使用方法（在 ``backend/`` 目录执行，以加载常规 ``.env``）::
 
@@ -110,27 +110,7 @@ TRANSIENT_POSTGRES_ERROR_MARKERS = (
     "the connection is lost",
 )
 INPUT_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
-OPTIONAL_JOB_FIELDS = ("company", "location", "url", "published_at")
-PUBLISH_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
-    "draft": (
-        ("submit", "draft"),
-        ("approve", "needs_review"),
-        ("publish", "approved"),
-    ),
-    "needs_review": (
-        ("approve", "needs_review"),
-        ("publish", "approved"),
-    ),
-    "approved": (("publish", "approved"),),
-    "rejected": (
-        ("submit", "rejected"),
-        ("approve", "needs_review"),
-        ("publish", "approved"),
-    ),
-    "published": (),
-}
-
-
+OPTIONAL_JOB_FIELDS = ("url", "published_at")
 class PipelineE2EError(RuntimeError):
     """A user-actionable end-to-end validation failure."""
 
@@ -300,15 +280,6 @@ def make_run_id(now: datetime | None = None) -> str:
     return f"{timestamp}-{uuid4().hex[:8]}"
 
 
-def actions_to_publish(status: str) -> tuple[tuple[str, str], ...]:
-    try:
-        return PUBLISH_ACTIONS[status]
-    except KeyError as error:
-        raise PipelineE2EError(
-            f"资源状态 {status!r} 无法自动发布；请先恢复到可审核状态"
-        ) from error
-
-
 def assert_non_production(environment: str) -> None:
     normalized = environment.strip().lower()
     if normalized in PRODUCTION_ENVIRONMENTS:
@@ -403,6 +374,13 @@ def _derived_title(raw_text: str, fallback: str) -> str:
     return title[:300]
 
 
+def _split_derived_title_and_body(raw_text: str, fallback: str) -> tuple[str, str]:
+    lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+    title = _derived_title(raw_text, fallback)
+    body = "\n".join(lines[1:]).strip()
+    return title, body or raw_text
+
+
 def normalize_job_input(
     item: Mapping[str, Any],
     *,
@@ -410,24 +388,29 @@ def normalize_job_input(
     index: int,
 ) -> dict[str, Any]:
     """Normalize one direct JSON object read from a JSONL input file."""
+    raw_jd = _optional_string(item, "raw_jd")
     raw_text = _first_text(item, INPUT_TEXT_FIELDS)
-    if raw_text is None:
+    if raw_jd is None and raw_text is None:
         raise PipelineE2EError(
             "输入缺少非空 JD 文本；支持 raw_text、annotation_text、jd_text、text"
         )
 
-    title = _optional_string(item, "title")
-    if title is None:
-        title = _derived_title(raw_text, f"ARTIFEX E2E JD {index + 1}")
-    elif len(title) > 300:
-        title = title[:300]
+    if raw_jd is None:
+        title = _optional_string(item, "title")
+        if title is None:
+            title, raw_text = _split_derived_title_and_body(
+                raw_text,
+                f"ARTIFEX E2E JD {index + 1}",
+            )
+        elif len(title) > 300:
+            title = title[:300]
+        raw_jd = f"{title}\n{raw_text}"
 
     external_id = f"artifex-pipeline-e2e-{run_id}-{index + 1:04d}"
 
     result: dict[str, Any] = {
         "external_id": external_id,
-        "title": title,
-        "raw_text": raw_text,
+        "raw_jd": raw_jd,
     }
     for key in OPTIONAL_JOB_FIELDS:
         value = _optional_string(item, key)
@@ -1435,31 +1418,6 @@ def collect_unique_skills(
     return tuple(skills[skill_id] for skill_id in sorted(skills))
 
 
-def publish_resource(
-    api: ApiRecorder,
-    *,
-    resource_type: str,
-    resource_id: str,
-    initial_status: str,
-) -> list[dict[str, Any]]:
-    transitions: list[dict[str, Any]] = []
-    for action, expected_status in actions_to_publish(initial_status):
-        data = api.request(
-            "POST",
-            (f"/api/v1/review-items/{resource_type}/{resource_id}/transitions"),
-            json_body={
-                "action": action,
-                "expected_status": expected_status,
-            },
-        )
-        transitions.append(data)
-        print(
-            f"[review] {resource_type}={resource_id} "
-            f"{expected_status} --{action}--> {data.get('status')}"
-        )
-    return transitions
-
-
 async def wait_for_job_outboxes(
     settings: Settings,
     job_ids: Sequence[str],
@@ -2210,20 +2168,20 @@ def run_pipeline(
         }
         write_json(output_dir / "report.json", report)
         print(f"[skills] {format_skill_metrics(skill_metrics)}")
-        transitions: dict[str, list[dict[str, Any]]] = {}
-        for skill in unique_skills:
-            transitions[f"skill:{skill.resource_id}"] = publish_resource(
-                api,
-                resource_type="skill",
-                resource_id=skill.resource_id,
-                initial_status=skill.status,
-            )
-        for entity in publish_entities:
-            transitions[f"job_version:{entity.job_version_id}"] = publish_resource(
-                api,
-                resource_type="job_version",
-                resource_id=entity.job_version_id,
-                initial_status=entity.job_status,
+        non_effective_skills = [
+            skill.resource_id
+            for skill in unique_skills
+            if skill.status != "published"
+        ]
+        non_effective_jobs = [
+            entity.job_id
+            for entity in publish_entities
+            if entity.job_status != "published"
+        ]
+        if non_effective_skills or non_effective_jobs:
+            raise PipelineE2EError(
+                "抽取结果未直接生效："
+                f"skills={non_effective_skills}, jobs={non_effective_jobs}"
             )
         outboxes = asyncio.run(
             wait_for_job_outboxes(
@@ -2236,7 +2194,11 @@ def run_pipeline(
         report.update(
             {
                 "source": source,
-                "review_transitions": transitions,
+                "effective_state": {
+                    "skill_ids": [skill.resource_id for skill in unique_skills],
+                    "job_ids": [entity.job_id for entity in publish_entities],
+                    "review_required": False,
+                },
                 "outboxes": outboxes,
             }
         )

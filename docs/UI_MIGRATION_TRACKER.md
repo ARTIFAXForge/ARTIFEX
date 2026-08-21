@@ -1,20 +1,81 @@
 # ARTIFEX UI 迁移追踪
 
-更新时间：2026-08-10
+更新时间：2026-08-15
 
-当前状态：**`ARTIFEX-WORKBENCH-BASELINE-V1` 已冻结并完成首轮前端初始交付。任务工作台的暖中性色、“完整资源左栏 + 中央 AI 第一入口 + 按需检查器”及后端真实流程映射，是后续设计与实现的唯一依据。数据源、导入、岗位、领域、技能、图谱、审核与审计已统一到同一工作台壳和规范路径；登录、邀请接受、无 Workspace 初始化和账号 SSO 管理前端闭环已补齐，继续继承米黄浅色双栏与绿色主操作。远端旧前端不再作为 UI 结构来源，外部成熟产品只用于校验通用交互原则。**
+当前状态：**`ARTIFEX-WORKBENCH-BASELINE-V2` 生效，V1 已被取代。** 视觉语言改为参照 Claude 桌面端的「无框线 + 纯中性 + 留白分层」，左栏信息架构改为按真实业务链路的顶层二分（研究 / 治理）。V1 冻结的米黄浅色、绿色/蓝色主操作、五组抽象左栏分组均已作废——那些描述与当前代码相反，不要再据此实现。改动尚未提交，全部在工作区。
 
-## 0. 冻结基线：ARTIFEX-WORKBENCH-BASELINE-V1
+## 0. 当前基线：ARTIFEX-WORKBENCH-BASELINE-V2
 
-冻结日期：2026-08-07
+生效日期：2026-08-15 · 授权：用户在本轮明确要求「完全不用参考以前任何的既有设计」，满足 V1 §0 要求的「更换基线」条件。
 
-本基线是 ARTIFEX 主界面的唯一有效方案。任何后续聊天、设计、实现和验收都必须先读取本文件并默认继承本基线；除非用户明确提出“解冻基线”或“更换基线”，不得自行调整主界面结构、视觉气质、颜色方案或空闲态内容。
+### 0.1 视觉语言（唯一事实来源在 `frontend/src/styles/tokens.css`）
 
-### 0.1 冻结范围
+全站 19.6k 行 CSS 几乎全部走 `var()`，改令牌即全站生效。**令牌名不可改**，改名会断掉所有消费端。四条规则：
+
+1. **中性阶梯是暖调**（R > G > B，色度极低）。面、线、字都取自这一条阶梯，不允许再出现冷灰。
+2. **主界面基本无彩色。** 强调色只用于链接和聚焦环；按钮一律中性（亮色深面浅字、暗色浅面深字）；选中态不着色。全站仅剩的彩色是状态药丸（已发布 / 等待处理 / 失败）——那是信息不是装饰。
+3. **明度关系两套主题相反**：亮色下侧边栏与主内容**同为纯白**，边界只由一条比常规分割线更深的发丝线（`--sidebar-line`）承担；暗色下侧边栏明显更深、主内容更亮。因此侧边栏不挂中性阶梯，另有 `--sidebar-*` 一组。
+4. **描边是最后手段。** 优先用间距，其次用底色差。卡片、集合容器、空态、图谱画布、审计条目、匹配面板一律无描边无底色，hover 才浮出浅底。侧边栏内**不允许任何持久底色**：当前项靠字重与墨色提亮表达。
+
+排版：字阶与间距全部走 `--text-*` / `--space-*`。中文界面**字号下限 11px**，正文 13–14px——早期大量 10px 中文是可度量的可读性缺陷，不是风格选择。
+
+### 0.2 信息架构：顶层二分
+
+左栏结构（`frontend/src/components/navigation/navigationConfig.ts` 是唯一定义处，侧边栏与全局抽屉共用）：
+
+```
+任务工作台                    ← 无分组头，置顶，不属于任何模式
+┌──────────┬──────────┐
+│   研究    │   治理    │      ← 顶层二分，下划线标记，无底色
+└──────────┴──────────┘
+【研究】岗位研究：数据源 → 导入运行 → 岗位库 → 能力图谱
+        候选人：  简历解析 → 简历技能复核 → 人岗匹配
+【治理】标准：    领域字典 · 技能库 · 审核队列
+        记录与设置：审计记录 · 工作区设置
+```
+
+依据是本文件 §4 记录的后端流程（选择数据源 → 提交 JD → 导入 → 岗位 → 图谱；领域/技能/审核/审计为横向治理），加上 UI-012 / UI-013 之后长出的第二条链路。**不是**按「数据 / 知识 / 分析 / 治理」这类抽象层级分组。
+
+两条硬约束，已由 `navigationPermissions.test.ts` 钉住：
+
+- 任何区域解析出的模式必须真的包含它，否则深链进来时当前项会藏在另一个标签页里；
+- 共享入口（任务工作台）必须在两个模式之外且无分组头。
+
+导航模式默认跟随当前区域；用户点标签只在停留于同一区域时生效，一旦导航到另一侧立刻跟过去。
+
+### 0.3 已重排版式的页面
+
+岗位库 / 技能库（卡片内构图、置信度条、页脚对齐）、能力图谱（去掉框中框、两栏节奏）、人岗匹配（拆掉嵌套框改分区留白）、审计记录（时间线去框）、简历解析（主操作）、分页（去掉带框按钮改一行文字）。
+
+### 0.4 待办
+
+- **审核队列**：自有的全高双栏布局 + 1734 行独立 CSS，只跟着令牌走了，版式未重排，是目前与新语言最不一致的一页。
+- **证据质量**、**任务工作台内部**：同为自有版式，只吃到令牌红利。
+
+### 0.4-A 已完成（2026-08-15）
+
+- **本地 Mock 的 Agent 契约**已补齐：session messages、workspace events（含 `stream_sequence` 与 `head_sequence`）、只下行 WebSocket（手写 RFC 6455 帧，不引入 `ws` 依赖）、Run 的 `pending_input_id` / `pending_input_version` / `checkpoint_version` 三字段，以及控制接口与追问回答的 `Idempotency-Key` 校验。`npm run dev:mock` 下 Agent 控制台可以连上并走通「排队 → 运行 → 结构化追问 → 回答 → 完成」。
+  预览用的运行自动推进由 `ARTIFEX_PREVIEW_AGENT_AUTOPLAY=1` 控制，`dev:mock` 默认打开，契约测试默认关闭以保持断言确定性。
+- **图谱快照导出**：mock 过去把 `nodes` / `edges` 硬编码成空数组，`stats` 却按其他集合长度拼出数字，两者互相矛盾；现在按 `replace_job_projection.cypher` 的真实投影生成 Job / Field / Skill / Evidence / Source 节点与 `BELONGS_TO_FIELD` / `REQUIRES` / `PREFERS` / `SUPPORTED_BY` / `FROM_SOURCE` 关系，`stats` 由实际内容统计得出。
+- **能力图谱可视化**：新增 `GraphCanvas`，接快照导出，提供力导向关系图、节点/关系类型筛选、**技术栈与岗位级别切换视图**、搜索、节点详情侧栏和表格替代视图。布局逻辑在 `graphModel.ts`，由 10 条 Node 原生测试覆盖。
+- **岗位详情**：必备技能与加分技能改为分区呈现并显示服务端返回的权重与置信度；此前两个数组被 spread 合并，丢失了岗位定义中「必备 vs 加分」的区分。
+- 侧边栏两个纯图标按钮补上 `aria-label`（此前只有 `title`，无障碍名称计算里是最后兜底）；过期的「服务端 Session / Run 尚未提供」注释一并更正。
+
+### 0.5 本地预览
+
+`.claude/launch.json` 已配好 `frontend-mock`（vite 5193 / mock 4030，避开常被占用的 5173/4010）。Mock 登录：`owner@example.com` / `preview-owner-password`。
+
+## 0-A. 历史基线：ARTIFEX-WORKBENCH-BASELINE-V1（已被 V2 取代，仅存档）
+
+冻结日期：2026-08-07 · 取代日期：2026-08-15
+
+> 以下内容不再是实现依据。其中的米黄浅色、绿色主操作、克制边框和五组左栏分组与当前代码相反，仅保留用于理解历史取舍。
+
+### 0-A.1 冻结范围（存档）
 
 - **产品主线固定**：AI 任务输入始终是默认首页的第一入口；数据源、JD 原文、导入运行、岗位、证据、图谱、审核与审计仍是业务事实来源。
 - **桌面结构固定**：顶栏保留品牌、当前工作区、API 服务状态和单一检查器开关；左栏完整展示真实资源导航；中央承载 AI 输入、真实执行时间线和最终结果；右侧检查器按选中对象出现。
-- **左栏信息架构固定**：工作区包含任务工作台、数据源、导入运行、岗位库；知识包含领域字典、技能库、能力图谱；治理包含审核队列、审计记录。尚未接入的前端能力只能禁用并标注“待接入”。
+- **左栏信息架构固定**：工作区包含任务工作台；数据与导入包含数据源、导入运行、简历解析；岗位知识包含岗位库、领域字典、技能库、能力图谱；分析与提升包含人岗匹配；治理包含审核队列、审计记录。尚未接入的前端能力只能禁用并标注“待接入”。
 - **空闲态固定**：中央只保留当前标题与 AI 输入框，不增加流程步骤卡、运营指标卡、假会话、假进度或静态功能说明。
 - **执行态固定**：Agent 接入后，中央只按真实数据展开“用户意图 → 方案 → API 步骤 → 错误与重试 → 结果链接”；完成步骤收紧，当前步骤展开，失败步骤就地显示原因与重试。
 - **检查器规则固定**：Context、Evidence、Runs、Artifacts 不固定展示空标签；只有选中真实资源后才呈现相关内容，没有选中对象时保持关闭。
@@ -22,7 +83,7 @@
 - **手机端原则固定**：中央 AI 输入与时间线保持单列主视图，左栏变抽屉，检查器变全屏临时层。
 - **实现边界固定**：Session、Run、Event、Approval、Artifact 等正式 Agent 契约落地前，AI 输入保留但发送不可伪造；不得制作假模型选择器、假工具调用或假运行数据。
 
-### 0.2 视觉与验收锚点
+### 0-A.2 视觉与验收锚点（存档）
 
 - 当前生产视觉锚点：`docs/ui-migration/current/TaskWorkbenchPage-current-1440x900.png`。
 - 响应式验收锚点：同一任务工作台的 `1280x720`、`768x1024`、`390x844` 截图；资源页继续以 `JobsPage-current-1440x900.png` 校验统一视觉语言。
@@ -31,7 +92,9 @@
 - 首轮实现必须保留这些令牌与结构；资源页可提高信息密度，但不得重新引入冷色 Dashboard 或宣传型视觉。
 - 后续实现若与本节、后端真实接口或“尚未实现、不能伪造”清单冲突，应先停止并在本文件记录待确认项，不能静默偏离。
 
-## 1. 唯一有效基线
+## 1. 生产入口
+
+> 截图锚点 `docs/ui-migration/current/` 拍摄于 V1，呈现的是已作废的米黄浅色方案，不要用它校验当前视觉。
 
 - 生产组件：`frontend/src/features/task-workbench/TaskWorkbenchPage.tsx`
 - 生产样式：`frontend/src/features/task-workbench/TaskWorkbenchPage.css`
@@ -54,21 +117,27 @@
 | 成果与证据 | 检查器空态已存在 | 重要成果与聊天分离 | 状态就地出现，可按需展开 | Context / Evidence / Runs / Artifacts 保留，但只展示真实数据 |
 | 运营管理 | 独立页面尚未重建 | 不让指标卡压过任务入口 | 运行历史独立追踪 | 运营概况继续独立，不嵌入默认首页 |
 
-## 3. 当前设计决定
+## 3. 设计决定台账
+
+> 本表的**理由、组件绑定和接口边界仍然有效**，是理解每个页面为什么长这样的依据。但其中的视觉形容词（米黄浅色、绿色主按钮、弱框线等）写于 V1，已被 §0 的 V2 取代——按 §0 实现，不按这里的措辞实现。
 
 | ID | 参考来源 | 为什么适合 ARTIFEX | 对应组件 | 对应接口或数据 | 桌面端行为 | 手机端行为 | 验证截图 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UI-001 | Claude 的安静阅读区；OpenCode 的紧凑工作区导航 | 让用户先表达岗位任务，同时保留真实资源入口 | `TaskWorkbenchPage`、`TaskComposer`、左侧 Rail | `GET /health` 只用于服务状态；输入内容当前仅为本地草稿 | 左栏 252px，中央 800px 阅读列，检查器按需覆盖右侧 | 左栏抽屉化，主输入占满可用宽度 | `docs/ui-migration/current/TaskWorkbenchPage-current-1440x900.png` |
 | UI-002 | Claude 的输入优先；OpenCode 的诚实运行状态 | Agent 尚未有正式 Session / Run API，入口必须保留但不能伪造执行 | `TaskComposer`、发送按钮、真实上下文按钮 | Agent 接口未实现；按钮保持不可执行状态 | 空闲时只显示标题和任务输入，不显示假步骤 | 同样保持简洁输入与明确禁用态 | 同上 |
-| UI-003 | 冻结主界面；ARTIFEX 真实业务资源 | 数据源、导入、领域、岗位、技能、图谱、审核和审计才是业务事实来源 | `navigationConfig`、统一资源 Rail | 8 类资源页面均已接真实运行时接口 | 全部真实模块正常跳转 | 从抽屉进入，遵循相同可用状态 | `JobsPage-current-1440x900.png`；九路由浏览器烟测 |
+| UI-003 | 冻结主界面；ARTIFEX 真实业务资源 | 数据源、导入、简历、领域、岗位、技能、图谱、匹配、审核和审计才是业务事实来源 | `navigationConfig`、统一资源 Rail | 10 类资源页面均已接真实运行时接口 | 全部真实模块正常跳转 | 从抽屉进入，遵循相同可用状态 | `JobsPage-current-1440x900.png`；简历解析与匹配 Playwright 闭环 |
 | UI-004 | 冻结检查器规则；ARTIFEX 证据链要求 | 将上下文、证据、运行和成果从任务输入中分离 | 后续 `TaskInspector` | 当前无选中真实对象 | 检查器按钮禁用且不渲染空标签；选中真实对象后才实现 | 后续检查器占满屏幕 | 待真实对象检查器接入 |
 | UI-005 | ARTIFEX 后端任务流 | 导入失败、重试和条目核验不应挤占 AI 首屏 | `ImportsPage`、`ImportTaskDetailPanel` | `GET /imports`、`GET /imports/{task_id}`、条目、重跑与失败重试 | `/app/runs/imports` 独立列表，任务详情使用可刷新深链 | 单列列表与详情层 | 九路由浏览器烟测；不保留伪数据截图 |
 | UI-006 | 两张黑色后端流程图 | 这是客户完成岗位研究的真实顺序，AI 应编排这条链路而不是替代它 | `TaskComposer`、资源页、后续 `TaskTimeline` | 数据源、导入、岗位、图谱均已前端接入；通用 Agent Run 未实现 | 输入保持首位，真实操作留在资源页 | 单列时间线，检查器改为全屏临时层 | 空闲态本轮重截；执行态待 Agent 契约 |
 | UI-007 | ARTIFEX 运行时路由命名 | `/fields` 是领域字典，`/jobs` 才是岗位库 | `navigationConfig` | 两类页面均已接入 | 使用“岗位库”“领域字典”准确术语 | 同桌面语义 | 本轮重截 |
 | UI-008 | 冻结基线；ARTIFEX ImportTask | Session 未实现时不能显示假会话，但可展示真实导入运行 | 主界面 Recent imports | `GET /imports?page=1&page_size=3` | 左栏显示最多 3 条真实导入；失败时诚实降级 | 同左栏抽屉 | 本轮重截 |
 | UI-009 | Claude 的独立成果；后端图谱与审计链路 | 检查器应随选中对象显示事实，不应固定展示四个空标签 | `TaskInspector` | Context 对应数据源/JD/岗位/领域；Evidence 对应岗位 evidence；Runs 过渡映射 ImportTask；Artifacts 对应 GraphSnapshot；审计对应 AuditLog | 没有数据的标签隐藏；选中真实资源后按需打开 | 全屏检查器，错误和成果优先 | 待真实数据接入后补图 |
-| UI-010 | 冻结资源导航；ARTIFEX 真实接口边界 | 岗位研究人员需要直接看见可用事实资源 | 左侧 Rail、`navigationConfig` | 数据源、导入运行、岗位、领域、技能、图谱、审核、审计均已接入 | 左栏完整平铺任务工作台与 8 个真实资源入口 | `<960px` 左栏整体进入抽屉 | 本轮四视口验证 |
+| UI-010 | 冻结资源导航；ARTIFEX 真实接口边界 | 岗位研究人员需要直接看见可用事实资源 | 左侧 Rail、`navigationConfig` | 数据源、导入运行、简历解析、岗位、领域、技能、图谱、人岗匹配、审核、审计均已接入 | 左栏完整平铺任务工作台与 10 个真实资源入口 | `<960px` 左栏整体进入抽屉 | 本轮四视口验证；简历解析与匹配桌面/390px 验收 |
+| UI-012 | 竞赛简历解析缺口；运行时 Resume Router | 让数据管理员从授权文件进入可追溯候选人技能证据，而不是看到假简历库或假匹配分 | `ResumesPage`、`workspaceLocation` | `POST /resumes/parse`、`GET/DELETE /resumes/{resume_id}` | 阶段 A 使用无卡片全宽上传构图、紧凑标题、整区拖放、文本复核切换与顶部按编号打开；阶段 B 保留 288px 紧凑上传栏和真实结果区 | 阶段 A 动作纵向排列且触控目标不低于 44px；阶段 B 单列堆叠，无横向溢出 | 四档视口、状态/焦点/拖放组件测试与 Playwright 闭环；Mock 契约测试 |
+| UI-013 | 竞赛人岗匹配、能力差距与成长方案缺口；运行时 Matching/Recommendation Router | 让分析人员从真实岗位与候选证据得到可恢复、可解释的差距、改进建议和学习路径，而不是一次性假分数 | `MatchingPage`、`DevelopmentPlanPage`、`workspaceLocation` | `GET/POST /matches`、匹配详情、建议与学习路径创建及按派生 ID 精确恢复；当前无按匹配读取最新结果接口 | 匹配页保留诊断摘要；二级成果页用连续弱框线工作区展示建议优先级、岗位证据、时间预算与纵向学习步骤；服务端缺少代次时显示“当前结果”，不伪造版本目录 | 900px 以下单列，关键操作与学习资源 disclosure 44px，无横向溢出；生成新结果时上一份保持可读 | Node/Vitest/Mock 契约；Playwright 桌面、1280px 与 390px 深链闭环 |
+| UI-014 | 竞赛多源交叉验证、噪声/时效/近重复及幻觉控制缺口 | 让分析人员沿岗位技能声明追到来源和证据，而不是把启发式质量分当成事实 | `EvidenceQualityPage`、岗位详情入口、`workspaceLocation` | 完整报告当前由 Mock 预览；真实后端仅复用 `GET /jobs/{job_id}` 形成证据 ID 回退，尚无专用审计接口 | 米黄弱框线五维工作区；真实回退显著提示“未评估”，不推断来源独立性、抄袭或语义真实性 | 900px 以下单列，问题与证据明细可展开，390px 无横向溢出 | Node/Vitest/Mock 契约；真实接口完成后再补部署 E2E |
 | UI-011 | 冻结登录基线；仓库身份 Router/Schema | 让受邀成员、无 Workspace 用户和需要管理 SSO 的账号完成前端闭环，同时不改变主工作台视觉 | `LoginPage`、`InvitationAcceptPage`、`CreateOrganizationForm`、`AccountSecurityPanel` | `/auth/invitations/accept`、`/organizations`、`/users/me/sso-identities*`、`/auth/me` | 登录/邀请使用米黄浅色双栏与绿色主按钮；组织初始化和账号安全使用浅暖面板；错误和恢复动作就地反馈 | 非关键媒体占位隐藏，表单与面板保持单列、可滚动和完整触控目标 | Vitest/RTL 组件验证；Playwright 本地预览与真实部署 E2E 分开记录 |
+| UI-015 | 领域字典视觉审计；`GET /fields` 四字段契约 | 领域对象字段少且同构，治理目录比两栏分类图卡更适合扫描并避免稀疏空槽 | `OccupationFieldsPage`、共享资源目录原语 | `GET /fields?page&page_size&status` 只返回当前页；不提供聚合数量、更新时间或后端排序 | 目录行呈现名称、稳定代码、定义边界与生命周期；排序仅作用于已加载当前页 | 同一信息顺序堆叠为单列对象，筛选与打开动作保持键盘可达 | 待补领域页四视口截图与状态验收 |
 
 ## 4. 后端流程图驱动的主界面结论
 
@@ -85,9 +154,11 @@
   任务工作台
   数据源
   导入运行
+  简历解析
   岗位库
   领域字典
   技能库
+  人岗匹配
   审核队列
   能力图谱
   审计记录
@@ -145,20 +216,51 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 - `GET /graphs/jobs/{job_id}`、`GET /graphs/fields/{field}`
 - `POST /graphs/snapshots`、`GET /graphs/snapshots/{snapshot_id}/export`
 - `GET /audit-logs`
+- `POST /resumes/parse`、`GET/DELETE /resumes/{resume_id}`
+- `GET/POST /matches`、`GET /matches/{match_id}`
+- `POST /recommendations`、`GET /recommendations/{recommendation_id}`
+- `POST /learning-paths`、`GET /learning-paths/{learning_path_id}`
+- `GET /resume-skill-candidates`、`POST /resume-skill-candidates/{id}/approve`、`POST /resume-skill-candidates/{id}/reject`
+- `GET/PATCH/DELETE /workspaces/{id}`、`POST /workspaces/{id}/transfer`
+- `GET /workspaces/{id}/members`、`POST /workspaces/{id}/invitations`、`PATCH/DELETE /workspaces/{id}/members/{user_id}`
+- `POST/GET /workspaces/{id}/api-keys`、`DELETE /workspaces/{id}/api-keys/{api_key_id}`
+- `POST /agent/sessions`、`POST /agent/sessions/{id}/runs`、`GET /agent/runs/{id}`、`GET /agent/runs/{id}/events`、`POST /agent/runs/{id}/{pause,resume,cancel}`
+
+至此后端 72 条运行时路由中，除 `GET /auth/sso/{provider}/callback`（浏览器重定向目标，不由前端 fetch）外全部已封装。
 
 以上接口均复用单一 `apiRequest` 和各 feature 的手写运行时类型。Graph 页面按真实 Router/Service 形状适配；静态 OpenAPI 漂移已记录在 `frontend/BACKEND_COORDINATION.md`。
 
 审核 transition 已开放真实交互：前端按服务端 `allowed_actions` 与当前角色共同决定动作可见性，请求体只发送 `action`、`expected_status` 和可选 `note`；`actor_id` 由后端从 Cookie Session 的可信 principal 注入。`reject`、`archive` 必填 `note`，界面处理 `403`、`404`、`409`、刷新和防重复提交。客户端不得提交或伪造 `actor_id`。
 
+权限收敛规则：服务端始终是唯一权威，每条路由都由 `@require_workspace(Permission.X)` 强制。前端在 `src/features/auth/permissions.ts` 镜像后端 `PERMISSION_ROLES`（16 权限 × 6 角色），由 `permissions.test.ts` 直接解析后端 Python 源码比对，任一侧改动都会让测试失败。界面只用它决定「是否呈现入口」，不用它替代服务端校验：
+
+- 无读权限的区域从导航中移除，直达 URL 显示无权提示而不是渲染必然 403 的页面；
+- 无写权限时隐藏或禁用写操作控件，并说明哪些角色可执行；
+- `GET /resumes/{id}` 要求 `data.manage` 而非 `data.read`，因此匹配详情页只对具备该权限的角色渲染「打开简历」。
+
 本地 Mock 只能证明请求形状、界面校验和内存状态预览，不能证明真实 FastAPI 中间件、Cookie/CSRF 属性、数据库事务、权限策略或第三方 SSO 已部署可用。
 
 ## 6. 尚未实现、不能伪造
 
-- Agent Session、Message、Run、Step/Event、运行时 Approval 和 Artifact 正式契约。
-- 模型选择器、模型名称、思考过程、工具调用、运行百分比和会话历史。
-- 主界面的真实上下文选择器与发送动作；目前保持禁用态。
+> 2026-08-14 修订：Agent Session / Run / Event 契约已由后端交付（`139cdd3`、`dcf8859`），前端已接入，本节相应条目移出。
+
+已接入并可用：
+
+- `POST /agent/sessions`、`POST /agent/sessions/{id}/runs`（含 `Idempotency-Key`）、`GET /agent/runs/{id}`、`GET /agent/runs/{id}/events`（`after_sequence` 游标）、`pause` / `resume` / `cancel`。
+- 任务工作台输入框与发送按钮按 `agent.run` 权限开放；运行时间线只渲染服务端真实下发的 `run.*` 事件。
+
+仍未实现、不能伪造：
+
+- **运行时 Approval**：`CreateAgentRunRequest.mode` 固定为 `ask_me`，但服务端没有提交决策的接口（`agent/decisions.py` 明确“deliberately enables no decision source at runtime”）。因此 `waiting_decision` / `waiting_input` 状态只能展示说明并提供暂停/取消，不得制作审批表单。
+- **Workflow 目录**：`workflow_name` / `workflow_version` 只有格式校验，没有枚举接口。前端当前固定使用 `job_research` v1，不得伪造工作流选择器。
+- **工具调用与思考过程**：服务端只下发 `run.created` / `run.pause_requested` / `run.paused` / `run.pause_cancelled` / `run.resumed` / `run.cancel_requested` / `run.cancelled` 七类生命周期事件，没有 step/tool 事件契约，时间线不得虚构工具步骤。
+- 模型选择器、模型名称、运行百分比和会话历史。
+- 主界面的真实上下文选择器；「添加真实上下文」保持禁用，等待资源引用契约。
 - 独立运营概况的新页面结构；旧方案已清理，等待按真实接口重新设计。
 - 稳定的 `task_id -> job_id[]` 关联；完成导入后不能声称某个岗位列表就是“本次任务成果”。
+- **证据质量**：`GET /jobs/{job_id}/evidence-quality` 后端仍未实现，页面继续走 `GET /jobs/{id}` 的客户端回退并标注“未评估”。
+- **派生结果索引**：`MatchDetail` 不返回 `recommendation_id` / `learning_path_id`，建议与学习路径仍依赖浏览器本地记录，换设备即失联。
+- **简历列表**：已提供 `GET /resumes`，支持分页、简历 ID/文件名关键词和解析状态筛选；详情仍通过 `GET /resumes/{id}` 打开。
 
 ## 7. 清理与远端覆盖说明
 
@@ -172,12 +274,12 @@ AI 入口的实现边界：前端不应从输入框直接串联所有领域 API�
 
 已完成：
 
-1. 左栏完整展示任务工作台和八类真实资源，删除伪“运营概览”。
+1. 左栏完整展示任务工作台和十类真实资源，删除伪“运营概览”。
 2. 接入真实最近导入；岗位、技能、图谱和审计由待接入变为可用真实页面。
 3. 统一资源页壳、暖中性令牌和 `<960px` 导航抽屉；登录页保持米黄浅色双栏、浅色媒体占位与绿色主操作，不依赖运行时远端媒体，工作台暖中性基线保持不变。
 4. 落地规范资源路径与旧 `?section=` 兼容；数据源导入、导入详情、岗位详情可刷新恢复。
 5. 岗位领域改为开放代码并通过后端测试；Graph、岗位筛选与 nullable 字段的静态 OpenAPI 已和运行时契约收敛，并由自动化测试锁定。
-6. 八类非首页资源页已从用户任务重新规划为目录、运行流、知识索引、分类图、技能图册、治理队列、审计时间线与图谱工作区，不复用远端旧页面布局。
+6. 十类非首页资源页已从用户任务重新规划为目录、运行流、简历证据、知识索引、治理目录、技能图册、匹配诊断、治理队列、审计时间线与图谱工作区，不复用远端旧页面布局。
 7. 完成规范工作台路径、旧 `?section=` 兼容路径和未知路径回退的浏览器烟测；390px 资源页与表单抽屉无横向溢出，导航抽屉支持焦点进入、Escape 关闭与焦点归还。
 8. 补齐邀请接受、无 Workspace 组织初始化、认证会话/CSRF 恢复和账号 SSO 身份查询/绑定/解绑前端；接入 Node Mock 契约、Vitest/React Testing Library 与 Playwright 分层测试入口，且保持登录米黄浅色双栏、浅色媒体占位和绿色主操作不变。
 

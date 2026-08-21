@@ -1,0 +1,71 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "message_id": "agent_message_001",
+        "session_id": "agent_session_001",
+        "run_id": "agent_run_001",
+        "sequence": 1,
+        "role": "user",
+        "message_type": "user_message",
+        "content_schema_version": "artifex-agent-message/1.0",
+        "content": {
+          "text": "请分析这位候选人是否适合目标岗位"
+        },
+        "pending_input_id": null,
+        "created_at": "2026-08-13T08:01:00Z"
+      },
+      {
+        "message_id": "agent_message_002",
+        "session_id": "agent_session_001",
+        "run_id": "agent_run_001",
+        "sequence": 2,
+        "role": "assistant",
+        "message_type": "input_request",
+        "content_schema_version": "artifex-agent-message/1.0",
+        "content": {
+          "pending_input_id": "agin_001",
+          "pending_input_version": 1,
+          "checkpoint_version": 4,
+          "questions": [
+            {
+              "question_id": "target_job",
+              "prompt": "要与哪个目标岗位进行匹配？",
+              "options": []
+            }
+          ]
+        },
+        "pending_input_id": "agin_001",
+        "created_at": "2026-08-13T08:02:00Z"
+      },
+      {
+        "message_id": "agent_message_003",
+        "session_id": "agent_session_001",
+        "run_id": "agent_run_001",
+        "sequence": 3,
+        "role": "user",
+        "message_type": "input_response",
+        "content_schema_version": "artifex-agent-message/1.0",
+        "content": {
+          "pending_input_id": "agin_001",
+          "pending_input_version": 1,
+          "checkpoint_version": 4,
+          "answers": {
+            "target_job": "软件工程师"
+          }
+        },
+        "pending_input_id": "agin_001",
+        "created_at": "2026-08-13T08:03:00Z"
+      }
+    ],
+    "after_sequence": 0,
+    "next_after_sequence": 3,
+    "has_more": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_agent_messages_001",
+    "timestamp": "2026-08-13T08:03:30Z"
+  }
+}

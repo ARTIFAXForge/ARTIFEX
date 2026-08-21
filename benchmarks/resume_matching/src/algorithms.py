@@ -8,6 +8,7 @@ from __future__ import annotations
 import difflib
 import re
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any
 
 import jieba
@@ -54,8 +55,6 @@ def char_ngrams(text: str, n_min: int = 2, n_max: int = 3) -> list[str]:
 
 
 # 技能词典与同义词（与 data_gen.py 保持一致，避免循环依赖，此处内联）
-from pathlib import Path
-
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 
@@ -462,7 +461,6 @@ class ClassificationMatcher(BaseMatcher):
 
     def __init__(self, skill_dict, jds, labels: list[str], resume_labels: list[str]):
         super().__init__(skill_dict, jds)
-        self.labels = labels
         self.resume_labels = resume_labels
         self._pipe = make_pipeline(
             TfidfVectorizer(tokenizer=tokenize, token_pattern=None), MultinomialNB()
@@ -475,7 +473,6 @@ class ClassificationMatcher(BaseMatcher):
             X.append(jd["description"])
             y.append(jd["category"])
         self._pipe.fit(X, y)
-        self._n_resume = len(resume_texts)
 
     def score(self, resume_idx: int, jd_idx: int) -> float:
         r_text = resume_texts_cache[resume_idx]

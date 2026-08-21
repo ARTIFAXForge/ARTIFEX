@@ -9,12 +9,9 @@ export type TaskStatus =
 
 export type RawJobPostingInput = {
   external_id: string
-  title: string
-  company?: string
-  location?: string
-  raw_text: string
-  url?: string
-  published_at?: string
+  raw_jd: string
+  url?: string | null
+  published_at?: string | null
 }
 
 export type ImportJobPostingsInput = {

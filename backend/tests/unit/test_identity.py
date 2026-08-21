@@ -15,18 +15,21 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from starlette.requests import Request
+from starlette.websockets import WebSocket
 
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.settings import Settings
+from artifex.api.routers.auth import get_current_user
 from artifex.identity.access import (
     AccessRequirement,
     RequestAuthorizer,
     WorkspaceSource,
 )
-from artifex.api.schemas.auth import LoginRequest
+from artifex.api.schemas.auth import CurrentUserResponse, LoginRequest
 from artifex.api.schemas.workspace import (
     ChangeMemberRoleRequest,
     CreateApiKeyRequest,
+    UpdateWorkspaceRequest,
 )
 from artifex.identity.auth import (
     AuthService,
@@ -50,7 +53,7 @@ from artifex.identity.security import (
 from artifex.identity.types import Principal
 from artifex.identity.workspaces import WorkspaceConflictError, WorkspaceService
 from artifex.main import create_app
-from artifex.models.base import Base
+from artifex.models.base import Base, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import DataSource
 from artifex.models.identity import (
     AuthIdentity,
@@ -68,6 +71,7 @@ from artifex.storage.postgres.identity import (
     IdentityRepository,
     LoginThrottleRepository,
     LocalLoginRecord,
+    OrganizationWorkspaceRow,
     SessionRecord,
     WorkspaceAccessRecord,
 )
@@ -143,6 +147,76 @@ def test_reviewer_agent_permission_is_workspace_configurable() -> None:
         Permission.AGENT_RUN,
         reviewer_can_run_agent=True,
     )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    (
+        {},
+        {"name": None},
+        {"reviewer_can_run_agent": None},
+        {"name": None, "reviewer_can_run_agent": None},
+    ),
+)
+def test_update_workspace_request_requires_non_null_change(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="至少提供一个"):
+        UpdateWorkspaceRequest.model_validate(payload)
+
+
+def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
+    user = User(
+        user_id="usr_reviewer",
+        email="reviewer@example.com",
+        email_normalized="reviewer@example.com",
+        display_name="Reviewer",
+        status="active",
+    )
+    organization = Organization(
+        organization_id="org_1",
+        name="Example Org",
+        slug="example-org",
+    )
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id=organization.organization_id,
+        name="Review Workspace",
+        slug="review-workspace",
+        reviewer_can_run_agent=True,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_user = AsyncMock(return_value=user)
+    workspace_service = MagicMock(spec=WorkspaceService)
+    workspace_service.list_for_user = AsyncMock(
+        return_value=(
+            OrganizationWorkspaceRow(
+                organization=organization,
+                workspace=workspace,
+                role=WorkspaceRole.REVIEWER.value,
+            ),
+        )
+    )
+    request = _request(method="GET", cookie="artifex_session=session")
+    request.state.principal = Principal(
+        auth_kind="session",
+        actor_id=user.user_id,
+        user_id=user.user_id,
+        session_id="ses_1",
+    )
+
+    payload = asyncio.run(
+        get_current_user(
+            request,
+            repository,
+            workspace_service,
+            _settings(),
+        )
+    )
+    response = CurrentUserResponse.model_validate(payload)
+
+    assert response.data.workspaces[0].role is WorkspaceRole.REVIEWER
+    assert response.data.workspaces[0].reviewer_can_run_agent is True
 
 
 def test_passwords_use_argon2id_and_email_is_normalized() -> None:
@@ -558,6 +632,168 @@ def test_bootstrap_owner_password_expires_two_hours_after_generation() -> None:
     assert repository.add.call_count == 0
 
 
+def test_bootstrap_credentials_are_deleted_only_after_database_commit(
+    tmp_path: Path,
+) -> None:
+    credentials_path = tmp_path / "owner-credentials.json"
+    credentials_path.write_text("one-time credentials", encoding="utf-8")
+    user = User(
+        user_id="usr_owner",
+        email="initial-owner@example.com",
+        email_normalized="initial-owner@example.com",
+        display_name="Initial Owner",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_owner",
+        user_id=user.user_id,
+        provider="local",
+        subject=user.email,
+    )
+    credential = LocalPasswordCredential(
+        identity_id=identity.identity_id,
+        password_hash=PasswordHasher().hash("owner-bootstrap-password"),
+        bootstrap=True,
+    )
+    bootstrap_session = AuthSession(
+        session_id="ses_bootstrap",
+        user_id=user.user_id,
+        token_hash="a" * 64,
+        csrf_token_hash="b" * 64,
+        bootstrap_restricted=True,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        last_seen_at=datetime.now(UTC),
+    )
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session = AsyncMock(return_value=bootstrap_session)
+    repository.get_local_login_by_user_id = AsyncMock(
+        return_value=LocalLoginRecord(user, identity, credential)
+    )
+    repository.get_user_by_email = AsyncMock(return_value=None)
+    repository.list_user_workspaces = AsyncMock(
+        return_value=(
+            OrganizationWorkspaceRow(
+                organization=organization,
+                workspace=workspace,
+                role="owner",
+            ),
+        )
+    )
+    settings = _settings().model_copy(
+        update={"auth_bootstrap_credentials_path": credentials_path}
+    )
+    service = AuthService(repository, PasswordHasher(), settings)
+
+    asyncio.run(
+        service.complete_bootstrap(
+            session_id=bootstrap_session.session_id,
+            email="owner@example.com",
+            password="new-owner-password",
+            display_name="Owner",
+            organization_name="Example Org",
+            workspace_name="Production",
+        )
+    )
+
+    assert credentials_path.exists()
+    repository.add_after_commit.assert_called_once()
+    repository.add_after_commit.call_args.args[0]()
+    assert not credentials_path.exists()
+
+
+def test_complete_bootstrap_locks_email_before_account_lookup() -> None:
+    user = User(
+        user_id="usr_owner",
+        email="initial-owner@example.com",
+        email_normalized="initial-owner@example.com",
+        display_name="Initial Owner",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_owner",
+        user_id=user.user_id,
+        provider="local",
+        subject=user.email,
+    )
+    credential = LocalPasswordCredential(
+        identity_id=identity.identity_id,
+        password_hash=PasswordHasher().hash("owner-bootstrap-password"),
+        bootstrap=True,
+    )
+    bootstrap_session = AuthSession(
+        session_id="ses_bootstrap",
+        user_id=user.user_id,
+        token_hash="a" * 64,
+        csrf_token_hash="b" * 64,
+        bootstrap_restricted=True,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        last_seen_at=datetime.now(UTC),
+    )
+    organization = Organization(
+        organization_id="org_default",
+        name="ARTIFEX",
+        slug="default",
+    )
+    workspace = Workspace(
+        workspace_id="ws_default",
+        organization_id=organization.organization_id,
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session = AsyncMock(return_value=bootstrap_session)
+    repository.get_local_login_by_user_id = AsyncMock(
+        return_value=LocalLoginRecord(user, identity, credential)
+    )
+    repository.lock_email_identity = AsyncMock()
+
+    async def lookup_after_email_lock(
+        email_normalized: str,
+        *,
+        for_update: bool = False,
+    ) -> None:
+        assert email_normalized == "owner@example.com"
+        assert for_update is True
+        repository.lock_email_identity.assert_awaited_once_with(email_normalized)
+        return None
+
+    repository.get_user_by_email = AsyncMock(side_effect=lookup_after_email_lock)
+    repository.list_user_workspaces = AsyncMock(
+        return_value=(
+            OrganizationWorkspaceRow(
+                organization=organization,
+                workspace=workspace,
+                role=WorkspaceRole.OWNER.value,
+            ),
+        )
+    )
+    service = AuthService(repository, PasswordHasher(), _settings())
+
+    asyncio.run(
+        service.complete_bootstrap(
+            session_id=bootstrap_session.session_id,
+            email="Owner@Example.COM",
+            password="new-owner-password",
+            display_name="Owner",
+            organization_name="Example Org",
+            workspace_name="Production",
+        )
+    )
+
+    repository.lock_email_identity.assert_awaited_once_with("owner@example.com")
+
+
 def test_login_rate_limiter_uses_shared_account_and_ip_buckets() -> None:
     repository = MagicMock(spec=LoginThrottleRepository)
     repository.reserve_attempt = AsyncMock(return_value=None)
@@ -742,6 +978,96 @@ def test_cookie_session_requires_csrf_for_state_changing_requests() -> None:
     assert principal.user_id == user.user_id
     assert principal.auth_kind == "session"
     assert workspace is None
+
+
+def test_websocket_authorization_uses_session_cookie_and_workspace_membership() -> None:
+    now = datetime.now(UTC)
+    user = User(
+        user_id="usr_1",
+        email="user@example.com",
+        email_normalized="user@example.com",
+        display_name="User",
+        status="active",
+    )
+    session = AuthSession(
+        session_id="ses_1",
+        user_id=user.user_id,
+        token_hash=hash_secret("raw-session"),
+        csrf_token_hash=hash_secret("csrf-token"),
+        expires_at=now + timedelta(hours=1),
+        last_seen_at=now,
+    )
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id="org_1",
+        name="One",
+        slug="one",
+    )
+    membership = WorkspaceMembership(
+        workspace_id="ws_1",
+        user_id="usr_1",
+        role=WorkspaceRole.OWNER.value,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_session_by_token_hash = AsyncMock(
+        return_value=SessionRecord(session, user)
+    )
+    repository.get_workspace_access = AsyncMock(
+        return_value=WorkspaceAccessRecord(workspace, membership)
+    )
+    authorizer = RequestAuthorizer(repository, _settings())
+    websocket = _websocket(cookie="artifex_session=raw-session")
+
+    principal, context = asyncio.run(
+        authorizer.authorize_websocket(
+            websocket,
+            AccessRequirement(
+                permissions=frozenset({Permission.AGENT_RUN}),
+            ),
+            workspace_id="ws_1",
+        )
+    )
+
+    assert principal.auth_kind == "session"
+    assert principal.user_id == "usr_1"
+    assert context.workspace_id == "ws_1"
+    assert websocket.state.principal is principal
+    assert websocket.state.workspace_context is context
+    repository.set_workspace_scope.assert_called_once_with("ws_1")
+
+
+@pytest.mark.parametrize(
+    ("origin", "authorization", "expected_message"),
+    [
+        ("https://example.com", None, "Origin"),
+        ("http://example.test", "Bearer api-token", "API Key"),
+    ],
+)
+def test_websocket_authorization_rejects_cross_origin_and_api_keys(
+    origin: str,
+    authorization: str | None,
+    expected_message: str,
+) -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(repository, _settings())
+    websocket = _websocket(
+        origin=origin,
+        authorization=authorization,
+    )
+
+    with pytest.raises(HTTPException, match=expected_message) as error:
+        asyncio.run(
+            authorizer.authorize_websocket(
+                websocket,
+                AccessRequirement(
+                    permissions=frozenset({Permission.AGENT_RUN}),
+                ),
+                workspace_id="ws_1",
+            )
+        )
+
+    assert error.value.status_code == 403
+    repository.get_session_by_token_hash.assert_not_called()
 
 
 def test_dev_auto_login_uses_zero_query_workspace_fast_path() -> None:
@@ -1220,6 +1546,103 @@ def test_new_organization_fails_when_default_field_catalog_is_missing() -> None:
         )
 
 
+def test_default_workspace_cannot_be_deleted() -> None:
+    workspace = Workspace(
+        workspace_id=DEFAULT_WORKSPACE_ID,
+        organization_id="org_default",
+        name="Default Workspace",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(WorkspaceConflictError, match="默认 Workspace"):
+        asyncio.run(service.delete_workspace(DEFAULT_WORKSPACE_ID))
+
+    assert workspace.deleted_at is None
+    repository.get_workspace.assert_not_awaited()
+
+
+def _workspace_transfer_service(
+    *,
+    target_status: str,
+) -> tuple[
+    WorkspaceService,
+    MagicMock,
+    WorkspaceMembership,
+    WorkspaceMembership,
+]:
+    current = WorkspaceMembership(
+        workspace_id="ws_1",
+        user_id="usr_owner",
+        role=WorkspaceRole.OWNER.value,
+    )
+    target = WorkspaceMembership(
+        workspace_id="ws_1",
+        user_id="usr_disabled",
+        role=WorkspaceRole.ADMIN.value,
+    )
+    disabled_user = User(
+        user_id=target.user_id,
+        email="disabled@example.com",
+        email_normalized="disabled@example.com",
+        display_name="Target User",
+        status=target_status,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_membership = AsyncMock(side_effect=(current, target))
+    repository.get_user = AsyncMock(return_value=disabled_user)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+    return service, repository, current, target
+
+
+def test_workspace_ownership_cannot_transfer_to_disabled_user() -> None:
+    service, repository, current, target = _workspace_transfer_service(
+        target_status="disabled"
+    )
+
+    with pytest.raises(WorkspaceConflictError, match="已禁用"):
+        asyncio.run(
+            service.transfer_ownership(
+                "ws_1",
+                current_owner_user_id=current.user_id,
+                target_user_id=target.user_id,
+            )
+        )
+
+    assert current.role == WorkspaceRole.OWNER.value
+    assert target.role == WorkspaceRole.ADMIN.value
+    repository.flush.assert_not_awaited()
+
+
+def test_workspace_ownership_transfer_updates_both_roles_under_locks() -> None:
+    service, repository, current, target = _workspace_transfer_service(
+        target_status="active"
+    )
+
+    asyncio.run(
+        service.transfer_ownership(
+            "ws_1",
+            current_owner_user_id=current.user_id,
+            target_user_id=target.user_id,
+        )
+    )
+
+    assert current.role == WorkspaceRole.ADMIN.value
+    assert target.role == WorkspaceRole.OWNER.value
+    assert repository.get_membership.await_args_list == [
+        call("ws_1", current.user_id, for_update=True),
+        call("ws_1", target.user_id, for_update=True),
+    ]
+    repository.get_user.assert_awaited_once_with(
+        target.user_id,
+        for_update=True,
+    )
+    repository.flush.assert_awaited_once_with()
+
+
 def test_workspace_invitation_is_reissued_with_atomic_database_upsert() -> None:
     invitation = WorkspaceInvitation(
         invitation_id="inv_existing",
@@ -1274,7 +1697,23 @@ def test_accept_invitation_locks_normalized_email_before_account_lookup() -> Non
     repository.get_workspace = AsyncMock(return_value=workspace)
     repository.lock_email_identity = AsyncMock()
     repository.get_user_by_email = AsyncMock(return_value=None)
-    repository.get_membership = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+
+    async def get_membership_after_account_dependencies(
+        workspace_id: str,
+        user_id: str,
+        *,
+        for_update: bool = False,
+    ) -> None:
+        assert workspace_id == "ws_1"
+        assert user_id.startswith("usr_")
+        assert for_update is True
+        assert repository.flush.await_count == 3
+        return None
+
+    repository.get_membership = AsyncMock(
+        side_effect=get_membership_after_account_dependencies
+    )
     repository.get_organization_membership = AsyncMock(return_value=None)
     service = AuthService(repository, PasswordHasher(), _settings())
 
@@ -1288,6 +1727,14 @@ def test_accept_invitation_locks_normalized_email_before_account_lookup() -> Non
 
     repository.lock_email_identity.assert_awaited_once_with(
         "member@example.com"
+    )
+    assert repository.flush.await_count == 3
+    dependency_calls = repository.add.call_args_list[:3]
+    assert all(len(item.args) == 1 for item in dependency_calls)
+    assert isinstance(dependency_calls[0].args[0], User)
+    assert isinstance(dependency_calls[1].args[0], AuthIdentity)
+    assert isinstance(
+        dependency_calls[2].args[0], LocalPasswordCredential
     )
     assert invitation.accepted_at is not None
 
@@ -1312,6 +1759,14 @@ def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
     assert schema["components"]["schemas"]["CurrentUserData"]["properties"][
         "auth_kind"
     ]["enum"] == ["session", "development"]
+    workspace_access_schema = schema["components"]["schemas"][
+        "WorkspaceAccessItem"
+    ]
+    assert "reviewer_can_run_agent" in workspace_access_schema["required"]
+    assert workspace_access_schema["properties"]["reviewer_can_run_agent"] == {
+        "type": "boolean",
+        "title": "Reviewer Can Run Agent",
+    }
     assert schema["paths"]["/api/v1/data-sources"]["get"]["security"] == [
         {"SessionCookie": [], "WorkspaceHeader": []},
         {"ApiKeyBearer": [], "WorkspaceHeader": []},
@@ -1331,9 +1786,10 @@ def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
         "analyst",
         "viewer",
     ]
-    assert "actor_id" not in schema["components"]["schemas"][
-        "ReviewTransitionRequest"
-    ]["properties"]
+    assert "ReviewTransitionRequest" not in schema["components"]["schemas"]
+    assert "/api/v1/review-items" not in schema["paths"]
+    assert "/api/v1/resume-skill-candidates" not in schema["paths"]
+    assert "ArchiveResponse" in schema["components"]["schemas"]
 
 
 def _settings(**overrides: object) -> Settings:
@@ -1382,6 +1838,43 @@ def _request(
                 else {}
             ),
         }
+    )
+
+
+def _websocket(
+    *,
+    cookie: str = "",
+    origin: str = "http://example.test",
+    authorization: str | None = None,
+) -> WebSocket:
+    headers: list[tuple[bytes, bytes]] = [
+        (b"host", b"example.test"),
+        (b"origin", origin.encode("ascii")),
+    ]
+    if cookie:
+        headers.append((b"cookie", cookie.encode("ascii")))
+    if authorization is not None:
+        headers.append((b"authorization", authorization.encode("ascii")))
+
+    async def receive() -> dict[str, str]:
+        return {"type": "websocket.disconnect"}
+
+    async def send(_message: object) -> None:
+        return None
+
+    return WebSocket(
+        {
+            "type": "websocket",
+            "scheme": "ws",
+            "path": "/api/v1/agent/events",
+            "query_string": b"workspace_id=ws_1",
+            "headers": headers,
+            "client": ("127.0.0.1", 50000),
+            "server": ("example.test", 80),
+            "subprotocols": [],
+        },
+        receive=receive,
+        send=send,
     )
 
 

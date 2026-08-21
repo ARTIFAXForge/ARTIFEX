@@ -4,9 +4,10 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import type { WorkspaceRole } from '../../features/auth/api'
 import { NavigationIcon } from './NavigationIcon'
 import {
-  navigationGroups,
+  getNavigationGroupsForRole,
   type NavigationItem,
   type WorkspaceSection,
 } from './navigationConfig'
@@ -20,6 +21,7 @@ type GlobalNavigationPanelProps = {
   railFooter: ReactNode
   recentCountLabel: string
   returnFocusRef: RefObject<HTMLButtonElement | null>
+  role: WorkspaceRole | null
 }
 
 export function GlobalNavigationPanel({
@@ -30,6 +32,7 @@ export function GlobalNavigationPanel({
   railFooter,
   recentCountLabel,
   returnFocusRef,
+  role,
 }: GlobalNavigationPanelProps) {
   const [query, setQuery] = useState('')
   const { initialFocusRef: searchRef, panelRef } =
@@ -41,13 +44,14 @@ export function GlobalNavigationPanel({
     )
 
   const filteredGroups = useMemo(() => {
+    const visibleGroups = getNavigationGroupsForRole(role)
     const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
 
     if (!normalizedQuery) {
-      return navigationGroups
+      return visibleGroups
     }
 
-    return navigationGroups.flatMap((group) => {
+    return visibleGroups.flatMap((group) => {
       const items = group.items.filter((item) =>
         [group.label, item.label, item.description]
           .join(' ')
@@ -57,7 +61,7 @@ export function GlobalNavigationPanel({
 
       return items.length > 0 ? [{ ...group, items }] : []
     })
-  }, [query])
+  }, [query, role])
 
   function selectItem(item: NavigationItem) {
     if (item.status !== 'available' || !item.section) {
@@ -163,7 +167,8 @@ export function GlobalNavigationPanel({
             <div className="global-navigation-groups">
               {filteredGroups.map((group) => (
                 <section key={group.id}>
-                  <h3>{group.label}</h3>
+                  {/* 无标题的组是置顶常驻区，抽屉里同样不给分组头 */}
+                  {group.label && <h3>{group.label}</h3>}
                   <ul>
                     {group.items.map((item) => (
                       <li key={item.id}>
@@ -184,7 +189,10 @@ export function GlobalNavigationPanel({
                               <NavigationIcon name={item.icon} />
                             </span>
                             <span className="global-navigation-item__body">
-                              <strong>{item.label}</strong>
+                              <span className="global-navigation-item__title">
+                                <strong>{item.label}</strong>
+                                {item.badge && <em>{item.badge}</em>}
+                              </span>
                               <small>{item.description}</small>
                             </span>
                             <i className="global-navigation-item__arrow" aria-hidden="true">

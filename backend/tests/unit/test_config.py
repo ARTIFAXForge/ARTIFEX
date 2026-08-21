@@ -15,6 +15,31 @@ LLM_ENV_KEYS = (
     "ARTIFEX_LLM_MAX_RETRIES",
     "ARTIFEX_LLM_TEMPERATURE",
     "ARTIFEX_LLM_THINKING_ENABLED",
+    "ARTIFEX_LLM_REASONING_EFFORT",
+    "ARTIFEX_JOB_LLM_BASE_URL",
+    "ARTIFEX_JOB_LLM_API_KEY",
+    "ARTIFEX_JOB_LLM_MODEL",
+    "ARTIFEX_JOB_LLM_TIMEOUT_SECONDS",
+    "ARTIFEX_JOB_LLM_MAX_RETRIES",
+    "ARTIFEX_JOB_LLM_TEMPERATURE",
+    "ARTIFEX_JOB_LLM_THINKING_ENABLED",
+    "ARTIFEX_JOB_LLM_REASONING_EFFORT",
+    "ARTIFEX_RESUME_LLM_BASE_URL",
+    "ARTIFEX_RESUME_LLM_API_KEY",
+    "ARTIFEX_RESUME_LLM_MODEL",
+    "ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS",
+    "ARTIFEX_RESUME_LLM_MAX_RETRIES",
+    "ARTIFEX_RESUME_LLM_TEMPERATURE",
+    "ARTIFEX_RESUME_LLM_THINKING_ENABLED",
+    "ARTIFEX_RESUME_LLM_REASONING_EFFORT",
+    "ARTIFEX_AGENT_LLM_BASE_URL",
+    "ARTIFEX_AGENT_LLM_API_KEY",
+    "ARTIFEX_AGENT_LLM_MODEL",
+    "ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS",
+    "ARTIFEX_AGENT_LLM_MAX_RETRIES",
+    "ARTIFEX_AGENT_LLM_TEMPERATURE",
+    "ARTIFEX_AGENT_LLM_THINKING_ENABLED",
+    "ARTIFEX_AGENT_LLM_REASONING_EFFORT",
     "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_CONCURRENCY",
@@ -39,6 +64,21 @@ EXTRACTION_ENV_KEYS = (
 GRAPH_SYNC_ENV_KEYS = (
     "ARTIFEX_GRAPH_SYNC_LEASE_SECONDS",
     "ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS",
+)
+AGENT_ENV_KEYS = (
+    "ARTIFEX_AGENT_WORKER_ENABLED",
+    "ARTIFEX_AGENT_WORKER_POLL_INTERVAL_SECONDS",
+    "ARTIFEX_AGENT_RUN_LEASE_SECONDS",
+    "ARTIFEX_AGENT_RUN_LEASE_RENEW_INTERVAL_SECONDS",
+    "ARTIFEX_AGENT_RECOVERY_SWEEP_INTERVAL_SECONDS",
+    "ARTIFEX_AGENT_RUN_MAX_RECOVERIES",
+    "ARTIFEX_AGENT_RETRY_BASE_SECONDS",
+    "ARTIFEX_AGENT_RETRY_MAX_SECONDS",
+    "ARTIFEX_AGENT_CHECKPOINT_POOL_MIN_SIZE",
+    "ARTIFEX_AGENT_CHECKPOINT_POOL_MAX_SIZE",
+    "ARTIFEX_AGENT_CHECKPOINT_CONNECT_TIMEOUT_SECONDS",
+    "ARTIFEX_AGENT_CHECKPOINT_PROBE_TIMEOUT_SECONDS",
+    "ARTIFEX_AGENT_CHECKPOINT_CLOSE_TIMEOUT_SECONDS",
 )
 OCR_ENV_KEYS = (
     "ARTIFEX_OCR_MAX_NUM_PAGES",
@@ -131,6 +171,11 @@ def clear_graph_sync_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
+def clear_agent_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in AGENT_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
 def clear_neo4j_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in NEO4J_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
@@ -168,6 +213,7 @@ def test_settings_read_namespaced_llm_environment(
     monkeypatch.setenv("ARTIFEX_LLM_MAX_RETRIES", "4")
     monkeypatch.setenv("ARTIFEX_LLM_TEMPERATURE", "0.2")
     monkeypatch.setenv("ARTIFEX_LLM_THINKING_ENABLED", "false")
+    monkeypatch.setenv("ARTIFEX_LLM_REASONING_EFFORT", "high")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED", "false")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS", "32")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE", "8")
@@ -190,6 +236,7 @@ def test_settings_read_namespaced_llm_environment(
     assert settings.llm_max_retries == 4
     assert settings.llm_temperature == 0.2
     assert settings.llm_thinking_enabled is False
+    assert settings.llm_reasoning_effort == "high"
     assert settings.skill_resolution_llm_enabled is False
     assert settings.skill_resolution_llm_max_pairs == 32
     assert settings.skill_resolution_llm_batch_size == 8
@@ -220,6 +267,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_max_retries == 2
     assert settings.llm_temperature == 0.0
     assert settings.llm_thinking_enabled is None
+    assert settings.llm_reasoning_effort is None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
@@ -269,6 +317,85 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.postgres_max_overflow == 5
     assert settings.postgres_pool_timeout_seconds == 30.0
     assert settings.postgres_pool_recycle_seconds == 1800
+
+
+def test_settings_resolve_three_llm_profiles() -> None:
+    settings = _settings_for_auth(
+        job_llm_base_url="https://job.example/v1",
+        job_llm_api_key="job-key",
+        job_llm_model="job-model",
+        job_llm_timeout_seconds=11,
+        job_llm_max_retries=1,
+        job_llm_temperature=0.1,
+        job_llm_thinking_enabled=False,
+        job_llm_reasoning_effort="low",
+        resume_llm_base_url="https://resume.example/v1",
+        resume_llm_api_key="resume-key",
+        resume_llm_model="resume-model",
+        resume_llm_timeout_seconds=22,
+        resume_llm_max_retries=2,
+        resume_llm_temperature=0.2,
+        resume_llm_thinking_enabled=True,
+        resume_llm_reasoning_effort="medium",
+        agent_llm_base_url="https://agent.example/v1",
+        agent_llm_api_key="agent-key",
+        agent_llm_model="agent-model",
+        agent_llm_timeout_seconds=33,
+        agent_llm_max_retries=3,
+        agent_llm_temperature=0.3,
+        agent_llm_thinking_enabled=None,
+        agent_llm_reasoning_effort="high",
+    )
+
+    job = settings.llm_profile("job")
+    resume = settings.llm_profile("resume")
+    agent = settings.llm_profile("agent")
+
+    assert (job.base_url, job.model, job.api_key.get_secret_value()) == (
+        "https://job.example/v1",
+        "job-model",
+        "job-key",
+    )
+    assert (resume.base_url, resume.model, resume.max_retries) == (
+        "https://resume.example/v1",
+        "resume-model",
+        2,
+    )
+    assert (agent.base_url, agent.model, agent.timeout_seconds) == (
+        "https://agent.example/v1",
+        "agent-model",
+        33.0,
+    )
+    assert job.reasoning_effort == "low"
+    assert resume.reasoning_effort == "medium"
+    assert agent.reasoning_effort == "high"
+    assert settings.llm_profile("default").model == "example-model"
+
+
+def test_settings_accept_role_only_llm_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    for profile, model in (
+        ("JOB", "job-model"),
+        ("RESUME", "resume-model"),
+        ("AGENT", "agent-model"),
+    ):
+        monkeypatch.setenv(
+            f"ARTIFEX_{profile}_LLM_BASE_URL",
+            f"https://{profile.lower()}.example/v1",
+        )
+        monkeypatch.setenv(f"ARTIFEX_{profile}_LLM_API_KEY", f"{profile.lower()}-key")
+        monkeypatch.setenv(f"ARTIFEX_{profile}_LLM_MODEL", model)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.llm_model == "job-model"
+    assert settings.llm_profile("job").model == "job-model"
+    assert settings.llm_profile("resume").model == "resume-model"
+    assert settings.llm_profile("agent").model == "agent-model"
 
 
 def test_settings_read_ocr_limits(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -448,6 +575,7 @@ def test_settings_read_runtime_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
+    clear_agent_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
     monkeypatch.setenv("ARTIFEX_ENV", "production")
@@ -462,6 +590,85 @@ def test_settings_read_runtime_environment(
 
     assert settings.environment == "production"
     assert settings.embedded_workers_enabled is False
+    assert settings.agent_worker_enabled is False
+
+
+def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    clear_agent_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_AGENT_WORKER_ENABLED", "true")
+    monkeypatch.setenv("ARTIFEX_AGENT_RUN_LEASE_SECONDS", "90")
+    monkeypatch.setenv(
+        "ARTIFEX_AGENT_RUN_LEASE_RENEW_INTERVAL_SECONDS",
+        "20",
+    )
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.agent_worker_enabled is True
+    assert settings.agent_run_lease_seconds == 90
+    assert settings.agent_run_lease_renew_interval_seconds == 20
+    assert settings.agent_retry_base_seconds == 2
+    assert settings.agent_retry_max_seconds == 60
+    assert settings.agent_checkpoint_pool_min_size == 1
+    assert settings.agent_checkpoint_pool_max_size == 4
+
+    with pytest.raises(ValidationError, match="必须小于"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            agent_run_lease_seconds=30,
+            agent_run_lease_renew_interval_seconds=30,
+        )
+
+    with pytest.raises(ValidationError, match="retry_max"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            agent_retry_base_seconds=10,
+            agent_retry_max_seconds=5,
+        )
+
+    with pytest.raises(ValidationError, match="pool_max"):
+        Settings(
+            _env_file=None,
+            llm_base_url="https://llm.example.com/v1",
+            llm_api_key="secret-key",
+            llm_model="example-model",
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            agent_checkpoint_pool_min_size=2,
+            agent_checkpoint_pool_max_size=1,
+        )
 
 
 def test_settings_disable_embedded_workers_by_default_outside_development(
@@ -651,6 +858,19 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_LLM_MAX_RETRIES=" in example
     assert "ARTIFEX_LLM_TEMPERATURE=" in example
     assert "ARTIFEX_LLM_THINKING_ENABLED=" in example
+    assert "ARTIFEX_LLM_REASONING_EFFORT=" in example
+    for prefix in ("JOB", "RESUME", "AGENT"):
+        for suffix in (
+            "BASE_URL",
+            "API_KEY",
+            "MODEL",
+            "TIMEOUT_SECONDS",
+            "MAX_RETRIES",
+            "TEMPERATURE",
+            "THINKING_ENABLED",
+            "REASONING_EFFORT",
+        ):
+            assert f"ARTIFEX_{prefix}_LLM_{suffix}=" in example
     assert "ARTIFEX_EXTRACTION_TASK_CONCURRENCY=" in example
     assert "ARTIFEX_LLM_CONCURRENCY=" in example
     assert "ARTIFEX_DB_OPERATION_CONCURRENCY=" in example

@@ -13,6 +13,8 @@ from loguru import logger
 from neo4j import AsyncTransaction
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.retry import capped_exponential_backoff
 from artifex.core.settings import Settings
 from artifex.graph.projection import JobGraphProjection
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -44,6 +46,10 @@ _GRAPH_SYNC_EVENT_TYPES = (
     OutboxEventType.SKILL_PUBLISHED,
     OutboxEventType.SKILL_ARCHIVED,
     OutboxEventType.SKILL_MERGED,
+    # Extraction revisions are consumed here only as a diagnostic outbox
+    # record.  Neo4j writes are performed by GraphProjectionWorker from the
+    # coalescing desired-state table, never once per revision event.
+    OutboxEventType.EXTRACTION_REVISION_CHANGED,
 )
 
 
@@ -100,7 +106,10 @@ class GraphSyncWorker:
                     processed_event = False
 
                 if not processed_event:
-                    await self._wait_for_next_poll()
+                    await wait_for_event(
+                        self._stop_event,
+                        timeout=self._poll_interval,
+                    )
         finally:
             logger.info("Graph sync worker stopped")
 
@@ -127,11 +136,11 @@ class GraphSyncWorker:
         try:
             await self._process_event(claim)
         except asyncio.CancelledError:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except Exception as error:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             finalized = await self._record_failure(claim, error)
             if finalized is None:
                 logger.warning(
@@ -154,7 +163,7 @@ class GraphSyncWorker:
                     error,
                 )
         else:
-            await _cancel_background_task(heartbeat)
+            await cancel_and_wait(heartbeat)
             processed = await self._mark_processed(claim)
             if processed:
                 logger.info(
@@ -198,6 +207,23 @@ class GraphSyncWorker:
         event: OutboxEventClaim,
     ) -> None:
         workspace_id = event.workspace_id or DEFAULT_WORKSPACE_ID
+        if event.event_type == OutboxEventType.EXTRACTION_REVISION_CHANGED.value:
+            job_id = _required_string(event.payload, "job_id")
+            revision_id = _required_string(event.payload, "revision_id")
+            if event.aggregate_type != "job" or event.aggregate_id != job_id:
+                raise NonRetryableGraphSyncError(
+                    "extraction.revision.changed event aggregate does not match "
+                    "its payload"
+                )
+            if not revision_id:
+                raise NonRetryableGraphSyncError(
+                    "extraction.revision.changed event revision_id is empty"
+                )
+            # The event proves that the desired-state row was updated in the
+            # same PostgreSQL transaction.  Do not load or write Neo4j here;
+            # the projection worker coalesces successive revisions.
+            return
+
         if event.event_type == OutboxEventType.JOB_PUBLISHED.value:
             job_id = _required_string(event.payload, "job_id")
             job_version_id = _required_string(
@@ -398,7 +424,11 @@ class GraphSyncWorker:
                     event,
                     error=error,
                     max_retries=max_retries,
-                    retry_delay=self._retry_delay(event.retry_count),
+                    retry_delay=capped_exponential_backoff(
+                        base_seconds=self._retry_base,
+                        maximum_seconds=self._retry_max,
+                        retry_count=event.retry_count,
+                    ),
                 )
                 result = (event.retry_count, event.status)
                 await session.commit()
@@ -509,20 +539,6 @@ class GraphSyncWorker:
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
 
-    def _retry_delay(self, retry_count: int) -> timedelta:
-        seconds = min(self._retry_base * (2**retry_count), self._retry_max)
-        return timedelta(seconds=seconds)
-
-    async def _wait_for_next_poll(self) -> None:
-        try:
-            await asyncio.wait_for(
-                self._stop_event.wait(),
-                timeout=self._poll_interval,
-            )
-        except TimeoutError:
-            pass
-
-
 def _required_string(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)
     if not isinstance(value, str) or not value:
@@ -544,12 +560,6 @@ def _required_string_list(payload: dict[str, Any], key: str) -> list[str]:
             f"Graph sync event payload requires unique non-empty strings in {key}"
         )
     return value
-
-
-async def _cancel_background_task(task: asyncio.Task[None]) -> None:
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
 
 
 __all__ = ["GraphSyncWorker", "NonRetryableGraphSyncError"]

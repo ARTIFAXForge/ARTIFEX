@@ -35,6 +35,8 @@ class DatasetSourceRepository:
         *,
         limit: int | None = None,
     ) -> list[DatasetSourceRow]:
+        if limit is not None and limit < 0:
+            raise ValueError("limit 不能为负数")
         statement = (
             select(
                 RawJobPosting.raw_posting_id,

@@ -26,6 +26,7 @@ import threading
 from itertools import zip_longest
 from typing import Any
 
+from artifex.core.files import atomic_write_text
 from artifex.models.enums import SkillCategory
 
 
@@ -1622,12 +1623,10 @@ def output_paths(source: Path, output_dir: Path) -> tuple[Path, Path, Path]:
 
 
 def write_report(path: Path, report: dict[str, Any]) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
+    atomic_write_text(
+        path,
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
     )
-    os.replace(temporary, path)
 
 
 def metrics_report(

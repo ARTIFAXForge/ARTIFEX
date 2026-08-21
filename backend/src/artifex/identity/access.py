@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 import hmac
+from urllib.parse import urlsplit
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, WebSocket, status
 
 from artifex.core.settings import Settings
 from artifex.identity.permissions import (
@@ -15,6 +16,7 @@ from artifex.identity.permissions import (
 )
 from artifex.identity.security import hash_secret
 from artifex.identity.types import Principal, WorkspaceContext
+from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.identity import IdentityRepository
 
 
@@ -90,6 +92,65 @@ class RequestAuthorizer:
         request.state.workspace_context = workspace_context
         return principal, workspace_context
 
+    async def authorize_websocket(
+        self,
+        websocket: WebSocket,
+        requirement: AccessRequirement,
+        *,
+        workspace_id: str,
+    ) -> tuple[Principal, WorkspaceContext]:
+        """Authorize a browser downlink using only its existing Session Cookie."""
+
+        _validate_websocket_origin(websocket)
+        if websocket.headers.get("Authorization"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="WebSocket 不允许使用 API Key",
+            )
+
+        if self._dev_auto_login_enabled:
+            development_access = self._development_websocket_access(
+                websocket,
+                requirement,
+                workspace_id=workspace_id,
+            )
+            if development_access is not None:
+                principal, workspace_context = development_access
+                self._check_permissions(workspace_context, requirement)
+                self._repository.set_workspace_scope(workspace_id)
+                websocket.state.principal = principal
+                websocket.state.workspace_context = workspace_context
+                return principal, workspace_context
+
+        cookie_token = websocket.cookies.get(
+            self._settings.auth_session_cookie_name
+        )
+        if not cookie_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="WebSocket 需要登录会话",
+            )
+        principal = await self._authenticate_session(
+            websocket,
+            cookie_token,
+            require_csrf=False,
+        )
+        if principal.bootstrap_restricted and not requirement.bootstrap_allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="首次登录必须先完成 owner 账号初始化",
+            )
+        workspace_context = await self._authorize_workspace(
+            principal,
+            workspace_id,
+            api_key_workspace=None,
+        )
+        self._check_permissions(workspace_context, requirement)
+        self._repository.set_workspace_scope(workspace_id)
+        websocket.state.principal = principal
+        websocket.state.workspace_context = workspace_context
+        return principal, workspace_context
+
     def _development_access(
         self,
         request: Request,
@@ -137,6 +198,36 @@ class RequestAuthorizer:
             ),
         )
 
+    def _development_websocket_access(
+        self,
+        websocket: WebSocket,
+        requirement: AccessRequirement,
+        *,
+        workspace_id: str,
+    ) -> tuple[Principal, WorkspaceContext] | None:
+        if (
+            not requirement.allow_development
+            or websocket.cookies.get(self._settings.auth_session_cookie_name)
+        ):
+            return None
+        client = websocket.client
+        if client is None or client.host not in _LOOPBACK_CLIENTS:
+            return None
+        if workspace_id != self._settings.auth_dev_workspace_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="开发自动登录仅允许访问配置的 Workspace",
+            )
+        return (
+            Principal(auth_kind="development", actor_id="dev:local"),
+            WorkspaceContext(
+                workspace_id=workspace_id,
+                organization_id=self._settings.auth_dev_organization_id,
+                role=WorkspaceRole.OWNER,
+                reviewer_can_run_agent=False,
+            ),
+        )
+
     async def _authenticate(
         self,
         request: Request,
@@ -153,7 +244,15 @@ class RequestAuthorizer:
         if bearer_token:
             return await self._authenticate_api_key(bearer_token)
         if cookie_token:
-            return await self._authenticate_session(request, cookie_token), None
+            return (
+                await self._authenticate_session(
+                    request,
+                    cookie_token,
+                    require_csrf=request.method
+                    not in {"GET", "HEAD", "OPTIONS", "TRACE"},
+                ),
+                None,
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="需要登录",
@@ -162,8 +261,10 @@ class RequestAuthorizer:
 
     async def _authenticate_session(
         self,
-        request: Request,
+        request: Request | WebSocket,
         raw_token: str,
+        *,
+        require_csrf: bool,
     ) -> Principal:
         record = await self._repository.get_session_by_token_hash(
             hash_secret(raw_token)
@@ -181,7 +282,7 @@ class RequestAuthorizer:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        if request.method not in {"GET", "HEAD", "OPTIONS", "TRACE"}:
+        if require_csrf:
             csrf_token = request.headers.get("X-CSRF-Token", "")
             if not csrf_token or not hmac.compare_digest(
                 hash_secret(csrf_token),
@@ -328,10 +429,95 @@ class RequestAuthorizer:
         )
 
 
+class WebSocketAuthorizer:
+    """Authorize a socket in a short transaction before accepting it."""
+
+    def __init__(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> None:
+        self._session_factory = session_factory
+        self._settings = settings
+
+    async def authorize(
+        self,
+        websocket: WebSocket,
+        requirement: AccessRequirement,
+        *,
+        workspace_id: str,
+    ) -> tuple[Principal, WorkspaceContext]:
+        async with self._session_factory() as session:
+            repository = IdentityRepository(session)
+            authorizer = RequestAuthorizer(repository, self._settings)
+            try:
+                result = await authorizer.authorize_websocket(
+                    websocket,
+                    requirement,
+                    workspace_id=workspace_id,
+                )
+                await session.commit()
+                return result
+            except BaseException:
+                await session.rollback()
+                raise
+
+
+def _validate_websocket_origin(websocket: WebSocket) -> None:
+    origin = websocket.headers.get("Origin")
+    host = websocket.headers.get("Host")
+    if not origin or not host:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="WebSocket Origin 无效",
+        )
+    transport_scheme = str(websocket.scope.get("scheme", "ws")).lower()
+    expected_origin_scheme = (
+        "https" if transport_scheme in {"wss", "https"} else "http"
+    )
+    parsed_origin = urlsplit(origin)
+    if (
+        parsed_origin.scheme.lower() != expected_origin_scheme
+        or not parsed_origin.hostname
+        or parsed_origin.username is not None
+        or parsed_origin.password is not None
+        or parsed_origin.path not in {"", "/"}
+        or parsed_origin.query
+        or parsed_origin.fragment
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="WebSocket Origin 无效",
+        )
+    try:
+        origin_port = parsed_origin.port or (
+            443 if expected_origin_scheme == "https" else 80
+        )
+        parsed_host = urlsplit(f"{expected_origin_scheme}://{host}")
+        host_port = parsed_host.port or (
+            443 if expected_origin_scheme == "https" else 80
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="WebSocket Origin 无效",
+        ) from error
+    if (
+        not parsed_host.hostname
+        or parsed_origin.hostname.lower() != parsed_host.hostname.lower()
+        or origin_port != host_port
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="WebSocket Origin 与 Host 不匹配",
+        )
+
+
 __all__ = [
     "AccessRequirement",
     "Principal",
     "RequestAuthorizer",
+    "WebSocketAuthorizer",
     "WorkspaceContext",
     "WorkspaceSource",
 ]

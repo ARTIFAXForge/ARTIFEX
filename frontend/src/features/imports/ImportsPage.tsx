@@ -74,6 +74,11 @@ type ImportSource = {
 type ImportsPageProps = {
   source?: ImportSource
   initialTaskId?: string
+  /**
+   * Mirrors the server's data.manage guard on POST /imports/job-postings,
+   * /rerun and /retry-failed. Reading runs and items only needs data.read.
+   */
+  canManage?: boolean
   onBackToDataSources?: () => void
   onOpenDataSources?: () => void
   onTaskSelected?: (taskId: string) => void
@@ -93,7 +98,7 @@ function getErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '无法连接导入任务服务，请确认 Mock 或后端服务已启动'
+    return '无法连接导入任务服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {
@@ -116,7 +121,7 @@ function getDataSourceCatalogErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '无法连接数据源服务，请确认 Mock 或后端服务已启动'
+    return '无法连接数据源服务，请确认真实后端服务已启动'
   }
 
   if (error instanceof Error) {
@@ -146,6 +151,7 @@ function getProgressPercent(progress: number): number {
 export function ImportsPage({
   source,
   initialTaskId,
+  canManage = true,
   onBackToDataSources,
   onOpenDataSources,
   onTaskSelected,
@@ -406,27 +412,12 @@ export function ImportsPage({
         headingId="imports-heading"
         eyebrow={source ? 'Source pipeline' : 'Run operations'}
         title={source ? source.name : '导入运行'}
-        description={
-          source
-            ? '在当前来源边界内创建 JD 导入，并持续追踪每一次真实处理运行。'
-            : '跨来源观察岗位 JD 的接收、处理、失败与终态结果。'
-        }
-        context={source ? <><code>{source.source_id}</code> · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
+        context={source ? <>数据源 · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
         actions={
           source ? (
-            <>
-              <button className="rw-button" type="button" onClick={onBackToDataSources}>
-                <ArrowLeft size={15} aria-hidden="true" />返回来源
-              </button>
-              <button
-                className="rw-button rw-button--primary"
-                type="button"
-                disabled={source.status !== 'active'}
-                onClick={() => setIsComposerOpen(true)}
-              >
-                <Plus size={16} aria-hidden="true" />新建导入
-              </button>
-            </>
+            <button className="rw-button" type="button" onClick={onBackToDataSources}>
+              <ArrowLeft size={15} aria-hidden="true" />返回来源
+            </button>
           ) : (
             <button className="rw-button rw-button--primary" type="button" onClick={onOpenDataSources}>
               <Database size={16} aria-hidden="true" />选择数据源
@@ -543,8 +534,14 @@ export function ImportsPage({
           {state.data.items.length === 0 ? (
             <ResourceEmpty
               title="当前视图没有导入运行"
-              description={source ? '创建一次真实导入，或调整运行状态。' : '从数据源发起导入，或调整当前筛选条件。'}
-              action={source && source.status === 'active' ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsComposerOpen(true)}><Plus size={16} aria-hidden="true" />新建导入</button> : undefined}
+              description={
+                !canManage
+                  ? '调整运行状态或筛选条件后重试。'
+                  : source
+                    ? '创建一次真实导入，或调整运行状态。'
+                    : '从数据源发起导入，或调整当前筛选条件。'
+              }
+              action={canManage && source && source.status === 'active' ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsComposerOpen(true)}><Plus size={16} aria-hidden="true" />新建导入</button> : undefined}
             />
           ) : (
             <div className="rw-run-list" aria-label="导入运行列表">
@@ -627,6 +624,7 @@ export function ImportsPage({
         <ImportTaskDetail
           key={selectedTaskId}
           taskId={selectedTaskId}
+          canManage={canManage}
           onClose={closeTaskDetail}
           onTaskCreated={(task) => {
             reloadFirstPage()

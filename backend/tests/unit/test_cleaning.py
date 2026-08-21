@@ -35,6 +35,15 @@ def test_cleaner_normalizes_and_deduplicates_fixture() -> None:
     )
 
 
+def test_cleaner_derives_title_from_full_raw_jd() -> None:
+    result = JobPostingCleaner().clean(
+        raw_text="Python 后端工程师\n负责 API 服务开发。\n要求熟悉 Python。"
+    )
+
+    assert result.normalized_title == "Python 后端工程师"
+    assert result.normalized_text == "负责 API 服务开发。\n要求熟悉 Python。"
+
+
 def test_cleaner_produces_stable_hashes_for_equivalent_formatting() -> None:
     cleaner = JobPostingCleaner()
 

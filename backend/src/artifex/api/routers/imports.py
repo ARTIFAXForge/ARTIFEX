@@ -53,6 +53,7 @@ error_responses = {
 
 @router.get(
     "",
+    operation_id="listImportTasks",
     response_model=ImportTaskListResponse,
     responses={status.HTTP_400_BAD_REQUEST: error_responses[status.HTTP_400_BAD_REQUEST]},
 )
@@ -86,6 +87,7 @@ async def list_import_tasks(
 
 @router.post(
     "/job-postings",
+    operation_id="importJobPostings",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ImportTaskAcceptedResponse,
     responses={
@@ -109,10 +111,10 @@ async def import_job_postings(
                 items=[
                     RawJobPostingCommand(
                         external_id=item.external_id,
-                        title=item.title,
-                        company=item.company,
-                        location=item.location,
-                        raw_text=item.raw_text,
+                        title=None,
+                        company=None,
+                        location=None,
+                        raw_text=item.raw_jd,
                         url=str(item.url) if item.url is not None else None,
                         published_at=item.published_at,
                     )
@@ -142,6 +144,7 @@ async def import_job_postings(
 
 @router.get(
     "/{task_id}/items",
+    operation_id="listImportTaskItems",
     response_model=ImportTaskItemListResponse,
     responses={
         status.HTTP_400_BAD_REQUEST: error_responses[status.HTTP_400_BAD_REQUEST],
@@ -188,6 +191,7 @@ async def list_import_task_items(
 
 @router.post(
     "/{task_id}/rerun",
+    operation_id="rerunImportTask",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ImportTaskAcceptedResponse,
     responses={
@@ -236,6 +240,7 @@ async def rerun_import_task(
 
 @router.post(
     "/{task_id}/retry-failed",
+    operation_id="retryFailedImportTask",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ImportTaskAcceptedResponse,
     responses={
@@ -284,6 +289,7 @@ async def retry_failed_import_task(
 
 @router.get(
     "/{task_id}",
+    operation_id="getImportTask",
     response_model=TaskResponse,
     responses={
         status.HTTP_404_NOT_FOUND: {

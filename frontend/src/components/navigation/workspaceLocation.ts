@@ -1,23 +1,37 @@
 import type { WorkspaceSection } from './navigationConfig'
 
+export type DevelopmentPlanView = 'recommendations' | 'learning-path'
+
 export type WorkspaceRoute = {
   section: WorkspaceSection
   sourceId?: string
   jobId?: string
+  jobEvidenceQuality?: boolean
   importTaskId?: string
+  resumeId?: string
+  matchId?: string
+  developmentView?: DevelopmentPlanView
+  recommendationId?: string
+  learningPathId?: string
+  graphField?: string
+  graphJobId?: string
+  snapshotId?: string
   isNotFound?: boolean
 }
 
 const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'dashboard',
+  'agent',
   'data-sources',
   'imports',
+  'resumes',
+  'matching',
   'jobs',
   'fields',
   'skills',
   'graphs',
-  'reviews',
   'audit',
+  'workspace-admin',
 ])
 
 function decodePathSegment(segment: string | undefined): string | undefined {
@@ -53,6 +67,10 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     return { section: getWorkspaceSectionFromSearch(search) }
   }
 
+  if (segments[1] === 'agent' && segments.length === 2) {
+    return { section: 'agent' }
+  }
+
   if (segments[1] === 'resources') {
     if (segments[2] === 'data-sources') {
       if (segments.length === 3) return { section: 'data-sources' }
@@ -69,9 +87,19 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     }
     if (segments[2] === 'jobs') {
       if (segments.length === 3) return { section: 'jobs' }
-      if (segments.length !== 4) return notFound()
       const jobId = decodePathSegment(segments[3])
-      return jobId ? { section: 'jobs', jobId } : notFound()
+      if (!jobId) return notFound()
+      if (segments.length === 4) return { section: 'jobs', jobId }
+      if (segments.length === 5 && segments[4] === 'evidence-quality') {
+        return { section: 'jobs', jobId, jobEvidenceQuality: true }
+      }
+      return notFound()
+    }
+    if (segments[2] === 'resumes') {
+      if (segments.length === 3) return { section: 'resumes' }
+      if (segments.length !== 4) return notFound()
+      const resumeId = decodePathSegment(segments[3])
+      return resumeId ? { section: 'resumes', resumeId } : notFound()
     }
     if (segments[2] === 'fields' && segments.length === 3) {
       return { section: 'fields' }
@@ -91,14 +119,64 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
       : notFound()
   }
 
-  if (segments[1] === 'graphs' && segments.length === 2) {
-    return { section: 'graphs' }
+  if (segments[1] === 'graphs') {
+    if (segments.length === 2) return { section: 'graphs' }
+    if (segments.length !== 4) return notFound()
+
+    const graphIdentifier = decodePathSegment(segments[3])
+    if (!graphIdentifier) return notFound()
+
+    if (segments[2] === 'snapshots') {
+      return { section: 'graphs', snapshotId: graphIdentifier }
+    }
+    if (segments[2] === 'fields') {
+      return { section: 'graphs', graphField: graphIdentifier }
+    }
+    if (segments[2] === 'jobs') {
+      return { section: 'graphs', graphJobId: graphIdentifier }
+    }
+    return notFound()
   }
-  if (segments[1] === 'reviews' && segments.length === 2) {
-    return { section: 'reviews' }
+  if (segments[1] === 'analysis' && segments[2] === 'matches') {
+    if (segments.length === 3) {
+      const resumeId = new URLSearchParams(search).get('resume_id')?.trim()
+      return {
+        section: 'matching',
+        ...(resumeId ? { resumeId } : {}),
+      }
+    }
+    const matchId = decodePathSegment(segments[3])
+    if (!matchId) return notFound()
+    if (segments.length === 4) return { section: 'matching', matchId }
+    if (segments.length === 5 && segments[4] === 'development') {
+      const developmentView = getDevelopmentPlanView(search)
+      return developmentView
+        ? { section: 'matching', matchId, developmentView }
+        : notFound()
+    }
+    if (segments.length === 6 && segments[4] === 'recommendations') {
+      const recommendationId = decodePathSegment(segments[5])
+      return recommendationId
+        ? { section: 'matching', matchId, recommendationId }
+        : notFound()
+    }
+    if (segments.length === 6 && segments[4] === 'learning-paths') {
+      const learningPathId = decodePathSegment(segments[5])
+      return learningPathId
+        ? { section: 'matching', matchId, learningPathId }
+        : notFound()
+    }
+    return notFound()
   }
   if (segments[1] === 'audit' && segments.length === 2) {
     return { section: 'audit' }
+  }
+  if (
+    segments[1] === 'settings'
+    && segments[2] === 'workspace'
+    && segments.length === 3
+  ) {
+    return { section: 'workspace-admin' }
   }
 
   return notFound()
@@ -109,14 +187,17 @@ export function getWorkspaceHref(
 ): string {
   const hrefs: Record<WorkspaceSection, string> = {
     dashboard: '/app',
+    agent: '/app/agent',
     'data-sources': '/app/resources/data-sources',
     imports: '/app/runs/imports',
+    resumes: '/app/resources/resumes',
+    matching: '/app/analysis/matches',
     jobs: '/app/resources/jobs',
     fields: '/app/resources/fields',
     skills: '/app/resources/skills',
     graphs: '/app/graphs',
-    reviews: '/app/reviews',
     audit: '/app/audit',
+    'workspace-admin': '/app/settings/workspace',
   }
 
   return hrefs[section]
@@ -124,7 +205,6 @@ export function getWorkspaceHref(
 
 export function getWorkspaceRouteHref(
   route: WorkspaceRoute,
-  currentSearch = '',
 ): string {
   let pathname = getWorkspaceHref(route.section)
 
@@ -135,17 +215,34 @@ export function getWorkspaceRouteHref(
   } else if (route.section === 'imports' && route.importTaskId) {
     pathname = getImportTaskHref(route.importTaskId)
   } else if (route.section === 'jobs' && route.jobId) {
-    pathname = getJobHref(route.jobId)
+    pathname = route.jobEvidenceQuality
+      ? getJobEvidenceQualityHref(route.jobId)
+      : getJobHref(route.jobId)
+  } else if (route.section === 'resumes' && route.resumeId) {
+    pathname = getResumeHref(route.resumeId)
+  } else if (route.section === 'matching' && route.matchId) {
+    if (route.recommendationId) {
+      pathname = getMatchRecommendationHref(route.matchId, route.recommendationId)
+    } else if (route.learningPathId) {
+      pathname = getMatchLearningPathHref(route.matchId, route.learningPathId)
+    } else if (route.developmentView) {
+      pathname = getMatchDevelopmentHref(route.matchId, route.developmentView)
+    } else {
+      pathname = getMatchHref(route.matchId)
+    }
+  } else if (route.section === 'matching' && route.resumeId) {
+    return `${pathname}?resume_id=${encodeURIComponent(route.resumeId)}`
+  } else if (route.section === 'graphs') {
+    if (route.snapshotId) {
+      pathname = getGraphSnapshotHref(route.snapshotId)
+    } else if (route.graphField) {
+      pathname = getGraphFieldHref(route.graphField)
+    } else if (route.graphJobId) {
+      pathname = getGraphJobHref(route.graphJobId)
+    }
   }
 
-  if (route.section !== 'reviews' || !currentSearch) {
-    return pathname
-  }
-
-  const query = new URLSearchParams(currentSearch)
-  query.delete('section')
-  const serialized = query.toString()
-  return serialized ? `${pathname}?${serialized}` : pathname
+  return pathname
 }
 
 export function getDataSourceImportsHref(sourceId: string): string {
@@ -161,6 +258,58 @@ export function getDataSourceImportTaskHref(
 
 export function getJobHref(jobId: string): string {
   return `${getWorkspaceHref('jobs')}/${encodeURIComponent(jobId)}`
+}
+
+export function getGraphSnapshotHref(snapshotId: string): string {
+  return `${getWorkspaceHref('graphs')}/snapshots/${encodeURIComponent(snapshotId)}`
+}
+
+export function getGraphFieldHref(field: string): string {
+  return `${getWorkspaceHref('graphs')}/fields/${encodeURIComponent(field)}`
+}
+
+export function getGraphJobHref(jobId: string): string {
+  return `${getWorkspaceHref('graphs')}/jobs/${encodeURIComponent(jobId)}`
+}
+
+export function getJobEvidenceQualityHref(jobId: string): string {
+  return `${getJobHref(jobId)}/evidence-quality`
+}
+
+function getDevelopmentPlanView(search: string): DevelopmentPlanView | undefined {
+  const view = new URLSearchParams(search).get('view')
+  return view === 'recommendations' || view === 'learning-path'
+    ? view
+    : undefined
+}
+
+export function getResumeHref(resumeId: string): string {
+  return `${getWorkspaceHref('resumes')}/${encodeURIComponent(resumeId)}`
+}
+
+export function getMatchHref(matchId: string): string {
+  return `${getWorkspaceHref('matching')}/${encodeURIComponent(matchId)}`
+}
+
+export function getMatchDevelopmentHref(
+  matchId: string,
+  view: DevelopmentPlanView,
+): string {
+  return `${getMatchHref(matchId)}/development?view=${encodeURIComponent(view)}`
+}
+
+export function getMatchRecommendationHref(
+  matchId: string,
+  recommendationId: string,
+): string {
+  return `${getMatchHref(matchId)}/recommendations/${encodeURIComponent(recommendationId)}`
+}
+
+export function getMatchLearningPathHref(
+  matchId: string,
+  learningPathId: string,
+): string {
+  return `${getMatchHref(matchId)}/learning-paths/${encodeURIComponent(learningPathId)}`
 }
 
 export function getImportTaskHref(taskId: string): string {

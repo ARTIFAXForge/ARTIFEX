@@ -2,6 +2,8 @@
   "success": true,
   "data": {
     "job_id": "job_llm_application_engineer",
+    "job_number": "JOB-000123",
+    "note": "人工录入岗位",
     "status": "draft",
     "version": 1,
     "change_log_id": "audit_job_create_001"

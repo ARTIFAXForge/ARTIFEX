@@ -10,6 +10,7 @@ from artifex.core.settings import Settings
 from artifex.ioc.container import create_container
 from artifex.storage.postgres import (
     AsyncSessionFactory,
+    create_postgres_conninfo,
     create_postgres_engine,
     create_postgres_session_factory,
     create_postgres_url,
@@ -76,6 +77,15 @@ def test_create_postgres_url_uses_psycopg_and_encodes_credentials() -> None:
     assert "p%40ss%3A%2Fword" in rendered
     assert "user@name" not in rendered
     assert "p@ss:/word" not in rendered
+
+
+def test_create_postgres_conninfo_is_safe_for_direct_psycopg_clients() -> None:
+    conninfo = create_postgres_conninfo(postgres_settings())
+
+    assert conninfo.startswith("postgresql://")
+    assert "user%40name" in conninfo
+    assert "p%40ss%3A%2Fword" in conninfo
+    assert "+psycopg" not in conninfo
 
 
 def test_create_postgres_engine_returns_configured_async_engine() -> None:
