@@ -124,6 +124,13 @@ uv run python tools/neo4j_migrate.py downgrade base
 - 抽取生成的关系必须保留 `confidence` 和可追溯的 `evidence_ids`。
 - 复杂 Cypher 放在 `database/neo4j/queries/`，Python 只负责调用和传参。
 
+`jobs.search@1` 可在图谱完整时使用 Neo4j 加速已发布岗位查询：技能条件从复合唯一索引定位
+`Skill` 后反向遍历 `REQUIRES` / `PREFERS`，领域条件从 `Field` 反向遍历
+`BELONGS_TO_FIELD`，名称包含匹配使用 `Job.normalized_name` TEXT INDEX。Neo4j 只返回
+`job_id`、`job_version_id` 和投影 revision 候选；Tool 随后必须回 PostgreSQL 复核 Workspace、
+已发布 head、图谱 Desired/Sync revision，并批量装载安全 DTO。任一岗位投影缺失/过期、
+候选版本漂移或 Neo4j 连接失败时都改走 PostgreSQL 索引查询，不能把图结果当业务事实。
+
 ## Extraction Revision Desired-State 投影
 
 抽取 Revision 创建事务只在 PostgreSQL 内完成以下动作：切换

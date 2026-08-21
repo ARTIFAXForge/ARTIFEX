@@ -17,6 +17,7 @@ from artifex.agent.contracts import (
     SupervisionMode,
     TerminalReason,
 )
+from artifex.agent.errors import ToolNotFoundError
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.progress import PostgresAgentProgressSink
 from artifex.agent.events import (
@@ -33,7 +34,7 @@ from artifex.agent.runtime import (
     PostgresCurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline
-from artifex.agent.tools.jobs import PostgresJobGetHandler
+from artifex.agent.tools.jobs import HybridJobSearchHandler
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
@@ -531,9 +532,11 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     assert registry.resolve("job_postings.import", "1") is not None
     assert registry.resolve("graphs.generate_job", "1") is not None
     assert isinstance(
-        registry.resolve("jobs.get", "1").handler,
-        PostgresJobGetHandler,
+        registry.resolve("jobs.search", "1").handler,
+        HybridJobSearchHandler,
     )
+    with pytest.raises(ToolNotFoundError):
+        registry.resolve("jobs.get", "1")
     assert registry.resolve("matching.create_match", "1") is not None
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)

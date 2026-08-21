@@ -65,7 +65,7 @@ from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
 from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
 from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
-from artifex.agent.tools.jobs import JOB_GET_TOOL, bind_job_get_tool
+from artifex.agent.tools.jobs import JOB_SEARCH_TOOL, bind_job_search_tool
 from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
@@ -95,6 +95,7 @@ from artifex.models.agent_action import (
 )
 from artifex.models.identity import User, Workspace, WorkspaceMembership
 from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
@@ -109,7 +110,7 @@ F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
 F1B_TOOL_REGISTRY = ToolRegistry(
     (
         DATA_SOURCE_CREATE_TOOL,
-        JOB_GET_TOOL,
+        JOB_SEARCH_TOOL,
         JOB_GRAPH_GENERATE_TOOL,
         JOB_POSTINGS_IMPORT_TOOL,
         MATCHING_CREATE_TOOL,
@@ -208,6 +209,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         checkpoint_saver_factory: Callable[[], BaseCheckpointSaver[str]],
         planner: AgentTurnPlanner,
         settings: Settings,
+        neo4j_session_factory: Neo4jSessionFactory | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._checkpoint_saver_factory = checkpoint_saver_factory
@@ -216,7 +218,10 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         self._tool_registry = ToolRegistry(
             (
                 DATA_SOURCE_CREATE_TOOL,
-                bind_job_get_tool(session_factory),
+                bind_job_search_tool(
+                    session_factory,
+                    neo4j_session_factory,
+                ),
                 JOB_GRAPH_GENERATE_TOOL,
                 JOB_POSTINGS_IMPORT_TOOL,
                 MATCHING_CREATE_TOOL,
