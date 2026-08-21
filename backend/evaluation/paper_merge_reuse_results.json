@@ -1,0 +1,42 @@
+{
+  "format": "artifex-paper-skill-merge-reuse-v1",
+  "mode": "skill_snapshot_reuse",
+  "status": "succeeded",
+  "started_at": "2026-08-21T14:47:10.512375+00:00",
+  "finished_at": "2026-08-21T15:03:01.481777+00:00",
+  "skill_snapshot": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-merge-skill2/backend/evaluation/paper_skill_profiles.json",
+  "persistence": {
+    "applied": false,
+    "reason": "reuse 模式只复用 JD 技能画像并测试论文候选/LLM 判定，不修改 PostgreSQL"
+  },
+  "skill_count": 368,
+  "pair_count": 6935,
+  "candidate_pair_count": 3478,
+  "exact_pair_count": 3,
+  "llm": {
+    "eligible": 3478,
+    "success": 2528,
+    "failed": 950,
+    "requests": 5680,
+    "batch_count": 218,
+    "batch_size": 16
+  },
+  "esco_skill_count": 13960,
+  "embedding_cache": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-merge-skill2/backend/evaluation/esco_e5_passages.npz",
+  "gsm": {
+    "enabled": true,
+    "algorithm": "GSM-style supervised meta-blocking",
+    "train_input": "/Users/zyw/Desktop/ARTIFEX/data/dev_input.jsonl",
+    "train_gold": "/Users/zyw/Desktop/ARTIFEX/data/dev_gold.jsonl",
+    "matched_train_gold": 99,
+    "full_pair_count": 67528,
+    "retained_pair_count": 6935,
+    "reduction_ratio": 0.897301859969198,
+    "pruning": {
+      "mode": "topn",
+      "top_n": 20,
+      "threshold": 0.5
+    }
+  },
+  "merges": []
+}

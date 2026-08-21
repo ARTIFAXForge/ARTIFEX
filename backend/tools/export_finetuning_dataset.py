@@ -1,4 +1,4 @@
-"""Export reviewed ARTIFEX extraction annotations as messages JSONL.
+"""将已审核的 ARTIFEX 抽取标注导出为 messages JSONL。
 
 使用方法（在 ``backend/`` 目录执行）::
 

@@ -1,4 +1,4 @@
-"""Build resumable JD extraction annotations with the production extractor.
+"""使用生产提取器构建可恢复的 JD 抽取标注数据集。
 
 使用方法（在 ``backend/`` 目录执行）::
 

@@ -1,4 +1,4 @@
-"""Run ARTIFEX evaluation jobs.
+"""运行 ARTIFEX 评估任务。
 
 使用方法（在 ``backend/`` 目录执行）::
 

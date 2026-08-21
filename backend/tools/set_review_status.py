@@ -1,4 +1,4 @@
-"""Set every selected review aggregate to one ReviewStatus value.
+"""将所有选定的审核聚合记录设置为一个 ReviewStatus 值。
 
 使用方法（在 ``backend/`` 目录执行）::
 

@@ -84,29 +84,11 @@ def failed_result() -> SkillResolutionRunResult:
 
 
 def partially_reviewed_result() -> SkillResolutionRunResult:
-    cluster = MergeCluster(
-        target_skill_id="skill_excel",
-        target_name="Excel",
-        source_skill_ids=("skill_ms_excel",),
-        source_names=("Microsoft Excel",),
-        confidence=0.99,
-        rules=("llm_reviewed_exact",),
-        reasons=("same_entity_alias",),
-    )
     plan = MagicMock()
     plan.metrics.llm_failed_batch_count = 1
     plan.metrics.llm_batch_count = 2
     plan.metrics.llm_reviewed_pair_count = 1
-    return SkillResolutionRunResult(
-        plan=plan,
-        outcomes=(
-            ClusterExecutionOutcome(
-                status="applied",
-                planned_cluster=cluster,
-                actual_cluster=cluster,
-            ),
-        ),
-    )
+    return SkillResolutionRunResult(plan=plan, outcomes=())
 
 
 class FakeSession:
@@ -294,6 +276,7 @@ def test_run_once_closes_claim_session_before_resolution_and_refetches(
         assert [event.status for event in events] == ["pending", "pending"]
         assert kwargs["reviewer"] is None
         assert kwargs["run_lease"] is run_lock.lease
+        assert kwargs["task_ids"] == ("task_1", "task_2")
         return successful_result()
 
     monkeypatch.setattr(
@@ -403,7 +386,7 @@ def test_failed_run_uses_current_refetched_retry_count(
     assert run_lock.lease.assert_owned.await_count == 1
 
 
-def test_failed_llm_batch_retries_after_successful_batches_are_applied(
+def test_failed_llm_batch_retries_without_applying_any_merge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     event = request_event(1)

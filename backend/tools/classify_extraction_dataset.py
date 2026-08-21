@@ -1,4 +1,4 @@
-"""Classify validated extraction records into review and Silver candidates.
+"""将已验证的抽取记录分类为审核候选和 Silver 候选。
 
 使用方法（在 ``backend/`` 目录执行）::
 

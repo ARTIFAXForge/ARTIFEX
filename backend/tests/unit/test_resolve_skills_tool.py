@@ -103,6 +103,7 @@ def make_cluster(index: int) -> MergeCluster:
 class FakeSession:
     def __init__(self, *, failure: str | None = None) -> None:
         self.failure = failure
+        self.revalidated_clusters: list[str] = []
         self.commit = AsyncMock()
         self.rollback = AsyncMock()
 
@@ -129,9 +130,16 @@ class FakeResolutionService:
         self.session = session
 
     async def revalidate_and_merge(self, cluster: MergeCluster, *, reviews=()):
-        if self.session.failure == "stale":
+        self.session.revalidated_clusters.append(cluster.target_skill_id)
+        if self.session.failure in {
+            "stale",
+            f"stale:{cluster.target_skill_id}",
+        }:
             raise StaleSkillResolutionPlanError("stale cluster")
-        if self.session.failure == "fatal":
+        if self.session.failure in {
+            "fatal",
+            f"fatal:{cluster.target_skill_id}",
+        }:
             raise RuntimeError("database unavailable")
         return AppliedSkillCluster(
             cluster=cluster,
@@ -147,11 +155,11 @@ class FakeResolutionService:
         )
 
 
-def test_dry_run_uses_one_short_rollback_transaction_per_cluster(
+def test_dry_run_validates_all_clusters_in_one_rollback_transaction(
     monkeypatch,
 ) -> None:
     tool = load_tool()
-    sessions = [FakeSession(), FakeSession()]
+    session = FakeSession()
     monkeypatch.setattr(
         skill_resolution_runner,
         "_resolution_service",
@@ -160,7 +168,7 @@ def test_dry_run_uses_one_short_rollback_transaction_per_cluster(
 
     outcomes = asyncio.run(
         tool.execute_plan(
-            FakeSessionFactory(sessions),
+            FakeSessionFactory([session]),
             MagicMock(),
             [make_cluster(1), make_cluster(2)],
             apply=False,
@@ -168,16 +176,19 @@ def test_dry_run_uses_one_short_rollback_transaction_per_cluster(
     )
 
     assert [outcome.status for outcome in outcomes] == ["validated", "validated"]
-    for session in sessions:
-        session.rollback.assert_awaited_once_with()
-        session.commit.assert_not_awaited()
+    session.rollback.assert_awaited_once_with()
+    session.commit.assert_not_awaited()
+    assert session.revalidated_clusters == [
+        "skill_target_1",
+        "skill_target_2",
+    ]
 
 
-def test_apply_records_partial_failure_and_continues_independent_clusters(
+def test_apply_rolls_back_every_cluster_when_one_revalidation_fails(
     monkeypatch,
 ) -> None:
     tool = load_tool()
-    sessions = [FakeSession(), FakeSession(failure="stale"), FakeSession()]
+    session = FakeSession(failure="stale:skill_target_2")
     monkeypatch.setattr(
         skill_resolution_runner,
         "_resolution_service",
@@ -186,7 +197,38 @@ def test_apply_records_partial_failure_and_continues_independent_clusters(
 
     outcomes = asyncio.run(
         tool.execute_plan(
-            FakeSessionFactory(sessions),
+            FakeSessionFactory([session]),
+            MagicMock(),
+            [make_cluster(1), make_cluster(2), make_cluster(3)],
+            apply=True,
+        )
+    )
+
+    assert [outcome.status for outcome in outcomes] == ["failed"]
+    session.commit.assert_not_awaited()
+    session.rollback.assert_awaited_once_with()
+    assert session.revalidated_clusters == [
+        "skill_target_1",
+        "skill_target_2",
+    ]
+    assert outcomes[0].planned_cluster == make_cluster(2)
+    assert outcomes[0].error_type == "StaleSkillResolutionPlanError"
+    assert outcomes[0].error_message == "stale cluster"
+    assert outcomes[0].fatal is False
+
+
+def test_apply_commits_all_clusters_once_after_revalidation(monkeypatch) -> None:
+    tool = load_tool()
+    session = FakeSession()
+    monkeypatch.setattr(
+        skill_resolution_runner,
+        "_resolution_service",
+        lambda current, _resolver: FakeResolutionService(current),
+    )
+
+    outcomes = asyncio.run(
+        tool.execute_plan(
+            FakeSessionFactory([session]),
             MagicMock(),
             [make_cluster(1), make_cluster(2), make_cluster(3)],
             apply=True,
@@ -195,15 +237,11 @@ def test_apply_records_partial_failure_and_continues_independent_clusters(
 
     assert [outcome.status for outcome in outcomes] == [
         "applied",
-        "failed",
+        "applied",
         "applied",
     ]
-    sessions[0].commit.assert_awaited_once_with()
-    sessions[1].rollback.assert_awaited_once_with()
-    sessions[2].commit.assert_awaited_once_with()
-    assert outcomes[1].error_type == "StaleSkillResolutionPlanError"
-    assert outcomes[1].error_message == "stale cluster"
-    assert outcomes[1].fatal is False
+    session.commit.assert_awaited_once_with()
+    session.rollback.assert_not_awaited()
 
 
 def test_apply_rechecks_global_lease_before_commit(monkeypatch) -> None:
@@ -244,7 +282,7 @@ def test_apply_rechecks_global_lease_before_commit(monkeypatch) -> None:
 
 def test_apply_stops_after_unknown_infrastructure_failure(monkeypatch) -> None:
     tool = load_tool()
-    sessions = [FakeSession(), FakeSession(failure="fatal"), FakeSession()]
+    session = FakeSession(failure="fatal:skill_target_2")
     monkeypatch.setattr(
         skill_resolution_runner,
         "_resolution_service",
@@ -253,18 +291,22 @@ def test_apply_stops_after_unknown_infrastructure_failure(monkeypatch) -> None:
 
     outcomes = asyncio.run(
         tool.execute_plan(
-            FakeSessionFactory(sessions),
+            FakeSessionFactory([session]),
             MagicMock(),
             [make_cluster(1), make_cluster(2), make_cluster(3)],
             apply=True,
         )
     )
 
-    assert [outcome.status for outcome in outcomes] == ["applied", "failed"]
-    assert outcomes[1].fatal is True
-    assert outcomes[1].error_type == "RuntimeError"
-    sessions[2].commit.assert_not_awaited()
-    sessions[2].rollback.assert_not_awaited()
+    assert [outcome.status for outcome in outcomes] == ["failed"]
+    assert outcomes[0].fatal is True
+    assert outcomes[0].error_type == "RuntimeError"
+    assert session.revalidated_clusters == [
+        "skill_target_1",
+        "skill_target_2",
+    ]
+    session.commit.assert_not_awaited()
+    session.rollback.assert_awaited_once_with()
 
 
 def test_report_contains_actual_cluster_outcomes(tmp_path: Path) -> None:

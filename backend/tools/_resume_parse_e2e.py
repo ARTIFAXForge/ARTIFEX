@@ -1,4 +1,4 @@
-"""Run the resume parsing E2E with automatic skill resolution."""
+"""运行技能自动生效的简历解析 E2E。"""
 
 from __future__ import annotations
 

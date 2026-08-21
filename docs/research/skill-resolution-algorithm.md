@@ -368,22 +368,25 @@ observation 和 Evidence 总量增长，不能仅根据技能数推断峰值内�
 3. Worker 用专用 connection 取得 `skill-resolution-run` PostgreSQL session advisory
    lock，立即提交以结束隐式事务；再用一个短 Session 批量 claim、校验并提交请求，
    跨 LLM 阶段只携带 event ID；
-4. 多个终态事件被合并成一轮全局解析；计划重新读取所有有效技能并关闭 Session，
+4. 多个终态事件被合并成一轮增量解析；通过
+   `ImportTaskItem -> JobVersionSource -> JobVersionSkill` 找出本批 focus skill，
+   仍加载 active skill 画像，但只保留至少一端属于 focus 的候选边。计划关闭 Session，
    用第二个短 Session 按当前输入与策略指纹批量读取缓存，关闭后才在事务外复核
    未命中的有界 `ABSTAIN`；合法新结果在另一短事务中幂等保存。新终态请求
    留在 Outbox，进入下一轮；
-5. 每个计划簇在独立短事务中锁定成员，重新装载最新 profile，重跑确定性 Resolver，
-   并只重放指纹匹配的 LLM review；
+5. 若仍有 LLM 失败批次或预算分页，本轮只保存 review 缓存，不写技能合并；计划
+   完整后，在同一个事务中依次锁定所有计划簇、重新装载最新 profile、重跑确定性
+   Resolver，并只重放指纹匹配的 LLM review；
 6. 成员集合、canonical target、review 指纹或完整 `EXACT` 关系发生变化时，拒绝过期计划；
 7. 通过后复用 `SkillService.merge_skills()`：来源名称补为 target alias，已有 alias
    迁移去重；重复 JD 关系折叠时 `required` 优先于 `preferred`，weight/confidence 取
    最大值，Evidence 去重迁移；随后归档来源技能，并写审计日志与
    `skill.merged` Outbox；
-8. 完成后用新的短 Session 按 event ID `FOR UPDATE` 重取请求并标记处理；可恢复失败
+8. 所有簇都通过后只执行一次 `commit()`；任一簇失败则整轮回滚。完成后用新的短
+   Session 按 event ID `FOR UPDATE` 重取请求并标记处理；可恢复失败
    使用数据库中的最新 retry_count 指数退避。进程在 LLM 阶段取消时没有活动事务，
    触发事件仍为 `pending`；LLM 超时、服务错误或非法结构化输出也会使请求
-   进入持久化重试，而不是被当作成功消费。此前已经逐簇提交的合并不会被整轮回滚，
-   重试时依靠重读 profile、指纹和逐簇重校验保持幂等。若只是未缓存候选超过
+   进入持久化重试，而不是被当作成功消费，也不会留下部分合并。若只是未缓存候选超过
    单轮预算，则不增加 retry_count，而是保持 `pending` 并延迟续跑下一页；单个请求
    达到默认 16 页上限后仍有 backlog，会进入 `failed` 并记录安全上限原因；
 

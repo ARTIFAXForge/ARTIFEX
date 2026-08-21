@@ -84,10 +84,25 @@ async def build_plan(
     session_factory: AsyncSessionFactory,
     resolver: JointOpenWorldSkillResolver,
     reviewer: SkillAbstainReviewer | None = None,
+    *,
+    task_ids: Sequence[str] | None = None,
 ) -> SkillResolutionPlan:
     async with session_factory() as session:
-        profiles = await SkillResolutionRepository(session).load_profiles()
-    base_plan = await asyncio.to_thread(resolver.resolve, profiles)
+        repository = SkillResolutionRepository(session)
+        profiles = await repository.load_profiles()
+        focus_skill_ids = (
+            None
+            if task_ids is None
+            else await repository.skill_ids_for_import_tasks(task_ids)
+        )
+    if focus_skill_ids is not None:
+        active_skill_ids = {profile.skill_id for profile in profiles}
+        focus_skill_ids = frozenset(focus_skill_ids & active_skill_ids)
+    base_plan = await asyncio.to_thread(
+        resolver.resolve,
+        profiles,
+        focus_skill_ids=focus_skill_ids,
+    )
     if reviewer is None:
         return base_plan
     if not reviewer.enabled:
@@ -197,14 +212,18 @@ async def execute_plan(
     reviews: Sequence[SkillPairReview] = (),
     run_lease: SkillResolutionRunLease | None = None,
 ) -> tuple[ClusterExecutionOutcome, ...]:
-    """Run each cluster in the same short transaction shape used by apply."""
+    """Revalidate every cluster, then commit the complete plan once."""
+    if not clusters:
+        return ()
     outcomes: list[ClusterExecutionOutcome] = []
-    for cluster in clusters:
-        if run_lease is not None:
-            await run_lease.assert_owned()
-        async with session_factory() as session:
-            service = _resolution_service(session, resolver)
-            try:
+    current_cluster = clusters[0]
+    async with session_factory() as session:
+        service = _resolution_service(session, resolver)
+        try:
+            for cluster in clusters:
+                current_cluster = cluster
+                if run_lease is not None:
+                    await run_lease.assert_owned()
                 cluster_reviews = tuple(
                     review
                     for review in reviews
@@ -217,40 +236,36 @@ async def execute_plan(
                     cluster,
                     reviews=cluster_reviews,
                 )
-                if apply:
-                    if run_lease is not None:
-                        await run_lease.assert_owned()
-                    await session.commit()
-                    status = "applied"
-                else:
-                    await session.rollback()
-                    status = "validated"
                 outcomes.append(
                     ClusterExecutionOutcome(
-                        status=status,
+                        status="applied" if apply else "validated",
                         planned_cluster=cluster,
                         actual_cluster=applied.cluster,
                         merge_result=asdict(applied.merge_result),
                     )
                 )
-            except SkillResolutionRunLockLostError:
+            if apply:
+                if run_lease is not None:
+                    await run_lease.assert_owned()
+                await session.commit()
+            else:
                 await session.rollback()
-                raise
-            except Exception as error:
-                await session.rollback()
-                fatal = not isinstance(error, _RECOVERABLE_CLUSTER_ERRORS)
-                outcomes.append(
-                    ClusterExecutionOutcome(
-                        status="failed",
-                        planned_cluster=cluster,
-                        error_type=type(error).__name__,
-                        error_message=str(error),
-                        fatal=fatal,
-                    )
-                )
-                if fatal:
-                    break
-    return tuple(outcomes)
+            return tuple(outcomes)
+        except SkillResolutionRunLockLostError:
+            await session.rollback()
+            raise
+        except Exception as error:
+            await session.rollback()
+            fatal = not isinstance(error, _RECOVERABLE_CLUSTER_ERRORS)
+            return (
+                ClusterExecutionOutcome(
+                    status="failed",
+                    planned_cluster=current_cluster,
+                    error_type=type(error).__name__,
+                    error_message=str(error),
+                    fatal=fatal,
+                ),
+            )
 
 
 async def execute_resolution_run(
@@ -260,8 +275,19 @@ async def execute_resolution_run(
     apply: bool,
     reviewer: SkillAbstainReviewer | None = None,
     run_lease: SkillResolutionRunLease | None = None,
+    task_ids: Sequence[str] | None = None,
 ) -> SkillResolutionRunResult:
-    plan = await build_plan(session_factory, resolver, reviewer)
+    plan = await build_plan(
+        session_factory,
+        resolver,
+        reviewer,
+        task_ids=task_ids,
+    )
+    if (
+        plan.metrics.llm_failed_batch_count
+        or plan.metrics.llm_budget_skipped_pair_count
+    ):
+        return SkillResolutionRunResult(plan=plan, outcomes=())
     outcomes = await execute_plan(
         session_factory,
         resolver,
@@ -280,6 +306,7 @@ async def execute_resolution_run_with_lock(
     *,
     apply: bool,
     reviewer: SkillAbstainReviewer | None = None,
+    task_ids: Sequence[str] | None = None,
 ) -> SkillResolutionRunResult:
     async with run_lock.try_acquire() as lease:
         if lease is None:
@@ -292,6 +319,7 @@ async def execute_resolution_run_with_lock(
             apply=apply,
             reviewer=reviewer,
             run_lease=lease,
+            task_ids=task_ids,
         )
 
 

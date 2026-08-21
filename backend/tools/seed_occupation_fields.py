@@ -1,4 +1,4 @@
-"""Seed the 31 Label Studio occupation fields into PostgreSQL.
+"""将 31 个 Label Studio 职业字段初始化到 PostgreSQL。
 
 领域目录直接硬编码在本脚本中，运行时不会读取 YAML。脚本使用幂等 upsert：
 不存在的领域会创建，已存在的领域会同步展示名称、说明和 ``published`` 状态，

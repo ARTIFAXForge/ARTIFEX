@@ -1,0 +1,25 @@
+{
+  "task_id": "task_import_6845073694954dfdbd405489b8210831",
+  "status": "processed",
+  "mode": "pipeline",
+  "skill_snapshot": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-merge-skill2/backend/evaluation/paper_skill_profiles.json",
+  "skill_count": 0,
+  "pair_count": 0,
+  "candidate_pair_count": 0,
+  "gsm": {
+    "enabled": true,
+    "algorithm": "GSM-style supervised meta-blocking",
+    "train_input": "/Users/zyw/Desktop/ARTIFEX/data/dev_input.jsonl",
+    "train_gold": "/Users/zyw/Desktop/ARTIFEX/data/dev_gold.jsonl",
+    "matched_train_gold": 99,
+    "full_pair_count": 0,
+    "retained_pair_count": 0,
+    "reduction_ratio": 0.0,
+    "pruning": {
+      "mode": "topn",
+      "top_n": 20,
+      "threshold": 0.5
+    }
+  },
+  "merges": []
+}

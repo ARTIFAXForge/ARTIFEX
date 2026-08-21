@@ -111,11 +111,15 @@ class ImportWorker:
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
+        self._outbox_repository_factory = outbox_repository_factory
         self._job_service_factory = job_service_factory or (
-            lambda session: JobService(JobRepository(session), session)
+            lambda session: JobService(
+                JobRepository(session),
+                session,
+                self._outbox_repository_factory(session),
+            )
         )
         self._occupation_field_repository_factory = occupation_field_repository_factory
-        self._outbox_repository_factory = outbox_repository_factory
         self._extraction_revision_service_factory = (
             extraction_revision_service_factory
         )
