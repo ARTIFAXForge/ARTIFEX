@@ -770,7 +770,10 @@ uv run alembic downgrade -1
 
 Agent 使用 PostgreSQL 保存 Session、Run、Message、RunEvent、RunLease、Outbox、
 Workspace 事件流，以及 ToolInvocation、ActionRequest、ActionDecision 和 ToolReceipt。
-当前生产 Registry 精确注册五个 Tool：R1 `jobs.get@1` 直接返回有界岗位安全投影；
+当前生产 Registry 精确注册五个 Tool：R1 `jobs.search@1` 按 ID、名称包含匹配、领域、
+级别和技能组合查询已发布 JD。图谱新鲜时它用 Neo4j Skill/Field 关系生成候选，返回前仍由
+PostgreSQL 校验精确已发布版本；图谱未同步或 Neo4j 不可用时自动回退到索引化 SQL。结果
+使用固定上限和批量详情装载，不执行全量 COUNT/OFFSET，并只返回有界岗位安全投影；
 R2 `data_sources.create@1`、`job_postings.import@1`、`graphs.generate_job@1` 与
 `matching.create_match@1` 必须等待正式 Human Decision。JD 导入批准后只创建 ImportTask，
 由现有 ImportWorker 继续抽取；岗位图谱批准后只原子投递 `job.published` Outbox，Neo4j

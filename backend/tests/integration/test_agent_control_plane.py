@@ -39,7 +39,7 @@ from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
 from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
 from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
-from artifex.agent.tools.jobs import bind_job_get_tool
+from artifex.agent.tools.jobs import bind_job_search_tool
 from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.tools.execution import ToolCallPipeline
 from artifex.agent.tools.registry import ToolRegistry
@@ -97,7 +97,7 @@ from artifex.models.resume import (
     ResumeSkill,
     ResumeSkillReviewCandidate,
 )
-from artifex.models.skill import Skill
+from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
@@ -135,6 +135,7 @@ _TEST_TABLES = (
     ExtractionRevision.__table__,
     OccupationField.__table__,
     Skill.__table__,
+    SkillAlias.__table__,
     Job.__table__,
     JobVersion.__table__,
     JobResponsibility.__table__,
@@ -162,16 +163,13 @@ _TEST_READINESS = AgentRuntimeReadiness(
 
 def _postgres_test_settings() -> Settings:
     if os.environ.get(_RUN_POSTGRES_INTEGRATION) != "1":
-        pytest.skip(
-            f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database"
-        )
+        pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
         pytest.fail("PostgreSQL integration tests refuse a production environment")
     if "test" not in settings.postgres_db.casefold():
         pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB "
-            "to contain 'test'"
+            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
         )
     return settings
 
@@ -231,6 +229,9 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
     try:
         async with engine.begin() as connection:
             await connection.execute(text(f"CREATE SCHEMA {quoted_schema}"))
+            await connection.execute(
+                text("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
+            )
             await _set_search_path(connection, quoted_schema)
             await connection.run_sync(
                 lambda sync_connection: Base.metadata.create_all(
@@ -324,7 +325,10 @@ def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
 
             async with factory() as observer:
                 await _set_search_path(observer, quoted_schema)
-                assert await observer.scalar(select(func.count()).select_from(AgentRun)) == 1
+                assert (
+                    await observer.scalar(select(func.count()).select_from(AgentRun))
+                    == 1
+                )
                 assert (
                     await observer.scalar(
                         select(func.count()).select_from(AgentSupervisionSession)
@@ -332,11 +336,15 @@ def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
                     == 1
                 )
                 assert (
-                    await observer.scalar(select(func.count()).select_from(AgentMessage))
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentMessage)
+                    )
                     == 1
                 )
                 assert (
-                    await observer.scalar(select(func.count()).select_from(AgentRunEvent))
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentRunEvent)
+                    )
                     == 1
                 )
                 event = await observer.scalar(select(AgentRunEvent))
@@ -390,9 +398,10 @@ def test_agent_run_bundle_and_wakeup_roll_back_together() -> None:
                     AgentRunControlReceipt,
                     OutboxEvent,
                 ):
-                    assert await observer.scalar(
-                        select(func.count()).select_from(model)
-                    ) == 0
+                    assert (
+                        await observer.scalar(select(func.count()).select_from(model))
+                        == 0
+                    )
 
     asyncio.run(exercise())
 
@@ -551,9 +560,12 @@ def test_recovery_sweep_reconciles_exhausted_run_in_postgres() -> None:
                 assert lease is not None
                 assert lease.locked_by is None
                 assert lease.locked_until is None
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentRunEvent)
-                ) == 2
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentRunEvent)
+                    )
+                    == 2
+                )
 
     asyncio.run(exercise())
 
@@ -774,21 +786,34 @@ def test_approved_data_source_action_persists_terminal_receipt_in_postgres(
 
             async with factory() as observer:
                 await _set_search_path(observer, quoted_schema)
-                assert await observer.scalar(
-                    select(func.count()).select_from(DataSource)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentToolInvocation)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentActionRequest)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentActionDecision)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentToolReceipt)
-                ) == 1
+                assert (
+                    await observer.scalar(select(func.count()).select_from(DataSource))
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentToolInvocation)
+                    )
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentActionRequest)
+                    )
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentActionDecision)
+                    )
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentToolReceipt)
+                    )
+                    == 1
+                )
                 receipt = await observer.scalar(select(AgentToolReceipt))
                 action = await observer.scalar(select(AgentActionRequest))
                 source = await observer.scalar(select(DataSource))
@@ -895,18 +920,60 @@ def test_jd_import_graph_projection_and_job_query_tools_close_in_postgres() -> N
                         review_status="published",
                     )
                 )
+                request.add_all(
+                    [
+                        Skill(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            skill_id="skill_agent_python",
+                            name="Python",
+                            normalized_name="python",
+                            category="software_development",
+                            status="published",
+                        ),
+                        JobVersionSkill(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            job_version_skill_id="jvs_agent_python",
+                            job_version_id="jobv_agent_graph_1",
+                            skill_id="skill_agent_python",
+                            requirement_type="required",
+                            weight=1,
+                            confidence=1,
+                        ),
+                        JobResponsibility(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            responsibility_id="resp_agent_graph",
+                            job_version_id="jobv_agent_graph_1",
+                            content="设计岗位知识图谱",
+                            sort_order=1,
+                            confidence=1,
+                        ),
+                        JobScenario(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            scenario_id="scenario_agent_graph",
+                            job_version_id="jobv_agent_graph_1",
+                            content="人才能力分析",
+                            sort_order=1,
+                        ),
+                    ]
+                )
                 await request.commit()
 
-            query_tool = bind_job_get_tool(action_factory)
+            query_tool = bind_job_search_tool(action_factory)
             queried = await ToolCallPipeline(
                 ToolRegistry((query_tool,)),
                 ToolAdmissionService(),
             ).execute(
                 ProposedToolCall(
                     call_id="call-query-job",
-                    tool_name="jobs.get",
+                    tool_name="jobs.search",
                     tool_version="1",
-                    arguments={"job_id": "job_agent_graph"},
+                    arguments={
+                        "job_ids": ["job_agent_graph"],
+                        "name_query": "图谱平台",
+                        "field_query": "数据与人工",
+                        "levels": ["senior"],
+                        "skill_names": ["Python"],
+                    },
                 ),
                 context=ToolExecutionContext(
                     run_id="run_read_only_job",
@@ -925,7 +992,18 @@ def test_jd_import_graph_projection_and_job_query_tools_close_in_postgres() -> N
             )
             assert queried.status is ObservationStatus.SUCCEEDED
             assert queried.output is not None
-            assert queried.output["job"]["job_version_id"] == "jobv_agent_graph_1"
+            assert queried.output["items"][0]["job_version_id"] == "jobv_agent_graph_1"
+            assert (
+                queried.output["items"][0]["required_skills"][0]["matched_filter"]
+                is True
+            )
+            assert queried.output["items"][0]["core_responsibilities"] == [
+                "设计岗位知识图谱"
+            ]
+            assert queried.output["items"][0]["application_scenarios"] == [
+                "人才能力分析"
+            ]
+            assert queried.output["query_backend"] == "postgres"
             assert "内部备注" not in str(queried.output)
 
             imported, import_replay, import_pending = await _approved_tool_round_trip(
@@ -987,21 +1065,34 @@ def test_jd_import_graph_projection_and_job_query_tools_close_in_postgres() -> N
 
             async with factory() as observer:
                 await _set_search_path(observer, quoted_schema)
-                assert await observer.scalar(
-                    select(func.count()).select_from(ImportTask)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(RawJobPosting)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(CleanedJobPosting)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(ImportTaskItem)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentToolReceipt)
-                ) == 2
+                assert (
+                    await observer.scalar(select(func.count()).select_from(ImportTask))
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(RawJobPosting)
+                    )
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(CleanedJobPosting)
+                    )
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(ImportTaskItem)
+                    )
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentToolReceipt)
+                    )
+                    == 2
+                )
                 graph_events = (
                     await observer.scalars(
                         select(OutboxEvent).where(
@@ -1227,12 +1318,16 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
 
             async with factory() as observer:
                 await _set_search_path(observer, quoted_schema)
-                assert await observer.scalar(
-                    select(func.count()).select_from(MatchResult)
-                ) == 1
-                assert await observer.scalar(
-                    select(func.count()).select_from(AgentToolReceipt)
-                ) == 1
+                assert (
+                    await observer.scalar(select(func.count()).select_from(MatchResult))
+                    == 1
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(AgentToolReceipt)
+                    )
+                    == 1
+                )
                 result = await observer.scalar(select(MatchResult))
                 receipt = await observer.scalar(select(AgentToolReceipt))
                 assert result is not None

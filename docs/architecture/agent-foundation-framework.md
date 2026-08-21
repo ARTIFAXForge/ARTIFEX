@@ -64,7 +64,7 @@ RAG、长期记忆和自由 Multi-Agent 都建立在这个框架之上，不属�
 - 新增 exact `(tool_name, tool_version)` Registry、强制输入/输出 Schema、业务权限、静态+动态风险上限、F0 安全投影和 fail-closed Tool 管线。F0 的 `SAFE_PROJECTION_V1` 是“输出 DTO 已经完成审查”的注册断言，不是通用文本脱敏器；首个真实 Tool 接入时必须提供领域投影/脱敏并补敏感字段负向测试。
 - R0/R1 仅在授权快照与风险上限内调用 handler；R2 只产生等待正式 Human/AI Decision 的边界，F0 不执行副作用；R3 不注册。
 - 外部 Run 命令不能携带 actor/workspace/permissions，必须由服务端生成并在每次 Planner/Tool 前回源刷新 `AgentAuthorizationSnapshot`；Router/IoC 已接线。
-- 当前 exact-version Registry 注册 `jobs.get@1` R1 Tool，以及 `data_sources.create@1`、`job_postings.import@1`、`graphs.generate_job@1`、`matching.create_match@1` 四个 R2 Tool。R2 已接入不可变 Action、Human Decision、事务 Receipt、资源版本绑定和重放边界。
+- 当前 exact-version Registry 注册 `jobs.search@1` R1 Tool，以及 `data_sources.create@1`、`job_postings.import@1`、`graphs.generate_job@1`、`matching.create_match@1` 四个 R2 Tool。查询 Tool 以 PostgreSQL 为权威源，在 Workspace 图谱完整时使用 Neo4j 的 Skill/Field 关系缩小候选，并在返回前复核精确已发布 JobVersion；R2 已接入不可变 Action、Human Decision、事务 Receipt、资源版本绑定和重放边界。
 - F1a/F1b/F1c/F1d 已增加业务表、Alembic、Outbox、Worker、Checkpointer、HTTP 控制 API、结构化 input wait、Workspace 事件恢复与 WebSocket 下行；后端 Human Decision 与首批真实 Tool 闭环已实现，AI Authority/Grant 和前端完整工作台仍未交付。
 
 验证基线不再写死历史测试数量；每个阶段以当前 checkout 的聚焦回归、全量单测、Ruff、Alembic head 与可选 PostgreSQL 集成结果分别记录，未运行的真实数据库验证不得写成已通过。

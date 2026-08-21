@@ -878,6 +878,7 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
         checkpoint_resource: AgentCheckpointSaverResource,
         planner: AgentTurnPlanner,
+        neo4j_session_factory: Neo4jSessionFactory,
         settings: Settings,
     ) -> GraphAttemptRunner:
         return DurableAgentGraphRunner(
@@ -885,6 +886,7 @@ class AppProvider(Provider):
             checkpoint_resource.create_saver,
             _observed_planner(planner),
             settings,
+            neo4j_session_factory,
         )
 
     @provide(scope=Scope.APP)

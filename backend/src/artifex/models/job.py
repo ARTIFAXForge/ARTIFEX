@@ -48,6 +48,12 @@ class Job(WorkspaceScoped, Base):
         ),
         Index("ix_jobs_normalized_name", "normalized_name"),
         Index(
+            "ix_jobs_normalized_name_trgm",
+            "normalized_name",
+            postgresql_using="gin",
+            postgresql_ops={"normalized_name": "public.gin_trgm_ops"},
+        ),
+        Index(
             "uq_jobs_concept_normalized_name",
             "workspace_id",
             "normalized_name",
@@ -56,6 +62,15 @@ class Job(WorkspaceScoped, Base):
         ),
         Index("ix_jobs_status_updated_at", "status", "updated_at"),
         Index("idx_jobs_field_level_status", "field", "level", "status"),
+        Index(
+            "ix_jobs_workspace_published_search",
+            "workspace_id",
+            "status",
+            "field",
+            "level",
+            "updated_at",
+            "job_id",
+        ),
         ForeignKeyConstraint(
             ["workspace_id", "field"],
             ["occupation_fields.workspace_id", "occupation_fields.code"],
@@ -141,6 +156,12 @@ class JobVersion(WorkspaceScoped, Base):
             "idx_job_versions_job_review_status",
             "job_id",
             "review_status",
+        ),
+        Index(
+            "ix_job_versions_job_name_trgm",
+            "job_name",
+            postgresql_using="gin",
+            postgresql_ops={"job_name": "public.gin_trgm_ops"},
         ),
     )
 
@@ -231,9 +252,7 @@ class JobResponsibility(WorkspaceScoped, Base):
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    confidence: Mapped[Decimal] = mapped_column(
-        Numeric(5, 4), nullable=False, default=0
-    )
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -291,6 +310,13 @@ class JobVersionSkill(WorkspaceScoped, Base):
             "requirement_type",
         ),
         Index("ix_job_version_skills_skill_id", "skill_id"),
+        Index(
+            "ix_job_version_skills_skill_workspace_lookup",
+            "skill_id",
+            "workspace_id",
+            "requirement_type",
+            "job_version_id",
+        ),
     )
 
     job_version_skill_id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -303,7 +329,9 @@ class JobVersionSkill(WorkspaceScoped, Base):
     )
     requirement_type: Mapped[str] = mapped_column(String(20), nullable=False)
     weight: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
-    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
+    confidence: Mapped[Decimal] = mapped_column(
+        Numeric(5, 4), nullable=False, default=0
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
