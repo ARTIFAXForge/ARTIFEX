@@ -109,6 +109,14 @@ TRANSIENT_POSTGRES_ERROR_MARKERS = (
     "terminating connection due to administrator command",
     "the connection is lost",
 )
+GRAPH_SYNC_EVENT_TYPES = (
+    OutboxEventType.EXTRACTION_REVISION_CHANGED.value,
+    OutboxEventType.JOB_PUBLISHED.value,
+    OutboxEventType.JOB_ARCHIVED.value,
+    OutboxEventType.SKILL_PUBLISHED.value,
+    OutboxEventType.SKILL_ARCHIVED.value,
+    OutboxEventType.SKILL_MERGED.value,
+)
 INPUT_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
 OPTIONAL_JOB_FIELDS = ("url", "published_at")
 class PipelineE2EError(RuntimeError):
@@ -144,6 +152,7 @@ class ImportRunResult:
     entities: tuple[RunEntities, ...]
     attempts: tuple[dict[str, Any], ...]
     failed_external_ids: tuple[str, ...]
+    successful_tasks: tuple[tuple[str, int], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1142,11 +1151,10 @@ def run_import_attempts(
     timeout_seconds: float,
     poll_interval: float,
 ) -> ImportRunResult:
-    """Retry failed items, then load one final post-resolution snapshot."""
+    """Retry failed items and return without waiting for skill resolution."""
     pending = {str(item["external_id"]): dict(item) for item in job_inputs}
-    # A later attempt may merge skills referenced by an earlier attempt. Keep
-    # only task identities here and materialize ResourceState after every
-    # matching skill-resolution outbox has reached ``processed``.
+    # Keep task identities so the caller can observe auto-publication first,
+    # then wait for background skill resolution and reload canonical skills.
     successful_tasks: list[tuple[str, int]] = []
     attempts: list[dict[str, Any]] = []
     for attempt in range(1, max_attempts + 1):
@@ -1189,14 +1197,10 @@ def run_import_attempts(
             timeout_seconds=timeout_seconds,
             poll_interval=poll_interval,
         )
-        skill_resolution = asyncio.run(
-            wait_for_skill_resolution_outbox(
-                settings,
-                task_id,
-                timeout_seconds=timeout_seconds,
-                poll_interval=poll_interval,
-            )
-        )
+        skill_resolution = {
+            "task_id": task_id,
+            "status": "background_pending",
+        }
         raw_details = task_items.get("items")
         if not isinstance(raw_details, list):
             raise PipelineE2EError(f"导入任务 {task_id} 响应缺少 items 数组")
@@ -1248,6 +1252,72 @@ def run_import_attempts(
         entities=entities,
         attempts=tuple(attempts),
         failed_external_ids=tuple(sorted(pending)),
+        successful_tasks=tuple(successful_tasks),
+    )
+
+
+async def wait_for_skill_resolution_tasks(
+    settings: Settings,
+    successful_tasks: Sequence[tuple[str, int]],
+    *,
+    timeout_seconds: float,
+    poll_interval: float,
+) -> dict[str, dict[str, Any]]:
+    results: dict[str, dict[str, Any]] = {}
+    for task_id, _expected_count in successful_tasks:
+        results[task_id] = await wait_for_skill_resolution_outbox(
+            settings,
+            task_id,
+            timeout_seconds=timeout_seconds,
+            poll_interval=poll_interval,
+        )
+    return results
+
+
+async def wait_for_graph_outbox_drain(
+    settings: Settings,
+    *,
+    timeout_seconds: float,
+    poll_interval: float,
+) -> dict[str, int | str]:
+    """Wait for graph events emitted before and during background resolution."""
+    deadline = time.monotonic() + timeout_seconds
+    engine = create_postgres_engine(settings)
+    session_factory = create_postgres_session_factory(
+        engine,
+        workspace_id=DEFAULT_WORKSPACE_ID,
+    )
+    try:
+        while time.monotonic() < deadline:
+            async with session_factory() as session:
+                events = tuple(
+                    (
+                        await session.scalars(
+                            select(OutboxEvent)
+                            .where(
+                                OutboxEvent.event_type.in_(
+                                    GRAPH_SYNC_EVENT_TYPES
+                                ),
+                                OutboxEvent.status.in_(("pending", "failed")),
+                            )
+                            .order_by(OutboxEvent.created_at, OutboxEvent.event_id)
+                        )
+                    ).all()
+                )
+            failed = [event for event in events if event.status == "failed"]
+            if failed:
+                details = "; ".join(
+                    f"{event.event_id}: {event.last_error or 'unknown error'}"
+                    for event in failed
+                )
+                raise PipelineE2EError(f"图同步 Outbox 失败: {details}")
+            if not events:
+                return {"status": "processed", "pending_count": 0}
+            await asyncio.sleep(poll_interval)
+    finally:
+        await engine.dispose()
+    raise PipelineE2EError(
+        f"等待图同步 Outbox 清空超时（{timeout_seconds:g}s）"
     )
 
 
@@ -1418,6 +1488,33 @@ def collect_unique_skills(
     return tuple(skills[skill_id] for skill_id in sorted(skills))
 
 
+def verify_extraction_auto_published(
+    entities: Sequence[RunEntities],
+) -> dict[str, int]:
+    unpublished_jobs = [
+        entity.job_version_id
+        for entity in entities
+        if entity.job_status != "published"
+    ]
+    unpublished_skills = sorted(
+        {
+            skill.resource_id
+            for entity in entities
+            for skill in entity.skills
+            if skill.status != "published"
+        }
+    )
+    if unpublished_jobs or unpublished_skills:
+        raise PipelineE2EError(
+            "抽取结果未直接发布："
+            f"job_versions={unpublished_jobs}, skills={unpublished_skills}"
+        )
+    return {
+        "published_job_versions": len(entities),
+        "published_skills": len(
+            {skill.resource_id for entity in entities for skill in entity.skills}
+        ),
+    }
 async def wait_for_job_outboxes(
     settings: Settings,
     job_ids: Sequence[str],
@@ -2137,7 +2234,7 @@ def run_pipeline(
         report.update(
             {
                 "import_attempts": import_result.attempts,
-                "entities_before_publish": [asdict(entity) for entity in entities],
+                "entities_after_extraction": [asdict(entity) for entity in entities],
                 "processing_metrics": processing_metrics,
             }
         )
@@ -2157,9 +2254,11 @@ def run_pipeline(
         identity_verification = verify_import_job_identities(entities)
         publish_entities, superseded_entities = select_publish_entities(entities)
         unique_skills = collect_unique_skills(publish_entities)
+        auto_publication = verify_extraction_auto_published(publish_entities)
         skill_metrics = build_skill_metrics(publish_entities)
         report["identity_verification"] = identity_verification
         report["skill_metrics"] = skill_metrics
+        report["auto_publication"] = auto_publication
         report["publish_selection"] = {
             "imported_entities": len(entities),
             "distinct_current_jobs": len(publish_entities),
@@ -2168,21 +2267,11 @@ def run_pipeline(
         }
         write_json(output_dir / "report.json", report)
         print(f"[skills] {format_skill_metrics(skill_metrics)}")
-        non_effective_skills = [
-            skill.resource_id
-            for skill in unique_skills
-            if skill.status != "published"
-        ]
-        non_effective_jobs = [
-            entity.job_id
-            for entity in publish_entities
-            if entity.job_status != "published"
-        ]
-        if non_effective_skills or non_effective_jobs:
-            raise PipelineE2EError(
-                "抽取结果未直接生效："
-                f"skills={non_effective_skills}, jobs={non_effective_jobs}"
-            )
+        print(
+            "[publish] JD 抽取事务已直接发布 "
+            f"jobs={auto_publication['published_job_versions']} "
+            f"skills={auto_publication['published_skills']}"
+        )
         outboxes = asyncio.run(
             wait_for_job_outboxes(
                 settings,
@@ -2191,6 +2280,29 @@ def run_pipeline(
                 poll_interval=args.poll_interval,
             )
         )
+        skill_resolution = asyncio.run(
+            wait_for_skill_resolution_tasks(
+                settings,
+                import_result.successful_tasks,
+                timeout_seconds=args.timeout_seconds,
+                poll_interval=args.poll_interval,
+            )
+        )
+        graph_outbox_drain = asyncio.run(
+            wait_for_graph_outbox_drain(
+                settings,
+                timeout_seconds=args.timeout_seconds,
+                poll_interval=args.poll_interval,
+            )
+        )
+        entities = asyncio.run(
+            load_run_entities(settings, import_result.successful_tasks)
+        )
+        identity_verification = verify_import_job_identities(entities)
+        publish_entities, superseded_entities = select_publish_entities(entities)
+        unique_skills = collect_unique_skills(publish_entities)
+        verify_extraction_auto_published(publish_entities)
+        skill_metrics = build_skill_metrics(publish_entities)
         report.update(
             {
                 "source": source,
@@ -2200,6 +2312,21 @@ def run_pipeline(
                     "review_required": False,
                 },
                 "outboxes": outboxes,
+                "skill_resolution": skill_resolution,
+                "graph_outbox_drain": graph_outbox_drain,
+                "entities_after_skill_resolution": [
+                    asdict(entity) for entity in entities
+                ],
+                "identity_verification": identity_verification,
+                "skill_metrics": skill_metrics,
+                "publish_selection": {
+                    "imported_entities": len(entities),
+                    "distinct_current_jobs": len(publish_entities),
+                    "unique_skills": len(unique_skills),
+                    "superseded_entities": [
+                        asdict(entity) for entity in superseded_entities
+                    ],
+                },
             }
         )
         # Persist the completed HTTP/worker phase before database export. This

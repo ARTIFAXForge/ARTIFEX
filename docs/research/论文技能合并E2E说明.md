@@ -1,171 +1,234 @@
 # 论文技能相似字段合并 E2E 说明
 
-`backend/tools/run_paper_skill_merge_e2e.py` 是独立的端到端验证入口。它复用
-`run_extraction_e2e.py` 的清库、导入、岗位发布、Outbox、Neo4j 同步和导出能力，
-只替换技能解析/合并阶段：停用本进程内的规则 `SkillResolutionWorker`，改用
-GSM blocking、E5/ESCO 双向召回和 LLM `EXACT` 判定。
+## 一、功能简介
 
-它不切换生产 Worker，也不修改正式技能解析实现；但会清空并写入当前配置的开发/测试
-PostgreSQL 和 Neo4j 业务数据，只能在隔离环境执行。
+`backend/tools/run_paper_skill_merge_e2e.py` 是一个独立的 ARTIFEX 端到端验证入口。
 
-## 一、真实执行流程
+它复用现有 `run_extraction_e2e.py` 的岗位导入、清洗、LLM 抽取、自动发布、Outbox、Neo4j 同步和结果导出流程，但将原有的规则技能解析 Worker 替换为论文参考实现：
 
 ```text
-读取 input_jobs.jsonl
-  ↓
-创建 E2E 输出目录
-  ↓
-清空 PostgreSQL / Neo4j 业务数据
-  ↓
-恢复默认 Organization、Workspace 和岗位领域种子
-  ↓
-启动 TestClient 与内嵌 Worker
-  ↓
-创建 DataSource，提交岗位导入任务
-  ↓
-ImportWorker 并发清洗 JD、调用 JD 抽取 LLM、写入岗位/技能/Evidence
-  ↓
-等待导入任务完成
-  ↓
-拦截 skill.resolution.requested Outbox
-  ↓
-读取 active skill profiles
-  ↓
-GSM supervised meta-blocking 剪枝技能两两组合
-  ↓
-E5 编码技能名，加载 ESCO 词表
-  ↓
-E5/ESCO 双向召回，只保留同一 ESCO URI 同时命中 A/B 的候选
-  ↓
-并发调用 LLM 判定 EXACT / RELATED / DIFFERENT
-  ↓
-仅 EXACT pair 进入并查集连通分量
-  ↓
-选择保留技能，调用 SkillRepository.merge_skills() 合并 PostgreSQL
-  ↓
-写入 skill.merged Outbox，并将 skill resolution Outbox 标记 processed
-  ↓
-导入流程读取合并后的最终技能快照
-  ↓
-发布技能和岗位版本，等待岗位 Outbox 和 GraphSyncWorker
-  ↓
-导出 PostgreSQL、Neo4j、图谱 HTML 和完整报告
+E5 embedding
+→ ESCO 双向召回
+→ ESCO URI 去重
+→ LLM 判定 EXACT / RELATED / DIFFERENT
+→ 仅 EXACT 进入技能合并
 ```
 
-关键实现位置：
+论文版 E5/ESCO/LLM 候选替换只影响当前 E2E 进程，不会切换生产 Resolver。
+抽取后自动发布、后台解析请求和整轮原子合并事务则复用公共运行时实现。
 
-- `main()`：参数校验、停用规则 Worker、嵌入原有 pipeline；
-- `_paper_candidates()`：GSM、E5/ESCO、LLM 判定和 EXACT pair 生成；
-- `_apply_paper_merges()`：并查集、数据库合并和 Outbox 状态推进；
-- `run_extraction_e2e.py::run_import_attempts()`：导入完成后等待替代的技能解析流程。
+## 二、流程
 
-## 二、GSM、E5/ESCO 和 LLM
+完整流程如下：
 
-### GSM blocking
+```text
+读取输入 JD
+  ↓
+清理 PostgreSQL / Neo4j 测试业务数据
+  ↓
+创建 DataSource 和导入任务
+  ↓
+ImportWorker 清洗 JD 并调用 LLM 抽取
+  ↓
+在抽取保存事务中直接发布 JobVersion 和关联 Skill
+  ↓
+写入 job.published / extraction.revision.changed Outbox，JD 可立即使用
+  ↓
+停用原规则 SkillResolutionWorker
+  ↓
+读取当前 PostgreSQL 技能画像
+  ↓
+根据 import task 找到本批触达的 skill
+  ↓
+只生成“本批 skill × 全部 active skill”及“本批 skill × 本批 skill”组合
+  ↓
+E5 对技能名进行 query 编码，对 ESCO 词表进行 passage 编码
+  ↓
+双向召回 ESCO 候选并按 URI 去重
+  ↓
+只保留同一 ESCO 候选同时命中 A/B 的技能对
+  ↓
+LLM 判定技能关系
+  ↓
+以完整链接约束构造 EXACT 合并簇，禁止通过未检查边做传递合并
+  ↓
+按审核状态、技能出现次数、规范名、skill_id 选择保留目标
+  ↓
+调用现有原子合并逻辑迁移别名、岗位技能关系和 Evidence
+  ↓
+写入 skill.merged Outbox
+  ↓
+GraphSyncWorker 同步 Neo4j
+  ↓
+导出 PostgreSQL、Neo4j 和 E2E 报告
+```
 
-GSM 只负责减少进入 E5/ESCO 的技能 pair 数量，不负责最终合并。它读取
-`--gsm-train-input` 和 `--gsm-train-gold`，训练轻量分类器，再按 `--gsm-top-n`、
-`--gsm-threshold` 和 `--gsm-pruning` 剪枝。
+脚本不会用技能合并阻塞 JD 发布：它先验证抽取结果已经是 `published` 并等待岗位
+发布图事件，然后在最终图谱验证前等待后台技能解析请求和 `skill.merged` 图事件完成，
+再重新读取 canonical skill ID。
 
-默认值：GSM 开启，`--gsm-top-n=20`、`--gsm-threshold=0.50`、`--gsm-pruning=topn`。
-GSM 错误删除的 pair 后续无法由 E5 或 LLM 恢复，因此必须关注 blocking recall。
+### 技能画像快照复用
 
-### E5/ESCO 召回
+如果后续只需要反复测试 E5/ESCO 候选和 LLM 判定，不需要重复导入 JD，可以在完整
+E2E 的论文合并开始前保存技能画像：
 
-对 GSM 保留的 pair，脚本使用本地 E5 模型编码技能名，从 ESCO 词表召回候选，分别
-处理 A/B 两侧，再只保留同一 ESCO URI 同时命中两侧的候选。
+```bash
+uv run python tools/run_paper_skill_merge_e2e.py pipeline -y \
+  --input input_jobs.jsonl \
+  --esco-csv /path/to/skills_en.csv \
+  --model-path /path/to/e5-large-v2 \
+  --skill-snapshot-output evaluation/paper_skill_profiles.json \
+  --llm-rerank
+```
 
-- `--top-k`：每个技能从 ESCO 召回的候选数，不是并发数；
-- `--batch-size`：E5 embedding 批大小，不是任务并发数。
+之后使用 `reuse` 模式：
 
-### LLM 技能对判定
+```bash
+uv run python tools/run_paper_skill_merge_e2e.py reuse \
+  --skill-snapshot evaluation/paper_skill_profiles.json \
+  --esco-csv /path/to/skills_en.csv \
+  --model-path /path/to/e5-large-v2 \
+  --llm-rerank
+```
 
-只对 ESCO 候选交集调用 LLM：
+快照保存的是技能 ID、名称、规范化名称、类别、状态、别名及岗位画像观察项；新生成
+的快照还保存当前 import task 触达的 `focus_skill_ids`。`reuse` 会沿用该增量范围；旧版
+快照没有这个字段时会安全回退为全量检查。
+`reuse` 模式跳过清库、DataSource、ImportWorker、JD 抽取和 PostgreSQL 合并落库，
+只复用这份技能画像运行论文候选检索与 LLM 判定；结果仍写入 `--paper-output` 和
+`--paper-report`。这样重复调试批量大小、并发数或提示词时，不会再次产生 JD 抽取开销。
 
-- `EXACT`：允许合并；
-- `RELATED`：不合并；
-- `DIFFERENT`：不合并。
+## 三、终端执行命令
 
-只有 `EXACT` pair 会进入合并。关闭 `--llm-rerank` 时，脚本会拒绝从向量召回结果
-直接写入合并。
-
-## 三、并发模型和耗时解释
-
-| 配置 | 作用 |
-|---|---|
-| `ARTIFEX_EXTRACTION_TASK_CONCURRENCY` | ImportWorker 同时处理的 JD/任务数 |
-| `ARTIFEX_LLM_CONCURRENCY` | 导入阶段 JD 抽取 LLM 全局并发上限 |
-| `ARTIFEX_DB_OPERATION_CONCURRENCY` | ImportWorker 数据库操作并发上限 |
-| `--llm-concurrency` | 论文技能 pair 判定 LLM 并发 |
-| `--batch-size` | E5 embedding 批大小 |
-
-`run_extraction_e2e.py` 的 `processing_metrics.import_duration_seconds` 从提交导入任务开始，
-一直统计到导入结果和 skill resolution Outbox 都完成。因此它不是纯 JD 抽取耗时，还包含
-本脚本的 GSM、E5/ESCO、论文 LLM 判定和 PostgreSQL 技能合并阶段。
-
-所以“导入耗时 148 秒”不能直接解释为 148 秒全部耗于 JD 抽取 LLM。应同时查看论文
-结果 JSON 的 `candidate_pair_count`、`llm.requests`、`llm.success`、`exact_pair_count`、
-`gsm.retained_pair_count` 和 `merges`。
-
-## 四、运行命令
-
-在 `backend/` 目录执行：
+在 `D:\888\ARTIFEX\backend` 目录执行：
 
 ```powershell
-$env:ARTIFEX_EXTRACTION_TASK_CONCURRENCY = "10"
-$env:ARTIFEX_LLM_CONCURRENCY = "10"
-$env:ARTIFEX_DB_OPERATION_CONCURRENCY = "5"
-
 uv run python tools/run_paper_skill_merge_e2e.py pipeline -y `
   --input input_jobs.jsonl `
   --esco-csv ..\参考项目\ESCO\skills_en.csv `
   --esco-cache evaluation\esco_e5_passages.npz `
   --model-path D:\888\embeddingModel\e5-large-v2 `
-  --batch-size 32 `
-  --top-k 10 `
-  --gsm `
-  --gsm-top-n 10 `
-  --llm-rerank `
-  --llm-concurrency 10 `
-  --llm-retries 2
+  --llm-rerank
 ```
 
-`ARTIFEX_LLM_CONCURRENCY` 和 `--llm-concurrency` 分别作用于导入抽取阶段和论文技能
-对判定阶段；同时提高会增加 API 限流、数据库连接和内存压力。数据库并发不能超过
-PostgreSQL 连接池承载范围。
+如果 JD 中包含中文技能名，可以追加翻译步骤：
 
-## 五、产物
+```powershell
+uv run python tools/run_paper_skill_merge_e2e.py pipeline -y `
+  --input input_jobs.jsonl `
+  --esco-csv ..\参考项目\ESCO\skills_en.csv `
+  --model-path D:\888\embeddingModel\e5-large-v2 `
+  --translate `
+  --llm-rerank
+```
 
-每次运行生成：
+常用参数：
+
+| 参数 | 作用 |
+| --- | --- |
+| `--esco-csv` | ESCO `skills_en.csv` 路径，必填 |
+| `--esco-cache` | ESCO passage embedding 缓存路径 |
+| `--model-path` | 本地 `e5-large-v2` 模型目录，必填 |
+| `--top-k` | 每个技能从 ESCO 召回的候选数，默认 40 |
+| `--llm-rerank` | 启用 EXACT / RELATED / DIFFERENT 判定，默认启用 |
+| `--translate` | 先调用 LLM 将中文技能名翻译为英文检索词 |
+| `--llm-concurrency` | LLM 技能对判定并发数，默认 2 |
+| `--llm-batch-size` | 一次 LLM 请求判定的技能对数量，默认读取 `ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE`，否则为 16 |
+| `--max-skills` | 全量模式限制全部技能数；增量模式限制本批 focus skill 数，默认 200 |
+| `--paper-output` | 论文合并结果输出 JSON 路径 |
+| `--skill-snapshot-output` | 完整 pipeline 在论文合并前保存技能画像快照 |
+| `--skill-snapshot` | `reuse` 模式读取的技能画像快照 |
+
+## 四、实现详情
+
+### 1. 替换边界
+
+脚本启动时只在当前 Python 进程内停用 `SkillResolutionWorker.run()`，因此原规则合并不会在本次 E2E 中抢先执行。ImportWorker、GraphSyncWorker 和其他 FastAPI 生命周期仍然正常运行。
+
+### 2. 论文逻辑复用
+
+论文逻辑直接复用 [evaluate_paper_skill_match.py](../../backend/tools/evaluate_paper_skill_match.py) 中的：
+
+- `load_esco`
+- `import_encoder`
+- `run_esco`
+- `translate_terms`
+- `classify_skill_pairs`
+
+其中只有 `classify_skill_pairs()` 返回 `EXACT` 的技能对会进入后续合并。
+
+### 3. 数据库落库
+
+合并阶段使用现有 `SkillRepository.merge_skills()`，不会自行复制底层迁移逻辑。该方法负责：
+
+- 迁移技能别名；
+- 迁移岗位技能关系；
+- 迁移 Evidence 关联；
+- 折叠同一岗位版本中的重复技能关系；
+- 将源技能标记为 `archived`；
+- 设置 `merged_into_skill_id`。
+
+每个合并簇还会写入 `skill.merged` Outbox，供 Neo4j 同步 Worker 消费。
+
+### 4. 增量候选范围
+
+生产 `SkillResolutionWorker` 和本 E2E 都会从 `skill.resolution.requested` 的
+`task_id` 出发，经 `ImportTaskItem → JobVersionSource → JobVersionSkill` 查询本批
+触达的 active skill。设全库 active skill 数为 N，本批触达数为 K，需要检查的原始
+技能对数量从 `N(N-1)/2` 降为：
 
 ```text
-outputs/pipeline-e2e/<run_id>/
+K(N-K) + K(K-1)/2
 ```
 
-主要文件：
+所以新增技能仍会和全部旧技能比较，同时新增技能之间也会比较；仅跳过与本批无关的
+旧技能之间的重复检查。任务没有关联技能时直接产生空计划。手动解析命令不提供
+`task_ids`，仍保留全量审计语义。
 
-- `report.json`：完整 E2E 报告、导入统计、Outbox、发布和图谱校验；
-- `api_transcript.json`：E2E API 调用记录；
-- `postgres/`：PostgreSQL 各表 JSONL 和 manifest；
-- `neo4j/full_graph.json`：完整图谱；
-- `neo4j/job_graphs.json`：岗位子图；
-- `neo4j/graph.html`：自包含图谱网页；
-- `neo4j/manifest.json`：节点、关系和图谱导出统计。
+首次向空库导入时通常 K=N，因此仍然需要全量比较；主要收益出现在后续增量导入。
 
-论文阶段默认产物：
+### 5. 目标技能选择
+
+一个 EXACT 连通分量中，优先保留：
+
+1. 审核状态优先级更高的技能（published、approved、needs_review、draft）；
+2. 在当前岗位画像中出现次数更多的技能；
+3. `normalized_name` 字典序更小的技能；
+4. `skill_id` 字典序更小的技能。
+
+这部分是持久化稳定性规则，不负责判断两个技能是否相似；相似性判断由论文流程负责。
+
+### 6. 进度显示和输出
+
+终端会显示：
+
+- 参数解析和 Worker 替换状态；
+- 技能画像数量；
+- E5 模型和 ESCO 加载状态；
+- 候选技能对数量；
+- LLM 成功/失败数量；
+- EXACT 数量；
+- 完整链接合并簇数量；
+- 每个 PostgreSQL 技能合并簇的暂存进度和整轮事务提交；
+- 事务提交和结果文件路径。
+
+论文阶段结果默认写入：
 
 ```text
 backend/evaluation/paper_merge_e2e_results.json
-backend/evaluation/paper_merge_e2e_report.md
 ```
 
-论文 JSON 中重点字段：`skill_count`、`pair_count`、`candidate_pair_count`、
-`exact_pair_count`、`merges`、`gsm` 和 `llm`。
+原有完整 E2E 输出仍写入：
 
-## 六、结果判读和限制
+```text
+backend/outputs/pipeline-e2e/<run_id>/
+```
 
-1. `exact_pair_count` 不等于实际合并组数量；多个 EXACT pair 可能形成一个并查集分量。
-2. `candidate_pair_count` 越少不代表越好，必须同时检查 GSM blocking recall。
-3. `EXACT` 是论文判定器的可合并结论，不代表所有业务场景都适合合并。
-4. 该入口复用了论文方法的核心候选和判定流程，不等同于论文原始实验的完整复现。
-5. 正式切换生产前仍需独立配置开关、契约、迁移、并发测试、blocking recall 验证和回滚方案。
+## 五、补充说明
+
+1. 该脚本会清空配置目标 PostgreSQL 和 Neo4j 中的业务数据，只能用于隔离的开发或测试环境。
+2. `--llm-rerank` 不建议关闭。脚本在未启用 LLM 判定时会主动拒绝写入合并，避免把向量候选误认为可合并结论。
+3. E5/ESCO 全量模式仍近似平方增长；任务增量模式按本批 focus skill 缩小组合范围，并通过 `--max-skills` 限制 focus 数量。
+4. `EXACT` 判定不代表每次运行一定发生合并；如果输入技能没有共享 ESCO 候选，或 LLM 没有判定为 EXACT，合并数可以为 0。
+5. 本脚本目前是 E2E 验证入口，不代表生产技能解析逻辑已经切换。若要正式替换生产 Worker，需要进一步把论文逻辑抽取为业务模块，并补充契约、单元测试、数据库并发测试和独立配置开关。
+6. 真实运行还需要 PostgreSQL、Neo4j、LLM API Key、ESCO CSV 和完整本地 E5 模型权重。仅通过 `ruff` 或 `py_compile` 不能证明真实服务链路可用。

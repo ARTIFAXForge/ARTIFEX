@@ -9,7 +9,14 @@ from dataclasses import dataclass
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
-from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.import_task import ImportTaskItem
+from artifex.models.job import (
+    Job,
+    JobSkillEvidence,
+    JobVersion,
+    JobVersionSkill,
+    JobVersionSource,
+)
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_resolver import SkillObservation, SkillProfile
 
@@ -165,6 +172,30 @@ class SkillResolutionRepository:
     async def try_lock_run(self) -> bool:
         """Hold the cross-process run lock until this transaction ends."""
         return bool(await self._session.scalar(_TRY_LOCK_SKILL_RESOLUTION_RUN))
+
+    async def skill_ids_for_import_tasks(
+        self,
+        task_ids: Sequence[str],
+    ) -> frozenset[str]:
+        """Return skills touched by job versions sourced from import tasks."""
+        normalized_task_ids = {task_id for task_id in task_ids if task_id}
+        if not normalized_task_ids:
+            return frozenset()
+        skill_ids = await self._session.scalars(
+            select(JobVersionSkill.skill_id)
+            .join(
+                JobVersionSource,
+                JobVersionSource.job_version_id == JobVersionSkill.job_version_id,
+            )
+            .join(
+                ImportTaskItem,
+                ImportTaskItem.raw_posting_id == JobVersionSource.raw_posting_id,
+            )
+            .where(ImportTaskItem.task_id.in_(normalized_task_ids))
+            .distinct()
+            .order_by(JobVersionSkill.skill_id)
+        )
+        return frozenset(str(skill_id) for skill_id in skill_ids.all())
 
     async def load_profiles(
         self,

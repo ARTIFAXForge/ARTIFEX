@@ -16,13 +16,21 @@
 该命令会写入常规的 ``outputs/pipeline-e2e`` 产物，并在 ``evaluation/`` 下
 写入论文合并结果。与原始 E2E 一样，它会破坏性地修改已配置的开发环境
 PostgreSQL 和 Neo4j 业务数据。
+
+首次完整运行可在论文合并前保存 JD 技能画像，后续只测试论文候选和 LLM
+判定时复用快照，不再清库、导入或解析 JD：
+
+    uv run python tools/run_paper_skill_merge_e2e.py reuse \
+        --skill-snapshot evaluation/paper_skill_profiles.json \
+        --esco-csv ... --model-path ... --llm-rerank
+
+``reuse`` 模式不会修改 PostgreSQL；它用于快速重复测试论文合并阶段。
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import importlib
@@ -31,12 +39,13 @@ import json
 import os
 from pathlib import Path
 import sys
-from typing import Any, Sequence
+from typing import AbstractSet, Any, Sequence
 
 from sqlalchemy import select
 
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
+from artifex.ontology.skill_resolver import SkillObservation
 from artifex.storage.postgres import create_postgres_engine, create_postgres_session_factory
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRepository
@@ -47,8 +56,17 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ESCO_CACHE = ROOT / "evaluation" / "esco_e5_passages.npz"
 DEFAULT_PAPER_OUTPUT = ROOT / "evaluation" / "paper_merge_e2e_results.json"
 DEFAULT_PAPER_REPORT = ROOT / "evaluation" / "paper_merge_e2e_report.md"
+SKILL_SNAPSHOT_FORMAT = "artifex-paper-skill-profile-snapshot-v1"
 DEFAULT_GSM_TRAIN_INPUT = ROOT.parent / "测试集" / "dev_input.jsonl"
 DEFAULT_GSM_TRAIN_GOLD = ROOT.parent / "测试集" / "dev_gold.jsonl"
+DEFAULT_LLM_BATCH_SIZE = 16
+LLM_BATCH_SIZE_ENV = "ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE"
+_SKILL_STATUS_PRIORITY = {
+    "published": 4,
+    "approved": 3,
+    "needs_review": 2,
+    "draft": 1,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +80,7 @@ class PaperOptions:
     llm_rerank: bool
     translate: bool
     llm_concurrency: int
+    llm_batch_size: int
     llm_retries: int
     output: Path
     report: Path
@@ -73,6 +92,21 @@ class PaperOptions:
     gsm_threshold: float
     gsm_pruning: str
     gsm_merge_gold: Path | None
+    skill_snapshot: Path | None
+    skill_snapshot_output: Path | None
+
+
+@dataclass(frozen=True, slots=True)
+class SkillSnapshotProfile:
+    """Serializable skill profile used by the paper-only reuse mode."""
+
+    skill_id: str
+    name: str
+    normalized_name: str
+    category: str
+    status: str
+    aliases: tuple[str, ...] = ()
+    observations: tuple[SkillObservation, ...] = ()
 
 
 _OPTIONS: PaperOptions | None = None
@@ -124,6 +158,17 @@ def _env_value(values: dict[str, str], key: str, default: str = "") -> str:
     return str(os.environ.get(key) or values.get(key) or default)
 
 
+def _llm_batch_size_from_env(values: dict[str, str]) -> int:
+    raw = _env_value(values, LLM_BATCH_SIZE_ENV, str(DEFAULT_LLM_BATCH_SIZE))
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise SystemExit(f"{LLM_BATCH_SIZE_ENV} must be an integer") from exc
+    if not 1 <= value <= 32:
+        raise SystemExit(f"{LLM_BATCH_SIZE_ENV} must be between 1 and 32")
+    return value
+
+
 def _validate_paper_inputs(options: PaperOptions) -> None:
     if not options.esco_csv.is_file():
         raise SystemExit(f"ESCO CSV 不存在: {options.esco_csv}")
@@ -146,15 +191,233 @@ def _validate_paper_inputs(options: PaperOptions) -> None:
             )
 
 
+def _serialize_skill_profile(profile: Any) -> dict[str, Any]:
+    return {
+        "skill_id": str(profile.skill_id),
+        "name": str(profile.name),
+        "normalized_name": str(profile.normalized_name),
+        "category": str(profile.category),
+        "status": str(profile.status),
+        "aliases": [str(alias) for alias in profile.aliases],
+        "observations": [
+            {
+                "job_version_id": str(observation.job_version_id),
+                "field_name": str(observation.field_name),
+                "title": str(observation.title),
+                "evidence_ids": sorted(str(item) for item in observation.evidence_ids),
+            }
+            for observation in profile.observations
+        ],
+    }
+
+
+def _write_skill_snapshot(
+    path: Path,
+    profiles: Sequence[Any],
+    *,
+    source: dict[str, Any],
+    focus_skill_ids: AbstractSet[str] | None = None,
+) -> None:
+    payload = {
+        "format": SKILL_SNAPSHOT_FORMAT,
+        "created_at": datetime.now(UTC).isoformat(),
+        "source": source,
+        "skill_count": len(profiles),
+        "focus_skill_ids": (
+            None if focus_skill_ids is None else sorted(focus_skill_ids)
+        ),
+        "skills": [_serialize_skill_profile(profile) for profile in profiles],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _progress("JD 技能画像快照已保存", f"path={path} skill_count={len(profiles)}")
+
+
+def _load_skill_snapshot(path: Path) -> tuple[SkillSnapshotProfile, ...]:
+    if not path.is_file():
+        raise FileNotFoundError(f"技能画像快照不存在: {path}")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"技能画像快照不是有效 JSON: {path}") from exc
+    if not isinstance(payload, dict) or payload.get("format") != SKILL_SNAPSHOT_FORMAT:
+        raise ValueError(
+            f"技能画像快照格式不匹配: expected={SKILL_SNAPSHOT_FORMAT} path={path}"
+        )
+    raw_skills = payload.get("skills")
+    if not isinstance(raw_skills, list) or not raw_skills:
+        raise ValueError(f"技能画像快照没有 skills 列表: {path}")
+
+    profiles: list[SkillSnapshotProfile] = []
+    seen_ids: set[str] = set()
+    seen_names: set[str] = set()
+    for index, raw_skill in enumerate(raw_skills, 1):
+        if not isinstance(raw_skill, dict):
+            raise ValueError(f"技能画像快照第 {index} 项不是对象")
+        skill_id = str(raw_skill.get("skill_id", "")).strip()
+        name = str(raw_skill.get("name", "")).strip()
+        normalized_name = str(raw_skill.get("normalized_name", "")).strip()
+        if not skill_id or not name or not normalized_name:
+            raise ValueError(f"技能画像快照第 {index} 项缺少 skill_id/name/normalized_name")
+        if skill_id in seen_ids:
+            raise ValueError(f"技能画像快照包含重复 skill_id: {skill_id}")
+        if name in seen_names:
+            raise ValueError(f"技能画像快照包含重复技能名: {name}")
+        seen_ids.add(skill_id)
+        seen_names.add(name)
+
+        raw_aliases = raw_skill.get("aliases", [])
+        if not isinstance(raw_aliases, list):
+            raise ValueError(f"技能画像快照第 {index} 项 aliases 不是列表")
+        raw_observations = raw_skill.get("observations", [])
+        if not isinstance(raw_observations, list):
+            raise ValueError(f"技能画像快照第 {index} 项 observations 不是列表")
+        observations: list[SkillObservation] = []
+        for observation_index, raw_observation in enumerate(raw_observations, 1):
+            if not isinstance(raw_observation, dict):
+                raise ValueError(
+                    f"技能 {skill_id} 的第 {observation_index} 个 observation 不是对象"
+                )
+            evidence_ids = raw_observation.get("evidence_ids", [])
+            if not isinstance(evidence_ids, list):
+                raise ValueError(
+                    f"技能 {skill_id} 的第 {observation_index} 个 evidence_ids 不是列表"
+                )
+            observations.append(
+                SkillObservation(
+                    job_version_id=str(raw_observation.get("job_version_id", "")),
+                    field_name=str(raw_observation.get("field_name", "")),
+                    title=str(raw_observation.get("title", "")),
+                    evidence_ids=frozenset(str(item) for item in evidence_ids),
+                )
+            )
+        profiles.append(
+            SkillSnapshotProfile(
+                skill_id=skill_id,
+                name=name,
+                normalized_name=normalized_name,
+                category=str(raw_skill.get("category", "")),
+                status=str(raw_skill.get("status", "")),
+                aliases=tuple(str(alias) for alias in raw_aliases),
+                observations=tuple(observations),
+            )
+        )
+    return tuple(profiles)
+
+
+def _load_snapshot_focus_skill_ids(
+    path: Path,
+    profiles: Sequence[Any],
+) -> frozenset[str] | None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if "focus_skill_ids" not in payload or payload["focus_skill_ids"] is None:
+        return None
+    raw_focus_skill_ids = payload["focus_skill_ids"]
+    if not isinstance(raw_focus_skill_ids, list) or any(
+        not isinstance(skill_id, str) or not skill_id
+        for skill_id in raw_focus_skill_ids
+    ):
+        raise ValueError(f"技能画像快照 focus_skill_ids 不是有效字符串列表: {path}")
+    focus_skill_ids = frozenset(raw_focus_skill_ids)
+    profile_ids = {str(profile.skill_id) for profile in profiles}
+    unknown = focus_skill_ids - profile_ids
+    if unknown:
+        raise ValueError(
+            "技能画像快照 focus_skill_ids 包含未知技能: "
+            + ", ".join(sorted(unknown))
+        )
+    return focus_skill_ids
+
+
+def _focused_index_pairs(
+    profiles: Sequence[Any],
+    focus_skill_ids: AbstractSet[str] | None,
+) -> list[tuple[int, int]]:
+    profile_ids = {str(profile.skill_id) for profile in profiles}
+    if focus_skill_ids is not None:
+        unknown = set(focus_skill_ids) - profile_ids
+        if unknown:
+            raise ValueError(
+                "focus_skill_ids contain unknown active skills: "
+                + ", ".join(sorted(unknown))
+            )
+    return [
+        (left_index, right_index)
+        for left_index, left in enumerate(profiles)
+        for right_index, right in enumerate(
+            profiles[left_index + 1 :],
+            left_index + 1,
+        )
+        if focus_skill_ids is None
+        or left.skill_id in focus_skill_ids
+        or right.skill_id in focus_skill_ids
+    ]
+
+
+def _prune_gsm_pairs(
+    gsm: Any,
+    pairs: Sequence[Any],
+    probabilities: Sequence[float],
+    term_count: int,
+    top_n: int,
+    threshold: float,
+    mode: str,
+    *,
+    focus_indexes: AbstractSet[int] | None,
+) -> set[int]:
+    if focus_indexes is None:
+        return gsm.prune(
+            pairs,
+            probabilities,
+            term_count,
+            top_n,
+            threshold,
+            mode,
+        )
+
+    retained = {
+        index
+        for index, score in enumerate(probabilities)
+        if mode in {"threshold", "both"} and score >= threshold
+    }
+    if mode not in {"topn", "both"}:
+        return retained
+
+    per_focus: dict[int, list[int]] = {
+        index: [] for index in sorted(focus_indexes)
+    }
+    for pair_index, pair in enumerate(pairs):
+        if pair.left in per_focus:
+            per_focus[pair.left].append(pair_index)
+        if pair.right in per_focus:
+            per_focus[pair.right].append(pair_index)
+    for indexes in per_focus.values():
+        indexes.sort(key=lambda index: (-probabilities[index], index))
+        retained.update(indexes[:top_n])
+    return retained
+
+
 async def _paper_candidates(
     module: Any,
     profiles: tuple[Any, ...],
     options: PaperOptions,
+    *,
+    focus_skill_ids: AbstractSet[str] | None = None,
 ) -> tuple[list[tuple[str, str]], dict[str, Any]]:
-    _progress("技能快照读取完成", f"active_skills={len(profiles)}")
-    if len(profiles) > options.max_skills:
+    focus_count = None if focus_skill_ids is None else len(focus_skill_ids)
+    scope = "full" if focus_skill_ids is None else "task_incremental"
+    guarded_skill_count = len(profiles) if focus_count is None else focus_count
+    _progress(
+        "技能快照读取完成",
+        f"active_skills={len(profiles)} scope={scope} focus_skills={focus_count}",
+    )
+    if guarded_skill_count > options.max_skills:
         raise RuntimeError(
-            f"active skill count {len(profiles)} exceeds --max-skills={options.max_skills}; "
+            f"{scope} skill count {guarded_skill_count} exceeds "
+            f"--max-skills={options.max_skills}; "
             "refuse an accidental quadratic E5 run"
         )
     names = [profile.name for profile in profiles]
@@ -163,11 +426,30 @@ async def _paper_candidates(
             "active skills contain duplicate display names; paper E2E refuses "
             "to map LLM rows back to ambiguous skill IDs"
         )
+    index_pairs = _focused_index_pairs(profiles, focus_skill_ids)
+    full_pair_count = len(profiles) * (len(profiles) - 1) // 2
+    scope_metrics = {
+        "skill_count": len(profiles),
+        "focus_skill_count": focus_count,
+        "resolution_scope": scope,
+        "full_pair_count": full_pair_count,
+        "evaluated_pair_count": len(index_pairs),
+    }
     gsm_metrics: dict[str, Any] = {"enabled": False}
+    if not index_pairs:
+        _progress("候选技能对生成完成", "pair_count=0")
+        return [], {
+            **scope_metrics,
+            "pair_count": 0,
+            "candidate_pair_count": 0,
+            "exact_pair_count": 0,
+            "gsm": gsm_metrics,
+        }
+
     retained_pair_indexes: set[int] | None = None
     if options.gsm_enabled:
         gsm = _load_gsm_module()
-        all_pairs = gsm.full_pairs(len(names))
+        evaluated_pairs = [gsm.Pair(left, right) for left, right in index_pairs]
         train_rows = gsm.load_jsonl(options.gsm_train_input)
         train_gold = gsm.load_gold(options.gsm_train_gold)
         train_terms = gsm.unique_terms(train_rows)
@@ -186,15 +468,26 @@ async def _paper_candidates(
             if gsm.pair_key(row.left, row.right) in train_index
         ]
         model = gsm.train_logistic(train_features[train_indexes], train_labels)
-        features = gsm.build_features(names, all_pairs)
+        features = gsm.build_features(names, evaluated_pairs)
         probabilities = gsm.predict(features, model)
-        retained_pair_indexes = gsm.prune(
-            all_pairs,
+        focus_indexes = (
+            None
+            if focus_skill_ids is None
+            else frozenset(
+                index
+                for index, profile in enumerate(profiles)
+                if profile.skill_id in focus_skill_ids
+            )
+        )
+        retained_pair_indexes = _prune_gsm_pairs(
+            gsm,
+            evaluated_pairs,
             probabilities,
             len(names),
             options.gsm_top_n,
             options.gsm_threshold,
             options.gsm_pruning,
+            focus_indexes=focus_indexes,
         )
         gsm_metrics = {
             "enabled": True,
@@ -202,38 +495,50 @@ async def _paper_candidates(
             "train_input": str(options.gsm_train_input),
             "train_gold": str(options.gsm_train_gold),
             "matched_train_gold": matched_train,
-            "full_pair_count": len(all_pairs),
+            "full_pair_count": len(evaluated_pairs),
+            "global_full_pair_count": full_pair_count,
             "retained_pair_count": len(retained_pair_indexes),
-            "reduction_ratio": 1 - len(retained_pair_indexes) / len(all_pairs)
-            if all_pairs
+            "reduction_ratio": 1
+            - len(retained_pair_indexes) / len(evaluated_pairs)
+            if evaluated_pairs
             else 0.0,
             "pruning": {
                 "mode": options.gsm_pruning,
                 "top_n": options.gsm_top_n,
                 "threshold": options.gsm_threshold,
+                "top_n_scope": (
+                    "all_skills"
+                    if focus_skill_ids is None
+                    else "focus_skills"
+                ),
             },
         }
         if options.gsm_merge_gold is not None:
             gsm_metrics["gold_evaluation"] = gsm.evaluate(
-                all_pairs,
+                evaluated_pairs,
                 retained_pair_indexes,
                 names,
                 gsm.load_gold(options.gsm_merge_gold),
             )
 
     cases = [
-        module.Case(f"{left.skill_id}:{right.skill_id}", left.name, right.name, False)
-        for index, left in enumerate(profiles)
-        for right in profiles[index + 1 :]
+        module.Case(
+            f"{profiles[left].skill_id}:{profiles[right].skill_id}",
+            profiles[left].name,
+            profiles[right].name,
+            False,
+        )
+        for left, right in index_pairs
     ]
     if retained_pair_indexes is not None:
         cases = [cases[index] for index in sorted(retained_pair_indexes)]
     if not cases:
         _progress("候选技能对生成完成", "pair_count=0")
         return [], {
-            "skill_count": len(profiles),
-            "pair_count": len(profiles) * (len(profiles) - 1) // 2,
+            **scope_metrics,
+            "pair_count": 0,
             "candidate_pair_count": 0,
+            "exact_pair_count": 0,
             "gsm": gsm_metrics,
         }
 
@@ -287,7 +592,11 @@ async def _paper_candidates(
     if options.llm_rerank and rows:
         if not api_key:
             raise RuntimeError("--llm-rerank requires ARTIFEX_LLM_API_KEY")
-        _progress("开始 LLM 技能对判定", f"pair_count={len(rows)} concurrency={options.llm_concurrency}")
+        _progress(
+            "开始 LLM 技能对判定",
+            f"pair_count={len(rows)} concurrency={options.llm_concurrency} "
+            f"batch_size={options.llm_batch_size}",
+        )
         stats = await module.classify_skill_pairs(
             rows,
             base_url=base_url,
@@ -295,6 +604,7 @@ async def _paper_candidates(
             model_name=model_name,
             concurrency=options.llm_concurrency,
             retries=options.llm_retries,
+            batch_size=options.llm_batch_size,
         )
         _progress("LLM 技能对判定完成", f"success={stats['success']} failed={stats['failed']}")
     else:
@@ -312,7 +622,7 @@ async def _paper_candidates(
     ]
     _progress("论文合并决策生成完成", f"exact_pair_count={len(exact_pairs)}")
     return exact_pairs, {
-        "skill_count": len(profiles),
+        **scope_metrics,
         "pair_count": len(cases),
         "candidate_pair_count": len(rows),
         "exact_pair_count": len(exact_pairs),
@@ -323,12 +633,83 @@ async def _paper_candidates(
     }
 
 
+def _pair_key(left_skill_id: str, right_skill_id: str) -> tuple[str, str]:
+    return tuple(sorted((left_skill_id, right_skill_id)))
+
+
+def _complete_link_groups(
+    skill_ids: AbstractSet[str],
+    exact_pairs: Sequence[tuple[str, str]],
+) -> tuple[tuple[str, ...], ...]:
+    """Build merge groups without inferring unchecked transitive edges."""
+    pair_set: set[tuple[str, str]] = set()
+    for left, right in exact_pairs:
+        if left == right or left not in skill_ids or right not in skill_ids:
+            raise ValueError(f"invalid EXACT skill pair: {left} / {right}")
+        pair_set.add(_pair_key(left, right))
+
+    parent = {skill_id: skill_id for skill_id in skill_ids}
+    members = {skill_id: {skill_id} for skill_id in skill_ids}
+
+    def find(skill_id: str) -> str:
+        root = skill_id
+        while parent[root] != root:
+            root = parent[root]
+        while parent[skill_id] != skill_id:
+            previous = parent[skill_id]
+            parent[skill_id] = root
+            skill_id = previous
+        return root
+
+    for left, right in sorted(pair_set):
+        left_root = find(left)
+        right_root = find(right)
+        if left_root == right_root:
+            continue
+        if not all(
+            _pair_key(left_member, right_member) in pair_set
+            for left_member in members[left_root]
+            for right_member in members[right_root]
+        ):
+            continue
+        preferred_root = min(left_root, right_root)
+        other_root = right_root if preferred_root == left_root else left_root
+        parent[other_root] = preferred_root
+        members[preferred_root] |= members.pop(other_root)
+
+    return tuple(
+        sorted(
+            (
+                tuple(sorted(group))
+                for group in members.values()
+                if len(group) > 1
+            ),
+            key=lambda group: group,
+        )
+    )
+
+
+def _paper_canonical_key(profile: Any) -> tuple[int, int, str, str]:
+    return (
+        -_SKILL_STATUS_PRIORITY.get(str(profile.status), 0),
+        -len(profile.observations),
+        str(profile.normalized_name),
+        str(profile.skill_id),
+    )
+
+
 def _write_paper_report(path: Path, result: dict[str, Any]) -> None:
     gsm = result.get("gsm") or {"enabled": False}
     lines = [
         "# Paper skill merge E2E",
         "",
+        f"- Execution mode: `{result.get('mode', 'pipeline')}`",
+        f"- Skill snapshot: `{result.get('skill_snapshot', '')}`",
         f"- Active skills: `{result.get('skill_count', 0)}`",
+        f"- Resolution scope: `{result.get('resolution_scope', 'full')}`",
+        f"- Focus skills: `{result.get('focus_skill_count', '')}`",
+        f"- Global full pairs: `{result.get('full_pair_count', 0)}`",
+        f"- Scope pairs before GSM: `{result.get('evaluated_pair_count', 0)}`",
         f"- Pair count sent to paper retrieval: `{result.get('pair_count', 0)}`",
         f"- ESCO candidate pairs: `{result.get('candidate_pair_count', 0)}`",
         f"- EXACT pairs: `{result.get('exact_pair_count', 0)}`",
@@ -383,42 +764,50 @@ async def _apply_paper_merges(settings: Any, task_id: str) -> dict[str, Any]:
     factory = create_postgres_session_factory(engine, workspace_id=DEFAULT_WORKSPACE_ID)
     try:
         async with factory() as session:
-            profiles = await SkillResolutionRepository(session).load_profiles()
-        _progress("技能画像加载完成", f"active_skills={len(profiles)}")
+            resolution_repository = SkillResolutionRepository(session)
+            profiles = await resolution_repository.load_profiles()
+            focus_skill_ids = (
+                await resolution_repository.skill_ids_for_import_tasks((task_id,))
+            )
+        active_skill_ids = {profile.skill_id for profile in profiles}
+        focus_skill_ids = frozenset(focus_skill_ids & active_skill_ids)
+        _progress(
+            "技能画像加载完成",
+            f"active_skills={len(profiles)} focus_skills={len(focus_skill_ids)}",
+        )
+        if _OPTIONS.skill_snapshot_output is not None and profiles:
+            _write_skill_snapshot(
+                _OPTIONS.skill_snapshot_output,
+                profiles,
+                source={
+                    "mode": "pipeline",
+                    "task_id": task_id,
+                    "workspace_id": DEFAULT_WORKSPACE_ID,
+                },
+                focus_skill_ids=focus_skill_ids,
+            )
         pairs, metrics = await _paper_candidates(
-            _load_paper_module(), profiles, _OPTIONS
+            _load_paper_module(),
+            profiles,
+            _OPTIONS,
+            focus_skill_ids=focus_skill_ids,
         )
         profile_by_id = {profile.skill_id: profile for profile in profiles}
-        parent: dict[str, str] = {profile.skill_id: profile.skill_id for profile in profiles}
-
-        def find(value: str) -> str:
-            while parent[value] != value:
-                parent[value] = parent[parent[value]]
-                value = parent[value]
-            return value
-
-        for left, right in pairs:
-            left_root, right_root = find(left), find(right)
-            if left_root != right_root:
-                parent[right_root] = left_root
-        _progress("技能并查集合并完成", f"exact_pairs={len(pairs)}")
-        groups: dict[str, list[str]] = defaultdict(list)
-        for skill_id in parent:
-            groups[find(skill_id)].append(skill_id)
+        groups = _complete_link_groups(set(profile_by_id), pairs)
+        _progress(
+            "技能完整链接合并完成",
+            f"exact_pairs={len(pairs)} groups={len(groups)}",
+        )
 
         merges: list[dict[str, Any]] = []
         async with factory() as session:
             repository = SkillRepository(session)
             outbox = OutboxRepository(session)
-            for members in groups.values():
-                if len(members) < 2:
-                    continue
+            for members in groups:
                 target = min(
                     members,
-                    key=lambda skill_id: (
-                        -len(profile_by_id[skill_id].observations),
-                        profile_by_id[skill_id].normalized_name,
-                        skill_id,
+                    key=lambda skill_id: _paper_canonical_key(
+                        profile_by_id[skill_id]
                     ),
                 )
                 sources = sorted(skill_id for skill_id in members if skill_id != target)
@@ -464,7 +853,18 @@ async def _apply_paper_merges(settings: Any, task_id: str) -> dict[str, Any]:
                 )
             await session.commit()
         _progress("技能合并事务提交完成", f"merge_count={len(merges)}")
-        result = {"task_id": task_id, "status": "processed", **metrics, "merges": merges}
+        result = {
+            "task_id": task_id,
+            "status": "processed",
+            "mode": "pipeline",
+            "skill_snapshot": (
+                str(_OPTIONS.skill_snapshot_output)
+                if _OPTIONS.skill_snapshot_output is not None
+                else ""
+            ),
+            **metrics,
+            "merges": merges,
+        }
         _OPTIONS.output.parent.mkdir(parents=True, exist_ok=True)
         _OPTIONS.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         _write_paper_report(_OPTIONS.report, result)
@@ -473,6 +873,58 @@ async def _apply_paper_merges(settings: Any, task_id: str) -> dict[str, Any]:
         return result
     finally:
         await engine.dispose()
+
+
+async def _run_skill_snapshot_reuse() -> int:
+    assert _OPTIONS is not None
+    if _OPTIONS.skill_snapshot is None:
+        raise SystemExit("reuse 模式必须通过 --skill-snapshot 提供技能画像快照")
+    if _OPTIONS.skill_snapshot_output is not None:
+        raise SystemExit("reuse 模式不能同时使用 --skill-snapshot-output")
+
+    started = datetime.now(UTC)
+    profiles = _load_skill_snapshot(_OPTIONS.skill_snapshot)
+    focus_skill_ids = _load_snapshot_focus_skill_ids(
+        _OPTIONS.skill_snapshot,
+        profiles,
+    )
+    _progress(
+        "复用 JD 技能画像快照",
+        f"path={_OPTIONS.skill_snapshot} active_skills={len(profiles)} "
+        f"focus_skills={None if focus_skill_ids is None else len(focus_skill_ids)}",
+    )
+    pairs, metrics = await _paper_candidates(
+        _load_paper_module(),
+        profiles,
+        _OPTIONS,
+        focus_skill_ids=focus_skill_ids,
+    )
+    result = {
+        "format": "artifex-paper-skill-merge-reuse-v1",
+        "mode": "skill_snapshot_reuse",
+        "status": "succeeded",
+        "started_at": started.isoformat(),
+        "finished_at": datetime.now(UTC).isoformat(),
+        "skill_snapshot": str(_OPTIONS.skill_snapshot),
+        "persistence": {
+            "applied": False,
+            "reason": "reuse 模式只复用 JD 技能画像并测试论文候选/LLM 判定，不修改 PostgreSQL",
+        },
+        **metrics,
+        "merges": [],
+        "exact_pair_count": len(pairs),
+    }
+    _OPTIONS.output.parent.mkdir(parents=True, exist_ok=True)
+    _OPTIONS.output.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _write_paper_report(_OPTIONS.report, result)
+    _progress(
+        "技能快照复用测试完成",
+        f"exact_pair_count={len(pairs)} output={_OPTIONS.output}",
+    )
+    return 0
 
 
 async def _disabled_rule_worker(self: Any) -> None:
@@ -486,15 +938,36 @@ def _parse_args(argv: Sequence[str]) -> tuple[PaperOptions, list[str]]:
     parser.add_argument("--esco-csv", type=Path, required=True)
     parser.add_argument("--esco-cache", type=Path, default=DEFAULT_ESCO_CACHE)
     parser.add_argument("--model-path", type=Path, required=True)
-    parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--device", choices=("cpu", "gpu"), default="cpu")
+    parser.add_argument("--batch-size", type=int, default=8, help="E5 embedding batch size")
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "mps", "gpu"),
+        default="cpu",
+        help="E5 inference device; use mps on Apple Silicon or gpu with CUDA",
+    )
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--llm-rerank", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--translate", action="store_true")
     parser.add_argument("--llm-concurrency", type=int, default=2)
+    parser.add_argument(
+        "--llm-batch-size",
+        type=int,
+        default=_llm_batch_size_from_env(_read_env(ROOT / ".env")),
+        help=f"LLM pair batch size; defaults to {LLM_BATCH_SIZE_ENV} or 16",
+    )
     parser.add_argument("--llm-retries", type=int, default=2)
     parser.add_argument("--paper-output", type=Path, default=DEFAULT_PAPER_OUTPUT)
     parser.add_argument("--paper-report", type=Path, default=DEFAULT_PAPER_REPORT)
+    parser.add_argument(
+        "--skill-snapshot",
+        type=Path,
+        help="reuse 模式读取的 JD 技能画像快照；不会再次导入或解析 JD",
+    )
+    parser.add_argument(
+        "--skill-snapshot-output",
+        type=Path,
+        help="pipeline 模式在论文合并前保存的 JD 技能画像快照",
+    )
     parser.add_argument("--max-skills", type=int, default=200)
     parser.add_argument(
         "--gsm",
@@ -509,8 +982,14 @@ def _parse_args(argv: Sequence[str]) -> tuple[PaperOptions, list[str]]:
     parser.add_argument("--gsm-pruning", choices=("topn", "threshold", "both"), default="topn")
     parser.add_argument("--gsm-merge-gold", type=Path)
     options, pipeline_args = parser.parse_known_args(list(argv))
-    if options.batch_size < 1 or options.top_k < 1 or options.llm_concurrency < 1 or options.llm_retries < 0:
-        parser.error("batch/top-k/concurrency must be positive and retries must be non-negative")
+    if (
+        options.batch_size < 1
+        or options.top_k < 1
+        or options.llm_concurrency < 1
+        or not 1 <= options.llm_batch_size <= 32
+        or options.llm_retries < 0
+    ):
+        parser.error("batch/top-k/concurrency/llm-batch-size must be positive and retries must be non-negative")
     if options.max_skills < 2:
         parser.error("--max-skills must be at least 2")
     if options.gsm_top_n < 1 or not 0 <= options.gsm_threshold <= 1:
@@ -520,6 +999,7 @@ def _parse_args(argv: Sequence[str]) -> tuple[PaperOptions, list[str]]:
         model_path=options.model_path.resolve(), batch_size=options.batch_size,
         device=options.device, top_k=options.top_k, llm_rerank=options.llm_rerank,
         translate=options.translate, llm_concurrency=options.llm_concurrency,
+        llm_batch_size=options.llm_batch_size,
         llm_retries=options.llm_retries, output=options.paper_output.resolve(),
         report=options.paper_report.resolve(),
         max_skills=options.max_skills,
@@ -530,6 +1010,12 @@ def _parse_args(argv: Sequence[str]) -> tuple[PaperOptions, list[str]]:
         gsm_threshold=options.gsm_threshold,
         gsm_pruning=options.gsm_pruning,
         gsm_merge_gold=options.gsm_merge_gold.resolve() if options.gsm_merge_gold else None,
+        skill_snapshot=options.skill_snapshot.resolve() if options.skill_snapshot else None,
+        skill_snapshot_output=(
+            options.skill_snapshot_output.resolve()
+            if options.skill_snapshot_output
+            else None
+        ),
     ), pipeline_args
 
 
@@ -539,6 +1025,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     _validate_paper_inputs(_OPTIONS)
     _progress("论文模型、ESCO 和 LLM 配置校验完成")
     _progress("参数解析完成")
+    if pipeline_args and pipeline_args[0] == "reuse":
+        if len(pipeline_args) != 1:
+            raise SystemExit("reuse 模式不接受 pipeline 的输入参数")
+        _progress("开始执行技能画像快照复用测试（跳过 JD 导入与解析）")
+        return int(asyncio.run(_run_skill_snapshot_reuse()))
     if pipeline_args and pipeline_args[0] == "pipeline":
         pipeline_args = pipeline_args[1:]
     elif pipeline_args and pipeline_args[0] != "--input":

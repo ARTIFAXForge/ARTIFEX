@@ -146,6 +146,13 @@ def print_plan(plan: SkillResolutionPlan) -> None:
         )
 
 
+def _llm_plan_incomplete(plan: SkillResolutionPlan) -> bool:
+    return bool(
+        plan.metrics.llm_failed_batch_count
+        or plan.metrics.llm_budget_skipped_pair_count
+    )
+
+
 def write_report(
     path: Path,
     plan: SkillResolutionPlan,
@@ -218,26 +225,30 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
                     return 2
                 plan = await build_plan(session_factory, resolver, reviewer)
             print_plan(plan)
-            if not confirm_apply(database_name, len(plan.clusters)):
+            if _llm_plan_incomplete(plan):
+                outcomes = ()
+                mode = "apply_deferred"
+            elif not confirm_apply(database_name, len(plan.clusters)):
                 print("确认内容不匹配，操作已取消。")
                 return 1
-            async with run_lock.try_acquire() as lease:
-                if lease is None:
-                    print(
-                        "确认后另一个技能解析任务已开始，"
-                        "本次未执行过期计划。",
-                        file=sys.stderr,
+            else:
+                async with run_lock.try_acquire() as lease:
+                    if lease is None:
+                        print(
+                            "确认后另一个技能解析任务已开始，"
+                            "本次未执行过期计划。",
+                            file=sys.stderr,
+                        )
+                        return 2
+                    outcomes = await execute_plan(
+                        session_factory,
+                        resolver,
+                        plan.clusters,
+                        apply=True,
+                        reviews=plan.reviews,
+                        run_lease=lease,
                     )
-                    return 2
-                outcomes = await execute_plan(
-                    session_factory,
-                    resolver,
-                    plan.clusters,
-                    apply=True,
-                    reviews=plan.reviews,
-                    run_lease=lease,
-                )
-            mode = "apply"
+                mode = "apply"
         else:
             async with run_lock.try_acquire() as lease:
                 if lease is None:
@@ -249,7 +260,10 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
                     return 2
                 plan = await build_plan(session_factory, resolver, reviewer)
                 print_plan(plan)
-                if args.apply:
+                if args.apply and _llm_plan_incomplete(plan):
+                    outcomes = ()
+                    mode = "apply_deferred"
+                elif args.apply:
                     outcomes = await execute_plan(
                         session_factory,
                         resolver,
@@ -276,11 +290,14 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
         )
         failed = sum(outcome.status == "failed" for outcome in outcomes)
         if args.apply:
-            print(f"已提交 {succeeded} 个技能合并簇；失败 {failed} 个。")
+            if mode == "apply_deferred":
+                print("LLM 计划尚未完整，本次未写入任何技能合并。")
+            else:
+                print(f"已原子提交 {succeeded} 个技能合并簇；失败 {failed} 个。")
         else:
             print(
                 f"dry-run 已验证 {succeeded} 个技能合并簇、失败 {failed} 个，"
-                "每簇均已回滚且未提交技能业务行或 Outbox；"
+                "整轮事务已回滚且未提交技能业务行或 Outbox；"
                 "如启用 LLM，合法复核结果会幂等提交到指纹缓存；"
                 "PostgreSQL 自增序列可能前移，Neo4j 未修改。"
             )
@@ -298,8 +315,8 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
         llm_budget_skipped = plan.metrics.llm_budget_skipped_pair_count
         if llm_failed_batches:
             print(
-                "LLM 复核存在失败批次，本次只保留成功缓存和"
-                "已重校验结果；请在服务恢复后重试。",
+                "LLM 复核存在失败批次，本次只保留成功缓存，"
+                "未写入任何技能合并；请在服务恢复后重试。",
                 file=sys.stderr,
             )
         if llm_budget_skipped:

@@ -361,11 +361,17 @@ LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读
 每个导入 task 首次进入 `succeeded` 或 `failed` 时，会在同一 PostgreSQL
 事务中写入 `skill.resolution.requested` Outbox 事件；事务提交后立即唤醒技能解析
 Worker，轮询则负责进程崩溃后的持久化补偿。多个已结束 task 会合并为一次全局
-解析；解析运行期间结束的新 task 保持 `pending`，当前轮完成后自动补跑。
+解析；Worker 通过 `ImportTaskItem -> JobVersionSource -> JobVersionSkill` 求出这些
+task 触达的 focus skill，只生成 focus 与全部 active skill、以及 focus 之间的候选，
+不重复检查与本批无关的旧 skill 对。解析运行期间结束的新 task 保持 `pending`，
+当前轮完成后自动补跑。手工 CLI 不传 task ID，仍执行全量审计。
 Worker 用专用 PostgreSQL connection 持有 session advisory lock，但取得锁后立即结束
-事务；领取请求、逐簇合并和最终标记分别使用短 Session。等待 LLM 时没有活动
-AsyncSession、数据库事务或 Outbox 行锁，取消后请求保持 `pending` 可重放。
-LLM 超时、服务端错误或结构化输出不合法时，已成功的批次仍保留，但本轮
+事务；领取请求、整轮原子合并和最终标记分别使用短 Session。等待 LLM 时没有活动
+AsyncSession、数据库事务或 Outbox 行锁，取消后请求保持 `pending` 可重放。所有簇
+会先在同一个事务中重新校验和暂存，只有整轮成功才一次 `commit()`；任一簇失败时
+整轮回滚，不会留下部分合并。
+LLM 超时、服务端错误或结构化输出不合法时，已成功的判定缓存仍保留，但本轮不会
+写入任何技能合并，
 Outbox 请求不会标记为 `processed`；它会按上述退避配置重试，并在重读
 profile 后重新校验 review 指纹和合并簇。
 合法结果会先写入 `skill_pair_reviews` 指纹缓存；因此部分批次失败时，重试只会
@@ -388,8 +394,13 @@ profile 后重新校验 review 指纹和合并簇。
 | `ARTIFEX_GRAPH_SYNC_RETRY_BASE_SECONDS` | 指数退避的初始秒数 | `2` |
 | `ARTIFEX_GRAPH_SYNC_RETRY_MAX_SECONDS` | 单次退避上限秒数 | `300` |
 
-应用启动时会同时启动导入 Worker、技能解析 Worker 和图同步 Worker。岗位发布请求只在同一个
-PostgreSQL 事务中更新岗位并写入 `outbox_events`；图同步 Worker 随后执行幂等
+应用启动时会同时启动导入 Worker、技能解析 Worker 和图同步 Worker。导入 Worker
+保存成功抽取结果时，会在同一个 PostgreSQL 事务中把当前 JobVersion、Job 和关联的
+未合并 Skill 直接设为 `published`，同时写入 `job.published` /
+`extraction.revision.changed` Outbox；ImportTask 终态只负责追加后台
+`skill.resolution.requested`，不会阻塞已发布 JD。手工岗位发布请求同样只在
+PostgreSQL 事务中更新岗位并写入 `outbox_events`；
+图同步 Worker 随后执行幂等
 Neo4j 投影。它不是请求内的跨库两次提交，因此 Neo4j 暂时不可用时不会回滚已经
 成功发布的 PostgreSQL 事实数据。图同步会在短 PostgreSQL 事务内写入
 `locked_by`、`locked_until` 和 `attempt_count` 后释放行锁，再读取权威快照并调用
@@ -1013,10 +1024,11 @@ uv run python tools/build_graph.py --replace
 ### 全链路自动化测试与数据库导出
 
 在 `backend/` 目录执行下面一条命令，会走真实的
-`DataSource -> JD 导入 -> LLM 抽取 -> 技能与岗位审核发布 -> Outbox ->
+`DataSource -> JD 导入 -> LLM 抽取并自动发布 -> Outbox ->
 Neo4j` 链路。每个导入 task 终态后，脚本会先等待
-`skill.resolution.requested` 处理完成，再读取并发布最终技能 ID，避免自动归并与
-审核发布之间出现旧 ID 竞态。每次运行都会在目标确认后先复用 `clear_graph.py` 和
+Job 发布 Outbox，证明抽取结果没有等待 skill merge；之后才等待后台
+`skill.resolution.requested` 和它产生的 `skill.merged` 图事件，再重新读取最终
+canonical skill ID 做图谱验证。每次运行都会在目标确认后先复用 `clear_graph.py` 和
 `clear_database.py`，依次清空 Neo4j 业务图与 PostgreSQL 业务表；Schema、约束、
 索引及 migration 记录会保留。清理完成后，脚本重新写入代码中硬编码的 31 个领域，
 不读取 YAML；成功后把 PostgreSQL 全部 ORM 表导出为逐表 JSONL，并把 Neo4j 全图
@@ -1181,7 +1193,9 @@ uv run uvicorn artifex.main:app --reload
 6. 只把最终 `EXACT` 簇交给现有技能合并事务。
 
 正常运行时不需要手工调用脚本：ImportTask 终态 Outbox 会自动触发应用内的
-技能解析 Worker，并直接应用重新校验后的合并簇。自动 Worker 与本脚本共用
+技能解析 Worker；JD 与技能在抽取保存事务中已经发布，后台解析不会阻塞导入完成。
+只有完整计划（包括 LLM 分页）结束后，Worker 才在一个事务内应用全部重新校验后的
+合并簇。自动 Worker 与本脚本共用
 `skill-resolution-run` PostgreSQL advisory lock，因此多进程、多副本以及手工
 CLI 同一时刻最多只有一轮全局技能解析。HTTP `POST /skills/merge` 也必须取得
 这把锁；自动解析运行期间会返回 `409 SKILL_MERGE_IN_PROGRESS`，从而保证手工
@@ -1204,7 +1218,8 @@ complete-link 修复，事务内不会再次等待 LLM。
 `llm_budget_skipped`（仅因单轮 pair 预算而跳过的对），避免把预算截断误报为全部已复核。
 只要 `llm_budget_skipped > 0`，当前 Outbox 请求就会保持 `pending` 并延迟续跑，
 不消耗失败重试次数。在 profile 快照稳定时，已持久化结果使后续轮次单调处理
-下一页，不会让高分非 `EXACT` 候选反复占满前 64 个名额。持续导入可能改变
+下一页，不会让高分非 `EXACT` 候选反复占满前 64 个名额；分页或失败批次存在时
+不会提前写入任何合并。持续导入可能改变
 profile 指纹，因此每个 Outbox 请求默认最多续跑 16 页；到达上限仍未排空时，
 请求进入 `failed` 并记录 `SkillResolutionLLMContinuationLimitError`，而不是无限消耗额度。
 
@@ -1223,8 +1238,8 @@ uv run python tools/resolve_skills.py --dry-run \
 
 如需对比纯确定性基线，可显式增加 `--no-llm-review`；正常自动 Worker 默认启用复核。
 
-预演会逐簇实际调用别名迁移、岗位关系折叠、Evidence 迁移、审计和 Outbox
-写入逻辑，随后立即回滚，不提交技能、别名、岗位关系、Evidence、审计或 Outbox
+预演会在一个事务中逐簇实际调用别名迁移、岗位关系折叠、Evidence 迁移、审计和
+Outbox 写入逻辑，随后整轮回滚，不提交技能、别名、岗位关系、Evidence、审计或 Outbox
 业务行；PostgreSQL 自增序列可能正常前移。但默认启用 LLM 时，新的合法复核结果
 会提前幂等提交到 `skill_pair_reviews` 缓存，以避免下一次预演或自动任务重复消耗
 token；若需要完全无 LLM 缓存写入的纯确定性基线，使用 `--no-llm-review`。
@@ -1239,9 +1254,10 @@ uv run python tools/resolve_skills.py --apply \
 ```
 
 应用时每个簇都会重新读取当前上下文并重新判定；技能集合、规范目标或 EXACT
-关系发生变化时会拒绝过期计划。每个簇使用独立事务，复用
-`SkillService.merge_skills()`，因此别名、岗位关系、Evidence、归档状态、审计日志
-和 `skill.merged` Outbox 事件保持一致。`--yes` 仅供已经核对数据库目标的受控
+关系发生变化时会拒绝过期计划。全部簇复用同一个事务中的
+`SkillService.merge_skills()`，最终只提交一次，因此别名、岗位关系、Evidence、
+归档状态、审计日志和所有 `skill.merged` Outbox 要么一起成功，要么一起回滚。
+`--yes` 仅供已经核对数据库目标的受控
 自动任务使用。
 
 ## 目录结构

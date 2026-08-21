@@ -171,6 +171,58 @@ def test_resolver_prefers_published_canonical_over_shorter_draft_name() -> None:
     assert cluster.target_skill_id == "skill_microsoft_excel"
 
 
+def test_resolver_incremental_scope_keeps_focus_old_and_focus_focus_pairs() -> None:
+    profiles = [
+        make_profile("Excel", skill_id="skill_old_excel"),
+        make_profile("Microsoft Excel", skill_id="skill_old_ms_excel"),
+        make_profile("JSON Web Token", skill_id="skill_old_jwt"),
+        make_profile(
+            "jsonwebtoken",
+            skill_id="skill_focus_jsonwebtoken",
+            aliases=("JSON Web Token",),
+        ),
+        make_profile(
+            "JSON Web Token (JWT)",
+            skill_id="skill_focus_jwt",
+        ),
+    ]
+    focus_skill_ids = frozenset(
+        {"skill_focus_jsonwebtoken", "skill_focus_jwt"}
+    )
+
+    plan = JointOpenWorldSkillResolver().resolve(
+        profiles,
+        focus_skill_ids=focus_skill_ids,
+    )
+
+    decision_pairs = {
+        frozenset((decision.left_skill_id, decision.right_skill_id))
+        for decision in plan.decisions
+    }
+    assert all(pair & focus_skill_ids for pair in decision_pairs)
+    assert frozenset(
+        {"skill_old_excel", "skill_old_ms_excel"}
+    ) not in decision_pairs
+    assert frozenset(
+        {"skill_old_jwt", "skill_focus_jsonwebtoken"}
+    ) in decision_pairs
+    assert frozenset(
+        {"skill_focus_jsonwebtoken", "skill_focus_jwt"}
+    ) in decision_pairs
+    assert plan.metrics.skill_count == 5
+    assert plan.metrics.full_pair_count == 10
+    assert plan.metrics.focus_skill_count == 2
+    assert plan.metrics.evaluated_pair_count == 7
+
+
+def test_resolver_rejects_unknown_incremental_focus_skill() -> None:
+    with pytest.raises(ValueError, match="unknown active skills"):
+        JointOpenWorldSkillResolver().resolve(
+            [make_profile("Excel", skill_id="skill_excel")],
+            focus_skill_ids=frozenset({"skill_missing"}),
+        )
+
+
 def test_resolver_keeps_scope_extensions_independent() -> None:
     shared_fields = ("data_engineering",) * 3
     profiles = [

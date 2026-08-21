@@ -28,6 +28,8 @@ DEFAULT_MODEL = Path(r"D:\888\embeddingModel\e5-large-v2")
 TRANSLATION_FALLBACKS = {
     "数控机床操作": "CNC machine operation",
 }
+DEFAULT_LLM_BATCH_SIZE = 16
+LLM_BATCH_SIZE_ENV = "ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE"
 
 
 @dataclass(frozen=True)
@@ -193,7 +195,12 @@ def char_similarity(left: str, right: str) -> float:
         return 1.0
     if not a or not b:
         return 0.0
-    grams = lambda x: {x[i : i + 2] for i in range(max(0, len(x) - 1))} or {x}
+    def grams(value: str) -> set[str]:
+        return {
+            value[index : index + 2]
+            for index in range(max(0, len(value) - 1))
+        } or {value}
+
     ga, gb = grams(a), grams(b)
     return len(ga & gb) / len(ga | gb)
 
@@ -247,10 +254,22 @@ def import_encoder(
         tokenizer = AutoTokenizer.from_pretrained(str(model_path), local_files_only=True)
         model = AutoModel.from_pretrained(str(model_path), local_files_only=True)
         model.eval()
-        torch_device = "cuda" if device == "gpu" else "cpu"
+        if device == "gpu":
+            torch_device = "cuda"
+        elif device == "mps":
+            torch_device = "mps"
+        else:
+            torch_device = "cpu"
         if torch_device == "cuda" and not torch.cuda.is_available():
             raise RuntimeError(
                 "--device gpu was requested, but CUDA is unavailable in the current Python/Torch environment"
+            )
+        if torch_device == "mps" and (
+            not hasattr(torch.backends, "mps")
+            or not torch.backends.mps.is_available()
+        ):
+            raise RuntimeError(
+                "--device mps was requested, but MPS is unavailable in the current Python/Torch environment"
             )
         model.to(torch_device)
     except Exception as exc:
@@ -316,6 +335,83 @@ def env_value(values: dict[str, str], key: str, default: str = "") -> str:
     return str(__import__("os").environ.get(key) or values.get(key) or default)
 
 
+def llm_batch_size_from_env(path: Path = ROOT / ".env") -> int:
+    raw = env_value(
+        read_env(path),
+        LLM_BATCH_SIZE_ENV,
+        str(DEFAULT_LLM_BATCH_SIZE),
+    )
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{LLM_BATCH_SIZE_ENV} must be an integer") from exc
+    if not 1 <= value <= 32:
+        raise ValueError(f"{LLM_BATCH_SIZE_ENV} must be between 1 and 32")
+    return value
+
+
+def _build_llm_batch_prompt(rows: list[dict[str, Any]]) -> str:
+    pair_blocks: list[str] = []
+    for row in rows:
+        candidate_text = "\n".join(
+            f"- {item['name']} (retrieved_for: {item['retrieved_for']})"
+            for item in row["candidates"]
+        ) or "- NO_CANDIDATE"
+        pair_blocks.append(
+            f"Case ID: {row['case_id']}\n"
+            f"Skill A: {row['left']}\n"
+            f"Skill B: {row['right']}\n"
+            "ESCO candidates independently retrieved for A or B (deduplicated):\n"
+            f"{candidate_text}"
+        )
+    return (
+        "You decide whether each pair of skill fields can be merged.\n"
+        "Classify every case independently.\n\n"
+        + "\n\n---\n\n".join(pair_blocks)
+        + "\n\nClassify each relationship using exactly one label:\n"
+        "EXACT = same skill and safe to merge; RELATED = similar or same family but not safe to merge; "
+        "DIFFERENT = different skills. Only EXACT may be suggested for merging.\n"
+        'Return JSON only with this exact shape: '
+        '{"items":[{"case_id":"...","relation":"EXACT|RELATED|DIFFERENT",'
+        '"reason":"short reason"}]}\n'
+        "Return exactly one item for every Case ID and no other items."
+    )
+
+
+def _parse_llm_batch_response(
+    content: str, rows: list[dict[str, Any]]
+) -> dict[str, tuple[str, str]]:
+    payload = json.loads(content)
+    if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+        raise ValueError("LLM response must contain an items array")
+    expected_ids = {str(row["case_id"]) for row in rows}
+    parsed: dict[str, tuple[str, str]] = {}
+    for item in payload["items"]:
+        if not isinstance(item, dict):
+            raise ValueError("LLM batch item must be an object")
+        case_id = str(item.get("case_id", "")).strip()
+        relation = str(item.get("relation", "")).strip().upper()
+        if case_id not in expected_ids:
+            raise ValueError(f"LLM response contains an unknown case_id: {case_id}")
+        if case_id in parsed:
+            raise ValueError(f"LLM response contains duplicate case_id: {case_id}")
+        if relation not in {"EXACT", "RELATED", "DIFFERENT"}:
+            raise ValueError("relation must be EXACT, RELATED, or DIFFERENT")
+        parsed[case_id] = (relation, str(item.get("reason", "")).strip())
+    if set(parsed) != expected_ids:
+        missing = sorted(expected_ids - set(parsed))
+        raise ValueError(f"LLM response is missing case_id values: {missing}")
+    return parsed
+
+
+def _apply_llm_result(row: dict[str, Any], relation: str, reason: str) -> None:
+    row["llm_relation"] = relation
+    row["merge_suggested"] = relation == "EXACT"
+    row["predicted"] = relation == "EXACT"
+    row["llm_reason"] = reason
+    row["llm_status"] = "ok"
+
+
 async def classify_skill_pairs(
     rows: list[dict[str, Any]],
     *,
@@ -324,37 +420,39 @@ async def classify_skill_pairs(
     model_name: str,
     concurrency: int,
     retries: int,
+    batch_size: int | None = None,
 ) -> dict[str, int]:
     if not api_key:
         raise RuntimeError("DeepSeek API key is missing; set ARTIFEX_LLM_API_KEY or --api-key")
+    if batch_size is None:
+        batch_size = llm_batch_size_from_env()
+    if not 1 <= batch_size <= 32:
+        raise ValueError("batch_size must be between 1 and 32")
+    case_ids = [str(row.get("case_id", "")).strip() for row in rows]
+    if any(not case_id for case_id in case_ids) or len(set(case_ids)) != len(case_ids):
+        raise ValueError("LLM batch classification requires unique non-empty case_id values")
     try:
         from openai import AsyncOpenAI
     except Exception as exc:
         raise RuntimeError(f"openai package is required for --llm-rerank: {exc}") from exc
     client = AsyncOpenAI(api_key=api_key, base_url=base_url.rstrip("/"), max_retries=0, timeout=90)
     semaphore = asyncio.Semaphore(max(1, concurrency))
-    stats = {"eligible": len(rows), "success": 0, "failed": 0, "requests": 0}
+    batches = [rows[start : start + batch_size] for start in range(0, len(rows), batch_size)]
+    stats = {
+        "eligible": len(rows),
+        "success": 0,
+        "failed": 0,
+        "requests": 0,
+        "batch_count": len(batches),
+        "batch_size": batch_size,
+    }
     completed = 0
     completed_lock = asyncio.Lock()
 
-    async def classify(row: dict[str, Any]) -> None:
+    async def classify_batch(batch: list[dict[str, Any]]) -> None:
         nonlocal completed
-        candidate_text = "\n".join(
-            f"- {item['name']} (retrieved_for: {item['retrieved_for']})"
-            for item in row["candidates"]
-        ) or "- NO_CANDIDATE"
-        prompt = (
-            "You decide whether two skill fields can be merged.\n"
-            f"Skill A: {row['left']}\n"
-            f"Skill B: {row['right']}\n\n"
-            "ESCO candidates independently retrieved for A or B (deduplicated):\n"
-            f"{candidate_text}\n\n"
-            "Classify the relationship using exactly one label:\n"
-            "EXACT = same skill and safe to merge; RELATED = similar or same family but not safe to merge; "
-            "DIFFERENT = different skills. Only EXACT may be suggested for merging.\n"
-            'Return JSON only with this exact shape: {"relation":"EXACT|RELATED|DIFFERENT",'
-            '"merge_suggested":true,"reason":"short reason"}'
-        )
+        prompt = _build_llm_batch_prompt(batch)
+        last_error = ""
         async with semaphore:
             for attempt in range(retries + 1):
                 stats["requests"] += 1
@@ -367,36 +465,44 @@ async def classify_skill_pairs(
                         ],
                         temperature=0,
                         response_format={"type": "json_object"},
-                        max_tokens=512,
+                        max_tokens=max(512, min(4096, 128 * len(batch))),
                     )
                     content = completion.choices[0].message.content or "{}"
-                    payload = json.loads(content)
-                    relation = str(payload.get("relation", "")).strip().upper()
-                    if relation not in {"EXACT", "RELATED", "DIFFERENT"}:
-                        raise ValueError("relation must be EXACT, RELATED, or DIFFERENT")
-                    row["llm_relation"] = relation
-                    row["merge_suggested"] = relation == "EXACT"
-                    row["predicted"] = relation == "EXACT"
-                    row["llm_reason"] = str(payload.get("reason", "")).strip()
-                    row["llm_status"] = "ok"
-                    stats["success"] += 1
+                    parsed = _parse_llm_batch_response(content, batch)
+                    for row in batch:
+                        relation, reason = parsed[str(row["case_id"])]
+                        _apply_llm_result(row, relation, reason)
+                    stats["success"] += len(batch)
                     async with completed_lock:
-                        completed += 1
+                        completed += len(batch)
                         stage_progress(completed, len(rows), "DeepSeek 技能对重排")
                     return
                 except Exception as exc:
-                    row["llm_error"] = f"attempt {attempt + 1}: {type(exc).__name__}: {exc}"[:1000]
-            row["llm_relation"] = "UNKNOWN"
-            row["merge_suggested"] = False
-            row["predicted"] = False
-            row["llm_status"] = "failed"
-            stats["failed"] += 1
-            async with completed_lock:
-                completed += 1
-                stage_progress(completed, len(rows), "DeepSeek 技能对重排")
+                    last_error = f"attempt {attempt + 1}: {type(exc).__name__}: {exc}"[:1000]
 
-    await asyncio.gather(*(classify(row) for row in rows))
-    await client.close()
+        if len(batch) > 1:
+            midpoint = len(batch) // 2
+            await asyncio.gather(
+                classify_batch(batch[:midpoint]),
+                classify_batch(batch[midpoint:]),
+            )
+            return
+
+        row = batch[0]
+        row["llm_relation"] = "UNKNOWN"
+        row["merge_suggested"] = False
+        row["predicted"] = False
+        row["llm_status"] = "failed"
+        row["llm_error"] = last_error
+        stats["failed"] += 1
+        async with completed_lock:
+            completed += 1
+            stage_progress(completed, len(rows), "DeepSeek 技能对重排")
+
+    try:
+        await asyncio.gather(*(classify_batch(batch) for batch in batches))
+    finally:
+        await client.close()
     return stats
 
 
@@ -605,8 +711,8 @@ def main() -> int:
     parser.add_argument("--model-path", type=Path, default=DEFAULT_MODEL, help="local Rose/e5-large-v2 directory containing config.json and weights")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument(
-        "--device", choices=("cpu", "gpu"), default="cpu",
-        help="E5 inference device; default cpu; gpu requires CUDA-enabled PyTorch",
+        "--device", choices=("cpu", "mps", "gpu"), default="cpu",
+        help="E5 inference device; mps uses Apple Silicon acceleration; gpu requires CUDA-enabled PyTorch",
     )
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--output", type=Path, default=ROOT / "evaluation" / "paper_skill_match_results.json")
@@ -618,14 +724,25 @@ def main() -> int:
     parser.add_argument("--api-key", default="", help="override ARTIFEX_LLM_API_KEY")
     parser.add_argument("--llm-model", default="", help="override ARTIFEX_LLM_MODEL")
     parser.add_argument("--llm-concurrency", type=int, default=2)
+    parser.add_argument(
+        "--llm-batch-size",
+        type=int,
+        default=None,
+        help=f"LLM pair batch size; defaults to {LLM_BATCH_SIZE_ENV}=16",
+    )
     parser.add_argument("--llm-retries", type=int, default=2)
     args = parser.parse_args()
+    try:
+        if args.llm_batch_size is None:
+            args.llm_batch_size = llm_batch_size_from_env(args.env_file)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.top_k < 1:
         parser.error("--top-k must be positive")
     if args.batch_size < 1:
         parser.error("--batch-size must be positive")
-    if args.llm_concurrency < 1 or args.llm_retries < 0:
-        parser.error("--llm-concurrency must be positive and --llm-retries must be non-negative")
+    if args.llm_concurrency < 1 or not 1 <= args.llm_batch_size <= 32 or args.llm_retries < 0:
+        parser.error("--llm-concurrency/llm-batch-size must be positive and --llm-retries must be non-negative")
     if args.jsonl and args.dataset != DEFAULT_DATASET:
         parser.error("use either --dataset or --jsonl, not both")
     is_jsonl = args.jsonl is not None
@@ -688,6 +805,7 @@ def main() -> int:
             model_name=llm_model,
             concurrency=args.llm_concurrency,
             retries=args.llm_retries,
+            batch_size=args.llm_batch_size,
         ))
         result["llm_classifier"] = {
             "provider": "deepseek", "model": llm_model,

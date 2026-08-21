@@ -462,6 +462,11 @@ class JobService:
         )
         self._repository.add_version(version)
         await self._repository.flush()
+        if self._outbox_repository is not None:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
+            )
         return version
 
     async def update_note(

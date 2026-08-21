@@ -1007,7 +1007,7 @@ def make_worker_components(
             job_name="高级机器学习工程师",
             definition="负责机器学习模型研发。",
             confidence=0.93,
-            review_status="draft",
+            review_status="published",
         )
     )
     job_skill_repository = MagicMock(spec=JobSkillRepository)
@@ -1017,7 +1017,7 @@ def make_worker_components(
             name="Python",
             normalized_name="python",
             category="software_development",
-            status="draft",
+            status="published",
         )
     )
     job_skill_repository.attach_mock(AsyncMock(), "flush")
