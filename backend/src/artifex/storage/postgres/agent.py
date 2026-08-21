@@ -39,6 +39,41 @@ _MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
 
 
+async def _invalidate_waiting_actions_for_run(
+    session: AsyncSession,
+    *,
+    workspace_id: str,
+    run_id: str,
+    now: datetime,
+) -> tuple[str, ...]:
+    """Invalidate every still-pending Action while the Run lock is held.
+
+    Cancellation and attempt settlement both lock the Run before entering this
+    helper.  Locking the matching Action rows here makes the pending Action
+    boundary part of the same transaction, so an HTTP cancellation cannot
+    leave a durable ``waiting_decision`` row behind a terminal Run.
+    """
+
+    result = await session.scalars(
+        select(AgentActionRequest)
+        .where(
+            AgentActionRequest.workspace_id == workspace_id,
+            AgentActionRequest.run_id == run_id,
+            AgentActionRequest.status == AgentActionStatus.WAITING_DECISION.value,
+        )
+        .order_by(AgentActionRequest.created_at, AgentActionRequest.action_id)
+        .with_for_update()
+    )
+    actions = tuple(result.all())
+    invalidated: list[str] = []
+    for action in actions:
+        action.status = AgentActionStatus.INVALIDATED.value
+        action.row_version += 1
+        action.updated_at = now
+        invalidated.append(action.action_id)
+    return tuple(invalidated)
+
+
 class AgentRunLeaseIntegrityError(RuntimeError):
     """A Run cannot be fenced because its required control rows are incomplete."""
 
@@ -480,12 +515,44 @@ class AgentControlRepository:
             available_from_sequence=available_from_sequence,
         )
 
+    async def invalidate_waiting_actions_for_run(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        now: datetime,
+    ) -> tuple[str, ...]:
+        """Invalidate pending ActionRequests in this control transaction."""
+
+        return await _invalidate_waiting_actions_for_run(
+            self._session,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            now=now,
+        )
+
 
 class AgentRunLeaseRepository:
     """Coordinate durable Run ownership without committing worker transactions."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def invalidate_waiting_actions_for_run(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        now: datetime,
+    ) -> tuple[str, ...]:
+        """Invalidate pending Actions under the current Run settlement lock."""
+
+        return await _invalidate_waiting_actions_for_run(
+            self._session,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            now=now,
+        )
 
     async def probe_schema_readiness(self) -> bool:
         """Read-only proof that the current Agent runtime schema is installed."""
@@ -896,6 +963,13 @@ class AgentRunLeaseRepository:
             locked,
             outcome=actual_outcome,
         )
+        invalidated_action_ids: tuple[str, ...] = ()
+        if actual_outcome is AgentAttemptOutcome.CANCELLED:
+            invalidated_action_ids = await self.invalidate_waiting_actions_for_run(
+                workspace_id=workspace_id,
+                run_id=run_id,
+                now=locked.database_now,
+            )
         _apply_attempt_settlement(
             locked,
             outcome=actual_outcome,
@@ -916,6 +990,7 @@ class AgentRunLeaseRepository:
             pending_action=pending_action,
             checkpoint_head_version=checkpoint_head_version,
             final_response=final_response,
+            invalidated_action_ids=invalidated_action_ids,
         )
         _clear_run_lease(locked.lease)
         return AgentAttemptSettlementResult(
@@ -1364,6 +1439,7 @@ class AgentRunLeaseRepository:
         pending_action: Mapping[str, Any] | None,
         checkpoint_head_version: int | None,
         final_response: str | None,
+        invalidated_action_ids: tuple[str, ...] = (),
     ) -> None:
         """Persist the user-visible boundary under the settlement row locks.
 
@@ -1426,6 +1502,8 @@ class AgentRunLeaseRepository:
             payload["error_code"] = locked.run.error_code
         if locked.run.terminal_reason is not None:
             payload["terminal_reason"] = locked.run.terminal_reason
+        if invalidated_action_ids:
+            payload["invalidated_action_ids"] = list(invalidated_action_ids)
         await self._append_boundary_event(
             locked,
             event_type=event_type_by_outcome[outcome].value,

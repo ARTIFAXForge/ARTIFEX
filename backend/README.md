@@ -844,6 +844,19 @@ README 或测试报告。
 uv run uvicorn artifex.main:app --reload
 ```
 
+如果需要一次性验收“应用 lifespan + Agent Worker + 真实 HTTP/WebSocket”，可以让
+验收工具自动启动并回收一个独立 API 进程。它默认只启动 Agent Worker，避免导入、图谱
+等无关 Worker 干扰；它不会自动执行迁移或初始化 checkpoint 表：
+
+```bash
+uv run python tools/run_agent_e2e.py --write --confirm-write
+```
+
+`--write` 会在指定 Workspace 留下 Session、Run、Message 和事件，并调用配置的 Agent
+LLM；脚本会等待 `run.started`，因此 Run 创建成功同时证明 checkpoint、Run lease 和
+Agent Worker 已经通过启动就绪检查。只想验证服务和 HTTP/WebSocket 读路径时，省略
+`--write` 即可。
+
 先检查基础服务和依赖：
 
 ```bash
@@ -909,6 +922,15 @@ uv run python tools/test_agent_api.py \
   --write \
   --confirm-write \
   --exercise-input
+```
+
+在已经手工启动 API 的情况下，也可以直接给现有脚本增加 Worker 领取检查：
+
+```bash
+uv run python tools/test_agent_api.py \
+  --write \
+  --confirm-write \
+  --exercise-worker
 ```
 
 测试脚本不会自动清理写入的 Session、Run 或事件；请只在专用开发 Workspace 执行写入
