@@ -35,6 +35,16 @@ from artifex.agent.tools.jobs import (
     SearchJobsToolOutput,
     bind_job_search_tool,
 )
+from artifex.agent.tools.web_search import (
+    OfflineWebSearchProvider,
+    WEB_SEARCH_TOOL,
+    WebSearchProvider,
+    WebSearchResult,
+    WebSearchToolInput,
+    WebSearchToolOutput,
+    bind_web_search_tool,
+    build_web_search_provider,
+)
 from artifex.agent.tools.matching import (
     CreateMatchToolInput,
     CreateMatchToolOutput,
@@ -61,6 +71,12 @@ __all__ = [
     "GenerateJobGraphToolOutput",
     "SearchJobsToolInput",
     "SearchJobsToolOutput",
+    "OfflineWebSearchProvider",
+    "WEB_SEARCH_TOOL",
+    "WebSearchProvider",
+    "WebSearchResult",
+    "WebSearchToolInput",
+    "WebSearchToolOutput",
     "ImportJobPostingsToolInput",
     "ImportJobPostingsToolOutput",
     "JobPostingImportItemInput",
@@ -87,5 +103,7 @@ __all__ = [
     "build_tool_spec",
     "bind_job_search_tool",
     "bind_emerging_candidates_tool",
+    "bind_web_search_tool",
+    "build_web_search_provider",
     "invocation_signature",
 ]

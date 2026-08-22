@@ -593,6 +593,27 @@ def test_settings_read_runtime_environment(
     assert settings.agent_worker_enabled is False
 
 
+def test_agent_websearch_defaults_to_offline_and_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    clear_agent_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.agent_websearch_enabled is True
+    assert settings.agent_websearch_provider == "offline"
+    assert settings.agent_websearch_timeout_seconds > 0
+    assert settings.agent_websearch_duckduckgo_base_url.startswith("https://")
+
+
 def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -203,6 +203,15 @@ class Settings(BaseSettings):
     agent_checkpoint_connect_timeout_seconds: float = Field(default=30.0, gt=0)
     agent_checkpoint_probe_timeout_seconds: float = Field(default=5.0, gt=0)
     agent_checkpoint_close_timeout_seconds: float = Field(default=5.0, gt=0)
+    # Agent web search Tool（`web.search@1`）只读数据源配置。默认 offline 保证
+    # 离线可复现、无需网络与外部密钥；切换 duckduckgo 才发起真实外网搜索。
+    agent_websearch_enabled: bool = True
+    agent_websearch_provider: Literal["offline", "duckduckgo"] = "offline"
+    agent_websearch_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
+    agent_websearch_duckduckgo_base_url: str = Field(
+        default="https://html.duckduckgo.com/",
+        min_length=1,
+    )
     ocr_max_num_pages: int = Field(default=50, ge=1, le=1000)
     ocr_max_pixels_per_page: int = Field(
         default=25_000_000,
