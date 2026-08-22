@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -25,17 +24,20 @@ from artifex.agent.contracts import (
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.web_search import (
-    DuckDuckGoWebSearchProvider,
-    OfflineWebSearchProvider,
-    SSRFBlockedError,
     WEB_SEARCH_TOOL,
     WebSearchResult,
     WebSearchToolInput,
     bind_web_search_tool,
-    build_web_search_provider,
-    resolve_all_public_ips,
 )
 from artifex.identity.permissions import Permission
+from artifex.websearch import (
+    DuckDuckGoSearchProvider,
+    OfflineSearchProvider,
+    SSRFBlockedError,
+    SearchHit,
+    WebSearchService,
+    resolve_all_public_ips,
+)
 
 
 def test_web_search_tool_freezes_r0_read_only_safe_contract() -> None:
@@ -86,11 +88,15 @@ def test_web_search_result_url_must_be_public_http_and_credential_free() -> None
 
 
 def test_offline_provider_is_deterministic_and_bounded() -> None:
-    provider = OfflineWebSearchProvider()
-    output = asyncio.run(
-        provider.search(query="AI 工程师 市场", max_results=3)
-    )
-    assert provider.name == "offline"
+    async def _run():
+        service = WebSearchService(OfflineSearchProvider())
+        try:
+            return await service.search("AI 工程师 市场", max_results=3)
+        finally:
+            await service.close()
+
+    output = asyncio.run(_run())
+    assert output.provider == "offline"
     assert len(output.results) == 3
     assert output.results[0].rank == 1
     assert output.results[0].source == "offline"
@@ -99,60 +105,48 @@ def test_offline_provider_is_deterministic_and_bounded() -> None:
 
 def test_offline_provider_honors_corpus_and_truncation() -> None:
     canned = (
-        WebSearchResult(
+        SearchHit(
             title="辛词", url="https://example.net/a", snippet="s", source="canon", rank=1
         ),
-        WebSearchResult(
+        SearchHit(
             title="辛词二", url="https://example.net/b", snippet="s", source="canon", rank=2
         ),
     )
-    provider = OfflineWebSearchProvider({"ai 工程师": canned})
-    bounded = asyncio.run(provider.search(query="AI 工程师", max_results=1))
+    async def _run():
+        service = WebSearchService(OfflineSearchProvider({"ai 工程师": canned}))
+        try:
+            return await service.search("AI 工程师", max_results=1)
+        finally:
+            await service.close()
+
+    bounded = asyncio.run(_run())
     assert bounded.truncated is True
     assert len(bounded.results) == 1
     assert bounded.results[0].rank == 1
 
 
-def test_build_web_search_provider_selects_offline_by_default_and_duckduckgo(
-) -> None:
-    settings = _stub_settings(
-        agent_websearch_enabled=True,
-        agent_websearch_provider="offline",
-    )
-    assert isinstance(build_web_search_provider(settings), OfflineWebSearchProvider)
-
-    settings = _stub_settings(
-        agent_websearch_enabled=True,
-        agent_websearch_provider="duckduckgo",
-    )
-    assert isinstance(
-        build_web_search_provider(settings), DuckDuckGoWebSearchProvider
-    )
-
-    settings = _stub_settings(
-        agent_websearch_enabled=False,
-        agent_websearch_provider="duckduckgo",
-    )
-    assert isinstance(build_web_search_provider(settings), OfflineWebSearchProvider)
-
-
 def test_web_search_executes_without_decision_and_returns_safe_projection() -> None:
-    tool = bind_web_search_tool(OfflineWebSearchProvider())
-    pipeline = ToolCallPipeline(
-        ToolRegistry((tool,)),
-        ToolAdmissionService(),
-    )
-    observation = asyncio.run(
-        pipeline.execute(
-            ProposedToolCall(
-                call_id="call_web_1",
-                tool_name="web.search",
-                tool_version="1",
-                arguments={"query": "新兴岗位 趋势", "max_results": 2},
-            ),
-            context=_context(),
-        )
-    )
+    async def _run():
+        service = WebSearchService(OfflineSearchProvider())
+        try:
+            tool = bind_web_search_tool(service)
+            pipeline = ToolCallPipeline(
+                ToolRegistry((tool,)),
+                ToolAdmissionService(),
+            )
+            return await pipeline.execute(
+                ProposedToolCall(
+                    call_id="call_web_1",
+                    tool_name="web.search",
+                    tool_version="1",
+                    arguments={"query": "新兴岗位 趋势", "max_results": 2},
+                ),
+                context=_context(),
+            )
+        finally:
+            await service.close()
+
+    observation = asyncio.run(_run())
 
     assert observation.status is ObservationStatus.SUCCEEDED
     assert observation.output is not None
@@ -164,22 +158,27 @@ def test_web_search_executes_without_decision_and_returns_safe_projection() -> N
 
 
 def test_web_search_denied_without_data_read_permission() -> None:
-    tool = bind_web_search_tool(OfflineWebSearchProvider())
-    pipeline = ToolCallPipeline(
-        ToolRegistry((tool,)),
-        ToolAdmissionService(),
-    )
-    observation = asyncio.run(
-        pipeline.execute(
-            ProposedToolCall(
-                call_id="call_web_2",
-                tool_name="web.search",
-                tool_version="1",
-                arguments={"query": "Python 就业"},
-            ),
-            context=_context(permissions=(Permission.AGENT_RUN,)),
-        )
-    )
+    async def _run():
+        service = WebSearchService(OfflineSearchProvider())
+        try:
+            tool = bind_web_search_tool(service)
+            pipeline = ToolCallPipeline(
+                ToolRegistry((tool,)),
+                ToolAdmissionService(),
+            )
+            return await pipeline.execute(
+                ProposedToolCall(
+                    call_id="call_web_2",
+                    tool_name="web.search",
+                    tool_version="1",
+                    arguments={"query": "Python 就业"},
+                ),
+                context=_context(permissions=(Permission.AGENT_RUN,)),
+            )
+        finally:
+            await service.close()
+
+    observation = asyncio.run(_run())
 
     assert observation.status is ObservationStatus.DENIED
     assert observation.error_code == "TOOL_PERMISSION_MISSING"
@@ -191,7 +190,7 @@ def test_resolve_all_public_ips_rejects_blocked_and_accepts_public(
     def fake_private(host, *args, **kwargs):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))]
 
-    monkeypatch.setattr("artifex.agent.tools.web_search.socket.getaddrinfo", fake_private)
+    monkeypatch.setattr("artifex.websearch.security.socket.getaddrinfo", fake_private)
     with pytest.raises(SSRFBlockedError, match="blocked"):
         resolve_all_public_ips("attacker.example")
 
@@ -201,14 +200,14 @@ def test_resolve_all_public_ips_rejects_blocked_and_accepts_public(
             (socket.AF_INET6, socket.SOCK_STREAM, 0, "", ("2606:2800:220:1::", 0)),
         ]
 
-    monkeypatch.setattr("artifex.agent.tools.web_search.socket.getaddrinfo", fake_public)
+    monkeypatch.setattr("artifex.websearch.security.socket.getaddrinfo", fake_public)
     ips = resolve_all_public_ips("example.com")
     assert len(ips) == 2
 
 
 def test_duckduckgo_provider_parses_and_fails_closed_without_network(
 ) -> None:
-    provider = DuckDuckGoWebSearchProvider(
+    provider = DuckDuckGoSearchProvider(
         base_url="https://html.duckduckgo.com/",
         resolver=_noop_resolver,
         fetch=_fake_fetch(_DUCKDUCKGO_LITE_BODY),
@@ -217,7 +216,7 @@ def test_duckduckgo_provider_parses_and_fails_closed_without_network(
     assert len(output.results) >= 1
     assert output.results[0].url.startswith("https://")
 
-    failing = DuckDuckGoWebSearchProvider(
+    failing = DuckDuckGoSearchProvider(
         base_url="https://html.duckduckgo.com/",
         resolver=_noop_resolver,
         fetch=_raise_fetch,
@@ -225,20 +224,6 @@ def test_duckduckgo_provider_parses_and_fails_closed_without_network(
     empty = asyncio.run(failing.search(query="不可用", max_results=3))
     assert empty.results == ()
     assert empty.notice is not None
-
-
-_PROVIDER_DEFAULTS: dict[str, object] = {
-    "agent_websearch_enabled": True,
-    "agent_websearch_provider": "offline",
-    "agent_websearch_timeout_seconds": 8.0,
-    "agent_websearch_duckduckgo_base_url": "https://html.duckduckgo.com/",
-}
-
-
-def _stub_settings(**overrides: object) -> SimpleNamespace:
-    values = dict(_PROVIDER_DEFAULTS)
-    values.update(overrides)
-    return SimpleNamespace(**values)
 
 
 async def _noop_resolver(host: str) -> None:

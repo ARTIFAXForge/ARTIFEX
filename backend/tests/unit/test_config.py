@@ -612,6 +612,14 @@ def test_agent_websearch_defaults_to_offline_and_bounded(
     assert settings.agent_websearch_provider == "offline"
     assert settings.agent_websearch_timeout_seconds > 0
     assert settings.agent_websearch_duckduckgo_base_url.startswith("https://")
+    assert settings.agent_websearch_fetch_timeout_seconds > 0
+    assert settings.agent_websearch_max_response_bytes > 0
+    assert settings.agent_websearch_max_redirects >= 0
+    assert settings.agent_websearch_cache_ttl_seconds > 0
+    assert settings.agent_websearch_cache_max_bytes > 0
+    assert settings.agent_websearch_max_concurrent_fetches >= 1
+    assert settings.agent_websearch_allow_fake_ip_proxy is False
+    assert "198.18.0.0/15" in settings.agent_websearch_fake_ip_cidrs
 
 
 def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
