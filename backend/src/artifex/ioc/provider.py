@@ -22,6 +22,7 @@ from artifex.cleaning import (
     RapidOcrDocumentConverter,
     RoutedDocumentConverter,
 )
+from artifex.discovery.service import EmergingRoleService
 from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
@@ -111,6 +112,7 @@ from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -564,6 +566,21 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> MatchingRepository:
         return MatchingRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_emerging_role_repository(
+        self,
+        session: AsyncSession,
+    ) -> EmergingRoleDiscoveryRepository:
+        return EmergingRoleDiscoveryRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_emerging_role_service(
+        self,
+        repository: EmergingRoleDiscoveryRepository,
+        session: AsyncSession,
+    ) -> EmergingRoleService:
+        return EmergingRoleService(repository, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_data_source_service(

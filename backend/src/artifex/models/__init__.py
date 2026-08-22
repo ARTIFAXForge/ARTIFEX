@@ -120,6 +120,13 @@ from artifex.models.knowledge_store import (
     SkillCandidate,
     SkillCandidateStatus,
 )
+from artifex.models.emerging_role import (
+    EmergingRoleCandidate,
+    EmergingRoleDiscoveryRun,
+    EmergingRoleMember,
+    EmergingRoleSkill,
+    EmergingRoleStatus,
+)
 
 __all__ = [
     "AgentActionDecision",
@@ -229,4 +236,9 @@ __all__ = [
     "KnowledgeVersion",
     "SkillCandidate",
     "SkillCandidateStatus",
+    "EmergingRoleCandidate",
+    "EmergingRoleDiscoveryRun",
+    "EmergingRoleMember",
+    "EmergingRoleSkill",
+    "EmergingRoleStatus",
 ]
