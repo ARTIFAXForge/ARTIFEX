@@ -18,6 +18,12 @@ from artifex.agent.tools.data_sources import (
     DATA_SOURCE_CREATE_TOOL,
     data_source_create_safe_summary,
 )
+from artifex.agent.tools.emerging_jobs import (
+    EmergingAnalyzeActionResources,
+    EmergingAnalyzeToolInput,
+    EMERGING_ANALYZE_TOOL,
+    validate_emerging_analyze_action_resources,
+)
 from artifex.agent.tools.graphs import (
     GenerateJobGraphToolInput,
     JOB_GRAPH_GENERATE_TOOL,
@@ -66,6 +72,12 @@ def validate_persisted_tool_action(
         MATCHING_CREATE_TOOL.spec.version,
     ):
         value, payload, _ = validate_matching_create_action(invocation, action)
+        return value, payload
+    if exact_ref == (
+        EMERGING_ANALYZE_TOOL.spec.name,
+        EMERGING_ANALYZE_TOOL.spec.version,
+    ):
+        value, payload, _ = validate_emerging_analyze_action(invocation, action)
         return value, payload
     if exact_ref == (
         JOB_POSTINGS_IMPORT_TOOL.spec.name,
@@ -203,6 +215,52 @@ def validate_matching_create_action(
     ):
         raise AgentActionIntegrityError(
             "Persisted Agent Action binding no longer matches matching.create_match@1"
+        )
+    return value, payload, resources
+
+
+def validate_emerging_analyze_action(
+    invocation: AgentToolInvocation,
+    action: AgentActionRequest,
+) -> tuple[
+    EmergingAnalyzeToolInput,
+    ActionDigestPayload,
+    EmergingAnalyzeActionResources,
+]:
+    """Recompute the exact emerging-analyze Tool, review, and input binding."""
+
+    try:
+        value = EmergingAnalyzeToolInput.model_validate(invocation.canonical_input)
+        payload = ActionDigestPayload.model_validate(action.action_payload)
+        resources = validate_emerging_analyze_action_resources(
+            action.safe_summary,
+            payload.resource_bindings,
+        )
+        recomputed_input_digest = invocation_signature(
+            ProposedToolCall(
+                call_id=invocation.call_id,
+                tool_name=invocation.tool_name,
+                tool_version=invocation.tool_version,
+                arguments=value.model_dump(mode="json"),
+            )
+        )
+        recomputed_action_digest = action_digest(payload)
+    except (TypeError, ValueError) as error:
+        raise AgentActionIntegrityError(
+            "Persisted emerging-analyze Agent Action violates its canonical contract"
+        ) from error
+
+    exact_tool = EMERGING_ANALYZE_TOOL.spec
+    if not _matches_exact_r2_action(
+        invocation,
+        action,
+        payload,
+        exact_tool=exact_tool,
+        recomputed_input_digest=recomputed_input_digest,
+        recomputed_action_digest=recomputed_action_digest,
+    ):
+        raise AgentActionIntegrityError(
+            "Persisted Agent Action binding no longer matches emerging_jobs.analyze@1"
         )
     return value, payload, resources
 
@@ -373,6 +431,7 @@ def validate_persisted_action_decision(
 
 __all__ = [
     "AgentActionIntegrityError",
+    "validate_emerging_analyze_action",
     "validate_data_source_create_action",
     "validate_job_graph_generate_action",
     "validate_job_postings_import_action",

@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from artifex.agent.action_integrity import (
     validate_data_source_create_action,
+    validate_emerging_analyze_action,
     validate_job_graph_generate_action,
     validate_job_postings_import_action,
     validate_matching_create_action,
@@ -50,6 +51,15 @@ from artifex.agent.tools.data_sources import (
     DATA_SOURCE_CREATE_TOOL,
     data_source_create_safe_summary,
 )
+from artifex.agent.tools.emerging_jobs import (
+    EMERGING_ANALYZE_TOOL,
+    EmergingAnalyzeToolInput,
+    EmergingAnalyzeToolOutput,
+    emerging_analyze_output,
+    emerging_analyze_resource_bindings,
+    emerging_analyze_safe_summary,
+    emerging_listed_snapshot_digest,
+)
 from artifex.agent.tools.execution import ToolActionPortError
 from artifex.agent.tools.graphs import (
     GenerateJobGraphToolInput,
@@ -80,6 +90,12 @@ from artifex.agent.tools.matching import (
 from artifex.agent.tools.spec import RegisteredTool
 from artifex.core.settings import Settings
 from artifex.cleaning import JobPostingCleaner
+from artifex.discovery.pipeline import (
+    DEFAULT_MIN_CLUSTER_MEMBERS,
+    DEFAULT_NOVELTY_THRESHOLD,
+    run_discovery,
+)
+from artifex.discovery.service import build_run_record
 from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
@@ -121,6 +137,7 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.matching import MatchingRepository
@@ -147,6 +164,10 @@ class _LiveAuthorization:
 
 
 class _MatchingResourceChangedError(RuntimeError):
+    pass
+
+
+class _EmergingInputChangedError(RuntimeError):
     pass
 
 
@@ -336,6 +357,27 @@ class PostgresToolActionPort:
                 matching_create_resource_bindings(preparation, summary),
             )
         if exact_ref == (
+            EMERGING_ANALYZE_TOOL.spec.name,
+            EMERGING_ANALYZE_TOOL.spec.version,
+        ) and isinstance(value, EmergingAnalyzeToolInput):
+            repository = EmergingRoleDiscoveryRepository(session)
+            listings = await repository.list_listings()
+            result = run_discovery(
+                listings,
+                novelty_threshold=(
+                    value.novelty_threshold
+                    if value.novelty_threshold is not None
+                    else DEFAULT_NOVELTY_THRESHOLD
+                ),
+                min_cluster_members=(
+                    value.min_cluster_members
+                    if value.min_cluster_members is not None
+                    else DEFAULT_MIN_CLUSTER_MEMBERS
+                ),
+            )
+            summary = emerging_analyze_safe_summary(result)
+            return summary, emerging_analyze_resource_bindings(result, listings)
+        if exact_ref == (
             JOB_POSTINGS_IMPORT_TOOL.spec.name,
             JOB_POSTINGS_IMPORT_TOOL.spec.version,
         ) and isinstance(value, ImportJobPostingsToolInput):
@@ -521,6 +563,20 @@ class PostgresToolActionPort:
                     MATCHING_CREATE_TOOL.spec.version,
                 ):
                     return await self._execute_matching_create(
+                        session,
+                        locked=locked,
+                        repository=repository,
+                        invocation=invocation,
+                        action=action,
+                        decision=decision,
+                        context=context,
+                        live=live,
+                    )
+                if exact_ref == (
+                    EMERGING_ANALYZE_TOOL.spec.name,
+                    EMERGING_ANALYZE_TOOL.spec.version,
+                ):
+                    return await self._execute_emerging_analyze(
                         session,
                         locked=locked,
                         repository=repository,
@@ -736,6 +792,107 @@ class PostgresToolActionPort:
                 context=context,
                 live=live,
                 error_code="MATCH_RESULT_CONFLICT",
+            )
+        except (TypeError, ValueError):
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="TOOL_OUTPUT_INVALID",
+            )
+
+        return await self._succeed_execution(
+            session,
+            locked=locked,
+            repository=repository,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+            context=context,
+            live=live,
+            output=output,
+        )
+
+    async def _execute_emerging_analyze(
+        self,
+        session,
+        *,
+        locked: _LockedAttempt,
+        repository: AgentActionRepository,
+        invocation: AgentToolInvocation,
+        action: AgentActionRequest,
+        decision: AgentActionDecision,
+        context: ToolExecutionContext,
+        live: _LiveAuthorization,
+    ) -> ToolObservation:
+        if (
+            invocation.tool_name != EMERGING_ANALYZE_TOOL.spec.name
+            or invocation.tool_version != EMERGING_ANALYZE_TOOL.spec.version
+            or invocation.tool_spec_digest != EMERGING_ANALYZE_TOOL.spec.digest
+        ):
+            raise RuntimeError("Persisted Agent Tool spec binding changed")
+        _, _, resources = validate_emerging_analyze_action(invocation, action)
+        if action.status != AgentActionStatus.APPROVED.value:
+            raise RuntimeError("Approved Agent Decision has invalid Action state")
+
+        action.status = AgentActionStatus.EXECUTING.value
+        action.row_version += 1
+        action.updated_at = locked.now
+        emerging_repository = EmergingRoleDiscoveryRepository(session)
+        try:
+            async with session.begin_nested():
+                listings = await emerging_repository.list_listings()
+                if (
+                    emerging_listed_snapshot_digest(listings)
+                    != resources.listed_content_hash
+                ):
+                    raise _EmergingInputChangedError
+                result = run_discovery(
+                    listings,
+                    novelty_threshold=resources.novelty_threshold,
+                    min_cluster_members=resources.min_cluster_members,
+                )
+                if (
+                    result.analysis_version != resources.analysis_version
+                    or result.listed_count != resources.listed_count
+                    or result.novel_count != resources.novel_count
+                    or result.cluster_count != resources.cluster_count
+                    or result.candidate_count != resources.candidate_count
+                ):
+                    raise _EmergingInputChangedError
+                record = build_run_record(locked.run.workspace_id, result)
+                await emerging_repository.add_run(record)
+                await emerging_repository.flush()
+                output_model = emerging_analyze_output(record)
+                output = output_model.model_dump(mode="json")
+        except _EmergingInputChangedError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="EMERGING_INPUT_CHANGED",
+            )
+        except IntegrityError:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="EMERGING_RESULT_CONFLICT",
             )
         except (TypeError, ValueError):
             return await self._fail_execution(
@@ -1404,6 +1561,11 @@ def _receipt_observation(
         ):
             output = CreateMatchToolOutput.model_validate(receipt.output)
         elif exact_ref == (
+            EMERGING_ANALYZE_TOOL.spec.name,
+            EMERGING_ANALYZE_TOOL.spec.version,
+        ):
+            output = EmergingAnalyzeToolOutput.model_validate(receipt.output)
+        elif exact_ref == (
             JOB_POSTINGS_IMPORT_TOOL.spec.name,
             JOB_POSTINGS_IMPORT_TOOL.spec.version,
         ):
@@ -1497,6 +1659,14 @@ def _is_supported_tool_value(tool: RegisteredTool, value: BaseModel) -> bool:
         return (
             tool.spec.digest == MATCHING_CREATE_TOOL.spec.digest
             and isinstance(value, CreateMatchToolInput)
+        )
+    if exact_ref == (
+        EMERGING_ANALYZE_TOOL.spec.name,
+        EMERGING_ANALYZE_TOOL.spec.version,
+    ):
+        return (
+            tool.spec.digest == EMERGING_ANALYZE_TOOL.spec.digest
+            and isinstance(value, EmergingAnalyzeToolInput)
         )
     if exact_ref == (
         JOB_POSTINGS_IMPORT_TOOL.spec.name,

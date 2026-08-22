@@ -91,7 +91,7 @@ def _to_decimal(value: float) -> Decimal:
     return Decimal(str(round(value, 4)))
 
 
-def _build_run_record(
+def build_run_record(
     workspace_id: str,
     result: DiscoveryAnalysisResult,
 ) -> DiscoveryRunRecord:
@@ -177,7 +177,7 @@ class EmergingRoleService:
                 else DEFAULT_MIN_CLUSTER_MEMBERS
             ),
         )
-        record = _build_run_record(workspace_id, result)
+        record = build_run_record(workspace_id, result)
         await self._repository.add_run(record)
         await self._repository.flush()
         return RunView(
@@ -273,4 +273,5 @@ __all__ = [
     "MemberView",
     "RunView",
     "SkillView",
+    "build_run_record",
 ]
