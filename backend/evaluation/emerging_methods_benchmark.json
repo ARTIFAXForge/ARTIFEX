@@ -1,0 +1,726 @@
+{
+  "说明": "v3 去泄漏基准：新兴不再绑定'新词+晚出现'；NEW_SKILLS 同时出现在新兴与常见(含稳定陷阱)主题；时间戳(batch_of_skill)与主题是否'最近激增'解耦。陷阱: stable_trap=已稳定采用新技术的成熟岗位(假阳性)，deep_emerging=常见词新组合(假阴性来源/深藏新兴)。",
+  "方法出处映射": {
+    "M-ARTIFEX 领域多数派画像(现实现)": "ARTIFEX 现实现：频次先验的领域多数派画像覆盖(novelty.py)",
+    "M-新鲜技能占比(Lightcast/IMF方向)": "Lightcast 持续技能库 / IMF 新技能识别(rarely requested initially) 的等价近似",
+    "M-低频新颖(密度/LOF方向)": "Pimentel et al.(2014) novelty taxonomy 中基于密度/稀有度的新颖检测",
+    "M-时间新鲜(技能首见批次)": "Kleinberg(2002) burst 时间突发 / ILO NEOI 时间维度 的等价近似",
+    "M-画像×时间加权": "NEO / AAAI2021 以既有知识体系相对位置+时间演化识别新兴职业的方向",
+    "M-簇自洽+体量(HDBSCAN/EDI方向)": "HDBSCAN 密度聚类(ILO NEOI)；Rawat EDI/EOS 2026 新兴簇低密度自洽",
+    "M-突发(Kleinberg/Ghaemmaghami方向)": "Kleinberg(2002) burst；Ghaemmaghami et al.(2023) 新兴技术词 burst+DL",
+    "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": "ESCO / Lightcast / O*NET 外部 taxonomy(ILO NEOI 用 NOC/ROC 对照；SkiLLens 用 ESCO)",
+    "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": "OECD / JSA 技能关系网络；SkiLLens(EACL2026) 实体链接/共现；Pimentel(2014) 组合新颖",
+    "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": "IMF 新技能增长斜率；Ghaemmaghami et al.(2023)；对 Kleinberg burst 的形态细化",
+    "M-融合EN(画像+时间+自洽+组合+激增)": "深度集成/最佳实践混合(NEO+IMF+ILO 多信号) 的启发式近似"
+  },
+  "per_seed": {
+    "7": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.3889,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 0.7778,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.3687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 0.8333,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 0.9167,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      }
+    },
+    "21": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.2687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.4778,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.4778,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "42": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.4909,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.4028,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.7,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 0.7917,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.3687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 0.6389,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "99": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.2242,
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.4444,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.5576,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.7,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.8095,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.2687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "2024": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.6465,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.7,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.8056,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.3131,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 0.6389,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.2687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 0.9167,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "777": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.3528,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.8333,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.3354,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "11": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.4778,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.2687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "1234": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.5576,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.7917,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.2687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "5": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.4778,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.9167,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.4778,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.3889,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 0.6389,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.2687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    },
+    "2026": {
+      "M-ARTIFEX 领域多数派画像(现实现)": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-新鲜技能占比(Lightcast/IMF方向)": {
+        "PR_AUC": 0.625,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-低频新颖(密度/LOF方向)": {
+        "PR_AUC": 0.7778,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-时间新鲜(技能首见批次)": {
+        "PR_AUC": 0.8667,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-画像×时间加权": {
+        "PR_AUC": 0.7576,
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667
+      },
+      "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+        "PR_AUC": 0.3687,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-突发(Kleinberg/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+        "PR_AUC": 0.3354,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
+      },
+      "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      },
+      "M-融合EN(画像+时间+自洽+组合+激增)": {
+        "PR_AUC": 1.0,
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0
+      }
+    }
+  },
+  "mean_summary": {
+    "M-ARTIFEX 领域多数派画像(现实现)": {
+      "PR_AUC": 0.5814,
+      "precision_at_k": 0.5,
+      "recall_at_k": 0.5
+    },
+    "M-新鲜技能占比(Lightcast/IMF方向)": {
+      "PR_AUC": 0.5861,
+      "precision_at_k": 0.4333,
+      "recall_at_k": 0.4333
+    },
+    "M-低频新颖(密度/LOF方向)": {
+      "PR_AUC": 0.844,
+      "precision_at_k": 0.7333,
+      "recall_at_k": 0.7333
+    },
+    "M-时间新鲜(技能首见批次)": {
+      "PR_AUC": 0.8211,
+      "precision_at_k": 0.6333,
+      "recall_at_k": 0.6333
+    },
+    "M-画像×时间加权": {
+      "PR_AUC": 0.8927,
+      "precision_at_k": 0.8,
+      "recall_at_k": 0.8
+    },
+    "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+      "PR_AUC": 0.7129,
+      "precision_at_k": 0.6333,
+      "recall_at_k": 0.6333
+    },
+    "M-突发(Kleinberg/Ghaemmaghami方向)": {
+      "PR_AUC": 0.9278,
+      "precision_at_k": 0.9333,
+      "recall_at_k": 0.9333
+    },
+    "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+      "PR_AUC": 0.3229,
+      "precision_at_k": 0.3333,
+      "recall_at_k": 0.3333
+    },
+    "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+      "PR_AUC": 0.9783,
+      "precision_at_k": 0.9333,
+      "recall_at_k": 0.9333
+    },
+    "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+      "PR_AUC": 0.8503,
+      "precision_at_k": 0.8,
+      "recall_at_k": 0.8
+    },
+    "M-融合EN(画像+时间+自洽+组合+激增)": {
+      "PR_AUC": 0.9917,
+      "precision_at_k": 0.9667,
+      "recall_at_k": 0.9667
+    }
+  },
+  "mean_by_trap": {
+    "M-ARTIFEX 领域多数派画像(现实现)": {
+      "normal_common": 0.213,
+      "stable_trap": 0.0,
+      "deep_emerging": 0.273,
+      "deep_minus_max_fp": 0.196
+    },
+    "M-新鲜技能占比(Lightcast/IMF方向)": {
+      "normal_common": 0.239,
+      "stable_trap": 0.733,
+      "deep_emerging": 0.629,
+      "deep_minus_max_fp": -0.277
+    },
+    "M-低频新颖(密度/LOF方向)": {
+      "normal_common": 0.066,
+      "stable_trap": 0.078,
+      "deep_emerging": 0.395,
+      "deep_minus_max_fp": 0.284
+    },
+    "M-时间新鲜(技能首见批次)": {
+      "normal_common": 0.037,
+      "stable_trap": 0.429,
+      "deep_emerging": 0.511,
+      "deep_minus_max_fp": 0.122
+    },
+    "M-画像×时间加权": {
+      "normal_common": 0.125,
+      "stable_trap": 0.214,
+      "deep_emerging": 0.392,
+      "deep_minus_max_fp": 0.256
+    },
+    "M-簇自洽+体量(HDBSCAN/EDI方向)": {
+      "normal_common": 0.488,
+      "stable_trap": 0.594,
+      "deep_emerging": 0.614,
+      "deep_minus_max_fp": 0.028
+    },
+    "M-突发(Kleinberg/Ghaemmaghami方向)": {
+      "normal_common": 0.0,
+      "stable_trap": 0.637,
+      "deep_emerging": 1.0,
+      "deep_minus_max_fp": 0.55
+    },
+    "M-外部词典参照(ESCO/Lightcast-taxonomy方向)": {
+      "normal_common": 0.044,
+      "stable_trap": 0.5,
+      "deep_emerging": 0.104,
+      "deep_minus_max_fp": -0.361
+    },
+    "M-组合新颖(技能对共现/OECD-JSA·SkiLLens方向)": {
+      "normal_common": 0.212,
+      "stable_trap": 0.0,
+      "deep_emerging": 0.839,
+      "deep_minus_max_fp": 0.539
+    },
+    "M-增长斜率/最近激增(IMF/Ghaemmaghami方向)": {
+      "normal_common": 0.117,
+      "stable_trap": 0.103,
+      "deep_emerging": 0.689,
+      "deep_minus_max_fp": 0.495
+    },
+    "M-融合EN(画像+时间+自洽+组合+激增)": {
+      "normal_common": 0.245,
+      "stable_trap": 0.223,
+      "deep_emerging": 0.605,
+      "deep_minus_max_fp": 0.363
+    }
+  },
+  "n_seeds": 10,
+  "seeds": [
+    7,
+    21,
+    42,
+    99,
+    2024,
+    777,
+    11,
+    1234,
+    5,
+    2026
+  ]
+}

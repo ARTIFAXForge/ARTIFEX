@@ -94,10 +94,95 @@ def screen_novel_clusters(
     return tuple(kept)
 
 
+def build_pairwise_cooccurrence(
+    listings: tuple[JobListing, ...],
+) -> dict[frozenset[str], int]:
+    """统计整个语料中"必需技能对"的共现次数（按单条岗位逐条累加）。
+
+    组合新颖（协同信号）的数据基础：某个技能组合（技能对）在语料中出现的次数越少，
+    越说明该组合是"新组合"。对应评估报告中的 M-组合新颖方向，归因于 OECD/JSA 技能
+    关系网络、SkiLLens(EACL 2026) 实体系、Pimentel et al.(2014) 组合新颖。此处为可
+    离线复现的确定性实现。
+
+    **口径说明（务必与 :func:`cluster_pair_novelty` 配套理解）**：按**单条岗位**逐条
+    累加——一个技能对只要在 ≥ ``established_threshold`` 条**岗位**中共现即视为"已确立"。
+    这与评测脚本 ``m_pair_novelty`` 的"按主题去重"口径**不同**：生产端聚类会把相似岗位
+    并入同一大主题，若按主题去重，一个大主题内的常见技能对会被误判为"新"，因此本实现
+    采用按岗位条数的更稳健口径；代价是"同一新兴主题内多条高度相似岗位共享的新组合"
+    更可能被更快视为已确立（更保守、漏检多一点，但几乎不误报），属有意的权衡而非缺陷。
+    """
+    cooccurrence: dict[frozenset[str], int] = {}
+    for listing in listings:
+        skills = sorted(listing.required_skill_ids())
+        for i in range(len(skills)):
+            for j in range(i + 1, len(skills)):
+                pair = frozenset((skills[i], skills[j]))
+                cooccurrence[pair] = cooccurrence.get(pair, 0) + 1
+    return cooccurrence
+
+
+def _theme_pairs(members: tuple[JobListing, ...]) -> frozenset[frozenset[str]]:
+    """一个主题内部"去重必需技能对"集合（组合新颖判定的最小单元）。"""
+    skills = sorted(cluster_required_skills(members))
+    pairs: set[frozenset[str]] = set()
+    for i in range(len(skills)):
+        for j in range(i + 1, len(skills)):
+            pairs.add(frozenset((skills[i], skills[j])))
+    return frozenset(pairs)
+
+
+def cluster_pair_novelty(
+    members: tuple[JobListing, ...],
+    cooccurrence: dict[frozenset[str], int],
+    *,
+    established_threshold: int = 2,
+) -> float:
+    """主题组合新颖度 = 主题内技能对中，未被"确立"的比例。
+
+    判定口径与评测方向 ``m_pair_novelty`` 同源（见 :func:`build_pairwise_cooccurrence`
+    的口径说明）：技能对在语料中出现的**岗位条数** ≥ ``established_threshold``（默认 2）
+    即视为"已确立组合"，条数不足视为"新组合"。对"用常见词重新组合出新角色"的深藏新兴
+    有强判别力，补足纯覆盖先验的盲区。阈值越高越保守（更少主题被判新）。
+    """
+    if established_threshold < 1:
+        raise ValueError("established_threshold 必须 >= 1")
+    pairs_in_theme = _theme_pairs(members)
+    if not pairs_in_theme:
+        return 0.0
+    novel = sum(
+        1
+        for pair in pairs_in_theme
+        if cooccurrence.get(pair, 0) < established_threshold
+    )
+    return novel / len(pairs_in_theme)
+
+
+def combined_novelty(
+    coverage_novelty: float,
+    pair_novelty: float,
+    *,
+    weight: float,
+) -> float:
+    """融合覆盖先验新颖度与组合新颖度。
+
+    - coverage_novelty：与领域典型画像的覆盖差异（现实现）；
+    - pair_novelty：技能组合的相对新颖（补"常见词新组合"盲区）；
+    - weight：pair_novelty 的权重；weight=0 退化为纯覆盖先验，weight=1 退化为纯组合新颖。
+    """
+    if weight <= 0:
+        return coverage_novelty
+    if weight >= 1:
+        return pair_novelty
+    return (1.0 - weight) * coverage_novelty + weight * pair_novelty
+
+
 __all__ = [
     "build_field_profiles",
     "build_field_signatures",
+    "build_pairwise_cooccurrence",
     "cluster_novelty",
+    "cluster_pair_novelty",
     "cluster_required_skills",
+    "combined_novelty",
     "screen_novel_clusters",
 ]
