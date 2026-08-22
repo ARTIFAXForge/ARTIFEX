@@ -127,6 +127,12 @@ from artifex.models.emerging_role import (
     EmergingRoleSkill,
     EmergingRoleStatus,
 )
+from artifex.models.evolution import (
+    EvolutionDecision,
+    JobEvolutionChange,
+    JobEvolutionRun,
+    SkillChangeType,
+)
 
 __all__ = [
     "AgentActionDecision",
@@ -241,4 +247,8 @@ __all__ = [
     "EmergingRoleMember",
     "EmergingRoleSkill",
     "EmergingRoleStatus",
+    "EvolutionDecision",
+    "JobEvolutionChange",
+    "JobEvolutionRun",
+    "SkillChangeType",
 ]

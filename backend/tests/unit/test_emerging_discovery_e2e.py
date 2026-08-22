@@ -200,13 +200,14 @@ def test_expected_migration_head_is_defined() -> None:
     heads = tool.expected_migration_heads()
     assert isinstance(heads, frozenset)
     assert heads, "Alembic 必须至少有一个 migration head"
-    assert "20260820_0042" in heads
+    assert "20260822_0052" in heads
 
 
 def test_assert_existing_database_ready_accepts_head() -> None:
     tool = load_tool()
+    current_head = next(iter(tool.expected_migration_heads()))
     state = tool.DatabaseState(
-        migration_revision="20260820_0042",
+        migration_revision=current_head,
         listed_jobs=0,
         emerging_runs=0,
     )
