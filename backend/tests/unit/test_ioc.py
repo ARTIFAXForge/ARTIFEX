@@ -12,6 +12,7 @@ from artifex.cleaning import (
 from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
+from artifex.evaluation import JobQualityEvaluator
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
@@ -117,6 +118,7 @@ def test_container_routes_distinct_llm_profiles_to_components(
         StructuredLLMRuntime,
         StructuredLLMRuntime,
         StructuredLLMRuntime,
+        JobQualityEvaluator,
     ]:
         container = create_container()
         try:
@@ -133,11 +135,12 @@ def test_container_routes_distinct_llm_profiles_to_components(
                     StructuredLLMRuntime,
                     component=LLM_AGENT_COMPONENT,
                 ),
+                await container.get(JobQualityEvaluator),
             )
         finally:
             await container.close()
 
-    job, resume, agent = asyncio.run(resolve_profiles())
+    job, resume, agent, quality_evaluator = asyncio.run(resolve_profiles())
 
     assert (job.model_name, resume.model_name, agent.model_name) == (
         "job-model",
@@ -145,6 +148,7 @@ def test_container_routes_distinct_llm_profiles_to_components(
         "agent-model",
     )
     assert set(runtimes) == {"job-model", "resume-model", "agent-model"}
+    assert quality_evaluator._runtime is agent
     assert all(runtime.closed for runtime in runtimes.values())
 
 
@@ -214,6 +218,7 @@ def test_container_provides_workers_and_extractor(
         SkillResolutionWorker,
         GraphSyncWorker,
         JobPostingExtractor,
+        JobQualityEvaluator,
         SkillAbstainReviewer,
         LLMCapacityLimiter,
         SkillResolutionRunLock,
@@ -230,6 +235,7 @@ def test_container_provides_workers_and_extractor(
                     await container.get(SkillResolutionWorker),
                     await container.get(GraphSyncWorker),
                     await container.get(JobPostingExtractor),
+                    await container.get(JobQualityEvaluator),
                     await container.get(SkillAbstainReviewer),
                     await container.get(LLMCapacityLimiter),
                     await container.get(SkillResolutionRunLock),
@@ -246,6 +252,7 @@ def test_container_provides_workers_and_extractor(
         skill_resolution_worker,
         graph_sync_worker,
         extractor,
+        quality_evaluator,
         reviewer,
         limiter,
         run_lock,
@@ -260,6 +267,8 @@ def test_container_provides_workers_and_extractor(
     assert import_worker._skill_resolution_notifier == skill_resolution_worker.notify
     assert isinstance(graph_sync_worker, GraphSyncWorker)
     assert isinstance(extractor, JobPostingExtractor)
+    assert isinstance(quality_evaluator, JobQualityEvaluator)
+    assert quality_evaluator._runtime.model_name == "example-model"
     assert isinstance(reviewer, SkillAbstainReviewer)
     assert isinstance(run_lock, SkillResolutionRunLock)
     assert import_worker._llm_capacity_limiter is limiter

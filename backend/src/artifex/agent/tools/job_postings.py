@@ -54,6 +54,10 @@ BoundedSourceName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
 ]
+BoundedCompany = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+]
 
 
 class JobPostingImportItemInput(StrictContract):
@@ -61,6 +65,7 @@ class JobPostingImportItemInput(StrictContract):
 
     external_id: BoundedExternalId | None = None
     raw_jd: RawJobDescription
+    company: BoundedCompany | None = None
     url: AnyHttpUrl | None = None
     published_at: datetime | None = None
 
@@ -100,6 +105,7 @@ class JobPostingImportItemReview(StrictContract):
     external_id: BoundedExternalId
     content_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
     character_count: int = Field(ge=1, le=100_000)
+    company: BoundedCompany | None = None
     has_url: bool
     published_at: datetime | None = None
 
@@ -212,6 +218,7 @@ def job_postings_import_safe_summary(
                 external_id=resolved_external_id(item),
                 content_sha256=sha256(item.raw_jd.encode("utf-8")).hexdigest(),
                 character_count=len(item.raw_jd),
+                company=item.company,
                 has_url=item.url is not None,
                 published_at=item.published_at,
             )
@@ -250,6 +257,7 @@ def validate_job_postings_import_action_resources(
             external_id=resolved_external_id(item),
             content_sha256=sha256(item.raw_jd.encode("utf-8")).hexdigest(),
             character_count=len(item.raw_jd),
+            company=item.company,
             has_url=item.url is not None,
             published_at=item.published_at,
         )

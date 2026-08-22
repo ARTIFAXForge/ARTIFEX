@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import ipaddress
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from artifex.cleaning.job_posting import JobCleaningResult
@@ -33,10 +34,14 @@ class WebFetchError(WebSearchError):
         self,
         message: str,
         *,
+        code: str = "WEB_FETCH_FAILED",
+        retryable: bool = False,
         status_code: int | None = None,
         redirect_url: str | None = None,
     ) -> None:
         super().__init__(message)
+        self.code = code
+        self.retryable = retryable
         self.status_code = status_code
         self.redirect_url = redirect_url
 
@@ -85,6 +90,48 @@ class SearchResponse:
     provider: str
     truncated: bool = False
     notice: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WebFetchRequest:
+    """Options for one uncached, source-observable page request."""
+
+    url: str
+    etag: str | None = None
+    last_modified: str | None = None
+    allow_cross_origin_redirects: bool = False
+    allowed_ports: frozenset[int] | None = None
+    max_redirects: int | None = None
+    max_response_bytes: int | None = None
+    total_timeout_seconds: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_redirects is not None and self.max_redirects < 0:
+            raise ValueError("max_redirects must not be negative")
+        if self.max_response_bytes is not None and self.max_response_bytes < 1:
+            raise ValueError("max_response_bytes must be positive")
+        if self.total_timeout_seconds is not None and self.total_timeout_seconds <= 0:
+            raise ValueError("total_timeout_seconds must be positive")
+        if self.allowed_ports is not None and not self.allowed_ports:
+            raise ValueError("allowed_ports must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class WebFetchResponse:
+    """Bounded raw response shared by WebSearch and source-status checks."""
+
+    requested_url: str
+    final_url: str
+    fetched_at: datetime
+    status_code: int
+    content_type: str | None
+    headers: dict[str, str]
+    content: bytes
+    content_digest: str
+    etag: str | None
+    last_modified: str | None
+    redirect_chain: tuple[str, ...]
+    outcome: Literal["success", "not_modified", "http_state"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +200,8 @@ __all__ = [
     "SSRFBlockedError",
     "SearchHit",
     "SearchResponse",
+    "WebFetchRequest",
+    "WebFetchResponse",
     "WebFetchError",
     "WebPage",
     "WebPageCleaningError",

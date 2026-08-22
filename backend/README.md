@@ -108,7 +108,7 @@ ARTIFEX_RESUME_LLM_TEMPERATURE=0.0
 ARTIFEX_RESUME_LLM_THINKING_ENABLED=false
 ARTIFEX_RESUME_LLM_REASONING_EFFORT=
 
-# Agent Planner / durable Agent Run
+# Agent Planner / durable Agent Run / JD 解析后质量评分（共用同一 profile）
 ARTIFEX_AGENT_LLM_BASE_URL=https://api.deepseek.com
 ARTIFEX_AGENT_LLM_API_KEY=your_agent_llm_api_key
 ARTIFEX_AGENT_LLM_MODEL=deepseek-v4-flash

@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-import selectors
+import os
+from pathlib import Path
 import sys
 from logging.config import fileConfig
 
 if sys.platform == "win32":
-    asyncio.set_event_loop_policy(
-        asyncio.WindowsSelectorEventLoopPolicy()
-    )
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from alembic import context
 from sqlalchemy import pool
@@ -28,7 +27,9 @@ target_metadata = Base.metadata
 
 
 def database_url() -> str:
-    return create_postgres_url(Settings()).render_as_string(hide_password=False)
+    env_file = os.environ.get("ARTIFEX_ENV_FILE")
+    settings = Settings(_env_file=Path(env_file)) if env_file else Settings()
+    return create_postgres_url(settings).render_as_string(hide_password=False)
 
 
 def run_migrations_offline() -> None:

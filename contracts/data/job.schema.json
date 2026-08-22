@@ -25,7 +25,8 @@
     "application_scenarios",
     "version",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "quality_scores"
   ],
   "properties": {
     "job_id": {
@@ -142,9 +143,216 @@
     },
     "version": {
       "type": "integer"
+    },
+    "quality_scores": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/job_quality_scores"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
+    "job_quality_scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "snapshot_evaluation_id",
+        "rubric_version",
+        "schema_version",
+        "score_scope",
+        "score_status",
+        "data_record_score",
+        "content_quality_score",
+        "extraction_evidence_score",
+        "temporal_score",
+        "content_independence_score",
+        "jd_snapshot_quality_score",
+        "jd_overall_score",
+        "score_as_of",
+        "valid_until",
+        "status_observation_id",
+        "observed_status",
+        "status_observed_at",
+        "status_confidence",
+        "market_freshness_score",
+        "temporal_basis",
+        "current_active_count_eligible",
+        "missing_dimensions",
+        "corpus_scope",
+        "corpus_snapshot_id",
+        "corpus_record_count",
+        "candidate_recall_mode",
+        "embedding_model",
+        "embedding_dimension",
+        "score_policy_version",
+        "temporal_policy_version",
+        "provenance_detector_version",
+        "projection_version",
+        "embedding_model_version"
+      ],
+      "properties": {
+        "snapshot_evaluation_id": {
+          "type": "string"
+        },
+        "rubric_version": {
+          "const": "jd_comprehensive_rubric_v3.0"
+        },
+        "schema_version": {
+          "const": "2.0.0"
+        },
+        "score_scope": {
+          "const": "as_of_comprehensive"
+        },
+        "score_status": {
+          "enum": ["scored", "partial", "not_assessed", "expired"]
+        },
+        "data_record_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "content_quality_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "extraction_evidence_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "temporal_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "content_independence_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "jd_snapshot_quality_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "jd_overall_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "score_as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "valid_until": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "status_observation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed_status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "inactive",
+            "closed",
+            "unknown"
+          ]
+        },
+        "status_observed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "status_confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "market_freshness_score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "temporal_basis": {
+          "type": "string",
+          "enum": [
+            "observed_status",
+            "stale_observed_status",
+            "published_at_estimate",
+            "collected_at_proxy",
+            "not_assessed"
+          ]
+        },
+        "current_active_count_eligible": {
+          "type": "boolean"
+        },
+        "missing_dimensions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "data_record",
+              "content_quality",
+              "extraction_evidence",
+              "temporal",
+              "content_independence"
+            ]
+          }
+        },
+        "corpus_scope": {
+          "type": ["string", "null"]
+        },
+        "corpus_snapshot_id": {
+          "type": ["string", "null"]
+        },
+        "corpus_record_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidate_recall_mode": {
+          "enum": ["lexical_only", "lexical_and_embedding"]
+        },
+        "embedding_model": {
+          "type": ["string", "null"]
+        },
+        "embedding_dimension": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "score_policy_version": {
+          "type": "string"
+        },
+        "temporal_policy_version": {
+          "type": "string"
+        },
+        "provenance_detector_version": {
+          "type": "string"
+        },
+        "projection_version": {
+          "type": "string"
+        },
+        "embedding_model_version": {
+          "type": ["string", "null"]
+        }
+      }
+    },
     "job_skill": {
       "type": "object",
       "additionalProperties": false,

@@ -4,9 +4,15 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.evaluation.job_comprehensive_quality import (
+    JobComprehensiveEvaluationResult,
+    JobQualityScoreSummary,
+    StatusObservationInput,
+    summarize_current_job_quality,
+)
 from artifex.models.data_source import DataSource
 from artifex.models.import_task import (
     CleanedJobPosting,
@@ -16,6 +22,8 @@ from artifex.models.import_task import (
     RawJobPosting,
     TaskStatus,
 )
+from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 
 
@@ -59,12 +67,27 @@ class ClaimedImportWorkItem:
     attempt_count: int
     reclaimed: bool
     base_revision_id: str | None = None
+    title: str = ""
+    company: str | None = None
+    location: str | None = None
+    raw_text: str = ""
+    source_url: str | None = None
+    raw_content_hash: str = ""
+    published_at: datetime | None = None
+    collected_at: datetime | None = None
+    source_name: str | None = None
+    source_type: str | None = None
+    canonical_raw_posting_id: str | None = None
+    dedup_status: str = "canonical"
 
 
 @dataclass(frozen=True, slots=True)
 class ImportRerunItem:
     raw_posting_id: str
     external_id: str
+
+
+ImportTaskItemQualityScoresRecord = JobQualityScoreSummary
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +101,7 @@ class ImportTaskItemRecord:
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    quality_scores: ImportTaskItemQualityScoresRecord | None = None
 
 
 class ImportTaskRepository:
@@ -199,12 +223,54 @@ class ImportTaskRepository:
         page_size: int,
         status: str | None,
     ) -> tuple[list[ImportTaskItemRecord], int]:
+        query_as_of = datetime.now(UTC)
         filters = [ImportTaskItem.task_id == task_id]
         if status is not None:
             filters.append(ImportTaskItem.status == status)
 
         total = await self._session.scalar(
             select(func.count()).select_from(ImportTaskItem).where(*filters)
+        )
+        latest_quality = (
+            select(
+                JobQualityEvaluation.evaluation_id,
+                JobQualityEvaluation.evaluation_result,
+            )
+            .where(
+                JobQualityEvaluation.raw_posting_id == RawJobPosting.raw_posting_id,
+                JobQualityEvaluation.workspace_id == RawJobPosting.workspace_id,
+                JobQualityEvaluation.score_scope == "as_of_comprehensive",
+            )
+            .order_by(
+                JobQualityEvaluation.score_as_of.desc(),
+                JobQualityEvaluation.created_at.desc(),
+                JobQualityEvaluation.evaluation_id.desc(),
+            )
+            .limit(1)
+            .correlate(RawJobPosting)
+            .lateral("latest_job_quality")
+        )
+        latest_status = (
+            select(
+                JobStatusObservation.observation_id,
+                JobStatusObservation.observed_status,
+                JobStatusObservation.observed_at,
+                JobStatusObservation.confidence,
+            )
+            .where(
+                JobStatusObservation.raw_posting_id
+                == RawJobPosting.raw_posting_id,
+                JobStatusObservation.workspace_id == RawJobPosting.workspace_id,
+                JobStatusObservation.observed_at <= query_as_of,
+            )
+            .order_by(
+                JobStatusObservation.observed_at.desc(),
+                JobStatusObservation.created_at.desc(),
+                JobStatusObservation.observation_id.desc(),
+            )
+            .limit(1)
+            .correlate(RawJobPosting)
+            .lateral("latest_job_status")
         )
         rows = await self._session.execute(
             select(
@@ -217,11 +283,23 @@ class ImportTaskRepository:
                 ImportTaskItem.error_message,
                 ImportTaskItem.created_at,
                 ImportTaskItem.updated_at,
+                latest_quality.c.evaluation_id,
+                latest_quality.c.evaluation_result,
+                RawJobPosting.published_at,
+                RawJobPosting.collected_at,
+                DataSource.source_type,
+                latest_status.c.observation_id.label("status_observation_id"),
+                latest_status.c.observed_status,
+                latest_status.c.observed_at.label("status_observed_at"),
+                latest_status.c.confidence.label("status_confidence"),
             )
             .outerjoin(
                 RawJobPosting,
                 RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
             )
+            .outerjoin(DataSource, DataSource.source_id == RawJobPosting.source_id)
+            .outerjoin(latest_quality, true())
+            .outerjoin(latest_status, true())
             .where(*filters)
             .order_by(ImportTaskItem.item_id.asc())
             .offset((page - 1) * page_size)
@@ -239,6 +317,10 @@ class ImportTaskRepository:
                     error_message=row.error_message,
                     created_at=row.created_at,
                     updated_at=row.updated_at,
+                    quality_scores=_quality_scores_record(
+                        row,
+                        query_as_of=query_as_of,
+                    ),
                 )
                 for row in rows.all()
             ],
@@ -279,7 +361,7 @@ class ImportTaskRepository:
             now=now,
         )
         task.status = TaskStatus.RUNNING.value
-        task.message = "正在执行 LLM 岗位结构化抽取"
+        task.message = "正在执行 LLM 岗位结构化抽取与 JD 评分"
         task.locked_by = worker_id
         task.locked_until = locked_until
         task.attempt_count = int(task.attempt_count or 0) + 1
@@ -439,6 +521,7 @@ class ImportTaskRepository:
                     ImportTaskItem,
                     RawJobPosting,
                     CleanedJobPosting,
+                    DataSource,
                 )
                 .join(
                     RawJobPosting,
@@ -447,6 +530,10 @@ class ImportTaskRepository:
                 .join(
                     CleanedJobPosting,
                     CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                )
+                .join(
+                    DataSource,
+                    DataSource.source_id == RawJobPosting.source_id,
                 )
                 .where(
                     ImportTaskItem.task_id == task_id,
@@ -471,7 +558,7 @@ class ImportTaskRepository:
         if row is None:
             return None
 
-        item, raw_posting, cleaned_posting = row
+        item, raw_posting, cleaned_posting, data_source = row
         reclaimed = item.status == ImportItemStatus.PROCESSING.value
         item.status = ImportItemStatus.PROCESSING.value
         item.error_code = None
@@ -495,6 +582,18 @@ class ImportTaskRepository:
             worker_id=worker_id,
             attempt_count=item.attempt_count,
             reclaimed=reclaimed,
+            title=raw_posting.title,
+            company=raw_posting.company,
+            location=raw_posting.location,
+            raw_text=raw_posting.raw_text,
+            source_url=raw_posting.source_url,
+            raw_content_hash=raw_posting.content_hash,
+            published_at=raw_posting.published_at,
+            collected_at=raw_posting.collected_at,
+            source_name=data_source.name,
+            source_type=data_source.source_type,
+            canonical_raw_posting_id=cleaned_posting.canonical_raw_posting_id,
+            dedup_status=cleaned_posting.dedup_status,
         )
 
     async def renew_item_lease(
@@ -709,11 +808,11 @@ class ImportTaskRepository:
             task.locked_until = None
             if task.accepted_count > 0 and failed_count == task.accepted_count:
                 task.status = TaskStatus.FAILED.value
-                task.message = "岗位数据 LLM 抽取全部失败"
+                task.message = "岗位数据 LLM 抽取与评分全部失败"
             else:
                 task.status = TaskStatus.SUCCEEDED.value
                 task.message = (
-                    f"岗位数据导入完成，{failed_count} 条抽取失败"
+                    f"岗位数据导入完成，{failed_count} 条抽取或评分失败"
                     if failed_count
                     else "岗位数据导入完成"
                 )
@@ -721,7 +820,7 @@ class ImportTaskRepository:
             task.status = TaskStatus.RUNNING.value
             task.progress = Decimal(processed_count) / Decimal(task.accepted_count)
             task.message = (
-                f"正在执行 LLM 岗位结构化抽取（{processed_count}/"
+                f"正在执行 LLM 岗位结构化抽取与 JD 评分（{processed_count}/"
                 f"{task.accepted_count}）"
             )
         return task.status in _TERMINAL_TASK_STATUSES
@@ -753,11 +852,47 @@ class ImportTaskRepository:
         return list(result.all()), int(total or 0)
 
 
+def _quality_scores_record(
+    row: Any,
+    *,
+    query_as_of: datetime,
+) -> ImportTaskItemQualityScoresRecord | None:
+    evaluation_id = getattr(row, "evaluation_id", None)
+    if not isinstance(evaluation_id, str):
+        return None
+    snapshot = JobComprehensiveEvaluationResult.model_validate(row.evaluation_result)
+    observation_id = getattr(row, "status_observation_id", None)
+    latest_observation = (
+        StatusObservationInput(
+            observation_id=observation_id,
+            observed_status=row.observed_status,
+            observed_at=row.status_observed_at,
+            confidence=(
+                float(row.status_confidence)
+                if row.status_confidence is not None
+                else None
+            ),
+        )
+        if isinstance(observation_id, str)
+        else None
+    )
+    return summarize_current_job_quality(
+        snapshot_evaluation_id=evaluation_id,
+        snapshot=snapshot,
+        published_at=row.published_at,
+        collected_at=row.collected_at,
+        source_type=row.source_type,
+        latest_observation=latest_observation,
+        query_as_of=query_as_of,
+    )
+
+
 __all__ = [
     "ClaimedImportWorkItem",
     "ImportRerunItem",
     "ImportTaskClaim",
     "ImportTaskItemRecord",
+    "ImportTaskItemQualityScoresRecord",
     "ImportTaskRepository",
     "ImportWorkItem",
 ]

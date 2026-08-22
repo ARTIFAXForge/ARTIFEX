@@ -1,5 +1,6 @@
 """Public web search service for code-level integrations."""
 
+from artifex.websearch.fetcher import DnsOverHttpsResolver, WebPageFetcher
 from artifex.websearch.models import (
     CleanedWebPage,
     InvalidWebUrlError,
@@ -8,6 +9,8 @@ from artifex.websearch.models import (
     SearchHit,
     SearchResponse,
     WebFetchError,
+    WebFetchRequest,
+    WebFetchResponse,
     WebPage,
     WebPageCleaningError,
     WebSearchError,
@@ -31,6 +34,7 @@ from artifex.websearch.service import (
 __all__ = [
     "CleanedWebPage",
     "DEFAULT_FAKE_IP_CIDRS",
+    "DnsOverHttpsResolver",
     "DuckDuckGoSearchProvider",
     "InvalidWebUrlError",
     "OfflineSearchProvider",
@@ -39,7 +43,10 @@ __all__ = [
     "SearchHit",
     "SearchResponse",
     "WebFetchError",
+    "WebFetchRequest",
+    "WebFetchResponse",
     "WebPage",
+    "WebPageFetcher",
     "WebPageCleaningError",
     "WebSearchError",
     "WebSearchProvider",

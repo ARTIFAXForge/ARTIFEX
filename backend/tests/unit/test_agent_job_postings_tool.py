@@ -114,6 +114,7 @@ def test_job_postings_import_review_binds_hashes_without_raw_jd() -> None:
     item = summary["items"][0]
     assert item["external_id"].startswith("agent_jd_")
     assert len(item["content_sha256"]) == 64
+    assert item["company"] == "示例公司"
 
     tampered = dict(summary)
     tampered["total_character_count"] = 1
@@ -189,6 +190,7 @@ def _input() -> ImportJobPostingsToolInput:
         items=(
             JobPostingImportItemInput(
                 raw_jd="负责 Python 平台",
+                company="示例公司",
                 url="https://jobs.example.com/1",
                 published_at=_NOW,
             ),

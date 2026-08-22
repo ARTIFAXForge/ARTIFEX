@@ -1,0 +1,548 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+import json
+from pathlib import Path
+from typing import Literal
+
+import pytest
+
+from artifex.cleaning import JobPostingCleaner
+from artifex.evaluation.job_comprehensive_quality import (
+    ContentCorpusRecord,
+    JobComprehensiveEvaluationResult,
+    StatusObservationInput,
+    assess_content_independence,
+    compose_comprehensive_evaluation,
+    evaluate_temporal_quality,
+    score_capture_latency,
+    summarize_current_job_quality,
+    summarize_job_quality,
+)
+from artifex.evaluation.job_quality import JobQualityEvaluationResult
+
+
+FIXTURES = Path(__file__).parents[1] / "fixtures"
+AS_OF = datetime(2026, 8, 22, 8, tzinfo=UTC)
+
+
+def _static_result() -> JobQualityEvaluationResult:
+    return JobQualityEvaluationResult.model_validate(
+        json.loads((FIXTURES / "jd_quality_evaluation.json").read_text())
+    )
+
+
+def _comprehensive_fixture(name: str) -> JobComprehensiveEvaluationResult:
+    return JobComprehensiveEvaluationResult.model_validate_json(
+        (FIXTURES / name).read_text()
+    )
+
+
+def _record(
+    raw_posting_id: str,
+    *,
+    raw_text: str,
+    title: str = "后端开发工程师",
+    company: str = "示例科技",
+    published_at: datetime | None = None,
+    collected_at: datetime | None = None,
+    canonical_raw_posting_id: str | None = None,
+) -> ContentCorpusRecord:
+    cleaning = JobPostingCleaner().clean(title=title, raw_text=raw_text)
+    return ContentCorpusRecord(
+        raw_posting_id=raw_posting_id,
+        title=title,
+        company=company,
+        location="上海",
+        published_at=published_at,
+        collected_at=collected_at,
+        canonical_raw_posting_id=canonical_raw_posting_id,
+        cleaned_content_hash=cleaning.content_hash,
+        cleaning_result=cleaning.to_dict(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("hours", "expected"),
+    [
+        (0, 100.0),
+        (24, 100.0),
+        (24.01, 85.0),
+        (72, 85.0),
+        (72.01, 65.0),
+        (7 * 24, 65.0),
+        (7 * 24 + 0.01, 35.0),
+        (14 * 24, 35.0),
+        (14 * 24 + 0.01, 10.0),
+    ],
+)
+def test_capture_latency_boundaries(hours: float, expected: float) -> None:
+    assert score_capture_latency(hours) == expected
+
+
+def test_temporal_scoring_uses_explicit_as_of_and_active_sla() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_001",
+            observed_status="active",
+            observed_at=AS_OF - timedelta(hours=2),
+            confidence=0.96,
+        ),
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.capture_latency_score == 85.0
+    assert outcome.assessment.market_freshness_score == 99.2
+    assert outcome.assessment.score == 93.5
+    assert outcome.assessment.basis == "observed_status"
+    assert outcome.status.current_active_count_eligible is True
+    assert outcome.valid_until == AS_OF + timedelta(hours=22)
+
+
+def test_temporal_unknown_falls_back_without_claiming_active() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=14),
+        collected_at=AS_OF - timedelta(days=13),
+        source_type="job_board",
+        latest_observation=None,
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.score is not None
+    assert outcome.assessment.basis == "published_at_estimate"
+    assert outcome.status.observed_status == "unknown"
+    assert outcome.status.current_active_count_eligible is False
+    assert "不是岗位状态观察" in outcome.limitations[0]
+
+
+@pytest.mark.parametrize("observed_status", ["closed", "inactive"])
+def test_temporal_inactive_status_keeps_a_real_zero_market_score(
+    observed_status: Literal["closed", "inactive"],
+) -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=2),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="company_site",
+        latest_observation=StatusObservationInput(
+            observation_id=f"jobobs_{observed_status}",
+            observed_status=observed_status,
+            observed_at=AS_OF - timedelta(hours=1),
+        ),
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.market_freshness_score == 0.0
+    assert outcome.assessment.score == 40.0
+    assert outcome.status.current_active_count_eligible is False
+
+
+def test_temporal_stale_active_is_not_currently_eligible() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=10),
+        collected_at=AS_OF - timedelta(days=9),
+        source_type="company_site",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_stale",
+            observed_status="active",
+            observed_at=AS_OF - timedelta(days=8),
+        ),
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.basis == "stale_observed_status"
+    assert outcome.status.current_active_count_eligible is False
+    assert "ACTIVE_OBSERVATION_STALE" in {
+        finding.machine_reason_code for finding in outcome.findings
+    }
+
+
+def test_temporal_invalid_timestamps_create_findings_without_claiming_active() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF + timedelta(days=1),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_future",
+            observed_status="active",
+            observed_at=AS_OF + timedelta(hours=1),
+        ),
+        score_as_of=AS_OF,
+    )
+
+    reasons = {finding.machine_reason_code for finding in outcome.findings}
+    assert reasons == {
+        "STATUS_OBSERVATION_IN_FUTURE",
+        "TEMPORAL_TIMESTAMP_CONFLICT",
+    }
+    assert outcome.status.current_active_count_eligible is False
+    assert outcome.assessment.score is None
+
+
+def test_exact_duplicate_only_penalizes_later_snapshot() -> None:
+    text = "岗位职责：使用 Python 和 PostgreSQL 开发接口。\n任职要求：熟悉 Docker。"
+    source = _record(
+        "raw_job_source",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=4),
+        collected_at=AS_OF - timedelta(days=3),
+    )
+    copy = _record(
+        "raw_job_copy",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=2),
+        collected_at=AS_OF - timedelta(days=1),
+        canonical_raw_posting_id="raw_job_source",
+    )
+
+    copied = assess_content_independence(
+        copy,
+        (source, copy),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_001",
+        assessed_at=AS_OF,
+    )
+    original = assess_content_independence(
+        source,
+        (source, copy),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_001",
+        assessed_at=AS_OF,
+    )
+
+    assert copied.assessment.relation == "SAME_POSTING_REPOST"
+    assert copied.dimension_scores.e_content_independence == 0.0
+    assert copied.assessment.lineage_root_id == source.raw_posting_id
+    assert copied.assessment.independent_signal_weight == 0.0
+    assert copied.relations[0].left_evidence_segment_ids
+    assert copied.relations[0].right_evidence_segment_ids
+    assert original.dimension_scores.e_content_independence == 100.0
+    assert original.assessment.lineage_root_id == source.raw_posting_id
+
+
+def test_directionless_near_duplicate_is_inconclusive_not_zero() -> None:
+    common = (
+        "岗位职责：使用 Python、FastAPI 和 PostgreSQL 开发数据服务，"
+        "编写自动化测试并维护容器化部署。\n"
+        "任职要求：熟悉 Python、SQL、Docker 和 Linux。"
+    )
+    left = _record("raw_job_left", raw_text=common, company="甲公司")
+    right = _record(
+        "raw_job_right",
+        raw_text=common.replace("自动化测试", "单元测试"),
+        company="乙公司",
+    )
+
+    outcome = assess_content_independence(
+        left,
+        (left, right),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_002",
+        assessed_at=AS_OF,
+        lexical_threshold=0.70,
+    )
+
+    assert outcome.dimension_scores.e_content_independence is None
+    assert outcome.assessment.relation == "INCONCLUSIVE"
+    assert outcome.assessment.review_status == "candidate"
+
+
+def test_collection_order_alone_does_not_support_content_direction() -> None:
+    text = "岗位职责：开发 Python API。\n任职要求：熟悉 PostgreSQL。"
+    earlier_collection = _record(
+        "raw_job_earlier_collection",
+        raw_text=text,
+        collected_at=AS_OF - timedelta(days=2),
+    )
+    later_collection = _record(
+        "raw_job_later_collection",
+        raw_text=text,
+        collected_at=AS_OF - timedelta(days=1),
+    )
+
+    outcome = assess_content_independence(
+        later_collection,
+        (earlier_collection, later_collection),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_collection_order",
+        assessed_at=AS_OF,
+    )
+
+    assert outcome.dimension_scores.e_content_independence is None
+    assert outcome.assessment.relation == "INCONCLUSIVE"
+    assert outcome.assessment.lineage_root_id is None
+    assert outcome.assessment.review_status == "candidate"
+    assert outcome.relations[0].chronology_confidence == 0.6
+    assert outcome.relations[0].candidate_source_raw_posting_id is None
+    assert outcome.relations[0].directional_derivation_risk_score is None
+
+
+def test_no_comparable_corpus_is_not_assessed() -> None:
+    record = _record("raw_job_only", raw_text="岗位职责：开发接口。")
+
+    outcome = assess_content_independence(
+        record,
+        (record,),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_only",
+        assessed_at=AS_OF,
+    )
+
+    assert outcome.dimension_scores.e_content_independence is None
+    assert outcome.assessment.relation is None
+    assert outcome.findings[0].machine_reason_code == "CORPUS_NOT_COMPARABLE"
+
+
+def test_template_only_target_is_not_scored_as_unique() -> None:
+    target = _record(
+        "raw_job_template",
+        raw_text="福利待遇：五险一金、节日福利、带薪年假。",
+    )
+    comparable = _record(
+        "raw_job_real",
+        raw_text="岗位职责：开发 Python API。任职要求：熟悉 PostgreSQL。",
+    )
+
+    outcome = assess_content_independence(
+        target,
+        (target, comparable),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_template",
+        assessed_at=AS_OF,
+    )
+
+    assert outcome.dimension_scores.e_content_independence is None
+    assert outcome.findings[0].machine_reason_code == (
+        "TARGET_CORE_CONTENT_NOT_COMPARABLE"
+    )
+
+
+def test_compose_v3_scores_and_expiry_without_reweighting() -> None:
+    static = _static_result()
+    temporal = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_001",
+            observed_status="active",
+            observed_at=AS_OF - timedelta(hours=2),
+        ),
+        score_as_of=AS_OF,
+    )
+    target = _record(
+        "raw_job_001",
+        raw_text="岗位职责：开发岗位数据接口。\n任职要求：熟悉 Python。",
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=2),
+    )
+    other = _record(
+        "raw_job_other",
+        raw_text="岗位职责：负责品牌设计。\n任职要求：熟悉 Figma。",
+        company="设计公司",
+        title="品牌设计师",
+        published_at=AS_OF - timedelta(days=4),
+        collected_at=AS_OF - timedelta(days=3),
+    )
+    provenance = assess_content_independence(
+        target,
+        (target, other),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_scored",
+        assessed_at=AS_OF,
+    )
+
+    result = compose_comprehensive_evaluation(
+        static_result=static,
+        temporal=temporal,
+        provenance=provenance,
+        score_as_of=AS_OF,
+    )
+
+    assert result.score_status == "scored"
+    assert result.missing_dimensions == []
+    assert result.dimension_scores.data_record.a5_deduplication_and_lineage == 100
+    assert result.scores.data_record_score == 92.0
+    assert result.scores.jd_snapshot_quality_score == 90.9
+    assert result.scores.jd_overall_score == 92.8
+    assert "NEAR_DUPLICATE_NOT_ASSESSED" not in {
+        finding.machine_reason_code for finding in result.findings
+    }
+
+    closed = compose_comprehensive_evaluation(
+        static_result=static,
+        temporal=evaluate_temporal_quality(
+            published_at=AS_OF - timedelta(days=3),
+            collected_at=AS_OF - timedelta(days=1),
+            source_type="job_board",
+            latest_observation=StatusObservationInput(
+                observation_id="jobobs_closed",
+                observed_status="closed",
+                observed_at=AS_OF - timedelta(hours=1),
+            ),
+            score_as_of=AS_OF,
+        ),
+        provenance=provenance,
+        score_as_of=AS_OF,
+    )
+    assert closed.scores.jd_snapshot_quality_score == (
+        result.scores.jd_snapshot_quality_score
+    )
+    assert closed.scores.temporal_score == 34.0
+
+    expired = result.as_of(AS_OF + timedelta(days=2))
+    assert expired.score_status == "expired"
+    assert expired.scores.jd_overall_score is None
+    assert result.score_status == "scored"
+
+    summary = summarize_job_quality(
+        snapshot_evaluation_id="jdeval_static",
+        result=expired,
+    )
+    assert summary.snapshot_evaluation_id == "jdeval_static"
+    assert summary.score_status == "expired"
+    assert summary.jd_snapshot_quality_score == 90.9
+    assert summary.jd_overall_score is None
+
+
+def test_compose_v3_partial_keeps_missing_dimension_null() -> None:
+    static = _static_result()
+    temporal = evaluate_temporal_quality(
+        published_at=None,
+        collected_at=None,
+        source_type="manual",
+        latest_observation=None,
+        score_as_of=AS_OF,
+    )
+    record = _record("raw_job_001", raw_text="岗位职责：开发接口。")
+    provenance = assess_content_independence(
+        record,
+        (record,),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_partial",
+        assessed_at=AS_OF,
+    )
+
+    result = compose_comprehensive_evaluation(
+        static_result=static,
+        temporal=temporal,
+        provenance=provenance,
+        score_as_of=AS_OF,
+    )
+
+    assert result.score_status == "partial"
+    assert result.scores.temporal_score is None
+    assert result.scores.content_independence_score is None
+    assert result.scores.jd_overall_score is None
+    assert result.missing_dimensions == ["temporal", "content_independence"]
+
+
+def test_current_summary_recomposes_new_status_without_mutating_snapshot() -> None:
+    snapshot = _comprehensive_fixture("jd_comprehensive_quality_scored.json")
+    snapshot_before = snapshot.model_dump(mode="json")
+    query_as_of = AS_OF + timedelta(hours=12)
+    observed_at = query_as_of - timedelta(hours=1)
+
+    current = summarize_current_job_quality(
+        snapshot_evaluation_id="jdeval_static_001",
+        snapshot=snapshot,
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_refreshed",
+            observed_status="active",
+            observed_at=observed_at,
+            confidence=0.98,
+        ),
+        query_as_of=query_as_of,
+    )
+
+    assert current.snapshot_evaluation_id == "jdeval_static_001"
+    assert current.status_observation_id == "jobobs_refreshed"
+    assert current.observed_status == "active"
+    assert current.score_as_of == query_as_of
+    assert current.valid_until == observed_at + timedelta(days=1)
+    assert current.current_active_count_eligible is True
+    assert current.jd_overall_score is not None
+    assert snapshot.model_dump(mode="json") == snapshot_before
+    assert snapshot.status.status_observation_id == "jobobs_001"
+
+
+def test_current_summary_expires_stale_active_and_keeps_snapshot_score() -> None:
+    snapshot = _comprehensive_fixture("jd_comprehensive_quality_scored.json")
+    query_as_of = AS_OF + timedelta(days=2)
+
+    current = summarize_current_job_quality(
+        snapshot_evaluation_id="jdeval_static_001",
+        snapshot=snapshot,
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_stale",
+            observed_status="active",
+            observed_at=AS_OF,
+            confidence=0.95,
+        ),
+        query_as_of=query_as_of,
+    )
+
+    assert current.score_status == "expired"
+    assert current.temporal_basis == "stale_observed_status"
+    assert current.current_active_count_eligible is False
+    assert current.jd_overall_score is None
+    assert current.jd_snapshot_quality_score == (
+        snapshot.scores.jd_snapshot_quality_score
+    )
+
+
+def test_current_summary_uses_recent_closed_observation_without_reweighting() -> None:
+    snapshot = _comprehensive_fixture("jd_comprehensive_quality_scored.json")
+    query_as_of = AS_OF + timedelta(hours=12)
+
+    current = summarize_current_job_quality(
+        snapshot_evaluation_id="jdeval_static_001",
+        snapshot=snapshot,
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_closed",
+            observed_status="closed",
+            observed_at=query_as_of - timedelta(hours=1),
+            confidence=0.99,
+        ),
+        query_as_of=query_as_of,
+    )
+
+    assert current.score_status == "scored"
+    assert current.observed_status == "closed"
+    assert current.market_freshness_score == 0.0
+    assert current.temporal_score == 34.0
+    assert current.jd_overall_score == 83.8
+    assert current.valid_until == query_as_of - timedelta(hours=1) + timedelta(
+        days=7
+    )
+
+
+def test_current_summary_keeps_missing_dimensions_null() -> None:
+    snapshot = _comprehensive_fixture("jd_comprehensive_quality_partial.json")
+
+    current = summarize_current_job_quality(
+        snapshot_evaluation_id="jdeval_partial",
+        snapshot=snapshot,
+        published_at=None,
+        collected_at=None,
+        source_type="manual",
+        latest_observation=None,
+        query_as_of=AS_OF + timedelta(days=1),
+    )
+
+    assert current.score_status == "partial"
+    assert current.temporal_score is None
+    assert current.content_independence_score == 100.0
+    assert current.jd_overall_score is None
+    assert current.missing_dimensions == ("temporal",)

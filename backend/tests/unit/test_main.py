@@ -24,6 +24,7 @@ from artifex.identity.bootstrap import (
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.main import _await_worker_shutdown, create_app, lifespan
 
@@ -406,6 +407,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     graph_projection_worker.run = AsyncMock()
     resume_worker = MagicMock(spec=ResumeWorker)
     resume_worker.run = AsyncMock()
+    status_refresh_worker = MagicMock(spec=StatusRefreshWorker)
+    status_refresh_worker.run = AsyncMock()
     bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
     owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
     owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=bootstrap_credentials)
@@ -425,6 +428,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             graph_sync_worker,
             graph_projection_worker,
             resume_worker,
+            status_refresh_worker,
         ]
     )
     container.close = AsyncMock()
@@ -461,6 +465,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     graph_projection_worker.stop.assert_called_once_with()
     resume_worker.run.assert_awaited_once_with()
     resume_worker.stop.assert_called_once_with()
+    status_refresh_worker.run.assert_awaited_once_with()
+    status_refresh_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
 
