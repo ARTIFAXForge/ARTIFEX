@@ -4,11 +4,44 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent,
 } from 'react'
+
+import {
+  Activity,
+  AlertCircle,
+  ArrowUp,
+  Bot,
+  CheckCircle2,
+  CirclePause,
+  CirclePlay,
+  CircleStop,
+  Clock3,
+  Code2,
+  FileJson,
+  History,
+  Info,
+  LoaderCircle,
+  MessageSquare,
+  PanelRight,
+  Plus,
+  RefreshCcw,
+  RotateCcw,
+  SendHorizontal,
+  Settings2,
+  ShieldAlert,
+  Sparkles,
+  Terminal,
+  Wifi,
+  X,
+} from 'lucide-react'
 
 import { ApiRequestError, apiRequest } from '../../api/client'
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
+import {
+  getAgentEventLabel,
+  getAgentRunStatusClassName,
+  getAgentRunStatusLabel,
+} from '../agent/agentLogic'
 import {
   buildAgentWebSocketUrl,
   buildAgentRunRequest,
@@ -37,18 +70,25 @@ type AgentSession = {
 type AgentRun = {
   run_id: string
   session_id: string
+  supervision_session_id?: string
+  workspace_id?: string
+  created_by_actor_id?: string
   workflow_name: string
   workflow_version: string
   purpose: string
-  mode: string
-  requested_reasoning_effort: ReasoningEffort | null
-  effective_reasoning_effort: ReasoningEffort | null
+  mode?: string
+  requested_mode?: string
+  effective_mode?: string
+  requested_reasoning_effort?: ReasoningEffort | null
+  effective_reasoning_effort?: ReasoningEffort | null
   status: string
   revision: number
   command_sequence: number
   last_event_sequence: number
   pending_input_id: string | null
   pending_input_version: number | null
+  pending_action_id: string | null
+  pending_action_version: number | null
   checkpoint_version: number | null
   budget_limits: JsonObject
   budget_usage: JsonObject
@@ -142,6 +182,12 @@ type SocketState =
   | 'error'
   | 'resync-required'
 
+type InspectorTab = 'config' | 'run' | 'events' | 'network'
+
+type ConversationItem =
+  | { kind: 'message'; order: number; message: AgentMessage }
+  | { kind: 'event'; order: number; event: AgentEvent }
+
 type AgentTestPageProps = {
   user: CurrentUser
   currentWorkspace: WorkspaceAccessItem
@@ -165,7 +211,156 @@ const terminalEventTypes = new Set([
   'run.completed',
   'run.failed',
   'run.cancelled',
+  'run.manual_repair',
+  'run.manual_repair_summary',
 ])
+
+const runStatusLabels: Record<string, string> = {
+  queued: '排队中',
+  running: '执行中',
+  waiting_input: '等待补充信息',
+  waiting_decision: '等待执行审批',
+  paused: '已暂停',
+  cancelling: '取消中',
+  cancelled: '已取消',
+  completed: '已完成',
+  failed: '已失败',
+  manual_repair: '需人工修复',
+}
+
+function getRunStatusLabel(status: string): string {
+  return runStatusLabels[status] ?? getAgentRunStatusLabel(status)
+}
+
+function readStringValue(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function getMessageText(message: AgentMessage): string | null {
+  const directText = [
+    message.content.text,
+    message.content.message,
+    message.content.summary,
+  ].map(readStringValue).find((value): value is string => value !== null)
+  if (directText) return directText
+
+  const blocks = message.content.blocks
+  if (Array.isArray(blocks)) {
+    const blockText = blocks
+      .flatMap((block) => {
+        if (typeof block === 'string') return [block]
+        if (!block || typeof block !== 'object') return []
+        const value = (block as JsonObject).text
+        return typeof value === 'string' ? [value] : []
+      })
+      .join('\n')
+      .trim()
+    if (blockText) return blockText
+  }
+  return null
+}
+
+function getMessageRoleLabel(role: string): string {
+  if (role === 'user') return '你'
+  if (role === 'assistant') return 'Agent'
+  if (role === 'system') return '系统'
+  return role || '未知角色'
+}
+
+function getEventTone(eventType: string): 'neutral' | 'active' | 'success' | 'warning' | 'error' {
+  if (eventType.endsWith('completed') || eventType.endsWith('succeeded')) return 'success'
+  if (eventType.endsWith('failed') || eventType.includes('manual_repair')) return 'error'
+  if (eventType.includes('requested') || eventType.includes('retry') || eventType.endsWith('paused')) return 'warning'
+  if (eventType.endsWith('started') || eventType.endsWith('progress') || eventType.endsWith('called')) return 'active'
+  return 'neutral'
+}
+
+function getEventSummary(event: AgentEvent): string {
+  const payload = event.payload
+  const summary = readStringValue(payload.summary)
+  if (summary) return summary
+
+  const toolName = readStringValue(payload.tool_name) ?? readStringValue(payload.tool)
+  const toolVersion = readStringValue(payload.tool_version)
+  const status = readStringValue(payload.status)
+  const reason = readStringValue(payload.reason)
+  const errorCode = readStringValue(payload.error_code)
+  const terminalReason = readStringValue(payload.terminal_reason)
+  const outcome = readStringValue(payload.outcome)
+  const phase = readStringValue(payload.phase)
+  const details = [
+    toolName && `${toolName}${toolVersion ? `@${toolVersion}` : ''}`,
+    phase,
+    status,
+    outcome,
+    reason,
+    errorCode,
+    terminalReason,
+  ].filter((value): value is string => Boolean(value))
+
+  return details.join(' · ') || `${getAgentEventLabel(event.event_type)}已收到`
+}
+
+function getEventDate(value: string): number {
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+
+function getBudgetNumber(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0
+}
+
+function getBudgetProgress(usage: unknown, limit: unknown): number {
+  const used = getBudgetNumber(usage)
+  const maximum = getBudgetNumber(limit)
+  if (maximum <= 0) return 0
+  return Math.min(100, (used / maximum) * 100)
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
+function EventCard({
+  event,
+  compact = false,
+}: {
+  event: AgentEvent
+  compact?: boolean
+}) {
+  const tone = getEventTone(event.event_type)
+  return (
+    <article className={`agent-chat-event agent-chat-event--${tone}${compact ? ' agent-chat-event--compact' : ''}`}>
+      <span className="agent-chat-event__icon" aria-hidden="true">
+        <Activity size={compact ? 14 : 16} strokeWidth={1.8} />
+      </span>
+      <div className="agent-chat-event__body">
+        <div className="agent-chat-event__head">
+          <strong>{getAgentEventLabel(event.event_type)}</strong>
+          <code>run #{event.run_sequence}</code>
+        </div>
+        <p>{getEventSummary(event)}</p>
+        <div className="agent-chat-event__meta">
+          <span>stream #{event.stream_sequence}</span>
+          <time dateTime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
+        </div>
+        <details className="agent-chat-event__details">
+          <summary>查看原始事件</summary>
+          <pre>{formatJson(event)}</pre>
+        </details>
+      </div>
+    </article>
+  )
+}
 
 function encodePathPart(value: string): string {
   return encodeURIComponent(value)
@@ -289,6 +484,8 @@ export function AgentTestPage({
   const [lastStreamSequence, setLastStreamSequence] = useState(0)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [actionError, setActionError] = useState<JsonObject | null>(null)
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('config')
+  const [inspectorOpen, setInspectorOpen] = useState(true)
 
   const cursorRef = useRef(0)
   const socketRef = useRef<WebSocket | null>(null)
@@ -354,13 +551,21 @@ export function AgentTestPage({
       setPendingMessage(pendingByRun.get(activeRunId) ?? null)
     }
     if (event.run) {
+      const runProjection = event.run
       setRun((current) => {
-        if (!current || current.run_id !== event.run?.run_id) return current
+        if (
+          !current ||
+          current.run_id !== runProjection.run_id ||
+          runProjection.revision < current.revision
+        ) return current
         return {
           ...current,
-          status: event.run.status,
-          revision: event.run.revision,
-          last_event_sequence: event.run.last_event_sequence,
+          status: runProjection.status,
+          revision: Math.max(current.revision, runProjection.revision),
+          last_event_sequence: Math.max(
+            current.last_event_sequence,
+            runProjection.last_event_sequence,
+          ),
         }
       })
     }
@@ -381,21 +586,20 @@ export function AgentTestPage({
       }
 
       if (type === 'connection.heartbeat') {
-        const heartbeatHead = toInteger(
-          frame.head_sequence,
-          cursorRef.current,
-        )
+        const heartbeatHead = toInteger(frame.head_sequence, headSequence)
         setHeadSequence((current) => Math.max(current, heartbeatHead))
-        if (heartbeatHead > cursorRef.current) {
-          cursorRef.current = heartbeatHead
-          setLastStreamSequence(heartbeatHead)
-        }
         return
       }
 
       if (type === 'connection.resync_required') {
         setSocketState('resync-required')
         setHeadSequence(toInteger(frame.head_sequence))
+        const socket = socketRef.current
+        socketRef.current = null
+        socketWorkspaceIdRef.current = null
+        if (socket && socket.readyState !== WebSocket.CLOSED) {
+          socket.close(1008, 'cursor resync required')
+        }
         return
       }
 
@@ -403,7 +607,7 @@ export function AgentTestPage({
         applyEvent(frame.event)
       }
     },
-    [appendSocketFrame, applyEvent],
+    [appendSocketFrame, applyEvent, headSequence],
   )
 
   const appendRequestLog = useCallback((entry: RequestLogEntry) => {
@@ -898,631 +1102,601 @@ export function AgentTestPage({
     [closeSocket, workspaceId],
   )
 
-  function preventSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-  }
-
   const sortedEvents = [...events].sort(
     (left, right) => right.stream_sequence - left.stream_sequence,
   )
   const sortedMessages = [...messages].sort(
     (left, right) => right.sequence - left.sequence,
   )
+  const conversationItems = useMemo<ConversationItem[]>(() => {
+    const sessionMessages = session
+      ? messages.filter((message) => message.session_id === session.session_id)
+      : messages
+    const runEvents = run
+      ? events.filter((event) => event.run_id === run.run_id)
+      : []
+
+    return [
+      ...sessionMessages.map((message) => ({
+        kind: 'message' as const,
+        order: getEventDate(message.created_at),
+        message,
+      })),
+      ...runEvents.map((event) => ({
+        kind: 'event' as const,
+        order: getEventDate(event.occurred_at),
+        event,
+      })),
+    ].sort((left, right) => {
+      if (left.order !== right.order) return left.order - right.order
+      if (left.kind === 'message' && right.kind === 'message') {
+        return left.message.sequence - right.message.sequence
+      }
+      if (left.kind === 'event' && right.kind === 'event') {
+        return left.event.run_sequence - right.event.run_sequence
+      }
+      return left.kind === 'message' ? -1 : 1
+    })
+  }, [events, messages, run, session])
+
+  const activeRunStatus = run ? getRunStatusLabel(run.status) : '尚未创建运行'
+  const isRunActive = run?.status === 'queued' || run?.status === 'running'
+  const isRunTerminal = Boolean(
+    run && ['completed', 'failed', 'manual_repair', 'cancelled'].includes(run.status),
+  )
+  const isWaitingForInput = run?.status === 'waiting_input' && pendingMessage
+  const isWaitingForDecision = run?.status === 'waiting_decision'
 
   return (
     <main className="agent-test-page">
-      <div className="agent-test-page__header">
-        <div>
-          <p className="agent-test-page__eyebrow">ARTIFEX / AGENT API</p>
-          <h1>Agent 一次性测试台</h1>
-          <p className="agent-test-page__lede">
-            直接检查 HTTP upstream、WebSocket downlink、事件游标、Run 快照和追问恢复。
-            页面不隐藏原始请求与响应，适合联调后端。
-          </p>
+      <header className="agent-chat-topbar">
+        <div className="agent-chat-topbar__brand">
+          <span className="agent-chat-topbar__mark" aria-hidden="true">
+            <Bot size={18} strokeWidth={1.8} />
+          </span>
+          <div>
+            <strong>ARTIFEX</strong>
+            <span>Agent Test</span>
+          </div>
         </div>
-        <div className="agent-test-page__identity">
-          <strong>{user.display_name || user.email || user.user_id}</strong>
-          <span>{user.email || user.user_id}</span>
-          <span>当前工作区：{currentWorkspace.workspace_name}</span>
+        <div className="agent-chat-topbar__context">
+          <span>{session?.title ?? '新建 Agent 测试'}</span>
+          <code>{workspaceId || '未选择工作区'}</code>
         </div>
-      </div>
-
-      <div className="agent-test-page__notice" role="status" aria-live="polite">
-        <span className={`agent-test-page__dot agent-test-page__dot--${socketState}`} />
-        <strong>WebSocket：{socketStateLabels[socketState]}</strong>
-        <span>游标 {lastStreamSequence}</span>
-        <span>服务端 head {headSequence}</span>
-        {connectionId && <code>{connectionId}</code>}
-      </div>
-
-      {actionError && (
-        <section className="agent-test-page__error" role="alert">
-          <strong>最近操作失败</strong>
-          <pre>{formatJson(actionError)}</pre>
-        </section>
-      )}
-
-      <div className="agent-test-page__layout">
-        <div className="agent-test-page__main-column">
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">01 / STREAM</p>
-                <h2>连接与断线恢复</h2>
-              </div>
-              <span className="agent-test-panel__hint">只下行，不通过 WS 发送业务命令</span>
-            </div>
-            <div className="agent-test-form-grid">
-              <label className="agent-test-field agent-test-field--wide">
-                <span>Workspace ID</span>
-                <input
-                  list="agent-test-workspaces"
-                  value={workspaceId}
-                  onChange={(event) => handleWorkspaceChange(event.target.value)}
-                  spellCheck={false}
-                />
-                <datalist id="agent-test-workspaces">
-                  {user.workspaces.map((workspace) => (
-                    <option
-                      key={workspace.workspace_id}
-                      value={workspace.workspace_id}
-                    >
-                      {workspace.workspace_name}
-                    </option>
-                  ))}
-                </datalist>
-              </label>
-              <div className="agent-test-field agent-test-field--readout">
-                <span>WS 地址</span>
-                <code>
-                  {buildAgentWebSocketUrl(
-                    API_BASE_URL,
-                    window.location.origin,
-                    workspaceId || 'workspace_id',
-                    cursorRef.current,
-                  )}
-                </code>
-              </div>
-            </div>
-            <div className="agent-test-button-row">
-              <button
-                type="button"
-                className="agent-test-button agent-test-button--primary"
-                disabled={busyAction !== null || socketState === 'open'}
-                onClick={() =>
-                  void runBusyAction('connect', async () => {
-                    await connectSocket()
-                  })
-                }
-              >
-                连接 WebSocket
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null}
-                onClick={() =>
-                  void runBusyAction('recover', async () => {
-                    closeSocket()
-                    await recoverWorkspaceEvents()
-                    await connectSocket()
-                  })
-                }
-              >
-                GET 恢复后重连
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || socketState === 'closed'}
-                onClick={closeSocket}
-              >
-                关闭连接
-              </button>
-            </div>
-            <p className="agent-test-panel__note">
-              重连从当前 <code>stream_sequence</code> 开始；收到
-              <code>connection.resync_required</code> 后应先执行 GET 恢复，再重新连接。
-            </p>
-          </section>
-
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">02 / SESSION</p>
-                <h2>会话与 Run 创建</h2>
-              </div>
-              <span className="agent-test-panel__hint">创建 Run 前自动确保 WebSocket 已连接</span>
-            </div>
-            <form onSubmit={preventSubmit}>
-              <div className="agent-test-form-grid">
-                <label className="agent-test-field agent-test-field--wide">
-                  <span>会话标题</span>
-                  <input
-                    value={sessionTitle}
-                    onChange={(event) => setSessionTitle(event.target.value)}
-                  />
-                </label>
-                <div className="agent-test-field agent-test-field--readout">
-                  <span>会话 ID</span>
-                  <code>{session?.session_id ?? '尚未创建'}</code>
-                </div>
-              </div>
-              <div className="agent-test-button-row">
-                <button
-                  type="button"
-                  className="agent-test-button"
-                  disabled={busyAction !== null}
-                  onClick={handleCreateSession}
-                >
-                  POST 创建会话
-                </button>
-                <button
-                  type="button"
-                  className="agent-test-button agent-test-button--primary"
-                  disabled={busyAction !== null}
-                  onClick={handleCreateRun}
-                >
-                  POST 创建 Run
-                </button>
-              </div>
-            </form>
-
-            <details className="agent-test-disclosure" open>
-              <summary>Run 请求参数</summary>
-              <div className="agent-test-form-grid">
-                <label className="agent-test-field">
-                  <span>workflow_name</span>
-                  <input
-                    value={workflowName}
-                    onChange={(event) => setWorkflowName(event.target.value)}
-                  />
-                </label>
-                <label className="agent-test-field">
-                  <span>workflow_version</span>
-                  <input
-                    value={workflowVersion}
-                    onChange={(event) => setWorkflowVersion(event.target.value)}
-                  />
-                </label>
-                <label className="agent-test-field agent-test-field--wide">
-                  <span>purpose</span>
-                  <input
-                    value={purpose}
-                    onChange={(event) => setPurpose(event.target.value)}
-                  />
-                </label>
-                <label className="agent-test-field agent-test-field--wide">
-                  <span>user_message</span>
-                  <textarea
-                    rows={3}
-                    value={userMessage}
-                    onChange={(event) => setUserMessage(event.target.value)}
-                  />
-                </label>
-                <label className="agent-test-field">
-                  <span>reasoning_effort</span>
-                  <select
-                    value={reasoningEffort}
-                    onChange={(event) =>
-                      setReasoningEffort(
-                        event.target.value as ReasoningEffort | '',
-                      )
-                    }
-                  >
-                    <option value="">profile default</option>
-                    {REASONING_EFFORTS.map((effort) => (
-                      <option key={effort} value={effort}>
-                        {effort}
-                      </option>
-                    ))}
-                  </select>
-                  <small>
-                    留空使用 Agent profile 默认值；显式档位必须由模型原生支持，且不会自动降档。
-                  </small>
-                </label>
-              </div>
-              <div className="agent-test-budget-grid">
-                <label className="agent-test-field">
-                  <span>max_turns</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={maxTurns}
-                    onChange={(event) =>
-                      setMaxTurns(toIntegerAtLeast(event.target.value, 1, 1))
-                    }
-                  />
-                </label>
-                <label className="agent-test-field">
-                  <span>max_llm_requests</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={maxLlmRequests}
-                    onChange={(event) =>
-                      setMaxLlmRequests(
-                        toIntegerAtLeast(event.target.value, 1, 1),
-                      )
-                    }
-                  />
-                </label>
-                <label className="agent-test-field">
-                  <span>max_tool_calls</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={maxToolCalls}
-                    onChange={(event) =>
-                      setMaxToolCalls(toIntegerAtLeast(event.target.value, 0, 0))
-                    }
-                  />
-                </label>
-                <label className="agent-test-field">
-                  <span>max_repeated_action</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={maxRepeatedAction}
-                    onChange={(event) =>
-                      setMaxRepeatedAction(
-                        toIntegerAtLeast(event.target.value, 1, 1),
-                      )
-                    }
-                  />
-                </label>
-              </div>
-            </details>
-          </section>
-
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">03 / RUN</p>
-                <h2>Run 控制与追问</h2>
-              </div>
-              <span className="agent-test-panel__hint">所有写操作都走 HTTP</span>
-            </div>
-            <div className="agent-test-run-summary">
-              <div>
-                <span>run_id</span>
-                <code>{run?.run_id ?? '尚未创建'}</code>
-              </div>
-              <div>
-                <span>status</span>
-                <strong>{run?.status ?? '—'}</strong>
-              </div>
-              <div>
-                <span>revision</span>
-                <strong>{run?.revision ?? '—'}</strong>
-              </div>
-              <div>
-                <span>run event seq</span>
-                <strong>{run?.last_event_sequence ?? '—'}</strong>
-              </div>
-              <div>
-                <span>reasoning effort</span>
-                <strong>{run?.effective_reasoning_effort ?? 'provider default'}</strong>
-              </div>
-            </div>
-            <div className="agent-test-button-row">
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !run}
-                onClick={() =>
-                  void runBusyAction('refresh-run', refreshRun)
-                }
-              >
-                GET Run 快照
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !run}
-                onClick={() => handleControl('pause')}
-              >
-                POST pause
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !run}
-                onClick={() => handleControl('resume')}
-              >
-                POST resume
-              </button>
-              <button
-                type="button"
-                className="agent-test-button agent-test-button--danger"
-                disabled={busyAction !== null || !run}
-                onClick={() => handleControl('cancel')}
-              >
-                POST cancel
-              </button>
-            </div>
-            <label className="agent-test-field agent-test-field--wide">
-              <span>控制 reason</span>
-              <input
-                value={controlReason}
-                onChange={(event) => setControlReason(event.target.value)}
-              />
-            </label>
-
-            <div className="agent-test-input-box">
-              <div className="agent-test-input-box__heading">
-                <div>
-                  <span className="agent-test-panel__kicker">PENDING INPUT</span>
-                  <h3>{pendingMessage ? '等待提交追问答案' : '当前没有待回答问题'}</h3>
-                </div>
-                {pendingMessage && (
-                  <code>{getPendingInputId(pendingMessage, run) ?? '缺少 ID'}</code>
-                )}
-              </div>
-              {pendingMessage ? (
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    handleSubmitAnswers()
-                  }}
-                >
-                  <div className="agent-test-input-meta">
-                    <span>message {pendingMessage.message_id}</span>
-                    <span>input version {getPendingInputVersion(pendingMessage) ?? '—'}</span>
-                    <span>checkpoint {getCheckpointVersion(pendingMessage, run) ?? '—'}</span>
-                  </div>
-                  {pendingQuestions.length === 0 ? (
-                    <label className="agent-test-field">
-                      <span>answers（JSON）</span>
-                      <textarea
-                        rows={4}
-                        value={answers.answers ?? ''}
-                        onChange={(event) =>
-                          setAnswers((current) => ({
-                            ...current,
-                            answers: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                  ) : (
-                    <div className="agent-test-question-list">
-                      {pendingQuestions.map((question) => (
-                        <label
-                          className="agent-test-field"
-                          key={question.questionId}
-                        >
-                          <span>{question.prompt}</span>
-                          {question.options.length > 0 ? (
-                            <select
-                              value={answers[question.questionId] ?? ''}
-                              onChange={(event) =>
-                                setAnswers((current) => ({
-                                  ...current,
-                                  [question.questionId]: event.target.value,
-                                }))
-                              }
-                            >
-                              <option value="">请选择</option>
-                              {question.options.map((option) => (
-                                <option key={option.label} value={option.label}>
-                                  {option.label}
-                                  {option.description ? ` · ${option.description}` : ''}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              value={answers[question.questionId] ?? ''}
-                              onChange={(event) =>
-                                setAnswers((current) => ({
-                                  ...current,
-                                  [question.questionId]: event.target.value,
-                                }))
-                              }
-                            />
-                          )}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    type="submit"
-                    className="agent-test-button agent-test-button--primary"
-                    disabled={busyAction !== null}
-                  >
-                    POST 提交答案
-                  </button>
-                </form>
-              ) : (
-                <p className="agent-test-empty">
-                  收到 <code>run.input_requested</code> 后，追问会在这里出现。
-                </p>
-              )}
-            </div>
-
-            <details className="agent-test-disclosure">
-              <summary>当前 Run 原始快照</summary>
-              <pre>{run ? formatJson(run) : '暂无'}</pre>
-            </details>
-          </section>
-
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">04 / RECOVERY</p>
-                <h2>GET 首次加载与恢复</h2>
-              </div>
-              <span className="agent-test-panel__hint">可单独验证持久化日志是否可重放</span>
-            </div>
-            <div className="agent-test-button-row">
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !session}
-                onClick={() =>
-                  void runBusyAction('load-messages', loadSessionMessages)
-                }
-              >
-                GET 会话消息
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null || !run}
-                onClick={() => void runBusyAction('load-events', loadRunEvents)}
-              >
-                GET Run 事件
-              </button>
-              <button
-                type="button"
-                className="agent-test-button"
-                disabled={busyAction !== null}
-                onClick={() =>
-                  void runBusyAction('load-workspace-events', recoverWorkspaceEvents)
-                }
-              >
-                GET Workspace 事件
-              </button>
-              <button
-                type="button"
-                className="agent-test-button agent-test-button--primary"
-                disabled={busyAction !== null || !session || !run}
-                onClick={() => void handleLoadEverything()}
-              >
-                全量 GET 校准
-              </button>
-            </div>
-          </section>
-        </div>
-
-        <aside className="agent-test-page__side-column">
-          <section className="agent-test-panel agent-test-panel--sticky">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">LIVE DATA</p>
-                <h2>事件流</h2>
-              </div>
-              <strong>{events.length}</strong>
-            </div>
-            {sortedEvents.length === 0 ? (
-              <p className="agent-test-empty">暂无事件。创建 Run 后事件会实时追加。</p>
-            ) : (
-              <ol className="agent-test-timeline">
-                {sortedEvents.map((event) => (
-                  <li key={event.event_id}>
-                    <div className="agent-test-timeline__summary">
-                      <strong>{event.event_type}</strong>
-                      <code>#{event.stream_sequence}</code>
-                    </div>
-                    <small>
-                      run seq {event.run_sequence} · {event.occurred_at}
-                    </small>
-                    <details>
-                      <summary>查看事件载荷</summary>
-                      <pre>{formatJson(event)}</pre>
-                    </details>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">MESSAGES</p>
-                <h2>持久化消息</h2>
-              </div>
-              <strong>{messages.length}</strong>
-            </div>
-            {sortedMessages.length === 0 ? (
-              <p className="agent-test-empty">暂无消息。</p>
-            ) : (
-              <div className="agent-test-record-list">
-                {sortedMessages.map((message) => (
-                  <details key={message.message_id}>
-                    <summary>
-                      <span>#{message.sequence} {message.message_type}</span>
-                      <code>{message.role}</code>
-                    </summary>
-                    <pre>{formatJson(message)}</pre>
-                  </details>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">HTTP LOG</p>
-                <h2>请求与响应</h2>
-              </div>
-              <strong>{requestLogs.length}</strong>
-            </div>
-            {requestLogs.length === 0 ? (
-              <p className="agent-test-empty">暂无 HTTP 请求。</p>
-            ) : (
-              <div className="agent-test-record-list">
-                {requestLogs.map((log) => (
-                  <details key={log.id}>
-                    <summary>
-                      <span>{log.method} {log.path}</span>
-                      <code>
-                        {log.state === 'error'
-                          ? `ERR ${log.actualStatus ?? ''}`
-                          : log.state === 'pending'
-                            ? 'PENDING'
-                            : `OK / ${log.expectedStatus}`}
-                      </code>
-                    </summary>
-                    <small>{log.label} · {log.createdAt}</small>
-                    <pre>
-                      {formatJson({
-                        expected_status: log.expectedStatus,
-                        request_body: log.body,
-                        response: log.response,
-                        error: log.error,
-                      })}
-                    </pre>
-                  </details>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="agent-test-panel">
-            <div className="agent-test-panel__heading">
-              <div>
-                <p className="agent-test-panel__kicker">WS FRAMES</p>
-                <h2>原始 WebSocket 帧</h2>
-              </div>
-              <strong>{socketFrames.length}</strong>
-            </div>
-            {socketFrames.length === 0 ? (
-              <p className="agent-test-empty">暂无 WebSocket 帧。</p>
-            ) : (
-              <div className="agent-test-record-list">
-                {socketFrames.map((frame) => (
-                  <details key={frame.id}>
-                    <summary>{frame.receivedAt}</summary>
-                    <pre>{formatJson(frame.frame)}</pre>
-                  </details>
-                ))}
-              </div>
-            )}
-          </section>
-
+        <div className="agent-chat-topbar__actions">
+          <span className={`agent-chat-connection agent-chat-connection--${socketState}`} role="status" aria-live="polite">
+            <Wifi size={14} aria-hidden="true" />
+            <span>{socketStateLabels[socketState]}</span>
+          </span>
+          <span className="agent-chat-cursor">游标 {lastStreamSequence} / head {headSequence}</span>
+          {connectionId && <code className="agent-chat-connection-id">{connectionId}</code>}
           <button
             type="button"
-            className="agent-test-button agent-test-button--full"
+            className="agent-chat-icon-button agent-chat-icon-button--inspector"
+            aria-label={inspectorOpen ? '关闭调试检查器' : '打开调试检查器'}
+            title={inspectorOpen ? '关闭调试检查器' : '打开调试检查器'}
+            onClick={() => setInspectorOpen((current) => !current)}
+          >
+            <PanelRight size={17} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+
+      <div className="agent-chat-layout">
+        <aside className="agent-chat-sidebar" aria-label="Agent 测试导航">
+          <button
+            type="button"
+            className="agent-chat-new-button"
             disabled={busyAction !== null}
             onClick={handleReset}
           >
-            清空本地测试状态
+            <Plus size={16} aria-hidden="true" />
+            <span>新建测试</span>
           </button>
+
+          <div className="agent-chat-sidebar__section">
+            <span className="agent-chat-sidebar__label">当前会话</span>
+            <div className="agent-chat-session-item agent-chat-session-item--active">
+              <MessageSquare size={15} aria-hidden="true" />
+              <span>
+                <strong>{session?.title ?? '尚未创建会话'}</strong>
+                <small>{session ? session.session_id : '发送第一条消息后创建'}</small>
+              </span>
+            </div>
+          </div>
+
+          <nav className="agent-chat-sidebar__nav" aria-label="测试视图">
+            <button type="button" className="is-active" onClick={() => setInspectorOpen(false)}>
+              <MessageSquare size={15} aria-hidden="true" />
+              <span>对话</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInspectorTab('events')
+                setInspectorOpen(true)
+              }}
+            >
+              <Activity size={15} aria-hidden="true" />
+              <span>事件</span>
+              <em>{events.length}</em>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInspectorTab('network')
+                setInspectorOpen(true)
+              }}
+            >
+              <Terminal size={15} aria-hidden="true" />
+              <span>网络日志</span>
+              <em>{requestLogs.length + socketFrames.length}</em>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInspectorTab('config')
+                setInspectorOpen(true)
+              }}
+            >
+              <Settings2 size={15} aria-hidden="true" />
+              <span>运行配置</span>
+            </button>
+          </nav>
+
+          <div className="agent-chat-sidebar__status">
+            <div className="agent-chat-sidebar__status-head">
+              <span className={`agent-chat-status-dot agent-chat-status-dot--${socketState}`} aria-hidden="true" />
+              <span>连接状态</span>
+              <strong>{socketStateLabels[socketState]}</strong>
+            </div>
+            <dl>
+              <div>
+                <dt>Workspace</dt>
+                <dd>{workspaceId || '—'}</dd>
+              </div>
+              <div>
+                <dt>Run</dt>
+                <dd>{run ? getRunStatusLabel(run.status) : '—'}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="agent-chat-sidebar__identity">
+            <span className="agent-chat-avatar agent-chat-avatar--user" aria-hidden="true">
+              {(user.display_name || user.email || user.user_id).slice(0, 1).toUpperCase()}
+            </span>
+            <span>
+              <strong>{user.display_name || user.email || user.user_id}</strong>
+              <small>{currentWorkspace.workspace_name}</small>
+            </span>
+          </div>
         </aside>
+
+        <section className="agent-chat-main" aria-labelledby="agent-chat-title">
+          <div className="agent-chat-thread" id="agent-chat-transcript">
+            <div className="agent-chat-thread__inner">
+              <header className="agent-chat-thread__header">
+                <div>
+                  <p className="agent-chat-eyebrow"><Sparkles size={13} aria-hidden="true" /> Agent 调试会话</p>
+                  <h1 id="agent-chat-title">{session?.title ?? '让 Agent 开始工作'}</h1>
+                  <p>
+                    {run?.purpose ?? '用自然语言发起一次真实 Run。服务端事件、持久化消息和原始响应会在这条对话中同步呈现。'}
+                  </p>
+                </div>
+                {run && (
+                  <span className={`agent-chat-run-status agent-chat-run-status--${getAgentRunStatusClassName(run.status)}`}>
+                    <span aria-hidden="true" />
+                    {activeRunStatus}
+                  </span>
+                )}
+              </header>
+
+              {actionError && (
+                <section className="agent-chat-alert" role="alert">
+                  <AlertCircle size={17} aria-hidden="true" />
+                  <div>
+                    <strong>最近操作失败</strong>
+                    <pre>{formatJson(actionError)}</pre>
+                  </div>
+                </section>
+              )}
+
+              {conversationItems.length === 0 ? (
+                <section className="agent-chat-empty" aria-label="开始测试">
+                  <span className="agent-chat-empty__icon" aria-hidden="true"><Bot size={24} strokeWidth={1.6} /></span>
+                  <h2>从一条消息开始</h2>
+                  <p>输入任务后，页面会先建立 Session 和 WebSocket，再提交 Run；不会用本地假消息替代服务端结果。</p>
+                  <div className="agent-chat-suggestions" aria-label="示例任务">
+                    {[
+                      '分析这个候选人是否适合该岗位',
+                      '梳理后端工程师岗位的核心技能要求',
+                      '检查 Agent 工具调用和事件恢复链路',
+                    ].map((suggestion) => (
+                      <button key={suggestion} type="button" onClick={() => setUserMessage(suggestion)}>
+                        <span>{suggestion}</span>
+                        <ArrowUp size={14} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : (
+                <div className="agent-chat-conversation" aria-label="会话记录">
+                  {conversationItems.map((item) => {
+                    if (item.kind === 'event') {
+                      return <EventCard key={`event-${item.event.event_id}`} event={item.event} />
+                    }
+
+                    const message = item.message
+                    const text = getMessageText(message)
+                    const questions = readInputQuestions(message.content)
+                    const isCurrentPending = pendingMessage?.message_id === message.message_id
+                    const messageAnswers = message.content.answers
+                    const answerEntries = messageAnswers && typeof messageAnswers === 'object'
+                      ? Object.entries(messageAnswers as JsonObject).filter(([, value]) => typeof value === 'string')
+                      : []
+
+                    return (
+                      <article key={`message-${message.message_id}`} className={`agent-chat-message agent-chat-message--${message.role}`}>
+                        <span className={`agent-chat-avatar agent-chat-avatar--${message.role}`} aria-hidden="true">
+                          {message.role === 'assistant' ? <Bot size={16} strokeWidth={1.7} /> : message.role === 'system' ? <Info size={15} /> : <span>{(user.display_name || user.email || '你').slice(0, 1).toUpperCase()}</span>}
+                        </span>
+                        <div className="agent-chat-message__content">
+                          <div className="agent-chat-message__head">
+                            <strong>{getMessageRoleLabel(message.role)}</strong>
+                            <span>
+                              <code>{message.message_type}</code>
+                              <time dateTime={message.created_at}>{formatDateTime(message.created_at)}</time>
+                            </span>
+                          </div>
+                          {text ? <p className="agent-chat-message__text">{text}</p> : null}
+                          {message.message_type === 'input_request' && (
+                            <div className={`agent-chat-question-card${isCurrentPending ? ' agent-chat-question-card--pending' : ''}`}>
+                              <div className="agent-chat-question-card__head">
+                                <div>
+                                  <strong>{isCurrentPending ? 'Agent 需要你补充信息' : '曾请求补充信息'}</strong>
+                                  <span>{isCurrentPending ? '回答后 Run 会从当前 checkpoint 继续' : '这条追问已经处理或不再是当前挂起点'}</span>
+                                </div>
+                                <code>{getPendingInputId(message, run) ?? 'pending_input_id 缺失'}</code>
+                              </div>
+                              {isCurrentPending ? (
+                                <form
+                                  className="agent-chat-answer-form"
+                                  aria-label="Agent 追问"
+                                  onSubmit={(event) => {
+                                    event.preventDefault()
+                                    handleSubmitAnswers()
+                                  }}
+                                >
+                                  <div className="agent-chat-answer-meta">
+                                    <span>message {message.message_id}</span>
+                                    <span>input version {getPendingInputVersion(message) ?? '—'}</span>
+                                    <span>checkpoint {getCheckpointVersion(message, run) ?? '—'}</span>
+                                  </div>
+                                  {pendingQuestions.length === 0 ? (
+                                    <label className="agent-chat-field">
+                                      <span>answers（JSON 或文本）</span>
+                                      <textarea
+                                        rows={3}
+                                        value={answers.answers ?? ''}
+                                        onChange={(event) => setAnswers((current) => ({ ...current, answers: event.target.value }))}
+                                      />
+                                    </label>
+                                  ) : (
+                                    <div className="agent-chat-question-list">
+                                      {pendingQuestions.map((question) => (
+                                        <label key={question.questionId} className="agent-chat-field">
+                                          <span>{question.prompt}</span>
+                                          {question.options.length > 0 ? (
+                                            <select
+                                              value={answers[question.questionId] ?? ''}
+                                              onChange={(event) => setAnswers((current) => ({ ...current, [question.questionId]: event.target.value }))}
+                                            >
+                                              <option value="">请选择</option>
+                                              {question.options.map((option) => (
+                                                <option key={option.label} value={option.label}>{option.label}{option.description ? ` · ${option.description}` : ''}</option>
+                                              ))}
+                                            </select>
+                                          ) : (
+                                            <input
+                                              value={answers[question.questionId] ?? ''}
+                                              onChange={(event) => setAnswers((current) => ({ ...current, [question.questionId]: event.target.value }))}
+                                            />
+                                          )}
+                                        </label>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <button type="submit" className="agent-chat-button agent-chat-button--primary" disabled={busyAction !== null}>
+                                    {busyAction === 'submit-answer' ? <LoaderCircle size={15} className="is-spinning" aria-hidden="true" /> : <SendHorizontal size={15} aria-hidden="true" />}
+                                    {busyAction === 'submit-answer' ? '提交中…' : '提交回答'}
+                                  </button>
+                                </form>
+                              ) : questions.length > 0 ? (
+                                <ul className="agent-chat-question-preview">
+                                  {questions.map((question) => <li key={question.questionId}>{question.prompt}</li>)}
+                                </ul>
+                              ) : null}
+                            </div>
+                          )}
+                          {message.message_type === 'input_response' && answerEntries.length > 0 && (
+                            <dl className="agent-chat-answers">
+                              {answerEntries.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}
+                            </dl>
+                          )}
+                          {!text && message.message_type !== 'input_request' && answerEntries.length === 0 && (
+                            <p className="agent-chat-message__empty">这条消息没有可展示的 text 字段。</p>
+                          )}
+                          <details className="agent-chat-message__raw">
+                            <summary>查看原始消息</summary>
+                            <pre>{formatJson(message)}</pre>
+                          </details>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+
+              {isRunActive && (
+                <div className="agent-chat-live-note" role="status" aria-live="polite">
+                  <LoaderCircle size={16} className="is-spinning" aria-hidden="true" />
+                  <span>服务端正在推进此 Run；下一条状态以真实事件为准，不在客户端模拟进度。</span>
+                  <code>{run?.run_id}</code>
+                </div>
+              )}
+              {isWaitingForDecision && (
+                <div className="agent-chat-inline-notice agent-chat-inline-notice--warning" role="status">
+                  <ShieldAlert size={16} aria-hidden="true" />
+                  <span>当前 Run 等待执行审批。页面会记录 `run.action_requested` / `run.action_decided`，但当前公开接口不提供决策提交控件。</span>
+                </div>
+              )}
+              {run?.status === 'waiting_input' && !pendingMessage && (
+                <div className="agent-chat-inline-notice" role="status">
+                  <Clock3 size={16} aria-hidden="true" />
+                  <span>Run 正在等待补充信息，但问题消息尚未送达；请在“网络日志”执行全量 GET 校准。</span>
+                </div>
+              )}
+              {isRunTerminal && run?.terminal_reason && (
+                <div className="agent-chat-inline-notice" role="status">
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  <span>结束原因：{run.terminal_reason}{run.error_code ? `（${run.error_code}）` : ''}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="agent-chat-composer-wrap">
+            <form
+              className="agent-chat-composer"
+              aria-label="发送 Agent 任务"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!userMessage.trim() || busyAction !== null || isWaitingForInput) return
+                handleCreateRun()
+              }}
+            >
+              <label className="sr-only" htmlFor="agent-test-composer">任务消息</label>
+              <textarea
+                id="agent-test-composer"
+                rows={3}
+                value={userMessage}
+                disabled={busyAction !== null || Boolean(isWaitingForInput)}
+                placeholder={isWaitingForInput ? '请先完成上方追问，再继续运行。' : '给 Agent 发送消息…'}
+                onChange={(event) => setUserMessage(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                    event.currentTarget.form?.requestSubmit()
+                  }
+                }}
+              />
+              <div className="agent-chat-composer__bottom">
+                <div className="agent-chat-composer__tools">
+                  <button type="button" className="agent-chat-tool-button" onClick={() => { setInspectorTab('config'); setInspectorOpen(true) }}>
+                    <Settings2 size={14} aria-hidden="true" />
+                    <span>{reasoningEffort || 'profile default'}</span>
+                  </button>
+                  <span className="agent-chat-composer__hint">{run ? '再次运行' : '创建 Session + Run'} · ⌘/Ctrl + Enter</span>
+                </div>
+                <button
+                  type="submit"
+                  className="agent-chat-send-button"
+                  disabled={busyAction !== null || !userMessage.trim() || Boolean(isWaitingForInput)}
+                  aria-label={busyAction === 'create-run' ? '正在创建 Run' : run ? '再次运行' : '开始运行'}
+                  title={run ? '再次运行' : '开始运行'}
+                >
+                  {busyAction === 'create-run' ? <LoaderCircle size={17} className="is-spinning" aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}
+                </button>
+              </div>
+            </form>
+            <p className="agent-chat-composer__footnote">所有写操作通过 HTTP 完成；WebSocket 仅接收事件。原始请求、响应和游标保留在右侧检查器。</p>
+          </div>
+        </section>
+
+        {inspectorOpen && (
+          <aside className="agent-chat-inspector" aria-label="Agent 调试检查器">
+            <header className="agent-chat-inspector__head">
+              <div>
+                <span className="agent-chat-eyebrow"><Code2 size={13} aria-hidden="true" /> 可验证状态</span>
+                <h2>调试检查器</h2>
+              </div>
+              <button type="button" className="agent-chat-icon-button" aria-label="关闭调试检查器" onClick={() => setInspectorOpen(false)}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="agent-chat-inspector__tabs" role="tablist" aria-label="调试信息">
+              {([
+                ['config', '配置', Settings2],
+                ['run', 'Run', Activity],
+                ['events', '事件', History],
+                ['network', '网络', Terminal],
+              ] as const).map(([tab, label, Icon]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={inspectorTab === tab}
+                  className={inspectorTab === tab ? 'is-active' : ''}
+                  onClick={() => setInspectorTab(tab)}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="agent-chat-inspector__body">
+              {inspectorTab === 'config' && (
+                <div className="agent-chat-inspector__section-stack">
+                  <section className="agent-chat-inspector__section">
+                    <div className="agent-chat-inspector__section-head">
+                      <div><span className="agent-chat-section-kicker">STREAM</span><h3>连接与恢复</h3></div>
+                      <span className={`agent-chat-mini-status agent-chat-mini-status--${socketState}`}><span aria-hidden="true" />{socketStateLabels[socketState]}</span>
+                    </div>
+                    <label className="agent-chat-field">
+                      <span>Workspace ID</span>
+                      <input
+                        list="agent-test-workspaces"
+                        value={workspaceId}
+                        onChange={(event) => handleWorkspaceChange(event.target.value)}
+                        spellCheck={false}
+                      />
+                      <datalist id="agent-test-workspaces">
+                        {user.workspaces.map((workspace) => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.workspace_name}</option>)}
+                      </datalist>
+                    </label>
+                    <div className="agent-chat-readout">
+                      <span>WebSocket URL</span>
+                      <code>{buildAgentWebSocketUrl(API_BASE_URL, window.location.origin, workspaceId || 'workspace_id', cursorRef.current)}</code>
+                    </div>
+                    <div className="agent-chat-button-row">
+                      <button type="button" className="agent-chat-button agent-chat-button--primary" disabled={busyAction !== null || socketState === 'open'} onClick={() => void runBusyAction('connect', async () => { await connectSocket() })}>
+                        <Wifi size={14} aria-hidden="true" />连接
+                      </button>
+                      <button type="button" className="agent-chat-button" disabled={busyAction !== null} onClick={() => void runBusyAction('recover', async () => { closeSocket(); await recoverWorkspaceEvents(); await connectSocket() })}>
+                        <RefreshCcw size={14} aria-hidden="true" />恢复后重连
+                      </button>
+                      <button type="button" className="agent-chat-button" disabled={busyAction !== null || socketState === 'closed'} onClick={closeSocket}>
+                        <X size={14} aria-hidden="true" />关闭
+                      </button>
+                    </div>
+                    <p className="agent-chat-help">收到 <code>connection.resync_required</code> 时，先用当前游标 GET 恢复，再重新建立连接；心跳 head 不会推进已应用游标。</p>
+                  </section>
+
+                  <section className="agent-chat-inspector__section">
+                    <div className="agent-chat-inspector__section-head">
+                      <div><span className="agent-chat-section-kicker">SESSION</span><h3>会话与运行参数</h3></div>
+                      <span className="agent-chat-inspector__hint">创建 Run 前自动连接</span>
+                    </div>
+                    <label className="agent-chat-field">
+                      <span>会话标题</span>
+                      <input value={sessionTitle} onChange={(event) => setSessionTitle(event.target.value)} />
+                    </label>
+                    <div className="agent-chat-readout"><span>会话 ID</span><code>{session?.session_id ?? '尚未创建'}</code></div>
+                    <div className="agent-chat-button-row">
+                      <button type="button" className="agent-chat-button" disabled={busyAction !== null} onClick={handleCreateSession}><Plus size={14} aria-hidden="true" />创建会话</button>
+                      <button type="button" className="agent-chat-button agent-chat-button--primary" disabled={busyAction !== null} onClick={handleCreateRun}><ArrowUp size={14} aria-hidden="true" />创建 Run</button>
+                    </div>
+                  </section>
+
+                  <details className="agent-chat-disclosure" open>
+                    <summary><span><Settings2 size={14} aria-hidden="true" />高级 Run 参数</span><span>workflow / budget</span></summary>
+                    <div className="agent-chat-field-grid">
+                      <label className="agent-chat-field"><span>workflow_name</span><input value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} /></label>
+                      <label className="agent-chat-field"><span>workflow_version</span><input value={workflowVersion} onChange={(event) => setWorkflowVersion(event.target.value)} /></label>
+                      <label className="agent-chat-field agent-chat-field--full"><span>purpose</span><input value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label>
+                      <label className="agent-chat-field agent-chat-field--full"><span>user_message</span><textarea rows={4} value={userMessage} onChange={(event) => setUserMessage(event.target.value)} /></label>
+                      <label className="agent-chat-field agent-chat-field--full"><span>reasoning_effort</span><select value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value as ReasoningEffort | '')}><option value="">profile default</option>{REASONING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}</select><small>显式档位必须由模型原生支持，不会自动降档。</small></label>
+                    </div>
+                    <div className="agent-chat-budget-grid">
+                      <label className="agent-chat-field"><span>max_turns</span><input type="number" min={1} value={maxTurns} onChange={(event) => setMaxTurns(toIntegerAtLeast(event.target.value, 1, 1))} /></label>
+                      <label className="agent-chat-field"><span>max_llm_requests</span><input type="number" min={1} value={maxLlmRequests} onChange={(event) => setMaxLlmRequests(toIntegerAtLeast(event.target.value, 1, 1))} /></label>
+                      <label className="agent-chat-field"><span>max_tool_calls</span><input type="number" min={0} value={maxToolCalls} onChange={(event) => setMaxToolCalls(toIntegerAtLeast(event.target.value, 0, 0))} /></label>
+                      <label className="agent-chat-field"><span>max_repeated_action</span><input type="number" min={1} value={maxRepeatedAction} onChange={(event) => setMaxRepeatedAction(toIntegerAtLeast(event.target.value, 1, 1))} /></label>
+                    </div>
+                  </details>
+                </div>
+              )}
+
+              {inspectorTab === 'run' && (
+                <div className="agent-chat-inspector__section-stack">
+                  {!run ? (
+                    <section className="agent-chat-inspector__empty"><Activity size={20} aria-hidden="true" /><strong>还没有 Run</strong><p>在对话框发送任务，或先在“配置”中创建 Run。</p></section>
+                  ) : (
+                    <>
+                      <section className="agent-chat-run-card">
+                        <div className="agent-chat-run-card__head"><div><span className="agent-chat-section-kicker">CURRENT RUN</span><h3>{activeRunStatus}</h3></div><span className={`agent-chat-run-status agent-chat-run-status--${getAgentRunStatusClassName(run.status)}`}><span aria-hidden="true" />{activeRunStatus}</span></div>
+                        <p>{run.purpose}</p>
+                        <code className="agent-chat-run-id">{run.run_id}</code>
+                        <dl className="agent-chat-metric-grid">
+                          <div><dt>revision</dt><dd>{run.revision}</dd></div>
+                          <div><dt>run event seq</dt><dd>{run.last_event_sequence}</dd></div>
+                          <div><dt>command seq</dt><dd>{run.command_sequence}</dd></div>
+                          <div><dt>mode</dt><dd>{run.effective_mode ?? run.mode ?? 'ask_me'}</dd></div>
+                        </dl>
+                      </section>
+
+                      <section className="agent-chat-inspector__section">
+                        <div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">BUDGET</span><h3>运行用量</h3></div><span className="agent-chat-inspector__hint">服务端快照</span></div>
+                        {([
+                          ['turns', '轮次', 'max_turns'],
+                          ['llm_requests', '模型调用', 'max_llm_requests'],
+                          ['tool_calls', '工具调用', 'max_tool_calls'],
+                        ] as const).map(([key, label, limitKey]) => {
+                          const usage = run.budget_usage[key]
+                          const limit = run.budget_limits[limitKey]
+                          return <div key={key} className="agent-chat-budget-row"><div><span>{label}</span><strong>{getBudgetNumber(usage)} / {getBudgetNumber(limit)}</strong></div><div className="agent-chat-progress"><span style={{ width: `${getBudgetProgress(usage, limit)}%` }} /></div></div>
+                        })}
+                      </section>
+
+                      <section className="agent-chat-inspector__section">
+                        <div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">CONTROL</span><h3>Run 控制</h3></div><span className="agent-chat-inspector__hint">写操作走 HTTP</span></div>
+                        <label className="agent-chat-field"><span>reason</span><input value={controlReason} onChange={(event) => setControlReason(event.target.value)} /></label>
+                        <div className="agent-chat-button-row agent-chat-button-row--controls">
+                          <button type="button" className="agent-chat-button" disabled={busyAction !== null} onClick={() => void runBusyAction('refresh-run', refreshRun)}><RefreshCcw size={14} aria-hidden="true" />刷新快照</button>
+                          <button type="button" className="agent-chat-button" disabled={busyAction !== null} onClick={() => handleControl('pause')}><CirclePause size={14} aria-hidden="true" />暂停</button>
+                          <button type="button" className="agent-chat-button" disabled={busyAction !== null} onClick={() => handleControl('resume')}><CirclePlay size={14} aria-hidden="true" />恢复</button>
+                          <button type="button" className="agent-chat-button agent-chat-button--danger" disabled={busyAction !== null} onClick={() => handleControl('cancel')}><CircleStop size={14} aria-hidden="true" />取消</button>
+                        </div>
+                      </section>
+
+                      <details className="agent-chat-disclosure"><summary><span><FileJson size={14} aria-hidden="true" />当前 Run 原始快照</span><span>JSON</span></summary><pre>{formatJson(run)}</pre></details>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {inspectorTab === 'events' && (
+                <div className="agent-chat-inspector__section-stack">
+                  <section className="agent-chat-inspector__section">
+                    <div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">EVENT STREAM</span><h3>事件时间线</h3></div><strong>{events.length}</strong></div>
+                    <p className="agent-chat-help">Workspace 游标使用 <code>stream_sequence</code>；Run 内顺序使用 <code>run_sequence</code>，两者不会混用。未知 event_type 也会保留。</p>
+                    <div className="agent-chat-button-row"><button type="button" className="agent-chat-button" disabled={busyAction !== null || !run} onClick={() => void runBusyAction('load-events', loadRunEvents)}><History size={14} aria-hidden="true" />GET Run 事件</button><button type="button" className="agent-chat-button" disabled={busyAction !== null} onClick={() => void runBusyAction('load-workspace-events', recoverWorkspaceEvents)}><RefreshCcw size={14} aria-hidden="true" />GET Workspace 事件</button></div>
+                  </section>
+                  {sortedEvents.length === 0 ? <section className="agent-chat-inspector__empty"><Activity size={20} aria-hidden="true" /><strong>暂无事件</strong><p>连接后创建 Run，事件会通过 WebSocket 实时追加。</p></section> : <div className="agent-chat-event-list">{sortedEvents.map((event) => <EventCard key={event.event_id} event={event} compact />)}</div>}
+                </div>
+              )}
+
+              {inspectorTab === 'network' && (
+                <div className="agent-chat-inspector__section-stack">
+                  <section className="agent-chat-inspector__section">
+                    <div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">RECOVERY</span><h3>GET 校准</h3></div><span className="agent-chat-inspector__hint">持久化日志</span></div>
+                    <div className="agent-chat-button-row"><button type="button" className="agent-chat-button" disabled={busyAction !== null || !session} onClick={() => void runBusyAction('load-messages', loadSessionMessages)}><MessageSquare size={14} aria-hidden="true" />会话消息</button><button type="button" className="agent-chat-button" disabled={busyAction !== null || !run} onClick={() => void runBusyAction('load-events', loadRunEvents)}><History size={14} aria-hidden="true" />Run 事件</button><button type="button" className="agent-chat-button agent-chat-button--primary" disabled={busyAction !== null || !session || !run} onClick={() => void handleLoadEverything()}><RefreshCcw size={14} aria-hidden="true" />全量校准</button></div>
+                  </section>
+
+                  <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">MESSAGES</span><h3>持久化消息</h3></div><strong>{messages.length}</strong></div>{sortedMessages.length === 0 ? <p className="agent-chat-empty-copy">暂无消息。创建 Run 后，用户、Agent、系统和追问消息会保留在这里。</p> : <div className="agent-chat-record-list">{sortedMessages.map((message) => <details key={message.message_id}><summary><span>#{message.sequence} {message.message_type}</span><code>{message.role}</code></summary><pre>{formatJson(message)}</pre></details>)}</div>}</section>
+
+                  <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">HTTP LOG</span><h3>请求与响应</h3></div><strong>{requestLogs.length}</strong></div>{requestLogs.length === 0 ? <p className="agent-chat-empty-copy">暂无 HTTP 请求。</p> : <div className="agent-chat-record-list">{requestLogs.map((log) => <details key={log.id}><summary><span>{log.method} {log.path}</span><code>{log.state === 'error' ? `ERR ${log.actualStatus ?? ''}` : log.state === 'pending' ? 'PENDING' : `OK / ${log.expectedStatus}`}</code></summary><small>{log.label} · {log.createdAt}</small><pre>{formatJson({ expected_status: log.expectedStatus, request_body: log.body, response: log.response, error: log.error })}</pre></details>)}</div>}</section>
+
+                  <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">WS FRAMES</span><h3>原始 WebSocket 帧</h3></div><strong>{socketFrames.length}</strong></div>{socketFrames.length === 0 ? <p className="agent-chat-empty-copy">暂无 WebSocket 帧。</p> : <div className="agent-chat-record-list">{socketFrames.map((frame) => <details key={frame.id}><summary>{frame.receivedAt}</summary><pre>{formatJson(frame.frame)}</pre></details>)}</div>}</section>
+                </div>
+              )}
+            </div>
+            <footer className="agent-chat-inspector__footer">
+              <button type="button" className="agent-chat-button agent-chat-button--full" disabled={busyAction !== null} onClick={handleReset}><RotateCcw size={14} aria-hidden="true" />清空本地测试状态</button>
+            </footer>
+          </aside>
+        )}
       </div>
     </main>
   )
