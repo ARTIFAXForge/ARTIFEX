@@ -135,6 +135,10 @@ def _settings(**overrides: object) -> Settings:
         "environment": "production",
         "auth_mode": "required",
         "auth_dev_workspace_id": "ws-1",
+        "agent_websearch_enabled": True,
+        "agent_websearch_provider": "offline",
+        "agent_websearch_timeout_seconds": 8.0,
+        "agent_websearch_duckduckgo_base_url": "https://html.duckduckgo.com/",
     }
     values.update(overrides)
     return cast(Settings, SimpleNamespace(**values))
@@ -527,11 +531,12 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert graph_planner is planner
     assert registry is not F1B_TOOL_REGISTRY
-    assert len(registry) == 7
+    assert len(registry) == 8
     assert registry.resolve("data_sources.create", "1") is not None
     assert registry.resolve("job_postings.import", "1") is not None
     assert registry.resolve("graphs.generate_job", "1") is not None
     assert registry.resolve("emerging_jobs.analyze", "1") is not None
+    assert registry.resolve("web.search", "1") is not None
     assert (
         registry.resolve("emerging_jobs.candidates", "1") is not None
     )
