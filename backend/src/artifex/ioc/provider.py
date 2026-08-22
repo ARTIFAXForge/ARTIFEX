@@ -1066,7 +1066,15 @@ class AppProvider(Provider):
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        llm_runtime: Annotated[
+        job_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_COMPONENT),
+        ],
+        resume_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
+        agent_llm_runtime: Annotated[
             StructuredLLMRuntime,
             FromComponent(LLM_AGENT_COMPONENT),
         ],
@@ -1076,7 +1084,11 @@ class AppProvider(Provider):
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,
-            llm_runtime=llm_runtime,
+            llm_runtimes={
+                "agent": agent_llm_runtime,
+                "job": job_llm_runtime,
+                "resume": resume_llm_runtime,
+            },
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             settings=settings,

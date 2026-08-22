@@ -6,7 +6,7 @@ from pydantic import SecretStr
 import pytest
 from qdrant_client import AsyncQdrantClient
 
-from artifex.core.health import HealthCheckService
+from artifex.core.health import HealthCheckService, format_health_report
 from artifex.core.settings import Settings
 from artifex.ioc.container import create_container
 from artifex.storage.qdrant import (
@@ -337,6 +337,101 @@ def test_llm_health_check_is_cached_between_dependency_probes() -> None:
                 },
             }
         ]
+
+    asyncio.run(run())
+
+
+def test_llm_health_check_reports_each_configured_profile() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            _llm_runtime,
+            _settings,
+        ) = _mock_health_service_dependencies()
+        settings = qdrant_settings(
+            agent_llm_model="agent-model",
+            job_llm_model="job-model",
+            resume_llm_model="resume-model",
+        )
+        runtimes = {
+            "agent": FakeStructuredLLMRuntime(model_name="agent-model"),
+            "job": FakeStructuredLLMRuntime(model_name="job-model"),
+            "resume": FakeStructuredLLMRuntime(model_name="resume-model"),
+        }
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtimes=runtimes,
+            settings=settings,
+        )
+
+        report = await service.check_dependencies()
+        llm = report["dependencies"]["llm"]
+
+        assert report["status"] == "ok"
+        assert set(llm["profiles"]) == {"agent", "job", "resume"}
+        assert {
+            profile: llm["profiles"][profile]["model"]
+            for profile in ("agent", "job", "resume")
+        } == {
+            "agent": "agent-model",
+            "job": "job-model",
+            "resume": "resume-model",
+        }
+        formatted = format_health_report(report)
+        assert "llm.agent" in formatted
+        assert "llm.job" in formatted
+        assert "llm.resume" in formatted
+        assert all(runtime.calls for runtime in runtimes.values())
+
+        second_report = await service.check_dependencies()
+        assert second_report["dependencies"]["llm"] == llm
+        assert all(len(runtime.calls) == 1 for runtime in runtimes.values())
+
+    asyncio.run(run())
+
+
+def test_llm_health_check_marks_only_failed_profile_and_aggregate() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            _llm_runtime,
+            _settings,
+        ) = _mock_health_service_dependencies()
+        failed_runtime = FakeStructuredLLMRuntime(model_name="job-model")
+        failed_runtime.complete_text = AsyncMock(
+            side_effect=ConnectionError("job provider refused"),
+        )
+        runtimes = {
+            "agent": FakeStructuredLLMRuntime(model_name="agent-model"),
+            "job": failed_runtime,
+            "resume": FakeStructuredLLMRuntime(model_name="resume-model"),
+        }
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtimes=runtimes,
+            settings=qdrant_settings(),
+        )
+
+        report = await service.check_dependencies()
+        profiles = report["dependencies"]["llm"]["profiles"]
+
+        assert report["status"] == "unhealthy"
+        assert report["dependencies"]["llm"]["status"] == "error"
+        assert profiles["agent"]["status"] == "ok"
+        assert profiles["resume"]["status"] == "ok"
+        assert profiles["job"] == {
+            "status": "error",
+            "latency_ms": profiles["job"]["latency_ms"],
+            "error": "ConnectionError",
+        }
 
     asyncio.run(run())
 

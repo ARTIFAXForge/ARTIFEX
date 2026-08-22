@@ -1813,7 +1813,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   const parts = pathname.slice(apiPrefix.length).split('/').filter(Boolean).map((part) => decodeURIComponent(part))
 
   if (method === 'GET' && parts.join('/') === 'health') return { status: 200, body: ok({ status: 'ok', service: 'artifex-preview', version: 'local-preview' }, 'req_preview_health') }
-  if (method === 'GET' && parts.join('/') === 'health/dependencies') return { status: 200, body: ok({ status: 'ok', dependencies: { postgres: { status: 'ok', latency_ms: 2, transport: 'preview' }, neo4j: { status: 'ok', latency_ms: 3, transport: 'preview' }, vector_store: { status: 'ok', latency_ms: 4, collections: 3, transport: 'qdrant-preview' }, llm: { status: 'ok', latency_ms: 6, model: 'preview-model', transport: 'preview' } } }, 'req_preview_dependencies') }
+  if (method === 'GET' && parts.join('/') === 'health/dependencies') return { status: 200, body: ok({ status: 'ok', dependencies: { postgres: { status: 'ok', latency_ms: 2, transport: 'preview' }, neo4j: { status: 'ok', latency_ms: 3, transport: 'preview' }, vector_store: { status: 'ok', latency_ms: 4, collections: 3, transport: 'qdrant-preview' }, llm: { status: 'ok', latency_ms: 6, transport: 'preview', profiles: { agent: { status: 'ok', latency_ms: 6, model: 'preview-agent-model' }, job: { status: 'ok', latency_ms: 5, model: 'preview-job-model' }, resume: { status: 'ok', latency_ms: 5, model: 'preview-resume-model' } } } } }, 'req_preview_dependencies') }
 
   if (method === 'GET' && parts.join('/') === 'auth/methods') {
     return { status: 200, body: ok({ methods: previewAuthMethods }, 'req_preview_auth_methods') }

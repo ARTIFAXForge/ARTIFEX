@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +29,7 @@ class DependencyHealthItem(BaseModel):
     model: str | None = None
     collections: int | None = Field(default=None, ge=0)
     transport: str | None = None
+    profiles: dict[str, "DependencyHealthItem"] | None = None
 
 
 class DependencyHealthData(BaseModel):
