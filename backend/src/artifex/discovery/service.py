@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import uuid4
@@ -166,7 +167,10 @@ class EmergingRoleService:
     ) -> RunView:
         workspace_id = get_workspace_scope(self._session)
         listings = await self._repository.list_listings()
-        result = run_discovery(
+        # 聚类为 O(n^2) CPU 密集计算（含 n^2/2 对的相似度与标题编辑距离），
+        # 放线程池执行避免阻塞事件循环（千级 listing 时可达数十秒）
+        result = await asyncio.to_thread(
+            run_discovery,
             listings,
             novelty_threshold=(
                 novelty_threshold if novelty_threshold is not None else DEFAULT_NOVELTY_THRESHOLD

@@ -22,13 +22,21 @@ def build_field_profiles(
 ) -> dict[str, Counter[str]]:
     """按领域聚合必需技能，返回 领域 -> 技能计数。"""
     counter_by_field: dict[str, Counter[str]] = {}
-    size_by_field: dict[str, int] = {}
     for listing in listings:
         counter_by_field.setdefault(listing.field, Counter()).update(
             listing.required_skill_ids()
         )
-        size_by_field[listing.field] = size_by_field.get(listing.field, 0) + 1
     return counter_by_field
+
+
+def _signature_min_count(field_size: int, signature_share: float) -> int:
+    """技能入领域画像的最小出现次数：占比门槛 + 绝对下限 4。
+
+    绝对下限防止小语料（如工作区早期只有十几条岗位）时占比门槛退化到 2-3：
+    那会让"2-3 条成员的新兴主题"自身的高频技能被吸进画像，新兴主题反而被
+    画像覆盖而系统性漏检。常规成熟主题的核心技能通常出现 5+ 次，不受影响。
+    """
+    return max(4, math.ceil(signature_share * field_size))
 
 
 def build_field_signatures(
@@ -47,9 +55,37 @@ def build_field_signatures(
         field_size = size_by_field[field]
         if field_size <= 0:
             continue
-        min_count = max(2, math.ceil(signature_share * field_size))
+        min_count = _signature_min_count(field_size, signature_share)
         signatures.update(skill for skill, count in counter.items() if count >= min_count)
     return frozenset(signatures)
+
+
+def build_field_signature_map(
+    listings: tuple[JobListing, ...],
+    *,
+    signature_share: float,
+) -> dict[str, frozenset[str]]:
+    """技能 -> 其被纳入典型画像的领域集合。
+
+    用于"领域画像对"先验：若技能对的双方同属某一领域的典型画像，则该组合是
+    该领域内的**常规组合**（如"REST+微服务"之于软件开发），无需依赖共现密度
+    即可视为已确立；跨领域对才需要外部共现证据。
+    """
+    counter_by_field = build_field_profiles(listings)
+    size_by_field: Counter[str] = Counter()
+    for listing in listings:
+        size_by_field[listing.field] += 1
+
+    skill_fields: dict[str, set[str]] = {}
+    for field, counter in counter_by_field.items():
+        field_size = size_by_field[field]
+        if field_size <= 0:
+            continue
+        min_count = _signature_min_count(field_size, signature_share)
+        for skill, count in counter.items():
+            if count >= min_count:
+                skill_fields.setdefault(skill, set()).add(field)
+    return {skill: frozenset(fields) for skill, fields in skill_fields.items()}
 
 
 def cluster_required_skills(
@@ -68,10 +104,13 @@ def cluster_novelty(
 ) -> float:
     """主题新颖度 = 1 - 必需技能被领域典型画像覆盖的比例。
 
-    无技能画像或主题无必需技能时返回 1.0（缺少先验 = 报告潜在新兴），保持保守。
+    两种"缺证据"情形都返回 0.0（缺证据 != 新颖）：
+    - 主题无必需技能：不构成可比的技能画像；
+    - 领域画像为空（冷启动小语料）：没有参照系，任何覆盖比较都无意义，
+      此时若返回 1.0 会让全部主题被判新颖（系统性误报）。
     """
-    if not required_skills:
-        return 1.0
+    if not required_skills or not signatures:
+        return 0.0
     covered = len(required_skills & signatures) / len(required_skills)
     return 1.0 - covered
 
@@ -121,14 +160,14 @@ def build_pairwise_cooccurrence(
     return cooccurrence
 
 
-def _theme_pairs(members: tuple[JobListing, ...]) -> frozenset[frozenset[str]]:
-    """一个主题内部"去重必需技能对"集合（组合新颖判定的最小单元）。"""
-    skills = sorted(cluster_required_skills(members))
-    pairs: set[frozenset[str]] = set()
-    for i in range(len(skills)):
-        for j in range(i + 1, len(skills)):
-            pairs.add(frozenset((skills[i], skills[j])))
-    return frozenset(pairs)
+def _member_pairs(member: JobListing) -> set[frozenset[str]]:
+    """单条岗位内部真实共现的技能对（组合新颖判定的证据单元）。"""
+    skills = sorted(member.required_skill_ids())
+    return {
+        frozenset((skills[i], skills[j]))
+        for i in range(len(skills))
+        for j in range(i + 1, len(skills))
+    }
 
 
 def cluster_pair_novelty(
@@ -136,25 +175,54 @@ def cluster_pair_novelty(
     cooccurrence: dict[frozenset[str], int],
     *,
     established_threshold: int = 2,
+    signature_map: dict[str, frozenset[str]] | None = None,
 ) -> float:
-    """主题组合新颖度 = 主题内技能对中，未被"确立"的比例。
+    """主题组合新颖度 = 核心技能对中，未被"确立"的比例。
 
-    判定口径与评测方向 ``m_pair_novelty`` 同源（见 :func:`build_pairwise_cooccurrence`
-    的口径说明）：技能对在语料中出现的**岗位条数** ≥ ``established_threshold``（默认 2）
-    即视为"已确立组合"，条数不足视为"新组合"。对"用常见词重新组合出新角色"的深藏新兴
-    有强判别力，补足纯覆盖先验的盲区。阈值越高越保守（更少主题被判新）。
+    四个关键口径（与旧实现的差异均为修复误报/漏报的根因）：
+
+    1. **对级多数派**：判定单元是"被超过半数成员**真实共现**的技能对"。旧实现
+       先取成员技能并集再全组合，会把"成员 X 的技能 a"与"成员 Y 的技能 c"这类
+       从未在任何单条岗位内共现的**虚构对**计入——簇越大越异质，虚构对越多，
+       pair_novelty 越趋近 1，直接制造误报。对级多数派天然排除虚构对。
+    2. **leave-one-out 外部证据**：一个对是否"已确立"看它在**本主题之外**的语料
+       共现条数（全语料共现减去本主题成员自身的贡献）。旧实现不做排除，2-3 条
+       成员的新兴主题其核心新组合自身就贡献 2-3 次共现，直接撞上
+       ``established_threshold=2`` 被判"已确立"——真新兴被内部共现自抵消而漏检。
+    3. **领域画像对先验**：若对的双方技能同属某一领域的典型画像
+       （``signature_map`` 提供归属），则该组合是该领域内的常规组合，直接视为已
+       确立——不依赖语料中共现密度的抽样运气。跨领域对才需要外部共现证据，
+       这正是"跨领域新组合"型新兴的判别特征。
+    4. 无多数派共现对（技能组合无共识）返回 0.0：组合证据不足不报。
+
+    ``established_threshold`` 越高越保守（更少主题被判新）。
     """
     if established_threshold < 1:
         raise ValueError("established_threshold 必须 >= 1")
-    pairs_in_theme = _theme_pairs(members)
-    if not pairs_in_theme:
+    size = len(members)
+    if size == 0:
         return 0.0
-    novel = sum(
-        1
-        for pair in pairs_in_theme
-        if cooccurrence.get(pair, 0) < established_threshold
-    )
-    return novel / len(pairs_in_theme)
+    pair_support: Counter[frozenset[str]] = Counter()
+    for member in members:
+        pair_support.update(_member_pairs(member))
+    majority = size // 2 + 1
+    core_pairs = {pair for pair, support in pair_support.items() if support >= majority}
+    if not core_pairs:
+        return 0.0
+
+    def _is_established(pair: frozenset[str]) -> bool:
+        # 领域画像对：双方同属某一领域画像 -> 领域内常规组合
+        if signature_map is not None:
+            a, b = tuple(pair)
+            fields_a = signature_map.get(a, frozenset())
+            fields_b = signature_map.get(b, frozenset())
+            if fields_a & fields_b:
+                return True
+        outside = cooccurrence.get(pair, 0) - pair_support[pair]
+        return outside >= established_threshold
+
+    novel = sum(1 for pair in core_pairs if not _is_established(pair))
+    return novel / len(core_pairs)
 
 
 def combined_novelty(
@@ -163,21 +231,27 @@ def combined_novelty(
     *,
     weight: float,
 ) -> float:
-    """融合覆盖先验新颖度与组合新颖度。
+    """融合覆盖先验新颖度与组合新颖度（互补信号取强）。
 
-    - coverage_novelty：与领域典型画像的覆盖差异（现实现）；
-    - pair_novelty：技能组合的相对新颖（补"常见词新组合"盲区）；
-    - weight：pair_novelty 的权重；weight=0 退化为纯覆盖先验，weight=1 退化为纯组合新颖。
+    两类新兴的判别信号天然互补：**跨领域新组合**型（技能全常见）只有组合信号，
+    **新技能**型主要靠覆盖信号。线性加权会让弱信号稀释强信号（如 coverage=0 的
+    combo 型新兴在线性融合下最多 0.5×pair，被阈值卡死而系统性漏检），因此取
+    ``max``：任一信号足够强即判新兴。
+
+    - coverage_novelty：与领域典型画像的覆盖差异；
+    - pair_novelty：核心技能组合的相对新颖（领域画像对 + leave-one-out 口径）；
+    - weight：兼容保留；<=0 时只用 coverage，>=1 时只用 pair，否则取 max。
     """
     if weight <= 0:
         return coverage_novelty
     if weight >= 1:
         return pair_novelty
-    return (1.0 - weight) * coverage_novelty + weight * pair_novelty
+    return max(coverage_novelty, pair_novelty)
 
 
 __all__ = [
     "build_field_profiles",
+    "build_field_signature_map",
     "build_field_signatures",
     "build_pairwise_cooccurrence",
     "cluster_novelty",
