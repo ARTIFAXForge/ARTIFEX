@@ -2116,6 +2116,112 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApproveEvolutionResponse"
 
+  /panorama/overview:
+    get:
+      tags: [panorama]
+      summary: 岗位全景总览（领域/级别/技术栈分布 + 热度技能点）
+      operationId: getPanoramaOverview
+      parameters:
+        - name: field
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: top_n
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: 全景总览
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PanoramaOverviewResponse"
+
+  /panorama/jobs:
+    get:
+      tags: [panorama]
+      summary: 岗位列表（按岗位聚合技能点）
+      operationId: listPanoramaJobs
+      parameters:
+        - name: field
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 岗位列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PanoramaJobListResponse"
+
+  /panorama/skills:
+    get:
+      tags: [panorama]
+      summary: 技能点需求聚合（跨岗位/领域覆盖与代表岗位）
+      operationId: listPanoramaSkills
+      parameters:
+        - name: field
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: min_demand
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 技能点需求聚合
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PanoramaSkillListResponse"
+
   /skills:
     get:
       tags: [skills]
@@ -6954,6 +7060,224 @@ components:
                   $ref: "#/components/schemas/ReviewStatus"
                 applied_job_version:
                   type: integer
+
+    PanoramaOverviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PanoramaOverviewData"
+
+    PanoramaFieldCount:
+      type: object
+      required: [field, name, job_count]
+      properties:
+        field:
+          type: string
+        name:
+          type: string
+        job_count:
+          type: integer
+
+    PanoramaLevelCount:
+      type: object
+      required: [level, job_count]
+      properties:
+        level:
+          type: string
+        job_count:
+          type: integer
+
+    PanoramaCategoryCount:
+      type: object
+      required: [category, name, job_count]
+      properties:
+        category:
+          type: string
+        name:
+          type: string
+        job_count:
+          type: integer
+
+    PanoramaTopSkill:
+      type: object
+      required: [skill_id, name, category, demand_jobs, avg_weight]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        demand_jobs:
+          type: integer
+        avg_weight:
+          type: number
+
+    PanoramaOverviewData:
+      type: object
+      required:
+        - total_jobs
+        - total_skills
+        - total_fields
+        - total_levels
+        - by_field
+        - by_level
+        - by_category
+        - top_skills
+      properties:
+        total_jobs:
+          type: integer
+        total_skills:
+          type: integer
+        total_fields:
+          type: integer
+        total_levels:
+          type: integer
+        by_field:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaFieldCount"
+        by_level:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaLevelCount"
+        by_category:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaCategoryCount"
+        top_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaTopSkill"
+
+    PanoramaJobSkill:
+      type: object
+      required: [skill_id, name, weight, required]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        weight:
+          type: number
+        required:
+          type: boolean
+
+    PanoramaJobItem:
+      type: object
+      required: [job_id, name, field, field_name, level, skill_count, top_skills]
+      properties:
+        job_id:
+          type: string
+        name:
+          type: string
+        field:
+          type: string
+        field_name:
+          type: string
+        level:
+          type: string
+        skill_count:
+          type: integer
+        top_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaJobSkill"
+
+    PanoramaJobListData:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaJobItem"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        has_next:
+          type: boolean
+
+    PanoramaJobListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PanoramaJobListData"
+
+    PanoramaSkillJob:
+      type: object
+      required: [job_id, name, level, weight, required]
+      properties:
+        job_id:
+          type: string
+        name:
+          type: string
+        level:
+          type: string
+        weight:
+          type: number
+        required:
+          type: boolean
+
+    PanoramaSkillItem:
+      type: object
+      required:
+        - skill_id
+        - name
+        - category
+        - demand_jobs
+        - demand_fields
+        - avg_weight
+        - top_jobs
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        demand_jobs:
+          type: integer
+        demand_fields:
+          type: integer
+        avg_weight:
+          type: number
+        top_jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaSkillJob"
+
+    PanoramaSkillListData:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaSkillItem"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        has_next:
+          type: boolean
+
+    PanoramaSkillListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PanoramaSkillListData"
 
     SkillListResponse:
       allOf:
