@@ -15,6 +15,7 @@ from artifex.discovery.pipeline import (
     DEFAULT_MIN_CLUSTER_MEMBERS,
     DEFAULT_MIN_PAIR_SIMILARITY,
     DEFAULT_NOVELTY_THRESHOLD,
+    DEFAULT_PAIR_NOVELTY_WEIGHT,
     DEFAULT_TITLE_RATIO,
     run_discovery,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "DEFAULT_MIN_CLUSTER_MEMBERS",
     "DEFAULT_MIN_PAIR_SIMILARITY",
     "DEFAULT_NOVELTY_THRESHOLD",
+    "DEFAULT_PAIR_NOVELTY_WEIGHT",
     "DEFAULT_TITLE_RATIO",
     "DiscoveryAnalysisResult",
     "EmergingRoleCandidateResult",
