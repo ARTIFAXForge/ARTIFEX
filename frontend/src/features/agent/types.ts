@@ -14,13 +14,20 @@ export type AgentRunStatus =
   | 'cancelling'
   | 'cancelled'
 
-/** Mirrors AgentRunEventType; the stream carries no other event types today. */
+/** Mirrors AgentRunEventType in backend/src/artifex/models/agent.py. */
 export type AgentRunEventType =
   | 'run.created'
   | 'run.started'
+  | 'run.progress'
+  | 'run.tool_called'
+  | 'run.tool_result'
   | 'run.retry_scheduled'
   | 'run.input_requested'
   | 'run.input_received'
+  | 'run.action_requested'
+  | 'run.action_decided'
+  | 'run.tool_succeeded'
+  | 'run.tool_failed'
   | 'run.pause_requested'
   | 'run.pause_cancelled'
   | 'run.paused'
@@ -30,6 +37,7 @@ export type AgentRunEventType =
   | 'run.completed'
   | 'run.failed'
   | 'run.manual_repair'
+  | 'run.manual_repair_summary'
 
 /** Mirrors AgentBudget; the server applies these defaults when omitted. */
 export type AgentBudget = {

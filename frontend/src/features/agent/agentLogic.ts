@@ -346,9 +346,16 @@ export function validateAgentAnswers(
 const eventLabels: Record<string, string> = {
   'run.created': '运行已创建',
   'run.started': '运行已开始',
+  'run.progress': '运行进度更新',
+  'run.tool_called': '开始调用工具',
+  'run.tool_result': '收到工具结果',
   'run.retry_scheduled': '已安排重试',
   'run.input_requested': '请求补充信息',
   'run.input_received': '已收到补充信息',
+  'run.action_requested': '等待执行审批',
+  'run.action_decided': '执行审批已决定',
+  'run.tool_succeeded': '工具执行成功',
+  'run.tool_failed': '工具执行失败',
   'run.pause_requested': '已请求暂停',
   'run.paused': '运行已暂停',
   'run.pause_cancelled': '暂停请求已撤销',
@@ -358,6 +365,7 @@ const eventLabels: Record<string, string> = {
   'run.completed': '运行已完成',
   'run.failed': '运行已失败',
   'run.manual_repair': '需人工修复',
+  'run.manual_repair_summary': '已生成修复说明',
 }
 
 /**
