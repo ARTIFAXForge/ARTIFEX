@@ -23,6 +23,7 @@ from artifex.cleaning import (
     RoutedDocumentConverter,
 )
 from artifex.discovery.service import EmergingRoleService
+from artifex.evolution.service import JobEvolutionService
 from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
@@ -113,6 +114,7 @@ from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
+from artifex.storage.postgres.evolution import JobEvolutionRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -581,6 +583,21 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> EmergingRoleService:
         return EmergingRoleService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_evolution_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobEvolutionRepository:
+        return JobEvolutionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_evolution_service(
+        self,
+        repository: JobEvolutionRepository,
+        session: AsyncSession,
+    ) -> JobEvolutionService:
+        return JobEvolutionService(repository, session)
 
     @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
