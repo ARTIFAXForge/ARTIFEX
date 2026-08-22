@@ -24,6 +24,7 @@ from artifex.cleaning import (
 )
 from artifex.discovery.service import EmergingRoleService
 from artifex.evolution.service import JobEvolutionService
+from artifex.panorama.service import PanoramaService
 from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
@@ -115,6 +116,7 @@ from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.evolution import JobEvolutionRepository
+from artifex.storage.postgres.panorama import PanoramaRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -598,6 +600,20 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> JobEvolutionService:
         return JobEvolutionService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_panorama_repository(
+        self,
+        session: AsyncSession,
+    ) -> PanoramaRepository:
+        return PanoramaRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_panorama_service(
+        self,
+        repository: PanoramaRepository,
+    ) -> PanoramaService:
+        return PanoramaService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
