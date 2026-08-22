@@ -1964,53 +1964,79 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /emerging-jobs/discover:
+  /emerging-jobs/analyze:
     post:
       tags: [emerging-jobs]
-      summary: 触发新岗位发现
-      operationId: discoverEmergingJobs
+      summary: 触发新岗位发现分析
+      description: |
+        对当前工作区已发布岗位执行一轮新兴岗位发现：按技能/标题相似度聚类主题，
+        以各领域"多数派技能画像"为覆盖先验识别新颖主题，生成待人工复核的新兴
+        岗位候选。参数均可选，缺省使用服务端默认阈值。
+      operationId: analyzeEmergingRoles
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DiscoverEmergingJobsRequest"
+              $ref: "#/components/schemas/EmergingRoleAnalyzeRequest"
       responses:
-        "202":
-          description: 新岗位发现任务已创建
+        "200":
+          description: 分析已运行结束并返回运行摘要
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TaskAcceptedResponse"
+                $ref: "#/components/schemas/EmergingRoleAnalyzeResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /emerging-jobs/candidates:
     get:
       tags: [emerging-jobs]
       summary: 查询新岗位候选列表
-      operationId: listEmergingJobCandidates
+      description: 分页查询本工作区的新兴岗位候选。
+      operationId: listEmergingRoleCandidates
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/ReviewStatus"
       responses:
         "200":
           description: 新岗位候选分页列表
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EmergingJobCandidateListResponse"
-              examples:
-                default:
-                  externalValue: ./examples/emerging-job-candidates.json
+                $ref: "#/components/schemas/EmergingRoleListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /emerging-jobs/candidates/{candidate_id}:
     get:
       tags: [emerging-jobs]
       summary: 查询新岗位候选详情
-      operationId: getEmergingJobCandidate
+      description: 查询单个新兴岗位候选的完整信息（成员岗位与技能画像）。
+      operationId: getEmergingRoleCandidate
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/CandidateId"
       responses:
@@ -2019,33 +2045,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EmergingJobCandidateDetailResponse"
-              examples:
-                default:
-                  externalValue: ./examples/emerging-job-candidate-detail.json
+                $ref: "#/components/schemas/EmergingRoleDetailResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  /emerging-jobs/candidates/{candidate_id}/promote:
-    post:
-      tags: [emerging-jobs]
-      summary: 将新岗位候选转为正式岗位
-      operationId: promoteEmergingJobCandidate
-      parameters:
-        - $ref: "#/components/parameters/CandidateId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PromoteCandidateRequest"
-      responses:
-        "201":
-          description: 候选岗位已发布为正式岗位
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PromoteCandidateResponse"
 
   /jobs/{job_id}/evolution/analyze:
     post:
@@ -3149,6 +3157,214 @@ components:
           items:
             type: object
             additionalProperties: true
+
+    EmergingRoleAnalyzeRequest:
+      type: object
+      description: 触发一轮新兴岗位发现分析的请求体（参数均可选）。
+      properties:
+        novelty_threshold:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        min_cluster_members:
+          type: integer
+          minimum: 1
+          maximum: 100
+
+    EmergingRoleAnalyzeData:
+      type: object
+      required: [discovery_run_id, analysis_version, novelty_threshold, min_cluster_members,
+        listed_count, novel_count, cluster_count, candidate_count]
+      properties:
+        discovery_run_id:
+          type: string
+        analysis_version:
+          type: string
+        novelty_threshold:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        min_cluster_members:
+          type: integer
+          minimum: 1
+        listed_count:
+          type: integer
+          minimum: 0
+        novel_count:
+          type: integer
+          minimum: 0
+        cluster_count:
+          type: integer
+          minimum: 0
+        candidate_count:
+          type: integer
+          minimum: 0
+
+    EmergingRoleAnalyzeResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRoleAnalyzeData"
+        error:
+          type: null
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    EmergingRoleSkill:
+      type: object
+      required: [skill_id, name, requirement_type, weight, member_count]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        requirement_type:
+          type: string
+        weight:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        member_count:
+          type: integer
+          minimum: 1
+
+    EmergingRoleMember:
+      type: object
+      required: [job_id, name, field, novelty, weight]
+      properties:
+        job_id:
+          type: string
+        name:
+          type: string
+        field:
+          type: string
+        novelty:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        weight:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+
+    EmergingRoleCandidateSummary:
+      type: object
+      required: [candidate_id, discovery_run_id, name, field_hint, summary, novelty,
+        coherence, member_count, status]
+      properties:
+        candidate_id:
+          type: string
+        discovery_run_id:
+          type: string
+        name:
+          type: string
+        field_hint:
+          type: [string, "null"]
+        summary:
+          type: string
+        novelty:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        coherence:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        member_count:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+
+    EmergingRoleCandidateDetail:
+      type: object
+      required: [candidate_id, discovery_run_id, name, field_hint, summary, novelty,
+        coherence, member_count, status, members, skills]
+      properties:
+        candidate_id:
+          type: string
+        discovery_run_id:
+          type: string
+        name:
+          type: string
+        field_hint:
+          type: [string, "null"]
+        summary:
+          type: string
+        novelty:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        coherence:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        member_count:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergingRoleMember"
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergingRoleSkill"
+
+    EmergingRolePage:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergingRoleCandidateSummary"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
+    EmergingRoleListResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRolePage"
+        error:
+          type: null
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    EmergingRoleDetailResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRoleCandidateDetail"
+        error:
+          type: null
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
 
     ErrorResponse:
       type: object
