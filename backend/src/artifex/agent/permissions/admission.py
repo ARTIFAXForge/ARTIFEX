@@ -58,6 +58,9 @@ class AutomaticToolDecisionService:
         elif exact_ref == ("graphs.generate_job", "1"):
             allowed = _explicit_job_graph_generate_intent(user_message)
             object_name = "queueing a Job graph projection"
+        elif exact_ref == ("emerging_jobs.analyze", "1"):
+            allowed = _explicit_emerging_analyze_intent(user_message)
+            object_name = "running an emerging-role discovery analysis"
         else:
             return ToolIntentDecision(allowed=True)
         if allowed:
@@ -219,6 +222,14 @@ _GRAPH_GENERATE_ACTION = re.compile(
     r"生成|构建|重建|同步|投影|刷新|"
     r"\bgenerate\b|\bbuild\b|\brebuild\b|\bsync\b|\bproject\b|\brefresh\b"
 )
+_EMERGING_OBJECT = re.compile(
+    r"新兴岗位|新兴职位|新兴角色|萌芽岗位|新岗位|岗位发现|"
+    r"\bemerging\s*roles?\b|\bnovel\s*roles?\b|\bnew\s*roles?\b|\bnewly\s+emerging\b"
+)
+_EMERGING_ANALYZE_ACTION = re.compile(
+    r"发现|识别|挖掘|分析|扫描|排查|"
+    r"\bdiscover\b|\bidentify\b|\bdetect\b|\banaly[sz]e\b|\bscan\b|\bfind\s+new\b"
+)
 
 
 def _explicit_data_source_create_intent(user_message: str) -> bool:
@@ -290,6 +301,14 @@ def _explicit_job_graph_generate_intent(user_message: str) -> bool:
         user_message,
         object_pattern=_GRAPH_OBJECT,
         action_pattern=_GRAPH_GENERATE_ACTION,
+    )
+
+
+def _explicit_emerging_analyze_intent(user_message: str) -> bool:
+    return _explicit_object_action_intent(
+        user_message,
+        object_pattern=_EMERGING_OBJECT,
+        action_pattern=_EMERGING_ANALYZE_ACTION,
     )
 
 

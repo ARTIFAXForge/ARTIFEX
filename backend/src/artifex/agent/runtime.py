@@ -63,6 +63,11 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.emerging_jobs import (
+    EMERGING_ANALYZE_TOOL,
+    EMERGING_CANDIDATES_TOOL,
+    bind_emerging_candidates_tool,
+)
 from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
 from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
 from artifex.agent.tools.jobs import JOB_SEARCH_TOOL, bind_job_search_tool
@@ -114,6 +119,8 @@ F1B_TOOL_REGISTRY = ToolRegistry(
         JOB_GRAPH_GENERATE_TOOL,
         JOB_POSTINGS_IMPORT_TOOL,
         MATCHING_CREATE_TOOL,
+        EMERGING_ANALYZE_TOOL,
+        EMERGING_CANDIDATES_TOOL,
     ),
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
@@ -225,6 +232,8 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 JOB_GRAPH_GENERATE_TOOL,
                 JOB_POSTINGS_IMPORT_TOOL,
                 MATCHING_CREATE_TOOL,
+                EMERGING_ANALYZE_TOOL,
+                bind_emerging_candidates_tool(session_factory),
             ),
             maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
         )

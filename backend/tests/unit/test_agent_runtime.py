@@ -527,10 +527,14 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert graph_planner is planner
     assert registry is not F1B_TOOL_REGISTRY
-    assert len(registry) == 5
+    assert len(registry) == 7
     assert registry.resolve("data_sources.create", "1") is not None
     assert registry.resolve("job_postings.import", "1") is not None
     assert registry.resolve("graphs.generate_job", "1") is not None
+    assert registry.resolve("emerging_jobs.analyze", "1") is not None
+    assert (
+        registry.resolve("emerging_jobs.candidates", "1") is not None
+    )
     assert isinstance(
         registry.resolve("jobs.search", "1").handler,
         HybridJobSearchHandler,
