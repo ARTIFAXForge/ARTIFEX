@@ -133,6 +133,7 @@ from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.cleaning import ResumeCleaningService
+from artifex.websearch import WebSearchService, build_web_search_service
 
 
 def _observed_planner(planner: AgentTurnPlanner) -> AgentTurnPlanner:
@@ -213,6 +214,18 @@ class AppProvider(Provider):
         document_converter: RoutedDocumentConverter,
     ) -> DocumentCleaningService:
         return DocumentCleaningService(cleaner, document_converter)
+
+    @provide(scope=Scope.APP)
+    async def provide_web_search_service(
+        self,
+        settings: Settings,
+        cleaner: JobPostingCleaner,
+    ) -> AsyncIterator[WebSearchService]:
+        service = build_web_search_service(settings, cleaner=cleaner)
+        try:
+            yield service
+        finally:
+            await service.close()
 
     @provide(scope=Scope.APP)
     def provide_resume_cleaning_service(
@@ -930,6 +943,7 @@ class AppProvider(Provider):
         planner: AgentTurnPlanner,
         neo4j_session_factory: Neo4jSessionFactory,
         settings: Settings,
+        web_search_service: WebSearchService,
     ) -> GraphAttemptRunner:
         return DurableAgentGraphRunner(
             session_factory,
@@ -937,6 +951,7 @@ class AppProvider(Provider):
             _observed_planner(planner),
             settings,
             neo4j_session_factory,
+            web_search_service,
         )
 
     @provide(scope=Scope.APP)

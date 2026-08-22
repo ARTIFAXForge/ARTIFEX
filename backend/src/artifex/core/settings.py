@@ -203,13 +203,44 @@ class Settings(BaseSettings):
     agent_checkpoint_connect_timeout_seconds: float = Field(default=30.0, gt=0)
     agent_checkpoint_probe_timeout_seconds: float = Field(default=5.0, gt=0)
     agent_checkpoint_close_timeout_seconds: float = Field(default=5.0, gt=0)
-    # Agent web search Tool（`web.search@1`）只读数据源配置。默认 offline 保证
-    # 离线可复现、无需网络与外部密钥；切换 duckduckgo 才发起真实外网搜索。
+    # Shared WebSearchService / Agent Tool data-source configuration. Default
+    # offline keeps tests and local runs reproducible; duckduckgo opts into egress.
     agent_websearch_enabled: bool = True
     agent_websearch_provider: Literal["offline", "duckduckgo"] = "offline"
     agent_websearch_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
     agent_websearch_duckduckgo_base_url: str = Field(
         default="https://html.duckduckgo.com/",
+        min_length=1,
+    )
+    agent_websearch_fetch_timeout_seconds: float = Field(
+        default=20.0,
+        gt=0,
+        le=60,
+    )
+    agent_websearch_max_response_bytes: int = Field(
+        default=10 * 1024 * 1024,
+        ge=64 * 1024,
+        le=50 * 1024 * 1024,
+    )
+    agent_websearch_max_redirects: int = Field(default=5, ge=0, le=10)
+    agent_websearch_cache_ttl_seconds: float = Field(
+        default=15 * 60,
+        ge=0,
+        le=60 * 60,
+    )
+    agent_websearch_cache_max_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        ge=0,
+        le=250 * 1024 * 1024,
+    )
+    agent_websearch_max_concurrent_fetches: int = Field(
+        default=8,
+        ge=1,
+        le=32,
+    )
+    agent_websearch_allow_fake_ip_proxy: bool = False
+    agent_websearch_fake_ip_cidrs: str = Field(
+        default="198.18.0.0/15,fdfe:dcba:9876::/48",
         min_length=1,
     )
     ocr_max_num_pages: int = Field(default=50, ge=1, le=1000)

@@ -74,7 +74,6 @@ from artifex.agent.tools.jobs import JOB_SEARCH_TOOL, bind_job_search_tool
 from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.tools.web_search import (
     WEB_SEARCH_TOOL,
-    build_web_search_provider,
     bind_web_search_tool,
 )
 from artifex.agent.worker import (
@@ -108,6 +107,7 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.websearch import WebSearchService, build_web_search_service
 
 
 F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
@@ -223,11 +223,13 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         planner: AgentTurnPlanner,
         settings: Settings,
         neo4j_session_factory: Neo4jSessionFactory | None = None,
+        web_search_service: WebSearchService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._checkpoint_saver_factory = checkpoint_saver_factory
         self._planner = planner
         self._settings = settings
+        self._web_search_service = web_search_service or build_web_search_service(settings)
         self._tool_registry = ToolRegistry(
             (
                 DATA_SOURCE_CREATE_TOOL,
@@ -240,7 +242,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 MATCHING_CREATE_TOOL,
                 EMERGING_ANALYZE_TOOL,
                 bind_emerging_candidates_tool(session_factory),
-                bind_web_search_tool(build_web_search_provider(settings)),
+                bind_web_search_tool(self._web_search_service),
             ),
             maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
         )
