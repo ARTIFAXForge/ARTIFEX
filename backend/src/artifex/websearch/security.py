@@ -8,7 +8,11 @@ import socket
 from collections.abc import Iterable
 from urllib.parse import urlsplit, urlunsplit
 
-from artifex.websearch.models import InvalidWebUrlError, SSRFBlockedError
+from artifex.websearch.models import (
+    InvalidWebUrlError,
+    SSRFBlockedError,
+    WebFetchError,
+)
 
 
 DEFAULT_FAKE_IP_CIDRS = (
@@ -44,7 +48,8 @@ def normalize_http_url(value: str, *, max_length: int = 2_048) -> str:
     netloc = hostname
     if ":" in hostname and not hostname.startswith("["):
         netloc = f"[{hostname}]"
-    if parsed.port is not None:
+    default_port = 443 if parsed.scheme.casefold() == "https" else 80
+    if parsed.port is not None and parsed.port != default_port:
         netloc = f"{netloc}:{parsed.port}"
     return urlunsplit(
         (
@@ -91,7 +96,11 @@ def resolve_all_public_ips(
             flags=socket.AI_ADDRCONFIG,
         )
     except OSError as error:
-        raise SSRFBlockedError(f"host resolution failed: {host}") from error
+        raise WebFetchError(
+            f"host resolution failed: {host}",
+            code="DNS_RESOLUTION_FAILED",
+            retryable=True,
+        ) from error
 
     addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     seen: set[str] = set()
@@ -100,7 +109,10 @@ def resolve_all_public_ips(
         try:
             address = ipaddress.ip_address(raw)
         except ValueError as error:
-            raise SSRFBlockedError(f"host resolved to a non-address: {raw}") from error
+            raise WebFetchError(
+                f"host resolved to a non-address: {raw}",
+                code="DNS_ADDRESS_INVALID",
+            ) from error
         if _is_blocked_address(address) and not (
             allow_fake_ip_proxy and _is_fake_ip(address, fake_ip_networks)
         ):
@@ -109,7 +121,11 @@ def resolve_all_public_ips(
             seen.add(raw)
             addresses.append(address)
     if not addresses:
-        raise SSRFBlockedError("host resolved to no public address")
+        raise WebFetchError(
+            "host resolved to no public address",
+            code="DNS_NO_ADDRESS",
+            retryable=True,
+        )
     return tuple(addresses)
 
 
@@ -145,7 +161,10 @@ def _is_fake_ip(
     address: ipaddress._BaseAddress,
     networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
 ) -> bool:
-    return any(address.version == network.version and address in network for network in networks)
+    return any(
+        address.version == network.version and address in network
+        for network in networks
+    )
 
 
 __all__ = [

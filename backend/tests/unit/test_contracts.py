@@ -871,43 +871,114 @@ def test_job_cleaning_result_matches_intermediate_schema() -> None:
     assert not list(validator.iter_errors(result))
 
 
-def test_jd_quality_fixture_matches_post_extraction_schema() -> None:
-    from artifex.evaluation import JobQualityEvaluationResult
+@pytest.mark.parametrize(
+    "fixture_name",
+    [
+        "jd_comprehensive_quality_scored.json",
+        "jd_comprehensive_quality_partial.json",
+        "jd_comprehensive_quality_expired.json",
+        "jd_comprehensive_quality_lexical_only.json",
+        "jd_comprehensive_quality_inconclusive.json",
+    ],
+)
+def test_jd_quality_fixtures_match_v3_post_extraction_schema(
+    fixture_name: str,
+) -> None:
+    from artifex.evaluation import JobComprehensiveEvaluationResult
 
     schema = load_json(DATA_CONTRACTS / "jd-quality-evaluation.schema.json")
-    result = load_json(ROOT / "backend/tests/fixtures/jd_quality_evaluation.json")
+    result = load_json(ROOT / f"backend/tests/fixtures/{fixture_name}")
 
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
 
     assert not list(validator.iter_errors(result))
-    JobQualityEvaluationResult.model_validate(result)
+    JobComprehensiveEvaluationResult.model_validate(result)
     assert set(schema["properties"]) == set(
-        JobQualityEvaluationResult.model_fields
+        JobComprehensiveEvaluationResult.model_fields
     )
     assert set(schema["required"]) == {
         name
-        for name, field in JobQualityEvaluationResult.model_fields.items()
+        for name, field in JobComprehensiveEvaluationResult.model_fields.items()
         if field.is_required()
     }
 
 
-def test_jd_quality_contract_keeps_fixed_weighted_score_semantics() -> None:
-    schema = load_json(DATA_CONTRACTS / "jd-quality-evaluation.schema.json")
-    result = load_json(ROOT / "backend/tests/fixtures/jd_quality_evaluation.json")
-    scores = result["scores"]
+def test_jd_quality_v2_fixture_keeps_static_weighted_score_semantics() -> None:
+    from artifex.evaluation import JobQualityEvaluationResult
 
+    result = load_json(ROOT / "backend/tests/fixtures/jd_quality_evaluation.json")
+    JobQualityEvaluationResult.model_validate(result)
+    scores = result["scores"]
     expected = round(
         0.30 * scores["data_record_score"]
         + 0.45 * scores["content_quality_score"]
         + 0.25 * scores["extraction_evidence_score"],
         1,
     )
-
     assert scores["jd_quality_score"] == expected
-    assert schema["properties"]["score_scope"]["const"] == "offline_snapshot"
-    assert schema["properties"]["score_status"]["const"] == "scored"
+
+
+def test_jd_quality_v3_contract_keeps_both_fixed_weighted_scores() -> None:
+    schema = load_json(DATA_CONTRACTS / "jd-quality-evaluation.schema.json")
+    result = load_json(
+        ROOT / "backend/tests/fixtures/jd_comprehensive_quality_scored.json"
+    )
+    scores = result["scores"]
+
+    expected_snapshot = round(
+        0.30 * scores["data_record_score"]
+        + 0.45 * scores["content_quality_score"]
+        + 0.25 * scores["extraction_evidence_score"],
+        1,
+    )
+    expected_overall = round(
+        0.20 * scores["data_record_score"]
+        + 0.30 * scores["content_quality_score"]
+        + 0.20 * scores["extraction_evidence_score"]
+        + 0.15 * scores["temporal_score"]
+        + 0.15 * scores["content_independence_score"],
+        1,
+    )
+
+    assert scores["jd_snapshot_quality_score"] == expected_snapshot
+    assert scores["jd_overall_score"] == expected_overall
+    assert schema["properties"]["score_scope"]["const"] == "as_of_comprehensive"
+    assert set(schema["properties"]["score_status"]["enum"]) == {
+        "scored",
+        "partial",
+        "not_assessed",
+        "expired",
+    }
     assert schema["additionalProperties"] is False
+
+
+def test_jd_quality_v3_api_summary_is_strict_and_has_one_evaluation_id() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_schemas()["ImportTaskItemQualityScores"]
+    runtime = create_app().openapi()["components"]["schemas"][
+        "ImportTaskItemQualityScores"
+    ]
+    job_schema = load_json(DATA_CONTRACTS / "job.schema.json")["$defs"][
+        "job_quality_scores"
+    ]
+
+    assert set(static["properties"]) == set(runtime["properties"]) == set(
+        job_schema["properties"]
+    )
+    assert set(static["required"]) == set(runtime["required"]) == set(
+        job_schema["required"]
+    )
+    assert static["additionalProperties"] is False
+    assert runtime["additionalProperties"] is False
+    assert job_schema["additionalProperties"] is False
+    for schema in (static, runtime, job_schema):
+        assert schema["properties"]["rubric_version"]["const"] == (
+            "jd_comprehensive_rubric_v3.0"
+        )
+        assert "static_evaluation_id" not in schema["properties"]
+        assert "jd_quality_score" not in schema["properties"]
 
 
 def test_graph_fixture_matches_shared_data_schema() -> None:
@@ -998,6 +1069,7 @@ def test_job_create_import_update_contracts_keep_job_number_read_only() -> None:
     assert set(raw_import["properties"]) == {
         "external_id",
         "raw_jd",
+        "company",
         "url",
         "published_at",
     }

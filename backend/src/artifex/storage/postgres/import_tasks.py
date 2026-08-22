@@ -7,6 +7,12 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.evaluation.job_comprehensive_quality import (
+    JobComprehensiveEvaluationResult,
+    JobQualityScoreSummary,
+    StatusObservationInput,
+    summarize_current_job_quality,
+)
 from artifex.models.data_source import DataSource
 from artifex.models.import_task import (
     CleanedJobPosting,
@@ -17,6 +23,7 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 
 
@@ -80,14 +87,7 @@ class ImportRerunItem:
     external_id: str
 
 
-@dataclass(frozen=True, slots=True)
-class ImportTaskItemQualityScoresRecord:
-    evaluation_id: str
-    rubric_version: str
-    data_record_score: float
-    content_quality_score: float
-    extraction_evidence_score: float
-    jd_quality_score: float
+ImportTaskItemQualityScoresRecord = JobQualityScoreSummary
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +223,7 @@ class ImportTaskRepository:
         page_size: int,
         status: str | None,
     ) -> tuple[list[ImportTaskItemRecord], int]:
+        query_as_of = datetime.now(UTC)
         filters = [ImportTaskItem.task_id == task_id]
         if status is not None:
             filters.append(ImportTaskItem.status == status)
@@ -233,25 +234,43 @@ class ImportTaskRepository:
         latest_quality = (
             select(
                 JobQualityEvaluation.evaluation_id,
-                JobQualityEvaluation.rubric_version,
-                JobQualityEvaluation.data_record_score,
-                JobQualityEvaluation.content_quality_score,
-                JobQualityEvaluation.extraction_evidence_score,
-                JobQualityEvaluation.jd_quality_score,
+                JobQualityEvaluation.evaluation_result,
             )
             .where(
-                JobQualityEvaluation.raw_posting_id
-                == RawJobPosting.raw_posting_id,
+                JobQualityEvaluation.raw_posting_id == RawJobPosting.raw_posting_id,
                 JobQualityEvaluation.workspace_id == RawJobPosting.workspace_id,
-                JobQualityEvaluation.score_status == "scored",
+                JobQualityEvaluation.score_scope == "as_of_comprehensive",
             )
             .order_by(
+                JobQualityEvaluation.score_as_of.desc(),
                 JobQualityEvaluation.created_at.desc(),
                 JobQualityEvaluation.evaluation_id.desc(),
             )
             .limit(1)
             .correlate(RawJobPosting)
             .lateral("latest_job_quality")
+        )
+        latest_status = (
+            select(
+                JobStatusObservation.observation_id,
+                JobStatusObservation.observed_status,
+                JobStatusObservation.observed_at,
+                JobStatusObservation.confidence,
+            )
+            .where(
+                JobStatusObservation.raw_posting_id
+                == RawJobPosting.raw_posting_id,
+                JobStatusObservation.workspace_id == RawJobPosting.workspace_id,
+                JobStatusObservation.observed_at <= query_as_of,
+            )
+            .order_by(
+                JobStatusObservation.observed_at.desc(),
+                JobStatusObservation.created_at.desc(),
+                JobStatusObservation.observation_id.desc(),
+            )
+            .limit(1)
+            .correlate(RawJobPosting)
+            .lateral("latest_job_status")
         )
         rows = await self._session.execute(
             select(
@@ -265,17 +284,22 @@ class ImportTaskRepository:
                 ImportTaskItem.created_at,
                 ImportTaskItem.updated_at,
                 latest_quality.c.evaluation_id,
-                latest_quality.c.rubric_version,
-                latest_quality.c.data_record_score,
-                latest_quality.c.content_quality_score,
-                latest_quality.c.extraction_evidence_score,
-                latest_quality.c.jd_quality_score,
+                latest_quality.c.evaluation_result,
+                RawJobPosting.published_at,
+                RawJobPosting.collected_at,
+                DataSource.source_type,
+                latest_status.c.observation_id.label("status_observation_id"),
+                latest_status.c.observed_status,
+                latest_status.c.observed_at.label("status_observed_at"),
+                latest_status.c.confidence.label("status_confidence"),
             )
             .outerjoin(
                 RawJobPosting,
                 RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
             )
+            .outerjoin(DataSource, DataSource.source_id == RawJobPosting.source_id)
             .outerjoin(latest_quality, true())
+            .outerjoin(latest_status, true())
             .where(*filters)
             .order_by(ImportTaskItem.item_id.asc())
             .offset((page - 1) * page_size)
@@ -293,19 +317,9 @@ class ImportTaskRepository:
                     error_message=row.error_message,
                     created_at=row.created_at,
                     updated_at=row.updated_at,
-                    quality_scores=(
-                        ImportTaskItemQualityScoresRecord(
-                            evaluation_id=row.evaluation_id,
-                            rubric_version=row.rubric_version,
-                            data_record_score=float(row.data_record_score),
-                            content_quality_score=float(row.content_quality_score),
-                            extraction_evidence_score=float(
-                                row.extraction_evidence_score
-                            ),
-                            jd_quality_score=float(row.jd_quality_score),
-                        )
-                        if row.evaluation_id is not None
-                        else None
+                    quality_scores=_quality_scores_record(
+                        row,
+                        query_as_of=query_as_of,
                     ),
                 )
                 for row in rows.all()
@@ -836,6 +850,41 @@ class ImportTaskRepository:
             .limit(page_size)
         )
         return list(result.all()), int(total or 0)
+
+
+def _quality_scores_record(
+    row: Any,
+    *,
+    query_as_of: datetime,
+) -> ImportTaskItemQualityScoresRecord | None:
+    evaluation_id = getattr(row, "evaluation_id", None)
+    if not isinstance(evaluation_id, str):
+        return None
+    snapshot = JobComprehensiveEvaluationResult.model_validate(row.evaluation_result)
+    observation_id = getattr(row, "status_observation_id", None)
+    latest_observation = (
+        StatusObservationInput(
+            observation_id=observation_id,
+            observed_status=row.observed_status,
+            observed_at=row.status_observed_at,
+            confidence=(
+                float(row.status_confidence)
+                if row.status_confidence is not None
+                else None
+            ),
+        )
+        if isinstance(observation_id, str)
+        else None
+    )
+    return summarize_current_job_quality(
+        snapshot_evaluation_id=evaluation_id,
+        snapshot=snapshot,
+        published_at=row.published_at,
+        collected_at=row.collected_at,
+        source_type=row.source_type,
+        latest_observation=latest_observation,
+        query_as_of=query_as_of,
+    )
 
 
 __all__ = [

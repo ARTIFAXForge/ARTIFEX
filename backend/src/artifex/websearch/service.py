@@ -8,18 +8,25 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 import html as html_module
 import re
+import ssl
 from time import monotonic
-from urllib.parse import SplitResult, urljoin, urlsplit
+from urllib.parse import urlsplit
 
 import httpx2
 
 from artifex.cleaning.job_posting import EmptyJobPostingError, JobPostingCleaner
 from artifex.core.settings import Settings
+from artifex.websearch.fetcher import (
+    AddressResolver,
+    DnsOverHttpsResolver,
+    WebPageFetcher,
+)
 from artifex.websearch.models import (
     CleanedWebPage,
-    InvalidWebUrlError,
     SearchResponse,
     WebFetchError,
+    WebFetchRequest,
+    WebFetchResponse,
     WebPage,
     WebPageCleaningError,
     WebSearchProvider,
@@ -29,13 +36,10 @@ from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
     normalize_http_url,
     parse_fake_ip_cidrs,
-    resolve_all_public_ips,
     validate_public_host,
 )
 
 
-_HTML_MEDIA_TYPES = {"text/html", "application/xhtml+xml"}
-_REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
 _CHARSET_RE = re.compile(r"charset=\s*[\"']?([\w.-]+)", re.IGNORECASE)
 _TITLE_RE = re.compile(
     r"<title\b[^>]*>(?P<title>.*?)</title\s*>",
@@ -53,18 +57,27 @@ class WebSearchServiceConfig:
     """Operational limits for one service instance."""
 
     search_timeout_seconds: float = 8.0
+    connect_timeout_seconds: float = 5.0
+    read_timeout_seconds: float = 20.0
     fetch_timeout_seconds: float = 20.0
     max_response_bytes: int = 10 * 1024 * 1024
     max_redirects: int = 5
     cache_ttl_seconds: float = 15 * 60
     cache_max_bytes: int = 50 * 1024 * 1024
     max_concurrent_fetches: int = 8
+    domain_concurrency: int = 2
+    domain_minimum_interval_seconds: float = 0.0
     max_results: int = 10
     allow_fake_ip_proxy: bool = False
     fake_ip_cidrs: tuple[str, ...] = DEFAULT_FAKE_IP_CIDRS
 
     def __post_init__(self) -> None:
-        if self.search_timeout_seconds <= 0 or self.fetch_timeout_seconds <= 0:
+        if (
+            self.search_timeout_seconds <= 0
+            or self.connect_timeout_seconds <= 0
+            or self.read_timeout_seconds <= 0
+            or self.fetch_timeout_seconds <= 0
+        ):
             raise ValueError("web search timeouts must be positive")
         if self.max_response_bytes < 1 or self.max_redirects < 0:
             raise ValueError("web fetch limits are invalid")
@@ -72,6 +85,8 @@ class WebSearchServiceConfig:
             raise ValueError("web cache limits are invalid")
         if self.max_concurrent_fetches < 1 or not 1 <= self.max_results <= 10:
             raise ValueError("web search concurrency/results limits are invalid")
+        if self.domain_concurrency < 1 or self.domain_minimum_interval_seconds < 0:
+            raise ValueError("web search domain limits are invalid")
         _validate_fake_ip_cidrs(self.fake_ip_cidrs)
 
 
@@ -80,13 +95,6 @@ class _CacheEntry:
     page: WebPage
     expires_at: float
     size_bytes: int
-
-
-@dataclass(frozen=True, slots=True)
-class _ResponseSnapshot:
-    status_code: int
-    headers: dict[str, str]
-    content: bytes
 
 
 class WebSearchService:
@@ -106,16 +114,43 @@ class WebSearchService:
         config: WebSearchServiceConfig | None = None,
         client: httpx2.AsyncClient | None = None,
         owns_client: bool = False,
+        resolver: AddressResolver | None = None,
     ) -> None:
         self._config = config or WebSearchServiceConfig()
         self._provider = provider or OfflineSearchProvider()
         self._cleaner = cleaner or JobPostingCleaner()
+        if client is None:
+            client = httpx2.AsyncClient(
+                timeout=self._config.fetch_timeout_seconds,
+                follow_redirects=False,
+                max_redirects=0,
+                headers=_FETCH_HEADERS,
+            )
+            owns_client = True
         self._client = client
         self._owns_client = owns_client
-        self._client_lock = asyncio.Lock()
-        self._fetch_semaphore = asyncio.Semaphore(
-            self._config.max_concurrent_fetches
+        self._page_fetcher = WebPageFetcher(
+            client,
+            resolver=resolver,
+            connect_timeout_seconds=min(
+                self._config.connect_timeout_seconds,
+                self._config.fetch_timeout_seconds,
+            ),
+            read_timeout_seconds=min(
+                self._config.read_timeout_seconds,
+                self._config.fetch_timeout_seconds,
+            ),
+            total_timeout_seconds=self._config.fetch_timeout_seconds,
+            max_redirects=self._config.max_redirects,
+            max_response_bytes=self._config.max_response_bytes,
+            domain_concurrency=self._config.domain_concurrency,
+            domain_minimum_interval_seconds=(
+                self._config.domain_minimum_interval_seconds
+            ),
+            allow_fake_ip_proxy=self._config.allow_fake_ip_proxy,
+            fake_ip_cidrs=self._config.fake_ip_cidrs,
         )
+        self._fetch_semaphore = asyncio.Semaphore(self._config.max_concurrent_fetches)
         self._cache: OrderedDict[str, _CacheEntry] = OrderedDict()
         self._cache_bytes = 0
         self._cache_lock = asyncio.Lock()
@@ -207,14 +242,58 @@ class WebSearchService:
         if cached is not None:
             return replace(cached, cached=True)
 
-        async with self._fetch_semaphore:
-            page = await self._fetch_uncached(
-                requested_url,
-                allowed=allowed,
-                blocked=blocked,
+        response = await self.fetch_page(
+            WebFetchRequest(url=requested_url),
+            allowed_domains=allowed,
+            blocked_domains=blocked,
+        )
+        if not 200 <= response.status_code < 300:
+            raise WebFetchError(
+                f"web fetch returned HTTP {response.status_code}",
+                code=f"HTTP_{response.status_code}",
+                retryable=response.status_code == 429
+                or 500 <= response.status_code <= 599,
+                status_code=response.status_code,
             )
+        html = _decode_content(
+            response.content,
+            response.headers.get("content-type"),
+        )
+        page = WebPage(
+            requested_url=response.requested_url,
+            url=response.final_url,
+            status_code=response.status_code,
+            content_type=response.content_type or "text/html",
+            html=html,
+            content_bytes=len(response.content),
+        )
         await self._store_cached(requested_url, page)
         return page
+
+    async def fetch_page(
+        self,
+        request: WebFetchRequest,
+        *,
+        allowed_domains: Sequence[str] = (),
+        blocked_domains: Sequence[str] = (),
+    ) -> WebFetchResponse:
+        """Fetch one uncached page while retaining source-observable metadata."""
+
+        self._ensure_open()
+        allowed, blocked = _normalize_domain_filters(
+            allowed_domains,
+            blocked_domains,
+        )
+        normalized = normalize_http_url(request.url)
+
+        def validate_destination(url: str) -> None:
+            _enforce_domain_policy(url, allowed=allowed, blocked=blocked)
+
+        async with self._fetch_semaphore:
+            return await self._page_fetcher.fetch(
+                replace(request, url=normalized),
+                validate_destination=validate_destination,
+            )
 
     async def fetch_and_clean(
         self,
@@ -245,117 +324,6 @@ class WebSearchService:
     def _ensure_open(self) -> None:
         if self._closed:
             raise RuntimeError("WebSearchService is closed")
-
-    async def _fetch_uncached(
-        self,
-        requested_url: str,
-        *,
-        allowed: tuple[str, ...],
-        blocked: tuple[str, ...],
-    ) -> WebPage:
-        current_url = requested_url
-        visited: set[str] = set()
-        redirects = 0
-
-        while True:
-            if current_url in visited:
-                raise WebFetchError("web fetch redirect loop detected")
-            visited.add(current_url)
-            parsed = urlsplit(current_url)
-            host = parsed.hostname
-            if not host:  # pragma: no cover - normalize_http_url invariant
-                raise InvalidWebUrlError("URL hostname must not be empty")
-            _enforce_domain_policy(current_url, allowed=allowed, blocked=blocked)
-            await validate_public_host(
-                host,
-                allow_fake_ip_proxy=self._config.allow_fake_ip_proxy,
-                fake_ip_cidrs=self._config.fake_ip_cidrs,
-            )
-
-            response = await self._request(current_url)
-            if response.status_code in _REDIRECT_STATUS_CODES:
-                location = response.headers.get("location")
-                if not location:
-                    raise WebFetchError(
-                        "web fetch redirect has no Location header",
-                        status_code=response.status_code,
-                    )
-                redirect_url = normalize_http_url(
-                    urljoin(current_url, location)
-                )
-                if not _same_safe_origin(current_url, redirect_url):
-                    raise WebFetchError(
-                        "cross-origin redirect requires an explicit caller request",
-                        status_code=response.status_code,
-                        redirect_url=redirect_url,
-                    )
-                redirects += 1
-                if redirects > self._config.max_redirects:
-                    raise WebFetchError(
-                        "web fetch exceeded the redirect limit",
-                        status_code=response.status_code,
-                        redirect_url=redirect_url,
-                    )
-                current_url = redirect_url
-                continue
-
-            if not 200 <= response.status_code < 300:
-                raise WebFetchError(
-                    f"web fetch returned HTTP {response.status_code}",
-                    status_code=response.status_code,
-                )
-            content_type = _media_type(response.headers.get("content-type"))
-            html = _decode_content(
-                response.content,
-                response.headers.get("content-type"),
-            )
-            if content_type not in _HTML_MEDIA_TYPES and not _looks_like_html(html):
-                raise WebFetchError(
-                    f"web fetch content is not HTML: {content_type or 'unknown'}",
-                    status_code=response.status_code,
-                )
-            return WebPage(
-                requested_url=requested_url,
-                url=current_url,
-                status_code=response.status_code,
-                content_type=content_type or "text/html",
-                html=html,
-                content_bytes=len(response.content),
-            )
-
-    async def _request(self, url: str) -> _ResponseSnapshot:
-        client = await self._get_client()
-        try:
-            async with client.stream(
-                "GET",
-                url,
-                timeout=self._config.fetch_timeout_seconds,
-                follow_redirects=False,
-            ) as response:
-                headers = dict(response.headers)
-                if response.status_code in _REDIRECT_STATUS_CODES or not (
-                    200 <= response.status_code < 300
-                ):
-                    return _ResponseSnapshot(response.status_code, headers, b"")
-                content = await _read_bounded_stream(
-                    response,
-                    max_bytes=self._config.max_response_bytes,
-                )
-                return _ResponseSnapshot(response.status_code, headers, content)
-        except httpx2.HTTPError as error:
-            raise WebFetchError(f"web fetch request failed: {url}") from error
-
-    async def _get_client(self) -> httpx2.AsyncClient:
-        async with self._client_lock:
-            if self._client is None:
-                self._client = httpx2.AsyncClient(
-                    timeout=self._config.fetch_timeout_seconds,
-                    follow_redirects=False,
-                    max_redirects=0,
-                    headers=_FETCH_HEADERS,
-                )
-                self._owns_client = True
-            return self._client
 
     async def _get_cached(self, url: str) -> WebPage | None:
         if self._config.cache_ttl_seconds <= 0:
@@ -399,20 +367,24 @@ def build_web_search_service(
     *,
     cleaner: JobPostingCleaner | None = None,
 ) -> WebSearchService:
-    """Build the shared application service from existing Agent settings."""
+    """Build the one shared search/fetch service used by Agent and workers."""
 
     timeout = float(settings.agent_websearch_timeout_seconds)
     config = WebSearchServiceConfig(
         search_timeout_seconds=timeout,
+        connect_timeout_seconds=float(
+            getattr(settings, "status_fetch_connect_timeout_seconds", 5.0)
+        ),
+        read_timeout_seconds=float(
+            getattr(settings, "status_fetch_read_timeout_seconds", 20.0)
+        ),
         fetch_timeout_seconds=float(
             getattr(settings, "agent_websearch_fetch_timeout_seconds", 20.0)
         ),
         max_response_bytes=int(
             getattr(settings, "agent_websearch_max_response_bytes", 10 * 1024 * 1024)
         ),
-        max_redirects=int(
-            getattr(settings, "agent_websearch_max_redirects", 5)
-        ),
+        max_redirects=int(getattr(settings, "agent_websearch_max_redirects", 5)),
         cache_ttl_seconds=float(
             getattr(settings, "agent_websearch_cache_ttl_seconds", 15 * 60)
         ),
@@ -421,6 +393,10 @@ def build_web_search_service(
         ),
         max_concurrent_fetches=int(
             getattr(settings, "agent_websearch_max_concurrent_fetches", 8)
+        ),
+        domain_concurrency=int(getattr(settings, "status_fetch_domain_concurrency", 2)),
+        domain_minimum_interval_seconds=float(
+            getattr(settings, "status_fetch_domain_minimum_interval_seconds", 0.0)
         ),
         allow_fake_ip_proxy=bool(
             getattr(settings, "agent_websearch_allow_fake_ip_proxy", False)
@@ -432,20 +408,35 @@ def build_web_search_service(
         if settings.agent_websearch_enabled
         else "offline"
     )
-    client: httpx2.AsyncClient | None = None
+    proxy_secret = getattr(settings, "status_fetch_proxy_url", None)
+    proxy_url = proxy_secret.get_secret_value() if proxy_secret is not None else None
+    tls_context: ssl.SSLContext | bool = True
+    if bool(getattr(settings, "status_fetch_allow_legacy_tls", False)):
+        tls_context = ssl.create_default_context()
+        tls_context.options |= ssl.OP_LEGACY_SERVER_CONNECT
+    client = httpx2.AsyncClient(
+        timeout=config.fetch_timeout_seconds,
+        follow_redirects=False,
+        max_redirects=0,
+        trust_env=False,
+        proxy=proxy_url,
+        verify=tls_context,
+        limits=httpx2.Limits(
+            max_connections=max(20, config.max_concurrent_fetches),
+            max_keepalive_connections=min(10, config.max_concurrent_fetches),
+        ),
+        headers=_FETCH_HEADERS,
+    )
+    page_resolver: AddressResolver | None = (
+        DnsOverHttpsResolver(client) if proxy_url else None
+    )
     if provider_name == "duckduckgo":
-        client = httpx2.AsyncClient(
-            timeout=timeout,
-            follow_redirects=False,
-            max_redirects=0,
-            headers=_FETCH_HEADERS,
-        )
         provider: WebSearchProvider = DuckDuckGoSearchProvider(
             base_url=settings.agent_websearch_duckduckgo_base_url,
             timeout_seconds=timeout,
             max_response_bytes=min(config.max_response_bytes, 1_000_000),
             client=client,
-            resolver=_resolver_for_config(config),
+            resolver=_search_resolver(config, page_resolver),
         )
     else:
         provider = OfflineSearchProvider()
@@ -454,7 +445,8 @@ def build_web_search_service(
         cleaner=cleaner,
         config=config,
         client=client,
-        owns_client=client is not None,
+        owns_client=True,
+        resolver=page_resolver,
     )
 
 
@@ -473,10 +465,20 @@ def _validate_fake_ip_cidrs(cidrs: Iterable[str]) -> None:
     parse_fake_ip_cidrs(cidrs)
 
 
-def _resolver_for_config(
+def _search_resolver(
     config: WebSearchServiceConfig,
+    page_resolver: AddressResolver | None,
 ):
     async def _resolver(host: str) -> None:
+        if page_resolver is not None:
+            addresses = await page_resolver(host, 443)
+            if not addresses:
+                raise WebFetchError(
+                    "search host resolved to no address",
+                    code="DNS_NO_ADDRESS",
+                    retryable=True,
+                )
+            return
         await validate_public_host(
             host,
             allow_fake_ip_proxy=config.allow_fake_ip_proxy,
@@ -496,7 +498,11 @@ def _validate_query(value: str) -> str:
 
 
 def _validate_result_limit(value: int, maximum: int) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= maximum:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 1 <= value <= maximum
+    ):
         raise ValueError(f"max_results must be between 1 and {maximum}")
     return value
 
@@ -548,55 +554,6 @@ def _enforce_domain_policy(
         raise WebFetchError(f"domain policy rejected host: {host}")
 
 
-def _same_safe_origin(left: str, right: str) -> bool:
-    left_parts = urlsplit(left)
-    right_parts = urlsplit(right)
-    if left_parts.scheme not in {"http", "https"} or right_parts.scheme not in {
-        "http",
-        "https",
-    }:
-        return False
-    if left_parts.scheme == "https" and right_parts.scheme == "http":
-        return False
-    if _effective_port(left_parts) != _effective_port(right_parts):
-        return False
-    left_host = (left_parts.hostname or "").casefold().removeprefix("www.")
-    right_host = (right_parts.hostname or "").casefold().removeprefix("www.")
-    return left_host == right_host
-
-
-def _effective_port(value: SplitResult) -> int:
-    if value.port is not None:
-        return value.port
-    return 443 if value.scheme == "https" else 80
-
-
-async def _read_bounded_stream(
-    response: httpx2.Response,
-    *,
-    max_bytes: int,
-) -> bytes:
-    header = response.headers.get("content-length")
-    if header is not None:
-        try:
-            if int(header) > max_bytes:
-                raise WebFetchError("web response exceeds the size limit")
-        except ValueError:
-            pass
-    chunks: list[bytes] = []
-    total = 0
-    async for chunk in response.aiter_bytes():
-        total += len(chunk)
-        if total > max_bytes:
-            raise WebFetchError("web response exceeds the size limit")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-def _media_type(content_type: str | None) -> str:
-    return (content_type or "").split(";", maxsplit=1)[0].strip().casefold()
-
-
 def _decode_content(content: bytes, content_type: str | None) -> str:
     charset_match = _CHARSET_RE.search(content_type or "")
     encoding = charset_match.group(1) if charset_match else "utf-8"
@@ -604,10 +561,6 @@ def _decode_content(content: bytes, content_type: str | None) -> str:
         return content.decode(encoding, errors="replace")
     except LookupError:
         return content.decode("utf-8", errors="replace")
-
-
-def _looks_like_html(value: str) -> bool:
-    return bool(_TAG_RE.search(value[:8_192]))
 
 
 def _extract_title(value: str) -> str:
@@ -623,5 +576,4 @@ __all__ = [
     "WebSearchService",
     "WebSearchServiceConfig",
     "build_web_search_service",
-    "resolve_all_public_ips",
 ]

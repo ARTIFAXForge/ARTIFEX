@@ -27,6 +27,11 @@ from .job_quality import (
     JobQualityEvaluator,
     JobQualityLLMAssessment,
 )
+from .job_comprehensive_quality import (
+    JobComprehensiveEvaluationResult,
+    JobQualityScoreSummary,
+    summarize_job_quality,
+)
 
 __all__ = [
     "DatasetRecord",
@@ -50,4 +55,7 @@ __all__ = [
     "JobQualityEvaluationResult",
     "JobQualityEvaluator",
     "JobQualityLLMAssessment",
+    "JobComprehensiveEvaluationResult",
+    "JobQualityScoreSummary",
+    "summarize_job_quality",
 ]

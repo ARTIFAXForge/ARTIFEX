@@ -36,12 +36,24 @@ from artifex.storage.postgres import create_postgres_conninfo
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ALEMBIC_CONFIG = BACKEND_ROOT / "alembic.ini"
-REQUIRED_HEAD_TABLES = frozenset({
-    "learning_path_steps",
-    "learning_paths",
-    "recommendation_items",
-    "recommendations",
-})
+REQUIRED_HEAD_TABLES = frozenset(
+    {
+        "emerging_role_discovery_runs",
+        "job_content_corpus_members",
+        "job_content_corpus_snapshots",
+        "job_content_relations",
+        "job_embedding_projection_states",
+        "job_evolution_changes",
+        "job_evolution_runs",
+        "job_quality_evaluations",
+        "job_status_observations",
+        "job_status_refresh_states",
+        "learning_path_steps",
+        "learning_paths",
+        "recommendation_items",
+        "recommendations",
+    }
+)
 _TEMP_DATABASE_PATTERN = re.compile(r"^artifex_migration_audit_[0-9a-f]{12}$")
 
 
@@ -95,14 +107,25 @@ def local_migration_history() -> tuple[tuple[str, ...], set[str], str]:
     if len(heads) != 1:
         raise RuntimeError(f"expected one local migration head, found {len(heads)}")
     head = scripts.get_revision(heads[0])
-    parent = head.down_revision
-    if not isinstance(parent, str):
-        raise RuntimeError("local migration head must have one parent revision")
+    parents = head.down_revision
+    if isinstance(parents, str):
+        parent = parents
+    elif isinstance(parents, tuple) and all(
+        isinstance(candidate, str) for candidate in parents
+    ):
+        # A merge head downgrades to one sibling branch for the disposable
+        # roundtrip; upgrading head must restore the other branch and merge.
+        parent = max(parents)
+    else:
+        raise RuntimeError("local migration head has no usable parent revision")
     return heads, known, parent
 
 
 def _settings() -> Settings:
-    return Settings(_env_file=BACKEND_ROOT / ".env")
+    env_file = Path(
+        os.environ.get("ARTIFEX_ENV_FILE", str(BACKEND_ROOT / ".env"))
+    ).expanduser()
+    return Settings(_env_file=env_file)
 
 
 def inspect_database(
@@ -145,9 +168,17 @@ def _run_alembic(database_name: str, *arguments: str) -> None:
         check=False,
     )
     if result.returncode != 0:
+        detail = next(
+            (
+                line.strip()
+                for line in reversed(result.stderr.splitlines())
+                if line.strip()
+            ),
+            "no error detail",
+        )
         raise RuntimeError(
             f"Alembic {' '.join(arguments)} failed with exit code "
-            f"{result.returncode}"
+            f"{result.returncode}: {detail}"
         )
 
 
@@ -185,9 +216,7 @@ def _drop_temporary_database(settings: Settings, database_name: str) -> None:
             (database_name,),
         )
         connection.execute(
-            sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                sql.Identifier(database_name)
-            )
+            sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database_name))
         )
 
 
@@ -202,6 +231,12 @@ def isolated_roundtrip(
     _create_temporary_database(settings, database_name)
     temporary_settings = settings.model_copy(update={"postgres_db": database_name})
     try:
+        # Reproduce an environment deployed at the selected pre-merge branch,
+        # then prove ``upgrade head`` fills the missing sibling branch.
+        _run_alembic(database_name, "upgrade", parent_revision)
+        parent_revisions, _parent_tables = inspect_database(temporary_settings)
+        if tuple(parent_revisions) != (parent_revision,):
+            raise RuntimeError("isolated database did not reach the head parent")
         _run_alembic(database_name, "upgrade", "head")
         upgraded_revisions, upgraded_tables = inspect_database(temporary_settings)
         upgraded = classify_migration_state(
@@ -214,17 +249,11 @@ def isolated_roundtrip(
             raise RuntimeError("isolated database did not reach the local head")
 
         _run_alembic(database_name, "downgrade", parent_revision)
-        downgraded_revisions, downgraded_tables = inspect_database(
-            temporary_settings
-        )
-        if tuple(downgraded_revisions) != (parent_revision,):
+        downgraded_revisions, _downgraded_tables = inspect_database(temporary_settings)
+        if parent_revision not in downgraded_revisions or any(
+            head in downgraded_revisions for head in local_heads
+        ):
             raise RuntimeError("isolated downgrade did not reach the head parent")
-        removed_parent_tables = {
-            "recommendations",
-            "learning_paths",
-        } - downgraded_tables
-        if removed_parent_tables != {"recommendations", "learning_paths"}:
-            raise RuntimeError("isolated downgrade left aggregate parent tables")
 
         _run_alembic(database_name, "upgrade", "head")
         final_revisions, final_tables = inspect_database(temporary_settings)
@@ -239,8 +268,10 @@ def isolated_roundtrip(
         return {
             "passed": True,
             "temporary_database": "created_and_dropped",
+            "initial_parent_upgrade": parent_revision,
             "upgrade_head": local_heads[0],
             "downgrade_target": parent_revision,
+            "downgraded_revisions": list(downgraded_revisions),
             "required_tables": sorted(final_tables),
         }
     finally:
@@ -289,6 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report["isolated_roundtrip"] = {
                 "passed": False,
                 "error_type": type(error).__name__,
+                "error": str(error),
             }
             exit_code = 1
     print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))

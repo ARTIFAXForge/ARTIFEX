@@ -11,6 +11,10 @@ from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
 from artifex.models.matching import MatchResult
 from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_comprehensive_quality import (
+    JobStatusObservation,
+    JobStatusRefreshState,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -20,9 +24,15 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260822_0052"]
+    assert script.get_heads() == ["20260822_0056"]
+    assert set(script.get_revision("20260822_0056").down_revision) == {
+        "20260822_0052",
+        "20260822_0055",
+    }
     assert script.get_revision("20260822_0052").down_revision == "20260820_0042"
     assert script.get_revision("20260820_0042").down_revision == "20260822_0051"
+    assert script.get_revision("20260822_0055").down_revision == "20260822_0053"
+    assert script.get_revision("20260822_0053").down_revision == "20260822_0051"
     assert script.get_revision("20260822_0051").down_revision == "20260821_0049"
     assert script.get_revision("20260821_0049").down_revision == "20260820_0048"
     assert script.get_revision("20260820_0048").down_revision == "20260819_0047"
@@ -143,8 +153,98 @@ def test_job_quality_migration_persists_scores_provenance_and_raw_output() -> No
         )
     )
     assert "NUMERIC(5, 2)" in ddl
-    assert "jd_quality_score >= 0 AND jd_quality_score <= 100" in ddl
+    assert "jd_snapshot_quality_score >= 0" in ddl
+    assert "jd_overall_score >= 0 AND jd_overall_score <= 100" in ddl
+    assert "score_scope != 'as_of_comprehensive'" in ddl
     assert "input_tokens >= 0 AND output_tokens >= 0 AND latency_ms >= 0" in ddl
+
+
+def test_comprehensive_job_quality_migration_upgrades_the_existing_table() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260822_0053_upgrade_job_quality_to_v3.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"job_status_observations"' in upgrade
+    assert '"job_status_refresh_states"' in upgrade
+    assert "uq_job_status_observations_refresh_attempt" in upgrade
+    assert "ck_job_status_observations_evidence_payload_size" in upgrade
+    assert "ck_job_status_refresh_states_running_lease" in upgrade
+    assert "ck_job_status_refresh_states_eligible_identity" in upgrade
+    assert "ck_job_status_refresh_states_pending_confirmation" in upgrade
+    assert '"classification_policy_version"' in upgrade
+    assert "source_adapter_version" not in upgrade
+    assert "adapter_key" not in upgrade
+    assert "adapter_version" not in upgrade
+    assert "unsupported" not in upgrade
+    assert '"job_content_corpus_snapshots"' in upgrade
+    assert '"job_content_relations"' in upgrade
+    assert '"job_embedding_projection_states"' in upgrade
+    assert (
+        '"jd_quality_score",\n        new_column_name="jd_snapshot_quality_score"'
+        in upgrade
+    )
+    assert 'sa.Column("temporal_score"' in upgrade
+    assert 'sa.Column("content_independence_score"' in upgrade
+    assert 'sa.Column("jd_overall_score"' in upgrade
+    assert "job_comprehensive_evaluations" not in upgrade
+    assert "WHERE score_scope = 'as_of_comprehensive'" in downgrade
+    assert 'new_column_name="jd_quality_score"' in downgrade
+
+
+def test_job_quality_cache_identity_is_versioned() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260822_0055_version_job_quality_cache_identity.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    assert "uq_job_quality_evaluations_versioned_snapshot" in upgrade
+    assert '"model_name"' in upgrade
+    assert '"prompt_version"' in upgrade
+    assert '"evaluator_version"' in upgrade
+    assert '"score_policy_version"' in upgrade
+
+
+def test_job_status_models_enforce_idempotency_fencing_and_payload_bound() -> None:
+    observation_ddl = str(
+        CreateTable(JobStatusObservation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    refresh_ddl = str(
+        CreateTable(JobStatusRefreshState.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+
+    assert "uq_job_status_observations_refresh_attempt" in observation_ddl
+    assert "octet_length(evidence_payload::text) <= 8192" in observation_ddl
+    assert "classification_policy_version VARCHAR(255) NOT NULL" in observation_ddl
+    assert "score_status = 'expired' AND valid_until <= score_as_of" in str(
+        CreateTable(JobQualityEvaluation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "ck_job_status_refresh_states_running_lease" in refresh_ddl
+    assert "refresh_attempt_id IS NOT NULL" in refresh_ddl
+    assert "ck_job_status_refresh_states_eligible_identity" in refresh_ddl
+    assert "ck_job_status_refresh_states_pending_confirmation" in refresh_ddl
+    assert "adapter_key" not in refresh_ddl
+    assert "adapter_version" not in refresh_ddl
+    assert "unsupported" not in refresh_ddl
 
 
 def test_match_result_status_check_uses_persisted_enum_values() -> None:

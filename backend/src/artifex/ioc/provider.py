@@ -86,8 +86,13 @@ from artifex.llm import (
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_status import (
+    ExplicitPageStatusClassifier,
+    JobStatusClassifier,
+)
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
@@ -110,7 +115,11 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
-from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
+from artifex.storage.qdrant import (
+    JobContentEmbeddingIndex,
+    QdrantClientManager,
+    create_qdrant_client,
+)
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
@@ -124,6 +133,7 @@ from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.post_commit import (
@@ -262,6 +272,10 @@ class AppProvider(Provider):
             follow_redirects=False,
         ) as client:
             yield client
+
+    @provide(scope=Scope.APP)
+    def provide_job_status_classifier(self) -> JobStatusClassifier:
+        return ExplicitPageStatusClassifier()
 
     @provide(scope=Scope.APP)
     def provide_sso_provider_registry(
@@ -548,6 +562,13 @@ class AppProvider(Provider):
         return JobQualityEvaluationRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_status_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobStatusRepository:
+        return JobStatusRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_outbox_repository(
         self,
         session: AsyncSession,
@@ -714,12 +735,14 @@ class AppProvider(Provider):
         session: AsyncSession,
         outbox_repository: OutboxRepository,
         quality_evaluation_repository: JobQualityEvaluationRepository,
+        status_repository: JobStatusRepository,
     ) -> JobService:
         return JobService(
             repository,
             session,
             outbox_repository,
             quality_evaluation_repository=quality_evaluation_repository,
+            status_repository=status_repository,
         )
 
     @provide(scope=Scope.REQUEST)
@@ -866,6 +889,7 @@ class AppProvider(Provider):
         settings: Settings,
         skill_resolution_worker: SkillResolutionWorker,
         llm_capacity_limiter: LLMCapacityLimiter,
+        embedding_index: JobContentEmbeddingIndex,
         extraction_revision_service_factory: Callable[
             [AsyncSession], ExtractionRevisionService
         ],
@@ -875,9 +899,25 @@ class AppProvider(Provider):
             extractor,
             settings,
             quality_evaluator=quality_evaluator,
+            embedding_index=(embedding_index if settings.embedding_enabled else None),
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
             extraction_revision_service_factory=extraction_revision_service_factory,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_status_refresh_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        classifier: JobStatusClassifier,
+        settings: Settings,
+    ) -> StatusRefreshWorker:
+        return StatusRefreshWorker(
+            session_factory,
+            web_search,
+            classifier,
+            settings,
         )
 
     @provide(scope=Scope.APP)
@@ -1154,6 +1194,22 @@ class AppProvider(Provider):
             yield provider
         finally:
             await provider.close()
+
+    @provide(scope=Scope.APP)
+    def provide_job_content_embedding_index(
+        self,
+        qdrant_manager: QdrantClientManager,
+        embedding_provider: OpenAIEmbeddingProvider,
+        settings: Settings,
+    ) -> JobContentEmbeddingIndex:
+        return JobContentEmbeddingIndex(
+            qdrant_manager,
+            embedding_provider,
+            model_name=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            batch_size=settings.job_quality_embedding_batch_size,
+            top_k=settings.job_quality_embedding_top_k,
+        )
 
     @provide(scope=Scope.APP)
     def provide_health_check_service(

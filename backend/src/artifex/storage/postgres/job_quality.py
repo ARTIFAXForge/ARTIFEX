@@ -13,12 +13,16 @@ class JobQualityEvaluationRepository:
     def add(self, evaluation: JobQualityEvaluation) -> None:
         self._session.add(evaluation)
 
-    async def find_scored_snapshot(
+    async def find_evaluation(
         self,
         *,
         raw_posting_id: str,
         extraction_id: str,
         rubric_version: str,
+        model_name: str,
+        prompt_version: str,
+        evaluator_version: str,
+        score_policy_version: str,
     ) -> JobQualityEvaluation | None:
         return await self._session.scalar(
             select(JobQualityEvaluation)
@@ -26,7 +30,12 @@ class JobQualityEvaluationRepository:
                 JobQualityEvaluation.raw_posting_id == raw_posting_id,
                 JobQualityEvaluation.extraction_id == extraction_id,
                 JobQualityEvaluation.rubric_version == rubric_version,
-                JobQualityEvaluation.score_status == "scored",
+                JobQualityEvaluation.score_scope == "as_of_comprehensive",
+                JobQualityEvaluation.model_name == model_name,
+                JobQualityEvaluation.prompt_version == prompt_version,
+                JobQualityEvaluation.evaluator_version == evaluator_version,
+                JobQualityEvaluation.score_policy_version
+                == score_policy_version,
             )
             .order_by(JobQualityEvaluation.created_at.desc())
             .limit(1)
@@ -40,9 +49,10 @@ class JobQualityEvaluationRepository:
             select(JobQualityEvaluation)
             .where(
                 JobQualityEvaluation.job_version_id == job_version_id,
-                JobQualityEvaluation.score_status == "scored",
+                JobQualityEvaluation.score_scope == "as_of_comprehensive",
             )
             .order_by(
+                JobQualityEvaluation.score_as_of.desc(),
                 JobQualityEvaluation.created_at.desc(),
                 JobQualityEvaluation.evaluation_id.desc(),
             )

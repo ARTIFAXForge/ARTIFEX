@@ -1002,7 +1002,7 @@ class PostgresToolActionPort:
                             RawJobPostingCommand(
                                 external_id=resolved_external_id(item),
                                 title=None,
-                                company=None,
+                                company=item.company,
                                 location=None,
                                 raw_text=item.raw_jd,
                                 url=(str(item.url) if item.url is not None else None),

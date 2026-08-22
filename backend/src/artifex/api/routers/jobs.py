@@ -308,13 +308,9 @@ async def get_job(
         created_at=result.created_at,
         updated_at=result.updated_at,
         quality_scores=(
-            ImportTaskItemQualityScores(
-                evaluation_id=result.quality_scores.evaluation_id,
-                rubric_version=result.quality_scores.rubric_version,
-                data_record_score=result.quality_scores.data_record_score,
-                content_quality_score=result.quality_scores.content_quality_score,
-                extraction_evidence_score=result.quality_scores.extraction_evidence_score,
-                jd_quality_score=result.quality_scores.jd_quality_score,
+            ImportTaskItemQualityScores.model_validate(
+                result.quality_scores,
+                from_attributes=True,
             )
             if result.quality_scores is not None
             else None

@@ -58,8 +58,8 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help=(
             "Path to a JD JSON array or an object containing an items array. Each "
-            "item may contain raw_jd, or use the legacy local input shapes; the "
-            "HTTP API receives raw_jd only."
+            "item may contain raw_jd, company, or use the legacy local input "
+            "shapes; the HTTP API receives normalized raw_jd and metadata."
         ),
     )
     parser.add_argument(
@@ -221,6 +221,7 @@ def _normalize_items(items_value: list[Any]) -> list[JsonObject]:
             "raw_jd": raw_jd,
         }
         for field_name, source_names, max_length in (
+            ("company", ("company", "companyName", "company_name"), 300),
             ("url", ("url", "applyLink"), None),
             ("published_at", ("published_at", "publishDate"), None),
         ):

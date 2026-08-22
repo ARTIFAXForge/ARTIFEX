@@ -2,6 +2,188 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://artifex.local/contracts/data/jd-quality-evaluation.schema.json",
   "$defs": {
+    "ContentIndependenceDimensionScores": {
+      "additionalProperties": false,
+      "properties": {
+        "e_content_independence": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "E Content Independence"
+        }
+      },
+      "required": [
+        "e_content_independence"
+      ],
+      "title": "ContentIndependenceDimensionScores",
+      "type": "object"
+    },
+    "ContentProvenanceAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "relation": {
+          "anyOf": [
+            {
+              "enum": [
+                "UNIQUE_WITHIN_CORPUS",
+                "EXACT_CONTENT_DUPLICATE",
+                "SAME_POSTING_REPOST",
+                "REVISION_OF",
+                "TEMPLATE_SIMILAR_TO",
+                "CONTENT_DERIVED_FROM_CANDIDATE",
+                "UNRELATED",
+                "INCONCLUSIVE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Relation"
+        },
+        "lineage_root_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lineage Root Id"
+        },
+        "directional_derivation_risk_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Directional Derivation Risk Score"
+        },
+        "independent_signal_weight": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Independent Signal Weight"
+        },
+        "corpus_scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Corpus Scope"
+        },
+        "corpus_snapshot_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Corpus Snapshot Id"
+        },
+        "corpus_record_count": {
+          "minimum": 0,
+          "title": "Corpus Record Count",
+          "type": "integer"
+        },
+        "candidate_recall_mode": {
+          "enum": [
+            "lexical_only",
+            "lexical_and_embedding"
+          ],
+          "title": "Candidate Recall Mode",
+          "type": "string"
+        },
+        "detector_version": {
+          "title": "Detector Version",
+          "type": "string"
+        },
+        "embedding_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Embedding Model"
+        },
+        "embedding_dimension": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Dimension"
+        },
+        "review_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "candidate",
+                "auto_supported",
+                "human_supported",
+                "disputed",
+                "rejected"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Review Status"
+        }
+      },
+      "required": [
+        "relation",
+        "lineage_root_id",
+        "directional_derivation_risk_score",
+        "independent_signal_weight",
+        "corpus_scope",
+        "corpus_snapshot_id",
+        "corpus_record_count",
+        "candidate_recall_mode",
+        "detector_version",
+        "embedding_model",
+        "review_status"
+      ],
+      "title": "ContentProvenanceAssessment",
+      "type": "object"
+    },
     "ContentQualityDimensionScores": {
       "additionalProperties": false,
       "properties": {
@@ -155,106 +337,7 @@
       "title": "ExtractionEvidenceDimensionScores",
       "type": "object"
     },
-    "JobDuplicateAssessment": {
-      "additionalProperties": false,
-      "properties": {
-        "cluster_id": {
-          "title": "Cluster Id",
-          "type": "string"
-        },
-        "relation": {
-          "enum": [
-            "CANONICAL_CONTENT",
-            "EXACT_CONTENT_DUPLICATE"
-          ],
-          "title": "Relation",
-          "type": "string"
-        },
-        "representative": {
-          "title": "Representative",
-          "type": "boolean"
-        },
-        "lineage_root_id": {
-          "title": "Lineage Root Id",
-          "type": "string"
-        },
-        "content_novelty_score": {
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Content Novelty Score",
-          "type": "number"
-        },
-        "independent_signal_weight": {
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Independent Signal Weight",
-          "type": "number"
-        }
-      },
-      "required": [
-        "cluster_id",
-        "relation",
-        "representative",
-        "lineage_root_id",
-        "content_novelty_score",
-        "independent_signal_weight"
-      ],
-      "title": "JobDuplicateAssessment",
-      "type": "object"
-    },
-    "JobObservedStatus": {
-      "additionalProperties": false,
-      "properties": {
-        "observed_status": {
-          "enum": [
-            "unknown",
-            "active",
-            "inactive",
-            "closed"
-          ],
-          "title": "Observed Status",
-          "type": "string"
-        },
-        "status_observed_at": {
-          "anyOf": [
-            {
-              "format": "date-time",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Status Observed At"
-        },
-        "activity_estimate": {
-          "anyOf": [
-            {
-              "maximum": 1,
-              "minimum": 0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Activity Estimate"
-        },
-        "current_active_count_eligible": {
-          "title": "Current Active Count Eligible",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "observed_status",
-        "status_observed_at",
-        "activity_estimate",
-        "current_active_count_eligible"
-      ],
-      "title": "JobObservedStatus",
-      "type": "object"
-    },
-    "JobQualityDimensionScores": {
+    "JobComprehensiveDimensionScores": {
       "additionalProperties": false,
       "properties": {
         "data_record": {
@@ -265,17 +348,25 @@
         },
         "extraction_evidence": {
           "$ref": "#/$defs/ExtractionEvidenceDimensionScores"
+        },
+        "temporal": {
+          "$ref": "#/$defs/TemporalDimensionScores"
+        },
+        "content_independence": {
+          "$ref": "#/$defs/ContentIndependenceDimensionScores"
         }
       },
       "required": [
         "data_record",
         "content_quality",
-        "extraction_evidence"
+        "extraction_evidence",
+        "temporal",
+        "content_independence"
       ],
-      "title": "JobQualityDimensionScores",
+      "title": "JobComprehensiveDimensionScores",
       "type": "object"
     },
-    "JobQualityFinding": {
+    "JobComprehensiveFinding": {
       "additionalProperties": false,
       "properties": {
         "dimension": {
@@ -297,7 +388,10 @@
             "C3_relation_strength",
             "C4_entity_normalization",
             "C5_schema_and_business_constraints",
-            "C6_reproducibility"
+            "C6_reproducibility",
+            "D1_capture_latency",
+            "D2_market_freshness",
+            "E_content_independence"
           ],
           "title": "Dimension",
           "type": "string"
@@ -323,8 +417,7 @@
             "type": "string"
           },
           "title": "Evidence Segment Ids",
-          "type": "array",
-          "uniqueItems": true
+          "type": "array"
         },
         "evidence_not_available": {
           "title": "Evidence Not Available",
@@ -358,7 +451,9 @@
         "source": {
           "enum": [
             "rule",
-            "llm"
+            "llm",
+            "status_classifier",
+            "human"
           ],
           "title": "Source",
           "type": "string"
@@ -374,47 +469,117 @@
         "remediation",
         "source"
       ],
-      "title": "JobQualityFinding",
+      "title": "JobComprehensiveFinding",
       "type": "object"
     },
-    "JobQualityScores": {
+    "JobComprehensiveScores": {
       "additionalProperties": false,
       "properties": {
         "data_record_score": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Data Record Score",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Data Record Score"
         },
         "content_quality_score": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Content Quality Score",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Content Quality Score"
         },
         "extraction_evidence_score": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Extraction Evidence Score",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Extraction Evidence Score"
         },
-        "jd_quality_score": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Jd Quality Score",
-          "type": "number"
+        "temporal_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temporal Score"
+        },
+        "content_independence_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Content Independence Score"
+        },
+        "jd_snapshot_quality_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Jd Snapshot Quality Score"
+        },
+        "jd_overall_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Jd Overall Score"
         }
       },
       "required": [
         "data_record_score",
         "content_quality_score",
         "extraction_evidence_score",
-        "jd_quality_score"
+        "temporal_score",
+        "content_independence_score",
+        "jd_snapshot_quality_score",
+        "jd_overall_score"
       ],
-      "title": "JobQualityScores",
+      "title": "JobComprehensiveScores",
       "type": "object"
     },
-    "JobQualityUsage": {
+    "JobComprehensiveUsage": {
       "additionalProperties": false,
       "properties": {
         "allow_extraction": {
@@ -432,20 +597,29 @@
         "allow_ontology_expansion": {
           "title": "Allow Ontology Expansion",
           "type": "boolean"
+        },
+        "current_active_count_eligible": {
+          "title": "Current Active Count Eligible",
+          "type": "boolean"
         }
       },
       "required": [
         "allow_extraction",
         "graph_eligibility",
         "allow_formal_graph_publish",
-        "allow_ontology_expansion"
+        "allow_ontology_expansion",
+        "current_active_count_eligible"
       ],
-      "title": "JobQualityUsage",
+      "title": "JobComprehensiveUsage",
       "type": "object"
     },
-    "JobQualityVersions": {
+    "JobComprehensiveVersions": {
       "additionalProperties": false,
       "properties": {
+        "score_policy_version": {
+          "title": "Score Policy Version",
+          "type": "string"
+        },
         "cleaning_schema_version": {
           "title": "Cleaning Schema Version",
           "type": "string"
@@ -472,23 +646,246 @@
             }
           ],
           "title": "Ontology Version"
+        },
+        "temporal_policy_version": {
+          "title": "Temporal Policy Version",
+          "type": "string"
+        },
+        "provenance_detector_version": {
+          "title": "Provenance Detector Version",
+          "type": "string"
+        },
+        "projection_version": {
+          "title": "Projection Version",
+          "type": "string"
+        },
+        "embedding_model_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Embedding Model Version"
         }
       },
       "required": [
+        "score_policy_version",
         "cleaning_schema_version",
         "extraction_schema_version",
         "extractor_version",
         "verifier_version",
-        "ontology_version"
+        "ontology_version",
+        "temporal_policy_version",
+        "provenance_detector_version",
+        "projection_version",
+        "embedding_model_version"
       ],
-      "title": "JobQualityVersions",
+      "title": "JobComprehensiveVersions",
+      "type": "object"
+    },
+    "JobStatusAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "observed_status": {
+          "enum": [
+            "active",
+            "inactive",
+            "closed",
+            "unknown"
+          ],
+          "title": "Observed Status",
+          "type": "string"
+        },
+        "status_observation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status Observation Id"
+        },
+        "status_observed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status Observed At"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confidence"
+        },
+        "activity_estimate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Activity Estimate"
+        },
+        "current_active_count_eligible": {
+          "title": "Current Active Count Eligible",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "observed_status",
+        "status_observation_id",
+        "status_observed_at",
+        "confidence",
+        "activity_estimate",
+        "current_active_count_eligible"
+      ],
+      "title": "JobStatusAssessment",
+      "type": "object"
+    },
+    "TemporalAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "capture_latency_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Capture Latency Score"
+        },
+        "market_freshness_score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Market Freshness Score"
+        },
+        "capture_lag_hours": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Capture Lag Hours"
+        },
+        "basis": {
+          "enum": [
+            "observed_status",
+            "stale_observed_status",
+            "published_at_estimate",
+            "collected_at_proxy",
+            "not_assessed"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "policy_version": {
+          "title": "Policy Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "score",
+        "capture_latency_score",
+        "market_freshness_score",
+        "capture_lag_hours",
+        "basis",
+        "policy_version"
+      ],
+      "title": "TemporalAssessment",
+      "type": "object"
+    },
+    "TemporalDimensionScores": {
+      "additionalProperties": false,
+      "properties": {
+        "d1_capture_latency": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "D1 Capture Latency"
+        },
+        "d2_market_freshness": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "D2 Market Freshness"
+        }
+      },
+      "required": [
+        "d1_capture_latency",
+        "d2_market_freshness"
+      ],
+      "title": "TemporalDimensionScores",
       "type": "object"
     }
   },
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.0.0",
+      "const": "2.0.0",
       "title": "Schema Version",
       "type": "string"
     },
@@ -501,38 +898,77 @@
       "type": "string"
     },
     "rubric_version": {
-      "const": "jd_offline_rubric_v2.0",
+      "const": "jd_comprehensive_rubric_v3.0",
       "title": "Rubric Version",
       "type": "string"
     },
     "score_scope": {
-      "const": "offline_snapshot",
+      "const": "as_of_comprehensive",
       "title": "Score Scope",
       "type": "string"
     },
     "score_status": {
-      "const": "scored",
+      "enum": [
+        "scored",
+        "partial",
+        "not_assessed",
+        "expired"
+      ],
       "title": "Score Status",
       "type": "string"
     },
+    "score_as_of": {
+      "format": "date-time",
+      "title": "Score As Of",
+      "type": "string"
+    },
+    "valid_until": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Valid Until"
+    },
+    "missing_dimensions": {
+      "items": {
+        "enum": [
+          "data_record",
+          "content_quality",
+          "extraction_evidence",
+          "temporal",
+          "content_independence"
+        ],
+        "type": "string"
+      },
+      "title": "Missing Dimensions",
+      "type": "array"
+    },
     "scores": {
-      "$ref": "#/$defs/JobQualityScores"
+      "$ref": "#/$defs/JobComprehensiveScores"
     },
     "dimension_scores": {
-      "$ref": "#/$defs/JobQualityDimensionScores"
+      "$ref": "#/$defs/JobComprehensiveDimensionScores"
+    },
+    "temporal": {
+      "$ref": "#/$defs/TemporalAssessment"
     },
     "status": {
-      "$ref": "#/$defs/JobObservedStatus"
+      "$ref": "#/$defs/JobStatusAssessment"
     },
-    "duplicate": {
-      "$ref": "#/$defs/JobDuplicateAssessment"
+    "content_provenance": {
+      "$ref": "#/$defs/ContentProvenanceAssessment"
     },
     "usage": {
-      "$ref": "#/$defs/JobQualityUsage"
+      "$ref": "#/$defs/JobComprehensiveUsage"
     },
     "findings": {
       "items": {
-        "$ref": "#/$defs/JobQualityFinding"
+        "$ref": "#/$defs/JobComprehensiveFinding"
       },
       "title": "Findings",
       "type": "array"
@@ -542,12 +978,10 @@
         "type": "string"
       },
       "title": "Limitations",
-      "type": "array",
-      "uniqueItems": true,
-      "minItems": 1
+      "type": "array"
     },
     "versions": {
-      "$ref": "#/$defs/JobQualityVersions"
+      "$ref": "#/$defs/JobComprehensiveVersions"
     }
   },
   "required": [
@@ -557,16 +991,19 @@
     "rubric_version",
     "score_scope",
     "score_status",
+    "score_as_of",
+    "valid_until",
+    "missing_dimensions",
     "scores",
     "dimension_scores",
+    "temporal",
     "status",
-    "duplicate",
+    "content_provenance",
     "usage",
     "findings",
     "limitations",
     "versions"
   ],
-  "title": "ARTIFEX JD Quality Evaluation",
-  "type": "object",
-  "description": "岗位解析完成后的单快照质量评测结果；分数范围为 0 到 100，综合分固定使用 30%/45%/25% 权重。"
+  "title": "JobComprehensiveEvaluationResult",
+  "type": "object"
 }

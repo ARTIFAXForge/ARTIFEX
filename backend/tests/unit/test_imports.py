@@ -68,6 +68,7 @@ def import_payload() -> ImportJobPostingsRequest:
             {
                 "external_id": "job_new",
                 "raw_jd": "AI Engineer\nBuild reliable AI systems.",
+                "company": "Example Inc.",
                 "url": "https://example.com/jobs/1",
             },
             {
@@ -90,7 +91,7 @@ def import_command() -> ImportJobPostingsCommand:
             RawJobPostingCommand(
                 external_id=item.external_id,
                 title=None,
-                company=None,
+                company=item.company,
                 location=None,
                 raw_text=item.raw_jd,
                 url=str(item.url) if item.url is not None else None,
@@ -180,6 +181,7 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert all(isinstance(record, ImportTaskItem) for record in task_items)
     assert len(raw_postings) == 1
     assert raw_postings[0].external_id == "job_new"
+    assert raw_postings[0].company == "Example Inc."
     assert len(raw_postings[0].content_hash) == 64
     assert len(cleaned_postings) == 1
     assert cleaned_postings[0].raw_posting_id == raw_postings[0].raw_posting_id
@@ -749,6 +751,7 @@ def test_import_endpoint_returns_accepted_task() -> None:
     command = service.create_job_postings_import.await_args.args[0]
     assert command.items[0].raw_text == "AI Engineer\nBuild reliable AI systems."
     assert command.items[0].title is None
+    assert command.items[0].company == "Example Inc."
     assert not hasattr(command.items[0], "job_number")
 
 

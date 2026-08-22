@@ -25,6 +25,7 @@ from artifex.extraction import (
     canonicalize_extracted_skill_name,
 )
 from artifex.evaluation import JobQualityEvaluationError, JobQualityEvaluator
+from artifex.evaluation.job_comprehensive_quality import ContentCorpusRecord
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.llm import create_llm_runtime
 from artifex.models.extraction import ExtractionRun, ExtractionStatus
@@ -52,7 +53,12 @@ from artifex.storage.postgres.import_tasks import (
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.job_comprehensive_quality import (
+    JobComprehensiveQualityRepository,
+)
+from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.qdrant import JobContentEmbeddingError
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -87,23 +93,58 @@ def make_cleaning_result() -> dict[str, object]:
     )
 
 
-def make_quality_assessment() -> dict[str, object]:
+def make_content_quality_assessment() -> dict[str, object]:
     return {
         "content": {
             "b1_core_content_completeness": 75,
-            "b2_responsibility_specificity": 90,
-            "b3_requirement_specificity": 90,
-            "b4_internal_consistency": 95,
-            "b5_information_density": 95,
-            "b6_extractability": 95,
-            "b7_evidence_friendliness": 90,
-        },
-        "extraction": {
-            "c2_semantic_support": 95,
-            "c3_relation_strength": 95,
-            "c4_entity_normalization": 90,
+            "b2_responsibility_specificity": 80,
+            "b3_requirement_specificity": 80,
+            "b4_internal_consistency": 100,
+            "b5_information_density": 100,
+            "b6_extractability": 100,
+            "b7_evidence_friendliness": 80,
         },
         "findings": [],
+    }
+
+
+def make_extraction_quality_assessment(
+    result: JobExtractionResult,
+) -> dict[str, object]:
+    responsibility_claims = tuple(
+        f"responsibility:{index:03d}"
+        for index in range(len(result.responsibilities))
+    )
+    skill_claims = tuple(
+        f"skill:{index:03d}" for index in range(len(result.skills))
+    )
+    scenario_claims = tuple(
+        f"scenario:{index:03d}"
+        for index in range(len(result.application_scenarios))
+    )
+    normalization_claims = {
+        "normalized_title",
+        "field",
+        "level",
+        *skill_claims,
+    }
+    claim_ids = (
+        "normalized_title",
+        "field",
+        "level",
+        "definition",
+        *responsibility_claims,
+        *skill_claims,
+        *scenario_claims,
+    )
+    return {
+        "semantic_support": {claim_id: "supported" for claim_id in claim_ids},
+        "relation_strength": {
+            claim_id: "correct" for claim_id in skill_claims
+        },
+        "entity_normalization": {
+            claim_id: "correct" for claim_id in normalization_claims
+        },
     }
 
 
@@ -925,6 +966,7 @@ class FakeSession:
         self.commit = AsyncMock()
         self.rollback = AsyncMock()
         self.execute = AsyncMock()
+        self.flush = AsyncMock()
         self.connection = AsyncMock()
         self.is_open = False
         self.is_closed = False
@@ -1036,7 +1078,32 @@ def make_worker_components(
     extraction_repository.attach_mock(AsyncMock(), "flush")
     extraction_repository.factory_sessions = []
     quality_repository = MagicMock(spec=JobQualityEvaluationRepository)
-    quality_repository.find_scored_snapshot = AsyncMock(return_value=None)
+    quality_repository.find_evaluation = AsyncMock(return_value=None)
+    comprehensive_repository = MagicMock(spec=JobComprehensiveQualityRepository)
+    comprehensive_repository.list_workspace_corpus_records = AsyncMock(
+        return_value=(
+            ContentCorpusRecord(
+                raw_posting_id=claimed_item.raw_posting_id,
+                title=claimed_item.title,
+                company=claimed_item.company,
+                location=claimed_item.location,
+                published_at=claimed_item.published_at,
+                collected_at=claimed_item.collected_at,
+                canonical_raw_posting_id=(claimed_item.canonical_raw_posting_id),
+                cleaned_content_hash=claimed_item.content_hash,
+                cleaning_result=claimed_item.cleaning_result,
+            ),
+        )
+    )
+    comprehensive_repository.get_latest_status_observation = AsyncMock(
+        return_value=None
+    )
+
+    comprehensive_repository.add_content_relations = AsyncMock(return_value=0)
+    comprehensive_repository.upsert_embedding_projection_states = AsyncMock()
+    status_repository = MagicMock(spec=JobStatusRepository)
+    status_repository.get_latest_observation = AsyncMock(return_value=None)
+    status_repository.upsert_refresh_state = AsyncMock()
     job_service = MagicMock(spec=JobService)
     job_service.create_extracted_job_version = AsyncMock(
         return_value=JobVersion(
@@ -1097,7 +1164,20 @@ def make_worker_components(
     extractor.extract = AsyncMock(side_effect=extract_without_database_session)
     quality_evaluator = JobQualityEvaluator(
         FakeStructuredLLMRuntime(
-            make_quality_assessment(),
+            responses=[
+                make_content_quality_assessment(),
+                make_extraction_quality_assessment(
+                    outcome.result
+                    if isinstance(outcome, JobExtractionOutcome)
+                    else extraction_result_for(cleaning_result)
+                ),
+                make_content_quality_assessment(),
+                make_extraction_quality_assessment(
+                    outcome.result
+                    if isinstance(outcome, JobExtractionOutcome)
+                    else extraction_result_for(cleaning_result)
+                ),
+            ],
             model_name="agent-quality-model",
         ),
         make_settings(),
@@ -1119,6 +1199,10 @@ def make_worker_components(
         occupation_field_repository_factory=lambda _session: field_repository,
         outbox_repository_factory=lambda _session: outbox_repository,
         quality_evaluation_repository_factory=lambda _session: quality_repository,
+        comprehensive_quality_repository_factory=(
+            lambda _session: comprehensive_repository
+        ),
+        status_repository_factory=lambda _session: status_repository,
         skill_resolution_notifier=skill_resolution_notifier,
         worker_id="test-worker",
     )
@@ -1212,9 +1296,34 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert isinstance(quality, JobQualityEvaluation)
     assert quality.extraction_id == run.extraction_id
     assert quality.job_version_id == "jobv_001"
-    assert quality.rubric_version == "jd_offline_rubric_v2.0"
-    assert float(quality.jd_quality_score) > 0
+    assert quality.rubric_version == "jd_comprehensive_rubric_v3.0"
+    assert quality.score_scope == "as_of_comprehensive"
+    assert float(quality.jd_snapshot_quality_score) > 0
+    assert quality.score_status == "partial"
+    assert quality.jd_overall_score is None
+    assert quality.evaluation_result["missing_dimensions"] == [
+        "content_independence"
+    ]
+    assert "static_evaluation_id" not in quality.evaluation_result
     assert quality.model_name == "agent-quality-model"
+    comprehensive_repository = worker._comprehensive_quality_repository_factory(
+        session_factory
+    )
+    comprehensive_repository.ensure_corpus_and_relations.assert_awaited_once()
+    corpus = comprehensive_repository.ensure_corpus_and_relations.await_args.kwargs[
+        "corpus"
+    ]
+    assert corpus.snapshot_id == quality.corpus_snapshot_id
+    assert "evaluation_id" not in corpus.filter_definition
+    assert "score_as_of" not in corpus.filter_definition
+    assert len(corpus.records) == 1
+    status_repository = worker._status_repository_factory(session_factory)
+    status_repository.upsert_refresh_state.assert_awaited_once()
+    enrollment = status_repository.upsert_refresh_state.await_args.kwargs[
+        "enrollment"
+    ]
+    assert enrollment.refreshability == "eligible"
+    assert enrollment.normalized_source_url == "https://jobs.example.com/001"
     job_service = worker._job_service_factory(session_factory)
     job_service.create_extracted_job_version.assert_awaited_once()
     job_args = job_service.create_extracted_job_version.await_args.kwargs
@@ -1257,6 +1366,47 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert repository_sessions[1].is_closed is True
 
 
+def test_import_worker_degrades_embedding_failure_after_closing_read_session() -> None:
+    cleaning_result = make_cleaning_result()
+    extraction = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        _import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(extraction)
+    embedding_index = MagicMock()
+    embedding_index.model_name = "embedding-test-v1"
+    embedding_index.dimension = 3
+
+    async def fail_without_database_session(**_kwargs: object) -> None:
+        assert session_factory.active_count == 0
+        raise JobContentEmbeddingError("qdrant unavailable")
+
+    embedding_index.recall = AsyncMock(side_effect=fail_without_database_session)
+    worker._embedding_index = embedding_index
+
+    assert asyncio.run(worker.run_once()) is True
+
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
+    quality = quality_repository.add.call_args.args[0]
+    assert quality.evaluation_result["content_provenance"][
+        "candidate_recall_mode"
+    ] == "lexical_only"
+    assert "Embedding 或 Qdrant 不可用，本次已降级为 lexical_only" in (
+        quality.evaluation_result["limitations"]
+    )
+
+
 def test_import_worker_repeated_execution_reuses_one_successful_result() -> None:
     cleaning_result = make_cleaning_result()
     outcome = JobExtractionOutcome(
@@ -1295,9 +1445,7 @@ def test_import_worker_repeated_execution_reuses_one_successful_result() -> None
             return None
         return quality_repository.add.call_args.args[0]
 
-    quality_repository.find_scored_snapshot.side_effect = (
-        find_quality_after_first_save
-    )
+    quality_repository.find_evaluation.side_effect = find_quality_after_first_save
 
     async def run_twice() -> None:
         assert await worker.run_once() is True
@@ -1310,6 +1458,65 @@ def test_import_worker_repeated_execution_reuses_one_successful_result() -> None
     assert quality_repository.add.call_count == 1
     assert import_repository.record_item_outcome.await_count == 2
     assert job_skill_repository.add_job_version_source.await_count == 2
+
+
+def test_import_worker_reuses_extraction_when_quality_version_changes() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(outcome)
+
+    async def find_extraction_after_first_save(
+        _fingerprint: str,
+    ) -> ExtractionRun | None:
+        if not extraction_repository.add_run.called:
+            return None
+        return extraction_repository.add_run.call_args.args[0]
+
+    extraction_repository.find_succeeded_by_fingerprint.side_effect = (
+        find_extraction_after_first_save
+    )
+    quality_repository = worker._quality_evaluation_repository_factory(
+        session_factory
+    )
+
+    async def find_matching_quality(
+        **versions: object,
+    ) -> JobQualityEvaluation | None:
+        if not quality_repository.add.called:
+            return None
+        latest = quality_repository.add.call_args.args[0]
+        if all(getattr(latest, key) == value for key, value in versions.items()):
+            return latest
+        return None
+
+    quality_repository.find_evaluation.side_effect = find_matching_quality
+
+    async def run_with_quality_upgrade() -> None:
+        assert await worker.run_once() is True
+        worker._quality_evaluator.prompt_version = "1.5.0"
+        assert await worker.run_once() is True
+
+    asyncio.run(run_with_quality_upgrade())
+
+    assert extractor.extract.await_count == 1
+    assert extraction_repository.add_run.call_count == 1
+    assert quality_repository.add.call_count == 2
+    assert import_repository.record_item_outcome.await_count == 2
+    assert quality_repository.add.call_args.args[0].prompt_version == "1.5.0"
 
 
 def test_import_worker_skips_duplicate_quality_created_during_llm_call() -> None:
@@ -1340,17 +1547,29 @@ def test_import_worker_skips_duplicate_quality_created_during_llm_call() -> None
     quality_repository = worker._quality_evaluation_repository_factory(
         session_factory
     )
-    quality_repository.find_scored_snapshot.return_value = object()
-
+    quality_repository.find_evaluation.return_value = JobQualityEvaluation(
+        evaluation_id="jdeval_competing",
+        evaluation_result={},
+    )
+    comprehensive_repository = worker._comprehensive_quality_repository_factory(
+        session_factory
+    )
     assert asyncio.run(worker.run_once()) is True
 
     extractor.extract.assert_awaited_once()
-    quality_repository.find_scored_snapshot.assert_awaited_once_with(
+    quality_repository.find_evaluation.assert_awaited_once_with(
         raw_posting_id="raw_job_001",
         extraction_id="ext_competing",
-        rubric_version="jd_offline_rubric_v2.0",
+        rubric_version="jd_comprehensive_rubric_v3.0",
+        model_name="agent-quality-model",
+        prompt_version="1.4.0",
+        evaluator_version="jd-quality-evaluator/1.2.0",
+        score_policy_version="jd-overall-policy-v2",
     )
     quality_repository.add.assert_not_called()
+    status_repository = worker._status_repository_factory(session_factory)
+    status_repository.upsert_refresh_state.assert_awaited_once()
+    comprehensive_repository.ensure_corpus_and_relations.assert_not_awaited()
     extraction_repository.add_run.assert_not_called()
     job_skill_repository.add_job_version_source.assert_awaited_once_with(
         job_version_id="jobv_competing",
@@ -1692,7 +1911,13 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
         *,
         task_id: str,
         item_id: int,
-    ) -> tuple[ClaimedImportWorkItem, bool, float, float]:
+    ) -> tuple[
+        ClaimedImportWorkItem,
+        JobExtractionOutcome | None,
+        bool,
+        float,
+        float,
+    ]:
         source = items_by_id[item_id]
         async with worker._database_session(
             operation="stress_claim",
@@ -1714,10 +1939,11 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
                 worker_id="test-worker",
                 attempt_count=1,
                 reclaimed=False,
-            ),
-            False,
-            0.0,
-            1.0,
+                ),
+                None,
+                False,
+                0.0,
+                1.0,
         )
 
     async def fake_extract(
@@ -1767,6 +1993,11 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
     monkeypatch.setattr(worker, "_refresh_task", AsyncMock())
     extractor.extract = AsyncMock(side_effect=fake_extract)
     worker._quality_evaluator.evaluate = AsyncMock(return_value=MagicMock())
+    monkeypatch.setattr(
+        worker,
+        "_evaluate_comprehensive_quality",
+        AsyncMock(return_value=MagicMock()),
+    )
 
     async def run_stress() -> None:
         process_tasks = [

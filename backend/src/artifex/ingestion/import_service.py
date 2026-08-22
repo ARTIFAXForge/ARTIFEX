@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import EmptyJobPostingError, JobPostingCleaner
+from artifex.evaluation import JobQualityScoreSummary
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
@@ -98,14 +99,7 @@ class ImportTaskPageResult:
     has_next: bool
 
 
-@dataclass(frozen=True, slots=True)
-class ImportTaskItemQualityScoresResult:
-    evaluation_id: str
-    rubric_version: str
-    data_record_score: float
-    content_quality_score: float
-    extraction_evidence_score: float
-    jd_quality_score: float
+ImportTaskItemQualityScoresResult = JobQualityScoreSummary
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,22 +432,7 @@ class ImportService:
                     error_message=item.error_message,
                     created_at=item.created_at,
                     updated_at=item.updated_at,
-                    quality_scores=(
-                        ImportTaskItemQualityScoresResult(
-                            evaluation_id=item.quality_scores.evaluation_id,
-                            rubric_version=item.quality_scores.rubric_version,
-                            data_record_score=item.quality_scores.data_record_score,
-                            content_quality_score=(
-                                item.quality_scores.content_quality_score
-                            ),
-                            extraction_evidence_score=(
-                                item.quality_scores.extraction_evidence_score
-                            ),
-                            jd_quality_score=item.quality_scores.jd_quality_score,
-                        )
-                        if item.quality_scores is not None
-                        else None
-                    ),
+                    quality_scores=item.quality_scores,
                 )
                 for item in items
             ],

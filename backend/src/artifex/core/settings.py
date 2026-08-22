@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Literal
+import ipaddress
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -141,6 +142,29 @@ class Settings(BaseSettings):
         ),
     )
     extraction_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
+    job_quality_lexical_threshold: float = Field(default=0.82, gt=0, le=1)
+    job_quality_embedding_batch_size: int = Field(default=64, ge=1, le=256)
+    job_quality_embedding_top_k: int = Field(default=30, ge=1, le=100)
+    status_refresh_poll_interval_seconds: float = Field(default=5.0, gt=0)
+    status_refresh_lease_seconds: float = Field(default=60.0, gt=0)
+    status_refresh_lease_renew_interval_seconds: float = Field(default=20.0, gt=0)
+    status_fetch_connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    status_fetch_read_timeout_seconds: float = Field(default=10.0, gt=0)
+    status_fetch_total_timeout_seconds: float = Field(default=15.0, gt=0)
+    status_fetch_max_redirects: int = Field(default=3, ge=0, le=10)
+    status_fetch_max_response_bytes: int = Field(
+        default=1_000_000,
+        ge=1024,
+        le=10_000_000,
+    )
+    status_fetch_domain_concurrency: int = Field(default=2, ge=1, le=20)
+    status_fetch_domain_minimum_interval_seconds: float = Field(
+        default=1.0,
+        ge=0,
+        le=60,
+    )
+    status_fetch_proxy_url: SecretStr | None = None
+    status_fetch_allow_legacy_tls: bool = False
     skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
     skill_resolution_event_batch_size: int = Field(
         default=1000,
@@ -374,6 +398,13 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("status_fetch_proxy_url", mode="before")
+    @classmethod
+    def empty_status_fetch_proxy_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @model_validator(mode="after")
     def validate_runtime_limits(self) -> "Settings":
         if (
@@ -391,6 +422,25 @@ class Settings(BaseSettings):
             raise ValueError(
                 "graph_sync_lease_renew_interval_seconds 必须小于 "
                 "graph_sync_lease_seconds"
+            )
+        if (
+            self.status_refresh_lease_renew_interval_seconds
+            >= self.status_refresh_lease_seconds
+        ):
+            raise ValueError(
+                "status_refresh_lease_renew_interval_seconds 必须小于 "
+                "status_refresh_lease_seconds"
+            )
+        if self.status_fetch_total_timeout_seconds < max(
+            self.status_fetch_connect_timeout_seconds,
+            self.status_fetch_read_timeout_seconds,
+        ):
+            raise ValueError(
+                "status_fetch_total_timeout_seconds 不能小于连接或读取超时"
+            )
+        if self.status_fetch_proxy_url is not None:
+            _validate_status_fetch_proxy_url(
+                self.status_fetch_proxy_url.get_secret_value()
             )
         if (
             self.agent_run_lease_renew_interval_seconds
@@ -574,6 +624,37 @@ def _validate_redirect_uri(
             f"{AuthErrorCode.AUTH_METHOD_CONFIGURATION_INVALID.value}: "
             f"生产环境中的 {name} 必须使用 HTTPS"
         )
+
+
+def _validate_status_fetch_proxy_url(value: str) -> None:
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(
+            "status_fetch_proxy_url 必须是本机回环 HTTP(S) 代理 URL"
+        )
+    try:
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("status_fetch_proxy_url 端口无效") from error
+    if port is None:
+        raise ValueError("status_fetch_proxy_url 必须显式指定端口")
+    host = parsed.hostname.rstrip(".").lower()
+    if host == "localhost":
+        return
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as error:
+        raise ValueError(
+            "status_fetch_proxy_url 只允许本机回环代理"
+        ) from error
+    if not address.is_loopback:
+        raise ValueError("status_fetch_proxy_url 只允许本机回环代理")
 
 
 __all__ = [

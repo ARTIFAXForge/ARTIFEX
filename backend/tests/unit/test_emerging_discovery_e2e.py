@@ -11,6 +11,7 @@ import importlib.util
 from pathlib import Path
 import sys
 from types import ModuleType
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -200,7 +201,7 @@ def test_expected_migration_head_is_defined() -> None:
     heads = tool.expected_migration_heads()
     assert isinstance(heads, frozenset)
     assert heads, "Alembic 必须至少有一个 migration head"
-    assert "20260822_0052" in heads
+    assert heads == frozenset({"20260822_0056"})
 
 
 def test_assert_existing_database_ready_accepts_head() -> None:

@@ -85,6 +85,10 @@ class RawJobPostingInput(StrictRequestModel):
         str, StringConstraints(strip_whitespace=True, min_length=1)
     ]
     raw_jd: NonEmptyString
+    company: Annotated[
+        str | None,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+    ] = None
     url: AnyHttpUrl | None = None
     published_at: datetime | None = None
 
@@ -158,12 +162,67 @@ class ImportTaskListResponse(BaseModel):
 
 
 class ImportTaskItemQualityScores(BaseModel):
-    evaluation_id: str
-    rubric_version: str
-    data_record_score: float = Field(ge=0, le=100)
-    content_quality_score: float = Field(ge=0, le=100)
-    extraction_evidence_score: float = Field(ge=0, le=100)
-    jd_quality_score: float = Field(ge=0, le=100)
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_evaluation_id: str
+    rubric_version: Literal["jd_comprehensive_rubric_v3.0"]
+    schema_version: Literal["2.0.0"]
+    score_scope: Literal["as_of_comprehensive"]
+    score_status: Literal["scored", "partial", "not_assessed", "expired"]
+    data_record_score: float | None = Field(ge=0, le=100)
+    content_quality_score: float | None = Field(ge=0, le=100)
+    extraction_evidence_score: float | None = Field(
+        ge=0,
+        le=100,
+    )
+    temporal_score: float | None = Field(ge=0, le=100)
+    content_independence_score: float | None = Field(
+        ge=0,
+        le=100,
+    )
+    jd_snapshot_quality_score: float | None = Field(
+        ge=0,
+        le=100,
+    )
+    jd_overall_score: float | None = Field(ge=0, le=100)
+    score_as_of: datetime
+    valid_until: datetime | None
+    status_observation_id: str | None
+    observed_status: Literal["active", "inactive", "closed", "unknown"]
+    status_observed_at: datetime | None
+    status_confidence: float | None = Field(ge=0, le=1)
+    market_freshness_score: float | None = Field(ge=0, le=100)
+    temporal_basis: Literal[
+        "observed_status",
+        "stale_observed_status",
+        "published_at_estimate",
+        "collected_at_proxy",
+        "not_assessed",
+    ]
+    current_active_count_eligible: bool
+    missing_dimensions: list[
+        Literal[
+            "data_record",
+            "content_quality",
+            "extraction_evidence",
+            "temporal",
+            "content_independence",
+        ]
+    ]
+    corpus_scope: str | None
+    corpus_snapshot_id: str | None
+    corpus_record_count: int = Field(ge=0)
+    candidate_recall_mode: Literal[
+        "lexical_only",
+        "lexical_and_embedding",
+    ]
+    embedding_model: str | None
+    embedding_dimension: int | None = Field(ge=1)
+    score_policy_version: str
+    temporal_policy_version: str
+    provenance_detector_version: str
+    projection_version: str
+    embedding_model_version: str | None
 
 
 class ImportTaskItemDetail(BaseModel):

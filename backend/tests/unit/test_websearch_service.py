@@ -19,9 +19,7 @@ from artifex.websearch import (
 )
 
 
-def test_fetch_and_clean_reuses_job_cleaning_result_and_cache(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_fetch_and_clean_reuses_job_cleaning_result_and_cache() -> None:
     calls = 0
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -39,10 +37,6 @@ def test_fetch_and_clean_reuses_job_cleaning_result_and_cache(
             request=request,
         )
 
-    monkeypatch.setattr(
-        "artifex.websearch.service.validate_public_host",
-        _noop_resolver,
-    )
     service = _service(handler)
 
     async def run() -> None:
@@ -62,9 +56,7 @@ def test_fetch_and_clean_reuses_job_cleaning_result_and_cache(
     asyncio.run(run())
 
 
-def test_fetch_rejects_cross_origin_redirect_and_enforces_size_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_fetch_rejects_cross_origin_redirect_and_enforces_size_limit() -> None:
     async def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/cross":
             return httpx2.Response(
@@ -78,11 +70,6 @@ def test_fetch_rejects_cross_origin_redirect_and_enforces_size_limit(
             content=b"<html><body>" + b"x" * 100 + b"</body></html>",
             request=request,
         )
-
-    monkeypatch.setattr(
-        "artifex.websearch.service.validate_public_host",
-        _noop_resolver,
-    )
 
     async def run() -> None:
         service = _service(
@@ -204,6 +191,7 @@ def _service(
         ),
         client=client,
         owns_client=True,
+        resolver=_public_address_resolver,
     )
 
 
@@ -221,3 +209,10 @@ def _hit(url: str, *, rank: int):
 
 async def _noop_resolver(_host: str, **_kwargs: object) -> None:
     return None
+
+
+async def _public_address_resolver(
+    _host: str,
+    _port: int,
+) -> tuple[str, ...]:
+    return ("93.184.216.34",)
