@@ -720,6 +720,11 @@ def test_dependency_health_example_matches_nested_contract() -> None:
         "vector_store",
         "llm",
     }
+    assert set(data["dependencies"]["llm"]["profiles"]) == {
+        "agent",
+        "job",
+        "resume",
+    }
     assert all(
         {"status", "latency_ms"} <= set(dependency)
         for dependency in data["dependencies"].values()

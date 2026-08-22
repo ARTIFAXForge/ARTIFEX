@@ -99,7 +99,23 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
                 "llm": {
                     "status": "ok",
                     "latency_ms": 800,
-                    "model": "example-model",
+                    "profiles": {
+                        "agent": {
+                            "status": "ok",
+                            "latency_ms": 800,
+                            "model": "agent-model",
+                        },
+                        "job": {
+                            "status": "ok",
+                            "latency_ms": 620,
+                            "model": "job-model",
+                        },
+                        "resume": {
+                            "status": "ok",
+                            "latency_ms": 710,
+                            "model": "resume-model",
+                        },
+                    },
                 },
             },
         }
@@ -125,7 +141,23 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
                 "llm": {
                     "status": "ok",
                     "latency_ms": 800,
-                    "model": "example-model",
+                    "profiles": {
+                        "agent": {
+                            "status": "ok",
+                            "latency_ms": 800,
+                            "model": "agent-model",
+                        },
+                        "job": {
+                            "status": "ok",
+                            "latency_ms": 620,
+                            "model": "job-model",
+                        },
+                        "resume": {
+                            "status": "ok",
+                            "latency_ms": 710,
+                            "model": "resume-model",
+                        },
+                    },
                 },
             },
         },

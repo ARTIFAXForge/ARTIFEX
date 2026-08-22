@@ -13,6 +13,7 @@ export type DependencyHealthItem = {
   model?: string
   collections?: number
   transport?: string
+  profiles?: Record<string, DependencyHealthItem>
 }
 
 export type DependencyHealthData = {

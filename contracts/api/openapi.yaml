@@ -6471,6 +6471,11 @@ components:
           minimum: 0
         transport:
           type: string
+        profiles:
+          type: object
+          description: 当依赖为 LLM 聚合项时，各业务 profile 的独立探针结果
+          additionalProperties:
+            $ref: "#/components/schemas/DependencyHealthItem"
 
     DataSourceResponse:
       allOf:

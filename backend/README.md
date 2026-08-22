@@ -201,11 +201,13 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 
 每组支持相同的 `BASE_URL`、`API_KEY`、`MODEL`、`TIMEOUT_SECONDS`、`MAX_RETRIES`、
 `TEMPERATURE`、`THINKING_ENABLED`、`REASONING_EFFORT` 后缀。profile 未填写的字段回退到对应的
-`ARTIFEX_LLM_*` 旧配置，因此可以逐组迁移。健康检查使用 `AGENT` profile。
+`ARTIFEX_LLM_*` 旧配置，因此可以逐组迁移。
 
 项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
 `GET /api/v1/health/dependencies` 会真实检查 LLM，但会按上述窗口缓存结果，并对
-缓存过期后的并发探针做单次合并，避免常规健康检查反复消耗 Token。
+`agent`、`job`、`resume` 三个 profile 分别探针。响应中的 `llm` 是聚合状态，
+`llm.profiles` 会标明每一路实际检查的模型、延迟和错误；每个 profile 的缓存独立，
+缓存过期后的并发探针也只会对同一路 profile 合并，避免常规健康检查反复消耗 Token。
 
 #### 自动选择 LLM 后端
 
@@ -713,7 +715,9 @@ http://127.0.0.1:8000/api/v1/health
 http://127.0.0.1:8000/api/v1/health/dependencies
 ```
 
-该接口用于检查 PostgreSQL、Neo4j、LLM 和其他外部依赖是否可以正常连接。
+该接口用于检查 PostgreSQL、Neo4j、Qdrant，以及 `agent`、`job`、`resume` 三路 LLM
+是否可以正常连接。`data.dependencies.llm.profiles` 下会分别返回三路探针结果；
+只要任一路 LLM 失败，聚合的 `llm.status` 和整体依赖状态都会标记为 `error`/`unhealthy`。
 
 也可以通过命令行测试：
 
