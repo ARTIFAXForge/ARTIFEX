@@ -295,6 +295,7 @@ class AgentQueryGraph:
             remaining_llm_requests=(
                 request.budget.max_llm_requests - budget_state.llm_requests
             ),
+            request_id=request.request_id,
         )
         try:
             planned = await self._planner.plan(planner_request)

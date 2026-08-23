@@ -134,6 +134,8 @@ class StructuredLLMRuntime(Protocol):
     model_name: str
     provider: str
     endpoint_hostname: str
+    base_url: str
+    timeout_seconds: float
     output_strategy: OutputStrategy
 
     async def run(
@@ -205,6 +207,8 @@ class OpenAICompatibleRuntime:
         model_name: str,
         provider: str,
         endpoint_hostname: str,
+        base_url: str | None = None,
+        timeout_seconds: float | None = None,
         output_strategy: OutputStrategy,
         request_capabilities: ModelRequestCapabilities | None = None,
     ) -> None:
@@ -212,6 +216,8 @@ class OpenAICompatibleRuntime:
         self.model_name = model_name
         self.provider = provider
         self.endpoint_hostname = endpoint_hostname
+        self.base_url = base_url or f"https://{endpoint_hostname}"
+        self.timeout_seconds = timeout_seconds or 0.0
         self.output_strategy = output_strategy
         self.request_capabilities = request_capabilities or ModelRequestCapabilities()
         self._structured_graph = self._build_structured_graph()

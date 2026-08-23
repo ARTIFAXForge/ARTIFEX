@@ -784,6 +784,7 @@ def _run_request(
             ),
             user_message=text,
             budget=budget,
+            request_id=message.request_id,
         )
     except (TypeError, ValueError) as error:
         raise AgentRuntimeContextError(

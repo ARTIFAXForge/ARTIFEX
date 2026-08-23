@@ -6,6 +6,7 @@ import httpx
 from openai import APIResponseValidationError
 import pytest
 
+import artifex.agent.planner as planner_module
 from artifex.agent.contracts import (
     AgentInputExchange,
     AgentInputQuestion,
@@ -138,8 +139,44 @@ def test_structured_planner_maps_provider_response_validation_error() -> None:
 
     with pytest.raises(PlannerExecutionError) as raised:
         asyncio.run(planner.plan(_request("find job-1")))
-    assert raised.value.error_code == "PLANNER_PROVIDER_ERROR"
+    assert raised.value.error_code == "PLANNER_PROVIDER_RESPONSE_INVALID"
     assert raised.value.usage.requests == 1
+
+
+def test_structured_planner_logs_safe_provider_diagnostics(monkeypatch) -> None:
+    response = httpx.Response(
+        502,
+        request=httpx.Request("POST", "https://provider.example/v1/chat"),
+    )
+    error = APIResponseValidationError(
+        response=response,
+        body={"message": "token sk-12345678901234567890 rejected"},
+        message="provider rejected Bearer secret-value",
+    )
+
+    class RecordingLogger:
+        calls: list[tuple[str, tuple[object, ...]]] = []
+
+        def error(self, message: str, *args: object) -> None:
+            self.calls.append((message, args))
+
+    recording = RecordingLogger()
+    monkeypatch.setattr(planner_module, "logger", recording)
+    planner = StructuredAgentTurnPlanner(
+        FakeStructuredLLMRuntime(error), LLMCapacityLimiter(1)
+    )
+
+    with pytest.raises(PlannerExecutionError):
+        asyncio.run(planner.plan(_request("find job-1", request_id="req_123")))
+
+    assert len(recording.calls) == 1
+    rendered = recording.calls[0][0].format(*recording.calls[0][1])
+    assert "run-1" in rendered
+    assert "req_123" in rendered
+    assert "status_code=502" in rendered
+    assert "sk-12345678901234567890" not in rendered
+    assert "sk-<redacted>" in rendered
+    assert "secret-value" not in rendered
 
 
 def test_structured_planner_applies_run_reasoning_override() -> None:
@@ -201,6 +238,7 @@ def _request(
     *,
     remaining_llm_requests: int = 3,
     reasoning_effort: ReasoningEffort | None = None,
+    request_id: str | None = None,
 ) -> PlannerRequest:
     return PlannerRequest(
         run_id="run-1",
@@ -251,4 +289,5 @@ def _request(
         ),
         turn_number=1,
         remaining_llm_requests=remaining_llm_requests,
+        request_id=request_id,
     )

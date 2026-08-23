@@ -678,6 +678,8 @@ def create_llm_runtime(
         model_name=config.model,
         provider=backend,
         endpoint_hostname=endpoint_hostname,
+        base_url=config.base_url,
+        timeout_seconds=config.timeout_seconds,
         output_strategy=structured_output_strategy(
             backend,
             config.model,
