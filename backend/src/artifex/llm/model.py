@@ -446,6 +446,7 @@ def _is_known_reasoning_model(model_name: str) -> bool:
             "o1",
             "o3",
             "o4",
+            "ox-alpha",
             "qwen3",
             "qwq",
         )

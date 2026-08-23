@@ -64,6 +64,19 @@ uv sync
 uv sync --group dev
 ```
 
+来源网址发现功能通过 `WebSearchService` 统一调用 Crawl4AI。首次安装还需准备
+Chromium（Docker 镜像已在构建时安装）：
+
+```bash
+uv run playwright install chromium
+```
+
+也可以运行 Crawl4AI 的完整初始化命令：
+
+```bash
+uv run crawl4ai-setup
+```
+
 ## 环境变量配置
 
 复制环境变量示例文件：
@@ -1185,6 +1198,99 @@ uv run python
 ```bash
 uv run uvicorn artifex.main:app --reload
 ```
+
+## 基于来源网址发现新岗位
+
+创建数据源时可同时提交 `allowed_domains`、`endpoints`、抓取周期和是否启用采集。
+实现不按招聘网站域名编写适配器：每个入口先由 `WebSearchService` 调用 Crawl4AI
+获取渲染后的 HTML，并在同域、公开、GET、JSON 响应中发现候选 API；随后根据
+Schema.org、重复稳定身份、详情链接和通用 JSON 字段结构生成声明式 Crawl Profile。
+Agent LLM 也可生成相同 Schema 的 Profile；若模型超时或输出不合规，通用结构推断会
+回退接管。无论来源为何，Profile 必须先通过列表回放、身份唯一性、可导入正文或详情页
+回放验证才会激活。
+
+Profile 不允许保存 Cookie、Token、签名查询参数、任意 JavaScript 或跨白名单地址；
+动态 API 中观察到的凭据会在离开 Crawl4AI 适配层前删除。站点要求登录、验证码或私有
+API 凭据时会明确失败，不会把当前浏览器会话固化为采集规则。之后可以通过以下 HTTP
+API 控制和查询：
+
+```text
+POST /api/v1/data-sources/{source_id}/probe
+POST /api/v1/data-sources/{source_id}/discovery-runs
+POST /api/v1/data-sources/{source_id}/reprofile
+GET  /api/v1/discovery-runs/{run_id}
+GET  /api/v1/job-source-bindings/{binding_id}/locators
+POST /api/v1/job-source-bindings/{binding_id}/resolve-locator
+```
+
+腾讯招聘只是一个真实黑盒回归样例，不存在腾讯域名或接口路径特判。可按“首页探测 +
+列表发现”两个 Endpoint 注册：首页用于检测入口可达性，岗位发现以 `search.html` 为准；
+某个 Endpoint 不支持岗位回放时，不会阻止同一 DataSource 中其他已验证 Endpoint 激活：
+
+```json
+{
+  "name": "腾讯招聘",
+  "source_type": "company_site",
+  "base_url": "https://careers.tencent.com/home.html",
+  "trust_level": "high",
+  "allowed_domains": ["careers.tencent.com"],
+  "crawl_enabled": true,
+  "crawl_interval_seconds": 3600,
+  "endpoints": [
+    {
+      "name": "招聘首页",
+      "url": "https://careers.tencent.com/home.html",
+      "endpoint_type": "auto",
+      "fetch_mode": "auto",
+      "priority": 200
+    },
+    {
+      "name": "岗位列表",
+      "url": "https://careers.tencent.com/search.html",
+      "endpoint_type": "search",
+      "fetch_mode": "browser",
+      "priority": 100
+    }
+  ]
+}
+```
+
+若要单独为 Profile 生成使用 OpenRouter，可配置 Agent LLM。密钥只放运行环境，不要写入
+DataSource、Profile 或源码：
+
+```dotenv
+ARTIFEX_AGENT_LLM_BASE_URL=https://openrouter.ai/api/v1
+ARTIFEX_AGENT_LLM_API_KEY=your_openrouter_api_key
+ARTIFEX_AGENT_LLM_MODEL=stealth/ox-alpha
+ARTIFEX_AGENT_LLM_REASONING_EFFORT=low
+```
+
+可重复运行腾讯、Greenhouse、Workable、Ashby 等公开招聘页面的 Crawl4AI 黑盒实测；
+该工具只输出耗时、内容大小、稳定身份提示数和脱敏后的公开 JSON Endpoint，不保存
+岗位正文或浏览器凭据：
+
+```bash
+uv run python tools/evaluate_source_discovery_live.py --allow-fake-ip-proxy
+```
+
+加上 `--profile` 会关闭 LLM、强制走通用确定性推断，并验证列表回放、详情正文和前三条
+岗位元数据；这用于证明规则不是靠某次模型猜测才能工作。例如：
+
+```bash
+uv run python tools/evaluate_source_discovery_live.py \
+  --profile --site tencent-search --allow-fake-ip-proxy
+```
+
+`CrawlRun.status=succeeded` 表示来源列表扫描已经结束；只有响应中的
+`candidate_processing_complete=true` 才表示该运行关联的新候选已经由现有
+ImportWorker 完成首次导入，或进入不可重试的失败终态。`new_jobs_created` 只统计
+真实落库并建立 `job_source_binding` 的岗位，不把 queued 当作完成。
+
+所有列表页、详情页和定位验证都走 `WebSearchService.crawl_page()` 包装的
+Crawl4AI。robots.txt 读取及既有状态刷新继续使用安全 HTTP fetcher。两条路径都执行
+域名白名单、DNS/IP、端口、重定向、响应大小和超时校验；默认拒绝内网与 Fake-IP，
+不绕过登录、验证码、robots.txt 或访问控制。后台处理需要启用
+`ARTIFEX_EMBEDDED_WORKERS_ENABLED=true`。
 
 ## 自动修复碎片化技能
 

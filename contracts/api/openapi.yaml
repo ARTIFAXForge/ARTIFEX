@@ -18,6 +18,8 @@ tags:
     description: Organization、Workspace、成员和 API Key 管理
   - name: data-sources
     description: 数据源和导入任务
+  - name: source-discovery
+    description: 基于来源网址的 Crawl4AI 岗位发现、AI Crawl Profile 与岗位定位
   - name: fields
     description: 动态岗位领域字典
   - name: jobs
@@ -1321,6 +1323,16 @@ paths:
                   license: public
                   trust_level: medium
                   description: 用于采集人工智能相关岗位 JD
+                  allowed_domains: [example.com]
+                  crawl_enabled: true
+                  crawl_interval_seconds: 3600
+                  endpoints:
+                    - name: 招聘岗位列表
+                      url: https://example.com/careers
+                      endpoint_type: listing
+                      fetch_mode: browser
+                      scope:
+                        region: CN
       responses:
         "201":
           description: 数据源创建成功
@@ -1332,6 +1344,126 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /data-sources/{source_id}/probe:
+    post:
+      tags: [source-discovery]
+      summary: 探测来源并生成可回放 Crawl Profile
+      operationId: probeDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "202":
+          description: 探测运行已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/discovery-runs:
+    post:
+      tags: [source-discovery]
+      summary: 启动一次岗位发现运行
+      operationId: startSourceDiscoveryRun
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartDiscoveryRunRequest"
+      responses:
+        "202":
+          description: 发现运行已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/reprofile:
+    post:
+      tags: [source-discovery]
+      summary: 重新生成并回放验证来源 Crawl Profile
+      operationId: reprofileDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "202":
+          description: Reprofile 运行已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /discovery-runs/{run_id}:
+    get:
+      tags: [source-discovery]
+      summary: 查询岗位发现运行及真实落库计数
+      operationId: getSourceDiscoveryRun
+      parameters:
+        - $ref: "#/components/parameters/DiscoveryRunId"
+      responses:
+        "200":
+          description: 发现运行状态、阶段计数和错误摘要
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /job-source-bindings/{binding_id}/locators:
+    get:
+      tags: [source-discovery]
+      summary: 查询岗位在来源站点中的多级 Locator
+      operationId: listJobSourceLocators
+      parameters:
+        - $ref: "#/components/parameters/JobSourceBindingId"
+      responses:
+        "200":
+          description: Locator 健康度排序列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobLocatorListResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /job-source-bindings/{binding_id}/resolve-locator:
+    post:
+      tags: [source-discovery]
+      summary: 解析当前岗位来源地址，必要时排队修复扫描
+      operationId: resolveJobSourceLocator
+      parameters:
+        - $ref: "#/components/parameters/JobSourceBindingId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveLocatorRequest"
+      responses:
+        "200":
+          description: 解析结果；未解析时返回 retryable 和 repair_run_id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResolveLocatorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /imports:
     get:
@@ -3142,6 +3274,27 @@ components:
       required: true
       schema:
         type: string
+    SourceId:
+      name: source_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    DiscoveryRunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    JobSourceBindingId:
+      name: binding_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     CandidateId:
       name: candidate_id
       in: path
@@ -5351,7 +5504,12 @@ components:
 
     DataSource:
       type: object
-      required: [source_id, name, source_type, trust_level, status]
+      required:
+        - source_id
+        - name
+        - source_type
+        - trust_level
+        - status
       properties:
         source_id:
           type: string
@@ -5360,17 +5518,116 @@ components:
         source_type:
           $ref: "#/components/schemas/SourceType"
         base_url:
-          type: string
+          type: [string, "null"]
           format: uri
         license:
-          type: string
+          type: [string, "null"]
         trust_level:
           $ref: "#/components/schemas/TrustLevel"
         description:
-          type: string
+          type: [string, "null"]
         status:
           type: string
-          enum: [active, inactive]
+          enum: [pending_probe, active, degraded, paused, authorization_required, unsupported, inactive]
+        allowed_domains:
+          type: array
+          items:
+            type: string
+        crawl_enabled:
+          type: boolean
+        crawl_interval_seconds:
+          type: integer
+          minimum: 300
+        active_profile_id:
+          type: [string, "null"]
+        health_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        consecutive_failures:
+          type: integer
+          minimum: 0
+        last_probe_at:
+          type: [string, "null"]
+          format: date-time
+        last_discovery_at:
+          type: [string, "null"]
+          format: date-time
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+        next_discovery_at:
+          type: [string, "null"]
+          format: date-time
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataSourceEndpoint"
+        probe_run_id:
+          type: [string, "null"]
+
+    DataSourceEndpoint:
+      type: object
+      additionalProperties: false
+      required: [endpoint_id, name, url, endpoint_type, fetch_mode, scope_json, priority, enabled, endpoint_status]
+      properties:
+        endpoint_id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        endpoint_type:
+          type: string
+          enum: [auto, listing, sitemap, api, rss, search, detail_seed]
+        fetch_mode:
+          type: string
+          enum: [auto, http, browser]
+        scope_json:
+          type: object
+          additionalProperties: true
+        priority:
+          type: integer
+          minimum: 0
+        enabled:
+          type: boolean
+        endpoint_status:
+          type: string
+          enum: [pending, active, degraded, disabled]
+
+    CreateDataSourceEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        url:
+          type: string
+          format: uri
+        endpoint_type:
+          type: string
+          enum: [auto, listing, sitemap, api, rss, search, detail_seed]
+          default: auto
+        fetch_mode:
+          type: string
+          enum: [auto, http, browser]
+          default: auto
+        scope:
+          type: object
+          additionalProperties: true
+          default: {}
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 100
+        enabled:
+          type: boolean
+          default: true
 
     CreateDataSourceRequest:
       type: object
@@ -5390,6 +5647,226 @@ components:
           $ref: "#/components/schemas/TrustLevel"
         description:
           type: string
+        allowed_domains:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+            pattern: '^[A-Za-z0-9.-]+$'
+          default: []
+        crawl_enabled:
+          type: boolean
+          default: false
+        crawl_interval_seconds:
+          type: integer
+          minimum: 300
+          maximum: 604800
+          default: 3600
+        endpoints:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CreateDataSourceEndpointRequest"
+          default: []
+
+    StartDiscoveryRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        run_type:
+          type: string
+          enum: [incremental, extended, full]
+          default: incremental
+        endpoint_ids:
+          type: [array, "null"]
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+        reason:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 500
+
+    CrawlRunAccepted:
+      type: object
+      additionalProperties: false
+      required: [run_id, status]
+      properties:
+        run_id:
+          type: string
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
+
+    CrawlRun:
+      type: object
+      additionalProperties: false
+      required: [run_id, source_id, endpoint_id, profile_id, run_type, trigger_type, status, reason, pages_fetched, items_discovered, known_items, new_candidates, new_jobs_created, locator_updates, failed_items, error_summary, stats, candidate_status_counts, candidate_processing_complete, started_at, finished_at, created_at, updated_at]
+      properties:
+        run_id:
+          type: string
+        source_id:
+          type: string
+        endpoint_id:
+          type: [string, "null"]
+        profile_id:
+          type: [string, "null"]
+        run_type:
+          type: string
+          enum: [incremental, extended, full, repair, probe, reprofile]
+        trigger_type:
+          type: string
+          enum: [manual, scheduled, locator_repair, system]
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
+        reason:
+          type: [string, "null"]
+        pages_fetched:
+          type: integer
+          minimum: 0
+        items_discovered:
+          type: integer
+          minimum: 0
+        known_items:
+          type: integer
+          minimum: 0
+        new_candidates:
+          type: integer
+          minimum: 0
+        new_jobs_created:
+          type: integer
+          minimum: 0
+          description: 仅统计已由现有 ImportWorker 完成并真实落库的岗位
+        locator_updates:
+          type: integer
+          minimum: 0
+        failed_items:
+          type: integer
+          minimum: 0
+        error_summary:
+          type: [string, "null"]
+        stats:
+          type: object
+          additionalProperties: true
+        candidate_status_counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+          description: 本次运行关联候选项按 candidate_status 聚合的实时数量
+        candidate_processing_complete:
+          type: boolean
+          description: 扫描已结束且不存在等待抓取、导入或重试的候选项
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    JobLocator:
+      type: object
+      additionalProperties: false
+      required: [locator_id, locator_type, locator, priority, health_score, status, profile_id, last_success_at, last_failure_at, consecutive_failures]
+      properties:
+        locator_id:
+          type: string
+        locator_type:
+          type: string
+          enum: [detail_url, canonical_url, api_resource, listing_position, category_path, site_search, sitemap_entry]
+        locator:
+          type: object
+          additionalProperties: true
+        priority:
+          type: integer
+          minimum: 0
+        health_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        status:
+          type: string
+          enum: [healthy, degraded, invalid, superseded]
+        profile_id:
+          type: [string, "null"]
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+        last_failure_at:
+          type: [string, "null"]
+          format: date-time
+        consecutive_failures:
+          type: integer
+          minimum: 0
+
+    JobLocatorList:
+      type: object
+      additionalProperties: false
+      required: [binding_id, items]
+      properties:
+        binding_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobLocator"
+
+    ResolveLocatorRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        allow_browser:
+          type: boolean
+          default: true
+        repair:
+          type: boolean
+          default: true
+
+    ResolvedJobLocator:
+      type: object
+      additionalProperties: false
+      required: [binding_id, resolved, locator_id, locator_type, url, external_job_id, confidence, resolution_path, reason, retryable, source_status, repair_run_id]
+      properties:
+        binding_id:
+          type: string
+        resolved:
+          type: boolean
+        locator_id:
+          type: [string, "null"]
+        locator_type:
+          type: [string, "null"]
+        url:
+          type: [string, "null"]
+          format: uri
+        external_job_id:
+          type: [string, "null"]
+        confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        resolution_path:
+          type: array
+          items:
+            type: string
+        reason:
+          type: [string, "null"]
+        retryable:
+          type: boolean
+        source_status:
+          type: [string, "null"]
+        repair_run_id:
+          type: [string, "null"]
 
     OccupationField:
       type: object
@@ -7070,6 +7547,38 @@ components:
                       type: array
                       items:
                         $ref: "#/components/schemas/DataSource"
+
+    CrawlRunAcceptedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CrawlRunAccepted"
+
+    CrawlRunResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CrawlRun"
+
+    JobLocatorListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JobLocatorList"
+
+    ResolveLocatorResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResolvedJobLocator"
 
     OccupationFieldResponse:
       allOf:

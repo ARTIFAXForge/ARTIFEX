@@ -1,0 +1,279 @@
+from typing import Any
+
+from dishka.integrations.fastapi import FromDishka
+from fastapi import APIRouter, status
+from fastapi.responses import JSONResponse
+
+from artifex.api.access import AccessControlledRoute, require_workspace
+from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.data_source import ErrorResponse
+from artifex.api.schemas.source_discovery import (
+    CrawlRunAccepted,
+    CrawlRunAcceptedResponse,
+    CrawlRunRead,
+    CrawlRunResponse,
+    JobLocatorList,
+    JobLocatorListResponse,
+    JobLocatorRead,
+    ResolveLocatorRequest,
+    ResolveLocatorResponse,
+    ResolvedJobLocatorRead,
+    StartDiscoveryRunRequest,
+)
+from artifex.identity.permissions import Permission
+from artifex.ingestion.source_discovery.locator import (
+    JobBindingNotFoundError,
+    JobLocatorService,
+)
+from artifex.ingestion.source_discovery.service import (
+    DiscoveryBindingNotFoundError,
+    DiscoveryEndpointNotFoundError,
+    DiscoveryRunAccepted,
+    DiscoveryRunNotFoundError,
+    DiscoverySourceNotFoundError,
+    DiscoverySourceNotReadyError,
+    SourceDiscoveryService,
+    StartDiscoveryRunCommand,
+)
+
+
+router = APIRouter(
+    tags=["source-discovery"],
+    route_class=AccessControlledRoute,
+)
+
+_CONTROL_ERROR_RESPONSES = {
+    status.HTTP_400_BAD_REQUEST: {
+        "model": ErrorResponse,
+        "description": "请求或数据源状态不允许执行",
+    },
+    status.HTTP_404_NOT_FOUND: {
+        "model": ErrorResponse,
+        "description": "数据源、运行或岗位来源绑定不存在",
+    },
+}
+
+_NOT_FOUND_RESPONSES = {
+    status.HTTP_404_NOT_FOUND: {
+        "model": ErrorResponse,
+        "description": "数据源、运行或岗位来源绑定不存在",
+    },
+}
+
+
+@router.post(
+    "/data-sources/{source_id}/probe",
+    operation_id="probeDataSource",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CrawlRunAcceptedResponse,
+    responses=_CONTROL_ERROR_RESPONSES,
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def probe_data_source(
+    source_id: str,
+    service: FromDishka[SourceDiscoveryService],
+) -> Any:
+    try:
+        result = await service.start_probe(source_id)
+    except (DiscoverySourceNotFoundError, DiscoverySourceNotReadyError) as error:
+        return _source_error(error)
+    return _accepted(result)
+
+
+@router.post(
+    "/data-sources/{source_id}/discovery-runs",
+    operation_id="startSourceDiscoveryRun",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CrawlRunAcceptedResponse,
+    responses=_CONTROL_ERROR_RESPONSES,
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def start_source_discovery_run(
+    source_id: str,
+    payload: StartDiscoveryRunRequest,
+    service: FromDishka[SourceDiscoveryService],
+) -> Any:
+    try:
+        result = await service.start_discovery(
+            StartDiscoveryRunCommand(
+                source_id=source_id,
+                run_type=payload.run_type,
+                endpoint_ids=(
+                    tuple(payload.endpoint_ids)
+                    if payload.endpoint_ids is not None
+                    else None
+                ),
+                reason=payload.reason,
+            )
+        )
+    except (
+        DiscoverySourceNotFoundError,
+        DiscoverySourceNotReadyError,
+        DiscoveryEndpointNotFoundError,
+    ) as error:
+        return _source_error(error)
+    return _accepted(result)
+
+
+@router.post(
+    "/data-sources/{source_id}/reprofile",
+    operation_id="reprofileDataSource",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CrawlRunAcceptedResponse,
+    responses=_CONTROL_ERROR_RESPONSES,
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def reprofile_data_source(
+    source_id: str,
+    service: FromDishka[SourceDiscoveryService],
+) -> Any:
+    try:
+        result = await service.start_reprofile(source_id)
+    except (DiscoverySourceNotFoundError, DiscoverySourceNotReadyError) as error:
+        return _source_error(error)
+    return _accepted(result)
+
+
+@router.get(
+    "/discovery-runs/{run_id}",
+    operation_id="getSourceDiscoveryRun",
+    response_model=CrawlRunResponse,
+    responses=_NOT_FOUND_RESPONSES,
+)
+@require_workspace(Permission.DATA_READ)
+async def get_source_discovery_run(
+    run_id: str,
+    service: FromDishka[SourceDiscoveryService],
+) -> Any:
+    try:
+        run = await service.get_run(run_id)
+    except DiscoveryRunNotFoundError as error:
+        return _not_found("DISCOVERY_RUN_NOT_FOUND", str(error))
+    data = CrawlRunRead(
+        run_id=run.run_id,
+        source_id=run.source_id,
+        endpoint_id=run.endpoint_id,
+        profile_id=run.profile_id,
+        run_type=run.run_type,
+        trigger_type=run.trigger_type,
+        status=run.status,
+        reason=run.reason,
+        pages_fetched=run.pages_fetched,
+        items_discovered=run.items_discovered,
+        known_items=run.known_items,
+        new_candidates=run.new_candidates,
+        new_jobs_created=run.new_jobs_created,
+        locator_updates=run.locator_updates,
+        failed_items=run.failed_items,
+        error_summary=run.error_summary,
+        stats=run.stats_json,
+        candidate_status_counts=run.candidate_status_counts,
+        candidate_processing_complete=run.candidate_processing_complete,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/job-source-bindings/{binding_id}/locators",
+    operation_id="listJobSourceLocators",
+    response_model=JobLocatorListResponse,
+    responses=_NOT_FOUND_RESPONSES,
+)
+@require_workspace(Permission.DATA_READ)
+async def list_job_source_locators(
+    binding_id: str,
+    service: FromDishka[SourceDiscoveryService],
+) -> Any:
+    try:
+        locators = await service.list_locators(binding_id)
+    except DiscoveryBindingNotFoundError as error:
+        return _not_found("JOB_SOURCE_BINDING_NOT_FOUND", str(error))
+    data = JobLocatorList(
+        binding_id=binding_id,
+        items=[
+            JobLocatorRead(
+                locator_id=item.locator_id,
+                locator_type=item.locator_type,
+                locator=item.locator_json,
+                priority=item.priority,
+                health_score=item.health_score,
+                status=item.locator_status,
+                profile_id=item.profile_id,
+                last_success_at=item.last_success_at,
+                last_failure_at=item.last_failure_at,
+                consecutive_failures=item.consecutive_failures,
+            )
+            for item in locators
+        ],
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/job-source-bindings/{binding_id}/resolve-locator",
+    operation_id="resolveJobSourceLocator",
+    response_model=ResolveLocatorResponse,
+    responses=_NOT_FOUND_RESPONSES,
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def resolve_job_source_locator(
+    binding_id: str,
+    payload: ResolveLocatorRequest,
+    service: FromDishka[JobLocatorService],
+) -> Any:
+    try:
+        result = await service.resolve(
+            binding_id,
+            allow_browser=payload.allow_browser,
+            repair=payload.repair,
+        )
+    except JobBindingNotFoundError as error:
+        return _not_found("JOB_SOURCE_BINDING_NOT_FOUND", str(error))
+    data = ResolvedJobLocatorRead(
+        binding_id=result.binding_id,
+        resolved=result.resolved,
+        locator_id=result.locator_id,
+        locator_type=result.locator_type,
+        url=result.url,
+        external_job_id=result.external_job_id,
+        confidence=result.confidence,
+        resolution_path=list(result.resolution_path),
+        reason=result.reason,
+        retryable=result.retryable,
+        source_status=result.source_status,
+        repair_run_id=result.repair_run_id,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+def _accepted(result: DiscoveryRunAccepted) -> dict[str, object]:
+    data = CrawlRunAccepted(run_id=result.run_id, status=result.status)
+    return api_success(data.model_dump(mode="json"))
+
+
+def _source_error(error: Exception) -> JSONResponse:
+    if isinstance(error, DiscoverySourceNotFoundError):
+        return _not_found("DATA_SOURCE_NOT_FOUND", str(error))
+    code = (
+        "DISCOVERY_ENDPOINT_NOT_FOUND"
+        if isinstance(error, DiscoveryEndpointNotFoundError)
+        else "DATA_SOURCE_NOT_READY"
+    )
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content=api_error(code, str(error)),
+    )
+
+
+def _not_found(code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_404_NOT_FOUND,
+        content=api_error(code, message),
+    )
+
+
+__all__ = ["router"]

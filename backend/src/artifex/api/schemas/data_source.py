@@ -6,6 +6,32 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
 from artifex.models.import_task import ImportItemStatus, TaskStatus
+from artifex.models.source_discovery import EndpointType, FetchMode
+
+
+Hostname = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        min_length=1,
+        max_length=253,
+        pattern=r"^[A-Za-z0-9.-]+$",
+    ),
+]
+
+
+class CreateDataSourceEndpointRequest(StrictRequestModel):
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
+    url: AnyHttpUrl
+    endpoint_type: EndpointType = EndpointType.AUTO
+    fetch_mode: FetchMode = FetchMode.AUTO
+    scope: dict[str, Any] = Field(default_factory=dict)
+    priority: int = Field(default=100, ge=0, le=10_000)
+    enabled: bool = True
 
 
 class CreateDataSourceRequest(StrictRequestModel):
@@ -19,6 +45,13 @@ class CreateDataSourceRequest(StrictRequestModel):
     ] = None
     trust_level: TrustLevel
     description: NonEmptyString | None = None
+    allowed_domains: list[Hostname] = Field(default_factory=list, max_length=100)
+    crawl_enabled: bool = False
+    crawl_interval_seconds: int = Field(default=3600, ge=300, le=604_800)
+    endpoints: list[CreateDataSourceEndpointRequest] = Field(
+        default_factory=list,
+        max_length=50,
+    )
 
 
 class ApiMeta(BaseModel):
@@ -39,6 +72,20 @@ class ErrorResponse(BaseModel):
     meta: ApiMeta
 
 
+class DataSourceEndpoint(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    endpoint_id: str
+    name: str
+    url: str
+    endpoint_type: EndpointType
+    fetch_mode: FetchMode
+    scope_json: dict[str, Any]
+    priority: int = Field(ge=0)
+    enabled: bool
+    endpoint_status: str
+
+
 class DataSource(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -50,6 +97,18 @@ class DataSource(BaseModel):
     trust_level: TrustLevel
     description: str | None = None
     status: DataSourceStatus
+    allowed_domains: list[str] = Field(default_factory=list)
+    crawl_enabled: bool = False
+    crawl_interval_seconds: int = 3600
+    active_profile_id: str | None = None
+    health_score: float = Field(default=1.0, ge=0, le=1)
+    consecutive_failures: int = Field(default=0, ge=0)
+    last_probe_at: datetime | None = None
+    last_discovery_at: datetime | None = None
+    last_success_at: datetime | None = None
+    next_discovery_at: datetime | None = None
+    endpoints: list[DataSourceEndpoint] = Field(default_factory=list)
+    probe_run_id: str | None = None
 
 
 class DataSourcePage(BaseModel):

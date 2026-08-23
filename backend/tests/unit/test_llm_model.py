@@ -583,6 +583,15 @@ def test_build_llm_model_settings_maps_thinking_parameters(
             },
         ),
         (
+            "https://openrouter.ai/api/v1",
+            "stealth/ox-alpha",
+            ReasoningEffort.LOW,
+            {
+                "temperature": 0.0,
+                "extra_body": {"reasoning": {"effort": "low"}},
+            },
+        ),
+        (
             "http://localhost:11434/v1",
             "qwen3.5:9b",
             ReasoningEffort.LOW,
