@@ -38,6 +38,7 @@ class _ClaimedRequestBatch:
     had_events: bool
     event_ids: tuple[str, ...]
     workspace_id: str | None = None
+    task_ids: tuple[str, ...] = ()
 
 
 class SkillResolutionRunFailedError(RuntimeError):
@@ -147,6 +148,7 @@ class SkillResolutionWorker:
                     apply=True,
                     reviewer=self._reviewer,
                     run_lease=lease,
+                    task_ids=batch.task_ids,
                 )
             except asyncio.CancelledError:
                 raise
@@ -182,13 +184,14 @@ class SkillResolutionWorker:
                     "技能解析 LLM 复核包含失败批次："
                     f"failed_batch_count={failed_review_batches}, "
                     f"batch_count={result.plan.metrics.llm_batch_count}, "
-                    "已成功批次的合并保持提交并在重试时重新校验"
+                    "本轮未写入任何技能合并，成功判定缓存后整体重试"
                 )
                 await lease.assert_owned()
                 await self._record_failure(batch.event_ids, error)
                 logger.warning(
                     "Skill resolution LLM review completed with failed batches; "
-                    "Outbox requests will retry: request_count={}, "
+                    "no merge was applied and Outbox requests will retry: "
+                    "request_count={}, "
                     "failed_batch_count={}, batch_count={}, reviewed_pairs={}",
                     len(batch.event_ids),
                     failed_review_batches,
@@ -257,8 +260,21 @@ class SkillResolutionWorker:
                     workspace_events,
                 )
                 event_ids = tuple(sorted(str(event.event_id) for event in valid))
+                task_ids = tuple(
+                    sorted(
+                        {
+                            str(event.payload["task_id"])
+                            for event in valid
+                        }
+                    )
+                )
                 await session.commit()
-                return _ClaimedRequestBatch(True, event_ids, workspace_id)
+                return _ClaimedRequestBatch(
+                    True,
+                    event_ids,
+                    workspace_id,
+                    task_ids,
+                )
             except BaseException:
                 await session.rollback()
                 raise
@@ -432,12 +448,16 @@ class SkillResolutionWorker:
         metrics = result.plan.metrics
         logger.info(
             "Skill resolution run completed: requests={}, skills={}, "
+            "focus_skills={}, evaluated_pairs={}, candidates={}, "
             "clusters={}, merged_skills={}, llm_eligible={}, "
             "llm_cached={}, llm_selected={}, llm_budget_skipped={}, "
             "llm_reviewed={}, "
             "llm_calls={}, llm_failed_batches={}",
             request_count,
             metrics.skill_count,
+            metrics.focus_skill_count,
+            metrics.evaluated_pair_count,
+            metrics.candidate_pair_count,
             metrics.merged_cluster_count,
             metrics.merged_skill_count,
             metrics.llm_eligible_pair_count,

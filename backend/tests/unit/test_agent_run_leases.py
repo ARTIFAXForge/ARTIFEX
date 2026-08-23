@@ -18,6 +18,7 @@ from artifex.models.agent import (
     AgentSupervisionSession,
     AgentSupervisionStatus,
 )
+from artifex.models.agent_action import AgentActionRequest, AgentActionStatus
 from artifex.storage.postgres.agent import (
     AgentControlRepository,
     AgentAttemptOutcome,
@@ -110,6 +111,9 @@ def _repository(
 ) -> tuple[AgentRunLeaseRepository, MagicMock]:
     session = MagicMock()
     session.scalar = AsyncMock(side_effect=scalar_results)
+    action_result = MagicMock()
+    action_result.all.return_value = ()
+    session.scalars = AsyncMock(return_value=action_result)
     session.execute = AsyncMock()
     return AgentRunLeaseRepository(session), session
 
@@ -177,6 +181,44 @@ def test_run_lease_readiness_probe_is_read_only_and_fail_closed() -> None:
         AgentRunLeaseRepository(failed_session).probe_schema_readiness()
     )
     assert failed is False
+
+
+def test_invalidate_waiting_actions_locks_rows_and_increments_version() -> None:
+    action = AgentActionRequest(
+        action_id="action_001",
+        workspace_id="ws_001",
+        run_id="agrun_001",
+        invocation_id="invocation_001",
+        action_version=1,
+        action_digest="a" * 64,
+        action_payload={},
+        input_digest="b" * 64,
+        safe_summary={},
+        status=AgentActionStatus.WAITING_DECISION.value,
+        row_version=2,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    repository, session = _repository()
+    result = MagicMock()
+    result.all.return_value = (action,)
+    session.scalars.return_value = result
+
+    invalidated = asyncio.run(
+        repository.invalidate_waiting_actions_for_run(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            now=NOW,
+        )
+    )
+
+    assert invalidated == ("action_001",)
+    assert action.status == AgentActionStatus.INVALIDATED.value
+    assert action.row_version == 3
+    assert action.updated_at == NOW
+    statement = session.scalars.await_args.args[0]
+    assert "agent_action_requests.status = 'waiting_decision'" in _compile(statement)
+    assert statement._for_update_arg is not None
 
 
 def test_claim_runnable_run_uses_stable_locks_and_database_clock() -> None:
@@ -626,6 +668,58 @@ def test_settle_run_attempt_atomically_updates_control_state_and_clears_lease(
         AgentAttemptOutcome.MANUAL_REPAIR: "run.manual_repair",
     }[outcome]
     assert event.payload["status"] == expected_run_status.value
+
+
+def test_cancelled_attempt_invalidates_waiting_action_in_settlement_transaction() -> None:
+    run = _run(status=AgentRunStatus.CANCELLING.value)
+    supervision = _supervision()
+    supervision.pending_action_id = "action_001"
+    supervision.pending_action_version = 1
+    lease = _lease(
+        worker_id="agent-worker-1",
+        attempt_count=2,
+        locked_until=NOW + timedelta(minutes=1),
+    )
+    action = AgentActionRequest(
+        action_id="action_001",
+        workspace_id="ws_001",
+        run_id="agrun_001",
+        invocation_id="invocation_001",
+        action_version=1,
+        action_digest="a" * 64,
+        action_payload={},
+        input_digest="b" * 64,
+        safe_summary={},
+        status=AgentActionStatus.WAITING_DECISION.value,
+        row_version=1,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    repository, session = _repository(run, supervision, lease, NOW)
+    action_result = MagicMock()
+    action_result.all.return_value = (action,)
+    session.scalars.return_value = action_result
+
+    settled = asyncio.run(
+        repository.settle_run_attempt(
+            workspace_id="ws_001",
+            run_id="agrun_001",
+            worker_id="agent-worker-1",
+            attempt_count=2,
+            outcome=AgentAttemptOutcome.CANCELLED,
+            budget_state={"steps": 1},
+        )
+    )
+
+    assert settled is not None
+    assert action.status == AgentActionStatus.INVALIDATED.value
+    assert action.row_version == 2
+    event = next(
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AgentRunEvent)
+    )
+    assert event.payload["invalidated_action_ids"] == ["action_001"]
 
 
 def test_settle_retry_schedules_next_attempt_and_preserves_nonterminal_shape() -> None:

@@ -22,6 +22,9 @@ from artifex.cleaning import (
     RapidOcrDocumentConverter,
     RoutedDocumentConverter,
 )
+from artifex.discovery.service import EmergingRoleService
+from artifex.evolution.service import JobEvolutionService
+from artifex.panorama.service import PanoramaService
 from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
@@ -46,6 +49,7 @@ from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.health import HealthCheckService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
+from artifex.evaluation import JobQualityEvaluator
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
@@ -82,8 +86,13 @@ from artifex.llm import (
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_status import (
+    JobStatusClassifier,
+)
+from artifex.ingestion.job_status_llm import AgentLLMPageStatusClassifier
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
@@ -106,16 +115,25 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
-from artifex.storage.qdrant import QdrantClientManager, create_qdrant_client
+from artifex.storage.qdrant import (
+    JobContentEmbeddingIndex,
+    QdrantClientManager,
+    create_qdrant_client,
+)
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
+from artifex.storage.postgres.evolution import JobEvolutionRepository
+from artifex.storage.postgres.panorama import PanoramaRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.post_commit import (
@@ -127,6 +145,7 @@ from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.cleaning import ResumeCleaningService
+from artifex.websearch import WebSearchService, build_web_search_service
 
 
 def _observed_planner(planner: AgentTurnPlanner) -> AgentTurnPlanner:
@@ -209,6 +228,18 @@ class AppProvider(Provider):
         return DocumentCleaningService(cleaner, document_converter)
 
     @provide(scope=Scope.APP)
+    async def provide_web_search_service(
+        self,
+        settings: Settings,
+        cleaner: JobPostingCleaner,
+    ) -> AsyncIterator[WebSearchService]:
+        service = build_web_search_service(settings, cleaner=cleaner)
+        try:
+            yield service
+        finally:
+            await service.close()
+
+    @provide(scope=Scope.APP)
     def provide_resume_cleaning_service(
         self,
         document_converter: RoutedDocumentConverter,
@@ -241,6 +272,22 @@ class AppProvider(Provider):
             follow_redirects=False,
         ) as client:
             yield client
+
+    @provide(scope=Scope.APP)
+    def provide_job_status_classifier(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> JobStatusClassifier:
+        return AgentLLMPageStatusClassifier(
+            llm_runtime,
+            settings.llm_profile("agent"),
+            llm_capacity_limiter,
+        )
 
     @provide(scope=Scope.APP)
     def provide_sso_provider_registry(
@@ -520,6 +567,20 @@ class AppProvider(Provider):
         return JobRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_quality_evaluation_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobQualityEvaluationRepository:
+        return JobQualityEvaluationRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_status_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobStatusRepository:
+        return JobStatusRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_outbox_repository(
         self,
         session: AsyncSession,
@@ -564,6 +625,50 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> MatchingRepository:
         return MatchingRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_emerging_role_repository(
+        self,
+        session: AsyncSession,
+    ) -> EmergingRoleDiscoveryRepository:
+        return EmergingRoleDiscoveryRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_emerging_role_service(
+        self,
+        repository: EmergingRoleDiscoveryRepository,
+        session: AsyncSession,
+    ) -> EmergingRoleService:
+        return EmergingRoleService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_evolution_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobEvolutionRepository:
+        return JobEvolutionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_evolution_service(
+        self,
+        repository: JobEvolutionRepository,
+        session: AsyncSession,
+    ) -> JobEvolutionService:
+        return JobEvolutionService(repository, session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_panorama_repository(
+        self,
+        session: AsyncSession,
+    ) -> PanoramaRepository:
+        return PanoramaRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_panorama_service(
+        self,
+        repository: PanoramaRepository,
+    ) -> PanoramaService:
+        return PanoramaService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
@@ -641,8 +746,16 @@ class AppProvider(Provider):
         repository: JobRepository,
         session: AsyncSession,
         outbox_repository: OutboxRepository,
+        quality_evaluation_repository: JobQualityEvaluationRepository,
+        status_repository: JobStatusRepository,
     ) -> JobService:
-        return JobService(repository, session, outbox_repository)
+        return JobService(
+            repository,
+            session,
+            outbox_repository,
+            quality_evaluation_repository=quality_evaluation_repository,
+            status_repository=status_repository,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_matching_service(
@@ -728,6 +841,17 @@ class AppProvider(Provider):
         return JobPostingExtractor(llm_runtime, settings)
 
     @provide(scope=Scope.APP)
+    def provide_job_quality_evaluator(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+        settings: Settings,
+    ) -> JobQualityEvaluator:
+        return JobQualityEvaluator(llm_runtime, settings)
+
+    @provide(scope=Scope.APP)
     def provide_resume_extractor(
         self,
         llm_runtime: Annotated[
@@ -773,9 +897,11 @@ class AppProvider(Provider):
         self,
         session_factory: AsyncSessionFactory,
         extractor: JobPostingExtractor,
+        quality_evaluator: JobQualityEvaluator,
         settings: Settings,
         skill_resolution_worker: SkillResolutionWorker,
         llm_capacity_limiter: LLMCapacityLimiter,
+        embedding_index: JobContentEmbeddingIndex,
         extraction_revision_service_factory: Callable[
             [AsyncSession], ExtractionRevisionService
         ],
@@ -784,9 +910,26 @@ class AppProvider(Provider):
             session_factory,
             extractor,
             settings,
+            quality_evaluator=quality_evaluator,
+            embedding_index=(embedding_index if settings.embedding_enabled else None),
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
             extraction_revision_service_factory=extraction_revision_service_factory,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_status_refresh_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        classifier: JobStatusClassifier,
+        settings: Settings,
+    ) -> StatusRefreshWorker:
+        return StatusRefreshWorker(
+            session_factory,
+            web_search,
+            classifier,
+            settings,
         )
 
     @provide(scope=Scope.APP)
@@ -878,13 +1021,17 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
         checkpoint_resource: AgentCheckpointSaverResource,
         planner: AgentTurnPlanner,
+        neo4j_session_factory: Neo4jSessionFactory,
         settings: Settings,
+        web_search_service: WebSearchService,
     ) -> GraphAttemptRunner:
         return DurableAgentGraphRunner(
             session_factory,
             checkpoint_resource.create_saver,
             _observed_planner(planner),
             settings,
+            neo4j_session_factory,
+            web_search_service,
         )
 
     @provide(scope=Scope.APP)
@@ -1061,10 +1208,34 @@ class AppProvider(Provider):
             await provider.close()
 
     @provide(scope=Scope.APP)
+    def provide_job_content_embedding_index(
+        self,
+        qdrant_manager: QdrantClientManager,
+        embedding_provider: OpenAIEmbeddingProvider,
+        settings: Settings,
+    ) -> JobContentEmbeddingIndex:
+        return JobContentEmbeddingIndex(
+            qdrant_manager,
+            embedding_provider,
+            model_name=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            batch_size=settings.job_quality_embedding_batch_size,
+            top_k=settings.job_quality_embedding_top_k,
+        )
+
+    @provide(scope=Scope.APP)
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        llm_runtime: Annotated[
+        job_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_COMPONENT),
+        ],
+        resume_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_RESUME_COMPONENT),
+        ],
+        agent_llm_runtime: Annotated[
             StructuredLLMRuntime,
             FromComponent(LLM_AGENT_COMPONENT),
         ],
@@ -1074,7 +1245,11 @@ class AppProvider(Provider):
     ) -> HealthCheckService:
         return HealthCheckService(
             session_factory=session_factory,
-            llm_runtime=llm_runtime,
+            llm_runtimes={
+                "agent": agent_llm_runtime,
+                "job": job_llm_runtime,
+                "resume": resume_llm_runtime,
+            },
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             settings=settings,

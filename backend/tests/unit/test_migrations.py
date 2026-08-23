@@ -10,6 +10,11 @@ from sqlalchemy.schema import CreateTable
 from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
 from artifex.models.matching import MatchResult
+from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_comprehensive_quality import (
+    JobStatusObservation,
+    JobStatusRefreshState,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -19,7 +24,17 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260820_0048"]
+    assert script.get_heads() == ["20260822_0056"]
+    assert set(script.get_revision("20260822_0056").down_revision) == {
+        "20260822_0052",
+        "20260822_0055",
+    }
+    assert script.get_revision("20260822_0052").down_revision == "20260820_0042"
+    assert script.get_revision("20260820_0042").down_revision == "20260822_0051"
+    assert script.get_revision("20260822_0055").down_revision == "20260822_0053"
+    assert script.get_revision("20260822_0053").down_revision == "20260822_0051"
+    assert script.get_revision("20260822_0051").down_revision == "20260821_0049"
+    assert script.get_revision("20260821_0049").down_revision == "20260820_0048"
     assert script.get_revision("20260820_0048").down_revision == "20260819_0047"
     assert script.get_revision("20260819_0047").down_revision == "20260819_0046"
     assert script.get_revision("20260819_0046").down_revision == "20260819_0045"
@@ -86,6 +101,152 @@ def test_agent_match_provenance_migration_binds_exact_tenant_resources() -> None
     ) > downgrade.index('op.drop_column("match_results", "job_version_id")')
 
 
+def test_job_search_migration_adds_indexed_fuzzy_and_relation_paths() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260822_0051_add_job_search_indexes.py"
+    )
+    source = path.read_text(encoding="utf-8")
+
+    assert "CREATE EXTENSION IF NOT EXISTS pg_trgm" in source
+    assert "ix_jobs_normalized_name_trgm" in source
+    assert "ix_job_versions_job_name_trgm" in source
+    assert "public.gin_trgm_ops" in source
+    assert "ix_jobs_workspace_published_search" in source
+    assert "ix_job_version_skills_skill_workspace_lookup" in source
+    assert "ix_graph_projection_states_workspace_freshness" in source
+    assert "DROP EXTENSION" not in source
+
+
+def test_job_quality_migration_persists_scores_provenance_and_raw_output() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260821_0049_create_job_quality_evaluations.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.create_table(\n        "job_quality_evaluations"' in upgrade
+    assert "uq_job_quality_evaluations_snapshot_extraction_rubric" in upgrade
+    assert "data_record_score" in upgrade
+    assert "content_quality_score" in upgrade
+    assert "extraction_evidence_score" in upgrade
+    assert "jd_quality_score" in upgrade
+    assert "llm_assessment" in upgrade
+    assert "evaluation_result" in upgrade
+    assert "raw_response" in upgrade
+    assert "ck_job_quality_evaluations_usage" in upgrade
+    assert 'op.drop_table("job_quality_evaluations")' in downgrade
+
+    ddl = str(
+        CreateTable(JobQualityEvaluation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "NUMERIC(5, 2)" in ddl
+    assert "jd_snapshot_quality_score >= 0" in ddl
+    assert "jd_overall_score >= 0 AND jd_overall_score <= 100" in ddl
+    assert "score_scope != 'as_of_comprehensive'" in ddl
+    assert "input_tokens >= 0 AND output_tokens >= 0 AND latency_ms >= 0" in ddl
+
+
+def test_comprehensive_job_quality_migration_upgrades_the_existing_table() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260822_0053_upgrade_job_quality_to_v3.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"job_status_observations"' in upgrade
+    assert '"job_status_refresh_states"' in upgrade
+    assert "uq_job_status_observations_refresh_attempt" in upgrade
+    assert "ck_job_status_observations_evidence_payload_size" in upgrade
+    assert "ck_job_status_refresh_states_running_lease" in upgrade
+    assert "ck_job_status_refresh_states_eligible_identity" in upgrade
+    assert "ck_job_status_refresh_states_pending_confirmation" in upgrade
+    assert '"classification_policy_version"' in upgrade
+    assert "source_adapter_version" not in upgrade
+    assert "adapter_key" not in upgrade
+    assert "adapter_version" not in upgrade
+    assert "unsupported" not in upgrade
+    assert '"job_content_corpus_snapshots"' in upgrade
+    assert '"job_content_relations"' in upgrade
+    assert '"job_embedding_projection_states"' in upgrade
+    assert (
+        '"jd_quality_score",\n        new_column_name="jd_snapshot_quality_score"'
+        in upgrade
+    )
+    assert 'sa.Column("temporal_score"' in upgrade
+    assert 'sa.Column("content_independence_score"' in upgrade
+    assert 'sa.Column("jd_overall_score"' in upgrade
+    assert "job_comprehensive_evaluations" not in upgrade
+    assert "WHERE score_scope = 'as_of_comprehensive'" in downgrade
+    assert 'new_column_name="jd_quality_score"' in downgrade
+
+
+def test_job_quality_cache_identity_is_versioned() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260822_0055_version_job_quality_cache_identity.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    assert "uq_job_quality_evaluations_versioned_snapshot" in upgrade
+    assert '"model_name"' in upgrade
+    assert '"prompt_version"' in upgrade
+    assert '"evaluator_version"' in upgrade
+    assert '"score_policy_version"' in upgrade
+
+
+def test_job_status_models_enforce_idempotency_fencing_and_payload_bound() -> None:
+    observation_ddl = str(
+        CreateTable(JobStatusObservation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    refresh_ddl = str(
+        CreateTable(JobStatusRefreshState.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+
+    assert "uq_job_status_observations_refresh_attempt" in observation_ddl
+    assert "octet_length(evidence_payload::text) <= 8192" in observation_ddl
+    assert "classification_policy_version VARCHAR(255) NOT NULL" in observation_ddl
+    assert "score_status = 'expired' AND valid_until <= score_as_of" in str(
+        CreateTable(JobQualityEvaluation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "ck_job_status_refresh_states_running_lease" in refresh_ddl
+    assert "refresh_attempt_id IS NOT NULL" in refresh_ddl
+    assert "ck_job_status_refresh_states_eligible_identity" in refresh_ddl
+    assert "ck_job_status_refresh_states_pending_confirmation" in refresh_ddl
+    assert "adapter_key" not in refresh_ddl
+    assert "adapter_version" not in refresh_ddl
+    assert "unsupported" not in refresh_ddl
+
+
 def test_match_result_status_check_uses_persisted_enum_values() -> None:
     ddl = str(CreateTable(MatchResult.__table__).compile(dialect=postgresql.dialect()))
 
@@ -110,12 +271,14 @@ def test_job_number_migration_backfills_and_protects_system_number() -> None:
     assert 'sa.Column("note", sa.Text(), nullable=True)' in upgrade
     assert "row_number() OVER" in upgrade
     assert "ORDER BY created_at ASC, job_id ASC" in upgrade
-    assert "op.alter_column(\"jobs\", \"job_number\", nullable=False)" in upgrade
+    assert 'op.alter_column("jobs", "job_number", nullable=False)' in upgrade
     assert 'op.create_unique_constraint("uq_jobs_job_number"' in upgrade
     assert "job_number_seq" in upgrade
 
 
-def test_recommendation_aggregate_migration_backfills_children_and_is_reversible() -> None:
+def test_recommendation_aggregate_migration_backfills_children_and_is_reversible() -> (
+    None
+):
     path = (
         ROOT
         / "database"
@@ -135,9 +298,9 @@ def test_recommendation_aggregate_migration_backfills_children_and_is_reversible
     assert "requested_time_budget_weeks" in upgrade
     assert "fk_recommendation_items_workspace_recommendation" in upgrade
     assert "fk_learning_path_steps_workspace_path" in upgrade
-    assert downgrade.index(
-        '"fk_learning_path_steps_workspace_path"'
-    ) < downgrade.index('op.drop_table("learning_paths")')
+    assert downgrade.index('"fk_learning_path_steps_workspace_path"') < downgrade.index(
+        'op.drop_table("learning_paths")'
+    )
     assert downgrade.index(
         '"fk_recommendation_items_workspace_recommendation"'
     ) < downgrade.index('op.drop_table("recommendations")')
@@ -170,7 +333,9 @@ def test_extraction_revision_migration_has_baseline_and_projection_state() -> No
     assert "source-posting" in upgrade
     assert "review_status <> 'rejected'" in upgrade
     assert "skip_invalid_or_incomplete" in upgrade
-    assert "ON CONFLICT (workspace_id, resource_type, resource_id, revision_no)" in upgrade
+    assert (
+        "ON CONFLICT (workspace_id, resource_type, resource_id, revision_no)" in upgrade
+    )
     assert "desired_revision_no" in upgrade
     assert "':baseline'" not in upgrade
     assert "':payload'" not in upgrade
@@ -201,7 +366,9 @@ def test_postgres_migrations_generate_offline_sql_through_extraction_head() -> N
     )
     assert "CREATE TABLE extraction_revisions" in completed.stdout
     assert "CREATE TABLE graph_projection_states" in completed.stdout
-    assert "ADD COLUMN status VARCHAR(20) DEFAULT 'pending' NOT NULL" in completed.stdout
+    assert (
+        "ADD COLUMN status VARCHAR(20) DEFAULT 'pending' NOT NULL" in completed.stdout
+    )
     assert "SELECT revision_id, payload" not in completed.stdout
 
 
@@ -242,15 +409,15 @@ def test_review_workflow_migration_drops_legacy_constraint_before_backfill() -> 
     upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
 
     drop_constraint = upgrade.index(
-        'op.drop_constraint(\n'
+        "op.drop_constraint(\n"
         '        "ck_resume_parse_runs_skill_review_mode",\n'
         '        "resume_parse_runs",'
     )
     backfill = upgrade.index(
-        'op.execute(sa.text("UPDATE resume_parse_runs SET skill_review_mode = \'auto\'"))'
+        "op.execute(sa.text(\"UPDATE resume_parse_runs SET skill_review_mode = 'auto'\"))"
     )
     create_constraint = upgrade.index(
-        'op.create_check_constraint(\n'
+        "op.create_check_constraint(\n"
         '        "ck_resume_parse_runs_skill_review_mode",\n'
         '        "resume_parse_runs",'
     )
@@ -258,13 +425,13 @@ def test_review_workflow_migration_drops_legacy_constraint_before_backfill() -> 
     assert drop_constraint < backfill < create_constraint
 
     drop_resolution_constraint = upgrade.index(
-        'op.drop_constraint(\n'
+        "op.drop_constraint(\n"
         '        "ck_resume_run_skills_resolution_method",\n'
         '        "resume_run_skills",'
     )
     materialization = upgrade.index("DO $$")
     create_resolution_constraint = upgrade.index(
-        'op.create_check_constraint(\n'
+        "op.create_check_constraint(\n"
         '        "ck_resume_run_skills_resolution_method",\n'
         '        "resume_run_skills",'
     )
@@ -306,7 +473,9 @@ def test_agent_control_plane_migration_preserves_f1a_boundaries() -> None:
     assert [downgrade.index(statement) for statement in drop_order] == sorted(
         downgrade.index(statement) for statement in drop_order
     )
-    assert 'sa.Column("request_digest", sa.String(length=64), nullable=False)' in upgrade
+    assert (
+        'sa.Column("request_digest", sa.String(length=64), nullable=False)' in upgrade
+    )
     assert "ck_agent_runs_request_digest" in upgrade
     assert "pause_requested" in upgrade
     assert "uq_agent_runs_session_idempotency" in upgrade

@@ -1,3 +1,5 @@
+import type { JobQualityScores } from '../jobs/api.ts'
+
 export type EvidenceQualityStatus =
   | 'reliable'
   | 'review_required'
@@ -144,6 +146,10 @@ export type EvidenceQualityEvidenceExcerpt = {
   segment_id: string
   raw_posting_id: string
   text_span: string
+  source_text?: string
+  source_id?: string
+  source_name?: string
+  source_type?: EvidenceSourceType
 }
 
 export type EvidenceQualitySource = {
@@ -199,6 +205,7 @@ export type EvidenceQualityPolicy = {
 
 export type EvidenceQualityReport = {
   report_mode?: 'server_audit' | 'job_detail_fallback'
+  jd_quality?: JobQualityScores | null
   job_id: string
   job_version_id: string
   job_name: string

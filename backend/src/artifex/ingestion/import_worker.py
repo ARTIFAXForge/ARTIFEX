@@ -5,7 +5,8 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from hashlib import sha256
 import os
 import socket
@@ -23,10 +24,30 @@ from artifex.core.settings import Settings
 from artifex.extraction import (
     JobExtractionError,
     JobExtractionOutcome,
+    JobExtractionResult,
     JobPostingExtractor,
     build_extraction_fingerprint,
 )
 from artifex.extraction.revisions import payload_from_job_extraction
+from artifex.evaluation import (
+    JobQualityEvaluationContext,
+    JobQualityEvaluationError,
+    JobQualityEvaluationOutcome,
+    JobQualityEvaluator,
+)
+from artifex.evaluation.job_comprehensive_quality import (
+    PROJECTION_VERSION,
+    RUBRIC_VERSION as JOB_QUALITY_RUBRIC_VERSION,
+    SCORE_POLICY_VERSION as JOB_QUALITY_SCORE_POLICY_VERSION,
+    ContentRelationAssessment,
+    JobComprehensiveEvaluationResult,
+    QualityCorpusSnapshot,
+    assess_content_independence,
+    build_quality_corpus_snapshot,
+    compose_comprehensive_evaluation,
+    evaluate_temporal_quality,
+)
+from artifex.ingestion.job_status import build_refresh_enrollment
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.extraction import (
     Evidence,
@@ -40,6 +61,7 @@ from artifex.models.job import (
     JobSkillEvidence,
     JobVersionSkill,
 )
+from artifex.models.job_quality import JobQualityEvaluation
 from artifex.ontology import normalize_ontology_name
 from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.field import FieldCatalogEntry
@@ -55,10 +77,24 @@ from artifex.storage.postgres.import_tasks import (
 )
 from artifex.storage.postgres.job_skills import JobSkillRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.job_comprehensive_quality import (
+    EmbeddingProjectionResult,
+    JobComprehensiveQualityRepository,
+)
+from artifex.storage.postgres.job_status import (
+    JobStatusRepository,
+    status_observation_input,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
+)
+from artifex.storage.qdrant import (
+    EmbeddingRecallOutcome,
+    JobContentEmbeddingError,
+    JobContentEmbeddingIndex,
 )
 
 
@@ -71,10 +107,39 @@ OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 ExtractionRevisionServiceFactory = Callable[
     [AsyncSession], ExtractionRevisionService
 ]
+JobQualityEvaluationRepositoryFactory = Callable[
+    [AsyncSession], JobQualityEvaluationRepository
+]
+JobComprehensiveQualityRepositoryFactory = Callable[
+    [AsyncSession], JobComprehensiveQualityRepository
+]
+JobStatusRepositoryFactory = Callable[[AsyncSession], JobStatusRepository]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
 _MAX_ERROR_MESSAGE_LENGTH = 4000
+
+
+@dataclass(frozen=True, slots=True)
+class _ComprehensiveQualityOutcome:
+    evaluation_id: str
+    result: JobComprehensiveEvaluationResult
+    corpus: QualityCorpusSnapshot
+    relations: tuple[ContentRelationAssessment, ...]
+    embedding: EmbeddingRecallOutcome | None
+
+
+@dataclass(frozen=True, slots=True)
+class _StaticJobParsingOutcome:
+    extraction: JobExtractionOutcome
+    quality: JobQualityEvaluationOutcome
+
+
+@dataclass(frozen=True, slots=True)
+class _JobParsingOutcome:
+    extraction: JobExtractionOutcome
+    quality: JobQualityEvaluationOutcome
+    comprehensive: _ComprehensiveQualityOutcome
 
 
 class ImportWorker:
@@ -86,6 +151,7 @@ class ImportWorker:
         extractor: JobPostingExtractor,
         settings: Settings,
         *,
+        quality_evaluator: JobQualityEvaluator,
         import_repository_factory: ImportRepositoryFactory = ImportTaskRepository,
         extraction_repository_factory: ExtractionRepositoryFactory = ExtractionRepository,
         job_skill_repository_factory: JobSkillRepositoryFactory = JobSkillRepository,
@@ -96,12 +162,21 @@ class ImportWorker:
         outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
         extraction_revision_service_factory: ExtractionRevisionServiceFactory
         | None = None,
+        quality_evaluation_repository_factory: (
+            JobQualityEvaluationRepositoryFactory
+        ) = JobQualityEvaluationRepository,
+        comprehensive_quality_repository_factory: (
+            JobComprehensiveQualityRepositoryFactory
+        ) = JobComprehensiveQualityRepository,
+        status_repository_factory: JobStatusRepositoryFactory = JobStatusRepository,
+        embedding_index: JobContentEmbeddingIndex | None = None,
         llm_capacity_limiter: LLMCapacityLimiter | None = None,
         skill_resolution_notifier: Callable[[], None] | None = None,
         worker_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._extractor = extractor
+        self._quality_evaluator = quality_evaluator
         self._concurrency = settings.extraction_task_concurrency
         self._llm_concurrency = settings.llm_concurrency
         self._db_operation_concurrency = settings.db_operation_concurrency
@@ -111,14 +186,27 @@ class ImportWorker:
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
+        self._outbox_repository_factory = outbox_repository_factory
         self._job_service_factory = job_service_factory or (
-            lambda session: JobService(JobRepository(session), session)
+            lambda session: JobService(
+                JobRepository(session),
+                session,
+                self._outbox_repository_factory(session),
+            )
         )
         self._occupation_field_repository_factory = occupation_field_repository_factory
-        self._outbox_repository_factory = outbox_repository_factory
         self._extraction_revision_service_factory = (
             extraction_revision_service_factory
         )
+        self._quality_evaluation_repository_factory = (
+            quality_evaluation_repository_factory
+        )
+        self._comprehensive_quality_repository_factory = (
+            comprehensive_quality_repository_factory
+        )
+        self._status_repository_factory = status_repository_factory
+        self._embedding_index = embedding_index
+        self._quality_lexical_threshold = settings.job_quality_lexical_threshold
         self._skill_resolution_notifier = skill_resolution_notifier
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
@@ -258,6 +346,7 @@ class ImportWorker:
         try:
             (
                 claimed_item,
+                cached_extraction,
                 reused,
                 db_read_wait_ms,
                 db_read_ms,
@@ -336,21 +425,45 @@ class ImportWorker:
                     waiting_registered = False
                     llm_wait_ms = _elapsed_ms(llm_wait_started_at)
                     llm_started_at = perf_counter()
-                    outcome = await self._call_llm(
+                    static_outcome = await self._call_llm(
                         task_id=task_id,
                         job_id=job_id,
                         item=claimed_item,
                         fields=fields,
+                        cached_extraction=cached_extraction,
                     )
+                try:
+                    comprehensive = await self._evaluate_comprehensive_quality(
+                        task_id=task_id,
+                        item=claimed_item,
+                        evaluation_id=f"jdeval_{uuid4().hex}",
+                        static_quality=static_outcome.quality,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except JobQualityEvaluationError:
+                    raise
+                except Exception as error:
+                    raise JobQualityEvaluationError(
+                        f"JD v3 评分失败：{type(error).__name__}: {error}"
+                    ) from error
+                outcome = _JobParsingOutcome(
+                    extraction=static_outcome.extraction,
+                    quality=static_outcome.quality,
+                    comprehensive=comprehensive,
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as error:
                 llm_ms = _elapsed_ms(llm_started_at)
-                extraction_error = (
+                pipeline_error = (
                     error
-                    if isinstance(error, JobExtractionError)
+                    if isinstance(
+                        error,
+                        (JobExtractionError, JobQualityEvaluationError),
+                    )
                     else JobExtractionError(
-                        f"LLM 岗位抽取失败：{type(error).__name__}: {error}"
+                        f"LLM 岗位解析与评分失败：{type(error).__name__}: {error}"
                     )
                 )
                 logger.warning(
@@ -367,7 +480,7 @@ class ImportWorker:
                     saved, db_save_wait_ms, db_save_ms = await self._store_failure(
                         task_id=task_id,
                         item=claimed_item,
-                        error=extraction_error,
+                        error=pipeline_error,
                         error_code=_llm_error_code(error),
                         latency_ms=round(llm_ms),
                     )
@@ -514,9 +627,16 @@ class ImportWorker:
         *,
         task_id: str,
         item_id: int,
-    ) -> tuple[ClaimedImportWorkItem | None, bool, float, float]:
+    ) -> tuple[
+        ClaimedImportWorkItem | None,
+        JobExtractionOutcome | None,
+        bool,
+        float,
+        float,
+    ]:
         started_at = perf_counter()
         claimed: ClaimedImportWorkItem | None = None
+        cached_extraction: JobExtractionOutcome | None = None
         reused = False
         async with self._database_session(
             operation="claim_item",
@@ -534,7 +654,7 @@ class ImportWorker:
                 locked_until=now + self._lease_duration,
             )
             if claimed is None:
-                return None, False, wait_ms, _elapsed_ms(started_at)
+                return None, None, False, wait_ms, _elapsed_ms(started_at)
 
             extraction_fingerprint = self._fingerprint(claimed)
             extraction_repository = self._extraction_repository_factory(session)
@@ -553,28 +673,53 @@ class ImportWorker:
             if not isinstance(existing_run, ExtractionRun):
                 existing_run = None
             if existing_run is not None and existing_run.job_version_id is not None:
-                job_skill_repository = self._job_skill_repository_factory(session)
-                await job_skill_repository.add_job_version_source(
-                    job_version_id=existing_run.job_version_id,
-                    raw_posting_id=claimed.raw_posting_id,
-                    contribution_weight=1,
+                cached_extraction = _restore_extraction_outcome(existing_run)
+                quality_repository = self._quality_evaluation_repository_factory(
+                    session
                 )
-                completed = await import_repository.record_item_outcome(
-                    item_id=claimed.item_id,
+                existing_quality = await quality_repository.find_evaluation(
                     raw_posting_id=claimed.raw_posting_id,
-                    worker_id=claimed.worker_id,
-                    attempt_count=claimed.attempt_count,
-                    succeeded=True,
-                    now=datetime.now(UTC),
+                    extraction_id=existing_run.extraction_id,
+                    rubric_version=JOB_QUALITY_RUBRIC_VERSION,
+                    model_name=self._quality_evaluator.model_name,
+                    prompt_version=self._quality_evaluator.prompt_version,
+                    evaluator_version=self._quality_evaluator.evaluator_version,
+                    score_policy_version=JOB_QUALITY_SCORE_POLICY_VERSION,
                 )
-                if not completed:
-                    raise RuntimeError("领取后的岗位明细所有权意外丢失")
-                reused = True
+                if isinstance(existing_quality, JobQualityEvaluation):
+                    await self._enroll_status_refresh(
+                        repository=self._status_repository_factory(session),
+                        item=claimed,
+                        now=datetime.now(UTC),
+                    )
+                    job_skill_repository = self._job_skill_repository_factory(session)
+                    await job_skill_repository.add_job_version_source(
+                        job_version_id=existing_run.job_version_id,
+                        raw_posting_id=claimed.raw_posting_id,
+                        contribution_weight=1,
+                    )
+                    completed = await import_repository.record_item_outcome(
+                        item_id=claimed.item_id,
+                        raw_posting_id=claimed.raw_posting_id,
+                        worker_id=claimed.worker_id,
+                        attempt_count=claimed.attempt_count,
+                        succeeded=True,
+                        now=datetime.now(UTC),
+                    )
+                    if not completed:
+                        raise RuntimeError("领取后的岗位明细所有权意外丢失")
+                    reused = True
             await session.commit()
 
         if reused:
             await self._refresh_task(task_id)
-        return claimed, reused, wait_ms, _elapsed_ms(started_at)
+        return (
+            claimed,
+            cached_extraction,
+            reused,
+            wait_ms,
+            _elapsed_ms(started_at),
+        )
 
     async def _call_llm(
         self,
@@ -583,7 +728,8 @@ class ImportWorker:
         job_id: str,
         item: ClaimedImportWorkItem,
         fields: tuple[FieldCatalogEntry, ...],
-    ) -> JobExtractionOutcome:
+        cached_extraction: JobExtractionOutcome | None,
+    ) -> _StaticJobParsingOutcome:
         self._active_llm += 1
         logger.info(
             "Import item LLM request started: task_id={}, job_id={}, "
@@ -599,21 +745,171 @@ class ImportWorker:
             self._pool_status(),
         )
         try:
-            return await self._extractor.extract(
-                item.cleaning_result,
-                fields=fields,
+            extraction = cached_extraction
+            if extraction is None:
+                extraction = await self._extractor.extract(
+                    item.cleaning_result,
+                    fields=fields,
+                )
+            quality = await self._quality_evaluator.evaluate(
+                JobQualityEvaluationContext(
+                    jd_id=job_id,
+                    raw_posting_id=item.raw_posting_id,
+                    cleaned_posting_id=item.cleaned_posting_id,
+                    source_id=item.source_id,
+                    external_id=item.external_id,
+                    title=item.title,
+                    company=item.company,
+                    location=item.location,
+                    raw_text=item.raw_text,
+                    source_url=item.source_url,
+                    raw_content_hash=item.raw_content_hash,
+                    published_at=item.published_at,
+                    collected_at=item.collected_at,
+                    source_name=item.source_name,
+                    source_type=item.source_type,
+                    cleaned_content_hash=item.content_hash,
+                    canonical_raw_posting_id=item.canonical_raw_posting_id,
+                    dedup_status=item.dedup_status,
+                    cleaning_result=item.cleaning_result,
+                ),
+                extraction,
+                extraction_model_name=self._extractor.model_name,
+                extraction_prompt_version=self._extractor.prompt_version,
+                extractor_version=self._extractor.extractor_version,
+            )
+            return _StaticJobParsingOutcome(
+                extraction=extraction,
+                quality=quality,
             )
         finally:
             self._active_llm -= 1
+
+    async def _evaluate_comprehensive_quality(
+        self,
+        *,
+        task_id: str,
+        item: ClaimedImportWorkItem,
+        evaluation_id: str,
+        static_quality: JobQualityEvaluationOutcome,
+    ) -> _ComprehensiveQualityOutcome:
+        score_as_of = datetime.now(UTC)
+        async with self._database_session(
+            operation="load_quality_corpus",
+            task_id=task_id,
+            job_id=static_quality.result.jd_id,
+            attempt_count=item.attempt_count,
+        ) as (session, _wait_ms):
+            repository = self._comprehensive_quality_repository_factory(session)
+            status_repository = self._status_repository_factory(session)
+            records = await repository.list_workspace_corpus_records(
+                created_before=score_as_of
+            )
+            latest_observation = status_observation_input(
+                await status_repository.get_latest_observation(
+                    item.raw_posting_id,
+                    observed_at_lte=score_as_of,
+                )
+            )
+            await session.rollback()
+
+        corpus = build_quality_corpus_snapshot(
+            workspace_id=self._required_workspace_id(),
+            records=records,
+        )
+        target = next(
+            (
+                record
+                for record in corpus.records
+                if record.raw_posting_id == item.raw_posting_id
+            ),
+            None,
+        )
+        if target is None:
+            raise JobQualityEvaluationError("当前 JD 不在评分语料快照中")
+        embedding: EmbeddingRecallOutcome | None = None
+        if self._embedding_index is not None:
+            try:
+                embedding = await self._embedding_index.recall(
+                    workspace_id=self._required_workspace_id(),
+                    target_raw_posting_id=item.raw_posting_id,
+                    records=corpus.records,
+                )
+            except JobContentEmbeddingError as error:
+                logger.warning(
+                    "JD quality embedding degraded to lexical-only: "
+                    "task_id={}, raw_posting_id={}, error={}",
+                    task_id,
+                    item.raw_posting_id,
+                    error,
+                )
+
+        provenance = assess_content_independence(
+            target,
+            corpus.records,
+            corpus_scope="workspace",
+            corpus_snapshot_id=corpus.snapshot_id,
+            assessed_at=score_as_of,
+            lexical_threshold=self._quality_lexical_threshold,
+            semantic_candidates=(embedding.candidates if embedding else None),
+            embedding_model=(
+                self._embedding_index.model_name
+                if embedding is not None and self._embedding_index is not None
+                else None
+            ),
+            embedding_dimension=(
+                self._embedding_index.dimension
+                if embedding is not None and self._embedding_index is not None
+                else None
+            ),
+        )
+        if self._embedding_index is not None and embedding is None:
+            provenance = replace(
+                provenance,
+                limitations=tuple(
+                    dict.fromkeys(
+                        [
+                            *provenance.limitations,
+                            "Embedding 或 Qdrant 不可用，本次已降级为 lexical_only",
+                        ]
+                    )
+                ),
+            )
+        temporal = evaluate_temporal_quality(
+            published_at=item.published_at,
+            collected_at=item.collected_at,
+            source_type=item.source_type,
+            latest_observation=latest_observation,
+            score_as_of=score_as_of,
+        )
+        result = compose_comprehensive_evaluation(
+            static_result=static_quality.result,
+            temporal=temporal,
+            provenance=provenance,
+            score_as_of=score_as_of,
+            embedding_model_version=(
+                self._embedding_index.model_name
+                if embedding is not None and self._embedding_index is not None
+                else None
+            ),
+        )
+        return _ComprehensiveQualityOutcome(
+            evaluation_id=evaluation_id,
+            result=result,
+            corpus=corpus,
+            relations=provenance.relations,
+            embedding=embedding,
+        )
 
     async def _store_success(
         self,
         *,
         task_id: str,
         item: ClaimedImportWorkItem,
-        outcome: JobExtractionOutcome,
+        outcome: _JobParsingOutcome,
     ) -> tuple[bool, bool, float, float]:
         finished_at = datetime.now(UTC)
+        extraction = outcome.extraction
         extraction_id = f"ext_{uuid4().hex}"
         extraction_fingerprint = self._fingerprint(item)
         run = ExtractionRun(
@@ -629,17 +925,17 @@ class ImportWorker:
             source_content_digest=item.content_hash,
             normalizer_version="extraction-normalizer/1.0",
             status=ExtractionStatus.SUCCEEDED.value,
-            parsed_result=outcome.result.model_dump(mode="json"),
-            raw_response=outcome.raw_response,
-            input_tokens=outcome.input_tokens,
-            output_tokens=outcome.output_tokens,
-            latency_ms=outcome.latency_ms,
+            parsed_result=extraction.result.model_dump(mode="json"),
+            raw_response=extraction.raw_response,
+            input_tokens=extraction.input_tokens,
+            output_tokens=extraction.output_tokens,
+            latency_ms=extraction.latency_ms,
             finished_at=finished_at,
         )
         evidences = _build_evidences(
             extraction_id=extraction_id,
             item=item,
-            outcome=outcome,
+            outcome=extraction,
             extractor_version=self._extractor.extractor_version,
         )
         evidence_by_segment = {evidence.segment_id: evidence for evidence in evidences}
@@ -653,6 +949,11 @@ class ImportWorker:
             import_repository = self._import_repository_factory(session)
             extraction_repository = self._extraction_repository_factory(session)
             job_skill_repository = self._job_skill_repository_factory(session)
+            quality_repository = self._quality_evaluation_repository_factory(session)
+            comprehensive_repository = self._comprehensive_quality_repository_factory(
+                session
+            )
+            status_repository = self._status_repository_factory(session)
             job_service = self._job_service_factory(session)
             active_claim = await import_repository.lock_active_item_claim(
                 item_id=item.item_id,
@@ -678,6 +979,35 @@ class ImportWorker:
                     raw_posting_id=item.raw_posting_id,
                     contribution_weight=1,
                 )
+                existing_quality = await quality_repository.find_evaluation(
+                    raw_posting_id=item.raw_posting_id,
+                    extraction_id=existing_run.extraction_id,
+                    rubric_version=JOB_QUALITY_RUBRIC_VERSION,
+                    model_name=self._quality_evaluator.model_name,
+                    prompt_version=self._quality_evaluator.prompt_version,
+                    evaluator_version=self._quality_evaluator.evaluator_version,
+                    score_policy_version=JOB_QUALITY_SCORE_POLICY_VERSION,
+                )
+                if existing_quality is None:
+                    await self._persist_quality_evidence(
+                        repository=comprehensive_repository,
+                        workspace_id=self._required_workspace_id(),
+                        outcome=outcome.comprehensive,
+                    )
+                    existing_quality = self._build_quality_evaluation(
+                        item=item,
+                        extraction_id=existing_run.extraction_id,
+                        job_version_id=existing_run.job_version_id,
+                        static_outcome=outcome.quality,
+                        result=outcome.comprehensive.result,
+                        evaluation_id=outcome.comprehensive.evaluation_id,
+                    )
+                    quality_repository.add(existing_quality)
+                await self._enroll_status_refresh(
+                    repository=status_repository,
+                    item=item,
+                    now=finished_at,
+                )
                 completed = await import_repository.record_item_outcome(
                     item_id=item.item_id,
                     raw_posting_id=item.raw_posting_id,
@@ -697,10 +1027,10 @@ class ImportWorker:
             await extraction_repository.flush()
 
             normalized_job_name = normalize_ontology_name(
-                outcome.result.normalized_title
+                extraction.result.normalized_title
             )
-            job_field = str(outcome.result.field)
-            job_level = str(outcome.result.level)
+            job_field = str(extraction.result.field)
+            job_level = str(extraction.result.level)
             job_version = await job_service.create_extracted_job_version(
                 job_id=_stable_id(
                     "job",
@@ -711,9 +1041,9 @@ class ImportWorker:
                 normalized_name=normalized_job_name,
                 field=job_field,
                 level=job_level,
-                job_name=outcome.result.normalized_title,
-                definition=outcome.result.definition.text,
-                confidence=outcome.result.overall_confidence,
+                job_name=extraction.result.normalized_title,
+                definition=extraction.result.definition.text,
+                confidence=extraction.result.overall_confidence,
             )
             run.job_version_id = job_version.job_version_id
             await job_skill_repository.add_job_version_source(
@@ -735,7 +1065,7 @@ class ImportWorker:
                         confidence=responsibility.confidence,
                     )
                     for index, responsibility in enumerate(
-                        outcome.result.responsibilities
+                        extraction.result.responsibilities
                     )
                 ]
             )
@@ -752,7 +1082,7 @@ class ImportWorker:
                         sort_order=index,
                     )
                     for index, scenario in enumerate(
-                        outcome.result.application_scenarios
+                        extraction.result.application_scenarios
                     )
                 ]
             )
@@ -762,7 +1092,7 @@ class ImportWorker:
             normalized_skills = sorted(
                 (
                     (normalize_ontology_name(extracted_skill.name), extracted_skill)
-                    for extracted_skill in outcome.result.skills
+                    for extracted_skill in extraction.result.skills
                 ),
                 key=lambda item: item[0],
             )
@@ -827,7 +1157,7 @@ class ImportWorker:
                     session
                 )
                 revision_payload = payload_from_job_extraction(
-                    outcome.result,
+                    extraction.result,
                     skill_id_by_normalized_name=skill_id_by_normalized_name,
                     evidence_id_by_segment={
                         segment_id: evidence.evidence_id
@@ -847,6 +1177,25 @@ class ImportWorker:
                     source_content_digest=item.content_hash,
                     job_version_id=job_version.job_version_id,
                 )
+            await self._persist_quality_evidence(
+                repository=comprehensive_repository,
+                workspace_id=self._required_workspace_id(),
+                outcome=outcome.comprehensive,
+            )
+            quality_evaluation = self._build_quality_evaluation(
+                item=item,
+                extraction_id=run.extraction_id,
+                job_version_id=job_version.job_version_id,
+                static_outcome=outcome.quality,
+                result=outcome.comprehensive.result,
+                evaluation_id=outcome.comprehensive.evaluation_id,
+            )
+            quality_repository.add(quality_evaluation)
+            await self._enroll_status_refresh(
+                repository=status_repository,
+                item=item,
+                now=finished_at,
+            )
             completed = await import_repository.record_item_outcome(
                 item_id=item.item_id,
                 raw_posting_id=item.raw_posting_id,
@@ -865,7 +1214,7 @@ class ImportWorker:
         *,
         task_id: str,
         item: ClaimedImportWorkItem,
-        error: JobExtractionError,
+        error: JobExtractionError | JobQualityEvaluationError,
         error_code: str,
         latency_ms: int,
     ) -> tuple[bool, float, float]:
@@ -1189,6 +1538,114 @@ class ImportWorker:
             extractor_version=self._extractor.extractor_version,
         )
 
+    async def _persist_quality_evidence(
+        self,
+        *,
+        repository: JobComprehensiveQualityRepository,
+        workspace_id: str,
+        outcome: _ComprehensiveQualityOutcome,
+    ) -> None:
+        result = outcome.result
+        corpus = outcome.corpus
+        corpus_snapshot_id = result.content_provenance.corpus_snapshot_id
+        if corpus_snapshot_id is None or corpus_snapshot_id != corpus.snapshot_id:
+            raise JobQualityEvaluationError("v3 评分缺少 corpus_snapshot_id")
+        await repository.ensure_corpus_and_relations(
+            workspace_id=workspace_id,
+            corpus=corpus,
+            relations=outcome.relations,
+        )
+        if outcome.embedding is not None and self._embedding_index is not None:
+            await repository.upsert_embedding_projection_states(
+                workspace_id=workspace_id,
+                states=tuple(
+                    EmbeddingProjectionResult(
+                        raw_posting_id=artifact.raw_posting_id,
+                        projection_hash=artifact.projection_hash,
+                        projection_version=PROJECTION_VERSION,
+                        embedding_model=self._embedding_index.model_name,
+                        embedding_dimension=self._embedding_index.dimension,
+                        qdrant_collection=outcome.embedding.collection_name,
+                        qdrant_point_id=artifact.qdrant_point_id,
+                        projection_status="indexed",
+                        indexed_at=result.score_as_of,
+                    )
+                    for artifact in outcome.embedding.projections
+                ),
+            )
+
+    def _build_quality_evaluation(
+        self,
+        *,
+        item: ClaimedImportWorkItem,
+        extraction_id: str,
+        job_version_id: str,
+        static_outcome: JobQualityEvaluationOutcome,
+        result: JobComprehensiveEvaluationResult,
+        evaluation_id: str,
+    ) -> JobQualityEvaluation:
+        scores = result.scores
+        usage = result.usage
+        return JobQualityEvaluation(
+            workspace_id=self._required_workspace_id(),
+            evaluation_id=evaluation_id,
+            raw_posting_id=item.raw_posting_id,
+            cleaned_posting_id=item.cleaned_posting_id,
+            extraction_id=extraction_id,
+            job_version_id=job_version_id,
+            status_observation_id=result.status.status_observation_id,
+            corpus_snapshot_id=result.content_provenance.corpus_snapshot_id,
+            rubric_version=result.rubric_version,
+            schema_version=result.schema_version,
+            score_scope=result.score_scope,
+            score_status=result.score_status,
+            score_policy_version=result.versions.score_policy_version,
+            score_as_of=result.score_as_of,
+            valid_until=result.valid_until,
+            data_record_score=_decimal_score(scores.data_record_score),
+            content_quality_score=_decimal_score(scores.content_quality_score),
+            extraction_evidence_score=_decimal_score(
+                scores.extraction_evidence_score
+            ),
+            temporal_score=_decimal_score(scores.temporal_score),
+            content_independence_score=_decimal_score(
+                scores.content_independence_score
+            ),
+            jd_snapshot_quality_score=_decimal_score(
+                scores.jd_snapshot_quality_score
+            ),
+            jd_overall_score=_decimal_score(scores.jd_overall_score),
+            graph_eligibility=usage.graph_eligibility,
+            allow_formal_graph_publish=usage.allow_formal_graph_publish,
+            model_name=self._quality_evaluator.model_name,
+            prompt_version=self._quality_evaluator.prompt_version,
+            evaluator_version=self._quality_evaluator.evaluator_version,
+            llm_assessment=static_outcome.llm_assessment.model_dump(mode="json"),
+            evaluation_result=result.model_dump(mode="json"),
+            raw_response=static_outcome.raw_response,
+            input_tokens=static_outcome.input_tokens,
+            output_tokens=static_outcome.output_tokens,
+            latency_ms=static_outcome.latency_ms,
+        )
+
+    async def _enroll_status_refresh(
+        self,
+        *,
+        repository: JobStatusRepository,
+        item: ClaimedImportWorkItem,
+        now: datetime,
+    ) -> None:
+        enrollment = build_refresh_enrollment(
+            item.source_url,
+            now=now,
+        )
+        await repository.upsert_refresh_state(
+            workspace_id=self._required_workspace_id(),
+            raw_posting_id=item.raw_posting_id,
+            enrollment=enrollment,
+            now=now,
+        )
+
     def _log_item_completion(
         self,
         *,
@@ -1241,6 +1698,12 @@ class ImportWorker:
         status = getattr(pool, "status", None)
         return str(status()) if callable(status) else "unavailable"
 
+    def _required_workspace_id(self) -> str:
+        workspace_id = self._workspace_id.get()
+        if workspace_id is None:
+            raise JobQualityEvaluationError("JD 评分缺少 Workspace 上下文")
+        return workspace_id
+
     @staticmethod
     async def _shield_cleanup(
         cleanup: Coroutine[Any, Any, None],
@@ -1251,6 +1714,7 @@ class ImportWorker:
         except asyncio.CancelledError:
             with suppress(Exception):
                 await cleanup_task
+
 
 def _build_evidences(
     *,
@@ -1293,14 +1757,23 @@ def _build_evidences(
 def _llm_error_code(error: Exception) -> str:
     messages: list[str] = []
     current: BaseException | None = error
+    quality_failure = False
     while current is not None:
+        quality_failure = quality_failure or isinstance(
+            current,
+            JobQualityEvaluationError,
+        )
         messages.append(f"{type(current).__name__}: {current}".lower())
         current = current.__cause__ or current.__context__
     detail = " ".join(messages)
     if "timeout" in detail or "超时" in detail:
-        return "LLM_TIMEOUT"
+        return "JD_QUALITY_SCORING_TIMEOUT" if quality_failure else "LLM_TIMEOUT"
     if "429" in detail or "rate limit" in detail or "限流" in detail:
-        return "LLM_RATE_LIMITED"
+        return (
+            "JD_QUALITY_SCORING_RATE_LIMITED"
+            if quality_failure
+            else "LLM_RATE_LIMITED"
+        )
     if any(
         marker in detail
         for marker in (
@@ -1311,12 +1784,40 @@ def _llm_error_code(error: Exception) -> str:
             "格式",
         )
     ):
-        return "LLM_INVALID_OUTPUT"
+        return (
+            "JD_QUALITY_SCORING_INVALID_OUTPUT"
+            if quality_failure
+            else "LLM_INVALID_OUTPUT"
+        )
+    if quality_failure:
+        return "JD_QUALITY_SCORING_FAILED"
     return "LLM_EXTRACTION_FAILED"
+
+
+def _restore_extraction_outcome(
+    run: ExtractionRun,
+) -> JobExtractionOutcome | None:
+    if not isinstance(run.parsed_result, dict):
+        return None
+    try:
+        result = JobExtractionResult.model_validate(run.parsed_result)
+    except Exception:
+        return None
+    return JobExtractionOutcome(
+        result=result,
+        raw_response=run.raw_response or {},
+        input_tokens=run.input_tokens or 0,
+        output_tokens=run.output_tokens or 0,
+        latency_ms=run.latency_ms or 0,
+    )
 
 
 def _elapsed_ms(started_at: float) -> float:
     return round((perf_counter() - started_at) * 1000, 2)
+
+
+def _decimal_score(value: float | None) -> Decimal | None:
+    return Decimal(str(value)) if value is not None else None
 
 
 def _stable_id(prefix: str, *parts: str) -> str:

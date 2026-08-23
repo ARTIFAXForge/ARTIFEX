@@ -1,0 +1,277 @@
+"""新兴岗位发现的服务编排。
+
+流程：读取已发布岗位概念的技能画像 -> 运行确定性算法
+(:func:`artifex.discovery.pipeline.run_discovery`) -> 持久化分析运行与候选 ->
+返回供 API 响应的只读视图。事务边界交由 Dishka 请求作用域提交。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+from uuid import uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from artifex.discovery.pipeline import (
+    DEFAULT_MIN_CLUSTER_MEMBERS,
+    DEFAULT_NOVELTY_THRESHOLD,
+    run_discovery,
+)
+from artifex.discovery.schema import DiscoveryAnalysisResult
+from artifex.discovery.service_types import (
+    CandidateRecord,
+    DiscoveryRunRecord,
+    MemberRecord,
+    SkillRecord,
+)
+from artifex.models.emerging_role import EmergingRoleStatus
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
+
+
+@dataclass(frozen=True, slots=True)
+class RunView:
+    discovery_run_id: str
+    analysis_version: str
+    novelty_threshold: float
+    min_cluster_members: int
+    listed_count: int
+    novel_count: int
+    cluster_count: int
+    candidate_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemberView:
+    job_id: str
+    name: str
+    field: str
+    novelty: float
+    weight: float
+
+
+@dataclass(frozen=True, slots=True)
+class SkillView:
+    skill_id: str
+    name: str
+    requirement_type: str
+    weight: float
+    member_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateListView:
+    candidate_id: str
+    discovery_run_id: str
+    name: str
+    field_hint: str | None
+    summary: str
+    novelty: float
+    coherence: float
+    member_count: int
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateDetailView(CandidateListView):
+    members: tuple[MemberView, ...] = ()
+    skills: tuple[SkillView, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CandidatePage:
+    items: tuple[CandidateListView, ...]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
+
+
+def _to_decimal(value: float) -> Decimal:
+    return Decimal(str(round(value, 4)))
+
+
+def build_run_record(
+    workspace_id: str,
+    result: DiscoveryAnalysisResult,
+) -> DiscoveryRunRecord:
+    run_id = f"run_{uuid4().hex[:16]}"
+    candidates: list[CandidateRecord] = []
+    for candidate in result.candidates:
+        candidates.append(
+            CandidateRecord(
+                candidate_id=f"emr_{uuid4().hex[:16]}",
+                workspace_id=workspace_id,
+                discovery_run_id=run_id,
+                name=candidate.name,
+                field_hint=candidate.field_hint,
+                summary=candidate.summary,
+                novelty=candidate.novelty,
+                coherence=candidate.coherence,
+                member_count=len(candidate.members),
+                status=EmergingRoleStatus.NEEDS_REVIEW.value,
+                created_at=None,
+                members=tuple(
+                    MemberRecord(
+                        job_id=member.job_id,
+                        job_version_id=member.job_version_id,
+                        name=member.name,
+                        field=member.field,
+                        novelty=member.novelty,
+                        weight=member.weight,
+                        sort_order=member.sort_order,
+                    )
+                    for member in candidate.members
+                ),
+                skills=tuple(
+                    SkillRecord(
+                        skill_id=skill.skill_id,
+                        name=skill.name,
+                        requirement_type=skill.requirement_type,
+                        weight=skill.weight,
+                        member_count=skill.member_count,
+                    )
+                    for skill in candidate.skills
+                ),
+            )
+        )
+    return DiscoveryRunRecord(
+        discovery_run_id=run_id,
+        workspace_id=workspace_id,
+        analysis_version=result.analysis_version,
+        novelty_threshold=_to_decimal(result.novelty_threshold),
+        min_cluster_members=result.min_cluster_members,
+        listed_count=result.listed_count,
+        novel_count=result.novel_count,
+        cluster_count=result.cluster_count,
+        candidate_count=result.candidate_count,
+        candidates=tuple(candidates),
+    )
+
+
+class EmergingRoleService:
+    def __init__(
+        self,
+        repository,
+        session: AsyncSession,
+    ) -> None:
+        self._repository = repository
+        self._session = session
+
+    async def analyze(
+        self,
+        *,
+        novelty_threshold: float | None = None,
+        min_cluster_members: int | None = None,
+    ) -> RunView:
+        workspace_id = get_workspace_scope(self._session)
+        listings = await self._repository.list_listings()
+        result = run_discovery(
+            listings,
+            novelty_threshold=(
+                novelty_threshold if novelty_threshold is not None else DEFAULT_NOVELTY_THRESHOLD
+            ),
+            min_cluster_members=(
+                min_cluster_members
+                if min_cluster_members is not None
+                else DEFAULT_MIN_CLUSTER_MEMBERS
+            ),
+        )
+        record = build_run_record(workspace_id, result)
+        await self._repository.add_run(record)
+        await self._repository.flush()
+        return RunView(
+            discovery_run_id=record.discovery_run_id,
+            analysis_version=result.analysis_version,
+            novelty_threshold=float(record.novelty_threshold),
+            min_cluster_members=result.min_cluster_members,
+            listed_count=result.listed_count,
+            novel_count=result.novel_count,
+            cluster_count=result.cluster_count,
+            candidate_count=result.candidate_count,
+        )
+
+    async def list_candidates(
+        self,
+        *,
+        page: int,
+        page_size: int,
+    ) -> CandidatePage:
+        records, total = await self._repository.list_candidates(
+            page=page,
+            page_size=page_size,
+        )
+        items = tuple(
+            CandidateListView(
+                candidate_id=record.candidate_id,
+                discovery_run_id=record.discovery_run_id,
+                name=record.name,
+                field_hint=record.field_hint,
+                summary=record.summary,
+                novelty=record.novelty,
+                coherence=record.coherence,
+                member_count=record.member_count,
+                status=record.status,
+            )
+            for record in records
+        )
+        return CandidatePage(
+            items=items,
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
+
+    async def get_candidate(
+        self,
+        candidate_id: str,
+    ) -> CandidateDetailView | None:
+        record = await self._repository.get_candidate(
+            candidate_id,
+        )
+        if record is None:
+            return None
+        return CandidateDetailView(
+            candidate_id=record.candidate_id,
+            discovery_run_id=record.discovery_run_id,
+            name=record.name,
+            field_hint=record.field_hint,
+            summary=record.summary,
+            novelty=record.novelty,
+            coherence=record.coherence,
+            member_count=record.member_count,
+            status=record.status,
+            members=tuple(
+                MemberView(
+                    job_id=member.job_id,
+                    name=member.name,
+                    field=member.field,
+                    novelty=member.novelty,
+                    weight=member.weight,
+                )
+                for member in record.members
+            ),
+            skills=tuple(
+                SkillView(
+                    skill_id=skill.skill_id,
+                    name=skill.name,
+                    requirement_type=skill.requirement_type,
+                    weight=skill.weight,
+                    member_count=skill.member_count,
+                )
+                for skill in record.skills
+            ),
+        )
+
+
+__all__ = [
+    "CandidateDetailView",
+    "CandidateListView",
+    "CandidatePage",
+    "EmergingRoleService",
+    "MemberView",
+    "RunView",
+    "SkillView",
+    "build_run_record",
+]

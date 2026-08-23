@@ -6,6 +6,9 @@ from artifex.api.routers.agent import router as agent_router
 from artifex.api.routers.audit import router as audit_router
 from artifex.api.routers.auth import router as auth_router
 from artifex.api.routers.data_sources import router as data_sources_router
+from artifex.api.routers.emerging_jobs import router as emerging_jobs_router
+from artifex.api.routers.evolution import router as evolution_router
+from artifex.api.routers.panorama import router as panorama_router
 from artifex.api.routers.extractions import router as extractions_router
 from artifex.api.routers.fields import router as fields_router
 from artifex.api.routers.graphs import router as graphs_router
@@ -28,6 +31,9 @@ api_router.include_router(auth_router)
 api_router.include_router(sso_router)
 api_router.include_router(workspaces_router)
 api_router.include_router(data_sources_router)
+api_router.include_router(emerging_jobs_router)
+api_router.include_router(evolution_router)
+api_router.include_router(panorama_router)
 api_router.include_router(extractions_router)
 api_router.include_router(fields_router)
 api_router.include_router(graphs_router)

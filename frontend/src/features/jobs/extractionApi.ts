@@ -31,6 +31,31 @@ export type ExtractionPayload = {
   warnings: string[]
 }
 
+export type VisibleEvidenceExcerpt = {
+  evidence_id: string
+  segment_id: string
+  text_span: string
+  source_text: string
+}
+
+export type VisibleEvidenceClaim = {
+  claim_type:
+    | 'title'
+    | 'field'
+    | 'level'
+    | 'definition'
+    | 'responsibility'
+    | 'skill'
+    | 'scenario'
+  text: string
+  requirement_type: 'required' | 'preferred' | null
+  evidence: VisibleEvidenceExcerpt[]
+}
+
+export type VisibleEvidenceData = {
+  claims: VisibleEvidenceClaim[]
+}
+
 export type ExtractionChange = {
   path: string
   operation: 'add' | 'remove' | 'replace'
@@ -123,6 +148,13 @@ export function getCurrentExtraction(
   signal?: AbortSignal,
 ): Promise<ExtractionRevisionData> {
   return apiRequest<ExtractionRevisionData>(extractionPath(jobId), { signal })
+}
+
+export function getCurrentExtractionEvidence(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<VisibleEvidenceData> {
+  return apiRequest<VisibleEvidenceData>(`${extractionPath(jobId)}/evidence`, { signal })
 }
 
 export function updateCurrentExtraction(

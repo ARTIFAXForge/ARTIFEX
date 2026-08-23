@@ -61,6 +61,20 @@ EXTRACTION_ENV_KEYS = (
     "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS",
     "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
 )
+STATUS_REFRESH_ENV_KEYS = (
+    "ARTIFEX_STATUS_REFRESH_POLL_INTERVAL_SECONDS",
+    "ARTIFEX_STATUS_REFRESH_LEASE_SECONDS",
+    "ARTIFEX_STATUS_REFRESH_LEASE_RENEW_INTERVAL_SECONDS",
+    "ARTIFEX_STATUS_FETCH_CONNECT_TIMEOUT_SECONDS",
+    "ARTIFEX_STATUS_FETCH_READ_TIMEOUT_SECONDS",
+    "ARTIFEX_STATUS_FETCH_TOTAL_TIMEOUT_SECONDS",
+    "ARTIFEX_STATUS_FETCH_MAX_REDIRECTS",
+    "ARTIFEX_STATUS_FETCH_MAX_RESPONSE_BYTES",
+    "ARTIFEX_STATUS_FETCH_DOMAIN_CONCURRENCY",
+    "ARTIFEX_STATUS_FETCH_DOMAIN_MINIMUM_INTERVAL_SECONDS",
+    "ARTIFEX_STATUS_FETCH_PROXY_URL",
+    "ARTIFEX_STATUS_FETCH_ALLOW_LEGACY_TLS",
+)
 GRAPH_SYNC_ENV_KEYS = (
     "ARTIFEX_GRAPH_SYNC_LEASE_SECONDS",
     "ARTIFEX_GRAPH_SYNC_LEASE_RENEW_INTERVAL_SECONDS",
@@ -147,7 +161,7 @@ AUTH_ENV_KEYS = (
 
 @pytest.fixture(autouse=True)
 def clear_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in (*AUTH_ENV_KEYS, *OCR_ENV_KEYS):
+    for key in (*AUTH_ENV_KEYS, *OCR_ENV_KEYS, *STATUS_REFRESH_ENV_KEYS):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -472,6 +486,70 @@ def test_settings_accept_legacy_import_worker_limits(
     assert settings.extraction_lease_seconds == 300
 
 
+def test_settings_read_status_refresh_safety_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
+    monkeypatch.setenv("ARTIFEX_STATUS_REFRESH_POLL_INTERVAL_SECONDS", "7")
+    monkeypatch.setenv("ARTIFEX_STATUS_REFRESH_LEASE_SECONDS", "90")
+    monkeypatch.setenv(
+        "ARTIFEX_STATUS_REFRESH_LEASE_RENEW_INTERVAL_SECONDS",
+        "30",
+    )
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_CONNECT_TIMEOUT_SECONDS", "4")
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_READ_TIMEOUT_SECONDS", "8")
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_TOTAL_TIMEOUT_SECONDS", "12")
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_MAX_REDIRECTS", "2")
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_MAX_RESPONSE_BYTES", "500000")
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_DOMAIN_CONCURRENCY", "3")
+    monkeypatch.setenv(
+        "ARTIFEX_STATUS_FETCH_DOMAIN_MINIMUM_INTERVAL_SECONDS",
+        "1.5",
+    )
+    monkeypatch.setenv(
+        "ARTIFEX_STATUS_FETCH_PROXY_URL",
+        "http://127.0.0.1:7897",
+    )
+    monkeypatch.setenv("ARTIFEX_STATUS_FETCH_ALLOW_LEGACY_TLS", "true")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.status_refresh_poll_interval_seconds == 7
+    assert settings.status_refresh_lease_seconds == 90
+    assert settings.status_refresh_lease_renew_interval_seconds == 30
+    assert settings.status_fetch_connect_timeout_seconds == 4
+    assert settings.status_fetch_read_timeout_seconds == 8
+    assert settings.status_fetch_total_timeout_seconds == 12
+    assert settings.status_fetch_max_redirects == 2
+    assert settings.status_fetch_max_response_bytes == 500_000
+    assert settings.status_fetch_domain_concurrency == 3
+    assert settings.status_fetch_domain_minimum_interval_seconds == 1.5
+    assert settings.status_fetch_proxy_url == SecretStr("http://127.0.0.1:7897")
+    assert settings.status_fetch_allow_legacy_tls is True
+
+
+def test_settings_reject_invalid_status_refresh_limits() -> None:
+    with pytest.raises(ValidationError, match="必须小于"):
+        _settings_for_auth(
+            status_refresh_lease_seconds=30,
+            status_refresh_lease_renew_interval_seconds=30,
+        )
+    with pytest.raises(ValidationError, match="不能小于"):
+        _settings_for_auth(
+            status_fetch_connect_timeout_seconds=5,
+            status_fetch_read_timeout_seconds=10,
+            status_fetch_total_timeout_seconds=9,
+        )
+    with pytest.raises(ValidationError, match="本机回环代理"):
+        _settings_for_auth(
+            status_fetch_proxy_url="http://proxy.example.com:7897",
+        )
+
+
 def test_settings_reject_lease_renewal_not_shorter_than_lease() -> None:
     with pytest.raises(ValidationError, match="必须小于"):
         Settings(
@@ -591,6 +669,35 @@ def test_settings_read_runtime_environment(
     assert settings.environment == "production"
     assert settings.embedded_workers_enabled is False
     assert settings.agent_worker_enabled is False
+
+
+def test_agent_websearch_defaults_to_offline_and_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_llm_environment(monkeypatch)
+    clear_agent_environment(monkeypatch)
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="secret-key",
+        llm_model="example-model",
+    )
+
+    assert settings.agent_websearch_enabled is True
+    assert settings.agent_websearch_provider == "offline"
+    assert settings.agent_websearch_timeout_seconds > 0
+    assert settings.agent_websearch_duckduckgo_base_url.startswith("https://")
+    assert settings.agent_websearch_fetch_timeout_seconds > 0
+    assert settings.agent_websearch_max_response_bytes > 0
+    assert settings.agent_websearch_max_redirects >= 0
+    assert settings.agent_websearch_cache_ttl_seconds > 0
+    assert settings.agent_websearch_cache_max_bytes > 0
+    assert settings.agent_websearch_max_concurrent_fetches >= 1
+    assert settings.agent_websearch_allow_fake_ip_proxy is False
+    assert "198.18.0.0/15" in settings.agent_websearch_fake_ip_cidrs
 
 
 def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
@@ -877,6 +984,8 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_EXTRACTION_LEASE_SECONDS=" in example
     assert "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS=" in example
+    for key in STATUS_REFRESH_ENV_KEYS:
+        assert f"{key}=" in example
     assert "ARTIFEX_SKILL_RESOLUTION_POLL_INTERVAL_SECONDS=" in example
     assert "ARTIFEX_SKILL_RESOLUTION_EVENT_BATCH_SIZE=" in example
     assert "ARTIFEX_SKILL_RESOLUTION_MAX_RETRIES=" in example

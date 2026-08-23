@@ -1,12 +1,12 @@
-"""Run a local RapidOCR smoke test for image and PDF inputs.
+"""对图像和 PDF 输入运行本地 RapidOCR 冒烟测试。
 
-Examples:
+示例：
     uv run python tools/test_rapidocr.py \
         --input D:/samples/resume.png D:/samples/scanned-resume.pdf
 
-The converted Markdown text is written as UTF-8 ``.txt`` files under
-``runtime/rapidocr-tests`` by default. RapidOCR's default ONNX models ship in
-the Python wheel, so this command does not download model artifacts.
+转换后的 Markdown 文本默认以 UTF-8 ``.txt`` 文件写入
+``runtime/rapidocr-tests``。RapidOCR 的默认 ONNX 模型已随 Python wheel 提供，
+因此该命令不会下载模型文件。
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ SUPPORTED_MEDIA_TYPES = {
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Convert image/PDF files through the ARTIFEX RapidOCR adapter."
+        description="通过 ARTIFEX RapidOCR 适配器转换图像/PDF 文件。"
     )
     parser.add_argument(
         "--input",

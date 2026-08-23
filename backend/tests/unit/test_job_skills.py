@@ -11,6 +11,7 @@ from artifex.models.skill import Skill
 from artifex.ontology.job_service import JobService
 from artifex.storage.postgres.job_skills import JobSkillRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
@@ -55,11 +56,13 @@ def test_repository_creates_first_extracted_job_version() -> None:
     session.execute = AsyncMock()
     session.scalar = AsyncMock(side_effect=[job.field, None])
     session.flush = AsyncMock()
+    outbox = MagicMock(spec=OutboxRepository)
 
     version = asyncio.run(
         JobService(
             JobRepository(session),
             session,
+            outbox,
             job_number_generator=FixedJobNumberGenerator(),
         ).create_extracted_job_version(
             job_id=job.job_id,
@@ -93,6 +96,10 @@ def test_repository_creates_first_extracted_job_version() -> None:
     lock_query = session.scalar.await_args.args[0]
     assert lock_query._for_update_arg is not None
     assert job.job_id in lock_query.compile().params.values()
+    outbox.enqueue_job_published.assert_called_once_with(
+        job_id=job.job_id,
+        job_version_id=version.job_version_id,
+    )
 
 
 def test_repository_increments_existing_job_version_under_lock() -> None:

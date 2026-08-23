@@ -68,7 +68,7 @@ def test_load_payload_accepts_frontend_array_and_generates_external_id(
     assert payload.items[0]["external_id"].startswith("jd_")
     assert payload.items[0]["raw_jd"] == "AI Engineer\nBuild AI systems"
     assert "title" not in payload.items[0]
-    assert "company" not in payload.items[0]
+    assert payload.items[0]["company"] == "Example"
 
 
 def test_load_payload_extracts_title_from_raw_text_item(tmp_path: Path) -> None:
@@ -111,7 +111,7 @@ def test_load_payload_extracts_title_from_content_field(tmp_path: Path) -> None:
 
     assert payload.items[0]["external_id"] == "job_001"
     assert payload.items[0]["raw_jd"] == "Data Engineer\nBuild data pipelines.\nUse SQL."
-    assert "company" not in payload.items[0]
+    assert payload.items[0]["company"] == "Example"
 
 
 def test_load_payload_uses_content_as_raw_text_when_title_exists(
@@ -170,7 +170,7 @@ def test_load_payload_composes_raw_text_from_structured_job_export(
     item = payload.items[0]
     assert item["external_id"] == "tencent_001"
     assert item["raw_jd"].startswith("Content Creator\n")
-    assert "company" not in item
+    assert item["company"] == "Tencent"
     assert "location" not in item
     assert item["url"] == "https://join.qq.com/post_detail.html?postid=001"
     assert item["published_at"] == "2026-06-01"

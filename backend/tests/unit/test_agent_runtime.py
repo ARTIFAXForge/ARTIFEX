@@ -17,6 +17,7 @@ from artifex.agent.contracts import (
     SupervisionMode,
     TerminalReason,
 )
+from artifex.agent.errors import ToolNotFoundError
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.progress import PostgresAgentProgressSink
 from artifex.agent.events import (
@@ -33,7 +34,7 @@ from artifex.agent.runtime import (
     PostgresCurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline
-from artifex.agent.tools.jobs import PostgresJobGetHandler
+from artifex.agent.tools.jobs import HybridJobSearchHandler
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
@@ -134,6 +135,10 @@ def _settings(**overrides: object) -> Settings:
         "environment": "production",
         "auth_mode": "required",
         "auth_dev_workspace_id": "ws-1",
+        "agent_websearch_enabled": True,
+        "agent_websearch_provider": "offline",
+        "agent_websearch_timeout_seconds": 8.0,
+        "agent_websearch_duckduckgo_base_url": "https://html.duckduckgo.com/",
     }
     values.update(overrides)
     return cast(Settings, SimpleNamespace(**values))
@@ -526,14 +531,21 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert graph_planner is planner
     assert registry is not F1B_TOOL_REGISTRY
-    assert len(registry) == 5
+    assert len(registry) == 8
     assert registry.resolve("data_sources.create", "1") is not None
     assert registry.resolve("job_postings.import", "1") is not None
     assert registry.resolve("graphs.generate_job", "1") is not None
-    assert isinstance(
-        registry.resolve("jobs.get", "1").handler,
-        PostgresJobGetHandler,
+    assert registry.resolve("emerging_jobs.analyze", "1") is not None
+    assert registry.resolve("web.search", "1") is not None
+    assert (
+        registry.resolve("emerging_jobs.candidates", "1") is not None
     )
+    assert isinstance(
+        registry.resolve("jobs.search", "1").handler,
+        HybridJobSearchHandler,
+    )
+    with pytest.raises(ToolNotFoundError):
+        registry.resolve("jobs.get", "1")
     assert registry.resolve("matching.create_match", "1") is not None
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)

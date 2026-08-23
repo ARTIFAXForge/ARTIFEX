@@ -14,6 +14,7 @@ import yaml
 from artifex.api.routers.extractions import (
     _parse_if_match,
     get_current_extraction,
+    get_current_extraction_evidence,
     get_extraction_revision,
     list_extraction_revisions,
     restore_extraction_revision,
@@ -164,6 +165,41 @@ def test_get_current_extraction_returns_etag_and_snapshot() -> None:
 
     service.get_current = AsyncMock(side_effect=ExtractionNotFoundError("job_1"))
     missing = asyncio.run(get_current_extraction("job_1", service))
+    assert missing.status_code == 404
+    assert json.loads(missing.body)["error"]["code"] == "EXTRACTION_NOT_FOUND"
+
+
+def test_get_current_extraction_evidence_returns_claim_to_original_mapping() -> None:
+    service = MagicMock(spec=ExtractionRevisionService)
+    service.get_current_evidence_claims = AsyncMock(
+        return_value=[
+            {
+                "claim_type": "title",
+                "text": "Python 工程师",
+                "requirement_type": None,
+                "evidence": [
+                    {
+                        "evidence_id": "ev_1",
+                        "segment_id": "seg_title",
+                        "text_span": "Python 工程师",
+                        "source_text": "招聘岗位：Python 工程师",
+                    }
+                ],
+            }
+        ]
+    )
+
+    response = asyncio.run(get_current_extraction_evidence("job_1", service))
+
+    assert response["data"]["claims"][0]["claim_type"] == "title"
+    assert response["data"]["claims"][0]["evidence"][0]["source_text"] == (
+        "招聘岗位：Python 工程师"
+    )
+
+    service.get_current_evidence_claims = AsyncMock(
+        side_effect=ExtractionNotFoundError("job_1")
+    )
+    missing = asyncio.run(get_current_extraction_evidence("job_1", service))
     assert missing.status_code == 404
     assert json.loads(missing.body)["error"]["code"] == "EXTRACTION_NOT_FOUND"
 

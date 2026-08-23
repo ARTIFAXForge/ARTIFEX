@@ -1,4 +1,4 @@
-"""Revalidate a saved Label Studio export against production contracts.
+"""根据生产契约重新验证已保存的 Label Studio 导出结果。
 
 使用方法（在 ``backend/`` 目录执行）::
 

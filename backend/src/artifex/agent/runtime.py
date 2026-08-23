@@ -22,6 +22,7 @@ from artifex.agent.checkpoint import (
     PostgresRunLeaseCheckpointHeadPort,
     RunLeaseFence,
 )
+from artifex.agent.context import ContextMessage, estimate_tokens
 from artifex.agent.action_runtime import PostgresToolActionPort
 from artifex.agent.authorization import (
     permissions_for_role,
@@ -63,10 +64,19 @@ from artifex.agent.query import (
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.tools.emerging_jobs import (
+    EMERGING_ANALYZE_TOOL,
+    EMERGING_CANDIDATES_TOOL,
+    bind_emerging_candidates_tool,
+)
 from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
 from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
-from artifex.agent.tools.jobs import JOB_GET_TOOL, bind_job_get_tool
+from artifex.agent.tools.jobs import JOB_SEARCH_TOOL, bind_job_search_tool
 from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
+from artifex.agent.tools.web_search import (
+    WEB_SEARCH_TOOL,
+    bind_web_search_tool,
+)
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcome,
@@ -95,8 +105,10 @@ from artifex.models.agent_action import (
 )
 from artifex.models.identity import User, Workspace, WorkspaceMembership
 from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.websearch import WebSearchService, build_web_search_service
 
 
 F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
@@ -109,10 +121,13 @@ F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
 F1B_TOOL_REGISTRY = ToolRegistry(
     (
         DATA_SOURCE_CREATE_TOOL,
-        JOB_GET_TOOL,
+        JOB_SEARCH_TOOL,
         JOB_GRAPH_GENERATE_TOOL,
         JOB_POSTINGS_IMPORT_TOOL,
         MATCHING_CREATE_TOOL,
+        EMERGING_ANALYZE_TOOL,
+        EMERGING_CANDIDATES_TOOL,
+        WEB_SEARCH_TOOL,
     ),
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
@@ -208,18 +223,27 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         checkpoint_saver_factory: Callable[[], BaseCheckpointSaver[str]],
         planner: AgentTurnPlanner,
         settings: Settings,
+        neo4j_session_factory: Neo4jSessionFactory | None = None,
+        web_search_service: WebSearchService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._checkpoint_saver_factory = checkpoint_saver_factory
         self._planner = planner
         self._settings = settings
+        self._web_search_service = web_search_service or build_web_search_service(settings)
         self._tool_registry = ToolRegistry(
             (
                 DATA_SOURCE_CREATE_TOOL,
-                bind_job_get_tool(session_factory),
+                bind_job_search_tool(
+                    session_factory,
+                    neo4j_session_factory,
+                ),
                 JOB_GRAPH_GENERATE_TOOL,
                 JOB_POSTINGS_IMPORT_TOOL,
                 MATCHING_CREATE_TOOL,
+                EMERGING_ANALYZE_TOOL,
+                bind_emerging_candidates_tool(session_factory),
+                bind_web_search_tool(self._web_search_service),
             ),
             maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
         )
@@ -232,7 +256,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         exceptions intentionally escape so the Worker can apply retry policy.
         """
 
-        request, authorization = await self._load_attempt_context(claim)
+        request, authorization, context_history = await self._load_attempt_context(claim)
         source_head = _authoritative_head(claim)
         fence = RunLeaseFence(
             workspace_id=claim.workspace_id,
@@ -352,6 +376,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             "checkpoint_config": checkpoint_config,
             "resume": source_head is not None,
             "resume_input": resume_input,
+            "context_history": context_history,
         }
         if resume_decision is not None:
             invoke_arguments["resume_decision"] = resume_decision
@@ -368,7 +393,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
     async def _load_attempt_context(
         self,
         claim: RunLeaseClaim,
-    ) -> tuple[AgentRunRequest, AgentAuthorizationSnapshot]:
+    ) -> tuple[AgentRunRequest, AgentAuthorizationSnapshot, tuple[ContextMessage, ...]]:
         """Read Run, first user message, and current RBAC in one DB snapshot."""
 
         async with self._session_factory() as session:
@@ -383,6 +408,27 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     )
                 run, message, user, workspace, membership = row
                 request = _run_request(run, message, claim)
+                history_rows = (
+                    await session.scalars(
+                        select(AgentMessage)
+                        .where(
+                            AgentMessage.workspace_id == claim.workspace_id,
+                            AgentMessage.session_id == claim.session_id,
+                            AgentMessage.sequence < message.sequence,
+                        )
+                        .order_by(AgentMessage.sequence.asc())
+                    )
+                ).all()
+                context_history = tuple(
+                    _context_message(item)
+                    for item in history_rows
+                    if item.message_type
+                    in (
+                        AgentMessageType.USER_MESSAGE.value,
+                        AgentMessageType.ASSISTANT_MESSAGE.value,
+                        AgentMessageType.SYSTEM_MESSAGE.value,
+                    )
+                )
                 authorization = _authorization_snapshot(
                     run=run,
                     message=message,
@@ -395,7 +441,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 # This is a read-only context transaction.  Closing it before
                 # checkpoint bootstrap is part of the runner contract.
                 await session.rollback()
-                return request, authorization
+                return request, authorization, context_history
             except BaseException:
                 await session.rollback()
                 raise
@@ -627,6 +673,28 @@ def _pending_input_messages_statement(
     )
 
 
+def _context_message(message: AgentMessage) -> ContextMessage:
+    if not isinstance(message.content, dict):
+        raise AgentRuntimeContextError("Persisted Agent context message is invalid")
+    text = message.content.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise AgentRuntimeContextError("Persisted Agent context message has no text")
+    try:
+        role = {
+            AgentMessageRole.USER.value: "user",
+            AgentMessageRole.ASSISTANT.value: "assistant",
+            AgentMessageRole.SYSTEM.value: "system",
+        }[message.role]
+    except KeyError as error:
+        raise AgentRuntimeContextError("Persisted Agent context role is invalid") from error
+    return ContextMessage(
+        sequence=message.sequence,
+        role=role,
+        text=text.strip(),
+        token_count=estimate_tokens(text),
+    )
+
+
 def _run_request(
     run: AgentRun,
     message: AgentMessage,
@@ -716,6 +784,7 @@ def _run_request(
             ),
             user_message=text,
             budget=budget,
+            request_id=message.request_id,
         )
     except (TypeError, ValueError) as error:
         raise AgentRuntimeContextError(

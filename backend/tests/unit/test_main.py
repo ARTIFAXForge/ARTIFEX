@@ -24,6 +24,7 @@ from artifex.identity.bootstrap import (
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.main import _await_worker_shutdown, create_app, lifespan
 
@@ -99,7 +100,23 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
                 "llm": {
                     "status": "ok",
                     "latency_ms": 800,
-                    "model": "example-model",
+                    "profiles": {
+                        "agent": {
+                            "status": "ok",
+                            "latency_ms": 800,
+                            "model": "agent-model",
+                        },
+                        "job": {
+                            "status": "ok",
+                            "latency_ms": 620,
+                            "model": "job-model",
+                        },
+                        "resume": {
+                            "status": "ok",
+                            "latency_ms": 710,
+                            "model": "resume-model",
+                        },
+                    },
                 },
             },
         }
@@ -125,7 +142,23 @@ def test_dependency_health_endpoint_matches_api_contract() -> None:
                 "llm": {
                     "status": "ok",
                     "latency_ms": 800,
-                    "model": "example-model",
+                    "profiles": {
+                        "agent": {
+                            "status": "ok",
+                            "latency_ms": 800,
+                            "model": "agent-model",
+                        },
+                        "job": {
+                            "status": "ok",
+                            "latency_ms": 620,
+                            "model": "job-model",
+                        },
+                        "resume": {
+                            "status": "ok",
+                            "latency_ms": 710,
+                            "model": "resume-model",
+                        },
+                    },
                 },
             },
         },
@@ -374,6 +407,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     graph_projection_worker.run = AsyncMock()
     resume_worker = MagicMock(spec=ResumeWorker)
     resume_worker.run = AsyncMock()
+    status_refresh_worker = MagicMock(spec=StatusRefreshWorker)
+    status_refresh_worker.run = AsyncMock()
     bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
     owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
     owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=bootstrap_credentials)
@@ -393,6 +428,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             graph_sync_worker,
             graph_projection_worker,
             resume_worker,
+            status_refresh_worker,
         ]
     )
     container.close = AsyncMock()
@@ -429,6 +465,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     graph_projection_worker.stop.assert_called_once_with()
     resume_worker.run.assert_awaited_once_with()
     resume_worker.stop.assert_called_once_with()
+    status_refresh_worker.run.assert_awaited_once_with()
+    status_refresh_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
 
@@ -649,6 +687,9 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/auth/sso/{provider}/authorize",
         "/api/v1/auth/sso/{provider}/callback",
         "/api/v1/data-sources",
+        "/api/v1/emerging-jobs/analyze",
+        "/api/v1/emerging-jobs/candidates",
+        "/api/v1/emerging-jobs/candidates/{candidate_id}",
         "/api/v1/fields",
         "/api/v1/fields/{code}",
         "/api/v1/fields/{code}/archive",
@@ -668,7 +709,11 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/jobs",
         "/api/v1/jobs/{job_id}",
         "/api/v1/jobs/{job_id}/archive",
+        "/api/v1/jobs/{job_id}/evolution/analyze",
+        "/api/v1/jobs/{job_id}/evolution/latest",
+        "/api/v1/jobs/{job_id}/evolution/{evolution_id}/approve",
         "/api/v1/jobs/{job_id}/extraction",
+        "/api/v1/jobs/{job_id}/extraction/evidence",
         "/api/v1/jobs/{job_id}/extraction/revisions",
         "/api/v1/jobs/{job_id}/extraction/revisions/{revision_no}",
         "/api/v1/jobs/{job_id}/extraction/revisions/{revision_no}/restore",
@@ -678,6 +723,9 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/matches",
         "/api/v1/matches/{match_id}",
         "/api/v1/organizations",
+        "/api/v1/panorama/jobs",
+        "/api/v1/panorama/overview",
+        "/api/v1/panorama/skills",
         "/api/v1/recommendations",
         "/api/v1/recommendations/{recommendation_id}",
         "/api/v1/resume-skills/{resume_skill_id}/archive",

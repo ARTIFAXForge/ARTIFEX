@@ -9,8 +9,15 @@ from dataclasses import dataclass
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
-from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
-from artifex.models.skill import Skill
+from artifex.models.import_task import ImportTaskItem
+from artifex.models.job import (
+    Job,
+    JobSkillEvidence,
+    JobVersion,
+    JobVersionSkill,
+    JobVersionSource,
+)
+from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_resolver import SkillObservation, SkillProfile
 
 
@@ -166,6 +173,30 @@ class SkillResolutionRepository:
         """Hold the cross-process run lock until this transaction ends."""
         return bool(await self._session.scalar(_TRY_LOCK_SKILL_RESOLUTION_RUN))
 
+    async def skill_ids_for_import_tasks(
+        self,
+        task_ids: Sequence[str],
+    ) -> frozenset[str]:
+        """Return skills touched by job versions sourced from import tasks."""
+        normalized_task_ids = {task_id for task_id in task_ids if task_id}
+        if not normalized_task_ids:
+            return frozenset()
+        skill_ids = await self._session.scalars(
+            select(JobVersionSkill.skill_id)
+            .join(
+                JobVersionSource,
+                JobVersionSource.job_version_id == JobVersionSkill.job_version_id,
+            )
+            .join(
+                ImportTaskItem,
+                ImportTaskItem.raw_posting_id == JobVersionSource.raw_posting_id,
+            )
+            .where(ImportTaskItem.task_id.in_(normalized_task_ids))
+            .distinct()
+            .order_by(JobVersionSkill.skill_id)
+        )
+        return frozenset(str(skill_id) for skill_id in skill_ids.all())
+
     async def load_profiles(
         self,
         skill_ids: Sequence[str] | None = None,
@@ -183,6 +214,20 @@ class SkillResolutionRepository:
         skills = tuple((await self._session.scalars(skill_query)).all())
         if not skills:
             return ()
+
+        alias_rows = (
+            await self._session.execute(
+                select(SkillAlias.skill_id, SkillAlias.alias)
+                .where(
+                    SkillAlias.workspace_id == skills[0].workspace_id,
+                    SkillAlias.skill_id.in_({skill.skill_id for skill in skills}),
+                )
+                .order_by(SkillAlias.skill_id, SkillAlias.alias_id)
+            )
+        ).all()
+        aliases_by_skill_id: dict[str, list[str]] = defaultdict(list)
+        for skill_id, alias in alias_rows:
+            aliases_by_skill_id[str(skill_id)].append(str(alias))
 
         skill_id_set = {skill.skill_id for skill in skills}
         rows = (
@@ -262,6 +307,7 @@ class SkillResolutionRepository:
                 normalized_name=skill.normalized_name,
                 category=skill.category,
                 status=skill.status,
+                aliases=tuple(aliases_by_skill_id.get(skill.skill_id, ())),
                 observations=tuple(observations_by_skill.get(skill.skill_id, ())),
             )
             for skill in skills

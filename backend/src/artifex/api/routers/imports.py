@@ -112,7 +112,7 @@ async def import_job_postings(
                     RawJobPostingCommand(
                         external_id=item.external_id,
                         title=None,
-                        company=None,
+                        company=item.company,
                         location=None,
                         raw_text=item.raw_jd,
                         url=str(item.url) if item.url is not None else None,

@@ -1493,6 +1493,60 @@ def test_wait_for_skill_resolution_outbox_reports_missing_timeout(
     dispose.assert_awaited_once_with()
 
 
+def test_wait_for_graph_outbox_drain_waits_for_skill_merge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    pending = SimpleNamespace(
+        event_id="evt_merge_1",
+        event_type="skill.merged",
+        status="pending",
+        last_error=None,
+    )
+    responses = [(pending,), ()]
+
+    class FakeScalars:
+        def __init__(self, rows: tuple[object, ...]) -> None:
+            self._rows = rows
+
+        def all(self) -> tuple[object, ...]:
+            return self._rows
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalars(self, statement: object) -> FakeScalars:
+            compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+            assert "skill.merged" in compiled
+            assert "outbox_events.status IN ('pending', 'failed')" in compiled
+            return FakeScalars(responses.pop(0))
+
+    dispose = AsyncMock()
+    engine = SimpleNamespace(dispose=dispose)
+    monkeypatch.setattr(tool, "create_postgres_engine", lambda _settings: engine)
+    monkeypatch.setattr(
+        tool,
+        "create_postgres_session_factory",
+        lambda _engine, **_kwargs: FakeSession,
+    )
+
+    result = asyncio.run(
+        tool.wait_for_graph_outbox_drain(
+            object(),
+            timeout_seconds=1,
+            poll_interval=0,
+        )
+    )
+
+    assert result == {"status": "processed", "pending_count": 0}
+    assert responses == []
+    dispose.assert_awaited_once_with()
+
+
 def test_import_attempts_retry_only_failed_items(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1575,7 +1629,7 @@ def test_import_attempts_retry_only_failed_items(
         nonlocal load_calls
         load_calls += 1
         assert successful_tasks == (("task_1", 1), ("task_2", 1))
-        assert resolution_calls == ["task_1", "task_2"]
+        assert resolution_calls == []
         return ("task_1-entity", "task_2-entity")
 
     monkeypatch.setattr(tool, "wait_for_import", fake_wait)
@@ -1608,25 +1662,26 @@ def test_import_attempts_retry_only_failed_items(
     assert [item["failed_count"] for item in result.attempts] == [1, 0]
     assert all(item["duration_seconds"] >= 0 for item in result.attempts)
     assert load_calls == 1
-    assert resolution_calls == ["task_1", "task_2"]
+    assert resolution_calls == []
+    assert result.successful_tasks == (("task_1", 1), ("task_2", 1))
     assert [item["skill_resolution"]["status"] for item in result.attempts] == [
-        "processed",
-        "processed",
+        "background_pending",
+        "background_pending",
     ]
 
 
-def test_import_retry_refreshes_merged_skill_before_publish(
+def test_import_returns_published_entities_before_background_skill_merge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool = load_tool()
     source_skill = tool.ResourceState(
         "skill_source",
-        "draft",
+        "published",
         "沟通表达能力",
     )
     target_skill = tool.ResourceState(
         "skill_target",
-        "draft",
+        "published",
         "沟通能力",
     )
     current_skills = {"job_1": (source_skill,), "job_2": (target_skill,)}
@@ -1696,7 +1751,9 @@ def test_import_retry_refreshes_merged_skill_before_publish(
         successful_tasks: tuple[tuple[str, int], ...],
     ) -> tuple[object, ...]:
         load_calls.append(successful_tasks)
-        assert resolution_calls == ["task_1", "task_2"]
+        assert resolution_calls == (
+            [] if len(load_calls) == 1 else ["task_1", "task_2"]
+        )
         return tuple(
             tool.RunEntities(
                 external_id=f"external_{index}",
@@ -1706,7 +1763,7 @@ def test_import_retry_refreshes_merged_skill_before_publish(
                 job_version_id=f"jobv_{index}",
                 job_version_number=1,
                 job_current_version=1,
-                job_status="draft",
+                job_status="published",
                 skills=current_skills[job_id],
             )
             for index, job_id in enumerate(("job_1", "job_2"), start=1)
@@ -1735,10 +1792,34 @@ def test_import_retry_refreshes_merged_skill_before_publish(
     )
 
     assert load_calls == [(("task_1", 1), ("task_2", 1))]
+    assert resolution_calls == []
+    assert result.entities[0].skills == (source_skill,)
+    assert tool.verify_extraction_auto_published(result.entities) == {
+        "published_job_versions": 2,
+        "published_skills": 2,
+    }
+
+    resolution = asyncio.run(
+        tool.wait_for_skill_resolution_tasks(
+            object(),
+            result.successful_tasks,
+            timeout_seconds=10,
+            poll_interval=0.1,
+        )
+    )
+    final_entities = asyncio.run(
+        fake_load(object(), result.successful_tasks)
+    )
+
+    assert set(resolution) == {"task_1", "task_2"}
+    assert load_calls == [
+        (("task_1", 1), ("task_2", 1)),
+        (("task_1", 1), ("task_2", 1)),
+    ]
     assert current_statuses[source_skill.resource_id] == "archived"
     assert merged_into[source_skill.resource_id] == target_skill.resource_id
-    assert all(entity.skills == (target_skill,) for entity in result.entities)
-    publish_entities, _ = tool.select_publish_entities(result.entities)
+    assert all(entity.skills == (target_skill,) for entity in final_entities)
+    publish_entities, _ = tool.select_publish_entities(final_entities)
     unique_skills = tool.collect_unique_skills(publish_entities)
     assert unique_skills == (target_skill,)
     assert tool.build_skill_metrics(publish_entities) == {

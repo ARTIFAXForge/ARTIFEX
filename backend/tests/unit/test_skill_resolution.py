@@ -73,7 +73,9 @@ def test_repository_loads_one_observation_with_all_evidence_ids() -> None:
             "ev_002",
         ),
     ]
-    session.execute = AsyncMock(return_value=rows)
+    alias_rows = MagicMock()
+    alias_rows.all.return_value = []
+    session.execute = AsyncMock(side_effect=[alias_rows, rows])
 
     profiles = asyncio.run(SkillResolutionRepository(session).load_profiles())
 
@@ -82,7 +84,7 @@ def test_repository_loads_one_observation_with_all_evidence_ids() -> None:
     observation = profiles[0].observations[0]
     assert observation.job_version_id == "jobv_001"
     assert observation.evidence_ids == {"ev_001", "ev_002"}
-    query = session.execute.await_args.args[0]
+    query = session.execute.await_args_list[-1].args[0]
     assert "job_versions.version = jobs.current_version" in str(query)
     assert "jobs.status IN" in str(query)
     assert "job_versions.review_status IN" in str(query)
@@ -100,6 +102,40 @@ def test_repository_returns_early_for_empty_explicit_skill_ids() -> None:
     assert profiles == ()
     session.scalars.assert_not_awaited()
     session.execute.assert_not_awaited()
+
+
+def test_repository_finds_skills_touched_by_import_tasks() -> None:
+    session = MagicMock()
+    result = MagicMock()
+    result.all.return_value = ["skill_excel", "skill_python"]
+    session.scalars = AsyncMock(return_value=result)
+
+    skill_ids = asyncio.run(
+        SkillResolutionRepository(session).skill_ids_for_import_tasks(
+            ["task_2", "task_1", "task_1"]
+        )
+    )
+
+    assert skill_ids == {"skill_excel", "skill_python"}
+    statement = session.scalars.await_args.args[0]
+    compiled = str(statement)
+    assert "job_version_skills" in compiled
+    assert "job_version_sources" in compiled
+    assert "import_task_items" in compiled
+    assert "import_task_items.task_id IN" in compiled
+    assert "DISTINCT" in compiled
+
+
+def test_repository_returns_no_task_skills_without_querying() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock()
+
+    skill_ids = asyncio.run(
+        SkillResolutionRepository(session).skill_ids_for_import_tasks([])
+    )
+
+    assert skill_ids == frozenset()
+    session.scalars.assert_not_awaited()
 
 
 def test_repository_uses_nonblocking_cross_process_run_lock() -> None:

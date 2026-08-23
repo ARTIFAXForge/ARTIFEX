@@ -1,4 +1,4 @@
-"""Back up the configured ARTIFEX PostgreSQL database with ``pg_dump``.
+"""使用 ``pg_dump`` 备份已配置的 ARTIFEX PostgreSQL 数据库。
 
 使用方法（在 ``backend/`` 目录执行）：
 

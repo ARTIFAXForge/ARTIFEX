@@ -4,8 +4,9 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -36,6 +37,7 @@ from artifex.ontology.job_service import (
     JobNumberGenerator,
     JobNotFoundError,
     JobPageResult,
+    JobQualityScoreResult,
     JobService,
     JobSkillInput,
     JobSkillResult,
@@ -50,11 +52,22 @@ from artifex.storage.postgres.jobs import (
     JobSkillRow,
     JobSummaryRow,
 )
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.job_status import (
+    JobStatusRepository,
+    JobTemporalContext,
+)
 
 
 NOW = datetime(2026, 7, 28, 8, 30, tzinfo=UTC)
 LEGACY_FIELD = "artificial_intelligence"
 DYNAMIC_FIELD = "content_operations"
+COMPREHENSIVE_RESULT = json.loads(
+    (
+        Path(__file__).parents[1] / "fixtures/jd_comprehensive_quality_scored.json"
+    ).read_text(encoding="utf-8")
+)
+COMPREHENSIVE_EVALUATION_ID = "jdeval_static_001"
 
 
 class FixedJobNumberGenerator:
@@ -135,6 +148,61 @@ def make_create_request() -> CreateJobRequest:
     )
 
 
+def make_quality_score_result() -> JobQualityScoreResult:
+    scores = COMPREHENSIVE_RESULT["scores"]
+    provenance = COMPREHENSIVE_RESULT["content_provenance"]
+    versions = COMPREHENSIVE_RESULT["versions"]
+    return JobQualityScoreResult(
+        snapshot_evaluation_id=COMPREHENSIVE_EVALUATION_ID,
+        rubric_version=COMPREHENSIVE_RESULT["rubric_version"],
+        schema_version=COMPREHENSIVE_RESULT["schema_version"],
+        score_scope=COMPREHENSIVE_RESULT["score_scope"],
+        score_status=COMPREHENSIVE_RESULT["score_status"],
+        data_record_score=scores["data_record_score"],
+        content_quality_score=scores["content_quality_score"],
+        extraction_evidence_score=scores["extraction_evidence_score"],
+        temporal_score=scores["temporal_score"],
+        content_independence_score=scores["content_independence_score"],
+        jd_snapshot_quality_score=scores["jd_snapshot_quality_score"],
+        jd_overall_score=scores["jd_overall_score"],
+        score_as_of=datetime.fromisoformat(
+            COMPREHENSIVE_RESULT["score_as_of"].replace("Z", "+00:00")
+        ),
+        valid_until=datetime.fromisoformat(
+            COMPREHENSIVE_RESULT["valid_until"].replace("Z", "+00:00")
+        ),
+        status_observation_id=COMPREHENSIVE_RESULT["status"][
+            "status_observation_id"
+        ],
+        observed_status=COMPREHENSIVE_RESULT["status"]["observed_status"],
+        status_observed_at=datetime.fromisoformat(
+            COMPREHENSIVE_RESULT["status"]["status_observed_at"].replace(
+                "Z", "+00:00"
+            )
+        ),
+        status_confidence=COMPREHENSIVE_RESULT["status"]["confidence"],
+        market_freshness_score=COMPREHENSIVE_RESULT["temporal"][
+            "market_freshness_score"
+        ],
+        temporal_basis=COMPREHENSIVE_RESULT["temporal"]["basis"],
+        current_active_count_eligible=COMPREHENSIVE_RESULT["status"][
+            "current_active_count_eligible"
+        ],
+        missing_dimensions=tuple(COMPREHENSIVE_RESULT["missing_dimensions"]),
+        corpus_scope=provenance["corpus_scope"],
+        corpus_snapshot_id=provenance["corpus_snapshot_id"],
+        corpus_record_count=provenance["corpus_record_count"],
+        candidate_recall_mode=provenance["candidate_recall_mode"],
+        embedding_model=provenance["embedding_model"],
+        embedding_dimension=provenance["embedding_dimension"],
+        score_policy_version=versions["score_policy_version"],
+        temporal_policy_version=versions["temporal_policy_version"],
+        provenance_detector_version=versions["provenance_detector_version"],
+        projection_version=versions["projection_version"],
+        embedding_model_version=versions["embedding_model_version"],
+    )
+
+
 def test_job_number_generator_formats_database_sequence_value() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalar = AsyncMock(return_value=123)
@@ -199,6 +267,7 @@ def make_detail_result() -> JobDetailResult:
         preferred_skills=[],
         created_at=NOW,
         updated_at=NOW,
+        quality_scores=make_quality_score_result(),
     )
 
 
@@ -278,6 +347,39 @@ def test_service_maps_repository_skill_row() -> None:
 
 def test_service_get_detail_maps_skills_and_child_lists() -> None:
     repository = MagicMock(spec=JobRepository)
+    quality_repository = MagicMock(spec=JobQualityEvaluationRepository)
+    quality_repository.get_latest_for_job_version = AsyncMock(
+        return_value=SimpleNamespace(
+            evaluation_id=COMPREHENSIVE_EVALUATION_ID,
+            raw_posting_id="raw_job_001",
+            evaluation_result=COMPREHENSIVE_RESULT,
+        )
+    )
+    status_repository = MagicMock(spec=JobStatusRepository)
+    status_repository.get_temporal_context = AsyncMock(
+        return_value=JobTemporalContext(
+            raw_posting_id="raw_job_001",
+            published_at=datetime(2026, 8, 19, 8, tzinfo=UTC),
+            collected_at=datetime(2026, 8, 21, 8, tzinfo=UTC),
+            source_type="job_board",
+            latest_observation=SimpleNamespace(
+                observation_id=COMPREHENSIVE_RESULT["status"][
+                    "status_observation_id"
+                ],
+                observed_status=COMPREHENSIVE_RESULT["status"][
+                    "observed_status"
+                ],
+                observed_at=datetime.fromisoformat(
+                    COMPREHENSIVE_RESULT["status"]["status_observed_at"].replace(
+                        "Z", "+00:00"
+                    )
+                ),
+                confidence=Decimal(
+                    str(COMPREHENSIVE_RESULT["status"]["confidence"])
+                ),
+            ),
+        )
+    )
     version = SimpleNamespace(
         job_version_id="jv_ai_platform_2",
         job_name="AI 平台工程师",
@@ -319,9 +421,19 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         return_value=JobDetailRow(job=job, version=version)
     )
 
-    result = asyncio.run(
-        JobService(repository, MagicMock()).get_detail("job_ai_platform")
+    query_as_of = datetime.fromisoformat(
+        COMPREHENSIVE_RESULT["score_as_of"].replace("Z", "+00:00")
     )
+    with patch("artifex.ontology.job_service.datetime") as clock:
+        clock.now.return_value = query_as_of
+        result = asyncio.run(
+            JobService(
+                repository,
+                MagicMock(),
+                quality_evaluation_repository=quality_repository,
+                status_repository=status_repository,
+            ).get_detail("job_ai_platform")
+        )
 
     assert result.version == 2
     assert result.job_number == "JOB-000001"
@@ -335,6 +447,11 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.required_skills[0].evidence_ids == ["evidence_python"]
     assert result.preferred_skills[0].skill_name == ""
     assert result.preferred_skills[0].evidence_ids == ["evidence_communication"]
+    assert result.quality_scores == make_quality_score_result()
+    quality_repository.get_latest_for_job_version.assert_awaited_once_with(
+        "jv_ai_platform_2"
+    )
+    status_repository.get_temporal_context.assert_awaited_once()
 
 
 def test_service_get_detail_rejects_unknown_job() -> None:
@@ -910,6 +1027,11 @@ def test_get_job_endpoint_returns_complete_detail() -> None:
         "evidence_ids": ["evidence_python"],
     }
     assert result["data"]["created_at"] == "2026-07-28T08:30:00Z"
+    assert result["data"]["quality_scores"]["rubric_version"] == (
+        "jd_comprehensive_rubric_v3.0"
+    )
+    assert "jd_quality_score" not in result["data"]["quality_scores"]
+    assert result["data"]["quality_scores"]["jd_overall_score"] == 92.8
 
 
 def test_get_job_endpoint_maps_missing_job() -> None:

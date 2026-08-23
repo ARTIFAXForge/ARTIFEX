@@ -885,6 +885,18 @@ class RunControlService:
             return replay
         status = AgentRunStatus(run.status)
         if status in {AgentRunStatus.CANCELLING, AgentRunStatus.CANCELLED}:
+            # A fresh cancellation command may be the first request that sees
+            # a row left by an older runtime. Repair the durable Action state
+            # while the same Run/Supervision locks are still held.
+            invalidated_action_ids = (
+                await self._repository.invalidate_waiting_actions_for_run(
+                    workspace_id=command.workspace_id,
+                    run_id=run.run_id,
+                    now=datetime.now(UTC),
+                )
+            )
+            if invalidated_action_ids:
+                await self._repository.flush()
             return await self._record_control_noop(
                 run=run,
                 supervision=supervision,
@@ -899,20 +911,37 @@ class RunControlService:
             raise AgentRunConflictError(f"不能取消 {status.value} Run")
 
         if status is AgentRunStatus.RUNNING:
+            now = datetime.now(UTC)
+            invalidated_action_ids = (
+                await self._repository.invalidate_waiting_actions_for_run(
+                    workspace_id=command.workspace_id,
+                    run_id=run.run_id,
+                    now=now,
+                )
+            )
             run.status = AgentRunStatus.CANCELLING.value
-            run.next_attempt_at = datetime.now(UTC)
+            run.next_attempt_at = now
             result = await self._record_control_event(
                 run=run,
                 supervision=supervision,
                 command=command,
                 event_type=AgentRunEventType.RUN_CANCEL_REQUESTED,
                 command_type=AgentControlCommand.CANCEL,
+                now=now,
+                invalidated_action_ids=invalidated_action_ids,
             )
             self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
             await self._repository.flush()
             return result
 
         now = datetime.now(UTC)
+        invalidated_action_ids = (
+            await self._repository.invalidate_waiting_actions_for_run(
+                workspace_id=command.workspace_id,
+                run_id=run.run_id,
+                now=now,
+            )
+        )
         run.status = AgentRunStatus.CANCELLED.value
         run.next_attempt_at = None
         run.terminal_reason = AgentRunStatus.CANCELLED.value
@@ -930,6 +959,7 @@ class RunControlService:
             event_type=AgentRunEventType.RUN_CANCELLED,
             command_type=AgentControlCommand.CANCEL,
             now=now,
+            invalidated_action_ids=invalidated_action_ids,
         )
 
     async def _replay_control_receipt(
@@ -1002,6 +1032,7 @@ class RunControlService:
         event_type: AgentRunEventType,
         command_type: AgentControlCommand,
         now: datetime | None = None,
+        invalidated_action_ids: tuple[str, ...] = (),
     ) -> AgentRunSnapshot:
         occurred_at = now or datetime.now(UTC)
         run.state_version += 1
@@ -1009,7 +1040,11 @@ class RunControlService:
         run.updated_at = occurred_at
         supervision.command_sequence += 1
         supervision.updated_at = occurred_at
-        payload = _control_event_payload(run, command.reason)
+        payload = _control_event_payload(
+            run,
+            command.reason,
+            invalidated_action_ids=invalidated_action_ids,
+        )
         event_id = _new_id("agevt")
         event_hash = agent_run_event_hash(
             event_id=event_id,
@@ -1183,6 +1218,8 @@ def _create_run_request_digest(command: CreateAgentRunCommand) -> str:
 def _control_event_payload(
     run: AgentRun,
     reason: str | None,
+    *,
+    invalidated_action_ids: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "status": run.status,
@@ -1190,6 +1227,8 @@ def _control_event_payload(
     }
     if reason is not None:
         payload["reason_digest"] = canonical_digest(_CONTROL_REASON_DOMAIN, reason)
+    if invalidated_action_ids:
+        payload["invalidated_action_ids"] = list(invalidated_action_ids)
     return payload
 
 

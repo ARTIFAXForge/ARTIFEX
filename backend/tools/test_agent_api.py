@@ -93,6 +93,9 @@ EXPECTED_AGENT_OPERATIONS = {
 AGENT_EVENT_TYPES = {
     "run.created",
     "run.started",
+    "run.progress",
+    "run.tool_called",
+    "run.tool_result",
     "run.retry_scheduled",
     "run.input_requested",
     "run.input_received",
@@ -109,6 +112,7 @@ AGENT_EVENT_TYPES = {
     "run.completed",
     "run.failed",
     "run.manual_repair",
+    "run.manual_repair_summary",
 }
 TERMINAL_STATUSES = {"completed", "failed", "manual_repair", "cancelled"}
 
@@ -1185,6 +1189,14 @@ class AgentApiSmoke:
         if not isinstance(run_id, str):
             return
 
+        if self.args.exercise_worker:
+            await self.exercise_worker(run_id)
+        else:
+            self.skip(
+                "Agent Worker claims Run",
+                "not requested; add --exercise-worker to wait for run.started or a terminal boundary",
+            )
+
         _, duplicate_payload = await self.expect_status(
             "create run idempotent retry",
             "POST",
@@ -1427,6 +1439,82 @@ class AgentApiSmoke:
             )
 
         await self.test_controls(run_id)
+
+    async def exercise_worker(self, run_id: str) -> None:
+        """Prove that the live Agent Worker claimed the newly created Run."""
+
+        deadline = time.monotonic() + self.args.worker_wait_seconds
+        seen_event_types: set[str] = set()
+        latest_status: str | None = None
+        while time.monotonic() < deadline:
+            snapshot_response = await self.request(
+                "GET",
+                f"/agent/runs/{run_id}",
+            )
+            if snapshot_response is None:
+                self.record(
+                    "Agent Worker claims Run",
+                    "fail",
+                    self.last_request_error or "Run snapshot request failed",
+                )
+                return
+            if snapshot_response.status_code != 200:
+                self.record(
+                    "Agent Worker claims Run",
+                    "fail",
+                    f"GET /agent/runs/{run_id} -> {snapshot_response.status_code}",
+                )
+                return
+            snapshot_payload = self.response_body(snapshot_response)
+            latest_status = self._data(snapshot_payload).get("status")
+
+            events_response = await self.request(
+                "GET",
+                f"/agent/runs/{run_id}/events",
+                params={"after_sequence": 0, "limit": 200},
+            )
+            if events_response is None:
+                self.record(
+                    "Agent Worker claims Run",
+                    "fail",
+                    self.last_request_error or "Run event request failed",
+                )
+                return
+            if events_response.status_code != 200:
+                self.record(
+                    "Agent Worker claims Run",
+                    "fail",
+                    f"GET /agent/runs/{run_id}/events -> {events_response.status_code}",
+                )
+                return
+            events_payload = self.response_body(events_response)
+            event_items = self._data(events_payload).get("items", [])
+            seen_event_types.update(
+                event.get("event_type")
+                for event in event_items
+                if isinstance(event, dict) and isinstance(event.get("event_type"), str)
+            )
+            if "run.started" in seen_event_types:
+                self.verify(
+                    "Agent Worker claims Run",
+                    True,
+                    f"status={latest_status}, events={sorted(seen_event_types)}",
+                )
+                return
+            if latest_status in TERMINAL_STATUSES:
+                self.record(
+                    "Agent Worker claims Run",
+                    "fail",
+                    f"terminal status={latest_status} without run.started; events={sorted(seen_event_types)}",
+                )
+                return
+            await asyncio.sleep(self.args.poll_interval)
+
+        self.record(
+            "Agent Worker claims Run",
+            "fail",
+            f"run.started not observed within {self.args.worker_wait_seconds:.1f}s; status={latest_status}, events={sorted(seen_event_types)}",
+        )
 
     async def exercise_structured_input(self, session_id: str, run_id: str) -> None:
         deadline = time.monotonic() + self.args.wait_seconds
@@ -1777,6 +1865,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--poll-interval", type=float, default=2.0)
     parser.add_argument("--wait-seconds", type=float, default=120.0)
     parser.add_argument(
+        "--worker-wait-seconds",
+        type=float,
+        default=30.0,
+        help="wait window for the live Worker to publish run.started (default: %(default)s)",
+    )
+    parser.add_argument(
         "--exercise-heartbeat",
         action="store_true",
         help="wait for and validate the 30s WebSocket heartbeat frame",
@@ -1814,6 +1908,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="with --write, wait for input_request and submit an answer",
     )
+    parser.add_argument(
+        "--exercise-worker",
+        action="store_true",
+        help="with --write, wait for the live Worker to claim the Run",
+    )
     args = parser.parse_args()
     if args.write and not args.confirm_write:
         parser.error("--write requires --confirm-write because it creates persistent data")
@@ -1823,6 +1922,7 @@ def parse_args() -> argparse.Namespace:
         args.timeout <= 0
         or args.poll_interval <= 0
         or args.wait_seconds <= 0
+        or args.worker_wait_seconds <= 0
         or args.max_pages <= 0
         or args.heartbeat_wait <= 0
     ):

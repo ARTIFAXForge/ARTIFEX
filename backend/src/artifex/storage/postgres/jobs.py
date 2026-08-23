@@ -3,12 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, case, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from artifex.models.enums import (
     JobLevel,
+    RequirementType,
     ReviewStatus,
     get_skill_category_display_name,
 )
@@ -20,6 +21,10 @@ from artifex.models.job import (
     JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
+)
+from artifex.models.graph_projection import (
+    GraphProjectionState,
+    GraphProjectionStatus,
 )
 from artifex.models.occupation_field import OccupationField
 from artifex.models.skill import Skill, SkillAlias
@@ -61,6 +66,41 @@ class JobSkillRow:
     weight: Decimal
     confidence: Decimal
     evidence_ids: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class JobSearchCandidateRow:
+    job_id: str
+    job_version_id: str
+    job_number: str
+    job_name: str
+    normalized_name: str
+    field: str
+    field_name: str
+    level: str
+    status: str
+    version: int
+    definition: str
+    confidence: float
+    updated_at: object
+
+
+@dataclass(frozen=True, slots=True)
+class JobSearchSkillRow:
+    job_version_id: str
+    skill_id: str
+    skill_name: str
+    requirement_type: str
+    weight: float
+    confidence: float
+    total_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class JobSearchTextRow:
+    job_version_id: str
+    content: str
+    total_count: int
 
 
 class JobRepository:
@@ -128,6 +168,362 @@ class JobRepository:
 
         return rows, int(total or 0)
 
+    async def get_active_skills_by_ids(
+        self,
+        skill_ids: tuple[str, ...],
+    ) -> dict[str, Skill]:
+        if not skill_ids:
+            return {}
+        rows = (
+            await self._session.scalars(
+                select(Skill).where(
+                    Skill.skill_id.in_(skill_ids),
+                    Skill.status != ReviewStatus.ARCHIVED.value,
+                )
+            )
+        ).all()
+        return {row.skill_id: row for row in rows}
+
+    async def get_active_field_codes(
+        self,
+        field_codes: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        if not field_codes:
+            return ()
+        rows = await self._session.scalars(
+            select(OccupationField.code)
+            .where(
+                OccupationField.code.in_(field_codes),
+                OccupationField.status != ReviewStatus.ARCHIVED.value,
+            )
+            .order_by(OccupationField.code)
+        )
+        return tuple(rows.all())
+
+    async def find_active_field_codes(self, query: str) -> tuple[str, ...]:
+        pattern = f"%{_escape_like(query)}%"
+        rows = await self._session.scalars(
+            select(OccupationField.code)
+            .where(
+                OccupationField.status != ReviewStatus.ARCHIVED.value,
+                or_(
+                    OccupationField.code.ilike(pattern, escape="\\"),
+                    OccupationField.display_name.ilike(pattern, escape="\\"),
+                ),
+            )
+            .order_by(OccupationField.code)
+        )
+        return tuple(rows.all())
+
+    async def published_graph_is_complete(self) -> bool:
+        """Return true only when every published Job head has a synced graph."""
+
+        stale_job = (
+            select(Job.job_id)
+            .join(
+                JobVersion,
+                and_(
+                    JobVersion.job_id == Job.job_id,
+                    JobVersion.version == Job.published_version,
+                ),
+            )
+            .outerjoin(
+                GraphProjectionState,
+                and_(
+                    GraphProjectionState.workspace_id == Job.workspace_id,
+                    GraphProjectionState.resource_type == "job",
+                    GraphProjectionState.resource_id == Job.job_id,
+                ),
+            )
+            .where(
+                Job.status == ReviewStatus.PUBLISHED.value,
+                Job.published_version.is_not(None),
+                JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+                or_(
+                    GraphProjectionState.state_id.is_(None),
+                    GraphProjectionState.status != GraphProjectionStatus.SYNCED.value,
+                    GraphProjectionState.synced_revision_no
+                    != GraphProjectionState.desired_revision_no,
+                    GraphProjectionState.desired_revision_id.is_(None),
+                    GraphProjectionState.desired_revision_id
+                    != JobVersion.job_version_id,
+                ),
+            )
+            .limit(1)
+        )
+        return (await self._session.scalar(stale_job)) is None
+
+    async def search_published_candidates(
+        self,
+        *,
+        job_ids: tuple[str, ...],
+        normalized_name_query: str | None,
+        field_codes: tuple[str, ...],
+        levels: tuple[str, ...],
+        skill_ids: tuple[str, ...],
+        skill_match: str,
+        skill_requirement: str,
+        limit: int,
+        candidate_pairs: tuple[tuple[str, str], ...] | None = None,
+    ) -> list[JobSearchCandidateRow]:
+        """Search published heads without COUNT/OFFSET or per-row loading."""
+
+        if candidate_pairs == ():
+            return []
+
+        filters = [
+            Job.status == ReviewStatus.PUBLISHED.value,
+            Job.published_version.is_not(None),
+            JobVersion.version == Job.published_version,
+            JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+        ]
+        if candidate_pairs is not None:
+            filters.append(
+                tuple_(Job.job_id, JobVersion.job_version_id).in_(candidate_pairs)
+            )
+        if job_ids:
+            filters.append(Job.job_id.in_(job_ids))
+        if normalized_name_query is not None:
+            pattern = f"%{_escape_like(normalized_name_query)}%"
+            name_matches = (
+                select(Job.job_id.label("job_id"))
+                .where(Job.normalized_name.ilike(pattern, escape="\\"))
+                .union(
+                    select(JobVersion.job_id.label("job_id")).where(
+                        JobVersion.job_name.ilike(pattern, escape="\\")
+                    )
+                )
+                .cte("job_name_matches")
+                .prefix_with("MATERIALIZED", dialect="postgresql")
+            )
+            filters.append(Job.job_id.in_(select(name_matches.c.job_id)))
+        if field_codes:
+            filters.append(Job.field.in_(field_codes))
+        if levels:
+            filters.append(Job.level.in_(levels))
+        if skill_ids:
+            skill_filters = [JobVersionSkill.skill_id.in_(skill_ids)]
+            if skill_requirement != "any":
+                skill_filters.append(
+                    JobVersionSkill.requirement_type == skill_requirement
+                )
+            eligible_versions = (
+                select(JobVersionSkill.job_version_id)
+                .where(*skill_filters)
+                .group_by(JobVersionSkill.job_version_id)
+            )
+            if skill_match == "all":
+                eligible_versions = eligible_versions.having(
+                    func.count(func.distinct(JobVersionSkill.skill_id))
+                    == len(skill_ids)
+                )
+            filters.append(JobVersion.job_version_id.in_(eligible_versions))
+
+        ordering = [
+            JobVersion.published_at.desc().nullslast(),
+            Job.job_id,
+        ]
+        if normalized_name_query is not None:
+            prefix = f"{_escape_like(normalized_name_query)}%"
+            name_rank = case(
+                (Job.normalized_name == normalized_name_query, 0),
+                (
+                    Job.normalized_name.ilike(prefix, escape="\\"),
+                    1,
+                ),
+                else_=2,
+            )
+            ordering.insert(0, name_rank)
+        statement = (
+            select(
+                Job.job_id.label("job_id"),
+                JobVersion.job_version_id.label("job_version_id"),
+                Job.job_number.label("job_number"),
+                JobVersion.job_name.label("job_name"),
+                Job.normalized_name.label("normalized_name"),
+                Job.field.label("field"),
+                OccupationField.display_name.label("field_name"),
+                Job.level.label("level"),
+                Job.status.label("status"),
+                JobVersion.version.label("version"),
+                JobVersion.definition.label("definition"),
+                JobVersion.confidence.label("confidence"),
+                Job.updated_at.label("updated_at"),
+            )
+            .join(JobVersion, JobVersion.job_id == Job.job_id)
+            .outerjoin(
+                OccupationField,
+                and_(
+                    OccupationField.workspace_id == Job.workspace_id,
+                    OccupationField.code == Job.field,
+                ),
+            )
+            .where(*filters)
+            .order_by(*ordering)
+            .limit(limit)
+        )
+        mappings = (await self._session.execute(statement)).mappings().all()
+        return [
+            JobSearchCandidateRow(
+                job_id=str(row["job_id"]),
+                job_version_id=str(row["job_version_id"]),
+                job_number=str(row["job_number"]),
+                job_name=str(row["job_name"]),
+                normalized_name=str(row["normalized_name"]),
+                field=str(row["field"]),
+                field_name=str(row["field_name"] or row["field"]),
+                level=str(row["level"]),
+                status=str(row["status"]),
+                version=int(row["version"]),
+                definition=str(row["definition"]),
+                confidence=float(row["confidence"]),
+                updated_at=row["updated_at"],
+            )
+            for row in mappings
+        ]
+
+    async def list_search_skills(
+        self,
+        job_version_ids: tuple[str, ...],
+        *,
+        per_job_limit: int,
+    ) -> tuple[JobSearchSkillRow, ...]:
+        if not job_version_ids:
+            return ()
+        requirement_rank = case(
+            (
+                JobVersionSkill.requirement_type == RequirementType.REQUIRED.value,
+                0,
+            ),
+            else_=1,
+        )
+        ranked = (
+            select(
+                JobVersionSkill.job_version_id.label("job_version_id"),
+                JobVersionSkill.skill_id.label("skill_id"),
+                Skill.name.label("skill_name"),
+                JobVersionSkill.requirement_type.label("requirement_type"),
+                JobVersionSkill.weight.label("weight"),
+                JobVersionSkill.confidence.label("confidence"),
+                func.row_number()
+                .over(
+                    partition_by=JobVersionSkill.job_version_id,
+                    order_by=(
+                        requirement_rank,
+                        JobVersionSkill.weight.desc(),
+                        Skill.normalized_name,
+                        Skill.skill_id,
+                    ),
+                )
+                .label("position"),
+                func.count()
+                .over(partition_by=JobVersionSkill.job_version_id)
+                .label("total_count"),
+            )
+            .join(Skill, Skill.skill_id == JobVersionSkill.skill_id)
+            .where(JobVersionSkill.job_version_id.in_(job_version_ids))
+            .subquery()
+        )
+        rows = (
+            (
+                await self._session.execute(
+                    select(ranked)
+                    .where(ranked.c.position <= per_job_limit)
+                    .order_by(ranked.c.job_version_id, ranked.c.position)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        return tuple(
+            JobSearchSkillRow(
+                job_version_id=str(row["job_version_id"]),
+                skill_id=str(row["skill_id"]),
+                skill_name=str(row["skill_name"]),
+                requirement_type=str(row["requirement_type"]),
+                weight=float(row["weight"]),
+                confidence=float(row["confidence"]),
+                total_count=int(row["total_count"]),
+            )
+            for row in rows
+        )
+
+    async def list_search_responsibilities(
+        self,
+        job_version_ids: tuple[str, ...],
+        *,
+        per_job_limit: int,
+    ) -> tuple[JobSearchTextRow, ...]:
+        return await self._list_search_text(
+            JobResponsibility,
+            JobResponsibility.content,
+            JobResponsibility.sort_order,
+            job_version_ids,
+            per_job_limit=per_job_limit,
+        )
+
+    async def list_search_scenarios(
+        self,
+        job_version_ids: tuple[str, ...],
+        *,
+        per_job_limit: int,
+    ) -> tuple[JobSearchTextRow, ...]:
+        return await self._list_search_text(
+            JobScenario,
+            JobScenario.content,
+            JobScenario.sort_order,
+            job_version_ids,
+            per_job_limit=per_job_limit,
+        )
+
+    async def _list_search_text(
+        self,
+        model,
+        content_column,
+        sort_column,
+        job_version_ids: tuple[str, ...],
+        *,
+        per_job_limit: int,
+    ) -> tuple[JobSearchTextRow, ...]:
+        if not job_version_ids:
+            return ()
+        ranked = (
+            select(
+                model.job_version_id.label("job_version_id"),
+                content_column.label("content"),
+                func.row_number()
+                .over(
+                    partition_by=model.job_version_id,
+                    order_by=(sort_column, content_column),
+                )
+                .label("position"),
+                func.count()
+                .over(partition_by=model.job_version_id)
+                .label("total_count"),
+            )
+            .where(model.job_version_id.in_(job_version_ids))
+            .subquery()
+        )
+        rows = (
+            (
+                await self._session.execute(
+                    select(ranked)
+                    .where(ranked.c.position <= per_job_limit)
+                    .order_by(ranked.c.job_version_id, ranked.c.position)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        return tuple(
+            JobSearchTextRow(
+                job_version_id=str(row["job_version_id"]),
+                content=str(row["content"]),
+                total_count=int(row["total_count"]),
+            )
+            for row in rows
+        )
+
     async def lock_job_identity(self, job_id: str) -> None:
         """Serialize creation/versioning for one workspace-scoped Job identity."""
         workspace_id = get_workspace_scope(self._session)
@@ -137,15 +533,11 @@ class JobRepository:
         )
 
     async def get_by_id(self, job_id: str) -> Job | None:
-        return await self._session.scalar(
-            select(Job).where(Job.job_id == job_id)
-        )
+        return await self._session.scalar(select(Job).where(Job.job_id == job_id))
 
     async def get_by_id_for_update(self, job_id: str) -> Job | None:
         return await self._session.scalar(
-            select(Job)
-            .where(Job.job_id == job_id)
-            .with_for_update()
+            select(Job).where(Job.job_id == job_id).with_for_update()
         )
 
     async def get_current_version(self, job_id: str) -> JobVersion | None:
@@ -282,10 +674,12 @@ class JobRepository:
         if not skill_ids:
             return []
         result = await self._session.scalars(
-            select(Skill.skill_id).where(
+            select(Skill.skill_id)
+            .where(
                 Skill.skill_id.in_(skill_ids),
                 Skill.status != ReviewStatus.ARCHIVED.value,
-            ).with_for_update()
+            )
+            .with_for_update()
         )
         return list(result.all())
 
@@ -378,4 +772,16 @@ class JobRepository:
         await self._session.flush()
 
 
-__all__ = ["JobDetailRow", "JobRepository", "JobSkillRow", "JobSummaryRow"]
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+__all__ = [
+    "JobDetailRow",
+    "JobRepository",
+    "JobSearchCandidateRow",
+    "JobSearchSkillRow",
+    "JobSearchTextRow",
+    "JobSkillRow",
+    "JobSummaryRow",
+]

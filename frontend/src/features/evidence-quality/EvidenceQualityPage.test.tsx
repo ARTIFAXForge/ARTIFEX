@@ -39,7 +39,12 @@ describe('EvidenceQualityPage', () => {
       />,
     )
 
-    expect(await screen.findByRole('heading', { name: 'AI 应用工程师的证据质量' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'AI 应用工程师的 JD 评分' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'JD 综合评分' })).toBeVisible()
+    expect(screen.getByText('91 分')).toBeVisible()
+    expect(screen.getByText('数据记录')).toBeVisible()
+    expect(screen.getByText('内容独立性')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '证据对照' })).toBeVisible()
     expect(screen.getByText('68 分')).toBeVisible()
     expect(screen.getByText(/策略质量分，不是真值概率或正确率/)).toBeVisible()
     expect(screen.getByText('semantic_verification=not_assessed')).toBeVisible()
@@ -76,12 +81,70 @@ describe('EvidenceQualityPage', () => {
     expect(screen.getByText('不安全来源文本')).toBeVisible()
     expect(screen.queryByRole('link', { name: '不安全来源文本' })).toBeNull()
 
-    const evidenceDisclosures = screen.getAllByText(/核对证据片段与来源组/)
+    const evidenceDisclosures = screen.getAllByText(/查看证据原文与来源定位/)
     expect(evidenceDisclosures).toHaveLength(2)
     await user.click(evidenceDisclosures[1] as HTMLElement)
-    expect(screen.getByText('熟悉 Python，有大模型应用开发经验。')).toBeVisible()
+    expect(screen.getAllByText('熟悉 Python，有大模型应用开发经验。').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText(/seg_python_missing/).length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText(/group_preview_a/).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('pairs fallback claims with original evidence without exposing source metadata or ids', async () => {
+    const fallbackEvidence = {
+      ...evidenceQualityReportFixture.evidence_excerpts[0],
+      evidence_id: 'ev_fallback_original',
+      segment_id: 'seg_fallback_original',
+      text_span: '清洗后的片段不应单独展示',
+      source_text: '这是需要展示的证据原文。',
+      source_name: 'OfferIO JD XLSX sample 40 company 20260822',
+      source_type: 'public_dataset' as const,
+    }
+    const fallbackReport: EvidenceQualityReport = {
+      ...evidenceQualityReportFixture,
+      report_mode: 'job_detail_fallback',
+      job_name: '证据对应测试岗位',
+      claim_support: [
+        {
+          ...evidenceQualityReportFixture.claim_support[0],
+          claim_id: 'fallback_title_claim',
+          claim_type: 'title',
+          text: '证据对应测试岗位',
+          referenced_segment_ids: ['seg_fallback_original'],
+          valid_segment_ids: ['seg_fallback_original'],
+          referenced_evidence_count: 1,
+          valid_evidence_count: 1,
+        },
+        {
+          ...evidenceQualityReportFixture.claim_support[1],
+          claim_id: 'fallback_skill_claim',
+          claim_type: 'skill',
+          text: 'Python',
+          requirement_type: 'required',
+          referenced_segment_ids: ['seg_fallback_original'],
+          valid_segment_ids: ['seg_fallback_original'],
+          referenced_evidence_count: 1,
+          valid_evidence_count: 1,
+        },
+      ],
+      evidence_excerpts: [fallbackEvidence],
+      sources: [],
+      findings: [],
+    }
+    mockedGetJobEvidenceQuality.mockResolvedValue(fallbackReport)
+
+    render(<EvidenceQualityPage jobId="job_fallback" onBack={() => undefined} />)
+
+    expect(await screen.findByRole('heading', { name: '证据对应测试岗位的 JD 评分' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '证据原文' })).toBeVisible()
+    expect(screen.getByText('岗位标题')).toBeVisible()
+    expect(screen.getByText('技能事实')).toBeVisible()
+    expect(screen.getAllByText('这是需要展示的证据原文。')).toHaveLength(2)
+    expect(screen.queryByText('清洗后的片段不应单独展示')).toBeNull()
+    expect(screen.queryByText('OfferIO JD XLSX sample 40 company 20260822')).toBeNull()
+    expect(screen.queryByText('job_detail_fallback')).toBeNull()
+    expect(screen.queryByText('来源台账')).toBeNull()
+    expect(screen.queryByText('问题与行动建议')).toBeNull()
+    expect(screen.queryByText('策略说明')).toBeNull()
   })
 
   it('keeps no-source, no-claim and unassessed states explicit', async () => {
@@ -148,8 +211,8 @@ describe('EvidenceQualityPage', () => {
   })
 
   it.each([
-    [404, 'JOB_NOT_FOUND', '未找到证据质量成果'],
-    [403, 'HTTP_403', '无权查看证据质量'],
+    [404, 'JOB_NOT_FOUND', '未找到 JD 评分'],
+    [403, 'HTTP_403', '无权查看 JD 评分'],
   ] as const)('renders non-retryable %i errors', async (status, code, title) => {
     mockedGetJobEvidenceQuality.mockRejectedValue(
       new ApiRequestError(status, code, 'request failed'),
@@ -172,9 +235,9 @@ describe('EvidenceQualityPage', () => {
 
     render(<EvidenceQualityPage jobId="job_retry" onBack={() => undefined} />)
 
-    expect(await screen.findByText('证据质量服务暂不可用')).toBeVisible()
+    expect(await screen.findByText('JD 评分服务暂不可用')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '重新加载' }))
-    expect(await screen.findByRole('heading', { name: 'AI 应用工程师的证据质量' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'AI 应用工程师的 JD 评分' })).toBeVisible()
     expect(mockedGetJobEvidenceQuality).toHaveBeenCalledTimes(2)
   })
 
@@ -196,7 +259,7 @@ describe('EvidenceQualityPage', () => {
       job_id: 'job_second',
       job_name: '新岗位',
     })
-    expect(await screen.findByRole('heading', { name: '新岗位的证据质量' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '新岗位的 JD 评分' })).toBeVisible()
     first.resolve({
       ...evidenceQualityReportFixture,
       job_id: 'job_first',
@@ -205,7 +268,7 @@ describe('EvidenceQualityPage', () => {
 
     await waitFor(() => {
       expect(signals[0]?.aborted).toBe(true)
-      expect(screen.queryByRole('heading', { name: '旧岗位的证据质量' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: '旧岗位的 JD 评分' })).toBeNull()
     })
   })
 })

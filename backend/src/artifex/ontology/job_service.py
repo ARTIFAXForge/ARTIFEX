@@ -10,6 +10,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.evaluation.job_comprehensive_quality import (
+    JobComprehensiveEvaluationResult,
+    JobQualityScoreSummary,
+    summarize_current_job_quality,
+)
 from artifex.models.enums import (
     JobLevel,
     RequirementType,
@@ -28,6 +33,11 @@ from artifex.storage.postgres.jobs import (
     JobRepository,
     JobSkillRow,
     JobSummaryRow,
+)
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.job_status import (
+    JobStatusRepository,
+    status_observation_input,
 )
 from artifex.storage.postgres.outbox import OutboxRepository
 
@@ -66,6 +76,9 @@ class JobSkillResult:
     evidence_ids: list[str]
 
 
+JobQualityScoreResult = JobQualityScoreSummary
+
+
 @dataclass(frozen=True, slots=True)
 class JobDetailResult:
     job_id: str
@@ -89,6 +102,7 @@ class JobDetailResult:
     updated_at: object
     job_number: str = ""
     note: str | None = None
+    quality_scores: JobQualityScoreResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,10 +203,14 @@ class JobService:
         session: AsyncSession,
         outbox_repository: OutboxRepository | None = None,
         job_number_generator: JobNumberGenerator | None = None,
+        quality_evaluation_repository: JobQualityEvaluationRepository | None = None,
+        status_repository: JobStatusRepository | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._outbox_repository = outbox_repository
+        self._quality_evaluation_repository = quality_evaluation_repository
+        self._status_repository = status_repository or JobStatusRepository(session)
         self._job_number_generator = job_number_generator or JobNumberGenerator(
             session
         )
@@ -307,6 +325,34 @@ class JobService:
 
         core_responsibilities = [r.content for r in version.responsibilities]
         application_scenarios = [s.content for s in version.scenarios]
+        quality_scores: JobQualityScoreResult | None = None
+        if self._quality_evaluation_repository is not None:
+            evaluation = (
+                await self._quality_evaluation_repository.get_latest_for_job_version(
+                    version.job_version_id
+                )
+            )
+            if evaluation is not None:
+                snapshot = JobComprehensiveEvaluationResult.model_validate(
+                    evaluation.evaluation_result
+                )
+                query_as_of = datetime.now(UTC)
+                temporal_context = await self._status_repository.get_temporal_context(
+                    evaluation.raw_posting_id,
+                    query_as_of=query_as_of,
+                )
+                if temporal_context is not None:
+                    quality_scores = summarize_current_job_quality(
+                        snapshot_evaluation_id=evaluation.evaluation_id,
+                        snapshot=snapshot,
+                        published_at=temporal_context.published_at,
+                        collected_at=temporal_context.collected_at,
+                        source_type=temporal_context.source_type,
+                        latest_observation=status_observation_input(
+                            temporal_context.latest_observation
+                        ),
+                        query_as_of=query_as_of,
+                    )
 
         return JobDetailResult(
             job_id=job.job_id,
@@ -334,6 +380,7 @@ class JobService:
             updated_at=job.updated_at,
             job_number=job.job_number,
             note=job.note,
+            quality_scores=quality_scores,
         )
 
     async def create_draft(
@@ -462,6 +509,11 @@ class JobService:
         )
         self._repository.add_version(version)
         await self._repository.flush()
+        if self._outbox_repository is not None:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
+            )
         return version
 
     async def update_note(

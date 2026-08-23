@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from time import perf_counter
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from loguru import logger
 from neo4j import AsyncDriver, RoutingControl
@@ -10,7 +11,7 @@ from neo4j.exceptions import DriverError, Neo4jError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
     StructuredLLMRuntime,
@@ -21,11 +22,20 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.qdrant import QdrantClientManager
 
 
+LLMHealthProfileName = Literal["agent", "job", "resume"]
+LLM_HEALTH_PROFILES: tuple[LLMHealthProfileName, ...] = (
+    "agent",
+    "job",
+    "resume",
+)
+
+
 class DependencyStatus(TypedDict, total=False):
     status: str
     latency_ms: float | None
     error: str
     model: str
+    profiles: dict[str, "DependencyStatus"]
 
 
 class HealthReport(TypedDict):
@@ -41,32 +51,72 @@ class HealthCheckService:
         session_factory: AsyncSessionFactory,
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
-        llm_runtime: StructuredLLMRuntime,
-        settings: Settings,
+        llm_runtime: StructuredLLMRuntime | None = None,
+        settings: Settings | None = None,
+        *,
+        llm_runtimes: Mapping[LLMHealthProfileName, StructuredLLMRuntime]
+        | None = None,
     ) -> None:
+        if settings is None:
+            raise ValueError("健康检查必须提供 Settings")
+        legacy_single_runtime = llm_runtimes is None
+        resolved_llm_runtimes = (
+            {"agent": llm_runtime}
+            if legacy_single_runtime and llm_runtime is not None
+            else llm_runtimes
+        )
+        if resolved_llm_runtimes is None:
+            raise ValueError("健康检查必须提供 LLM runtime")
+        health_profiles = (
+            ("agent",)
+            if legacy_single_runtime
+            else LLM_HEALTH_PROFILES
+        )
+        missing_profiles = set(health_profiles) - set(resolved_llm_runtimes)
+        if missing_profiles:
+            missing = ", ".join(sorted(missing_profiles))
+            raise ValueError(f"缺少 LLM 健康检查 runtime: {missing}")
+
         self._session_factory = session_factory
         self._neo4j_driver = neo4j_driver
         self._qdrant_manager = qdrant_manager
-        self._llm_runtime = llm_runtime
-        agent_llm_config = settings.llm_profile("agent")
-        reasoning_profile = model_reasoning_profile(agent_llm_config)
-        health_reasoning_effort = (
-            ReasoningEffort.OFF
-            if ReasoningEffort.OFF in reasoning_profile.supported_efforts
-            else None
-        )
-        self._llm_health_model_settings = build_llm_model_settings(
-            agent_llm_config,
-            temperature=0.0,
-            reasoning_effort=health_reasoning_effort,
-        )
+        self._llm_runtimes = dict(resolved_llm_runtimes)
+        self._llm_health_profiles = health_profiles
+        self._llm_health_model_settings = {
+            profile: self._build_llm_health_model_settings(
+                settings.llm_profile(profile)
+            )
+            for profile in health_profiles
+        }
         self._neo4j_database = settings.neo4j_db
         self._llm_health_cache_ttl_seconds = settings.llm_health_cache_ttl_seconds
         self._llm_health_error_cache_ttl_seconds = (
             settings.llm_health_error_cache_ttl_seconds
         )
-        self._llm_health_cache: tuple[float, DependencyStatus] | None = None
-        self._llm_health_lock = asyncio.Lock()
+        self._llm_health_cache: dict[
+            LLMHealthProfileName,
+            tuple[float, DependencyStatus],
+        ] = {}
+        self._llm_health_locks = {
+            profile: asyncio.Lock() for profile in health_profiles
+        }
+
+    @staticmethod
+    def _build_llm_health_model_settings(
+        llm_config: LLMProfileSettings,
+    ) -> dict[str, Any]:
+        """Build a minimal, provider-compatible probe for one LLM profile."""
+        reasoning_profile = model_reasoning_profile(llm_config)
+        health_reasoning_effort = (
+            ReasoningEffort.OFF
+            if ReasoningEffort.OFF in reasoning_profile.supported_efforts
+            else None
+        )
+        return build_llm_model_settings(
+            llm_config,
+            temperature=0.0,
+            reasoning_effort=health_reasoning_effort,
+        )
 
     @staticmethod
     def _calculate_latency_ms(
@@ -244,26 +294,30 @@ class HealthCheckService:
 
     async def check_llm(
         self,
+        profile: LLMHealthProfileName = "agent",
     ) -> DependencyStatus:
         """
-        检查 LLM 是否能够正常处理请求。
+        检查指定 LLM profile 是否能够正常处理请求。
 
         该检查会真实调用模型，因此按成功/失败分别缓存，避免健康探针重复消耗
         Token；缓存过期后的并发请求只会触发一次实际检查。
         """
-        cached = self._cached_llm_status()
+        cached = self._cached_llm_status(profile)
         if cached is not None:
             return cached
-        async with self._llm_health_lock:
-            cached = self._cached_llm_status()
+        async with self._llm_health_locks[profile]:
+            cached = self._cached_llm_status(profile)
             if cached is not None:
                 return cached
-            status = await self._check_llm_uncached()
-            self._llm_health_cache = (perf_counter(), status)
+            status = await self._check_llm_uncached(profile)
+            self._llm_health_cache[profile] = (perf_counter(), status)
             return dict(status)
 
-    def _cached_llm_status(self) -> DependencyStatus | None:
-        cached = self._llm_health_cache
+    def _cached_llm_status(
+        self,
+        profile: LLMHealthProfileName,
+    ) -> DependencyStatus | None:
+        cached = self._llm_health_cache.get(profile)
         if cached is None:
             return None
         checked_at, status = cached
@@ -278,16 +332,17 @@ class HealthCheckService:
 
     async def _check_llm_uncached(
         self,
+        profile: LLMHealthProfileName,
     ) -> DependencyStatus:
-        """执行一次真实 LLM 健康检查。"""
+        """执行一次指定 profile 的真实 LLM 健康检查。"""
         started_at = perf_counter()
 
         try:
             async with asyncio.timeout(15):
-                result = await self._llm_runtime.complete_text(
+                result = await self._llm_runtimes[profile].complete_text(
                     "Reply with exactly: OK",
                     model_settings={
-                        **self._llm_health_model_settings,
+                        **self._llm_health_model_settings[profile],
                         "max_tokens": 16,
                         "timeout": 10.0,
                     },
@@ -300,7 +355,7 @@ class HealthCheckService:
             }
 
         except TimeoutError:
-            logger.exception("LLM health check timed out")
+            logger.exception("{} LLM health check timed out", profile)
 
             return {
                 "status": "error",
@@ -312,7 +367,8 @@ class HealthCheckService:
             # 健康检查边界需要捕获模型 SDK、
             # HTTP 客户端和兼容接口错误。
             logger.exception(
-                "LLM health check failed: {}",
+                "{} LLM health check failed: {}",
+                profile,
                 type(exc).__name__,
             )
 
@@ -322,6 +378,35 @@ class HealthCheckService:
                 "error": type(exc).__name__,
             }
 
+    async def check_llm_profiles(
+        self,
+    ) -> dict[str, DependencyStatus]:
+        """并发检查每个业务 LLM profile，并保留 profile 到结果的映射。"""
+        statuses = await asyncio.gather(
+            *(self.check_llm(profile) for profile in self._llm_health_profiles)
+        )
+        return dict(zip(self._llm_health_profiles, statuses, strict=True))
+
+    @staticmethod
+    def _aggregate_llm_status(
+        profiles: dict[str, DependencyStatus],
+    ) -> DependencyStatus:
+        """汇总 LLM profile 状态，同时保留各 profile 的可诊断结果。"""
+        latencies = [
+            latency
+            for profile in profiles.values()
+            if (latency := profile.get("latency_ms")) is not None
+        ]
+        return {
+            "status": (
+                "ok"
+                if all(profile["status"] == "ok" for profile in profiles.values())
+                else "error"
+            ),
+            "latency_ms": max(latencies) if latencies else None,
+            "profiles": profiles,
+        }
+
     async def check_dependencies(
         self,
     ) -> HealthReport:
@@ -330,13 +415,14 @@ class HealthCheckService:
             postgres_status,
             neo4j_status,
             qdrant_status,
-            llm_status,
+            llm_profiles,
         ) = await asyncio.gather(
             self.check_postgres(),
             self.check_neo4j(),
             self.check_qdrant(),
-            self.check_llm(),
+            self.check_llm_profiles(),
         )
+        llm_status = self._aggregate_llm_status(llm_profiles)
 
         dependencies: dict[
             str,
@@ -373,7 +459,12 @@ def format_health_report(
         "ARTIFEX dependency health:",
     ]
 
-    for name, dependency in report["dependencies"].items():
+    def append_dependency_line(
+        name: str,
+        dependency: DependencyStatus,
+        *,
+        indent: str,
+    ) -> None:
         dependency_status = dependency["status"]
         latency = dependency.get("latency_ms")
 
@@ -387,12 +478,26 @@ def format_health_report(
         latency_text = f"{latency:.2f} ms" if isinstance(latency, int | float) else "-"
 
         details = dependency.get("error") or dependency.get("model") or ""
+        profiles = dependency.get("profiles")
+        if profiles and not details:
+            details = f"{len(profiles)} profiles"
 
-        line = f"  {icon} {name:<14} {dependency_status:<15} {latency_text:<12}"
+        line = f"{indent}{icon} {name:<20} {dependency_status:<15} {latency_text:<12}"
 
         if details:
             line += f" {details}"
 
         lines.append(line)
+
+        if profiles:
+            for profile_name, profile_status in profiles.items():
+                append_dependency_line(
+                    f"{name}.{profile_name}",
+                    profile_status,
+                    indent=f"{indent}  ",
+                )
+
+    for name, dependency in report["dependencies"].items():
+        append_dependency_line(name, dependency, indent="  ")
 
     return "\n".join(lines)

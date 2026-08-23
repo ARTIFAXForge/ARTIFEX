@@ -40,7 +40,7 @@
 | Worker、Outbox、Run lease、fencing、Checkpoint 恢复 | 已实现 | Worker 只在短事务中 claim/续租/结算；图执行期间不持有请求 Session。 |
 | 结构化追问 | 已实现 | `waiting_input` 绑定 input ID、版本和权威 checkpoint 版本。 |
 | 正式 Action/Decision/Receipt | 已实现 | R2 Tool 先生成不可变 Action，再等待正式 Decision。 |
-| 生产 Tool Registry | 已实现，五个精确 Tool | 当前注册一个 R1 查询 Tool 与四个 R2 Action Tool；不存在 wildcard 或动态发现。 |
+| 生产 Tool Registry | 已实现，八个精确 Tool | 当前注册 `F1B_TOOL_REGISTRY` 里的八个精确 Tool（R0/R1 只读查询与多个 R2 Action Tool）；不存在 wildcard 或动态发现。 |
 | 人工审批 | 已启用 | `ask_me` 下只允许当前 Run 创建者提交 Human approve/deny。 |
 | AI 审批 | 契约已预留，运行时未启用 | AI 是正式 Decision Actor，不是建议者；但尚无 Authority/Grant 和 `review_for_me` 执行链。 |
 | `review_for_me` / `full_access` | 未启用 | 请求 API、运行时 capability 与执行 Grant 均未放开。 |
@@ -48,7 +48,7 @@
 | `matching.create_match@1` | 已接入 | 绑定已发布 JobVersion、成功 ResumeParseRun 和审批预览摘要；批准后只创建派生匹配分析记录。 |
 | `job_postings.import@1` | 已接入 | 绑定现有 DataSource 版本；批准后创建 ImportTask，后续复用现有 ImportWorker。审批摘要不含原始 JD。 |
 | `graphs.generate_job@1` | 已接入 | 绑定精确已发布 JobVersion；批准后只在事务中投递 `job.published` Outbox，Neo4j 写入由 GraphSyncWorker 完成。 |
-| `jobs.get@1` | 已接入，只读 | 直接返回有界安全岗位投影，不返回原始 JD、Evidence 正文/ID 或内部备注。 |
+| `jobs.search@1` | 已接入，只读 | 按精确 ID、名称包含匹配、领域、级别和技能组合查询已发布 JD；Neo4j 只生成新鲜图谱候选，PostgreSQL 复核最终版本并返回有界安全投影。 |
 
 ## 3. 运行模型
 
@@ -139,10 +139,20 @@ canonical input -> exact Tool registry -> Schema validation -> current RBAC
 | `matching.create_match@1` | R2，本地事务，串行 | `agent.run` + `analysis.run` | 固定 JobVersion 与 ResumeParseRun；同一 Action 只创建一条派生分析结果，且明确 `employment_decision=false`。 |
 | `job_postings.import@1` | R2，本地事务，串行 | `agent.run` + `data.manage` | 单次 1–20 条、单条最多 100,000 字；固定 DataSource 版本；Action 摘要只保留内容 hash/长度，不复制原始 JD；批准后只创建 ImportTask。 |
 | `graphs.generate_job@1` | R2，本地事务，串行 | `agent.run` + `knowledge.rebuild` | 固定已发布 JobVersion 与内容 hash；批准后原子写 `job.published` Outbox + Receipt，返回 `queued` 不表示 Neo4j 已完成。 |
-| `jobs.get@1` | R1，无副作用，并行读 | `agent.run` + `catalog.read` | 无 Decision；服务端短事务读取当前岗位，返回有界定义/职责/场景/技能，不返回 Evidence、原始 JD 或内部 note。 |
+| `jobs.search@1` | R1，无副作用，并行读 | `agent.run` + `catalog.read` | 无 Decision；支持 ID、名称、领域、级别、技能 ID/名称/别名组合筛选。图谱完整时按 Skill/Field 关系从 Neo4j 取候选，再由 PostgreSQL 校验已发布版本；投影不完整或 Neo4j 故障时回退到带索引的 SQL。无 COUNT/OFFSET，不返回 Evidence、原始 JD 或内部 note。 |
+| `web.search@1` | R0，无副作用，并行读 | `agent.run` + `data.read` | 无 Decision；只读元数据检索，返回有界 `title/url/snippet/source` 投影。数据通道可插拔 Provider：默认 `offline` 确定性数据源（离线可复现、不触网无密钥），可选 `duckduckgo` 实时源。实时源带 SSRF 防护：仅 http/https、解析一次并拒绝私网/环回/链路本地/组播/保留地址（含 `::1`、`fc00::/7`）、禁止跟随 30x 重定向。不落库，检索结果只进入既有 run 事件流供聊天回放。 |
 
 四个 R2 Tool 的 ToolSpec 都允许 Human、AI 正式 Decision，但当前 runtime capability 只启用
-Human；AI Authority/Grant 尚未启用。`jobs.get@1` 没有 Decision source，授权通过后直接执行。
+Human；AI Authority/Grant 尚未启用。`jobs.search@1` 没有 Decision source，授权通过后直接执行。
+
+`jobs.search@1` 采用 Claude Code 式“小目录、强类型、服务端执行”边界，不向 Planner 暴露
+SQL/Cypher。`job_ids`、`name_query`、`field_codes`/`field_query`、`levels`、
+`skill_ids`/`skill_names` 各筛选组之间为 AND；同一列表内为 OR。多技能默认要求全部命中，
+也可显式选择 `skill_match=any`；技能关系可限定 `required`、`preferred` 或 `any`。
+`limit` 为 1–20，至少提供 ID、名称、领域或技能之一，级别不能单独触发全目录扫描。
+技能名称先按 PostgreSQL canonical name/alias 精确解析，无法解析的 ID/名称会随空结果或
+有效候选一起返回。结果只包含已发布 JobVersion 的 2,000 字定义摘要、最多 8 条职责、
+5 个场景和 40 个技能摘要，并标明截断状态与实际命中条件。
 
 在 Planner 给出 R2 ToolCall 后，`AutomaticToolDecisionService` 还会检查当前用户消息是否明确
 要求相应业务动作。创建数据源、人岗匹配、JD 导入和岗位图谱生成都必须有明确动作意图；
@@ -211,7 +221,7 @@ Action SHA-256 digest 和 `Idempotency-Key`。AI 的 `approve` / `deny` 仍是�
 Action Decision 还会从不可变 Action 中读取并重验该 Tool 的精确业务权限，例如
 `data_sources.create@1` 与 `job_postings.import@1` 要求 `data.manage`，
 `matching.create_match@1` 要求 `analysis.run`，`graphs.generate_job@1` 要求
-`knowledge.rebuild`，`jobs.get@1` 要求 `catalog.read`。Run 创建、输入回答、Action Decision 与
+`knowledge.rebuild`，`jobs.search@1` 要求 `catalog.read`。Run 创建、输入回答、Action Decision 与
 pause/resume/cancel 都必须携带 `Idempotency-Key`。创建 Run、Decision、提交回答成功时返回
 `202`，表示命令已持久化并唤醒 Worker，不表示 Tool 已在 HTTP 请求内执行完毕。
 

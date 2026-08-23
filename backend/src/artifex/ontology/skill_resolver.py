@@ -18,6 +18,7 @@ import json
 import math
 import re
 import unicodedata
+from typing import AbstractSet
 
 from artifex.ontology.skill import normalize_ontology_name
 
@@ -103,6 +104,7 @@ _ABILITY_TRAIT_SUFFIXES = (
 )
 _SAFE_ALIAS_RULES = {
     "compact_exact",
+    "alias_exact",
     "vendor_exact",
     "component_set_exact",
     "parenthetical_alias",
@@ -163,6 +165,7 @@ class SkillProfile:
     normalized_name: str
     category: str
     status: str
+    aliases: tuple[str, ...] = ()
     observations: tuple[SkillObservation, ...] = ()
 
     @property
@@ -273,6 +276,8 @@ class ResolutionMetrics:
     llm_failed_batch_count: int = 0
     llm_input_tokens: int = 0
     llm_output_tokens: int = 0
+    focus_skill_count: int | None = None
+    evaluated_pair_count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,16 +368,37 @@ class JointOpenWorldSkillResolver:
     def __init__(self, policy: ResolutionPolicy | None = None) -> None:
         self._policy = policy or ResolutionPolicy()
 
-    def resolve(self, profiles: Sequence[SkillProfile]) -> SkillResolutionPlan:
+    def resolve(
+        self,
+        profiles: Sequence[SkillProfile],
+        *,
+        focus_skill_ids: AbstractSet[str] | None = None,
+    ) -> SkillResolutionPlan:
         profile_by_id = _validated_profiles(profiles)
-        candidates = _generate_candidates(profile_by_id, self._policy)
+        normalized_focus = _validated_focus_skill_ids(
+            profile_by_id,
+            focus_skill_ids,
+        )
+        candidates = _generate_candidates(
+            profile_by_id,
+            self._policy,
+            focus_skill_ids=normalized_focus,
+        )
         overflow_skill_ids = _overlarge_alias_nodes(
             candidates,
             self._policy.max_cluster_size,
         )
+        candidate_skill_ids = {
+            skill_id
+            for candidate in candidates
+            for skill_id in (
+                candidate.left_skill_id,
+                candidate.right_skill_id,
+            )
+        }
         stats = {
-            skill_id: _profile_stats(profile, self._policy)
-            for skill_id, profile in profile_by_id.items()
+            skill_id: _profile_stats(profile_by_id[skill_id], self._policy)
+            for skill_id in sorted(candidate_skill_ids)
         }
         decisions = tuple(
             _decide_pair(
@@ -391,6 +417,13 @@ class JointOpenWorldSkillResolver:
         )
         skill_count = len(profile_by_id)
         full_pair_count = skill_count * (skill_count - 1) // 2
+        focus_skill_count = (
+            None if normalized_focus is None else len(normalized_focus)
+        )
+        evaluated_pair_count = _evaluated_pair_count(
+            skill_count,
+            focus_skill_count,
+        )
         metrics = ResolutionMetrics(
             skill_count=skill_count,
             full_pair_count=full_pair_count,
@@ -403,6 +436,8 @@ class JointOpenWorldSkillResolver:
             rejected_as_bridge=repair["rejected_as_bridge"],
             merged_cluster_count=len(clusters),
             merged_skill_count=sum(len(cluster.source_skill_ids) for cluster in clusters),
+            focus_skill_count=focus_skill_count,
+            evaluated_pair_count=evaluated_pair_count,
         )
         return SkillResolutionPlan(
             clusters=clusters,
@@ -560,6 +595,7 @@ def _profile_fingerprint_payload(profile: SkillProfile) -> dict[str, object]:
         "normalized_name": profile.normalized_name,
         "category": profile.category,
         "status": profile.status,
+        "aliases": sorted(profile.aliases),
         "observations": observations,
     }
 
@@ -606,6 +642,35 @@ def _validated_profiles(
         normalized_names.add(profile.normalized_name)
         profile_by_id[profile.skill_id] = profile
     return dict(sorted(profile_by_id.items()))
+
+
+def _validated_focus_skill_ids(
+    profiles: Mapping[str, SkillProfile],
+    focus_skill_ids: AbstractSet[str] | None,
+) -> frozenset[str] | None:
+    if focus_skill_ids is None:
+        return None
+    normalized = frozenset(focus_skill_ids)
+    unknown = normalized - profiles.keys()
+    if unknown:
+        raise ValueError(
+            "focus_skill_ids contain unknown active skills: "
+            + ", ".join(sorted(unknown))
+        )
+    return normalized
+
+
+def _evaluated_pair_count(
+    skill_count: int,
+    focus_skill_count: int | None,
+) -> int:
+    if focus_skill_count is None:
+        return skill_count * (skill_count - 1) // 2
+    non_focus_count = skill_count - focus_skill_count
+    return (
+        skill_count * (skill_count - 1) // 2
+        - non_focus_count * (non_focus_count - 1) // 2
+    )
 
 
 def _compact_name(value: str) -> str:
@@ -768,8 +833,28 @@ def _conjunction_signature(value: str) -> tuple[str, ...]:
     return tuple(sorted(parts)) if len(parts) == 2 else ()
 
 
-def _name_rules(left: str, right: str) -> set[str]:
+def _name_rules(
+    left: str,
+    right: str,
+    left_aliases: Sequence[str] = (),
+    right_aliases: Sequence[str] = (),
+) -> set[str]:
     rules: set[str] = set()
+    left_normalized = normalize_ontology_name(left)
+    right_normalized = normalize_ontology_name(right)
+    left_terms = {
+        left_normalized,
+        *(normalize_ontology_name(value) for value in left_aliases),
+    }
+    right_terms = {
+        right_normalized,
+        *(normalize_ontology_name(value) for value in right_aliases),
+    }
+    if (
+        left_normalized in right_terms - {right_normalized}
+        or right_normalized in left_terms - {left_normalized}
+    ):
+        rules.add("alias_exact")
     left_compact = _compact_name(left)
     right_compact = _compact_name(right)
     if left_compact and left_compact == right_compact:
@@ -845,6 +930,14 @@ def _lexical_score(left: str, right: str) -> float:
     return max(sequence, bigram, containment)
 
 
+def _profile_lexical_score(left: SkillProfile, right: SkillProfile) -> float:
+    return max(
+        _lexical_score(left_term, right_term)
+        for left_term in (left.name, *left.aliases)
+        for right_term in (right.name, *right.aliases)
+    )
+
+
 def _candidate_keys(profile: SkillProfile) -> dict[str, str]:
     value = profile.name
     grams = sorted(_char_ngrams(value))
@@ -872,6 +965,8 @@ def _candidate_keys(profile: SkillProfile) -> dict[str, str]:
 def _generate_candidates(
     profiles: Mapping[str, SkillProfile],
     policy: ResolutionPolicy,
+    *,
+    focus_skill_ids: AbstractSet[str] | None = None,
 ) -> tuple[_Candidate, ...]:
     ids = sorted(profiles)
     if len(ids) < 2:
@@ -880,6 +975,12 @@ def _generate_candidates(
     candidate_by_pair: dict[tuple[str, str], _Candidate] = {}
 
     def consider(left: str, right: str) -> None:
+        if (
+            focus_skill_ids is not None
+            and left not in focus_skill_ids
+            and right not in focus_skill_ids
+        ):
+            return
         pair = tuple(sorted((left, right)))
         if pair in candidate_by_pair:
             return
@@ -887,11 +988,10 @@ def _generate_candidates(
         rules = _name_rules(
             profiles[pair_left].name,
             profiles[pair_right].name,
+            profiles[pair_left].aliases,
+            profiles[pair_right].aliases,
         )
-        lexical = _lexical_score(
-            profiles[pair_left].name,
-            profiles[pair_right].name,
-        )
+        lexical = _profile_lexical_score(profiles[pair_left], profiles[pair_right])
         if rules or lexical >= policy.lexical_candidate_threshold:
             candidate_by_pair[pair] = _Candidate(
                 left_skill_id=pair_left,
@@ -899,6 +999,16 @@ def _generate_candidates(
                 cheap_score=lexical,
                 rules=tuple(sorted(rules)),
             )
+
+    canonical_by_alias = {
+        profile.normalized_name: skill_id
+        for skill_id, profile in profiles.items()
+    }
+    for skill_id, profile in profiles.items():
+        for alias in profile.aliases:
+            other = canonical_by_alias.get(normalize_ontology_name(alias))
+            if other is not None and other != skill_id:
+                consider(skill_id, other)
 
     for pass_name in next(iter(keys_by_id.values())):
         ordered = sorted(
@@ -944,12 +1054,18 @@ def _generate_candidates(
             candidate.right_skill_id,
         )
 
-    for node_candidates in per_node.values():
+    top_k_nodes = (
+        sorted(per_node)
+        if focus_skill_ids is None
+        else sorted(focus_skill_ids)
+    )
+    for skill_id in top_k_nodes:
+        node_candidates = per_node.get(skill_id, ())
         for candidate in heapq.nsmallest(policy.top_k, node_candidates, key=rank):
             retained.add((candidate.left_skill_id, candidate.right_skill_id))
-        for candidate in node_candidates:
-            if set(candidate.rules) & _STRONG_CANDIDATE_RULES:
-                retained.add((candidate.left_skill_id, candidate.right_skill_id))
+    for candidate in candidate_by_pair.values():
+        if set(candidate.rules) & _STRONG_CANDIDATE_RULES:
+            retained.add((candidate.left_skill_id, candidate.right_skill_id))
 
     return tuple(candidate_by_pair[pair] for pair in sorted(retained))
 

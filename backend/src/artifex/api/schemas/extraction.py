@@ -114,6 +114,45 @@ class ExtractionCurrentResponse(BaseModel):
     meta: ApiMeta
 
 
+class VisibleEvidenceExcerpt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    evidence_id: NonEmptyString
+    segment_id: NonEmptyString
+    text_span: str
+    source_text: str
+
+
+class VisibleEvidenceClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claim_type: Literal[
+        "title",
+        "field",
+        "level",
+        "definition",
+        "responsibility",
+        "skill",
+        "scenario",
+    ]
+    text: NonEmptyString
+    requirement_type: Literal["required", "preferred"] | None = None
+    evidence: list[VisibleEvidenceExcerpt]
+
+
+class VisibleEvidenceData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claims: list[VisibleEvidenceClaim]
+
+
+class VisibleEvidenceResponse(BaseModel):
+    success: Literal[True]
+    data: VisibleEvidenceData
+    error: None
+    meta: ApiMeta
+
+
 class ExtractionRevisionResponse(BaseModel):
     success: Literal[True]
     data: ExtractionRevisionData
@@ -164,4 +203,8 @@ __all__ = [
     "ExtractionRevisionPage",
     "ExtractionSkill",
     "ExtractionText",
+    "VisibleEvidenceClaim",
+    "VisibleEvidenceData",
+    "VisibleEvidenceExcerpt",
+    "VisibleEvidenceResponse",
 ]

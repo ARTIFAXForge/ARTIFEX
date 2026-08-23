@@ -775,6 +775,11 @@ test('preview API keeps write, list, detail and child-item state aligned', async
     'postgres',
     'vector_store',
   ])
+  assert.deepEqual(Object.keys((dependencies.payload.data.dependencies.llm as { profiles: Record<string, unknown> }).profiles).sort(), [
+    'agent',
+    'job',
+    'resume',
+  ])
 
   const source = await businessRequest<{ source_id: string }>(baseUrl, '/data-sources', auth, {
     method: 'POST',

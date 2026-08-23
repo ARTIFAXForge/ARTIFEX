@@ -52,6 +52,7 @@ const jobDetail: JobDetail = {
     evidence_ids: ['ev_001'],
   }],
   preferred_skills: [],
+  quality_scores: null,
   created_at: '2026-07-09T02:30:00Z',
   updated_at: '2026-07-09T02:30:00Z',
 }
@@ -124,7 +125,7 @@ beforeEach(() => {
 })
 
 describe('JobsPage detail actions', () => {
-  it('keeps one drawer close control and exposes evidence and extraction actions', async () => {
+  it('keeps one drawer close control and exposes JD score and extraction actions', async () => {
     const user = userEvent.setup()
     const onOpenEvidenceQuality = vi.fn()
 
@@ -153,7 +154,7 @@ describe('JobsPage detail actions', () => {
     expect(within(dialog).getByRole('button', { name: '关闭' })).toBeVisible()
 
     const evidenceAction = within(actions as HTMLElement).getByRole('button', {
-      name: '查看证据质量',
+      name: '查看 JD 评分',
     })
     const extractionAction = within(actions as HTMLElement).getByRole('button', {
       name: '查看抽取版本',

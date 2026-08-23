@@ -73,6 +73,15 @@ class GraphProjectionState(WorkspaceScoped, Base):
             "locked_until",
             "updated_at",
         ),
+        Index(
+            "ix_graph_projection_states_workspace_freshness",
+            "workspace_id",
+            "resource_type",
+            "status",
+            "desired_revision_no",
+            "synced_revision_no",
+            "resource_id",
+        ),
     )
 
     state_id: Mapped[str] = mapped_column(

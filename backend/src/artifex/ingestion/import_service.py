@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import EmptyJobPostingError, JobPostingCleaner
+from artifex.evaluation import JobQualityScoreSummary
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
@@ -98,6 +99,9 @@ class ImportTaskPageResult:
     has_next: bool
 
 
+ImportTaskItemQualityScoresResult = JobQualityScoreSummary
+
+
 @dataclass(frozen=True, slots=True)
 class ImportTaskItemResult:
     item_id: int
@@ -109,6 +113,7 @@ class ImportTaskItemResult:
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    quality_scores: ImportTaskItemQualityScoresResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +432,7 @@ class ImportService:
                     error_message=item.error_message,
                     created_at=item.created_at,
                     updated_at=item.updated_at,
+                    quality_scores=item.quality_scores,
                 )
                 for item in items
             ],

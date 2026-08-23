@@ -50,6 +50,15 @@ from artifex.models.extraction import (
 from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
+from artifex.models.job_comprehensive_quality import (
+    JobContentCorpusMember,
+    JobContentCorpusSnapshot,
+    JobContentRelation,
+    JobEmbeddingProjectionState,
+    JobStatusObservation,
+    JobStatusRefreshState,
+)
+from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportTask,
@@ -120,6 +129,19 @@ from artifex.models.knowledge_store import (
     SkillCandidate,
     SkillCandidateStatus,
 )
+from artifex.models.emerging_role import (
+    EmergingRoleCandidate,
+    EmergingRoleDiscoveryRun,
+    EmergingRoleMember,
+    EmergingRoleSkill,
+    EmergingRoleStatus,
+)
+from artifex.models.evolution import (
+    EvolutionDecision,
+    JobEvolutionChange,
+    JobEvolutionRun,
+    SkillChangeType,
+)
 
 __all__ = [
     "AgentActionDecision",
@@ -170,6 +192,13 @@ __all__ = [
     "JobSkillEvidence",
     "JobVersion",
     "JobVersionSkill",
+    "JobContentCorpusMember",
+    "JobContentCorpusSnapshot",
+    "JobContentRelation",
+    "JobEmbeddingProjectionState",
+    "JobQualityEvaluation",
+    "JobStatusObservation",
+    "JobStatusRefreshState",
     "Skill",
     "SkillAlias",
     "SkillPairReviewRecord",
@@ -229,4 +258,13 @@ __all__ = [
     "KnowledgeVersion",
     "SkillCandidate",
     "SkillCandidateStatus",
+    "EmergingRoleCandidate",
+    "EmergingRoleDiscoveryRun",
+    "EmergingRoleMember",
+    "EmergingRoleSkill",
+    "EmergingRoleStatus",
+    "EvolutionDecision",
+    "JobEvolutionChange",
+    "JobEvolutionRun",
+    "SkillChangeType",
 ]

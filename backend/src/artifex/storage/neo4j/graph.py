@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from neo4j import AsyncTransaction
@@ -17,6 +18,17 @@ class JobGraphNotFoundError(LookupError):
 
 class FieldGraphNotFoundError(LookupError):
     pass
+
+
+class GraphJobSearchIntegrityError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class GraphJobSearchCandidate:
+    job_id: str
+    job_version_id: str
+    projection_revision: int
 
 
 def _to_serializable(value: Any) -> Any:
@@ -67,6 +79,72 @@ class Neo4jGraphRepository:
             },
         )
         await result.consume()
+
+    async def search_published_jobs(
+        self,
+        *,
+        workspace_id: str,
+        job_ids: tuple[str, ...],
+        normalized_name_query: str | None,
+        field_codes: tuple[str, ...],
+        levels: tuple[str, ...],
+        skill_ids: tuple[str, ...],
+        skill_match: str,
+        skill_requirement: str,
+        candidate_limit: int,
+    ) -> tuple[GraphJobSearchCandidate, ...]:
+        """Use the most selective indexed graph anchor for candidate lookup."""
+
+        if skill_ids:
+            query_name = "search_jobs_by_skills"
+        elif field_codes:
+            query_name = "search_jobs_by_fields"
+        elif job_ids:
+            query_name = "search_jobs_by_ids"
+        elif normalized_name_query is not None:
+            query_name = "search_jobs_by_name"
+        else:  # The Tool contract requires at least one discovery predicate.
+            raise ValueError("Job graph search requires an indexed predicate")
+
+        result = await self._transaction.run(
+            load_cypher_query(query_name),
+            parameters={
+                "workspace_id": workspace_id,
+                "job_ids": list(job_ids),
+                "name_query": normalized_name_query,
+                "field_codes": list(field_codes),
+                "levels": list(levels),
+                "skill_ids": list(skill_ids),
+                "skill_match": skill_match,
+                "skill_requirement": skill_requirement,
+                "candidate_limit": candidate_limit,
+            },
+        )
+        candidates: list[GraphJobSearchCandidate] = []
+        async for record in result:
+            job_id = record["job_id"]
+            job_version_id = record["job_version_id"]
+            projection_revision = record["projection_revision"]
+            if not isinstance(job_id, str) or not job_id:
+                raise GraphJobSearchIntegrityError(
+                    "Neo4j Job candidate has no stable job_id"
+                )
+            if not isinstance(job_version_id, str) or not job_version_id:
+                raise GraphJobSearchIntegrityError(
+                    "Neo4j Job candidate has no stable job_version_id"
+                )
+            if not isinstance(projection_revision, int) or projection_revision < 1:
+                raise GraphJobSearchIntegrityError(
+                    "Neo4j Job candidate has no valid projection revision"
+                )
+            candidates.append(
+                GraphJobSearchCandidate(
+                    job_id=job_id,
+                    job_version_id=job_version_id,
+                    projection_revision=projection_revision,
+                )
+            )
+        return tuple(candidates)
 
     async def delete_merged_skills(
         self,
@@ -125,7 +203,11 @@ class Neo4jGraphRepository:
         if job_record is None or job_record["job"] is None:
             raise JobGraphNotFoundError(f"岗位图谱不存在: {job_id}")
         job_data = _clean_properties(dict(job_record["job"]))
-        field_data = _clean_properties(dict(job_record["field"])) if job_record["field"] else None
+        field_data = (
+            _clean_properties(dict(job_record["field"]))
+            if job_record["field"]
+            else None
+        )
 
         skills_result = await self._transaction.run(
             load_cypher_query("read_job_skills"),
@@ -145,7 +227,9 @@ class Neo4jGraphRepository:
         evidences = []
         async for record in evidences_result:
             evidence = _clean_properties(dict(record["evidence"]))
-            source = _clean_properties(dict(record["source"])) if record["source"] else None
+            source = (
+                _clean_properties(dict(record["source"])) if record["source"] else None
+            )
             evidences.append({"evidence": evidence, "source": source})
 
         return {
@@ -210,8 +294,14 @@ class Neo4jGraphRepository:
             )
             async for record in ev_result:
                 evidence = _clean_properties(dict(record["evidence"]))
-                source = _clean_properties(dict(record["source"])) if record["source"] else None
-                evidences_by_job[job_id].append({"evidence": evidence, "source": source})
+                source = (
+                    _clean_properties(dict(record["source"]))
+                    if record["source"]
+                    else None
+                )
+                evidences_by_job[job_id].append(
+                    {"evidence": evidence, "source": source}
+                )
 
         return {
             "field": field_data,
@@ -233,11 +323,13 @@ class Neo4jGraphRepository:
         async for record in nodes_result:
             labels = list(record["labels"])
             props = _clean_properties(dict(record["properties"]))
-            nodes.append({
-                "element_id": str(record["element_id"]),
-                "labels": labels,
-                "properties": props,
-            })
+            nodes.append(
+                {
+                    "element_id": str(record["element_id"]),
+                    "labels": labels,
+                    "properties": props,
+                }
+            )
 
         edges_result = await self._transaction.run(
             load_cypher_query("read_all_relationships"),
@@ -247,13 +339,15 @@ class Neo4jGraphRepository:
         async for record in edges_result:
             props = _clean_properties(dict(record["properties"])) or {}
             props["type"] = str(record["rel_type"])
-            edges.append({
-                "source_element_id": str(record["source_element_id"]),
-                "target_element_id": str(record["target_element_id"]),
-                "relationship_id": str(record["relationship_id"]),
-                "rel_type": str(record["rel_type"]),
-                "properties": props,
-            })
+            edges.append(
+                {
+                    "source_element_id": str(record["source_element_id"]),
+                    "target_element_id": str(record["target_element_id"]),
+                    "relationship_id": str(record["relationship_id"]),
+                    "rel_type": str(record["rel_type"]),
+                    "properties": props,
+                }
+            )
 
         count_result = await self._transaction.run(
             load_cypher_query("count_graph_nodes"),
@@ -273,6 +367,8 @@ class Neo4jGraphRepository:
 
 __all__ = [
     "FieldGraphNotFoundError",
+    "GraphJobSearchIntegrityError",
+    "GraphJobSearchCandidate",
     "JobGraphNotFoundError",
     "Neo4jGraphRepository",
 ]

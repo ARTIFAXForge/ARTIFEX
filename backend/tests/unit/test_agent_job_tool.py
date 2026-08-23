@@ -3,6 +3,9 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 
+import pytest
+from pydantic import ValidationError
+
 from artifex.agent.contracts import (
     DecisionSource,
     IdempotencyStrategy,
@@ -19,28 +22,35 @@ from artifex.agent.contracts import (
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.jobs import (
-    JOB_GET_TOOL,
-    job_get_output,
+    JOB_SEARCH_TOOL,
+    JobSearchItem,
+    JobSearchSkill,
+    SearchJobsToolInput,
+    SearchJobsToolOutput,
 )
 from artifex.agent.tools.spec import DeclaredRiskClassifier, RegisteredTool
 from artifex.identity.permissions import Permission
-from artifex.ontology.job_service import JobDetailResult, JobSkillResult
 
 
-_NOW = datetime(2026, 8, 20, 12, 0, tzinfo=UTC)
+_NOW = datetime(2026, 8, 22, 12, 0, tzinfo=UTC)
 
 
-class _JobHandler:
+class _SearchHandler:
     async def invoke(self, value, *, context):
-        assert value.job_id == "job_1"
+        assert value.name_query == "AI 工程"
+        assert value.field_query == "人工智能"
+        assert value.skill_names == ("Python",)
         assert context.workspace_id == "workspace_1"
-        return job_get_output(_detail())
+        return _output()
 
 
-def test_job_get_tool_freezes_read_only_safe_contract() -> None:
-    contract = JOB_GET_TOOL.spec.contract
+def test_job_search_tool_freezes_read_only_safe_contract() -> None:
+    contract = JOB_SEARCH_TOOL.spec.contract
 
-    assert (JOB_GET_TOOL.spec.name, JOB_GET_TOOL.spec.version) == ("jobs.get", "1")
+    assert (JOB_SEARCH_TOOL.spec.name, JOB_SEARCH_TOOL.spec.version) == (
+        "jobs.search",
+        "1",
+    )
     assert contract.risk_level is RiskLevel.R1
     assert contract.side_effect_kind is SideEffectKind.NONE
     assert contract.idempotency is IdempotencyStrategy.NONE
@@ -50,28 +60,21 @@ def test_job_get_tool_freezes_read_only_safe_contract() -> None:
     assert contract.allowed_decision_sources == ()
 
 
-def test_job_get_output_is_bounded_and_excludes_evidence_and_notes() -> None:
-    output = job_get_output(_detail())
-    payload = output.model_dump(mode="json")
-    job = output.job
-
-    assert output.found is True
-    assert job is not None
-    assert len(job.definition) == 4_000
-    assert job.definition_truncated is True
-    assert len(job.core_responsibilities) == 20
-    assert job.responsibilities_truncated is True
-    assert len(job.required_skills) == 100
-    assert job.required_skill_count == 101
-    assert job.skills_truncated is True
-    assert "evidence_ids" not in str(payload)
-    assert "note" not in str(payload)
+def test_job_search_input_requires_bounded_indexed_predicate() -> None:
+    with pytest.raises(ValidationError, match="at least one"):
+        SearchJobsToolInput()
+    with pytest.raises(ValidationError, match="duplicates"):
+        SearchJobsToolInput(skill_names=("Python", " python "))
+    with pytest.raises(ValidationError):
+        SearchJobsToolInput(name_query="A")
+    with pytest.raises(ValidationError):
+        SearchJobsToolInput(name_query="AI", limit=21)
 
 
-def test_job_get_executes_without_decision_and_returns_safe_projection() -> None:
+def test_job_search_executes_without_decision_and_returns_safe_projection() -> None:
     tool = RegisteredTool(
-        spec=JOB_GET_TOOL.spec,
-        handler=_JobHandler(),
+        spec=JOB_SEARCH_TOOL.spec,
+        handler=_SearchHandler(),
         risk_classifier=DeclaredRiskClassifier(),
     )
     pipeline = ToolCallPipeline(
@@ -81,10 +84,14 @@ def test_job_get_executes_without_decision_and_returns_safe_projection() -> None
     observation = asyncio.run(
         pipeline.execute(
             ProposedToolCall(
-                call_id="call_job_get_1",
-                tool_name="jobs.get",
+                call_id="call_job_search_1",
+                tool_name="jobs.search",
                 tool_version="1",
-                arguments={"job_id": "job_1"},
+                arguments={
+                    "name_query": "AI 工程",
+                    "field_query": "人工智能",
+                    "skill_names": ["Python"],
+                },
             ),
             context=_context(),
         )
@@ -92,45 +99,73 @@ def test_job_get_executes_without_decision_and_returns_safe_projection() -> None
 
     assert observation.status is ObservationStatus.SUCCEEDED
     assert observation.output is not None
-    assert observation.output["found"] is True
-    assert observation.output["job"]["job_version_id"] == "jobv_1"
+    assert observation.output["items"][0]["job_version_id"] == "jobv_1"
+    assert observation.output["query_backend"] == "neo4j_postgres"
+    assert "evidence" not in str(observation.output).casefold()
+    assert "内部备注" not in str(observation.output)
 
 
-def _detail() -> JobDetailResult:
-    required = [
-        JobSkillResult(
+def test_job_search_output_is_bounded() -> None:
+    payload = _output().model_dump(mode="json")
+    item = _output().items[0]
+
+    assert len(item.definition_excerpt) == 2_000
+    assert item.definition_truncated is True
+    assert len(item.core_responsibilities) == 8
+    assert item.responsibilities_truncated is True
+    assert len(item.required_skills) == 20
+    assert item.skills_truncated is True
+    assert "evidence_ids" not in str(payload)
+    assert "note" not in str(payload)
+
+
+def _output() -> SearchJobsToolOutput:
+    skills = tuple(
+        JobSearchSkill(
             skill_id=f"skill_{index}",
             skill_name=f"Skill {index}",
-            category="data_ai",
-            category_name="数据与人工智能",
+            requirement_type="required",
             weight=0.8,
             confidence=0.9,
-            evidence_ids=[f"evidence_{index}"],
+            matched_filter=index == 0,
         )
-        for index in range(101)
-    ]
-    return JobDetailResult(
-        job_id="job_1",
-        job_version_id="jobv_1",
-        job_name="AI 工程师",
-        normalized_name="ai_engineer",
-        field="data_ai",
-        field_name="数据与人工智能",
-        level="senior",
-        status="published",
-        version=1,
-        definition="D" * 4_001,
-        confidence=0.9,
-        review_status="published",
-        change_reason=None,
-        core_responsibilities=[f"职责 {index}" for index in range(21)],
-        application_scenarios=["AI 平台"],
-        required_skills=required,
-        preferred_skills=[],
-        created_at=_NOW,
-        updated_at=_NOW,
-        job_number="JOB-000001",
-        note="不应出现在 Tool 输出中",
+        for index in range(20)
+    )
+    return SearchJobsToolOutput(
+        items=(
+            JobSearchItem(
+                job_id="job_1",
+                job_version_id="jobv_1",
+                job_number="JOB-000001",
+                job_name="AI 工程师",
+                normalized_name="ai 工程师",
+                field="artificial_intelligence",
+                field_name="人工智能",
+                level="senior",
+                status="published",
+                version=1,
+                definition_excerpt="D" * 2_000,
+                definition_truncated=True,
+                confidence=0.9,
+                core_responsibilities=tuple(f"职责 {index}" for index in range(8)),
+                responsibility_count=9,
+                responsibilities_truncated=True,
+                application_scenarios=("AI 平台",),
+                application_scenario_count=1,
+                scenarios_truncated=False,
+                required_skills=skills,
+                preferred_skills=(),
+                skill_count=21,
+                skills_truncated=True,
+                match_reasons=("name", "field", "skill"),
+                updated_at=_NOW,
+            ),
+        ),
+        has_more=False,
+        query_backend="neo4j_postgres",
+        unresolved_skill_ids=(),
+        unresolved_skill_names=(),
+        unresolved_field_codes=(),
     )
 
 

@@ -1872,6 +1872,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /jobs/{job_id}/extraction/evidence:
+    get:
+      tags: [extraction]
+      summary: 查询当前抽取声明对应的证据原文
+      operationId: getCurrentExtractionEvidence
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 当前抽取声明与证据原文的一一对应关系
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisibleEvidenceResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /jobs/{job_id}/extraction/revisions:
     get:
       tags: [extraction]
@@ -1964,53 +1981,79 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /emerging-jobs/discover:
+  /emerging-jobs/analyze:
     post:
       tags: [emerging-jobs]
-      summary: 触发新岗位发现
-      operationId: discoverEmergingJobs
+      summary: 触发新岗位发现分析
+      description: |
+        对当前工作区已发布岗位执行一轮新兴岗位发现：按技能/标题相似度聚类主题，
+        以各领域"多数派技能画像"为覆盖先验识别新颖主题，生成待人工复核的新兴
+        岗位候选。参数均可选，缺省使用服务端默认阈值。
+      operationId: analyzeEmergingRoles
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DiscoverEmergingJobsRequest"
+              $ref: "#/components/schemas/EmergingRoleAnalyzeRequest"
       responses:
-        "202":
-          description: 新岗位发现任务已创建
+        "200":
+          description: 分析已运行结束并返回运行摘要
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TaskAcceptedResponse"
+                $ref: "#/components/schemas/EmergingRoleAnalyzeResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /emerging-jobs/candidates:
     get:
       tags: [emerging-jobs]
       summary: 查询新岗位候选列表
-      operationId: listEmergingJobCandidates
+      description: 分页查询本工作区的新兴岗位候选。
+      operationId: listEmergingRoleCandidates
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/ReviewStatus"
       responses:
         "200":
           description: 新岗位候选分页列表
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EmergingJobCandidateListResponse"
-              examples:
-                default:
-                  externalValue: ./examples/emerging-job-candidates.json
+                $ref: "#/components/schemas/EmergingRoleListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /emerging-jobs/candidates/{candidate_id}:
     get:
       tags: [emerging-jobs]
       summary: 查询新岗位候选详情
-      operationId: getEmergingJobCandidate
+      description: 查询单个新兴岗位候选的完整信息（成员岗位与技能画像）。
+      operationId: getEmergingRoleCandidate
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
       parameters:
         - $ref: "#/components/parameters/CandidateId"
       responses:
@@ -2019,33 +2062,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EmergingJobCandidateDetailResponse"
-              examples:
-                default:
-                  externalValue: ./examples/emerging-job-candidate-detail.json
+                $ref: "#/components/schemas/EmergingRoleDetailResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  /emerging-jobs/candidates/{candidate_id}/promote:
-    post:
-      tags: [emerging-jobs]
-      summary: 将新岗位候选转为正式岗位
-      operationId: promoteEmergingJobCandidate
-      parameters:
-        - $ref: "#/components/parameters/CandidateId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PromoteCandidateRequest"
-      responses:
-        "201":
-          description: 候选岗位已发布为正式岗位
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PromoteCandidateResponse"
 
   /jobs/{job_id}/evolution/analyze:
     post:
@@ -2107,6 +2132,112 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApproveEvolutionResponse"
+
+  /panorama/overview:
+    get:
+      tags: [panorama]
+      summary: 岗位全景总览（领域/级别/技术栈分布 + 热度技能点）
+      operationId: getPanoramaOverview
+      parameters:
+        - name: field
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: top_n
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: 全景总览
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PanoramaOverviewResponse"
+
+  /panorama/jobs:
+    get:
+      tags: [panorama]
+      summary: 岗位列表（按岗位聚合技能点）
+      operationId: listPanoramaJobs
+      parameters:
+        - name: field
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 岗位列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PanoramaJobListResponse"
+
+  /panorama/skills:
+    get:
+      tags: [panorama]
+      summary: 技能点需求聚合（跨岗位/领域覆盖与代表岗位）
+      operationId: listPanoramaSkills
+      parameters:
+        - name: field
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: min_demand
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 技能点需求聚合
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PanoramaSkillListResponse"
 
   /skills:
     get:
@@ -3149,6 +3280,214 @@ components:
           items:
             type: object
             additionalProperties: true
+
+    EmergingRoleAnalyzeRequest:
+      type: object
+      description: 触发一轮新兴岗位发现分析的请求体（参数均可选）。
+      properties:
+        novelty_threshold:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        min_cluster_members:
+          type: integer
+          minimum: 1
+          maximum: 100
+
+    EmergingRoleAnalyzeData:
+      type: object
+      required: [discovery_run_id, analysis_version, novelty_threshold, min_cluster_members,
+        listed_count, novel_count, cluster_count, candidate_count]
+      properties:
+        discovery_run_id:
+          type: string
+        analysis_version:
+          type: string
+        novelty_threshold:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        min_cluster_members:
+          type: integer
+          minimum: 1
+        listed_count:
+          type: integer
+          minimum: 0
+        novel_count:
+          type: integer
+          minimum: 0
+        cluster_count:
+          type: integer
+          minimum: 0
+        candidate_count:
+          type: integer
+          minimum: 0
+
+    EmergingRoleAnalyzeResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRoleAnalyzeData"
+        error:
+          type: null
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    EmergingRoleSkill:
+      type: object
+      required: [skill_id, name, requirement_type, weight, member_count]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        requirement_type:
+          type: string
+        weight:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        member_count:
+          type: integer
+          minimum: 1
+
+    EmergingRoleMember:
+      type: object
+      required: [job_id, name, field, novelty, weight]
+      properties:
+        job_id:
+          type: string
+        name:
+          type: string
+        field:
+          type: string
+        novelty:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        weight:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+
+    EmergingRoleCandidateSummary:
+      type: object
+      required: [candidate_id, discovery_run_id, name, field_hint, summary, novelty,
+        coherence, member_count, status]
+      properties:
+        candidate_id:
+          type: string
+        discovery_run_id:
+          type: string
+        name:
+          type: string
+        field_hint:
+          type: [string, "null"]
+        summary:
+          type: string
+        novelty:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        coherence:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        member_count:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+
+    EmergingRoleCandidateDetail:
+      type: object
+      required: [candidate_id, discovery_run_id, name, field_hint, summary, novelty,
+        coherence, member_count, status, members, skills]
+      properties:
+        candidate_id:
+          type: string
+        discovery_run_id:
+          type: string
+        name:
+          type: string
+        field_hint:
+          type: [string, "null"]
+        summary:
+          type: string
+        novelty:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        coherence:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        member_count:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergingRoleMember"
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergingRoleSkill"
+
+    EmergingRolePage:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergingRoleCandidateSummary"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
+    EmergingRoleListResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRolePage"
+        error:
+          type: null
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    EmergingRoleDetailResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRoleCandidateDetail"
+        error:
+          type: null
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
 
     ErrorResponse:
       type: object
@@ -4841,10 +5180,148 @@ components:
           type: string
           format: date-time
 
+    ImportTaskItemQualityScores:
+      type: object
+      additionalProperties: false
+      required:
+        - snapshot_evaluation_id
+        - rubric_version
+        - schema_version
+        - score_scope
+        - score_status
+        - data_record_score
+        - content_quality_score
+        - extraction_evidence_score
+        - temporal_score
+        - content_independence_score
+        - jd_snapshot_quality_score
+        - jd_overall_score
+        - score_as_of
+        - valid_until
+        - status_observation_id
+        - observed_status
+        - status_observed_at
+        - status_confidence
+        - market_freshness_score
+        - temporal_basis
+        - current_active_count_eligible
+        - missing_dimensions
+        - corpus_scope
+        - corpus_snapshot_id
+        - corpus_record_count
+        - candidate_recall_mode
+        - embedding_model
+        - embedding_dimension
+        - score_policy_version
+        - temporal_policy_version
+        - provenance_detector_version
+        - projection_version
+        - embedding_model_version
+      properties:
+        snapshot_evaluation_id:
+          type: string
+        rubric_version:
+          type: string
+          const: jd_comprehensive_rubric_v3.0
+        schema_version:
+          type: string
+          const: "2.0.0"
+        score_scope:
+          type: string
+          const: as_of_comprehensive
+        score_status:
+          type: string
+          enum: [scored, partial, not_assessed, expired]
+        data_record_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        content_quality_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        extraction_evidence_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        temporal_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        content_independence_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        jd_snapshot_quality_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        jd_overall_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        score_as_of:
+          type: string
+          format: date-time
+        valid_until:
+          type: [string, "null"]
+          format: date-time
+        status_observation_id:
+          type: [string, "null"]
+        observed_status:
+          type: string
+          enum: [active, inactive, closed, unknown]
+        status_observed_at:
+          type: [string, "null"]
+          format: date-time
+        status_confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        market_freshness_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        temporal_basis:
+          type: string
+          enum: [observed_status, stale_observed_status, published_at_estimate, collected_at_proxy, not_assessed]
+        current_active_count_eligible:
+          type: boolean
+        missing_dimensions:
+          type: array
+          items:
+            type: string
+            enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+        corpus_scope:
+          type: [string, "null"]
+        corpus_snapshot_id:
+          type: [string, "null"]
+        corpus_record_count:
+          type: integer
+          minimum: 0
+        candidate_recall_mode:
+          type: string
+          enum: [lexical_only, lexical_and_embedding]
+        embedding_model:
+          type: [string, "null"]
+        embedding_dimension:
+          type: [integer, "null"]
+          minimum: 1
+        score_policy_version:
+          type: string
+        temporal_policy_version:
+          type: string
+        provenance_detector_version:
+          type: string
+        projection_version:
+          type: string
+        embedding_model_version:
+          type: [string, "null"]
+
     ImportTaskItemDetail:
       type: object
       additionalProperties: false
-      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at]
+      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at, quality_scores]
       properties:
         item_id:
           type: integer
@@ -4867,6 +5344,10 @@ components:
         updated_at:
           type: string
           format: date-time
+        quality_scores:
+          anyOf:
+            - $ref: "#/components/schemas/ImportTaskItemQualityScores"
+            - type: "null"
 
     DataSource:
       type: object
@@ -4966,6 +5447,10 @@ components:
           type: string
           minLength: 1
           description: 完整 JD 原文；岗位结构化字段由后端抽取
+        company:
+          type: string
+          maxLength: 300
+          description: 来源记录中的企业原始名称；可选，不是后端生成的岗位身份
         url:
           type: string
           format: uri
@@ -5055,7 +5540,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at]
+          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores]
           properties:
             job_version_id:
               type: string
@@ -5094,6 +5579,10 @@ components:
             updated_at:
               type: string
               format: date-time
+            quality_scores:
+              anyOf:
+                - $ref: "#/components/schemas/ImportTaskItemQualityScores"
+                - type: "null"
 
     JobSkillInput:
       type: object
@@ -5366,6 +5855,59 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/ExtractionRevisionData"
+
+    VisibleEvidenceExcerpt:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, segment_id, text_span, source_text]
+      properties:
+        evidence_id:
+          type: string
+          minLength: 1
+        segment_id:
+          type: string
+          minLength: 1
+        text_span:
+          type: string
+        source_text:
+          type: string
+
+    VisibleEvidenceClaim:
+      type: object
+      additionalProperties: false
+      required: [claim_type, text, evidence]
+      properties:
+        claim_type:
+          type: string
+          enum: [title, field, level, definition, responsibility, skill, scenario]
+        text:
+          type: string
+          minLength: 1
+        requirement_type:
+          type: [string, "null"]
+          enum: [required, preferred, null]
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleEvidenceExcerpt"
+
+    VisibleEvidenceData:
+      type: object
+      additionalProperties: false
+      required: [claims]
+      properties:
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleEvidenceClaim"
+
+    VisibleEvidenceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VisibleEvidenceData"
 
     ExtractionRevisionResponse:
       allOf:
@@ -6471,6 +7013,11 @@ components:
           minimum: 0
         transport:
           type: string
+        profiles:
+          type: object
+          description: 当依赖为 LLM 聚合项时，各业务 profile 的独立探针结果
+          additionalProperties:
+            $ref: "#/components/schemas/DependencyHealthItem"
 
     DataSourceResponse:
       allOf:
@@ -6733,6 +7280,224 @@ components:
                   $ref: "#/components/schemas/ReviewStatus"
                 applied_job_version:
                   type: integer
+
+    PanoramaOverviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PanoramaOverviewData"
+
+    PanoramaFieldCount:
+      type: object
+      required: [field, name, job_count]
+      properties:
+        field:
+          type: string
+        name:
+          type: string
+        job_count:
+          type: integer
+
+    PanoramaLevelCount:
+      type: object
+      required: [level, job_count]
+      properties:
+        level:
+          type: string
+        job_count:
+          type: integer
+
+    PanoramaCategoryCount:
+      type: object
+      required: [category, name, job_count]
+      properties:
+        category:
+          type: string
+        name:
+          type: string
+        job_count:
+          type: integer
+
+    PanoramaTopSkill:
+      type: object
+      required: [skill_id, name, category, demand_jobs, avg_weight]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        demand_jobs:
+          type: integer
+        avg_weight:
+          type: number
+
+    PanoramaOverviewData:
+      type: object
+      required:
+        - total_jobs
+        - total_skills
+        - total_fields
+        - total_levels
+        - by_field
+        - by_level
+        - by_category
+        - top_skills
+      properties:
+        total_jobs:
+          type: integer
+        total_skills:
+          type: integer
+        total_fields:
+          type: integer
+        total_levels:
+          type: integer
+        by_field:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaFieldCount"
+        by_level:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaLevelCount"
+        by_category:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaCategoryCount"
+        top_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaTopSkill"
+
+    PanoramaJobSkill:
+      type: object
+      required: [skill_id, name, weight, required]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        weight:
+          type: number
+        required:
+          type: boolean
+
+    PanoramaJobItem:
+      type: object
+      required: [job_id, name, field, field_name, level, skill_count, top_skills]
+      properties:
+        job_id:
+          type: string
+        name:
+          type: string
+        field:
+          type: string
+        field_name:
+          type: string
+        level:
+          type: string
+        skill_count:
+          type: integer
+        top_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaJobSkill"
+
+    PanoramaJobListData:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaJobItem"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        has_next:
+          type: boolean
+
+    PanoramaJobListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PanoramaJobListData"
+
+    PanoramaSkillJob:
+      type: object
+      required: [job_id, name, level, weight, required]
+      properties:
+        job_id:
+          type: string
+        name:
+          type: string
+        level:
+          type: string
+        weight:
+          type: number
+        required:
+          type: boolean
+
+    PanoramaSkillItem:
+      type: object
+      required:
+        - skill_id
+        - name
+        - category
+        - demand_jobs
+        - demand_fields
+        - avg_weight
+        - top_jobs
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        demand_jobs:
+          type: integer
+        demand_fields:
+          type: integer
+        avg_weight:
+          type: number
+        top_jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaSkillJob"
+
+    PanoramaSkillListData:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanoramaSkillItem"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        has_next:
+          type: boolean
+
+    PanoramaSkillListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PanoramaSkillListData"
 
     SkillListResponse:
       allOf:

@@ -19,17 +19,26 @@ from artifex.storage.neo4j.queries import load_cypher_query
 
 
 class FakeResult:
-    def __init__(self) -> None:
+    def __init__(self, records: tuple[dict[str, Any], ...] = ()) -> None:
         self.consumed = False
+        self._records = records
 
     async def consume(self) -> None:
         self.consumed = True
+
+    def __aiter__(self):
+        async def iterate():
+            for record in self._records:
+                yield record
+
+        return iterate()
 
 
 class FakeTransaction:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.results: list[FakeResult] = []
+        self.search_records: tuple[dict[str, Any], ...] = ()
 
     async def run(
         self,
@@ -37,7 +46,7 @@ class FakeTransaction:
         parameters: dict[str, Any],
     ) -> FakeResult:
         self.calls.append((query, parameters))
-        result = FakeResult()
+        result = FakeResult(self.search_records)
         self.results.append(result)
         return result
 
@@ -103,7 +112,9 @@ def test_graph_repository_uses_checked_in_idempotent_query_and_parameters() -> N
 
     query, parameters = transaction.calls[0]
     assert "MERGE (job:Job" in query
-    assert "MERGE (field:Field {workspace_id: $workspace_id, code: $job.field})" in query
+    assert (
+        "MERGE (field:Field {workspace_id: $workspace_id, code: $job.field})" in query
+    )
     assert "MERGE (skill:Skill" in query
     assert "MERGE (evidence:Evidence" in query
     assert parameters["job"]["job_id"] == "job_001"
@@ -139,6 +150,74 @@ def test_graph_repository_writes_revision_guarded_batches() -> None:
     assert parameters["jobs"][0]["workspace_id"] == "ws_default"
     assert parameters["jobs"][0]["projection_revision"] == 7
     assert parameters["jobs"][0]["skills"][0]["skill_id"] == "skill_python"
+
+
+def test_graph_repository_anchors_job_search_on_requested_skills() -> None:
+    transaction = FakeTransaction()
+    transaction.search_records = (
+        {
+            "job_id": "job_001",
+            "job_version_id": "jobv_001",
+            "projection_revision": 7,
+        },
+    )
+
+    candidates = asyncio.run(
+        Neo4jGraphRepository(transaction).search_published_jobs(
+            workspace_id="workspace_1",
+            job_ids=(),
+            normalized_name_query="机器学习",
+            field_codes=("artificial_intelligence",),
+            levels=("senior",),
+            skill_ids=("skill_python", "skill_pytorch"),
+            skill_match="all",
+            skill_requirement="required",
+            candidate_limit=11,
+        )
+    )
+
+    query, parameters = transaction.calls[0]
+    assert "UNWIND $skill_ids AS requested_skill_id" in query
+    assert "MATCH (skill:Skill" in query
+    assert "BELONGS_TO_FIELD" in query
+    assert parameters["workspace_id"] == "workspace_1"
+    assert parameters["skill_ids"] == ["skill_python", "skill_pytorch"]
+    assert parameters["candidate_limit"] == 11
+    assert candidates[0].job_version_id == "jobv_001"
+    assert candidates[0].projection_revision == 7
+
+
+@pytest.mark.parametrize(
+    ("job_ids", "field_codes", "name_query", "expected_fragment"),
+    [
+        ((), ("data_ai",), None, "UNWIND $field_codes"),
+        (("job_001",), (), None, "UNWIND $job_ids"),
+        ((), (), "ai 工程", "normalized_name CONTAINS"),
+    ],
+)
+def test_graph_repository_selects_the_most_selective_non_skill_anchor(
+    job_ids: tuple[str, ...],
+    field_codes: tuple[str, ...],
+    name_query: str | None,
+    expected_fragment: str,
+) -> None:
+    transaction = FakeTransaction()
+
+    asyncio.run(
+        Neo4jGraphRepository(transaction).search_published_jobs(
+            workspace_id="workspace_1",
+            job_ids=job_ids,
+            normalized_name_query=name_query,
+            field_codes=field_codes,
+            levels=(),
+            skill_ids=(),
+            skill_match="all",
+            skill_requirement="required",
+            candidate_limit=11,
+        )
+    )
+
+    assert expected_fragment in transaction.calls[0][0]
 
 
 def test_graph_repository_can_delete_job_and_skills_and_clear_graph() -> None:

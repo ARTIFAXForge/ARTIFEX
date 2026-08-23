@@ -1,4 +1,4 @@
-"""Build or replace the published ARTIFEX capability graph.
+"""构建或替换已发布的 ARTIFEX 能力图谱。
 
 使用方法（在 ``backend/`` 目录执行）::
 

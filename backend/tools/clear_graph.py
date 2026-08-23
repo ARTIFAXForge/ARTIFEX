@@ -1,4 +1,4 @@
-"""Clear Neo4j business graph data while preserving schema history.
+"""清理 Neo4j 业务图数据，同时保留架构历史记录。
 
 使用方法（在 ``backend/`` 目录执行）::
 

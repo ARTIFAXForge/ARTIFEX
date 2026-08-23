@@ -59,6 +59,7 @@ def _repository() -> MagicMock:
     repository.get_pending_input_response = AsyncMock()
     repository.get_control_receipt = AsyncMock(return_value=None)
     repository.get_session = AsyncMock()
+    repository.invalidate_waiting_actions_for_run = AsyncMock(return_value=())
     return repository
 
 
@@ -589,6 +590,55 @@ def test_cancel_waiting_input_clears_pending_tuple_and_is_idempotent() -> None:
     assert repository.add_event.call_count == 1
     assert repository.add_control_receipt.call_count == 1
     outbox.enqueue_agent_run_wakeup.assert_not_called()
+
+
+def test_cancel_waiting_decision_invalidates_pending_action_atomically() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.WAITING_DECISION)
+    supervision = _supervision(status=AgentSupervisionStatus.WAITING_DECISION)
+    supervision.pending_action_id = "action_001"
+    supervision.pending_action_version = 1
+    repository.invalidate_waiting_actions_for_run.return_value = ("action_001",)
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+
+    result = asyncio.run(_service(repository, outbox).cancel(_control_command()))
+
+    assert result.status is AgentRunStatus.CANCELLED
+    assert supervision.pending_action_id is None
+    assert supervision.pending_action_version is None
+    repository.invalidate_waiting_actions_for_run.assert_awaited_once_with(
+        workspace_id="ws_001",
+        run_id="agrun_001",
+        now=result.updated_at,
+    )
+    event = repository.add_event.call_args.args[0]
+    assert event.event_type == "run.cancelled"
+    assert event.payload["invalidated_action_ids"] == ["action_001"]
+
+
+def test_cancel_running_invalidates_action_before_worker_wakeup() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.RUNNING)
+    supervision = _supervision()
+    repository.invalidate_waiting_actions_for_run.return_value = ("action_001",)
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+
+    result = asyncio.run(_service(repository, outbox).cancel(_control_command()))
+
+    assert result.status is AgentRunStatus.CANCELLING
+    repository.invalidate_waiting_actions_for_run.assert_awaited_once_with(
+        workspace_id="ws_001",
+        run_id="agrun_001",
+        now=result.updated_at,
+    )
+    event = repository.add_event.call_args.args[0]
+    assert event.event_type == "run.cancel_requested"
+    assert event.payload["invalidated_action_ids"] == ["action_001"]
+    outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
 
 
 def test_event_hash_binds_previous_hash_payload_and_time() -> None:

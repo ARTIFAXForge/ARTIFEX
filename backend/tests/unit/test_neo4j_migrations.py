@@ -497,6 +497,7 @@ def test_checked_in_migrations_cover_constraints_and_field_code_upgrade() -> Non
         "20260720_0003",
         "20260807_0004",
         "20260807_0005",
+        "20260822_0006",
     ]
     up = "\n".join(migrations[0].up_statements)
     for expected in (
@@ -507,8 +508,9 @@ def test_checked_in_migrations_cover_constraints_and_field_code_upgrade() -> Non
         "Evidence",
     ):
         assert f":{expected}" in up
-    assert "field.code = coalesce(field.code, field.name)" in (
-        migrations[1].up_statements[0]
+    assert (
+        "field.code = coalesce(field.code, field.name)"
+        in (migrations[1].up_statements[0])
     )
     assert "REMOVE field.name" in migrations[1].up_statements[0]
     constraint_up = "\n".join(migrations[2].up_statements)
@@ -518,6 +520,9 @@ def test_checked_in_migrations_cover_constraints_and_field_code_upgrade() -> Non
     workspace_constraints = "\n".join(migrations[4].up_statements)
     assert "artifex_job_workspace_job_id_unique" in workspace_constraints
     assert "(node.workspace_id, node.job_id) IS UNIQUE" in workspace_constraints
+    search_indexes = "\n".join(migrations[5].up_statements)
+    assert "TEXT INDEX artifex_job_normalized_name_text" in search_indexes
+    assert "RANGE INDEX artifex_job_workspace_status" in search_indexes
 
 
 def test_online_cli_closes_driver_when_manager_initialization_fails(

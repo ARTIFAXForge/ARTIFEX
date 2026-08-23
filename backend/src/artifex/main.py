@@ -50,6 +50,7 @@ from artifex.identity import (
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 
 
@@ -66,6 +67,7 @@ async def lifespan(
     graph_sync_worker: GraphSyncWorker | None = None
     graph_projection_worker: GraphProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
+    status_refresh_worker: StatusRefreshWorker | None = None
     agent_worker: AgentWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
     bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
@@ -196,6 +198,7 @@ async def lifespan(
             graph_sync_worker = await container.get(GraphSyncWorker)
             graph_projection_worker = await container.get(GraphProjectionWorker)
             resume_worker = await container.get(ResumeWorker)
+            status_refresh_worker = await container.get(StatusRefreshWorker)
             worker_tasks.extend(
                 (
                     asyncio.create_task(
@@ -217,6 +220,10 @@ async def lifespan(
                     asyncio.create_task(
                         resume_worker.run(),
                         name="artifex-resume-worker",
+                    ),
+                    asyncio.create_task(
+                        status_refresh_worker.run(),
+                        name="artifex-status-refresh-worker",
                     ),
                 )
             )
@@ -243,6 +250,8 @@ async def lifespan(
                 graph_projection_worker.stop()
             if resume_worker is not None:
                 resume_worker.stop()
+            if status_refresh_worker is not None:
+                status_refresh_worker.stop()
             for worker_task in worker_tasks:
                 await _await_worker_shutdown(worker_task)
         finally:

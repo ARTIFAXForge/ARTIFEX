@@ -398,6 +398,28 @@ AI 结果已经前进 Current 时，旧 AI 结果不能覆盖新版本。恢复�
 租约、重试次数、下一次重试时间和错误摘要用于 Worker 故障恢复。它不是业务事实源，Neo4j
 也不得反向修改 Revision。
 
+## JD 质量快照与动态状态
+
+### `job_quality_evaluations`
+
+该表保存岗位抽取完成后的不可变 v3 质量快照。A/B/C 静态评分、初始 D/E、两个总分、LLM 审计信息和完整评测 JSON 都保存在同一行。状态刷新不得覆盖或按周期复制该表；当前 D 和 `jd_overall_score` 由查询服务结合最新状态观察重新计算。
+
+### `job_status_observations`
+
+该表是岗位招聘状态事件历史的 PostgreSQL 权威。每次成功刷新追加一行，`workspace_id + refresh_attempt_id` 保证同一刷新尝试幂等；相同页面内容在新的刷新周期可以形成新的 `observed_at`。`evidence_payload` 只保存清理后的 URL、摘要、匹配标记和短摘录，并由数据库限制为最多 8192 字节，不保存完整 HTML。
+
+### `job_status_refresh_states`
+
+每个原始 JD 至多有一个刷新调度状态。所有通过公网 URL 安全校验的来源都登记为 `eligible`，不再保存或匹配来源专用处理器；无 URL、暂停或安全校验失败的记录不会被 Worker 领取。Worker 使用 `FOR UPDATE SKIP LOCKED`、`worker_id + attempt_count + refresh_attempt_id + locked_until` fencing、短事务续租和失败退避。网络访问期间不得持有数据库会话。
+
+权威边界如下：
+
+- `job_quality_evaluations`：不可变评分快照；
+- `job_status_observations`：追加式状态证据；
+- `job_status_refresh_states`：可变调度与租约状态；
+- API `quality_scores`：查询时组合视图，不是新的持久化评分行；
+- Neo4j/Qdrant：可重建投影，不是状态或评分权威。
+
 ## 岗位及版本
 
 ### `occupation_fields`
@@ -930,6 +952,13 @@ CREATE INDEX ix_graph_snapshots_created_at
     `resumes`、`resume_parse_runs`、`resume_skills`、
     `resume_skill_aliases`、`resume_skill_relations`、
     `resume_skill_review_candidates`、`resume_run_skills`、`resume_job_skill_mappings`
+19. JD v3 评分、内容关系、状态观察和刷新调度（由 `20260821_0049` 创建评分表；
+    JD 分支的 `20260822_0053` 从共同祖先 `20260822_0051` 破坏性升级为五维 v3，
+    并直接以无来源适配器注册表的最终结构增加 `job_status_observations`、
+    `job_status_refresh_states`、语料快照和内容关系表；`20260822_0055`
+    将评分唯一性扩展为岗位快照、抽取、Rubric、模型、Prompt、评测器和综合分
+    策略的完整版本身份，使算法升级可以追加新评测而不覆盖历史结果；
+    `20260822_0056` 合并该分支与 main 的岗位演化分支，保持单一 Alembic head）。
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
@@ -947,8 +976,8 @@ CREATE INDEX ix_graph_snapshots_created_at
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 
 匹配、推荐和学习路径表由 `20260809_0028` 创建基础子项结构，并由
-`20260819_0041` 增加可持久化的建议与学习路径聚合根。岗位演化和评测的其他表，
-在相关功能进入开发时再单独设计和迁移。
+`20260819_0041` 增加可持久化的建议与学习路径聚合根。其余岗位演化表在相关功能
+进入开发时再单独设计和迁移。
 
 ## 验证要求
 

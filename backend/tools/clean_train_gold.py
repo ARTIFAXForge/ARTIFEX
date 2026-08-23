@@ -1,9 +1,8 @@
-"""Clean a JSONL dataset for Qwen3 SFT/LoRA training.
+"""清理用于 Qwen3 SFT/LoRA 训练的 JSONL 数据集。
 
-The cleaner deliberately keeps the source records' business annotations intact.
-It only removes assistant ``warnings``, drops malformed records and severe
-character-level segmentation failures, removes training-only top-level metadata,
-and reports Qwen3 chat-template token lengths.
+清理器会保留源记录中的业务标注，仅移除 assistant ``warnings``，删除格式错误的记录
+和严重的字符级分词失败记录，移除仅用于训练的顶层元数据，并报告 Qwen3 聊天模板的
+令牌长度。
 """
 
 from __future__ import annotations

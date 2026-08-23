@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from artifex.ontology import skill_resolution_runner
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewOutcome
@@ -130,6 +130,61 @@ def test_build_plan_closes_profile_session_before_llm_review(monkeypatch) -> Non
     assert result.metrics.llm_selected_pair_count == 2
     assert result.metrics.llm_budget_skipped_pair_count == 1
     assert result.metrics.llm_reviewed_pair_count == 0
+    assert sessions.active == 0
+
+
+def test_build_plan_resolves_only_active_skills_touched_by_tasks(
+    monkeypatch,
+) -> None:
+    sessions = TrackingSessionFactory()
+    profiles = (
+        SkillProfile(
+            skill_id="skill_focus",
+            name="Excel",
+            normalized_name="excel",
+            category="digital_tools",
+            status="draft",
+        ),
+        SkillProfile(
+            skill_id="skill_old",
+            name="Microsoft Excel",
+            normalized_name="microsoft excel",
+            category="digital_tools",
+            status="published",
+        ),
+    )
+
+    class TaskScopedRepository:
+        def __init__(self, _session) -> None:
+            pass
+
+        async def load_profiles(self):
+            return profiles
+
+        async def skill_ids_for_import_tasks(self, task_ids):
+            assert task_ids == ("task_2", "task_1")
+            return frozenset({"skill_focus", "skill_archived"})
+
+    resolver = MagicMock()
+    resolver.resolve.return_value = empty_plan()
+    monkeypatch.setattr(
+        skill_resolution_runner,
+        "SkillResolutionRepository",
+        TaskScopedRepository,
+    )
+
+    asyncio.run(
+        skill_resolution_runner.build_plan(
+            sessions,  # type: ignore[arg-type]
+            resolver,
+            task_ids=("task_2", "task_1"),
+        )
+    )
+
+    resolver.resolve.assert_called_once_with(
+        profiles,
+        focus_skill_ids=frozenset({"skill_focus"}),
+    )
     assert sessions.active == 0
 
 
@@ -338,3 +393,34 @@ def test_build_plan_reports_eligible_pairs_when_reviewer_is_disabled(
     assert result.metrics.llm_selected_pair_count == 0
     assert result.metrics.llm_budget_skipped_pair_count == 0
     assert sessions.active == 0
+
+
+def test_resolution_run_does_not_write_before_llm_plan_is_complete(
+    monkeypatch,
+) -> None:
+    sessions = TrackingSessionFactory()
+    plan = replace(
+        empty_plan(),
+        metrics=replace(
+            empty_plan().metrics,
+            llm_failed_batch_count=1,
+            llm_budget_skipped_pair_count=3,
+        ),
+    )
+    build = AsyncMock(return_value=plan)
+    execute = AsyncMock()
+    monkeypatch.setattr(skill_resolution_runner, "build_plan", build)
+    monkeypatch.setattr(skill_resolution_runner, "execute_plan", execute)
+
+    result = asyncio.run(
+        skill_resolution_runner.execute_resolution_run(
+            sessions,  # type: ignore[arg-type]
+            MagicMock(),
+            apply=True,
+            task_ids=("task_1",),
+        )
+    )
+
+    assert result.plan is plan
+    assert result.outcomes == ()
+    execute.assert_not_awaited()
