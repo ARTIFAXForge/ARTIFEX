@@ -846,12 +846,12 @@ job_status_observations
 
 必须满足：
 
-- 所有安全公网 URL 使用同一确定性分类器，不把 import API 的 URL 字段误当成已经抓取；
+- 所有安全公网 URL 使用同一版本化分类器，不把 import API 的 URL 字段误当成已经抓取；规则未决时才允许 Agent LLM 读取有界页面文本；
 - 遵守来源条款、访问频率、超时、重试和停止条件；
 - 网络等待期间不持有数据库连接；
 - 使用 `locked_by`、`attempt_count`、`locked_until` 和所有权校验；
 - 刷新失败时保留旧观察，但让旧综合评测按 `valid_until` 过期；
-- 对缺少明确页面证据的来源返回 `unknown`，不由 LLM 猜测网页状态。
+- Agent LLM 的状态引用必须能在输入页面文本中逐字回验；证据、身份或置信度不足时返回 `unknown`。
 
 ### 8.6 时效输出示例
 
@@ -1605,14 +1605,14 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 | JD Embedding | backend/src/artifex/storage/qdrant/job_content.py | 版本化 collection、Workspace/语料过滤、确定性 point ID 和 Top-K 召回；关闭或失败时词法降级 |
 | 查询摘要 | GET /api/v1/imports/{task_id}/items、GET /api/v1/jobs/{job_id} | 沿用现有 URL，`quality_scores` 破坏性升级为同一份 v3 摘要 |
 | 状态刷新登记与调度 | backend/src/artifex/storage/postgres/job_status.py | 所有安全公网 URL 均可登记；claim 使用 SKIP LOCKED、lease 和完整 fencing identity |
-| 安全抓取与通用分类器 | backend/src/artifex/websearch/fetcher.py、backend/src/artifex/ingestion/job_status.py | Agent 与状态刷新共用 WebSearch 抓取入口；原始 HTML 用于结构化状态标记，清洗脱敏文本仅用于证据摘要 |
-| 独立状态 Worker | backend/src/artifex/ingestion/status_refresh_worker.py | 只追加 observation，不调用 LLM、不复制评分行；直接使用单一版本化分类器 |
+| 安全抓取与通用分类器 | backend/src/artifex/websearch/fetcher.py、backend/src/artifex/ingestion/job_status.py、backend/src/artifex/ingestion/job_status_llm.py | 状态刷新复用 WebSearch；v2 强规则识别明确结束文案和“未来结束日期 + 投递入口”，规则未决且岗位身份匹配时才把最多 3,200 字符的状态相关可见文本交给 Agent LLM，并逐字回验证据 |
+| 独立状态 Worker | backend/src/artifex/ingestion/status_refresh_worker.py | 只追加 observation、不复制评分行；支持同步规则分类器和异步 LLM fallback，并在网络/LLM 等待期间释放数据库连接 |
 
 ### 14.2 当前运行时语义
 
 当前生产者固定输出 `rubric_version=jd_comprehensive_rubric_v3.0`、`schema_version=2.0.0` 和 `score_scope=as_of_comprehensive`。A/B/C 完整时计算 `jd_snapshot_quality_score`；只有 A/B/C/D/E 全部存在时才计算 `jd_overall_score`。任何缺失维度保持 `null`，状态为 `partial` 或 `not_assessed`，不补 0、不重算权重。查询时间超过 `valid_until` 时，API 投影为 `expired`，保留五个分项和静态快照分，但把当前综合分置为 `null`。
 
-数据记录规则、证据引用、结构约束、D/E 和两个加权总分由服务端决定。B1–B7 由只看到正文与清洗片段的结构化 LLM 调用评测；C 调用只看到原子化声明及其引用证据，并只返回逐声明语义支持、关系强度和实体归一化判定，C2–C4 由服务端按固定公式计算。LLM 不能提交综合分、改写抽取结果或直接写数据库。全局 `ARTIFEX_LLM_CONCURRENCY` 同时约束解析和评分，评分器复用 Agent 的 base URL、API key、model、timeout、retries、temperature、thinking 和 reasoning 配置，但保留独立 Prompt、输出模型和审计版本。进程内对完全相同的结构化请求执行有界缓存和并发 singleflight；缓存命中不重复计入 Token，数据库缓存则按岗位快照、抽取、Rubric、模型、Prompt、评测器和综合分策略的完整身份判断。
+数据记录规则、证据引用、结构约束、D/E 和两个加权总分由服务端决定。B1–B7 由只看到正文与清洗片段的结构化 LLM 调用评测；C 调用只看到原子化声明及其引用证据，并只返回逐声明语义支持、关系强度和实体归一化判定，C2-C4 由服务端按固定公式计算。LLM 不能提交综合分、改写抽取结果或直接写数据库。全局 `ARTIFEX_LLM_CONCURRENCY` 同时约束解析、评分和状态语义 fallback；状态分类复用 Agent profile，但使用独立低 Token Prompt、最多 3,200 字符的相关页面文本、512 completion token 上限和零语义修复重试。模型名、Prompt 版本、用量和延迟进入 observation 证据。评分器同样复用 Agent 的 base URL、API key、model、timeout、retries、temperature、thinking 和 reasoning 配置，但保留独立 Prompt、输出模型和审计版本。进程内对完全相同的评分结构化请求执行有界缓存和并发 singleflight；缓存命中不重复计入 Token，数据库缓存则按岗位快照、抽取、Rubric、模型、Prompt、评测器和综合分策略的完整身份判断。
 
 `ImportWorker` 先用短只读会话取得 Workspace 语料和最近状态观察，关闭会话后再访问 Embedding/Qdrant；保存前重新校验原导入 claim。`embedding_enabled=false` 或调用失败时仍运行词法关系检测，并把 `candidate_recall_mode` 和 limitation 写入结果。A/B/C LLM 失败时，条目沿用 `JD_QUALITY_SCORING_*` 错误码失败；D/E 缺少可评测证据时生成合法 partial，而不是使解析结果伪装成零分。
 
@@ -1786,13 +1786,13 @@ created_at
 
 ### 15.4 已完成基础设施：来源状态刷新与动态组合
 
-1. 定义版本化 `TemporalPolicy` 和单一 `ExplicitPageStatusClassifier`；
+1. 定义版本化 `TemporalPolicy`，并以 `ExplicitPageStatusClassifier` 强规则加 `AgentLLMPageStatusClassifier` 保守 fallback 组成单一分类入口；
 2. 已实现的 capture latency、market freshness 纯函数继续由版本化策略管理；
 3. 已实现追加式状态观察 Repository，由通过公网安全校验的来源刷新结果写入；
 4. 已实现带 claim、lease、重试、暂停、取消和幂等语义的独立状态刷新 Worker；
 5. 状态新增或过期时不复制静态评测，而是在查询时重算 D 和当前综合分；
 6. 列表和详情区分 active、stale、unknown、closed 和 expired；
-7. 所有安全公网来源都进入刷新队列，证据不足时保持 unknown，不调用 LLM 猜测；
+7. 所有安全公网来源都进入刷新队列；规则只在已确认岗位身份但状态未决时调用 Agent LLM，引用或置信度不足仍保持 unknown；
 8. 真实来源 Gold 页面、准确率报告和独立网络出口仍是生产验收条件。
 
 ### 15.5 已完成基线：确定性内容来源检测

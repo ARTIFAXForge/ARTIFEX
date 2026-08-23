@@ -10,6 +10,7 @@ import type {
   EvidenceRequirementType,
   EvidenceTrustLevel,
 } from './types'
+import type { JobQualityMissingDimension, JobQualityScores } from '../jobs/api.ts'
 
 export type EvidenceDimensionKey =
   | 'cross_source'
@@ -75,11 +76,141 @@ export const duplicateClassificationLabels: Record<DuplicateClassification, stri
   near_duplicate: '近重复或疑似转载',
 }
 
+const evidenceFieldLabels: Record<string, string> = {
+  artificial_intelligence: '人工智能',
+  data_engineering: '数据工程',
+  software_engineering: '软件工程',
+  quality_management: '质量管理',
+  finance_accounting: '财务会计',
+  human_resources: '人力资源',
+  marketing: '市场营销',
+  sales: '销售',
+  product_management: '产品管理',
+  design: '设计',
+  operations: '运营',
+}
+
+const evidenceLevelLabels: Record<string, string> = {
+  intern: '实习',
+  junior: '初级',
+  intermediate: '中级',
+  senior: '高级',
+  expert: '专家',
+}
+
+export function formatEvidenceField(value: string): string {
+  return evidenceFieldLabels[value] || value
+}
+
+export function formatEvidenceLevel(value: string): string {
+  return evidenceLevelLabels[value] || value
+}
+
 export const findingSeverityLabels = {
   info: '提示',
   warning: '需关注',
   critical: '优先处理',
 } as const
+
+export type JdQualityDimensionKey =
+  | 'data_record_score'
+  | 'content_quality_score'
+  | 'extraction_evidence_score'
+  | 'temporal_score'
+  | 'content_independence_score'
+
+export type JdQualityDimensionPresentation = {
+  key: JdQualityDimensionKey
+  label: string
+  weight: string
+  description: string
+  value: number | null
+}
+
+export const jdQualityStatusLabels: Record<
+  JobQualityScores['score_status'],
+  string
+> = {
+  scored: '已完成评分',
+  partial: '部分评分',
+  not_assessed: '尚未评估',
+  expired: '评分已过期',
+}
+
+export const jdQualityStatusTones: Record<
+  JobQualityScores['score_status'],
+  'success' | 'warning' | 'danger' | 'neutral'
+> = {
+  scored: 'success',
+  partial: 'warning',
+  not_assessed: 'neutral',
+  expired: 'danger',
+}
+
+export const jdQualityMissingDimensionLabels: Record<
+  JobQualityMissingDimension,
+  string
+> = {
+  data_record: '数据记录',
+  content_quality: '内容质量',
+  extraction_evidence: '抽取与证据',
+  temporal: '时效性',
+  content_independence: '内容独立性',
+}
+
+const jdQualityDimensions: Array<{
+  key: JdQualityDimensionKey
+  label: string
+  weight: string
+  description: string
+}> = [
+  {
+    key: 'data_record_score',
+    label: '数据记录',
+    weight: '20%',
+    description: '来源元数据、时间版本、可复现性与谱系完整度。',
+  },
+  {
+    key: 'content_quality_score',
+    label: '内容质量',
+    weight: '30%',
+    description: 'JD 内容完整性、具体性、一致性与可抽取性。',
+  },
+  {
+    key: 'extraction_evidence_score',
+    label: '抽取与证据',
+    weight: '20%',
+    description: '结构化抽取结果、证据引用与业务约束的一致性。',
+  },
+  {
+    key: 'temporal_score',
+    label: '时效性',
+    weight: '15%',
+    description: '采集时滞、发布时间衰减与岗位状态观察。',
+  },
+  {
+    key: 'content_independence_score',
+    label: '内容独立性',
+    weight: '15%',
+    description: '跨语料比较后的来源独立性与内容派生风险。',
+  },
+]
+
+export function formatJdScore(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '未评分'
+  return `${new Intl.NumberFormat('zh-CN', {
+    maximumFractionDigits: 1,
+  }).format(value)} 分`
+}
+
+export function presentJdQualityDimensions(
+  scores: JobQualityScores | null | undefined,
+): JdQualityDimensionPresentation[] {
+  return jdQualityDimensions.map((dimension) => ({
+    ...dimension,
+    value: scores?.[dimension.key] ?? null,
+  }))
+}
 
 export function formatRequirementType(value: EvidenceRequirementType | null): string {
   if (value === 'required') return '必需技能'
@@ -371,34 +502,34 @@ export function presentEvidenceQualityError(
   if (error instanceof ApiRequestError) {
     if (error.status === 404) {
       return {
-        title: '未找到证据质量成果',
+        title: '未找到 JD 评分',
         message: '该岗位不存在，或当前工作区无法读取该岗位。',
         retryable: false,
       }
     }
     if (error.status === 403) {
       return {
-        title: '无权查看证据质量',
-        message: '当前工作区角色没有查看该岗位证据质量成果的权限。',
+        title: '无权查看 JD 评分',
+        message: '当前工作区角色没有查看该岗位评分与证据对照的权限。',
         retryable: false,
       }
     }
     if (error.status === 0 || error.code === 'NETWORK_ERROR') {
       return {
-        title: '证据质量服务暂不可用',
+        title: 'JD 评分服务暂不可用',
         message: '无法连接服务，请检查网络后重新加载。',
         retryable: true,
       }
     }
     return {
-      title: '证据质量读取失败',
+      title: 'JD 评分读取失败',
       message: `${error.message}（${error.code}）`,
       retryable: true,
     }
   }
 
   return {
-    title: '证据质量读取失败',
+    title: 'JD 评分读取失败',
     message: error instanceof Error ? error.message : '服务返回了未知错误。',
     retryable: true,
   }

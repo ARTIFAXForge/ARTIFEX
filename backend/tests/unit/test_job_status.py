@@ -261,6 +261,61 @@ def test_explicit_classifier_ignores_status_markers_inside_scripts() -> None:
     assert classification.machine_reason_code == "PAGE_STATUS_NOT_EXPLICIT"
 
 
+def test_explicit_classifier_recognizes_auditable_ended_at_marker() -> None:
+    body = """
+    <html><body>
+    <h1>高级后端工程师</h1>
+    <p>结束时间：2025-12-31 已结束</p>
+    </body></html>
+    """.encode()
+    response = replace(
+        _result("unknown.html"),
+        content=body,
+        content_digest=f"sha256:{sha256(body).hexdigest()}",
+    )
+
+    classification = ExplicitPageStatusClassifier().classify(
+        posting=_posting(),
+        response=response,
+    )
+
+    assert classification.observed_status == "closed"
+    assert classification.machine_reason_code == "POSTING_EXPLICITLY_CLOSED"
+    assert "closed-zh-ended-at" in classification.matched_marker_ids
+    assert classification.evidence_excerpt == "高级后端工程师 结束时间：2025-12-31 已结束"
+
+
+def test_explicit_classifier_accepts_future_end_date_with_apply_action() -> None:
+    body = """
+    <html><body>
+    <h1>高级后端工程师</h1>
+    <p>结束时间：2026-12-31</p>
+    <a>申请职位</a>
+    </body></html>
+    """.encode()
+    response = replace(
+        _result("unknown.html"),
+        fetched_at=datetime(2026, 8, 23, 8, tzinfo=UTC),
+        content=body,
+        content_digest=f"sha256:{sha256(body).hexdigest()}",
+    )
+
+    classification = ExplicitPageStatusClassifier().classify(
+        posting=_posting(),
+        response=response,
+    )
+
+    assert classification.observed_status == "active"
+    assert classification.machine_reason_code == (
+        "POSTING_END_DATE_AND_APPLY_AVAILABLE"
+    )
+    assert {
+        "posting-identity",
+        "posting-end-date",
+        "apply-zh-position",
+    } <= set(classification.matched_marker_ids)
+
+
 def test_safe_fetcher_revalidates_redirect_and_strips_cross_origin_conditionals() -> (
     None
 ):

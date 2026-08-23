@@ -87,9 +87,9 @@ from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.job_status import (
-    ExplicitPageStatusClassifier,
     JobStatusClassifier,
 )
+from artifex.ingestion.job_status_llm import AgentLLMPageStatusClassifier
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
@@ -274,8 +274,20 @@ class AppProvider(Provider):
             yield client
 
     @provide(scope=Scope.APP)
-    def provide_job_status_classifier(self) -> JobStatusClassifier:
-        return ExplicitPageStatusClassifier()
+    def provide_job_status_classifier(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> JobStatusClassifier:
+        return AgentLLMPageStatusClassifier(
+            llm_runtime,
+            settings.llm_profile("agent"),
+            llm_capacity_limiter,
+        )
 
     @provide(scope=Scope.APP)
     def provide_sso_provider_registry(

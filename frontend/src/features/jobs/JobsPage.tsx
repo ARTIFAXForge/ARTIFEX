@@ -677,7 +677,7 @@ export function JobsPage({
               <div className="jobs-page__drawer-actions">
                 {onOpenEvidenceQuality && (
                   <button type="button" className="rw-button" onClick={openEvidenceQuality}>
-                    <ShieldCheck size={16} aria-hidden="true" />查看证据质量
+                    <ShieldCheck size={16} aria-hidden="true" />查看 JD 评分
                   </button>
                 )}
                 <button type="button" className="rw-button" onClick={() => setIsExtractionOpen((value) => !value)}>

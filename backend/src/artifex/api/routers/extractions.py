@@ -21,6 +21,8 @@ from artifex.api.schemas.extraction import (
     ExtractionRevisionMetadata,
     ExtractionRevisionPage,
     ExtractionRevisionResponse,
+    VisibleEvidenceData,
+    VisibleEvidenceResponse,
 )
 from artifex.core.middleware import request_id_var
 from artifex.identity.permissions import Permission
@@ -86,6 +88,25 @@ async def get_current_extraction(
     except ExtractionNotFoundError:
         return _error(status.HTTP_404_NOT_FOUND, "EXTRACTION_NOT_FOUND", "当前抽取结果不存在")
     return _revision_response(revision)
+
+
+@router.get(
+    "/evidence",
+    operation_id="getCurrentExtractionEvidence",
+    response_model=VisibleEvidenceResponse,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_current_extraction_evidence(
+    job_id: str,
+    service: FromDishka[ExtractionRevisionService],
+) -> Any:
+    try:
+        claims = await service.get_current_evidence_claims(job_id)
+    except ExtractionNotFoundError:
+        return _error(status.HTTP_404_NOT_FOUND, "EXTRACTION_NOT_FOUND", "当前抽取结果不存在")
+    data = VisibleEvidenceData.model_validate({"claims": claims})
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.put(

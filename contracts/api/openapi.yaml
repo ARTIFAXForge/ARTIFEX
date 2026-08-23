@@ -1872,6 +1872,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /jobs/{job_id}/extraction/evidence:
+    get:
+      tags: [extraction]
+      summary: 查询当前抽取声明对应的证据原文
+      operationId: getCurrentExtractionEvidence
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 当前抽取声明与证据原文的一一对应关系
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisibleEvidenceResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /jobs/{job_id}/extraction/revisions:
     get:
       tags: [extraction]
@@ -5838,6 +5855,59 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/ExtractionRevisionData"
+
+    VisibleEvidenceExcerpt:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, segment_id, text_span, source_text]
+      properties:
+        evidence_id:
+          type: string
+          minLength: 1
+        segment_id:
+          type: string
+          minLength: 1
+        text_span:
+          type: string
+        source_text:
+          type: string
+
+    VisibleEvidenceClaim:
+      type: object
+      additionalProperties: false
+      required: [claim_type, text, evidence]
+      properties:
+        claim_type:
+          type: string
+          enum: [title, field, level, definition, responsibility, skill, scenario]
+        text:
+          type: string
+          minLength: 1
+        requirement_type:
+          type: [string, "null"]
+          enum: [required, preferred, null]
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleEvidenceExcerpt"
+
+    VisibleEvidenceData:
+      type: object
+      additionalProperties: false
+      required: [claims]
+      properties:
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleEvidenceClaim"
+
+    VisibleEvidenceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VisibleEvidenceData"
 
     ExtractionRevisionResponse:
       allOf:
