@@ -24,6 +24,11 @@ import {
   rerunImportTask,
   retryFailedImportTask,
 } from '../features/imports/api.ts'
+import {
+  getPanoramaJobs,
+  getPanoramaOverview,
+  getPanoramaSkills,
+} from '../features/workspace-overview/api.ts'
 
 const originalFetch = globalThis.fetch
 
@@ -109,6 +114,37 @@ describe('feature API read routes', () => {
         name: 'dependency health',
         action: () => getDependencyHealth(),
         url: '/api/v1/health/dependencies',
+      },
+      {
+        name: 'panorama overview',
+        action: () => getPanoramaOverview({
+          field: 'AI / ML',
+          level: 'senior',
+          category: 'machine_learning',
+          topN: 7,
+        }),
+        url: '/api/v1/panorama/overview?field=AI+%2F+ML&level=senior&category=machine_learning&top_n=7',
+      },
+      {
+        name: 'panorama jobs',
+        action: () => getPanoramaJobs({
+          field: 'AI',
+          level: 'intermediate',
+          category: 'data',
+          page: 2,
+          pageSize: 30,
+        }),
+        url: '/api/v1/panorama/jobs?field=AI&level=intermediate&category=data&page=2&page_size=30',
+      },
+      {
+        name: 'panorama skills',
+        action: () => getPanoramaSkills({
+          category: 'cloud_native',
+          minDemand: 4,
+          page: 3,
+          pageSize: 40,
+        }),
+        url: '/api/v1/panorama/skills?category=cloud_native&min_demand=4&page=3&page_size=40',
       },
       {
         name: 'import tasks',
