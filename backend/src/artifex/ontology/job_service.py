@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -124,6 +124,7 @@ class JobSkillInput:
     weight: float
     confidence: float
     evidence_ids: list[str]
+    evidence_texts: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,6 +396,7 @@ class JobService:
         core_responsibilities: list[str],
         application_scenarios: list[str],
         note: str | None = None,
+        confidence: float | None = None,
     ) -> JobMutationResult:
         normalized_name = self._normalize_name(job_name)
 
@@ -410,7 +412,10 @@ class JobService:
         change_log_id = f"cl_{uuid4().hex}"
         level_value = level.value if level is not None else JobLevel.INTERMEDIATE.value
 
-        confidence = self._calculate_confidence(req_skill_inputs, pref_skill_inputs)
+        calculated_confidence = self._calculate_confidence(
+            req_skill_inputs,
+            pref_skill_inputs,
+        )
 
         job = await self._new_job(
             job_id=job_id,
@@ -427,7 +432,13 @@ class JobService:
             version=1,
             job_name=job_name,
             definition=definition,
-            confidence=Decimal(str(confidence)),
+            confidence=Decimal(
+                str(
+                    confidence
+                    if confidence is not None
+                    else calculated_confidence
+                )
+            ),
             review_status=ReviewStatus.PUBLISHED.value,
             change_reason="初始创建",
             published_at=datetime.now(UTC),
@@ -614,6 +625,7 @@ class JobService:
             weight=float(data["weight"]),
             confidence=float(data["confidence"]),
             evidence_ids=list(data.get("evidence_ids", [])),
+            evidence_texts=list(data.get("evidence_texts", [])),
         )
 
     @staticmethod

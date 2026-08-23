@@ -3071,10 +3071,10 @@ components:
       name: If-Match
       in: header
       required: true
-      description: 当前抽取 Revision 的 revision_no，例如 "7"；用于 CAS 并发控制
+      description: 当前抽取 Revision 的 revision_no，例如 "7"；新建岗位尚无版本时使用 "0"
       schema:
         type: string
-        pattern: '^(?:[1-9][0-9]*|(?:W/)?"[1-9][0-9]*")$'
+        pattern: '^(?:0|[1-9][0-9]*|(?:W/)?"(?:0|[1-9][0-9]*)")$'
     ExtractionRevisionNo:
       name: revision_no
       in: path
@@ -5587,7 +5587,7 @@ components:
     JobSkillInput:
       type: object
       additionalProperties: false
-      required: [skill_id, weight, confidence, evidence_ids]
+      required: [skill_id, weight, confidence]
       properties:
         skill_id:
           type: string
@@ -5602,9 +5602,17 @@ components:
           maximum: 1
         evidence_ids:
           type: array
-          description: evidences.evidence_id；证据内容在共享 evidences 表中只保存一次
-          minItems: 1
+          description: 已有来源的内部关联；页面不要求用户填写
           uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+        evidence_texts:
+          type: array
+          description: 人工维护的证据原文快照；可为空
+          uniqueItems: true
+          default: []
           items:
             type: string
             minLength: 1
@@ -5647,6 +5655,10 @@ components:
           type: array
           items:
             type: string
+        extraction:
+          allOf:
+            - $ref: "#/components/schemas/ExtractionPayload"
+          description: 新建岗位使用的完整结构化快照；证据可直接填写原文且可以为空
     UpdateJobRequest:
       type: object
       additionalProperties: false
@@ -5665,7 +5677,7 @@ components:
     ExtractionText:
       type: object
       additionalProperties: false
-      required: [text, confidence, evidence_ids]
+      required: [text, confidence]
       properties:
         text:
           type: string
@@ -5677,6 +5689,15 @@ components:
         evidence_ids:
           type: array
           uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+        evidence_texts:
+          type: array
+          description: 人工维护的证据原文快照；不要求用户填写证据编号
+          uniqueItems: true
+          default: []
           items:
             type: string
             minLength: 1
@@ -5684,7 +5705,7 @@ components:
     ExtractionSkill:
       type: object
       additionalProperties: false
-      required: [skill_id, name, required, weight, confidence, evidence_ids]
+      required: [skill_id, name, required, weight, confidence]
       properties:
         skill_id:
           type: string
@@ -5704,8 +5725,16 @@ components:
           maximum: 1
         evidence_ids:
           type: array
-          minItems: 1
           uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+        evidence_texts:
+          type: array
+          description: 人工维护的证据原文快照；可以为空
+          uniqueItems: true
+          default: []
           items:
             type: string
             minLength: 1

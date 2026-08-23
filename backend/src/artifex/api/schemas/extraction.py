@@ -20,7 +20,8 @@ class ExtractionText(BaseModel):
 
     text: NonEmptyString
     confidence: Confidence
-    evidence_ids: list[NonEmptyString]
+    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
 
 
 class ExtractionSkill(BaseModel):
@@ -31,7 +32,8 @@ class ExtractionSkill(BaseModel):
     required: bool
     weight: Confidence
     confidence: Confidence
-    evidence_ids: list[NonEmptyString] = Field(min_length=1)
+    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
     category: NonEmptyString | None = None
 
 

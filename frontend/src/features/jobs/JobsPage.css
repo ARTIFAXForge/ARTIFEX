@@ -17,6 +17,15 @@
   cursor: pointer;
 }
 
+.jobs-page .rw-job-card {
+  cursor: pointer;
+}
+
+.jobs-page .rw-job-card:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 .jobs-page__evidence-link {
   display: inline-flex;
   align-items: center;
@@ -96,6 +105,10 @@
 
 .jobs-page__dialog--detail {
   width: min(760px, 100%);
+}
+
+.jobs-page__dialog--form {
+  width: min(860px, calc(100vw - 48px));
 }
 
 .jobs-page__dialog h3,
@@ -239,6 +252,10 @@
   margin-top: 0;
 }
 
+.app-shell--workbench .jobs-page__job-drawer .jobs-form {
+  gap: var(--space-5);
+}
+
 .app-shell--workbench .jobs-page__job-drawer .jobs-page__detail dl {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -363,12 +380,6 @@
   block-size: 100%;
   border-radius: inherit;
   background: var(--n-600);
-}
-
-.jobs-page__skill-evidence {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--n-500);
 }
 
 .jobs-page__evidence-note {

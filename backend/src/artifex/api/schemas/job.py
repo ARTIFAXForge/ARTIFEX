@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta, ImportTaskItemQualityScores
+from artifex.api.schemas.extraction import ExtractionPayload
 from artifex.api.schemas.field import FieldCode
 from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
@@ -95,7 +96,8 @@ class JobSkillInput(StrictRequestModel):
     skill_id: NonEmptyString
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
-    evidence_ids: list[NonEmptyString] = Field(min_length=1)
+    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
 
     @field_validator("evidence_ids")
     @classmethod
@@ -115,6 +117,7 @@ class CreateJobRequest(StrictRequestModel):
     preferred_skills: list[JobSkillInput] = []
     core_responsibilities: list[NonEmptyString] = []
     application_scenarios: list[NonEmptyString] = []
+    extraction: ExtractionPayload | None = None
 
     @field_validator("required_skills", "preferred_skills")
     @classmethod
