@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+from artifex.rag.graphrag.exporter import GraphRAGExporter
+from artifex.rag.graphrag.indexer import GraphRAGIndexer
+from artifex.rag.graphrag.models import GraphRAGDocument, KnowledgeClass, projection_hash
+from artifex.rag.graphrag.provider import DynamicKnowledgeProjectionProvider
+from artifex.rag.graphrag.retriever import GraphRAGRetriever
+from artifex.rag.graphrag.workspace import GraphRAGWorkspace
+from artifex.rag.graphrag.exceptions import GraphRAGIndexError
+from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGQueryResult, validate_index_artifacts
+
+
+def _row(workspace_id: str = "ws_a", status: str = "accepted") -> dict:
+    return {
+        "workspace_id": workspace_id, "document_id": "kdoc_1", "version_id": "kver_1",
+        "relation_id": "krel_1", "source_entity_id": "kent_job", "target_entity_id": "kent_db",
+        "source_entity_name": "Backend Engineer", "target_entity_name": "PostgreSQL",
+        "relation_type": "REQUIRES", "confidence": 0.91,
+        "created_at": datetime(2026, 1, 1, tzinfo=UTC), "status": status,
+        "evidence": [{"evidence_id": "kev_1", "evidence_text": "Backend Engineer requires PostgreSQL",
+                      "source_id": "src_1", "source_url": "https://example.test", "trust_score": 0.8}],
+    }
+
+
+class _Repository:
+    def __init__(self, rows): self.rows = rows
+    async def list_current_accepted_knowledge(self, *, workspace_id):
+        return [row for row in self.rows if workspace_id is None or row["workspace_id"] == workspace_id]
+
+
+class _FakeAdapter:
+    async def build(self, *, workspace):
+        output = workspace.output_dir
+        for name in ("entities", "relationships", "text_units", "communities", "community_reports"):
+            (output / f"{name}.parquet").write_bytes(b"fake")
+        return validate_index_artifacts(output)
+
+    async def local_search(self, *, workspace, query):
+        return MicrosoftGraphRAGQueryResult("Backend Engineer uses PostgreSQL", {"text_units": []}, {"backend": "fake"})
+
+
+class _FailingAdapter:
+    async def build(self, *, workspace):
+        raise GraphRAGIndexError("vendor failed")
+
+
+def test_only_current_accepted_rows_are_projected_and_traceable() -> None:
+    document = asyncio.run(DynamicKnowledgeProjectionProvider(_Repository([_row()])).list_documents("ws_a"))[0]
+    assert document.knowledge_class is KnowledgeClass.DYNAMIC
+    assert document.id == "graphrag:dynamic:krel_1:kver_1"
+    assert document.evidence_ids == ("kev_1",)
+    assert document.source_ids == ("src_1",)
+    assert document.metadata["projection_hash"] == projection_hash(document)
+
+
+def test_projection_is_deterministic_and_workspace_isolated() -> None:
+    provider = DynamicKnowledgeProjectionProvider(_Repository([_row("ws_a"), _row("ws_b")]))
+    first = asyncio.run(provider.list_documents("ws_a"))
+    second = asyncio.run(provider.list_documents("ws_a"))
+    assert first == second
+    assert all(document.workspace_id == "ws_a" for document in first)
+    assert asyncio.run(provider.list_documents("missing")) == []
+
+
+def test_jsonl_export_is_utf8_parseable_and_stably_ordered(tmp_path: Path) -> None:
+    documents = [
+        GraphRAGDocument("b", "B", "中文", KnowledgeClass.DYNAMIC),
+        GraphRAGDocument("a", "A", "text", KnowledgeClass.DYNAMIC),
+    ]
+    path = tmp_path / "input" / "documents.jsonl"
+    assert GraphRAGExporter().export_jsonl(documents, path) == 2
+    parsed = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [item["id"] for item in parsed] == ["a", "b"]
+    assert parsed[1]["text"] == "中文"
+
+
+def test_index_export_and_local_search(tmp_path: Path) -> None:
+    def factory(workspace_id: str) -> GraphRAGWorkspace:
+        return GraphRAGWorkspace(tmp_path / workspace_id)
+    provider = DynamicKnowledgeProjectionProvider(_Repository([_row()]))
+    result = asyncio.run(GraphRAGIndexer(provider, factory, adapter=_FakeAdapter()).build("ws_a"))
+    assert result.document_count == 1
+    retrieval = asyncio.run(GraphRAGRetriever(factory, adapter=_FakeAdapter()).local_search("ws_a", "PostgreSQL skills"))
+    assert retrieval.answer == "Backend Engineer uses PostgreSQL"
+    assert retrieval.metadata["backend"] == "fake"
+
+
+def test_index_failure_is_not_silent_fallback(tmp_path: Path) -> None:
+    def factory(workspace_id: str) -> GraphRAGWorkspace:
+        return GraphRAGWorkspace(tmp_path / workspace_id)
+    provider = DynamicKnowledgeProjectionProvider(_Repository([_row()]))
+    try:
+        asyncio.run(GraphRAGIndexer(provider, factory, adapter=_FailingAdapter()).build("ws_a"))
+    except GraphRAGIndexError as exc:
+        assert "vendor failed" in str(exc)
+    else:
+        raise AssertionError("vendor failure must propagate")

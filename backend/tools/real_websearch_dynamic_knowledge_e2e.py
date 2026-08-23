@@ -25,13 +25,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
+import traceback
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
 import httpx2
+from dotenv import dotenv_values, load_dotenv
+from sqlalchemy import inspect as sqlalchemy_inspect
+from sqlalchemy.exc import NoInspectionAvailable
 
 from artifex.core.settings import Settings
 from artifex.llm import OpenAIEmbeddingProvider, create_llm_runtime
@@ -43,6 +50,7 @@ from artifex.rag.discovery import (
     SearchLimits,
 )
 from artifex.rag.production import DynamicKnowledgeLLMExtractor, PostgresVersionedKnowledgeStore
+from artifex.rag.knowledge_gate import KnowledgeGateConfig
 from artifex.rag.websearch.core import SearchOrchestrator, SearchSettings, create_search_provider
 from artifex.rag.websearch.fetching import Fetcher
 from artifex.rag.discovery import KnowledgeDiscoveryService
@@ -54,8 +62,25 @@ from artifex.storage.postgres import (
 from artifex.storage.postgres.outbox import OutboxRepository
 
 
+# Psycopg's async implementation does not support Windows' default
+# ProactorEventLoop.  This standalone tool does not import artifex.main,
+# where the API process applies the same policy, so configure it here before
+# asyncio.run() creates the loop.
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
 TASK = "查最近90天 AI Agent Engineer 新增了哪些技术技能，优先企业招聘官网和招聘平台，只保留多个独立来源支持的结果。"
 ROOT = Path(__file__).resolve().parents[2]
+
+# Settings uses pydantic-settings' env_file, while SearchSettings reads
+# os.environ directly. Load the same backend .env explicitly so the real
+# search provider configuration reaches both boundaries in PowerShell.
+ENV_PATH = ROOT / "backend" / ".env"
+load_dotenv(ENV_PATH, override=False)
+for _name, _value in dotenv_values(ENV_PATH).items():
+    if _value and not os.environ.get(_name):
+        os.environ[_name] = _value
 
 
 def _jsonable(value: Any) -> Any:
@@ -67,10 +92,21 @@ def _jsonable(value: Any) -> Any:
         return {str(key): _jsonable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_jsonable(item) for item in value]
-    if hasattr(value, "value"):
-        return value.value
     if isinstance(value, datetime):
         return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    if hasattr(value, "value"):
+        return value.value
+    try:
+        inspection = sqlalchemy_inspect(value)
+    except (NoInspectionAvailable, TypeError):
+        inspection = None
+    if inspection is not None and hasattr(inspection, "mapper"):
+        return {
+            attribute.key: _jsonable(getattr(value, attribute.key))
+            for attribute in inspection.mapper.column_attrs
+        }
     return value
 
 
@@ -183,12 +219,27 @@ def _value(item: Any, name: str, default: Any = "") -> Any:
     return getattr(item, name, default)
 
 
+async def _await_with_progress(awaitable: Any, label: str) -> Any:
+    """Keep long external LLM/search waits visible in a terminal."""
+    task = asyncio.ensure_future(awaitable)
+    started = perf_counter()
+    while not task.done():
+        await asyncio.sleep(5)
+        if not task.done():
+            print(
+                f"{label} 仍在等待外部服务：{perf_counter() - started:.0f}s",
+                flush=True,
+            )
+    return await task
+
+
 async def run() -> dict[str, Any]:
     started = perf_counter()
     report: dict[str, Any] = {
         "task": TASK,
         "constraints": {"max_search_rounds": 2, "max_queries": 3, "max_results_per_query": 5, "max_documents": 10, "llm_concurrency": 1},
         "graph_rebuild": "NOT_RUN",
+        "gate_profile": "production",
         "stages": {},
         "search_urls": [],
         "fetched_documents": [],
@@ -202,8 +253,13 @@ async def run() -> dict[str, Any]:
     engine = None
     session = None
     embedding_provider = None
+    runtime = None
+    search_client = None
+    current_stage = "INITIALIZATION"
     try:
         settings = Settings()
+        gate_config = KnowledgeGateConfig.from_env()
+        report["gate_profile"] = gate_config.name
         search_settings = SearchSettings.from_env()
         search_client = httpx2.AsyncClient(follow_redirects=True)
         runtime = create_llm_runtime(settings.llm_profile("job"))
@@ -235,10 +291,16 @@ async def run() -> dict[str, Any]:
             extractor,
             store,
             embedding_provider,
+            gate_config=gate_config,
         )
 
         stage_started = perf_counter()
-        result = await service.discover(TASK, workspace_id=workspace_id)
+        print("[动态知识] 开始任务理解、搜索、抓取、抽取和 Knowledge Gate...", flush=True)
+        current_stage = "DISCOVERY_AND_PERSISTENCE"
+        result = await _await_with_progress(
+            service.discover(TASK, workspace_id=workspace_id),
+            "[动态知识]",
+        )
         report["stages"]["TASK_UNDERSTANDING"] = _stage("PASS" if interpreter.last_task else "FAIL", stage_started, details={"task": interpreter.last_task, "llm_usage": interpreter.last_usage})
         report["stages"]["SEARCH_PLANNING"] = _stage("PASS", stage_started, details={"planned_queries": result.planned_queries})
         report["stages"]["IQS_SEARCH"] = _stage("PASS" if result.search_metrics.provider_calls else "FAIL", stage_started, details=result.search_metrics)
@@ -246,7 +308,7 @@ async def run() -> dict[str, Any]:
         report["stages"]["EVIDENCE"] = _stage("PASS" if result.evidence_count else "FAIL", stage_started, details={"count": result.evidence_count})
         report["stages"]["LLM_EXTRACTION"] = _stage("PASS" if result.candidate_count else "FAIL", stage_started, details=result.llm_usage)
         report["stages"]["VALIDATION"] = _stage("PASS" if result.validated_count else "FAIL", stage_started, details={"validated": result.validated_count})
-        report["stages"]["KNOWLEDGE_GATE"] = _stage("PASS", stage_started, details={"accepted": result.accepted_count, "review_required": result.review_required_count, "rejected": result.rejected_count})
+        report["stages"]["KNOWLEDGE_GATE"] = _stage("PASS", stage_started, details={"gate_profile": gate_config.name, "accepted": result.accepted_count, "review_required": result.review_required_count, "rejected": result.rejected_count})
         report["stages"]["POSTGRES_PERSISTENCE"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details={"persisted": len(store.persisted)})
         report["stages"]["KNOWLEDGE_VERSION"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details=[item.version for item in store.persisted])
         report["stages"]["OUTBOX"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details=[item.outbox_event_id for item in store.persisted])
@@ -261,12 +323,18 @@ async def run() -> dict[str, Any]:
         report["llm_usage"] = result.llm_usage
         report["result"] = result
         if store.persisted:
+            current_stage = "TRANSACTION_COMMIT"
             await session.commit()
         else:
             await session.rollback()
     except Exception as exc:
         report["errors"].append(f"{type(exc).__name__}: {exc}")
-        report["fatal_error"] = {"type": type(exc).__name__, "message": str(exc)}
+        report["fatal_error"] = {
+            "type": type(exc).__name__,
+            "message": str(exc),
+            "stage": current_stage,
+            "traceback": traceback.format_exc(),
+        }
         stage_names = (
             "TASK_UNDERSTANDING",
             "SEARCH_PLANNING",
@@ -291,10 +359,12 @@ async def run() -> dict[str, Any]:
             await session.close()
         if engine is not None:
             await engine.dispose()
-        await runtime.close()
+        if runtime is not None:
+            await runtime.close()
         if embedding_provider is not None:
             await embedding_provider.close()
-        await search_client.aclose()
+        if search_client is not None:
+            await search_client.aclose()
     report["total_latency_ms"] = round((perf_counter() - started) * 1000)
     return report
 
@@ -310,9 +380,28 @@ def write_reports(report: dict[str, Any]) -> None:
     markdown.extend(["", "## Evidence", ""] + [f"- {_value(item, 'evidence_id')}: {_value(item, 'text')} ({_value(item, 'source_url')})" for item in report["evidence"]])
     markdown.extend(["", "## Claims", ""] + [f"- {_value(item, 'subject')} --{_value(item, 'predicate')}--> {_value(item, 'object')}; evidence={_value(item, 'evidence_ids')}" for item in report["claims"]])
     markdown.extend(["", "## Accepted / Review Required / Rejected", "", f"- Accepted: {len(report['accepted'])}", f"- Review Required: {len(report['review_required'])}", f"- Rejected: {len(report['rejected'])}", "", "## LLM Usage / Latency", "", f"- {json.dumps(_jsonable(report.get('llm_usage')), ensure_ascii=False)}", f"- total_latency_ms: {report['total_latency_ms']}", "", "## Errors", ""] + [f"- {error}" for error in report["errors"]])
+    fatal_error = report.get("fatal_error")
+    if fatal_error:
+        markdown.extend([
+            "",
+            "## Fatal Error Details",
+            "",
+            f"- stage: {fatal_error.get('stage', 'unknown')}",
+            f"- type: {fatal_error.get('type', 'unknown')}",
+            f"- message: {fatal_error.get('message', '')}",
+            "",
+            "```text",
+            fatal_error.get("traceback", ""),
+            "```",
+        ])
     (ROOT / "real_websearch_dynamic_knowledge_e2e.md").write_text("\n".join(markdown) + "\n", encoding="utf-8")
     (ROOT / "real_websearch_dynamic_knowledge_e2e.json").write_text(json.dumps(_jsonable(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"真实动态知识抽取完成：{report.get('fatal_error', {}).get('message', '请查看阶段报告')}", flush=True)
+    for stage_name, stage in report.get("stages", {}).items():
+        print(f"  {stage_name}: {stage.get('status')}", flush=True)
 
 
 if __name__ == "__main__":
-    write_reports(asyncio.run(run()))
+    _report = asyncio.run(run())
+    write_reports(_report)
+    sys.exit(1 if _report.get("fatal_error") else 0)

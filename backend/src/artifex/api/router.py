@@ -7,8 +7,10 @@ from artifex.api.routers.audit import router as audit_router
 from artifex.api.routers.auth import router as auth_router
 from artifex.api.routers.data_sources import router as data_sources_router
 from artifex.api.routers.extractions import router as extractions_router
+from artifex.api.routers.evidence import router as evidence_router
 from artifex.api.routers.fields import router as fields_router
 from artifex.api.routers.graphs import router as graphs_router
+from artifex.api.routers.graphrag_visualization import router as graphrag_visualization_router
 from artifex.api.routers.health import router as health_router
 from artifex.api.routers.imports import router as imports_router
 from artifex.api.routers.jobs import router as jobs_router
@@ -29,8 +31,10 @@ api_router.include_router(sso_router)
 api_router.include_router(workspaces_router)
 api_router.include_router(data_sources_router)
 api_router.include_router(extractions_router)
+api_router.include_router(evidence_router)
 api_router.include_router(fields_router)
 api_router.include_router(graphs_router)
+api_router.include_router(graphrag_visualization_router)
 api_router.include_router(imports_router)
 api_router.include_router(jobs_router)
 api_router.include_router(skills_router)

@@ -30,6 +30,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'fields',
   'skills',
   'graphs',
+  'graphrag',
   'audit',
   'workspace-admin',
 ])
@@ -137,6 +138,9 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     }
     return notFound()
   }
+  if (segments[1] === 'graphrag' && segments.length === 2) {
+    return { section: 'graphrag' }
+  }
   if (segments[1] === 'analysis' && segments[2] === 'matches') {
     if (segments.length === 3) {
       const resumeId = new URLSearchParams(search).get('resume_id')?.trim()
@@ -196,6 +200,7 @@ export function getWorkspaceHref(
     fields: '/app/resources/fields',
     skills: '/app/resources/skills',
     graphs: '/app/graphs',
+    graphrag: '/app/graphrag',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',
   }

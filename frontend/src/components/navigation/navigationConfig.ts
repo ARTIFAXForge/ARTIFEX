@@ -17,6 +17,7 @@ export type WorkspaceSection =
   | 'fields'
   | 'skills'
   | 'graphs'
+  | 'graphrag'
   | 'audit'
   | 'workspace-admin'
 
@@ -61,6 +62,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   fields: '领域字典',
   skills: '技能库',
   graphs: '能力图谱',
+  graphrag: 'GraphRAG 可视化',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
 }
@@ -72,6 +74,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   imports: '岗位',
   jobs: '岗位',
   graphs: '岗位',
+  graphrag: '岗位',
   resumes: '候选人',
   matching: '候选人',
   fields: '治理',
@@ -142,6 +145,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'graph',
         status: 'available',
         section: 'graphs',
+      },
+      {
+        id: 'graphrag',
+        label: 'GraphRAG 可视化',
+        description: '只读查看真实 GraphRAG artifacts、实体关系与 local search',
+        icon: 'graph',
+        status: 'available',
+        section: 'graphrag',
       },
     ],
   },

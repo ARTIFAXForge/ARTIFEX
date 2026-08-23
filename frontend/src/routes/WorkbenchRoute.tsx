@@ -42,6 +42,7 @@ const SourceImportsRoute = lazy(() => import('../features/data-sources/SourceImp
 const EvidenceQualityPage = lazy(() => import('../features/evidence-quality/EvidenceQualityPage').then((module) => ({ default: module.EvidenceQualityPage })))
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
 const GraphsPage = lazy(() => import('../features/graphs/GraphsPage').then((module) => ({ default: module.GraphsPage })))
+const GraphRAGVisualizationPage = lazy(() => import('../features/graphrag/GraphRAGVisualizationPage').then((module) => ({ default: module.GraphRAGVisualizationPage })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const DevelopmentPlanPage = lazy(() => import('../features/matching/DevelopmentPlanPage').then((module) => ({ default: module.DevelopmentPlanPage })))
@@ -526,6 +527,8 @@ function WorkbenchApp({
             }
           />
         )
+      case 'graphrag':
+        return <GraphRAGVisualizationPage workspaceId={currentWorkspace.workspace_id} />
       case 'workspace-admin':
         return (
           <WorkspaceAdminPage
