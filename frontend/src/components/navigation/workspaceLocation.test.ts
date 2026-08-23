@@ -239,6 +239,18 @@ describe('workspace location helpers', () => {
       '/app/analysis/matches?resume_id=%E7%AE%80%E5%8E%86%2F01',
     )
     assert.equal(
+      getWorkspaceRouteHref({ section: 'matching', newAnalysis: true }),
+      '/app/analysis/matches/new',
+    )
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'matching',
+        newAnalysis: true,
+        resumeId: '简历/01',
+      }),
+      '/app/analysis/matches/new?resume_id=%E7%AE%80%E5%8E%86%2F01',
+    )
+    assert.equal(
       getWorkspaceRouteHref({
         section: 'graphs',
         snapshotId: 'snapshot/01',
@@ -287,6 +299,17 @@ describe('workspace location helpers', () => {
     assert.deepEqual(
       getWorkspaceRoute('/app/analysis/matches', '?resume_id=resume_01'),
       { section: 'matching', resumeId: 'resume_01' },
+    )
+    assert.deepEqual(getWorkspaceRoute('/app/analysis/matches/new'), {
+      section: 'matching',
+      newAnalysis: true,
+    })
+    assert.deepEqual(
+      getWorkspaceRoute(
+        '/app/analysis/matches/new',
+        '?resume_id=resume_01',
+      ),
+      { section: 'matching', newAnalysis: true, resumeId: 'resume_01' },
     )
     assert.deepEqual(getWorkspaceRoute('/app/analysis/matches/match_01'), {
       section: 'matching',

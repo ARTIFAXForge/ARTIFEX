@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import { afterEach, describe, it } from 'node:test'
+
+import { ApiRequestError } from '../../api/client.ts'
+import {
+  archiveResume,
+  createMatch,
+  getMatchRecommendation,
+  getResumes,
+  unarchiveResume,
+} from './api.ts'
+
+const originalFetch = globalThis.fetch
+
+afterEach(() => {
+  globalThis.fetch = originalFetch
+})
+
+function responseEnvelope<T>(data: T): Response {
+  return new Response(
+    JSON.stringify({
+      success: true,
+      data,
+      error: null,
+      meta: {
+        request_id: 'req_candidate_workflow_test',
+        timestamp: '2026-08-22T00:00:00Z',
+      },
+    }),
+    {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  )
+}
+
+describe('candidate workflow API', () => {
+  it('maps resume list filters to the real query contract', async () => {
+    let requestedUrl = ''
+    globalThis.fetch = (async (input) => {
+      requestedUrl = String(input)
+      return responseEnvelope({
+        items: [],
+        page: 2,
+        page_size: 20,
+        total: 0,
+        has_next: false,
+      })
+    }) as typeof fetch
+
+    await getResumes({ page: 2, keyword: '候选人 01', status: 'running' })
+
+    assert.equal(
+      requestedUrl,
+      '/api/v1/resumes?page=2&page_size=20&keyword=%E5%80%99%E9%80%89%E4%BA%BA+01&status=running',
+    )
+  })
+
+  it('keeps match creation server-aligned and normalizes omitted gap evidence', async () => {
+    let requestBody: Record<string, unknown> | undefined
+    globalThis.fetch = (async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return responseEnvelope({
+        match_id: 'match_01',
+        target_job_id: 'job_01',
+        resume_id: null,
+        candidate_name: null,
+        overall_score: 0.5,
+        match_level: 'fair',
+        dimension_scores: {
+          required_skills: 0.5,
+          preferred_skills: 0,
+          project_experience: 0,
+          domain_experience: 0,
+        },
+        matched_skills: [],
+        missing_skills: [{
+          skill_id: 'skill_01',
+          skill_name: 'Python',
+          importance: 1,
+          reason: '未覆盖',
+        }],
+        advantage_skills: [],
+        status: 'succeeded',
+        error_message: null,
+        created_at: '2026-08-22T00:00:00Z',
+        updated_at: '2026-08-22T00:00:00Z',
+      })
+    }) as typeof fetch
+
+    const result = await createMatch({
+      target_job_id: 'job_01',
+      candidate_skills: [{ skill_name: 'Python', source: 'skills' }],
+    })
+
+    assert.deepEqual(requestBody?.options, {
+      include_recommendations: false,
+      include_learning_path: false,
+    })
+    assert.deepEqual(result.missing_skills[0]?.job_evidence_ids, [])
+  })
+
+  it('uses the bodyless resume archive and unarchive routes', async () => {
+    const requests: Array<{ url: string; method: string | undefined; body: BodyInit | null | undefined }> = []
+    globalThis.fetch = (async (input, init) => {
+      requests.push({ url: String(input), method: init?.method, body: init?.body })
+      return responseEnvelope({
+        resource_type: 'resume',
+        resource_id: 'resume/01',
+        status: requests.length === 1 ? 'archived' : 'active',
+      })
+    }) as typeof fetch
+
+    await archiveResume('resume/01')
+    await unarchiveResume('resume/01')
+
+    assert.deepEqual(requests, [
+      {
+        url: '/api/v1/resumes/resume%2F01/archive',
+        method: 'POST',
+        body: undefined,
+      },
+      {
+        url: '/api/v1/resumes/resume%2F01/unarchive',
+        method: 'POST',
+        body: undefined,
+      },
+    ])
+  })
+
+  it('does not invent a recommendation history route when the id is unknown', async () => {
+    await assert.rejects(
+      getMatchRecommendation('match_without_local_artifact'),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiRequestError)
+        assert.equal(error.code, 'RECOMMENDATION_ID_NOT_REMEMBERED')
+        return true
+      },
+    )
+  })
+})
