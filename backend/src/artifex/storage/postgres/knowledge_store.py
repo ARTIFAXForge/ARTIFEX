@@ -190,6 +190,67 @@ class KnowledgeStoreRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def list_current_accepted_knowledge(self, *, workspace_id: str | None) -> list[dict[str, object]]:
+        """Load only the current, accepted knowledge facts for projection.
+
+        ``active`` is the persisted representation of an accepted/current
+        version in the existing dynamic-knowledge write path.  The query is
+        deliberately shaped as projection input rather than exposing ORM
+        objects to the GraphRAG package.
+        """
+        filters = [
+            KnowledgeVersion.status == KnowledgeDocumentStatus.ACTIVE.value,
+            KnowledgeDocument.status == KnowledgeDocumentStatus.ACTIVE.value,
+            KnowledgeRelation.valid_to.is_(None),
+            KnowledgeEntity.status == "active",
+        ]
+        if workspace_id is not None:
+            filters.append(KnowledgeVersion.workspace_id == workspace_id)
+        statement = (
+            select(KnowledgeVersion, KnowledgeDocument, KnowledgeRelation, KnowledgeEntity)
+            .join(KnowledgeDocument, KnowledgeDocument.document_id == KnowledgeVersion.document_id)
+            .join(KnowledgeRelation, KnowledgeRelation.version_id == KnowledgeVersion.version_id)
+            .join(KnowledgeEntity, KnowledgeEntity.entity_id == KnowledgeRelation.source_entity_id)
+            .where(*filters)
+            .order_by(KnowledgeVersion.workspace_id, KnowledgeVersion.version_id, KnowledgeRelation.relation_id)
+        )
+        result = await self._session.execute(statement)
+        grouped: dict[tuple[str, str], dict[str, object]] = {}
+        for version, document, relation, source_entity in result.all():
+            target_entity = await self._session.scalar(
+                select(KnowledgeEntity).where(
+                    KnowledgeEntity.workspace_id == version.workspace_id,
+                    KnowledgeEntity.entity_id == relation.target_entity_id,
+                    KnowledgeEntity.status == "active",
+                )
+            )
+            if target_entity is None:
+                continue
+            evidences = await self._session.scalars(
+                select(EntityEvidence).where(
+                    EntityEvidence.workspace_id == version.workspace_id,
+                    EntityEvidence.relation_id == relation.relation_id,
+                    EntityEvidence.version_id == version.version_id,
+                ).order_by(EntityEvidence.evidence_id)
+            )
+            evidence = tuple({
+                "evidence_id": item.evidence_id, "evidence_text": item.evidence_text,
+                "source_url": item.source_url, "source_id": document.source_id,
+                "trust_score": float((document.metadata_json or {}).get("trust_score", 0)),
+            } for item in evidences)
+            if not evidence:
+                continue
+            key = (str(version.workspace_id), str(relation.relation_id))
+            grouped[key] = {
+                "workspace_id": version.workspace_id, "document_id": document.document_id,
+                "version_id": version.version_id, "relation_id": relation.relation_id,
+                "source_entity_id": source_entity.entity_id, "target_entity_id": target_entity.entity_id,
+                "source_entity_name": source_entity.canonical_name, "target_entity_name": target_entity.canonical_name,
+                "relation_type": relation.relation_type, "confidence": relation.confidence,
+                "created_at": relation.created_at, "evidence": evidence,
+            }
+        return list(grouped.values())
+
     async def get_ingestion_job_for_version(
         self, *, workspace_id: str, version_id: str, for_update: bool = False
     ) -> IngestionJob | None:
@@ -223,6 +284,28 @@ class KnowledgeStoreRepository:
             KnowledgeEntity.workspace_id == workspace_id,
             KnowledgeEntity.canonical_name == canonical_name,
             KnowledgeEntity.entity_type == entity_type,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_current_relation(
+        self,
+        *,
+        workspace_id: str,
+        source_entity_id: str,
+        target_entity_id: str,
+        relation_type: str,
+        for_update: bool = False,
+    ) -> KnowledgeRelation | None:
+        """Return the currently valid edge for an entity pair and relation type."""
+
+        statement = select(KnowledgeRelation).where(
+            KnowledgeRelation.workspace_id == workspace_id,
+            KnowledgeRelation.source_entity_id == source_entity_id,
+            KnowledgeRelation.target_entity_id == target_entity_id,
+            KnowledgeRelation.relation_type == relation_type,
+            KnowledgeRelation.valid_to.is_(None),
         )
         if for_update:
             statement = statement.with_for_update()
@@ -300,6 +383,9 @@ class KnowledgeStoreRepository:
 
     def add_version(self, version: KnowledgeVersion) -> None:
         self._session.add(version)
+
+    def add_entity(self, entity: KnowledgeEntity) -> None:
+        self._session.add(entity)
 
     def add_extraction_cache(self, cache: ExtractionCache) -> None:
         self._session.add(cache)
