@@ -12,6 +12,11 @@ from artifex.llm.prompts.job_quality_evaluation import (
     render_job_content_quality_prompt,
     render_job_extraction_quality_prompt,
 )
+from artifex.llm.prompts.job_status_classification import (
+    JOB_STATUS_CLASSIFICATION_INSTRUCTIONS,
+    JOB_STATUS_CLASSIFICATION_PROMPT_VERSION,
+    render_job_status_classification_prompt,
+)
 from artifex.llm.prompts.skill_pair_review import (
     SKILL_PAIR_REVIEW_INSTRUCTIONS,
     SKILL_PAIR_REVIEW_PROMPT_VERSION,
@@ -32,6 +37,9 @@ __all__ = [
     "JOB_QUALITY_EVALUATION_PROMPT_VERSION",
     "render_job_content_quality_prompt",
     "render_job_extraction_quality_prompt",
+    "JOB_STATUS_CLASSIFICATION_INSTRUCTIONS",
+    "JOB_STATUS_CLASSIFICATION_PROMPT_VERSION",
+    "render_job_status_classification_prompt",
     "SKILL_PAIR_REVIEW_INSTRUCTIONS",
     "SKILL_PAIR_REVIEW_PROMPT_VERSION",
     "render_skill_pair_review_prompt",

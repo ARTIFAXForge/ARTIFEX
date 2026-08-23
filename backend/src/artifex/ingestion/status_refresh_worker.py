@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html import unescape
 import json
+from inspect import isawaitable
 import os
 import re
 import socket
@@ -152,7 +153,7 @@ class StatusRefreshWorker:
                     total_timeout_seconds=self._fetch_total_timeout,
                 )
             )
-            classification = self._classify(
+            classification = await self._classify(
                 classifier=self._classifier,
                 claim=claim,
                 fetched=fetched,
@@ -224,14 +225,14 @@ class StatusRefreshWorker:
         return response
 
     @staticmethod
-    def _classify(
+    async def _classify(
         *,
         classifier: JobStatusClassifier,
         claim: StatusRefreshClaim,
         fetched: WebFetchResponse,
     ) -> JobStatusClassification:
         try:
-            classification = classifier.classify(
+            result = classifier.classify(
                 posting=JobStatusPostingContext(
                     workspace_id=claim.workspace_id,
                     raw_posting_id=claim.raw_posting_id,
@@ -244,6 +245,7 @@ class StatusRefreshWorker:
                 ),
                 response=fetched,
             )
+            classification = await result if isawaitable(result) else result
         except (PermanentStatusFetchError, RetryableStatusFetchError):
             raise
         except Exception as error:
@@ -589,6 +591,18 @@ def _evidence_payload(
         "machine_reason_code": classification.machine_reason_code,
         "policy_version": policy_version,
         "limitations": list(classification.limitations),
+        "llm": (
+            {
+                "model_name": classification.llm_model_name,
+                "prompt_version": classification.llm_prompt_version,
+                "requests": classification.llm_requests,
+                "input_tokens": classification.llm_input_tokens,
+                "output_tokens": classification.llm_output_tokens,
+                "latency_ms": classification.llm_latency_ms,
+            }
+            if classification.llm_model_name is not None
+            else None
+        ),
     }
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     if len(encoded) > _MAX_EVIDENCE_PAYLOAD_BYTES:

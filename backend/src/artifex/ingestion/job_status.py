@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from html import unescape
 import ipaddress
 import re
+from collections.abc import Awaitable
 from typing import Literal, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
@@ -34,6 +35,21 @@ _CLOSED_MARKERS = (
     ("closed-en-filled", "position has been filled"),
     ("closed-en-expired", "job has expired"),
     ("closed-en-applications", "applications are closed"),
+)
+_CLOSED_PATTERN_MARKERS = (
+    (
+        "closed-zh-ended-at",
+        re.compile(
+            r"结束时间\s*[:：]\s*\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?"
+            r"(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?\s*已结束",
+            flags=re.IGNORECASE,
+        ),
+    ),
+)
+_END_DATE_RE = re.compile(
+    r"结束时间\s*[:：]\s*"
+    r"(?P<year>\d{4})[-/.年](?P<month>\d{1,2})[-/.月](?P<day>\d{1,2})日?",
+    flags=re.IGNORECASE,
 )
 _APPLY_MARKERS = (
     ("apply-data-action", 'data-action="apply"'),
@@ -89,12 +105,22 @@ class JobStatusClassification:
     confidence: float | None = None
     requires_confirmation: bool = False
     limitations: tuple[str, ...] = ()
+    llm_model_name: str | None = None
+    llm_prompt_version: str | None = None
+    llm_requests: int = 0
+    llm_input_tokens: int = 0
+    llm_output_tokens: int = 0
+    llm_latency_ms: float | None = None
 
     def __post_init__(self) -> None:
         if not _REASON_CODE_RE.fullmatch(self.machine_reason_code):
             raise ValueError("machine_reason_code 必须是稳定的大写代码")
         if self.confidence is not None and not 0 <= self.confidence <= 1:
             raise ValueError("confidence 必须在 0 到 1 之间")
+        if min(self.llm_requests, self.llm_input_tokens, self.llm_output_tokens) < 0:
+            raise ValueError("LLM 用量不能小于 0")
+        if self.llm_latency_ms is not None and self.llm_latency_ms < 0:
+            raise ValueError("llm_latency_ms 不能小于 0")
 
 
 class JobStatusClassifier(Protocol):
@@ -105,13 +131,13 @@ class JobStatusClassifier(Protocol):
         *,
         posting: JobStatusPostingContext,
         response: WebFetchResponse,
-    ) -> JobStatusClassification: ...
+    ) -> JobStatusClassification | Awaitable[JobStatusClassification]: ...
 
 
 class ExplicitPageStatusClassifier:
     """Classify public source pages from explicit, auditable markers."""
 
-    version = "explicit-page-status-v1"
+    version = "explicit-page-status-v2"
 
     def classify(
         self,
@@ -169,6 +195,11 @@ class ExplicitPageStatusClassifier:
         identity = _matched_posting_identity(posting, visible_text, searchable_html)
 
         closed_marker = _first_marker(_CLOSED_MARKERS, visible_text, searchable_html)
+        if closed_marker is None:
+            closed_marker = _first_pattern_marker(
+                _CLOSED_PATTERN_MARKERS,
+                visible_text,
+            )
         if closed_marker is not None:
             marker_id, marker_text = closed_marker
             if identity is None:
@@ -196,6 +227,28 @@ class ExplicitPageStatusClassifier:
             else None
         )
         apply_marker = _first_marker(_APPLY_MARKERS, visible_text, searchable_html)
+        end_date_marker = _posting_end_date(visible_text)
+        if (
+            identity is not None
+            and apply_marker is not None
+            and end_date_marker is not None
+            and end_date_marker[1] >= response.fetched_at.date()
+        ):
+            apply_marker_id, _ = apply_marker
+            end_marker_text, _ = end_date_marker
+            return JobStatusClassification(
+                observed_status="active",
+                evidence_type="page_marker",
+                machine_reason_code="POSTING_END_DATE_AND_APPLY_AVAILABLE",
+                matched_marker_ids=(
+                    "posting-identity",
+                    "posting-end-date",
+                    apply_marker_id,
+                ),
+                matched_posting_identity=identity,
+                evidence_excerpt=_marker_excerpt(visible_text, end_marker_text),
+                confidence=0.98,
+            )
         if (
             identity is not None
             and open_marker is not None
@@ -410,6 +463,32 @@ def _first_marker(
         if needle in folded_text or needle in searchable_html:
             return marker_id, marker_text
     return None
+
+
+def _first_pattern_marker(
+    markers: tuple[tuple[str, re.Pattern[str]], ...],
+    visible_text: str,
+) -> tuple[str, str] | None:
+    for marker_id, pattern in markers:
+        match = pattern.search(visible_text)
+        if match is not None:
+            return marker_id, match.group(0)
+    return None
+
+
+def _posting_end_date(visible_text: str) -> tuple[str, date] | None:
+    match = _END_DATE_RE.search(visible_text)
+    if match is None:
+        return None
+    try:
+        value = date(
+            int(match.group("year")),
+            int(match.group("month")),
+            int(match.group("day")),
+        )
+    except ValueError:
+        return None
+    return match.group(0), value
 
 
 def _marker_excerpt(visible_text: str, marker_text: str) -> str | None:

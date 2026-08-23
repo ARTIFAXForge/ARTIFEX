@@ -3,11 +3,11 @@
 > 文档状态：通用刷新基础设施与分类器已实施；真实来源准确率待验证
 > 适用范围：已有明确来源页面 URL 的 JD 状态刷新、状态证据留存和时效评分
 > 关联 Rubric：`jd_comprehensive_rubric_v3.0`
-> 更新时间：2026-08-22
+> 更新时间：2026-08-23
 
 ## 1. 结论摘要
 
-本方案不依赖招聘网站官方 API，也不假设存在公开 JSON 接口。所有来源访问均已统一获得业务批准；系统对已经保存且通过公网安全校验的招聘页面 URL 周期性访问，通过单一确定性分类器识别明确状态证据，并把每次结果追加为不可变状态观察。
+本方案不依赖招聘网站官方 API，也不假设存在公开 JSON 接口。所有来源访问均已统一获得业务批准；系统对已经保存且通过公网安全校验的招聘页面 URL 周期性访问，先用确定性规则识别明确状态证据，仅对已确认岗位身份但规则无法判定的页面调用 Agent LLM 语义判定，并把通过原文回验的结果追加为不可变状态观察。
 
 最终链路如下：
 
@@ -31,9 +31,9 @@ StatusRefreshWorker 领取到期任务
 
 本方案的关键取舍是：
 
-1. 所有安全公网 URL 都可进入刷新队列，但分类器只接受明确、可审计的 HTTP 或页面标记；无法确认时返回 `unknown`。
+1. 所有安全公网 URL 都可进入刷新队列，但分类器只接受明确、可审计的 HTTP、页面标记或可逐字回验的 LLM 页面证据；无法确认时返回 `unknown`。
 2. 网络失败和限流进入失败退避并保留旧观察；验证码和页面结构变化产出 `unknown`，任何一种都不能被解释为岗位关闭。
-3. 状态刷新不重新调用 JD 评分 LLM，不修改原始 JD，也不重新执行岗位抽取。
+3. 状态刷新不重新调用 JD 评分或抽取 LLM；只有规则返回 `unknown` 且岗位身份已匹配时，才复用 Agent LLM 做一次低 Token 状态判定。
 4. 周期刷新只追加状态证据，不每天复制一整条包含 LLM 原始输出的质量评测记录。
 5. `market_freshness_score` 和当前综合分在查询时由静态评分、状态观察、评分时点和版本化策略确定性组合。
 6. 服务端访问用户提供的 URL 前必须完成 SSRF 防护；这是上线阻断项。
@@ -92,7 +92,7 @@ temporal_score =
 - 周期性确认带安全公网 URL 的岗位页面状态；
 - 以追加事件保存每次状态证据和分类策略版本；
 - 失败时保留旧证据并明确过期，不误判关闭；
-- 让状态刷新和当前综合分更新不依赖 LLM；
+- 让当前综合分更新保持确定性；状态刷新仅在规则无法判定时使用有界 Agent LLM；
 - 复用 ARTIFEX 现有 PostgreSQL、Worker、claim、lease 和短事务模式；
 - 为来源限流、退避、停用和分类规则演进提供可配置边界；
 - 支持多 Worker 并发、崩溃恢复、租约丢失和幂等重试；
@@ -142,9 +142,10 @@ HTTP 状态只能作为证据的一部分。岗位页面返回 200 不一定仍�
 因此：
 
 - 通用 Fetcher 只负责安全访问和响应归一化；
-- 通用分类器负责识别页面中的岗位身份、投递入口和关闭标记；
+- 规则分类器先识别页面中的岗位身份、投递入口和关闭标记；
 - 页面证据不足时默认输出 `unknown`；
-- LLM 可以在离线研究中帮助发现页面模式，但不能直接写入正式状态。
+- 只有 2xx 页面已匹配目标岗位身份且规则仍为 `unknown` 时，才调用 Agent LLM；输入最多 3,200 个状态相关字符，输出仅含状态、置信度和短引用；
+- LLM 的非 `unknown` 结论必须达到置信度门槛，且引用能在发送给模型的页面文本中逐字回验；否则服务端降级为 `unknown`。LLM 不直接写数据库。
 
 ### 6.3 未知不等于关闭
 
@@ -215,7 +216,13 @@ WebSearchService.fetch_page() ──┐
 ExplicitPageStatusClassifier  │
   - 单一确定性规则              │
   - 明确页面/HTTP 标记          │
-  - 默认 unknown               │
+  - 未决时校验岗位身份           │
+        │                       │
+        ▼                       │
+AgentLLMPageStatusClassifier  │
+  - 仅接收状态相关有界文本        │
+  - 原文回验/置信度门槛          │
+  - 证据不足仍为 unknown         │
         └───────────────────────┘
         │
         ▼
@@ -333,10 +340,10 @@ class JobStatusClassifier(Protocol):
         *,
         posting: JobStatusPostingContext,
         response: WebFetchResponse,
-    ) -> JobStatusClassification: ...
+    ) -> JobStatusClassification | Awaitable[JobStatusClassification]: ...
 ~~~
 
-分类器必须是确定性的。同样的岗位上下文、响应内容和分类器版本必须产生同样的结果。当前 `ExplicitPageStatusClassifier` 只接受 HTTP 304/404/410、目标岗位身份、明确关闭标记以及“开放 + 可申请”组合证据；证据不足统一返回 `unknown`。
+`AgentLLMPageStatusClassifier` 先执行 `ExplicitPageStatusClassifier`。HTTP 304/404/410、明确关闭标记、“开放 + 可申请”，以及“未来明确结束日期 + 可申请”组合证据直接返回，不消耗 LLM Token；只有已匹配目标岗位身份的歧义页面进入 Agent LLM。模型名、Prompt 版本、Token 用量和延迟随 observation 证据保存，关闭类 LLM 结论还需连续刷新确认。强规则新增真实页面模式时必须提升分类器版本。
 
 ### 9.4 分类器输出
 
@@ -351,6 +358,8 @@ JobStatusClassification
 - confidence
 - requires_confirmation
 - limitations
+- llm_model_name / llm_prompt_version
+- llm_requests / llm_input_tokens / llm_output_tokens / llm_latency_ms
 ~~~
 
 `confidence` 不能替代状态证据。只有满足来源策略的高置信分类才能进入正式 `active`、`inactive` 或 `closed`；其余结果降级为 `unknown`。
@@ -816,11 +825,12 @@ job_quality_current_projections
 
 ### 15.4 LLM 边界
 
-状态刷新和当前分数组合不调用 LLM。LLM 不得：
+当前分数组合不调用 LLM。状态分类的 Agent LLM fallback 不得：
 
-- 访问来源页面；
-- 根据页面截图猜测 active；
+- 自行访问来源页面或接收完整原始 HTML；
+- 根据页面可访问、截图或常识猜测 active；
 - 把网络错误解释为 closed；
+- 提交页面输入中无法逐字回验的状态证据；
 - 修改 `observed_at`；
 - 延长 `valid_until`；
 - 提交 `market_freshness_score` 或 `jd_overall_score`。
@@ -1041,9 +1051,9 @@ status_refresh_active_observation_age_seconds
 - 本地 E2E 和隔离 PostgreSQL 并发测试；
 - 监控和来源级熔断。
 
-约束：不引入浏览器、不调用 LLM；只有明确、可审计的通用标记才能形成 active/closed，其余返回 unknown。
+约束：不引入浏览器；强规则优先，只有岗位身份已匹配的未决页面可调用有界 Agent LLM，且非 unknown 结论必须通过原文和置信度校验。
 
-当前进度：模型、迁移、Repository、共享 `WebSearchService` 抓取入口、`ExplicitPageStatusClassifier`、独立 `StatusRefreshWorker`、导入后登记、查询时动态组合、受控页面 fixture 和隔离 PostgreSQL 并发测试已完成。所有通过安全预检的公网 URL 均可进入刷新队列，不再需要来源注册。独立外网出口、来源级指标/熔断和真实来源准确率试点尚未完成，因此仍不能把本地规则测试解释为任意真实来源的准确率证明。
+当前进度：模型、迁移、Repository、共享 `WebSearchService` 抓取入口、`ExplicitPageStatusClassifier`、`AgentLLMPageStatusClassifier`、独立 `StatusRefreshWorker`、导入后登记、查询时动态组合、受控页面 fixture 和隔离 PostgreSQL 并发测试已完成。所有通过安全预检的公网 URL 均可进入刷新队列，不再需要来源注册。独立外网出口、来源级指标/熔断、LLM 状态 Gold 集和真实来源准确率试点尚未完成，因此仍不能把本地测试解释为任意真实来源的准确率证明。
 
 ### Phase 2：来源扩展与浏览器兜底
 
@@ -1111,7 +1121,7 @@ status_refresh_active_observation_age_seconds
 
 ### 20.5 评分与 API
 
-- [x] 状态刷新不调用 LLM；
+- [x] 状态刷新仅在规则未决且岗位身份匹配时调用有界 Agent LLM；
 - [x] 静态评分行保持不可变；
 - [x] 时效分按查询时点和观察证据确定性计算；
 - [x] 缺失维度保持 null，不补 0、不重分配权重；
@@ -1144,9 +1154,9 @@ status_refresh_active_observation_age_seconds
 
 否决原因：不同网站的岗位身份、关闭语义、软 404 和投递入口差异过大，误判风险不可接受。
 
-### 22.3 使用 LLM 直接判断岗位当前状态
+### 22.3 把无约束 LLM 当作状态事实权威
 
-否决原因：LLM 不能把网页文本、网络失败或常识推断变成可审计状态事实。
+否决原因：LLM 不能把网络失败或常识推断变成状态事实。当前实现只允许它复核已匹配岗位的有界页面文本，并由服务端执行逐字引用、置信度和关闭确认门槛；不满足即为 `unknown`。
 
 ### 22.4 每次刷新重新执行完整 JD 评分
 
@@ -1182,7 +1192,7 @@ status_refresh_active_observation_age_seconds
 - 条件请求在 304 未回传 validator 时保留有效 ETag/Last-Modified，跨域重定向则清除条件头；
 - 调度抖动只会提前、不会把下次刷新推迟到证据 SLA 之后；
 - 独立 `StatusRefreshWorker`，网络访问期间不持有数据库会话，并支持续租、接管、退避、暂停、取消释放和关闭确认；
-- 单一 `ExplicitPageStatusClassifier`，所有安全公网来源共用，证据不足返回 `unknown`；
+- 单一版本化分类入口：`ExplicitPageStatusClassifier` 强规则优先，`AgentLLMPageStatusClassifier` 仅复核已匹配岗位的未决页面，证据不足返回 `unknown`；
 - 有界 `evidence_payload`，应用层裁剪和 PostgreSQL 8 KiB CHECK 双重约束；
 - 岗位详情和导入条目列表基于最新 observation 动态组合 v3 摘要，列表使用 lateral 批量查询而非 N+1；
 - OpenAPI、Pydantic、JSON Schema、示例和前端类型同步；
@@ -1210,7 +1220,8 @@ status_refresh_active_observation_age_seconds
 | --- | --- |
 | 刷新状态与观察模型 | `backend/src/artifex/models/job_comprehensive_quality.py` |
 | 刷新状态 Repository | `backend/src/artifex/storage/postgres/job_status.py` |
-| Safe Fetcher 与通用分类器 | `backend/src/artifex/ingestion/job_status.py` |
+| Safe Fetcher 与强规则分类器 | `backend/src/artifex/ingestion/job_status.py` |
+| Agent LLM 状态 fallback | `backend/src/artifex/ingestion/job_status_llm.py`、`backend/src/artifex/llm/prompts/job_status_classification.py` |
 | StatusRefreshWorker | `backend/src/artifex/ingestion/status_refresh_worker.py` |
 | 时效规则和当前分数组合 | `backend/src/artifex/evaluation/job_comprehensive_quality.py` |
 | Dishka 注册 | `backend/src/artifex/ioc/provider.py` |
