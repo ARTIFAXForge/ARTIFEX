@@ -35,6 +35,7 @@ from artifex.rag.errors import FetchError, TaskPlanningError
 from artifex.rag.websearch.core import SearchOrchestrator
 from artifex.rag.websearch.relevance import FetchabilityStats
 from artifex.rag.websearch.document_gate import gate_document
+from artifex.rag.knowledge_gate import KnowledgeGateConfig
 from artifex.rag.trend import derive_added_skill_candidates
 
 logger = logging.getLogger(__name__)
@@ -214,7 +215,11 @@ class KnowledgeTaskInterpreter:
                 {**draft.model_dump(), "task_id": f"task_{uuid4().hex}", "original_request": natural_language_task}
             )
         except Exception as exc:
-            raise TaskPlanningError(f"任务解释失败，已耗尽修复重试：{type(exc).__name__}") from exc
+            detail = str(exc).strip()
+            suffix = f": {detail[:500]}" if detail else ""
+            raise TaskPlanningError(
+                f"任务解释失败，已耗尽修复重试：{type(exc).__name__}{suffix}"
+            ) from exc
         return task, usage.snapshot()
 
 
@@ -246,7 +251,11 @@ class DiscoveryPlanner:
             if not queries:
                 raise ValueError("本轮没有有效查询")
         except Exception as exc:
-            raise TaskPlanningError(f"查询规划失败：{type(exc).__name__}") from exc
+            detail = str(exc).strip()
+            suffix = f": {detail[:500]}" if detail else ""
+            raise TaskPlanningError(
+                f"查询规划失败：{type(exc).__name__}{suffix}"
+            ) from exc
         policy = context.task.source_policy
         if context.search_round == 1:
             families = result.output.query_families or (
@@ -304,7 +313,7 @@ class KnowledgePersistence(Protocol):
 class KnowledgeDiscoveryService:
     """自然语言入口；复用 Search/FetchedDocument/Evidence/Gate/Store 边界。"""
 
-    def __init__(self, interpreter: KnowledgeTaskInterpreter, planner: DiscoveryPlanner, search: SearchOrchestrator, fetcher: Any, extractor: Any, store: KnowledgePersistence | None = None, embedding_provider: Any | None = None) -> None:
+    def __init__(self, interpreter: KnowledgeTaskInterpreter, planner: DiscoveryPlanner, search: SearchOrchestrator, fetcher: Any, extractor: Any, store: KnowledgePersistence | None = None, embedding_provider: Any | None = None, gate_config: KnowledgeGateConfig | None = None) -> None:
         self._interpreter = interpreter
         self._planner = planner
         self._search = search
@@ -312,12 +321,23 @@ class KnowledgeDiscoveryService:
         self._extractor = extractor
         self._store = store
         self._embedding_provider = embedding_provider
+        self._gate_config = gate_config or KnowledgeGateConfig.from_env()
 
     async def discover(self, natural_language_task: str, *, workspace_id: str = "default") -> KnowledgeDiscoveryResult:
         from artifex.rag.dynamicknowledge.pipeline import validate_candidate
         from artifex.rag.aggregation import ClaimAggregator
 
         task, interpreter_usage = await self._interpreter.interpret(natural_language_task)
+        task = task.model_copy(update={
+            "validation_policy": task.validation_policy.model_copy(update={
+                "minimum_evidence_count": self._gate_config.minimum_evidence_count,
+                "minimum_independent_source_clusters": self._gate_config.minimum_independent_source_clusters,
+            }),
+        })
+        logger.info(
+            "knowledge_gate_started",
+            extra={"gate_profile": self._gate_config.name, "workspace_id": workspace_id},
+        )
         metrics = SearchMetrics(task.task_id)
         usage = DiscoveryLLMUsage(task_interpreter=interpreter_usage)
         planned: list[SearchRequest] = []
@@ -518,16 +538,29 @@ class KnowledgeDiscoveryService:
             )
             if validation.candidate.status is KnowledgeStatus.ACCEPTED:
                 metrics.accepted_count += 1
-                accepted.append(validation.candidate)
+                accepted_candidate = replace(
+                    validation.candidate,
+                    metadata={**validation.candidate.metadata, "gate_profile": self._gate_config.name},
+                )
+                accepted.append(accepted_candidate)
                 if self._store:
                     selected = tuple(item for item in evidence if item.evidence_id in validation.candidate.evidence_ids)
-                    await self._store.persist(workspace_id=workspace_id, candidate=validation.candidate, evidence=selected)
+                    await self._store.persist(workspace_id=workspace_id, candidate=accepted_candidate, evidence=selected)
             elif validation.candidate.status is KnowledgeStatus.REVIEW_REQUIRED:
                 metrics.review_required_count += 1
                 review.append(validation.candidate)
             else:
                 metrics.rejected_count += 1
         metrics.validated_count = metrics.accepted_count + metrics.review_required_count
+        logger.info(
+            "knowledge_gate_completed",
+            extra={
+                "gate_profile": self._gate_config.name,
+                "accepted_count": metrics.accepted_count,
+                "review_required_count": metrics.review_required_count,
+                "rejected_count": metrics.rejected_count,
+            },
+        )
         return KnowledgeDiscoveryResult(task, tuple(planned), min(task.search_limits.max_search_rounds, 2), metrics, tuple(documents), len(evidence), metrics.candidate_count, metrics.validated_count, metrics.accepted_count, metrics.review_required_count, metrics.rejected_count, tuple(accepted), tuple(review), tuple(errors), usage)
 
 

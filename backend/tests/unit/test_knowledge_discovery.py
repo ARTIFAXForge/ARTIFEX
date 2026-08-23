@@ -19,6 +19,7 @@ from artifex.rag.discovery import (
     ValidationPolicy,
 )
 from artifex.rag.errors import TaskPlanningError
+from artifex.rag.knowledge_gate import KnowledgeGateConfig
 from artifex.rag.production import DynamicKnowledgeClaim, DynamicKnowledgeExtraction
 from artifex.rag.contracts import RelationType
 from artifex.rag.websearch.core import FakeSearchProvider, SearchOrchestrator
@@ -207,6 +208,7 @@ def test_natural_language_discovery_reaches_accepted_result_with_fixture_search(
         search,
         FixtureFetcher({url: "AI Agent Engineer requires MCP"}),
         Extractor(),
+        gate_config=KnowledgeGateConfig.from_env({"ARTIFEX_KNOWLEDGE_GATE_PROFILE": "smoke"}),
     )
     result = asyncio.run(service.discover("find new skills"))
     assert result.accepted_count == 1

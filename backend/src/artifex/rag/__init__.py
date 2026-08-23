@@ -23,6 +23,7 @@ from artifex.rag.discovery import (
     KnowledgeDiscoveryService,
 )
 from artifex.rag.service import DynamicKnowledgeRunResult, DynamicKnowledgeService
+from artifex.rag.knowledge_gate import KnowledgeGateConfig, KnowledgeGateProfile
 
 __all__ = [
     "DynamicKnowledgeClaim",
@@ -44,4 +45,6 @@ __all__ = [
     "KnowledgeDiscoveryService",
     "DynamicKnowledgeRunResult",
     "DynamicKnowledgeService",
+    "KnowledgeGateConfig",
+    "KnowledgeGateProfile",
 ]

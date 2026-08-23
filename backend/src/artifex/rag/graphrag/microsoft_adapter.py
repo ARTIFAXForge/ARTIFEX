@@ -1,0 +1,195 @@
+"""Microsoft GraphRAG 3.1.1 adapter.
+
+The adapter owns all vendor API/CLI knowledge. It never reads ARTIFEX models
+and never silently falls back to local JSONL retrieval.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+import json
+import logging
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from time import perf_counter
+from contextlib import suppress
+
+from artifex.rag.graphrag.exceptions import (
+    GraphRAGArtifactValidationError,
+    GraphRAGConfigurationError,
+    GraphRAGIndexError,
+    GraphRAGQueryError,
+)
+from artifex.rag.graphrag.workspace import GraphRAGWorkspace
+
+logger = logging.getLogger(__name__)
+GRAPH_RAG_VERSION = "3.1.1"
+_CORE_TABLES = ("entities", "relationships", "text_units", "communities", "community_reports")
+
+
+@dataclass(frozen=True, slots=True)
+class GraphRAGArtifacts:
+    output_dir: Path
+    tables: dict[str, Path]
+
+
+@dataclass(frozen=True, slots=True)
+class MicrosoftGraphRAGQueryResult:
+    answer: str
+    context: object
+    metadata: dict[str, object]
+
+
+class MicrosoftGraphRAGAdapter:
+    def __init__(
+        self,
+        *,
+        timeout_seconds: float = 3600,
+        executable: str | None = None,
+        show_progress: bool = True,
+        progress_interval_seconds: float = 1.0,
+    ) -> None:
+        self._timeout = timeout_seconds
+        self._executable = executable or shutil.which("graphrag")
+        self._show_progress = show_progress
+        self._progress_interval = progress_interval_seconds
+
+    async def build(self, *, workspace: GraphRAGWorkspace) -> GraphRAGArtifacts:
+        if not self._executable:
+            raise GraphRAGConfigurationError("graphrag CLI 3.1.1 未找到；请在当前 uv 环境安装项目依赖")
+        self._prepare_vendor_input(workspace)
+        self._prepare_vendor_environment()
+        started = perf_counter()
+        logger.info("microsoft_graphrag_index_started", extra={"workspace_id": workspace.root.name, "backend": GRAPH_RAG_VERSION})
+        command = [self._executable, "index", "--root", str(workspace.root), "--method", "standard"]
+        progress_task = None
+        try:
+            progress_task = asyncio.create_task(
+                self._show_wait_progress("Initial Index", self._timeout)
+            )
+            # The ARTIFEX Windows process uses SelectorEventLoop for psycopg,
+            # which does not implement asyncio subprocess transports. Run the
+            # vendor CLI synchronously in a worker thread so the selector loop
+            # remains usable while progress output continues.
+            completed = await asyncio.to_thread(
+                subprocess.run,
+                command,
+                capture_output=True,
+                timeout=self._timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise GraphRAGIndexError(f"GraphRAG index timeout workspace_id={workspace.root.name} timeout_seconds={self._timeout}") from exc
+        except OSError as exc:
+            raise GraphRAGIndexError(f"GraphRAG index process start failed workspace_id={workspace.root.name}: {exc}") from exc
+        finally:
+            if progress_task is not None:
+                progress_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await progress_task
+        if completed.returncode != 0:
+            excerpt = completed.stderr.decode("utf-8", errors="replace")[-2000:]
+            raise GraphRAGIndexError(f"GraphRAG index failed workspace_id={workspace.root.name} exit_code={completed.returncode} stderr={excerpt}")
+        artifacts = validate_index_artifacts(workspace.output_dir)
+        logger.info("microsoft_graphrag_index_completed", extra={"workspace_id": workspace.root.name, "duration_ms": round((perf_counter() - started) * 1000), "backend": GRAPH_RAG_VERSION})
+        return artifacts
+
+    async def local_search(self, *, workspace: GraphRAGWorkspace, query: str, community_level: int = 2, response_type: str = "Multiple Paragraphs") -> MicrosoftGraphRAGQueryResult:
+        started = perf_counter()
+        logger.info("microsoft_graphrag_query_started", extra={"workspace_id": workspace.root.name, "backend": GRAPH_RAG_VERSION})
+        try:
+            self._prepare_vendor_environment()
+            from graphrag.api import local_search
+            from graphrag.config.load_config import load_config
+            from graphrag.data_model.data_reader import DataReader
+            from graphrag_storage import create_storage
+            from graphrag_storage.tables.table_provider_factory import create_table_provider
+
+            config = load_config(workspace.root)
+            provider = create_table_provider(config.table_provider, storage=create_storage(config.output_storage))
+            reader = DataReader(provider)
+            tables = {name: await getattr(reader, name)() for name in ("communities", "community_reports", "text_units", "relationships", "entities")}
+            search_task = asyncio.create_task(local_search(
+                config=config, entities=tables["entities"], communities=tables["communities"],
+                community_reports=tables["community_reports"], text_units=tables["text_units"],
+                relationships=tables["relationships"], covariates=None, community_level=community_level,
+                response_type=response_type, query=query,
+            ))
+            progress_task = asyncio.create_task(
+                self._show_wait_progress("Local Search", self._timeout)
+            )
+            try:
+                response, context = await asyncio.wait_for(search_task, timeout=self._timeout)
+            finally:
+                progress_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await progress_task
+            if not isinstance(response, str):
+                response = json.dumps(response, ensure_ascii=False, default=str)
+            metadata = {"backend": GRAPH_RAG_VERSION, "workspace_id": workspace.root.name, "duration_ms": round((perf_counter() - started) * 1000)}
+            logger.info("microsoft_graphrag_query_completed", extra=metadata)
+            return MicrosoftGraphRAGQueryResult(response, context, metadata)
+        except Exception as exc:
+            if isinstance(exc, GraphRAGQueryError):
+                raise
+            raise GraphRAGQueryError(f"GraphRAG local search failed workspace_id={workspace.root.name}: {type(exc).__name__}: {exc}") from exc
+
+    async def _show_wait_progress(self, operation: str, timeout_seconds: float) -> None:
+        if not self._show_progress:
+            await asyncio.Future()
+        started = perf_counter()
+        width = 24
+        try:
+            while True:
+                elapsed = perf_counter() - started
+                ratio = min(elapsed / timeout_seconds, 1.0) if timeout_seconds > 0 else 0.0
+                filled = int(width * ratio)
+                bar = "=" * filled + ">" + " " * max(width - filled - 1, 0)
+                sys.stderr.write(f"\rGraphRAG {operation:<12} [{bar}] {elapsed:6.1f}s")
+                sys.stderr.flush()
+                await asyncio.sleep(self._progress_interval)
+        except asyncio.CancelledError:
+            elapsed = perf_counter() - started
+            sys.stderr.write(f"\rGraphRAG {operation:<12} finished ({elapsed:.1f}s)\n")
+            sys.stderr.flush()
+            raise
+
+    @staticmethod
+    def _prepare_vendor_input(workspace: GraphRAGWorkspace) -> None:
+        try:
+            documents = [json.loads(line) for line in workspace.documents_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except (OSError, ValueError) as exc:
+            raise GraphRAGConfigurationError(f"无法读取 ARTIFEX JSONL input: {workspace.documents_path}") from exc
+        for old_file in workspace.vendor_input_dir.glob("*.txt"):
+            old_file.unlink()
+        for index, document in enumerate(documents):
+            safe_id = f"{index:06d}_{document['id'].replace(':', '_')}"
+            (workspace.vendor_input_dir / f"{safe_id}.txt").write_text(f"{document['title']}\n\n{document['text']}", encoding="utf-8")
+
+    @staticmethod
+    def _prepare_vendor_environment() -> None:
+        """Bridge existing ARTIFEX config names without persisting secrets."""
+        required = ("ARTIFEX_LLM_MODEL", "ARTIFEX_LLM_API_KEY", "ARTIFEX_LLM_BASE_URL")
+        missing = [name for name in required if not os.getenv(name)]
+        if missing:
+            raise GraphRAGConfigurationError(f"GraphRAG 缺少 ARTIFEX LLM 配置: {', '.join(missing)}")
+        os.environ.setdefault("ARTIFEX_EMBEDDING_MODEL", "text-embedding-v4")
+        os.environ.setdefault("ARTIFEX_EMBEDDING_API_KEY", os.environ["ARTIFEX_LLM_API_KEY"])
+        os.environ.setdefault("ARTIFEX_EMBEDDING_BASE_URL", os.getenv("ARTIFEX_LLM_BASE_URL", ""))
+
+
+def validate_index_artifacts(output_dir: Path) -> GraphRAGArtifacts:
+    tables: dict[str, Path] = {}
+    for name in _CORE_TABLES:
+        matches = sorted(output_dir.glob(f"{name}.*"))
+        if not matches:
+            raise GraphRAGArtifactValidationError(f"GraphRAG output 缺少核心 artifact table={name} output_dir={output_dir}")
+        tables[name] = matches[0]
+    return GraphRAGArtifacts(output_dir, tables)
+
+
+__all__ = ["GRAPH_RAG_VERSION", "GraphRAGArtifacts", "MicrosoftGraphRAGAdapter", "MicrosoftGraphRAGQueryResult", "validate_index_artifacts"]

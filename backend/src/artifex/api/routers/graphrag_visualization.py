@@ -1,0 +1,59 @@
+from dishka.integrations.fastapi import FromDishka
+from fastapi import APIRouter, HTTPException, Query, status
+
+from artifex.api.access import AccessControlledRoute, require_workspace
+from artifex.api.responses import api_success
+from artifex.api.schemas.graphrag_visualization import GraphRAGQueryRequest
+from artifex.core.settings import Settings
+from artifex.identity.permissions import Permission
+from artifex.rag.graphrag.exceptions import GraphRAGError
+from artifex.rag.graphrag.retriever import GraphRAGRetriever
+from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
+
+router = APIRouter(prefix="/dev/graphrag", tags=["dev-graphrag"], route_class=AccessControlledRoute)
+
+
+def _service(settings: Settings) -> GraphRAGVisualizationService:
+    return GraphRAGVisualizationService(settings.graphrag_storage_path)
+
+
+@router.get("/{workspace_id}/graph")
+@require_workspace(Permission.CATALOG_READ, path=True)
+async def get_graphrag_graph(workspace_id: str, settings: FromDishka[Settings], community_id: str | None = None, entity_id: str | None = None, hops: int = Query(1, ge=1, le=2)):
+    try:
+        return api_success(_service(settings).graph(workspace_id, community_id=community_id, entity_id=entity_id, hops=hops))
+    except GraphRAGError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/{workspace_id}/entities/{entity_id}")
+@require_workspace(Permission.CATALOG_READ, path=True)
+async def get_graphrag_entity(workspace_id: str, entity_id: str, settings: FromDishka[Settings]):
+    try:
+        return api_success(_service(settings).detail(workspace_id, "entity", entity_id))
+    except GraphRAGError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/{workspace_id}/relationships/{relationship_id}")
+@require_workspace(Permission.CATALOG_READ, path=True)
+async def get_graphrag_relationship(workspace_id: str, relationship_id: str, settings: FromDishka[Settings]):
+    try:
+        return api_success(_service(settings).detail(workspace_id, "relationship", relationship_id))
+    except GraphRAGError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/{workspace_id}/query")
+@require_workspace(Permission.CATALOG_READ, path=True)
+async def query_graphrag(workspace_id: str, payload: GraphRAGQueryRequest, settings: FromDishka[Settings]):
+    try:
+        service = _service(settings)
+        workspace = service._workspace(workspace_id)
+        result = await GraphRAGRetriever(lambda _: workspace).local_search(workspace_id, payload.query)
+        return api_success({"query": payload.query, "answer": result.answer, "context": result.context, "metadata": result.metadata})
+    except GraphRAGError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+__all__ = ["router"]

@@ -19,6 +19,7 @@ export type WorkspaceSection =
   | 'extraction-runs'
   | 'discovery-records'
   | 'graphs'
+  | 'graphrag'
   | 'audit'
   | 'workspace-admin'
 
@@ -65,6 +66,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'extraction-runs': '抽取记录',
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
+  graphrag: 'GraphRAG 可视化',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
 }
@@ -76,6 +78,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   imports: '岗位',
   jobs: '岗位',
   graphs: '岗位',
+  graphrag: '岗位',
   resumes: '候选人',
   matching: '候选人',
   fields: '治理',
@@ -148,6 +151,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'graph',
         status: 'available',
         section: 'graphs',
+      },
+      {
+        id: 'graphrag',
+        label: 'GraphRAG 可视化',
+        description: '只读查看真实 GraphRAG artifacts、实体关系与 local search',
+        icon: 'graph',
+        status: 'available',
+        section: 'graphrag',
       },
       {
         id: 'job-dynamics',

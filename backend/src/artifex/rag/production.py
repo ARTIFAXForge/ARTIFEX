@@ -241,6 +241,7 @@ class PostgresVersionedKnowledgeStore:
             workspace_id=workspace_id,
             stable_key=stable_key,
             evidence=selected,
+            candidate=candidate,
             now=now,
         )
         previous_version = await self._repository.get_current_version(
@@ -352,6 +353,7 @@ class PostgresVersionedKnowledgeStore:
         workspace_id: str,
         stable_key: str,
         evidence: tuple[EvidenceSpan, ...],
+        candidate: KnowledgeCandidate,
         now: datetime,
     ) -> KnowledgeDocument:
         canonical_url = "rag://knowledge/" + sha256(stable_key.encode()).hexdigest()
@@ -375,7 +377,8 @@ class PostgresVersionedKnowledgeStore:
                 fetched_at=now,
                 status=KnowledgeDocumentStatus.ACTIVE.value,
                 metadata_json={
-                    "evidence_source_count": len({item.source_url for item in evidence})
+                    "evidence_source_count": len({item.source_url for item in evidence}),
+                    "gate_profile": str(candidate.metadata.get("gate_profile", "production")),
                 },
             )
             self._repository.add_document(document)
@@ -385,6 +388,7 @@ class PostgresVersionedKnowledgeStore:
             document.metadata_json = {
                 **dict(document.metadata_json),
                 "evidence_source_count": len({item.source_url for item in evidence}),
+                "gate_profile": str(candidate.metadata.get("gate_profile", "production")),
             }
         await self._repository.flush()
         return document
