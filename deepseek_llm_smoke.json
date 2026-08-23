@@ -1,0 +1,134 @@
+{
+  "timestamp": "2026-08-22T19:04:08.831318+08:00",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-v4-pro",
+  "api_key_configured": true,
+  "stages": {
+    "DEEPSEEK_ENDPOINT_REACHABLE": {
+      "status": "PASS",
+      "http_status": 401,
+      "latency_ms": 268
+    },
+    "BASIC_COMPLETION": {
+      "status": "PASS",
+      "latency_ms": 1511,
+      "usage": {
+        "requests": 1,
+        "input_tokens": 88,
+        "output_tokens": 24,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "details": {
+          "reasoning_tokens": 22,
+          "prompt_tokens_details.cached_tokens": 0,
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 88
+        }
+      },
+      "response_preview": "OK"
+    },
+    "STRUCTURED_LLM_RUNTIME": {
+      "status": "PASS",
+      "latency_ms": 1933,
+      "output_strategy": "json_object",
+      "output": {
+        "ok": true,
+        "answer": "JSON"
+      },
+      "usage": {
+        "requests": 1,
+        "input_tokens": 204,
+        "output_tokens": 70,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "details": {
+          "reasoning_tokens": 60,
+          "prompt_tokens_details.cached_tokens": 128,
+          "prompt_cache_hit_tokens": 128,
+          "prompt_cache_miss_tokens": 76
+        }
+      }
+    },
+    "JSON_STRUCTURED_OUTPUT": {
+      "status": "PASS",
+      "json_object": true,
+      "validated_by": "Pydantic",
+      "latency_ms": 1933,
+      "usage": {
+        "requests": 1,
+        "input_tokens": 204,
+        "output_tokens": 70,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "details": {
+          "reasoning_tokens": 60,
+          "prompt_tokens_details.cached_tokens": 128,
+          "prompt_cache_hit_tokens": 128,
+          "prompt_cache_miss_tokens": 76
+        }
+      }
+    },
+    "KNOWLEDGE_TASK_INTERPRETER": {
+      "status": "PASS",
+      "latency_ms": 30716,
+      "usage": {
+        "requests": 1,
+        "input_tokens": 1287,
+        "output_tokens": 2028,
+        "cache_read_tokens": 1280,
+        "cache_write_tokens": 0,
+        "details": {
+          "reasoning_tokens": 1631,
+          "prompt_tokens_details.cached_tokens": 1280,
+          "prompt_cache_hit_tokens": 1280,
+          "prompt_cache_miss_tokens": 7
+        }
+      },
+      "task": {
+        "task_id": "task_92a3f5e3f6334a3eb3018079ea7aca06",
+        "task_type": "OCCUPATION_SKILL_DISCOVERY",
+        "original_request": "查最近90天 AI Agent Engineer 新增了哪些技术技能，优先企业招聘官网和招聘平台，只保留多个独立来源支持的结果。",
+        "target": "AI Agent Engineer",
+        "objective": "Identify new technology skills required for AI Agent Engineer over the last 90 days, prioritizing enterprise career sites and job boards, and retain only results supported by multiple independent sources.",
+        "knowledge_types": [
+          "SKILL",
+          "RELATION"
+        ],
+        "time_range": "last 90 days",
+        "source_policy": {
+          "preferred_source_types": [
+            "company_career_site",
+            "job_board"
+          ],
+          "allowed_source_types": [],
+          "blocked_source_types": [],
+          "preferred_domains": [],
+          "allowed_domains": [],
+          "blocked_domains": []
+        },
+        "search_limits": {
+          "max_queries_per_task": 8,
+          "max_queries_per_round": 4,
+          "max_results_per_query": 10,
+          "max_total_results": 40,
+          "max_documents": 20,
+          "max_search_rounds": 2,
+          "max_fetch_content_length": 500000,
+          "max_llm_requests": 20
+        },
+        "validation_policy": {
+          "minimum_evidence_count": 3,
+          "minimum_independent_source_clusters": 2,
+          "require_cross_source_validation": true
+        },
+        "output_requirements": {
+          "include_evidence": true,
+          "include_trend": false,
+          "include_graph_projection": true
+        },
+        "metadata": {}
+      },
+      "legal_task": true
+    }
+  }
+}
