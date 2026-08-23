@@ -143,6 +143,14 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'graphs',
       },
+      {
+        id: 'job-dynamics',
+        label: '岗位动态',
+        description: '跨招聘网站观察近期岗位需求变化',
+        icon: 'insights',
+        status: 'planned',
+        badge: '待接入',
+      },
     ],
   },
   {

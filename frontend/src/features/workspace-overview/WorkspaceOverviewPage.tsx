@@ -1,58 +1,37 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from 'react'
 import {
   ArrowRight,
-  Bot,
-  BriefcaseBusiness,
-  Clock3,
-  Database,
-  FileText,
-  FileUser,
-  Network,
+  LockKeyhole,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  type LucideIcon,
 } from 'lucide-react'
-import {
-  canRoleReachSection,
-  type WorkspaceSection,
-} from '../../components/navigation/navigationConfig'
+import type { WorkspaceSection } from '../../components/navigation/navigationConfig'
 import type { WorkspaceRole } from '../auth/api'
-import { getDataSources } from '../data-sources/api'
-import { getHealth } from '../health/api'
 import {
-  getImportTasks,
-  type ImportTaskPage,
-  type ImportTaskSummary,
-} from '../imports/api'
-import { getJobs } from '../jobs/api'
+  getPanoramaJobs,
+  getPanoramaOverview,
+  type PanoramaCategoryCount,
+  type PanoramaJobListData,
+  type PanoramaLevelCount,
+  type PanoramaOverviewData,
+  type PanoramaTopSkill,
+} from './api'
 import './WorkspaceOverviewPage.css'
 
 type Loadable<T> =
   | { status: 'loading' }
   | { status: 'success'; value: T }
-  | { status: 'error' }
+  | { status: 'error'; message: string }
 
-type OverviewSnapshot = {
-  health: Loadable<'online'>
-  dataSources: Loadable<number>
-  jobs: Loadable<number>
-  imports: Loadable<ImportTaskPage>
-}
-
-type WorkflowStep = {
-  section: WorkspaceSection
-  label: string
-  icon: LucideIcon
-}
-
-type WorkflowDefinition = {
-  id: string
-  eyebrow: string
-  title: string
-  description: string
-  icon: LucideIcon
-  steps: WorkflowStep[]
+type DashboardFilters = {
+  field: string
+  level: string
+  category: string
 }
 
 type WorkspaceOverviewPageProps = {
@@ -62,367 +41,591 @@ type WorkspaceOverviewPageProps = {
   onOpenImportTask?: (taskId: string) => void
 }
 
-const initialSnapshot: OverviewSnapshot = {
-  health: { status: 'loading' },
-  dataSources: { status: 'loading' },
-  jobs: { status: 'loading' },
-  imports: { status: 'loading' },
+type BarDatum = {
+  key: string
+  label: string
+  value: number
 }
 
-const workflows: WorkflowDefinition[] = [
-  {
-    id: 'jobs',
-    eyebrow: '岗位对象',
-    title: '岗位工作流',
-    description: '从可信数据源进入导入运行，再沉淀岗位与能力图谱。',
-    icon: BriefcaseBusiness,
-    steps: [
-      { section: 'data-sources', label: '数据源', icon: Database },
-      { section: 'imports', label: '导入运行', icon: Clock3 },
-      { section: 'jobs', label: '岗位库', icon: FileText },
-      { section: 'graphs', label: '能力图谱', icon: Network },
-    ],
-  },
-  {
-    id: 'candidates',
-    eyebrow: '候选人对象',
-    title: '候选人工作流',
-    description: '保留简历证据，查看技能提取结果，再进入人岗匹配。',
-    icon: FileUser,
-    steps: [
-      { section: 'resumes', label: '简历解析', icon: FileUser },
-      { section: 'matching', label: '人岗匹配', icon: Sparkles },
-    ],
-  },
-  {
-    id: 'governance',
-    eyebrow: '共享标准',
-    title: '标准与治理',
-    description: '维护领域与技能标准，通过审核闸门形成可追溯变更。',
-    icon: ShieldCheck,
-    steps: [
-      { section: 'fields', label: '领域字典', icon: FileText },
-      { section: 'skills', label: '技能库', icon: Sparkles },
-      { section: 'audit', label: '审计记录', icon: Clock3 },
-    ],
-  },
+const emptyFilters: DashboardFilters = {
+  field: '',
+  level: '',
+  category: '',
+}
+
+const numberFormatter = new Intl.NumberFormat('zh-CN')
+
+const levelColors = [
+  'var(--workspace-overview-accent)',
+  'var(--n-700)',
+  'var(--n-500)',
+  'var(--n-300)',
+  'var(--n-150)',
 ]
 
-const importStatusLabels: Record<ImportTaskSummary['status'], string> = {
-  pending: '等待处理',
-  running: '处理中',
-  succeeded: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
+const levelLabels: Record<string, string> = {
+  intern: '实习',
+  junior: '初级',
+  intermediate: '中级',
+  senior: '高级',
+  expert: '专家',
 }
 
-async function settle<T>(promise: Promise<T>): Promise<Loadable<T>> {
-  try {
-    return { status: 'success', value: await promise }
-  } catch {
-    return { status: 'error' }
+function formatNumber(value: number): string {
+  return numberFormatter.format(value)
+}
+
+function formatLevel(level: string): string {
+  return levelLabels[level] ?? level
+}
+
+function toPercent(value: number, total: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(total) || total <= 0) {
+    return 0
   }
+
+  return Math.min(100, Math.max(0, Math.round((value / total) * 100)))
 }
 
-function formatUpdatedAt(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '更新时间未知'
+function isUnfiltered(filters: DashboardFilters): boolean {
+  return !filters.field && !filters.level && !filters.category
+}
 
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date)
+function errorMessage(error: unknown): string {
+  return error instanceof Error && error.message.trim()
+    ? error.message
+    : '暂时无法读取岗位全景，请稍后重试'
 }
 
 function Fact({
   label,
   state,
-  suffix = '',
+  select,
 }: {
   label: string
-  state: Loadable<number | 'online'>
-  suffix?: string
+  state: Loadable<PanoramaOverviewData>
+  select: (value: PanoramaOverviewData) => number
 }) {
-  const value = state.status === 'loading'
-    ? '读取中'
-    : state.status === 'error'
-      ? '暂不可用'
-      : state.value === 'online'
-        ? '服务在线'
-        : `${state.value}${suffix}`
+  const value = state.status === 'success'
+    ? formatNumber(select(state.value))
+    : state.status === 'loading'
+      ? '读取中'
+      : '暂不可用'
 
   return (
     <div className="workspace-overview__fact" role="listitem">
       <span>{label}</span>
       <strong className={`workspace-overview__fact-value workspace-overview__fact-value--${state.status}`}>
-        {state.status === 'success' && state.value === 'online' && (
-          <i aria-hidden="true" />
-        )}
         {value}
       </strong>
     </div>
   )
 }
 
-function WorkflowCard({
-  workflow,
-  role,
-  onNavigate,
+function PanelHeader({
+  title,
+  description,
+  action,
+  headingId,
 }: {
-  workflow: WorkflowDefinition
-  role: WorkspaceRole
-  onNavigate: (section: WorkspaceSection) => void
+  title: string
+  description?: string
+  action?: ReactNode
+  headingId?: string
 }) {
-  const Icon = workflow.icon
-  const visibleSteps = workflow.steps.filter((step) =>
-    canRoleReachSection(role, step.section),
-  )
-
   return (
-    <article className="workspace-overview__workflow">
-      <header>
-        <span className="workspace-overview__workflow-icon" aria-hidden="true">
-          <Icon size={19} strokeWidth={1.7} />
-        </span>
-        <div>
-          <span>{workflow.eyebrow}</span>
-          <h3>{workflow.title}</h3>
-          <p>{workflow.description}</p>
-        </div>
-      </header>
-      <ol className="workspace-overview__steps">
-        {visibleSteps.map((step, index) => {
-          const StepIcon = step.icon
-          return (
-            <li key={step.section}>
-              <button type="button" onClick={() => onNavigate(step.section)}>
-                <span className="workspace-overview__step-number">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <StepIcon size={15} strokeWidth={1.7} aria-hidden="true" />
-                <span>{step.label}</span>
-                <ArrowRight size={14} strokeWidth={1.7} aria-hidden="true" />
-              </button>
-            </li>
-          )
-        })}
-      </ol>
-    </article>
+    <header className="workspace-overview__panel-header">
+      <div>
+        <h2 id={headingId}>{title}</h2>
+        {description && <p>{description}</p>}
+      </div>
+      {action}
+    </header>
   )
 }
 
-function OverviewPanel({
-  title,
-  action,
-  children,
+function PanelLoading({ label = '正在读取数据' }: { label?: string }) {
+  return (
+    <div className="workspace-overview__panel-loading" role="status">
+      <span className="workspace-overview__skeleton workspace-overview__skeleton--wide" />
+      <span className="workspace-overview__skeleton workspace-overview__skeleton--medium" />
+      <span className="workspace-overview__skeleton workspace-overview__skeleton--short" />
+      <span className="workspace-overview__sr-only">{label}</span>
+    </div>
+  )
+}
+
+function PanelError({
+  message,
+  onRetry,
 }: {
-  title: string
-  action?: ReactNode
-  children: ReactNode
+  message: string
+  onRetry: () => void
 }) {
   return (
-    <section className="workspace-overview__panel">
-      <header className="workspace-overview__panel-header">
-        <h2>{title}</h2>
-        {action}
-      </header>
-      {children}
-    </section>
+    <div className="workspace-overview__panel-message" role="alert">
+      <p>{message}</p>
+      <button type="button" onClick={onRetry}>
+        <RefreshCw size={14} aria-hidden="true" />
+        重试
+      </button>
+    </div>
+  )
+}
+
+function PanelEmpty({ children }: { children: ReactNode }) {
+  return <p className="workspace-overview__panel-empty">{children}</p>
+}
+
+function BarList({
+  items,
+  total,
+  accentFirst = false,
+  valueSuffix = '',
+}: {
+  items: BarDatum[]
+  total: number
+  accentFirst?: boolean
+  valueSuffix?: string
+}) {
+  const maximum = Math.max(1, total, ...items.map((item) => item.value))
+
+  return (
+    <ol className="workspace-overview__bar-list">
+      {items.map((item, index) => (
+        <li key={item.key}>
+          <span className="workspace-overview__bar-label">{item.label}</span>
+          <span className="workspace-overview__bar-line" aria-hidden="true">
+            <i
+              className={accentFirst && index === 0 ? 'is-accent' : undefined}
+              style={{ width: `${toPercent(item.value, maximum)}%` }}
+            />
+          </span>
+          <strong>{formatNumber(item.value)}{valueSuffix}</strong>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function LevelDistribution({ items }: { items: PanoramaLevelCount[] }) {
+  const total = items.reduce((sum, item) => sum + item.job_count, 0)
+  const slices = items.map((item, index) => {
+    const share = total > 0 ? (item.job_count / total) * 100 : 0
+    const sliceStart = total > 0
+      ? (items
+        .slice(0, index)
+        .reduce((sum, previous) => sum + previous.job_count, 0) / total) * 100
+      : 0
+    return { item, index, share, start: sliceStart }
+  })
+
+  return (
+    <div className="workspace-overview__level-layout">
+      <div className="workspace-overview__donut" aria-hidden="true">
+        <svg viewBox="0 0 42 42" focusable="false">
+          <circle
+            className="workspace-overview__donut-track"
+            cx="21"
+            cy="21"
+            r="15"
+            pathLength="100"
+          />
+          {slices.map(({ item, index, share, start: sliceStart }) => (
+            <circle
+              className="workspace-overview__donut-segment"
+              key={item.level}
+              cx="21"
+              cy="21"
+              r="15"
+              pathLength="100"
+              stroke={levelColors[index % levelColors.length]}
+              strokeDasharray={`${share} ${100 - share}`}
+              strokeDashoffset={-sliceStart}
+            />
+          ))}
+        </svg>
+      </div>
+      <ul className="workspace-overview__legend" aria-label="岗位级别占比">
+        {items.map((item, index) => (
+          <li key={item.level}>
+            <i
+              style={{ background: levelColors[index % levelColors.length] }}
+              aria-hidden="true"
+            />
+            <span>{formatLevel(item.level)}</span>
+            <strong>{toPercent(item.job_count, total)}%</strong>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function TopSkillList({ items }: { items: PanoramaTopSkill[] }) {
+  const maximum = Math.max(1, ...items.map((item) => item.demand_jobs))
+
+  return (
+    <ol className="workspace-overview__skill-list">
+      {items.map((item, index) => (
+        <li key={item.skill_id}>
+          <span className="workspace-overview__rank">{index + 1}</span>
+          <strong>{item.name}</strong>
+          <span className="workspace-overview__skill-bar" aria-hidden="true">
+            <i
+              className={index === 0 ? 'is-accent' : undefined}
+              style={{ width: `${toPercent(item.demand_jobs, maximum)}%` }}
+            />
+          </span>
+          <span>{formatNumber(item.demand_jobs)} 岗位</span>
+          <small>{item.avg_weight.toFixed(2)}</small>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function TechnologyCoverage({
+  items,
+  totalJobs,
+}: {
+  items: PanoramaCategoryCount[]
+  totalJobs: number
+}) {
+  return (
+    <ol className="workspace-overview__coverage-list">
+      {items.map((item, index) => {
+        const percent = toPercent(item.job_count, totalJobs)
+        return (
+          <li key={item.category}>
+            <span>{item.name}</span>
+            <span className="workspace-overview__coverage-bar" aria-hidden="true">
+              <i
+                className={index === 0 ? 'is-accent' : undefined}
+                style={{ width: `${percent}%` }}
+              />
+            </span>
+            <strong>{percent}%</strong>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
 export function WorkspaceOverviewPage({
-  role,
-  canRunAgent,
   onNavigate,
-  onOpenImportTask,
 }: WorkspaceOverviewPageProps) {
-  const [snapshot, setSnapshot] = useState<OverviewSnapshot>(initialSnapshot)
+  const [filters, setFilters] = useState<DashboardFilters>(emptyFilters)
+  const [filterOptions, setFilterOptions] = useState<PanoramaOverviewData | null>(null)
+  const [overview, setOverview] = useState<Loadable<PanoramaOverviewData>>({
+    status: 'loading',
+  })
+  const [jobs, setJobs] = useState<Loadable<PanoramaJobListData>>({
+    status: 'loading',
+  })
   const [loadVersion, setLoadVersion] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
+    const requestFilters = {
+      field: filters.field || undefined,
+      level: filters.level || undefined,
+      category: filters.category || undefined,
+      signal: controller.signal,
+    }
 
-    void Promise.all([
-      settle(getHealth(controller.signal)),
-      settle(getDataSources({ page: 1, pageSize: 1, signal: controller.signal })),
-      settle(getJobs({ page: 1, pageSize: 1, signal: controller.signal })),
-      settle(getImportTasks({ page: 1, pageSize: 4, signal: controller.signal })),
-    ]).then(([health, dataSources, jobs, imports]) => {
+    void Promise.allSettled([
+      getPanoramaOverview({ ...requestFilters, topN: 5 }),
+      getPanoramaJobs({ ...requestFilters, page: 1, pageSize: 3 }),
+    ]).then(([overviewResult, jobsResult]) => {
       if (controller.signal.aborted) return
-      setSnapshot({
-        health: health.status === 'success'
-          ? { status: 'success', value: 'online' }
-          : health,
-        dataSources: dataSources.status === 'success'
-          ? { status: 'success', value: dataSources.value.total }
-          : dataSources,
-        jobs: jobs.status === 'success'
-          ? { status: 'success', value: jobs.value.total }
-          : jobs,
-        imports,
-      })
+
+      if (overviewResult.status === 'fulfilled') {
+        setOverview({ status: 'success', value: overviewResult.value })
+        if (isUnfiltered(filters)) {
+          setFilterOptions(overviewResult.value)
+        }
+      } else {
+        setOverview({
+          status: 'error',
+          message: errorMessage(overviewResult.reason),
+        })
+      }
+
+      if (jobsResult.status === 'fulfilled') {
+        setJobs({ status: 'success', value: jobsResult.value })
+      } else {
+        setJobs({
+          status: 'error',
+          message: errorMessage(jobsResult.reason),
+        })
+      }
     })
 
     return () => controller.abort()
-  }, [loadVersion])
+  }, [filters, loadVersion])
 
-  const recentImports = snapshot.imports.status === 'success'
-    ? snapshot.imports.value.items
-    : []
+  const overviewData = overview.status === 'success' ? overview.value : null
+  const fieldBars = useMemo<BarDatum[]>(
+    () => overviewData?.by_field.slice(0, 5).map((item) => ({
+      key: item.field,
+      label: item.name,
+      value: item.job_count,
+    })) ?? [],
+    [overviewData],
+  )
+
+  const markLoading = () => {
+    setOverview({ status: 'loading' })
+    setJobs({ status: 'loading' })
+  }
+
+  const retry = () => {
+    markLoading()
+    setLoadVersion((version) => version + 1)
+  }
+
+  const updateFilter = (
+    key: keyof DashboardFilters,
+    event: ChangeEvent<HTMLSelectElement>,
+  ) => {
+    markLoading()
+    setFilters((current) => ({ ...current, [key]: event.target.value }))
+  }
+
+  const resetFilters = () => {
+    markLoading()
+    setFilters(emptyFilters)
+  }
 
   return (
     <section className="workspace-overview" aria-labelledby="workspace-overview-title">
       <header className="workspace-overview__hero">
         <div>
-          <span className="workspace-overview__eyebrow">Workspace overview</span>
-          <h1 id="workspace-overview-title">工作区概况</h1>
+          <span className="workspace-overview__eyebrow">PANORAMA</span>
+          <h1 id="workspace-overview-title">新一代信息技术岗位全景</h1>
+          <p>从已发布岗位关系中观察领域、级别与技术栈需求</p>
         </div>
-        <button
-          className="workspace-overview__primary-action"
-          type="button"
-          onClick={() => onNavigate('data-sources')}
-        >
-          开始岗位研究
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>
+        <div className="workspace-overview__hero-actions">
+          <span className="workspace-overview__read-only">只读聚合</span>
+          <button
+            className="workspace-overview__primary-action"
+            type="button"
+            onClick={() => onNavigate('jobs')}
+          >
+            查看岗位库
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
-      <div className="workspace-overview__facts" role="list" aria-label="工作区实时概况">
-        <Fact label="服务状态" state={snapshot.health} />
-        <Fact label="数据源" state={snapshot.dataSources} suffix=" 个" />
-        <Fact label="岗位" state={snapshot.jobs} suffix=" 个" />
+      <div className="workspace-overview__filters" aria-label="岗位全景筛选">
+        <label>
+          <span>领域</span>
+          <select
+            value={filters.field}
+            disabled={!filterOptions}
+            onChange={(event) => updateFilter('field', event)}
+          >
+            <option value="">全部领域</option>
+            {filterOptions?.by_field.map((item) => (
+              <option key={item.field} value={item.field}>{item.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>岗位级别</span>
+          <select
+            value={filters.level}
+            disabled={!filterOptions}
+            onChange={(event) => updateFilter('level', event)}
+          >
+            <option value="">全部级别</option>
+            {filterOptions?.by_level.map((item) => (
+              <option key={item.level} value={item.level}>{formatLevel(item.level)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>技术栈</span>
+          <select
+            value={filters.category}
+            disabled={!filterOptions}
+            onChange={(event) => updateFilter('category', event)}
+          >
+            <option value="">全部技术栈</option>
+            {filterOptions?.by_category.map((item) => (
+              <option key={item.category} value={item.category}>{item.name}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="workspace-overview__reset"
+          type="button"
+          disabled={isUnfiltered(filters)}
+          onClick={resetFilters}
+        >
+          重置筛选
+        </button>
+        <span className="workspace-overview__source-note">数据来自已发布岗位</span>
       </div>
 
-      <div className="workspace-overview__layout">
-        <section className="workspace-overview__workflows" aria-labelledby="workspace-overview-workflows">
-          <header className="workspace-overview__section-heading">
-            <div>
-              <span>对象入口</span>
-              <h2 id="workspace-overview-workflows">核心工作流</h2>
-            </div>
-          </header>
-          <div className="workspace-overview__workflow-list">
-            {workflows.map((workflow) => (
-              <WorkflowCard
-                key={workflow.id}
-                workflow={workflow}
-                role={role}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </div>
+      <div className="workspace-overview__facts" role="list" aria-label="岗位全景概况">
+        <Fact label="岗位总量" state={overview} select={(value) => value.total_jobs} />
+        <Fact label="技能点" state={overview} select={(value) => value.total_skills} />
+        <Fact label="覆盖领域" state={overview} select={(value) => value.total_fields} />
+        <Fact label="岗位级别" state={overview} select={(value) => value.total_levels} />
+      </div>
+
+      <div className="workspace-overview__analytics">
+        <section className="workspace-overview__analysis-panel workspace-overview__analysis-panel--field">
+          <PanelHeader title="岗位领域分布" description="按已发布岗位数排序" />
+          {overview.status === 'loading' && <PanelLoading />}
+          {overview.status === 'error' && <PanelError message={overview.message} onRetry={retry} />}
+          {overviewData && fieldBars.length === 0 && <PanelEmpty>当前筛选下没有领域分布数据</PanelEmpty>}
+          {fieldBars.length > 0 && (
+            <BarList
+              items={fieldBars}
+              total={Math.max(...fieldBars.map((item) => item.value))}
+              accentFirst
+            />
+          )}
         </section>
 
-        <aside className="workspace-overview__side" aria-label="工作区动态与能力边界">
-          <OverviewPanel
-            title="最近导入"
-            action={snapshot.imports.status === 'error' ? (
-              <button
-                className="workspace-overview__text-action"
-                type="button"
-                onClick={() => {
-                  setSnapshot(initialSnapshot)
-                  setLoadVersion((version) => version + 1)
-                }}
-              >
-                <RefreshCw size={14} aria-hidden="true" />
-                重试
-              </button>
-            ) : (
-              <button
-                className="workspace-overview__text-action"
-                type="button"
-                onClick={() => onNavigate('imports')}
-              >
-                查看全部
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            )}
-          >
-            {snapshot.imports.status === 'loading' && (
-              <div className="workspace-overview__loading" role="status">
-                <span /><span /><span />
-                正在读取运行
-              </div>
-            )}
-            {snapshot.imports.status === 'error' && (
-              <p className="workspace-overview__empty">
-                暂时无法读取导入运行。其他工作区入口仍可正常使用。
-              </p>
-            )}
-            {snapshot.imports.status === 'success' && recentImports.length === 0 && (
-              <p className="workspace-overview__empty">
-                当前没有导入运行。先从数据源选择一个活动来源。
-              </p>
-            )}
-            {recentImports.length > 0 && (
-              <ul className="workspace-overview__runs">
-                {recentImports.map((task) => (
-                  <li key={task.task_id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onOpenImportTask) onOpenImportTask(task.task_id)
-                        else onNavigate('imports')
-                      }}
-                    >
-                      <span className={`workspace-overview__run-state workspace-overview__run-state--${task.status}`}>
-                        {importStatusLabels[task.status]}
-                      </span>
-                      <strong>{task.message?.trim() || '岗位 JD 导入'}</strong>
-                      <small>
-                        {task.processed_count}/{task.accepted_count + task.rejected_count || 0} 条
-                        <span aria-hidden="true"> · </span>
-                        {formatUpdatedAt(task.updated_at)}
-                      </small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </OverviewPanel>
+        <section className="workspace-overview__analysis-panel workspace-overview__analysis-panel--level">
+          <PanelHeader title="岗位级别分布" />
+          {overview.status === 'loading' && <PanelLoading />}
+          {overview.status === 'error' && <PanelError message={overview.message} onRetry={retry} />}
+          {overviewData && overviewData.by_level.length === 0 && <PanelEmpty>当前筛选下没有级别分布数据</PanelEmpty>}
+          {overviewData && overviewData.by_level.length > 0 && (
+            <LevelDistribution items={overviewData.by_level} />
+          )}
+        </section>
 
-          <OverviewPanel title="Agent 能力边界">
-            <div className="workspace-overview__agent-head">
-              <span aria-hidden="true"><Bot size={18} strokeWidth={1.7} /></span>
-              <div>
-                <strong>Agent 工作台</strong>
-                <small>预览</small>
-              </div>
-            </div>
-            <p className="workspace-overview__agent-copy">
-              当前可运行固定的 <code>job_research v1</code>，并监督暂停、恢复、取消和服务端事件。
-            </p>
-            <dl className="workspace-overview__agent-boundary">
-              <div>
-                <dt>已接通</dt>
-                <dd>真实 Session、Run、追问与事件流</dd>
-              </div>
-              <div>
-                <dt>尚未成熟</dt>
-                <dd>工作流目录、真实上下文选择、稳定会话历史</dd>
-              </div>
-            </dl>
-            {canRunAgent ? (
-              <button
-                className="workspace-overview__agent-action"
-                type="button"
-                onClick={() => onNavigate('agent')}
-              >
-                打开 Agent 预览
-                <ArrowRight size={15} aria-hidden="true" />
-              </button>
-            ) : (
-              <p className="workspace-overview__permission-note">
-                当前角色没有 Agent 运行权限，稳定业务工作流不受影响。
-              </p>
-            )}
-          </OverviewPanel>
-        </aside>
+        <section className="workspace-overview__analysis-panel workspace-overview__analysis-panel--skills">
+          <PanelHeader title="热门技能点" description="按需求岗位数排序" />
+          {overview.status === 'loading' && <PanelLoading />}
+          {overview.status === 'error' && <PanelError message={overview.message} onRetry={retry} />}
+          {overviewData && overviewData.top_skills.length === 0 && <PanelEmpty>当前筛选下没有热门技能数据</PanelEmpty>}
+          {overviewData && overviewData.top_skills.length > 0 && (
+            <TopSkillList items={overviewData.top_skills.slice(0, 5)} />
+          )}
+        </section>
+
+        <section className="workspace-overview__analysis-panel workspace-overview__analysis-panel--coverage">
+          <PanelHeader title="技术栈覆盖" />
+          {overview.status === 'loading' && <PanelLoading />}
+          {overview.status === 'error' && <PanelError message={overview.message} onRetry={retry} />}
+          {overviewData && overviewData.by_category.length === 0 && <PanelEmpty>当前筛选下没有技术栈覆盖数据</PanelEmpty>}
+          {overviewData && overviewData.by_category.length > 0 && (
+            <TechnologyCoverage
+              items={overviewData.by_category.slice(0, 5)}
+              totalJobs={overviewData.total_jobs}
+            />
+          )}
+        </section>
       </div>
+
+      <section className="workspace-overview__trend" aria-labelledby="workspace-overview-trend-title">
+        <PanelHeader
+          headingId="workspace-overview-trend-title"
+          title="岗位动态监测"
+          description="跨招聘网站采集近期岗位，观察需求变化"
+          action={<span className="workspace-overview__planned-badge">待接入</span>}
+        />
+        <div className="workspace-overview__trend-layout">
+          <fieldset className="workspace-overview__trend-filters" disabled>
+            <label>
+              <span>招聘网站</span>
+              <select aria-label="招聘网站"><option>待配置</option></select>
+            </label>
+            <label>
+              <span>岗位关键词</span>
+              <input aria-label="岗位关键词" value="待配置" readOnly />
+            </label>
+            <label>
+              <span>采集周期</span>
+              <select aria-label="采集周期"><option>待配置</option></select>
+            </label>
+          </fieldset>
+          <div className="workspace-overview__trend-empty">
+            <span className="workspace-overview__trend-grid" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+            <strong>动态采集尚未接入</strong>
+            <p>招聘网站数据源、定时采集与 AI 搜索将在接口落地后开放</p>
+          </div>
+          <div className="workspace-overview__trend-meta">
+            <dl>
+              <div><dt>接入网站</dt><dd>未接入</dd></div>
+              <div><dt>采集任务</dt><dd>未接入</dd></div>
+              <div><dt>最近更新</dt><dd>未接入</dd></div>
+            </dl>
+            <button type="button" disabled>
+              <LockKeyhole size={14} aria-hidden="true" />
+              配置数据源
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="workspace-overview__jobs" aria-labelledby="workspace-overview-jobs-title">
+        <PanelHeader
+          headingId="workspace-overview-jobs-title"
+          title="代表岗位"
+          action={(
+            <button
+              className="workspace-overview__text-action"
+              type="button"
+              onClick={() => onNavigate('jobs')}
+            >
+              查看全部岗位
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          )}
+        />
+        {jobs.status === 'loading' && <PanelLoading label="正在读取代表岗位" />}
+        {jobs.status === 'error' && <PanelError message={jobs.message} onRetry={retry} />}
+        {jobs.status === 'success' && jobs.value.items.length === 0 && (
+          <PanelEmpty>当前筛选下没有代表岗位</PanelEmpty>
+        )}
+        {jobs.status === 'success' && jobs.value.items.length > 0 && (
+          <div className="workspace-overview__table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>岗位</th>
+                  <th>领域</th>
+                  <th>级别</th>
+                  <th>核心技能</th>
+                  <th>技能数</th>
+                </tr>
+              </thead>
+              <tbody>
+                {jobs.value.items.map((job) => (
+                  <tr key={job.job_id}>
+                    <td data-label="岗位"><strong>{job.name}</strong></td>
+                    <td data-label="领域">{job.field_name}</td>
+                    <td data-label="级别">{formatLevel(job.level)}</td>
+                    <td data-label="核心技能">
+                      <div className="workspace-overview__skill-tags">
+                        {job.top_skills.slice(0, 3).map((skill) => (
+                          <span key={skill.skill_id}>{skill.name}</span>
+                        ))}
+                      </div>
+                    </td>
+                    <td data-label="技能数">{formatNumber(job.skill_count)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </section>
   )
 }

@@ -1,63 +1,85 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getDataSources } from '../data-sources/api'
-import { getHealth } from '../health/api'
-import { getImportTasks } from '../imports/api'
-import { getJobs } from '../jobs/api'
+import {
+  getPanoramaJobs,
+  getPanoramaOverview,
+  type PanoramaJobListData,
+  type PanoramaOverviewData,
+} from './api'
 import { WorkspaceOverviewPage } from './WorkspaceOverviewPage'
 
-vi.mock('../data-sources/api', () => ({ getDataSources: vi.fn() }))
-vi.mock('../health/api', () => ({ getHealth: vi.fn() }))
-vi.mock('../imports/api', () => ({ getImportTasks: vi.fn() }))
-vi.mock('../jobs/api', () => ({ getJobs: vi.fn() }))
+vi.mock('./api', () => ({
+  getPanoramaOverview: vi.fn(),
+  getPanoramaJobs: vi.fn(),
+}))
 
-const importTask = {
-  task_id: 'task_01',
-  source_id: 'source_01',
-  task_type: 'import_job_postings' as const,
-  status: 'running' as const,
-  progress: 50,
-  accepted_count: 4,
-  rejected_count: 0,
-  processed_count: 2,
-  failed_count: 0,
-  message: '后端工程师岗位导入',
-  created_at: '2026-08-16T01:00:00Z',
-  updated_at: '2026-08-16T01:05:00Z',
+const overviewData: PanoramaOverviewData = {
+  total_jobs: 1248,
+  total_skills: 286,
+  total_fields: 8,
+  total_levels: 5,
+  by_field: [
+    { field: 'AI', name: '人工智能', job_count: 342 },
+    { field: 'DATA', name: '大数据', job_count: 276 },
+  ],
+  by_level: [
+    { level: 'junior', job_count: 225 },
+    { level: 'intermediate', job_count: 487 },
+    { level: 'senior', job_count: 387 },
+    { level: 'expert', job_count: 149 },
+  ],
+  by_category: [
+    { category: 'ai', name: '人工智能', job_count: 474 },
+    { category: 'data', name: '数据工程', job_count: 387 },
+  ],
+  top_skills: [
+    {
+      skill_id: 'skill_python',
+      name: 'Python',
+      category: 'ai',
+      demand_jobs: 486,
+      avg_weight: 0.86,
+    },
+    {
+      skill_id: 'skill_sql',
+      name: 'SQL',
+      category: 'data',
+      demand_jobs: 421,
+      avg_weight: 0.81,
+    },
+  ],
+}
+
+const jobsData: PanoramaJobListData = {
+  items: [
+    {
+      job_id: 'job_ml',
+      name: '机器学习工程师',
+      field: 'AI',
+      field_name: '人工智能',
+      level: 'senior',
+      skill_count: 18,
+      top_skills: [
+        { skill_id: 'skill_python', name: 'Python', weight: 0.95, required: true },
+        { skill_id: 'skill_pytorch', name: 'PyTorch', weight: 0.9, required: true },
+      ],
+    },
+  ],
+  page: 1,
+  page_size: 3,
+  total: 1,
+  has_next: false,
 }
 
 describe('WorkspaceOverviewPage', () => {
   beforeEach(() => {
-    vi.mocked(getHealth).mockResolvedValue({
-      status: 'ok',
-      service: 'artifex',
-      version: 'test',
-    })
-    vi.mocked(getDataSources).mockResolvedValue({
-      items: [],
-      page: 1,
-      page_size: 1,
-      total: 6,
-      has_next: true,
-    })
-    vi.mocked(getJobs).mockResolvedValue({
-      items: [],
-      page: 1,
-      page_size: 1,
-      total: 18,
-      has_next: true,
-    })
-    vi.mocked(getImportTasks).mockResolvedValue({
-      items: [importTask],
-      page: 1,
-      page_size: 4,
-      total: 1,
-      has_next: false,
-    })
+    vi.clearAllMocks()
+    vi.mocked(getPanoramaOverview).mockResolvedValue(overviewData)
+    vi.mocked(getPanoramaJobs).mockResolvedValue(jobsData)
   })
 
-  it('renders real workspace facts and recent imports', async () => {
+  it('renders the real Panorama response across the dashboard', async () => {
     render(
       <WorkspaceOverviewPage
         role="owner"
@@ -66,18 +88,95 @@ describe('WorkspaceOverviewPage', () => {
       />,
     )
 
-    expect(screen.getByRole('heading', { name: '工作区概况' })).toBeInTheDocument()
-    expect(screen.queryByText('从岗位、候选人或治理对象进入稳定工作流。概览数字和运行状态直接读取当前工作区接口，不用演示数据补齐缺口。')).not.toBeInTheDocument()
-    expect(screen.queryByText('每条路径都从真实资源页面开始，Agent 不替代人工治理与确定性操作。')).not.toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.getByText('服务在线')).toBeInTheDocument()
-      expect(screen.getByText('6 个')).toBeInTheDocument()
-      expect(screen.getByText('18 个')).toBeInTheDocument()
-    })
-    expect(screen.getByText('后端工程师岗位导入')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '新一代信息技术岗位全景' })).toBeInTheDocument()
+    expect(await screen.findByText('1,248')).toBeInTheDocument()
+    expect(screen.getByText('286')).toBeInTheDocument()
+    expect(screen.getByText('机器学习工程师')).toBeInTheDocument()
+    expect(screen.getAllByText('Python').length).toBeGreaterThan(0)
+    expect(screen.getByText('38%')).toBeInTheDocument()
+    expect(screen.getAllByText('高级').length).toBeGreaterThan(0)
+
+    const donut = document.querySelector('.workspace-overview__donut')
+    expect(donut).toHaveAttribute('aria-hidden', 'true')
+    expect(
+      donut?.querySelector('.workspace-overview__donut-segment')
+        ?.getAttribute('stroke'),
+    ).toBe('var(--workspace-overview-accent)')
+    expect(donut?.querySelectorAll('.workspace-overview__donut-segment')).toHaveLength(4)
+    expect(document.querySelectorAll('.is-accent')).toHaveLength(3)
   })
 
-  it('navigates through stable object workflows and opens Agent separately', async () => {
+  it('reloads Panorama data with the selected backend filters', async () => {
+    const user = userEvent.setup()
+    render(
+      <WorkspaceOverviewPage
+        role="owner"
+        canRunAgent
+        onNavigate={vi.fn()}
+      />,
+    )
+
+    await screen.findByText('1,248')
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: '技术栈' }),
+      'ai',
+    )
+
+    await waitFor(() => {
+      expect(getPanoramaOverview).toHaveBeenLastCalledWith(expect.objectContaining({
+        category: 'ai',
+        topN: 5,
+      }))
+      expect(getPanoramaJobs).toHaveBeenLastCalledWith(expect.objectContaining({
+        category: 'ai',
+        page: 1,
+        pageSize: 3,
+      }))
+    })
+  })
+
+  it('keeps the dynamic collection surface disabled and makes no extra request', async () => {
+    render(
+      <WorkspaceOverviewPage
+        role="owner"
+        canRunAgent
+        onNavigate={vi.fn()}
+      />,
+    )
+
+    await screen.findByText('1,248')
+    expect(screen.getByText('动态采集尚未接入')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '招聘网站' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: '岗位关键词' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /配置数据源/ })).toBeDisabled()
+    expect(getPanoramaOverview).toHaveBeenCalledTimes(1)
+    expect(getPanoramaJobs).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows independent API errors and retries both data surfaces', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getPanoramaOverview).mockRejectedValueOnce(new Error('总览暂不可用'))
+    vi.mocked(getPanoramaJobs).mockRejectedValueOnce(new Error('岗位暂不可用'))
+
+    render(
+      <WorkspaceOverviewPage
+        role="owner"
+        canRunAgent
+        onNavigate={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findAllByText('总览暂不可用')).not.toHaveLength(0)
+    expect(screen.getByText('岗位暂不可用')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: '重试' })[0])
+
+    await waitFor(() => {
+      expect(getPanoramaOverview).toHaveBeenCalledTimes(2)
+      expect(getPanoramaJobs).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('opens the existing岗位库 route without adding a new dynamic route', async () => {
     const user = userEvent.setup()
     const onNavigate = vi.fn()
     render(
@@ -88,25 +187,7 @@ describe('WorkspaceOverviewPage', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /岗位库/ }))
-    expect(onNavigate).toHaveBeenLastCalledWith('jobs')
-
-    await user.click(screen.getByRole('button', { name: /打开 Agent 预览/ }))
-    expect(onNavigate).toHaveBeenLastCalledWith('agent')
-  })
-
-  it('respects role boundaries without blocking stable workflows', () => {
-    render(
-      <WorkspaceOverviewPage
-        role="viewer"
-        canRunAgent={false}
-        onNavigate={vi.fn()}
-      />,
-    )
-
-    expect(screen.queryByRole('button', { name: /打开 Agent 预览/ })).not.toBeInTheDocument()
-    expect(screen.getByText(/当前角色没有 Agent 运行权限/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /简历解析/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /技能复核/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /查看全部岗位/ }))
+    expect(onNavigate).toHaveBeenCalledWith('jobs')
   })
 })
