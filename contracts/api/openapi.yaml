@@ -2314,6 +2314,21 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /jobs/{job_id}/evolution/profile:
+    get:
+      tags: [evolution]
+      summary: 查询岗位最新已发布能力画像
+      operationId: getLatestRoleCapabilityProfile
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 最新不可变能力画像；尚未发布时 items 为空
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityProfileResponse"
+
   /jobs/{job_id}/evolution/{evolution_id}/approve:
     post:
       tags: [evolution]
@@ -6767,6 +6782,9 @@ components:
         min_confidence:
           type: number
           default: 0.75
+          minimum: 0
+          maximum: 1
+          description: 新兴岗位候选的最低置信度
 
     PromoteCandidateRequest:
       type: object
@@ -6802,71 +6820,78 @@ components:
           default: 0.75
           minimum: 0
           maximum: 1
+          description: 已抽取 Skill 进入画像统计的最低证据置信度；不会重新执行 Skill 抽取
 
-    EvolutionChange:
+    CapabilityCandidate:
       type: object
+      additionalProperties: false
       required:
-        - change_id
-        - change_type
-        - skill_id
-        - skill_name
+        - candidate_id
+        - item_type
+        - item_id
+        - name
+        - requirement_level
+        - trend_state
+        - scope
         - confidence
-        - summary
-        - evidence_ids
-        - source_posting_ids
-        - early_count
-        - recent_count
-        - early_share
-        - recent_share
-        - z_score
+        - publishable
         - decision
+        - details
       properties:
-        change_id:
+        candidate_id:
           type: string
-        change_type:
+        item_type:
           type: string
-          enum: [added, removed, strengthened, weakened, renamed, merged, split]
-        skill_id:
+          enum: [skill, derived_capability]
+        item_id:
           type: string
-        skill_name:
+        name:
           type: string
+        requirement_level:
+          type: string
+          enum: [core, common, optional, excluded]
+        trend_state:
+          type: string
+          enum: [emerging, stable, declining]
+        scope:
+          type: string
+          enum: [exact_role, child_specialization, context_only, parent_generalized]
         confidence:
           type: number
           minimum: 0
           maximum: 1
-        summary:
-          type: string
-        evidence_ids:
-          type: array
-          uniqueItems: true
-          items:
-            type: string
-          description: PostgreSQL evidences.evidence_id，可直接复核文本证据
-        source_posting_ids:
-          type: array
-          uniqueItems: true
-          items:
-            type: string
-          description: 支撑变化的去重 raw_job_postings.raw_posting_id
-        early_count:
-          type: integer
-          minimum: 0
-        recent_count:
-          type: integer
-          minimum: 0
-        early_share:
-          type: number
-          minimum: 0
-          maximum: 1
-        recent_share:
-          type: number
-          minimum: 0
-          maximum: 1
-        z_score:
-          type: number
+          description: 画像项的证据强度；变化显著性见 details.change_confidence/change_p_value
+        publishable:
+          type: boolean
         decision:
           type: string
           enum: [pending, approved, rejected]
+        details:
+          type: object
+          additionalProperties: true
+
+    EvolutionEventData:
+      type: object
+      additionalProperties: false
+      required: [event_type, item_type, item_id, name, before_requirement_level, after_requirement_level, before_trend_state, after_trend_state, scope, confidence, reason_codes]
+      properties:
+        event_type: {type: string}
+        item_type: {type: string}
+        item_id: {type: string}
+        name: {type: string}
+        before_requirement_level: {type: string}
+        after_requirement_level: {type: string}
+        before_trend_state: {type: string}
+        after_trend_state: {type: string}
+        scope: {type: string}
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 时间变化的统计置信度，不等同于画像项证据强度
+        reason_codes:
+          type: array
+          items: {type: string}
 
     ExtractionCohort:
       type: object
@@ -6994,27 +7019,57 @@ components:
         current:
           $ref: "#/components/schemas/EvolutionWindowDiagnostics"
 
+    CapabilityProfileItem:
+      type: object
+      additionalProperties: false
+      required: [item_type, item_id, name, requirement_level, trend_state, scope, confidence, details]
+      properties:
+        item_type:
+          type: string
+          enum: [skill, derived_capability]
+        item_id: {type: string}
+        name: {type: string}
+        requirement_level:
+          type: string
+          enum: [core, common, optional]
+        trend_state:
+          type: string
+          enum: [emerging, stable, declining]
+        scope:
+          type: string
+          enum: [exact_role, parent_generalized]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 画像项证据强度；变化显著性保存在 details 中
+        details:
+          type: object
+          additionalProperties: true
+
     ApproveEvolutionRequest:
       type: object
       additionalProperties: false
-      required: [reviewer, approved_change_ids, rejected_change_ids]
+      required: [reviewer, approved_candidate_ids, rejected_candidate_ids]
       properties:
         reviewer:
           type: string
           minLength: 1
           maxLength: 200
-        approved_change_ids:
+        approved_candidate_ids:
           type: array
           uniqueItems: true
           maxItems: 1000
+          description: 明确纳入新画像快照的候选 ID
           items:
             type: string
             minLength: 1
             maxLength: 64
-        rejected_change_ids:
+        rejected_candidate_ids:
           type: array
           uniqueItems: true
           maxItems: 1000
+          description: 明确排除的候选 ID；两组 ID 必须完整覆盖本次运行的全部候选
           items:
             type: string
             minLength: 1
@@ -8234,76 +8289,44 @@ components:
           properties:
             data:
               type: object
-              required:
-                - evolution_id
-                - job_id
-                - job_name
-                - base_job_version
-                - analysis_version
-                - baseline_window
-                - current_window
-                - baseline_posting_count
-                - current_posting_count
-                - skills_evaluated
-                - change_count
-                - readiness
-                - changes
-                - status
-                - applied_job_version
-                - reviewer
-                - review_note
-                - created_at
-                - approved_at
+              required: [job_id, job_name, ready, diagnostics, events, candidates, status]
               properties:
                 evolution_id:
-                  type: string
+                  type: [string, "null"]
                 job_id:
                   type: string
                 job_name:
                   type: string
-                base_job_version:
-                  type: integer
-                  minimum: 1
-                analysis_version:
-                  type: string
                 baseline_window:
-                  $ref: "#/components/schemas/TimeWindow"
+                  oneOf:
+                    - $ref: "#/components/schemas/TimeWindow"
+                    - type: "null"
                 current_window:
-                  $ref: "#/components/schemas/TimeWindow"
-                baseline_posting_count:
-                  type: integer
-                  minimum: 0
-                current_posting_count:
-                  type: integer
-                  minimum: 0
-                skills_evaluated:
-                  type: integer
-                  minimum: 0
-                change_count:
-                  type: integer
-                  minimum: 0
-                readiness:
-                  $ref: "#/components/schemas/EvolutionReadiness"
-                changes:
+                  oneOf:
+                    - $ref: "#/components/schemas/TimeWindow"
+                    - type: "null"
+                analysis_version:
+                  type: [string, "null"]
+                profile_hash:
+                  type: [string, "null"]
+                  pattern: "^[0-9a-f]{64}$"
+                ready:
+                  type: boolean
+                diagnostics:
+                  type: object
+                  additionalProperties: true
+                events:
                   type: array
                   items:
-                    $ref: "#/components/schemas/EvolutionChange"
+                    $ref: "#/components/schemas/EvolutionEventData"
+                candidates:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/CapabilityCandidate"
+                applied_profile_version_id:
+                  type: [string, "null"]
                 status:
                   type: string
-                  enum: [no_change, needs_review, approved, rejected]
-                applied_job_version:
-                  type: [integer, "null"]
-                  minimum: 1
-                reviewer:
-                  type: [string, "null"]
-                review_note:
-                  type: [string, "null"]
-                created_at:
-                  type: [string, "null"]
-                  format: date-time
-                approved_at:
-                  type: [string, "null"]
-                  format: date-time
 
     ApproveEvolutionResponse:
       allOf:
@@ -8312,22 +8335,50 @@ components:
           properties:
             data:
               type: object
-              required:
-                - evolution_id
-                - status
-                - applied_job_version
-                - idempotent_replay
+              required: [evolution_id, status, profile_version_id, profile_version, profile_hash]
               properties:
                 evolution_id:
                   type: string
                 status:
                   type: string
-                  enum: [approved, rejected]
-                applied_job_version:
+                profile_version_id:
+                  type: [string, "null"]
+                profile_version:
                   type: [integer, "null"]
                   minimum: 1
-                idempotent_replay:
-                  type: boolean
+                profile_hash:
+                  type: [string, "null"]
+                  pattern: "^[0-9a-f]{64}$"
+
+    CapabilityProfileResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [job_id, items]
+              properties:
+                job_id: {type: string}
+                profile_version_id: {type: [string, "null"]}
+                version:
+                  type: [integer, "null"]
+                  minimum: 1
+                profile_hash:
+                  type: [string, "null"]
+                  pattern: "^[0-9a-f]{64}$"
+                algorithm_version: {type: [string, "null"]}
+                source_evolution_id: {type: [string, "null"]}
+                previous_profile_version_id: {type: [string, "null"]}
+                published_by: {type: [string, "null"]}
+                publish_note: {type: [string, "null"]}
+                published_at:
+                  type: [string, "null"]
+                  format: date-time
+                items:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/CapabilityProfileItem"
 
     PanoramaOverviewResponse:
       allOf:

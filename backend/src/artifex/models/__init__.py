@@ -160,6 +160,11 @@ from artifex.models.evolution import (
     EvolutionDecision,
     JobEvolutionChange,
     JobEvolutionRun,
+    RoleCapabilityCandidate,
+    RoleCapabilityProfileItem,
+    RoleCapabilityProfileVersion,
+    RoleTaxonomyRelation,
+    SkillProfilePolicy,
     SkillChangeType,
 )
 
@@ -304,5 +309,10 @@ __all__ = [
     "EvolutionDecision",
     "JobEvolutionChange",
     "JobEvolutionRun",
+    "RoleCapabilityCandidate",
+    "RoleCapabilityProfileItem",
+    "RoleCapabilityProfileVersion",
+    "RoleTaxonomyRelation",
+    "SkillProfilePolicy",
     "SkillChangeType",
 ]

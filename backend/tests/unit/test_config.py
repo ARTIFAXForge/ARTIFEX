@@ -333,7 +333,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.postgres_pool_recycle_seconds == 1800
 
 
-def test_settings_resolve_three_llm_profiles() -> None:
+def test_settings_resolve_four_llm_profiles() -> None:
     settings = _settings_for_auth(
         job_llm_base_url="https://job.example/v1",
         job_llm_api_key="job-key",
@@ -364,6 +364,7 @@ def test_settings_resolve_three_llm_profiles() -> None:
     job = settings.llm_profile("job")
     resume = settings.llm_profile("resume")
     agent = settings.llm_profile("agent")
+    evolution = settings.llm_profile("evolution")
 
     assert (job.base_url, job.model, job.api_key.get_secret_value()) == (
         "https://job.example/v1",
@@ -383,6 +384,11 @@ def test_settings_resolve_three_llm_profiles() -> None:
     assert job.reasoning_effort == "low"
     assert resume.reasoning_effort == "medium"
     assert agent.reasoning_effort == "high"
+    assert (evolution.base_url, evolution.model) == (
+        "https://openrouter.ai/api/v1",
+        "stealth/ox-alpha",
+    )
+    assert evolution.reasoning_effort == "low"
     assert settings.llm_profile("default").model == "example-model"
 
 
@@ -410,6 +416,7 @@ def test_settings_accept_role_only_llm_environment(
     assert settings.llm_profile("job").model == "job-model"
     assert settings.llm_profile("resume").model == "resume-model"
     assert settings.llm_profile("agent").model == "agent-model"
+    assert settings.llm_profile("evolution").model == "stealth/ox-alpha"
 
 
 def test_settings_read_ocr_limits(monkeypatch: pytest.MonkeyPatch) -> None:

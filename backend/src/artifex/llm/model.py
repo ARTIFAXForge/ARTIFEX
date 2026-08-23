@@ -39,6 +39,7 @@ LLMBackend = Literal[
 LLM_JOB_COMPONENT = "llm.job"
 LLM_RESUME_COMPONENT = "llm.resume"
 LLM_AGENT_COMPONENT = "llm.agent"
+LLM_EVOLUTION_COMPONENT = "llm.evolution"
 
 _JSON_OBJECT_BACKENDS: frozenset[LLMBackend] = frozenset(
     {
@@ -706,6 +707,7 @@ def _resolve_llm_profile(
 __all__ = [
     "LLMBackend",
     "LLM_AGENT_COMPONENT",
+    "LLM_EVOLUTION_COMPONENT",
     "LLM_JOB_COMPONENT",
     "LLM_RESUME_COMPONENT",
     "ModelReasoningProfile",

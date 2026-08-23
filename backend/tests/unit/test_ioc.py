@@ -13,12 +13,14 @@ from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.evaluation import JobQualityEvaluator
+from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
 from artifex.llm import (
     LLM_AGENT_COMPONENT,
+    LLM_EVOLUTION_COMPONENT,
     LLM_JOB_COMPONENT,
     LLM_RESUME_COMPONENT,
     LLMCapacityLimiter,
@@ -104,6 +106,7 @@ def test_container_routes_distinct_llm_profiles_to_components(
     monkeypatch.setenv("ARTIFEX_JOB_LLM_MODEL", "job-model")
     monkeypatch.setenv("ARTIFEX_RESUME_LLM_MODEL", "resume-model")
     monkeypatch.setenv("ARTIFEX_AGENT_LLM_MODEL", "agent-model")
+    monkeypatch.setenv("ARTIFEX_EVOLUTION_LLM_MODEL", "stealth/ox-alpha")
     runtimes: dict[str, FakeStructuredLLMRuntime] = {}
 
     def fake_runtime(config: object) -> FakeStructuredLLMRuntime:
@@ -118,7 +121,9 @@ def test_container_routes_distinct_llm_profiles_to_components(
         StructuredLLMRuntime,
         StructuredLLMRuntime,
         StructuredLLMRuntime,
+        StructuredLLMRuntime,
         JobQualityEvaluator,
+        EvolutionContextClassifier,
     ]:
         container = create_container()
         try:
@@ -135,20 +140,39 @@ def test_container_routes_distinct_llm_profiles_to_components(
                     StructuredLLMRuntime,
                     component=LLM_AGENT_COMPONENT,
                 ),
+                await container.get(
+                    StructuredLLMRuntime,
+                    component=LLM_EVOLUTION_COMPONENT,
+                ),
                 await container.get(JobQualityEvaluator),
+                await container.get(EvolutionContextClassifier),
             )
         finally:
             await container.close()
 
-    job, resume, agent, quality_evaluator = asyncio.run(resolve_profiles())
+    job, resume, agent, evolution, quality_evaluator, classifier = asyncio.run(
+        resolve_profiles()
+    )
 
-    assert (job.model_name, resume.model_name, agent.model_name) == (
+    assert (
+        job.model_name,
+        resume.model_name,
+        agent.model_name,
+        evolution.model_name,
+    ) == (
         "job-model",
         "resume-model",
         "agent-model",
+        "stealth/ox-alpha",
     )
-    assert set(runtimes) == {"job-model", "resume-model", "agent-model"}
+    assert set(runtimes) == {
+        "job-model",
+        "resume-model",
+        "agent-model",
+        "stealth/ox-alpha",
+    }
     assert quality_evaluator._runtime is agent
+    assert classifier._runtime is evolution
     assert all(runtime.closed for runtime in runtimes.values())
 
 

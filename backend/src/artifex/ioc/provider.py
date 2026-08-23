@@ -23,6 +23,7 @@ from artifex.cleaning import (
     RoutedDocumentConverter,
 )
 from artifex.discovery.service import EmergingRoleService
+from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.service import JobEvolutionService
 from artifex.panorama.service import PanoramaService
 from artifex.agent.control import (
@@ -75,6 +76,7 @@ from artifex.identity.workspaces import WorkspaceService
 from artifex.llm import (
     LLM_AGENT_COMPONENT,
     LLMCapacityLimiter,
+    LLM_EVOLUTION_COMPONENT,
     LLM_JOB_COMPONENT,
     LLM_RESUME_COMPONENT,
     OpenAIEmbeddingProvider,
@@ -130,7 +132,7 @@ from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
-from artifex.storage.postgres.evolution import JobEvolutionRepository
+from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.panorama import PanoramaRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
@@ -312,6 +314,22 @@ class AppProvider(Provider):
         return AgentLLMPageStatusClassifier(
             llm_runtime,
             settings.llm_profile("agent"),
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_evolution_context_classifier(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> EvolutionContextClassifier:
+        return EvolutionContextClassifier(
+            llm_runtime,
+            settings.llm_profile("evolution"),
             llm_capacity_limiter,
         )
 
@@ -678,14 +696,13 @@ class AppProvider(Provider):
     def provide_job_evolution_repository(
         self,
         session: AsyncSession,
-        outbox_repository: OutboxRepository,
-    ) -> JobEvolutionRepository:
-        return JobEvolutionRepository(session, outbox_repository)
+    ) -> RoleCapabilityRepository:
+        return RoleCapabilityRepository(session)
 
     @provide(scope=Scope.REQUEST)
     def provide_job_evolution_service(
         self,
-        repository: JobEvolutionRepository,
+        repository: RoleCapabilityRepository,
         session: AsyncSession,
     ) -> JobEvolutionService:
         return JobEvolutionService(repository, session)
@@ -1165,6 +1182,23 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
         runtime = create_llm_runtime(settings.llm_profile("job"))
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_COMPONENT),
+        ],
+    )
+    async def provide_evolution_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings.llm_profile("evolution"))
         try:
             yield runtime
         finally:

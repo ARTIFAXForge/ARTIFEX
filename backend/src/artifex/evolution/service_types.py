@@ -9,6 +9,12 @@ from hashlib import sha256
 import json
 from typing import Any
 
+from artifex.evolution.capability_schema import (
+    PostingObservation,
+    PreviousProfileItem,
+    SkillProfilePolicy,
+)
+
 
 @dataclass(frozen=True, slots=True, order=True)
 class ExtractionCohort:
@@ -266,7 +272,84 @@ class JobSkillWindowRecord:
         return sha256(encoded).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class CapabilityAnalysisInput:
+    job_id: str
+    job_name: str
+    base_job_version: int
+    observations: tuple[PostingObservation, ...]
+    policies: tuple[SkillProfilePolicy, ...] = ()
+    previous_items: tuple[PreviousProfileItem, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityCandidateRecord:
+    candidate_id: str
+    item_type: str
+    item_id: str
+    name: str
+    requirement_level: str
+    trend_state: str
+    scope: str
+    confidence: float
+    publishable: bool
+    decision: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityRunRecord:
+    evolution_id: str
+    job_id: str
+    job_name: str
+    baseline_start: date
+    baseline_end: date
+    current_start: date
+    current_end: date
+    status: str
+    ready: bool
+    analysis_version: str
+    profile_hash: str | None
+    diagnostics: dict[str, Any]
+    events: tuple[dict[str, Any], ...]
+    candidates: tuple[CapabilityCandidateRecord, ...]
+    applied_profile_version_id: str | None = None
+    created_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProfileItemRecord:
+    item_type: str
+    item_id: str
+    name: str
+    requirement_level: str
+    trend_state: str
+    scope: str
+    confidence: float
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProfileRecord:
+    profile_version_id: str
+    job_id: str
+    version: int
+    profile_hash: str
+    algorithm_version: str
+    source_evolution_id: str
+    previous_profile_version_id: str | None
+    published_by: str
+    publish_note: str | None
+    published_at: datetime
+    items: tuple[CapabilityProfileItemRecord, ...]
+
+
 __all__ = [
+    "CapabilityAnalysisInput",
+    "CapabilityCandidateRecord",
+    "CapabilityProfileItemRecord",
+    "CapabilityProfileRecord",
+    "CapabilityRunRecord",
     "CohortCount",
     "EvolutionApprovalResult",
     "EvolutionChangeRecord",

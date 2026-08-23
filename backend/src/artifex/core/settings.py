@@ -40,7 +40,7 @@ LogCompression = Literal[
     "tar.xz",
     "zip",
 ]
-LLMProfileName = Literal["default", "job", "resume", "agent"]
+LLMProfileName = Literal["default", "job", "resume", "agent", "evolution"]
 
 
 class LLMProfileSettings(BaseModel):
@@ -120,6 +120,16 @@ class Settings(BaseSettings):
     agent_llm_temperature: float | None = None
     agent_llm_thinking_enabled: bool | None = None
     agent_llm_reasoning_effort: ReasoningEffort | None = None
+    # Capability evolution uses a dedicated profile so event annotation can
+    # never silently change the existing JD/Skill extraction model.
+    evolution_llm_base_url: str | None = "https://openrouter.ai/api/v1"
+    evolution_llm_api_key: SecretStr | None = None
+    evolution_llm_model: str | None = "stealth/ox-alpha"
+    evolution_llm_timeout_seconds: float | None = Field(default=90.0, gt=0)
+    evolution_llm_max_retries: int | None = Field(default=2, ge=0)
+    evolution_llm_temperature: float | None = 0.0
+    evolution_llm_thinking_enabled: bool | None = None
+    evolution_llm_reasoning_effort: ReasoningEffort | None = ReasoningEffort.LOW
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
     extraction_task_concurrency: int = Field(
