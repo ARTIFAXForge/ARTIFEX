@@ -165,6 +165,16 @@ class Settings(BaseSettings):
     )
     status_fetch_proxy_url: SecretStr | None = None
     status_fetch_allow_legacy_tls: bool = False
+    source_discovery_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    source_discovery_lease_seconds: float = Field(default=120.0, gt=0)
+    source_discovery_lease_renew_interval_seconds: float = Field(
+        default=30.0,
+        gt=0,
+    )
+    source_discovery_max_candidate_attempts: int = Field(default=5, ge=1, le=20)
+    source_discovery_retry_base_seconds: float = Field(default=30.0, gt=0)
+    source_discovery_import_check_seconds: float = Field(default=5.0, gt=0)
+    source_discovery_schedule_batch_size: int = Field(default=20, ge=1, le=200)
     skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
     skill_resolution_event_batch_size: int = Field(
         default=1000,
@@ -430,6 +440,14 @@ class Settings(BaseSettings):
             raise ValueError(
                 "status_refresh_lease_renew_interval_seconds 必须小于 "
                 "status_refresh_lease_seconds"
+            )
+        if (
+            self.source_discovery_lease_renew_interval_seconds
+            >= self.source_discovery_lease_seconds
+        ):
+            raise ValueError(
+                "source_discovery_lease_renew_interval_seconds 必须小于 "
+                "source_discovery_lease_seconds"
             )
         if self.status_fetch_total_timeout_seconds < max(
             self.status_fetch_connect_timeout_seconds,

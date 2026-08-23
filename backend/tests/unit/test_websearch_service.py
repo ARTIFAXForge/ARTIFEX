@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -12,11 +14,51 @@ from artifex.websearch import (
     DuckDuckGoSearchProvider,
     OfflineSearchProvider,
     SSRFBlockedError,
+    WebCrawlRequest,
     WebFetchError,
+    WebFetchResponse,
     WebSearchService,
     WebSearchServiceConfig,
     resolve_all_public_ips,
 )
+from artifex.websearch.crawl4ai_adapter import (
+    Crawl4AIPageCrawler,
+    _browser_document_content,
+    _wait_condition,
+)
+
+
+class _FakeBrowserCrawler:
+    def __init__(self) -> None:
+        self.calls: list[tuple[WebCrawlRequest, tuple[str, ...], tuple[str, ...]]] = []
+        self.closed = False
+
+    async def fetch(
+        self,
+        request: WebCrawlRequest,
+        *,
+        allowed_domains: tuple[str, ...],
+        blocked_domains: tuple[str, ...],
+    ) -> WebFetchResponse:
+        self.calls.append((request, allowed_domains, blocked_domains))
+        content = b"<html><body>rendered</body></html>"
+        return WebFetchResponse(
+            requested_url=request.url,
+            final_url=request.url,
+            fetched_at=datetime.now(UTC),
+            status_code=200,
+            content_type="text/html",
+            headers={"content-type": "text/html"},
+            content=content,
+            content_digest="sha256:test",
+            etag=None,
+            last_modified=None,
+            redirect_chain=(),
+            outcome="success",
+        )
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 def test_fetch_and_clean_reuses_job_cleaning_result_and_cache() -> None:
@@ -170,6 +212,167 @@ def test_fake_ip_proxy_requires_explicit_opt_in(
         "198.18.0.47",
         "fdfe:dcba:9876::2d",
     }
+
+
+def test_crawl_page_is_wrapped_by_web_search_service() -> None:
+    crawler = _FakeBrowserCrawler()
+    service = WebSearchService(browser_crawler=crawler)
+
+    async def run() -> None:
+        response = await service.crawl_page(
+            WebCrawlRequest(
+                url="HTTPS://Jobs.Example.com/openings/1#details",
+                render_javascript=True,
+            ),
+            allowed_domains=("EXAMPLE.COM",),
+        )
+        assert response.status_code == 200
+        assert len(crawler.calls) == 1
+        request, allowed, blocked = crawler.calls[0]
+        assert request.url == "https://jobs.example.com/openings/1"
+        assert request.render_javascript is True
+        assert allowed == ("example.com",)
+        assert blocked == ()
+        await service.close()
+        assert crawler.closed is True
+
+    asyncio.run(run())
+
+
+def test_crawl_page_fails_when_crawl4ai_adapter_is_not_configured() -> None:
+    service = WebSearchService()
+
+    async def run() -> None:
+        with pytest.raises(WebFetchError) as error:
+            await service.crawl_page(
+                WebCrawlRequest(url="https://example.com/jobs"),
+                allowed_domains=("example.com",),
+            )
+        assert error.value.code == "CRAWL4AI_NOT_CONFIGURED"
+        await service.close()
+
+    asyncio.run(run())
+
+
+def test_crawl4ai_readiness_and_json_document_normalization() -> None:
+    request = WebCrawlRequest(
+        url="https://example.com/jobs",
+        render_javascript=True,
+        wait_for_min_text_chars=500,
+    )
+
+    assert _wait_condition(request) == (
+        "js:() => document.body && (document.body.innerText || '').trim().length >= 500"
+    )
+    assert (
+        _browser_document_content(
+            '<html><body><pre>{"value":"&lt;job&gt;"}</pre></body></html>',
+            "application/json",
+        )
+        == '{"value":"<job>"}'
+    )
+    with pytest.raises(ValueError, match="wait_for_min_text_chars"):
+        WebCrawlRequest(
+            url="https://example.com/jobs",
+            wait_for_min_text_chars=0,
+        )
+
+
+def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
+    class _Context:
+        async def route(self, _pattern, handler) -> None:
+            self.handler = handler
+
+        async def unroute(self, _pattern, _handler) -> None:
+            return None
+
+    class _Page:
+        def __init__(self) -> None:
+            self.listeners = {}
+
+        async def add_init_script(self, _script) -> None:
+            return None
+
+        def on(self, event, handler) -> None:
+            self.listeners[event] = handler
+
+        def remove_listener(self, event, handler) -> None:
+            assert self.listeners[event] is handler
+            self.listeners.pop(event)
+
+    crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=1,
+        default_max_response_bytes=1024,
+    )
+    page = _Page()
+    context = _Context()
+    config = SimpleNamespace(
+        shared_data={
+            "allowed_domains": ("example.com",),
+            "blocked_domains": (),
+            "allowed_ports": (80, 443),
+            "discover_json_endpoints": True,
+        }
+    )
+
+    async def run() -> None:
+        await crawler._install_request_guard(page, context=context, config=config)
+        observer = page.listeners["response"]
+        await observer(
+            SimpleNamespace(
+                url=(
+                    "https://jobs.example.com/api/jobs?page=1&"
+                    "access_token=do-not-persist&X-Amz-Signature=signed&state=open"
+                ),
+                status=200,
+                headers={"content-type": "application/json"},
+                request=SimpleNamespace(method="GET"),
+            )
+        )
+        await observer(
+            SimpleNamespace(
+                url="https://analytics.example.net/api/events",
+                status=200,
+                headers={"content-type": "application/json"},
+                request=SimpleNamespace(method="GET"),
+            )
+        )
+        await observer(
+            SimpleNamespace(
+                url="https://jobs.example.com/api/search",
+                status=200,
+                headers={"content-type": "application/json"},
+                request=SimpleNamespace(method="POST"),
+            )
+        )
+        observed = await crawler._remove_request_guard()
+        assert observed == ("https://jobs.example.com/api/jobs?page=1&state=open",)
+        assert page.listeners == {}
+
+    asyncio.run(run())
+
+
+def test_crawl4ai_guard_cleanup_failure_fails_closed() -> None:
+    class _FailingContext:
+        async def unroute(self, _pattern, _handler) -> None:
+            raise RuntimeError("route cleanup failed")
+
+    async def guard(_route) -> None:
+        return None
+
+    crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=1,
+        default_max_response_bytes=1024,
+    )
+    active = (_FailingContext(), guard)
+    crawler._active_request_guard = active
+
+    async def run() -> None:
+        with pytest.raises(RuntimeError, match="route cleanup failed"):
+            await crawler._remove_request_guard()
+        assert crawler._active_request_guard is active
+
+    asyncio.run(run())
 
 
 def _service(

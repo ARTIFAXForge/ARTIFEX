@@ -93,6 +93,11 @@ from artifex.ingestion.job_status_llm import AgentLLMPageStatusClassifier
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
+from artifex.ingestion.source_discovery.locator import JobLocatorService
+from artifex.ingestion.source_discovery.parser import CrawlExecutor
+from artifex.ingestion.source_discovery.profiler import SourceProfiler
+from artifex.ingestion.source_discovery.service import SourceDiscoveryService
+from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
@@ -141,6 +146,7 @@ from artifex.storage.postgres.post_commit import (
     run_post_commit_callbacks,
 )
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
+from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
@@ -238,6 +244,26 @@ class AppProvider(Provider):
             yield service
         finally:
             await service.close()
+
+    @provide(scope=Scope.APP)
+    def provide_crawl_executor(
+        self,
+        web_search: WebSearchService,
+    ) -> CrawlExecutor:
+        return CrawlExecutor(web_search)
+
+    @provide(scope=Scope.APP)
+    def provide_source_profiler(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_COMPONENT),
+        ],
+        web_search: WebSearchService,
+        executor: CrawlExecutor,
+        settings: Settings,
+    ) -> SourceProfiler:
+        return SourceProfiler(llm_runtime, web_search, executor, settings)
 
     @provide(scope=Scope.APP)
     def provide_resume_cleaning_service(
@@ -588,6 +614,13 @@ class AppProvider(Provider):
         return OutboxRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_source_discovery_repository(
+        self,
+        session: AsyncSession,
+    ) -> SourceDiscoveryRepository:
+        return SourceDiscoveryRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_agent_control_repository(
         self,
         session: AsyncSession,
@@ -674,9 +707,31 @@ class AppProvider(Provider):
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
+        discovery_repository: SourceDiscoveryRepository,
         session: AsyncSession,
     ) -> DataSourceService:
-        return DataSourceService(repository, session)
+        return DataSourceService(repository, session, discovery_repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_source_discovery_service(
+        self,
+        repository: SourceDiscoveryRepository,
+        outbox_repository: OutboxRepository,
+    ) -> SourceDiscoveryService:
+        return SourceDiscoveryService(repository, outbox_repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_locator_service(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        request: Request,
+    ) -> JobLocatorService:
+        return JobLocatorService(
+            session_factory,
+            web_search,
+            workspace_id=request.state.workspace_context.workspace_id,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_run_control_service(
@@ -929,6 +984,25 @@ class AppProvider(Provider):
             session_factory,
             web_search,
             classifier,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_source_discovery_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        profiler: SourceProfiler,
+        executor: CrawlExecutor,
+        web_search: WebSearchService,
+        cleaner: JobPostingCleaner,
+        settings: Settings,
+    ) -> SourceDiscoveryWorker:
+        return SourceDiscoveryWorker(
+            session_factory,
+            profiler,
+            executor,
+            web_search,
+            cleaner,
             settings,
         )
 

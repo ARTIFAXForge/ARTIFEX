@@ -24,6 +24,7 @@ from artifex.identity.bootstrap import (
 )
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
+from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.main import _await_worker_shutdown, create_app, lifespan
@@ -409,6 +410,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     resume_worker.run = AsyncMock()
     status_refresh_worker = MagicMock(spec=StatusRefreshWorker)
     status_refresh_worker.run = AsyncMock()
+    source_discovery_worker = MagicMock(spec=SourceDiscoveryWorker)
+    source_discovery_worker.run = AsyncMock()
     bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
     owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
     owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=bootstrap_credentials)
@@ -429,6 +432,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             graph_projection_worker,
             resume_worker,
             status_refresh_worker,
+            source_discovery_worker,
         ]
     )
     container.close = AsyncMock()
@@ -467,6 +471,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     resume_worker.stop.assert_called_once_with()
     status_refresh_worker.run.assert_awaited_once_with()
     status_refresh_worker.stop.assert_called_once_with()
+    source_discovery_worker.run.assert_awaited_once_with()
+    source_discovery_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
 
@@ -687,6 +693,10 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/auth/sso/{provider}/authorize",
         "/api/v1/auth/sso/{provider}/callback",
         "/api/v1/data-sources",
+        "/api/v1/data-sources/{source_id}/discovery-runs",
+        "/api/v1/data-sources/{source_id}/probe",
+        "/api/v1/data-sources/{source_id}/reprofile",
+        "/api/v1/discovery-runs/{run_id}",
         "/api/v1/emerging-jobs/analyze",
         "/api/v1/emerging-jobs/candidates",
         "/api/v1/emerging-jobs/candidates/{candidate_id}",
@@ -706,6 +716,8 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}/items",
         "/api/v1/imports/{task_id}/rerun",
         "/api/v1/imports/{task_id}/retry-failed",
+        "/api/v1/job-source-bindings/{binding_id}/locators",
+        "/api/v1/job-source-bindings/{binding_id}/resolve-locator",
         "/api/v1/jobs",
         "/api/v1/jobs/{job_id}",
         "/api/v1/jobs/{job_id}/archive",

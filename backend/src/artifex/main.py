@@ -51,6 +51,7 @@ from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
+from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 
 
@@ -68,6 +69,7 @@ async def lifespan(
     graph_projection_worker: GraphProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
     status_refresh_worker: StatusRefreshWorker | None = None
+    source_discovery_worker: SourceDiscoveryWorker | None = None
     agent_worker: AgentWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
     bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
@@ -199,6 +201,7 @@ async def lifespan(
             graph_projection_worker = await container.get(GraphProjectionWorker)
             resume_worker = await container.get(ResumeWorker)
             status_refresh_worker = await container.get(StatusRefreshWorker)
+            source_discovery_worker = await container.get(SourceDiscoveryWorker)
             worker_tasks.extend(
                 (
                     asyncio.create_task(
@@ -224,6 +227,10 @@ async def lifespan(
                     asyncio.create_task(
                         status_refresh_worker.run(),
                         name="artifex-status-refresh-worker",
+                    ),
+                    asyncio.create_task(
+                        source_discovery_worker.run(),
+                        name="artifex-source-discovery-worker",
                     ),
                 )
             )
@@ -252,6 +259,8 @@ async def lifespan(
                 resume_worker.stop()
             if status_refresh_worker is not None:
                 status_refresh_worker.stop()
+            if source_discovery_worker is not None:
+                source_discovery_worker.stop()
             for worker_task in worker_tasks:
                 await _await_worker_shutdown(worker_task)
         finally:
