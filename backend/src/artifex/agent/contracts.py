@@ -546,6 +546,14 @@ class AgentRunRequest(StrictContract):
     reasoning_effort: ReasoningEffort | None = None
     user_message: NonEmptyString
     budget: AgentBudget = Field(default_factory=AgentBudget)
+    request_id: str | None = None
+
+
+class AgentContextMessage(StrictContract):
+    sequence: NonNegativeInt
+    role: Literal["user", "assistant", "system"]
+    text: NonEmptyString
+    token_count: NonNegativeInt
 
 
 class AgentContextMessage(StrictContract):
@@ -602,6 +610,7 @@ class PlannerRequest(StrictContract):
     tools: tuple[ToolCatalogEntry, ...]
     turn_number: PositiveInt
     remaining_llm_requests: PositiveInt
+    request_id: str | None = None
 
 
 class ToolExecutionContext(StrictContract):
