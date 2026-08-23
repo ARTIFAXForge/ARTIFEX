@@ -548,6 +548,13 @@ class AgentRunRequest(StrictContract):
     budget: AgentBudget = Field(default_factory=AgentBudget)
 
 
+class AgentContextMessage(StrictContract):
+    sequence: NonNegativeInt
+    role: Literal["user", "assistant", "system"]
+    text: NonEmptyString
+    token_count: NonNegativeInt
+
+
 class AgentAuthorizationSnapshot(StrictContract):
     """Server-owned identity/RBAC snapshot, kept outside the public command."""
 
@@ -591,6 +598,7 @@ class PlannerRequest(StrictContract):
     user_message: NonEmptyString
     observations: tuple[ToolObservation, ...]
     input_exchanges: tuple[AgentInputExchange, ...] = ()
+    context_history: tuple[AgentContextMessage, ...] = ()
     tools: tuple[ToolCatalogEntry, ...]
     turn_number: PositiveInt
     remaining_llm_requests: PositiveInt
