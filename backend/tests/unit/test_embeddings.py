@@ -31,7 +31,7 @@ def test_openai_embedding_provider_calls_compatible_api_and_normalizes() -> None
             provider = OpenAIEmbeddingProvider(
                 base_url="https://embedding.example/v1",
                 api_key="test-secret",
-                model="Qwen/Qwen3-Embedding-0.6B",
+                model="text-embedding-v4",
                 dimension=2,
                 client=client,
             )
@@ -42,7 +42,7 @@ def test_openai_embedding_provider_calls_compatible_api_and_normalizes() -> None
     assert vectors == [[1.0, 0.0], [0.0, 1.0]]
     assert requests[0].url.path == "/v1/embeddings"
     assert requests[0].headers["authorization"] == "Bearer test-secret"
-    assert json.loads(requests[0].content)["model"] == "Qwen/Qwen3-Embedding-0.6B"
+    assert json.loads(requests[0].content)["model"] == "text-embedding-v4"
 
 
 def test_openai_embedding_provider_rejects_dimension_mismatch() -> None:

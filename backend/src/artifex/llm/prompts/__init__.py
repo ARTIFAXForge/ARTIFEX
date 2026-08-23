@@ -15,6 +15,17 @@ from artifex.llm.prompts.resume_extraction import (
     RESUME_EXTRACTION_PROMPT_VERSION,
     render_resume_extraction_prompt,
 )
+from artifex.llm.prompts.dynamic_knowledge import (
+    DYNAMIC_KNOWLEDGE_EXTRACTION_INSTRUCTIONS,
+    DYNAMIC_KNOWLEDGE_EXTRACTION_PROMPT_VERSION,
+    render_dynamic_knowledge_extraction_prompt,
+)
+from artifex.llm.prompts.knowledge_discovery import (
+    KNOWLEDGE_QUERY_PLANNING_INSTRUCTIONS,
+    KNOWLEDGE_TASK_INTERPRETATION_INSTRUCTIONS,
+    render_query_planning_prompt,
+    render_task_interpretation_prompt,
+)
 
 __all__ = [
     "JOB_POSTING_EXTRACTION_INSTRUCTIONS",
@@ -26,4 +37,11 @@ __all__ = [
     "RESUME_EXTRACTION_INSTRUCTIONS",
     "RESUME_EXTRACTION_PROMPT_VERSION",
     "render_resume_extraction_prompt",
+    "DYNAMIC_KNOWLEDGE_EXTRACTION_INSTRUCTIONS",
+    "DYNAMIC_KNOWLEDGE_EXTRACTION_PROMPT_VERSION",
+    "render_dynamic_knowledge_extraction_prompt",
+    "KNOWLEDGE_QUERY_PLANNING_INSTRUCTIONS",
+    "KNOWLEDGE_TASK_INTERPRETATION_INSTRUCTIONS",
+    "render_query_planning_prompt",
+    "render_task_interpretation_prompt",
 ]

@@ -270,9 +270,9 @@ class Settings(BaseSettings):
 
     # OpenAI-compatible embedding service (for example SiliconFlow/Qwen).
     embedding_enabled: bool = False
-    embedding_base_url: str = "https://api.siliconflow.cn/v1"
+    embedding_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     embedding_api_key: SecretStr | None = None
-    embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    embedding_model: str = "text-embedding-v4"
     embedding_dimension: int = Field(default=1024, ge=1)
     embedding_timeout_seconds: float = Field(default=30.0, gt=0)
 
