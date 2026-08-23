@@ -10,6 +10,7 @@ export type WorkspaceRoute = {
   importTaskId?: string
   resumeId?: string
   matchId?: string
+  newAnalysis?: boolean
   developmentView?: DevelopmentPlanView
   recommendationId?: string
   learningPathId?: string
@@ -145,6 +146,14 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
         ...(resumeId ? { resumeId } : {}),
       }
     }
+    if (segments.length === 4 && segments[3] === 'new') {
+      const resumeId = new URLSearchParams(search).get('resume_id')?.trim()
+      return {
+        section: 'matching',
+        newAnalysis: true,
+        ...(resumeId ? { resumeId } : {}),
+      }
+    }
     const matchId = decodePathSegment(segments[3])
     if (!matchId) return notFound()
     if (segments.length === 4) return { section: 'matching', matchId }
@@ -229,6 +238,11 @@ export function getWorkspaceRouteHref(
       pathname = getMatchDevelopmentHref(route.matchId, route.developmentView)
     } else {
       pathname = getMatchHref(route.matchId)
+    }
+  } else if (route.section === 'matching' && route.newAnalysis) {
+    pathname = `${pathname}/new`
+    if (route.resumeId) {
+      return `${pathname}?resume_id=${encodeURIComponent(route.resumeId)}`
     }
   } else if (route.section === 'matching' && route.resumeId) {
     return `${pathname}?resume_id=${encodeURIComponent(route.resumeId)}`

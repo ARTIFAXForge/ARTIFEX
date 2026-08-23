@@ -3725,3 +3725,15 @@
     text-align: left;
   }
 }
+
+/* Candidate workflow uses the V2 edge-to-edge, three-pane workbench inside the
+ * shared shell. The shell and rail remain the single source of navigation. */
+.app-shell--workbench .workspace-content--candidate {
+  padding: 0;
+  overflow: hidden;
+}
+
+.workspace-content--candidate > .cw-workbench {
+  width: 100%;
+  height: 100%;
+}
