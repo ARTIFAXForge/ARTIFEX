@@ -528,6 +528,18 @@
   line-height: 1.6;
 }
 
+.agent-chat-context-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-subtle, rgba(148, 163, 184, 0.22));
+  border-radius: 999px;
+  color: var(--text-muted, #64748b);
+  font-size: 12px;
+}
+
 .agent-chat-run-status {
   display: inline-flex;
   align-items: center;

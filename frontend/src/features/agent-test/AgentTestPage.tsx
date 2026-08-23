@@ -188,6 +188,14 @@ type ConversationItem =
   | { kind: 'message'; order: number; message: AgentMessage }
   | { kind: 'event'; order: number; event: AgentEvent }
 
+type ContextPreviewItem = {
+  sequence: number
+  role: string
+  text: string
+  tokenCount: number
+  compacted?: boolean
+}
+
 type AgentTestPageProps = {
   user: CurrentUser
   currentWorkspace: WorkspaceAccessItem
@@ -258,6 +266,50 @@ function getMessageText(message: AgentMessage): string | null {
     if (blockText) return blockText
   }
   return null
+}
+
+const contextMessageTypes = new Set(['user_message', 'assistant_message', 'system_message'])
+const contextTokenBudget = 12_000
+
+function buildContextPreview(messages: AgentMessage[], run: AgentRun | null): ContextPreviewItem[] {
+  const ordered = [...messages]
+    .filter((message) => contextMessageTypes.has(message.message_type))
+    .sort((left, right) => left.sequence - right.sequence)
+  const currentUser = run
+    ? ordered.find((message) => message.run_id === run.run_id && message.message_type === 'user_message')
+    : null
+  const history = currentUser
+    ? ordered.filter((message) => message.sequence < currentUser.sequence)
+    : ordered
+  const selected: ContextPreviewItem[] = []
+  let used = 0
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const message = history[index]
+    const text = getMessageText(message) ?? '[结构化消息]'
+    const tokenCount = Math.max(1, Math.ceil(text.length / 4))
+    if (used + tokenCount > contextTokenBudget) break
+    selected.unshift({ sequence: message.sequence, role: message.role, text, tokenCount })
+    used += tokenCount
+  }
+  if (history.length > selected.length) {
+    selected.unshift({
+      sequence: history[0]?.sequence ?? 0,
+      role: 'system',
+      text: `[Earlier conversation compacted: ${history.length - selected.length} messages omitted]`,
+      tokenCount: 1,
+      compacted: true,
+    })
+  }
+  if (currentUser) {
+    const text = getMessageText(currentUser) ?? '[当前用户消息]'
+    selected.push({
+      sequence: currentUser.sequence,
+      role: currentUser.role,
+      text,
+      tokenCount: Math.max(1, Math.ceil(text.length / 4)),
+    })
+  }
+  return selected
 }
 
 function getMessageRoleLabel(role: string): string {
@@ -1146,6 +1198,8 @@ export function AgentTestPage({
   )
   const isWaitingForInput = run?.status === 'waiting_input' && pendingMessage
   const isWaitingForDecision = run?.status === 'waiting_decision'
+  const contextPreview = useMemo(() => buildContextPreview(messages, run), [messages, run])
+  const contextTokenCount = contextPreview.reduce((total, item) => total + item.tokenCount, 0)
 
   return (
     <main className="agent-test-page">
@@ -1283,6 +1337,10 @@ export function AgentTestPage({
                   <p>
                     {run?.purpose ?? '用自然语言发起一次真实 Run。服务端事件、持久化消息和原始响应会在这条对话中同步呈现。'}
                   </p>
+                  <div className="agent-chat-context-badge" role="status" aria-label="单上下文状态">
+                    <History size={14} aria-hidden="true" />
+                    <span>当前上下文 {contextPreview.length} 条 · Session 总记录 {messages.length} 条 · 约 {contextTokenCount.toLocaleString()} tokens</span>
+                  </div>
                 </div>
                 {run && (
                   <span className={`agent-chat-run-status agent-chat-run-status--${getAgentRunStatusClassName(run.status)}`}>
@@ -1684,9 +1742,10 @@ export function AgentTestPage({
                     <div className="agent-chat-button-row"><button type="button" className="agent-chat-button" disabled={busyAction !== null || !session} onClick={() => void runBusyAction('load-messages', loadSessionMessages)}><MessageSquare size={14} aria-hidden="true" />会话消息</button><button type="button" className="agent-chat-button" disabled={busyAction !== null || !run} onClick={() => void runBusyAction('load-events', loadRunEvents)}><History size={14} aria-hidden="true" />Run 事件</button><button type="button" className="agent-chat-button agent-chat-button--primary" disabled={busyAction !== null || !session || !run} onClick={() => void handleLoadEverything()}><RefreshCcw size={14} aria-hidden="true" />全量校准</button></div>
                   </section>
 
-                  <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">MESSAGES</span><h3>持久化消息</h3></div><strong>{messages.length}</strong></div>{sortedMessages.length === 0 ? <p className="agent-chat-empty-copy">暂无消息。创建 Run 后，用户、Agent、系统和追问消息会保留在这里。</p> : <div className="agent-chat-record-list">{sortedMessages.map((message) => <details key={message.message_id}><summary><span>#{message.sequence} {message.message_type}</span><code>{message.role}</code></summary><pre>{formatJson(message)}</pre></details>)}</div>}</section>
+                   <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">MESSAGES</span><h3>持久化消息</h3></div><strong>{messages.length}</strong></div>{sortedMessages.length === 0 ? <p className="agent-chat-empty-copy">暂无消息。创建 Run 后，用户、Agent、系统和追问消息会保留在这里。</p> : <div className="agent-chat-record-list">{sortedMessages.map((message) => <details key={message.message_id}><summary><span>#{message.sequence} {message.message_type}</span><code>{message.role}</code></summary><pre>{formatJson(message)}</pre></details>)}</div>}</section>
+                   <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">PLANNER CONTEXT</span><h3>当前上下文内容</h3></div><strong>{contextPreview.length}</strong></div><p className="agent-chat-help">仅展示当前 Planner 会看到的用户、Agent、系统消息；工具观察与追问状态属于 Run 上下文。</p>{contextPreview.length === 0 ? <p className="agent-chat-empty-copy">当前没有可展示的上下文。</p> : <div className="agent-chat-record-list">{contextPreview.map((item, index) => <details key={`${item.sequence}-${index}`} open={item.compacted}><summary><span>{item.compacted ? '压缩标记' : `#${item.sequence} ${item.role}`}</span><code>{item.tokenCount} tokens</code></summary><pre>{item.text}</pre></details>)}</div>}</section>
 
-                  <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">HTTP LOG</span><h3>请求与响应</h3></div><strong>{requestLogs.length}</strong></div>{requestLogs.length === 0 ? <p className="agent-chat-empty-copy">暂无 HTTP 请求。</p> : <div className="agent-chat-record-list">{requestLogs.map((log) => <details key={log.id}><summary><span>{log.method} {log.path}</span><code>{log.state === 'error' ? `ERR ${log.actualStatus ?? ''}` : log.state === 'pending' ? 'PENDING' : `OK / ${log.expectedStatus}`}</code></summary><small>{log.label} · {log.createdAt}</small><pre>{formatJson({ expected_status: log.expectedStatus, request_body: log.body, response: log.response, error: log.error })}</pre></details>)}</div>}</section>
+                   <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">HTTP LOG</span><h3>请求与响应</h3></div><strong>{requestLogs.length}</strong></div>{requestLogs.length === 0 ? <p className="agent-chat-empty-copy">暂无 HTTP 请求。</p> : <div className="agent-chat-record-list">{requestLogs.map((log) => <details key={log.id}><summary><span>{log.method} {log.path}</span><code>{log.state === 'error' ? `ERR ${log.actualStatus ?? ''}` : log.state === 'pending' ? 'PENDING' : `OK / ${log.expectedStatus}`}</code></summary><small>{log.label} · {log.createdAt}</small><pre>{formatJson({ expected_status: log.expectedStatus, request_body: log.body, response: log.response, error: log.error })}</pre></details>)}</div>}</section>
 
                   <section className="agent-chat-inspector__section"><div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">WS FRAMES</span><h3>原始 WebSocket 帧</h3></div><strong>{socketFrames.length}</strong></div>{socketFrames.length === 0 ? <p className="agent-chat-empty-copy">暂无 WebSocket 帧。</p> : <div className="agent-chat-record-list">{socketFrames.map((frame) => <details key={frame.id}><summary>{frame.receivedAt}</summary><pre>{formatJson(frame.frame)}</pre></details>)}</div>}</section>
                 </div>

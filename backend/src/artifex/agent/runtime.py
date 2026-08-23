@@ -22,6 +22,7 @@ from artifex.agent.checkpoint import (
     PostgresRunLeaseCheckpointHeadPort,
     RunLeaseFence,
 )
+from artifex.agent.context import ContextMessage, estimate_tokens
 from artifex.agent.action_runtime import PostgresToolActionPort
 from artifex.agent.authorization import (
     permissions_for_role,
@@ -255,7 +256,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         exceptions intentionally escape so the Worker can apply retry policy.
         """
 
-        request, authorization = await self._load_attempt_context(claim)
+        request, authorization, context_history = await self._load_attempt_context(claim)
         source_head = _authoritative_head(claim)
         fence = RunLeaseFence(
             workspace_id=claim.workspace_id,
@@ -375,6 +376,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             "checkpoint_config": checkpoint_config,
             "resume": source_head is not None,
             "resume_input": resume_input,
+            "context_history": context_history,
         }
         if resume_decision is not None:
             invoke_arguments["resume_decision"] = resume_decision
@@ -391,7 +393,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
     async def _load_attempt_context(
         self,
         claim: RunLeaseClaim,
-    ) -> tuple[AgentRunRequest, AgentAuthorizationSnapshot]:
+    ) -> tuple[AgentRunRequest, AgentAuthorizationSnapshot, tuple[ContextMessage, ...]]:
         """Read Run, first user message, and current RBAC in one DB snapshot."""
 
         async with self._session_factory() as session:
@@ -406,6 +408,27 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     )
                 run, message, user, workspace, membership = row
                 request = _run_request(run, message, claim)
+                history_rows = (
+                    await session.scalars(
+                        select(AgentMessage)
+                        .where(
+                            AgentMessage.workspace_id == claim.workspace_id,
+                            AgentMessage.session_id == claim.session_id,
+                            AgentMessage.sequence < message.sequence,
+                        )
+                        .order_by(AgentMessage.sequence.asc())
+                    )
+                ).all()
+                context_history = tuple(
+                    _context_message(item)
+                    for item in history_rows
+                    if item.message_type
+                    in (
+                        AgentMessageType.USER_MESSAGE.value,
+                        AgentMessageType.ASSISTANT_MESSAGE.value,
+                        AgentMessageType.SYSTEM_MESSAGE.value,
+                    )
+                )
                 authorization = _authorization_snapshot(
                     run=run,
                     message=message,
@@ -418,7 +441,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 # This is a read-only context transaction.  Closing it before
                 # checkpoint bootstrap is part of the runner contract.
                 await session.rollback()
-                return request, authorization
+                return request, authorization, context_history
             except BaseException:
                 await session.rollback()
                 raise
@@ -647,6 +670,28 @@ def _pending_input_messages_statement(
             AgentMessage.pending_input_id == pending_input_id,
         )
         .order_by(AgentMessage.sequence)
+    )
+
+
+def _context_message(message: AgentMessage) -> ContextMessage:
+    if not isinstance(message.content, dict):
+        raise AgentRuntimeContextError("Persisted Agent context message is invalid")
+    text = message.content.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise AgentRuntimeContextError("Persisted Agent context message has no text")
+    try:
+        role = {
+            AgentMessageRole.USER.value: "user",
+            AgentMessageRole.ASSISTANT.value: "assistant",
+            AgentMessageRole.SYSTEM.value: "system",
+        }[message.role]
+    except KeyError as error:
+        raise AgentRuntimeContextError("Persisted Agent context role is invalid") from error
+    return ContextMessage(
+        sequence=message.sequence,
+        role=role,
+        text=text.strip(),
+        token_count=estimate_tokens(text),
     )
 
 
