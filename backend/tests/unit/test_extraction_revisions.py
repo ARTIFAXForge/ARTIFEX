@@ -150,6 +150,32 @@ def test_normalization_deduplicates_skill_identity_and_merges_evidence() -> None
     assert normalized["skills"][0]["evidence_ids"] == ["ev_1", "ev_2"]
 
 
+def test_normalization_keeps_optional_manual_evidence_texts() -> None:
+    candidate = payload(
+        skills=[
+            {
+                "skill_id": "skill_python",
+                "name": "Python",
+                "required": True,
+                "weight": 0.9,
+                "confidence": 0.95,
+                "evidence_ids": [],
+                "evidence_texts": [
+                    " 熟悉 Python 后端开发。 ",
+                    "熟悉 Python 后端开发。",
+                ],
+            }
+        ]
+    )
+    candidate["definition"]["evidence_texts"] = [" 负责后端服务。 "]  # type: ignore[index]
+
+    normalized = normalize_payload(candidate)
+
+    assert normalized["definition"]["evidence_texts"] == ["负责后端服务。"]  # type: ignore[index]
+    assert normalized["skills"][0]["evidence_ids"] == []  # type: ignore[index]
+    assert normalized["skills"][0]["evidence_texts"] == ["熟悉 Python 后端开发。"]  # type: ignore[index]
+
+
 def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
     before = payload()
     after = payload(

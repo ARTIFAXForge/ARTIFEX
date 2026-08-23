@@ -44,7 +44,7 @@ router = APIRouter(
 )
 
 _IF_MATCH_PATTERN = re.compile(
-    r'^(?:(?P<bare>[1-9][0-9]*)|(?:W/)?"(?P<quoted>[1-9][0-9]*)")$'
+    r'^(?:(?P<bare>0|[1-9][0-9]*)|(?:W/)?"(?P<quoted>0|[1-9][0-9]*)")$'
 )
 
 _validation_response = {

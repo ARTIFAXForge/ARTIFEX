@@ -1124,10 +1124,10 @@ def test_job_skill_inputs_own_their_evidence() -> None:
         "skill_id",
         "weight",
         "confidence",
-        "evidence_ids",
     ]
-    assert job_skill["properties"]["evidence_ids"]["minItems"] == 1
     assert job_skill["properties"]["evidence_ids"]["uniqueItems"] is True
+    assert job_skill["properties"]["evidence_ids"]["default"] == []
+    assert job_skill["properties"]["evidence_texts"]["default"] == []
     assert job_skill_output["required"] == [
         "skill_id",
         "skill_name",

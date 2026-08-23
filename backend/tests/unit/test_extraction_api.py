@@ -102,6 +102,7 @@ def _request() -> MagicMock:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
+        ("0", 0),
         ("1", 1),
         ('"7"', 7),
         ('W/"9"', 9),
@@ -120,7 +121,6 @@ def test_parse_if_match_accepts_complete_revision_tags(
     [
         None,
         "",
-        "0",
         "01",
         '"1',
         '1"',
@@ -204,7 +204,7 @@ def test_get_current_extraction_evidence_returns_claim_to_original_mapping() -> 
     assert json.loads(missing.body)["error"]["code"] == "EXTRACTION_NOT_FOUND"
 
 
-@pytest.mark.parametrize("if_match", [None, '"1', "W/1", "0"])
+@pytest.mark.parametrize("if_match", [None, '"1', "W/1"])
 def test_update_extraction_requires_valid_if_match_without_calling_service(
     if_match: str | None,
 ) -> None:
