@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GraphEvidenceData(BaseModel):
@@ -15,3 +15,65 @@ class GraphEvidenceData(BaseModel):
     published_at: datetime | None = None
     collected_at: datetime | None = None
     created_at: datetime | None = None
+
+
+class EvidenceSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_id: str = Field(min_length=1)
+    query: str = Field(min_length=1)
+    top_k: int = Field(default=20, ge=1, le=100)
+    version_id: str | None = None
+
+
+class EvidenceSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str
+    source_type: str
+    url: str
+
+
+class EvidenceRetrievalMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sparse_rank: int | None = None
+    sparse_score: float | None = None
+
+
+class EvidenceSearchResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    evidence_id: str
+    knowledge_id: str
+    entity_id: str | None = None
+    relation_id: str | None = None
+    version_id: str
+    content: str
+    confidence: float
+    source: EvidenceSource
+    retrieval: EvidenceRetrievalMetadata | None = None
+    created_at: datetime | None = None
+    published_at: datetime | None = None
+
+
+class EvidenceSearchData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    results: list[EvidenceSearchResult]
+
+
+class EvidenceDetailData(EvidenceSearchResult):
+    locator: dict
+
+
+__all__ = [
+    "EvidenceDetailData",
+    "EvidenceRetrievalMetadata",
+    "EvidenceSearchData",
+    "EvidenceSearchRequest",
+    "EvidenceSearchResult",
+    "EvidenceSource",
+    "GraphEvidenceData",
+]

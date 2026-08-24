@@ -1,17 +1,86 @@
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Header, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
-from artifex.api.schemas.evidence import GraphEvidenceData
+from artifex.api.schemas.evidence import (
+    EvidenceDetailData,
+    EvidenceSearchData,
+    EvidenceSearchRequest,
+    EvidenceSearchResult,
+    EvidenceSource,
+    GraphEvidenceData,
+)
 from artifex.identity.permissions import Permission
 from artifex.models.extraction import Evidence
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
 
 router = APIRouter(prefix="/dev/evidence", tags=["dev-evidence"], route_class=AccessControlledRoute)
+
+retrieval_router = APIRouter(prefix="/evidence", tags=["evidence-retrieval"], route_class=AccessControlledRoute)
+
+
+def _retrieval_result(row: EvidenceRow) -> EvidenceSearchResult:
+    evidence = row.evidence
+    confidence = row.relation.confidence if row.relation is not None else row.entity.confidence if row.entity is not None else row.version.quality_score
+    return EvidenceSearchResult(
+        evidence_id=evidence.evidence_id,
+        knowledge_id=row.document.document_id,
+        entity_id=evidence.entity_id,
+        relation_id=evidence.relation_id,
+        version_id=evidence.version_id,
+        content=evidence.evidence_text,
+        confidence=float(confidence),
+        source=EvidenceSource(source_id=row.source.source_id, source_type=row.source.source_type, url=evidence.source_url),
+        created_at=evidence.created_at,
+        published_at=row.document.published_at,
+    )
+
+
+@retrieval_router.post("/search", response_model=dict, operation_id="searchEvidence")
+@require_workspace(Permission.CATALOG_READ)
+async def search_dynamic_evidence(
+    payload: EvidenceSearchRequest,
+    repository: FromDishka[EvidenceRetrievalRepository],
+    workspace_header: str = Header(alias="X-Workspace-ID"),
+) -> dict[str, object]:
+    if workspace_header != payload.workspace_id:
+        return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
+    rows = await repository.search(
+        workspace_id=payload.workspace_id,
+        query=payload.query,
+        top_k=payload.top_k,
+        version_id=payload.version_id,
+    )
+    data = EvidenceSearchData(
+        query=payload.query,
+        results=[_retrieval_result(row) for row in rows],
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@retrieval_router.get("/{evidence_id}", response_model=dict, operation_id="getDynamicEvidence")
+@require_workspace(Permission.CATALOG_READ)
+async def get_dynamic_evidence(
+    evidence_id: str,
+    workspace_id: str,
+    repository: FromDishka[EvidenceRetrievalRepository],
+    workspace_header: str = Header(alias="X-Workspace-ID"),
+) -> dict[str, object] | JSONResponse:
+    if workspace_header != workspace_id:
+        return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
+    row = await repository.get(workspace_id=workspace_id, evidence_id=evidence_id)
+    if row is None:
+        return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content=api_error("EVIDENCE_NOT_FOUND", f"证据不存在: {evidence_id}"))
+    data = EvidenceDetailData(
+        **_retrieval_result(row).model_dump(),
+        locator=row.evidence.locator_json,
+    )
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.get("/{workspace_id}/{evidence_id}", response_model=dict)
@@ -47,4 +116,4 @@ async def get_evidence(
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["router"]
+__all__ = ["retrieval_router", "router"]

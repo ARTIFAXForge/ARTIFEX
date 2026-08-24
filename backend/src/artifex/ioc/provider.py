@@ -153,6 +153,7 @@ from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.dashboard import DashboardRepository
 from artifex.storage.postgres.evaluation import EvaluationRepository
+from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
@@ -197,6 +198,12 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_logger(self) -> type(logger):
         return logger
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evidence_retrieval_repository(
+        self, session: AsyncSession
+    ) -> EvidenceRetrievalRepository:
+        return EvidenceRetrievalRepository(session)
 
     @provide(scope=Scope.APP)
     def provide_agent_runtime_readiness(self) -> AgentRuntimeReadiness:
