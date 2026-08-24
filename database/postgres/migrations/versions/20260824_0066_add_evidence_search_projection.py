@@ -31,7 +31,13 @@ def upgrade() -> None:
         sa.Column(
             "search_vector",
             TSVECTOR(),
-            sa.Computed("to_tsvector('simple', search_text)", persisted=True),
+            # PostgreSQL generated columns cannot reference another generated
+            # column. Keep this expression in sync with ``search_text`` while
+            # expanding the source expression directly here.
+            sa.Computed(
+                "to_tsvector('simple', coalesce(evidence_text, '') || ' ' || coalesce(source_url, ''))",
+                persisted=True,
+            ),
             nullable=False,
         ),
     )
