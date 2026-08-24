@@ -47,6 +47,7 @@ export type ImportTaskSummary = {
   reviewed_by_actor_id: string | null
   reviewed_at: string | null
   accepted_count: number
+  pending_count: number
   rejected_count: number
   processed_count: number
   failed_count: number

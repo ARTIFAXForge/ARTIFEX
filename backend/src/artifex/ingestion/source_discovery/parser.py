@@ -17,6 +17,7 @@ from artifex.ingestion.source_discovery.profiles import (
     HtmlValueSelector,
 )
 from artifex.websearch import (
+    BrowserJsonPageRewrite,
     ObservedJsonResponse,
     WebCrawlRequest,
     WebFetchError,
@@ -170,6 +171,7 @@ class CrawlExecutor:
                 allowed_domains=allowed_domains,
             )
         else:
+            page_rewrite = _browser_json_page_rewrite(profile, state)
             response = await self._web_search.crawl_page(
                 WebCrawlRequest(
                     url=request_url,
@@ -182,6 +184,7 @@ class CrawlExecutor:
                     ),
                     discover_json_endpoints=browser_json,
                     capture_json_responses=browser_json,
+                    browser_json_page_rewrite=page_rewrite,
                 ),
                 allowed_domains=allowed_domains,
             )
@@ -254,9 +257,12 @@ def initial_page_state(
                     profile.pagination.start_page,
                     previous_page - profile.incremental.overlap_pages + 1,
                 )
-        url = _replace_query_value(
-            url, profile.pagination.page_param or "page", page_no
-        )
+        if profile.pagination.page_param is not None:
+            url = _replace_query_value(
+                url,
+                profile.pagination.page_param,
+                page_no,
+            )
         if (
             profile.pagination.page_size_param is not None
             and profile.pagination.page_size is not None
@@ -414,12 +420,15 @@ def _parse_json(
     pagination = profile.pagination
     if pagination.type == "page_number" and raw_items:
         next_page = state.page_no + 1
-        next_state = PageState(
-            url=_replace_query_value(
+        next_url = state.url
+        if pagination.page_param is not None:
+            next_url = _replace_query_value(
                 state.url,
-                pagination.page_param or "page",
+                pagination.page_param,
                 next_page,
-            ),
+            )
+        next_state = PageState(
+            url=next_url,
             page_no=next_page,
         )
     elif pagination.type == "cursor":
@@ -452,6 +461,11 @@ def _select_browser_json_response(
         parsed = urlsplit(response.url)
         if parsed.path != config.browser_response_path:
             continue
+        if (
+            config.browser_response_method is not None
+            and response.request_method != config.browser_response_method
+        ):
+            continue
         query = dict(parse_qsl(parsed.query, keep_blank_values=True))
         if any(query.get(key) != value for key, value in expected_query.items()):
             continue
@@ -478,6 +492,28 @@ def _select_browser_json_response(
         )
         candidates.append((identified, len(raw_items), response))
     return max(candidates, key=lambda item: item[:2])[2] if candidates else None
+
+
+def _browser_json_page_rewrite(
+    profile: EndpointProfile,
+    state: PageState,
+) -> BrowserJsonPageRewrite | None:
+    config = profile.json_api
+    pagination = profile.pagination
+    if (
+        config is None
+        or config.browser_response_path is None
+        or config.browser_response_method != "POST"
+        or pagination.type != "page_number"
+        or pagination.page_body_path is None
+    ):
+        return None
+    return BrowserJsonPageRewrite(
+        request_path=config.browser_response_path,
+        request_query=tuple(sorted(config.browser_response_query.items())),
+        body_page_path=pagination.page_body_path,
+        page_number=state.page_no,
+    )
 
 
 def _parse_sitemap(

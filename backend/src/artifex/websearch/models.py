@@ -5,10 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 import ipaddress
+import re
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from artifex.cleaning.job_posting import JobCleaningResult
+
+
+_JSON_OBJECT_PATH_RE = re.compile(
+    r"^\$\.[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$"
+)
 
 
 class WebSearchError(RuntimeError):
@@ -126,6 +132,36 @@ class WebFetchRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class BrowserJsonPageRewrite:
+    """Rewrite one page-number field in a public page's JSON POST request."""
+
+    request_path: str
+    request_query: tuple[tuple[str, str], ...]
+    body_page_path: str
+    page_number: int
+
+    def __post_init__(self) -> None:
+        if (
+            not self.request_path.startswith("/")
+            or "?" in self.request_path
+            or "#" in self.request_path
+            or len(self.request_path) > 500
+        ):
+            raise ValueError("request_path must be an absolute path without query")
+        if len(self.request_query) > 20 or any(
+            not key.strip()
+            or len(key) > 100
+            or len(value) > 500
+            for key, value in self.request_query
+        ):
+            raise ValueError("request_query contains an invalid key or value")
+        if _JSON_OBJECT_PATH_RE.fullmatch(self.body_page_path) is None:
+            raise ValueError("body_page_path must be a simple JSON object path")
+        if self.page_number < 0:
+            raise ValueError("page_number must not be negative")
+
+
+@dataclass(frozen=True, slots=True)
 class WebCrawlRequest:
     """Options for a Crawl4AI-backed, browser-rendered page crawl.
 
@@ -140,6 +176,7 @@ class WebCrawlRequest:
     wait_for_min_text_chars: int | None = None
     discover_json_endpoints: bool = False
     capture_json_responses: bool = False
+    browser_json_page_rewrite: BrowserJsonPageRewrite | None = None
     check_robots_txt: bool = True
     allowed_ports: frozenset[int] = frozenset({80, 443})
     max_response_bytes: int | None = None
@@ -185,8 +222,9 @@ class ObservedJsonResponse:
     """Bounded public JSON captured while a browser renders a page.
 
     Request headers, cookies, and signed query parameters are deliberately not
-    retained. The body exists only on the in-memory fetch result so a caller can
-    inspect an API that the public page itself invoked.
+    retained. A bounded, sanitized JSON request body may be kept in memory so a
+    caller can infer a public endpoint's page-number field without persisting
+    credentials. The response body also exists only on the in-memory result.
     """
 
     url: str
@@ -195,6 +233,7 @@ class ObservedJsonResponse:
     content_type: str
     content: bytes
     content_digest: str
+    request_json: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +296,7 @@ def _validate_result_url(value: str) -> None:
 
 
 __all__ = [
+    "BrowserJsonPageRewrite",
     "CleanedWebPage",
     "InvalidWebUrlError",
     "ObservedJsonResponse",

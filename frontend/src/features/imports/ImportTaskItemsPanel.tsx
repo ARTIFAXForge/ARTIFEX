@@ -147,6 +147,18 @@ export function ImportTaskItemsPanel({
     reviewableItemIds.length > 0 &&
     reviewableItemIds.every((itemId) => selectedItemIds.has(itemId))
 
+  function toggleCurrentPageSelection() {
+    const next = new Set(selectedItemIds)
+    for (const itemId of reviewableItemIds) {
+      if (allReviewableSelected) {
+        next.delete(itemId)
+      } else {
+        next.add(itemId)
+      }
+    }
+    onSelectedItemIdsChange?.(next)
+  }
+
   function toggleItem(itemId: number) {
     const next = new Set(selectedItemIds)
     if (next.has(itemId)) {
@@ -173,15 +185,11 @@ export function ImportTaskItemsPanel({
             type="button"
             className="import-task-detail-dialog__select-all"
             disabled={reviewableItemIds.length === 0}
-            onClick={() =>
-              onSelectedItemIdsChange?.(
-                allReviewableSelected
-                  ? new Set()
-                  : new Set(reviewableItemIds),
-              )
-            }
+            onClick={toggleCurrentPageSelection}
           >
-            {allReviewableSelected ? '清除选择' : `全选 ${reviewableItemIds.length} 条`}
+            {allReviewableSelected
+              ? '清除本页选择'
+              : `全选本页 ${reviewableItemIds.length} 条`}
           </button>
         ) : (
           <label>
@@ -279,7 +287,7 @@ export function ImportTaskItemsPanel({
                 </li>
               ))}
             </ul>
-            {!selectable && (
+            {(page > 1 || state.data.has_next) && (
               <nav className="import-task-detail-dialog__item-pagination" aria-label="任务条目分页">
                 <button
                   type="button"

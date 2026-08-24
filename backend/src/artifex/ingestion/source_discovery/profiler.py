@@ -362,6 +362,7 @@ class SourceProfiler:
             response,
             api_probe_report,
             browser_response_url,
+            browser_response,
         ) = await self._select_profile_response(
             source_response,
             endpoint=endpoint,
@@ -439,6 +440,16 @@ class SourceProfiler:
             fetch_mode=profile_fetch_mode,
             resource_url=response.final_url,
             browser_response_url=browser_response_url,
+            browser_response_method=(
+                browser_response.request_method
+                if browser_response is not None
+                else None
+            ),
+            browser_request_json=(
+                browser_response.request_json
+                if browser_response is not None
+                else None
+            ),
         )
         generator = "ai"
         generation_error: Exception | None = None
@@ -837,7 +848,12 @@ class SourceProfiler:
         *,
         endpoint: EndpointRecord,
         allowed_domains: tuple[str, ...],
-    ) -> tuple[WebFetchResponse, dict[str, Any], str | None]:
+    ) -> tuple[
+        WebFetchResponse,
+        dict[str, Any],
+        str | None,
+        ObservedJsonResponse | None,
+    ]:
         observed = tuple(
             dict.fromkeys(
                 _remove_volatile_query(candidate)
@@ -851,7 +867,7 @@ class SourceProfiler:
             "selected": False,
         }
         if endpoint.endpoint_type not in {"auto", "listing", "search"}:
-            return source_response, report, None
+            return source_response, report, None, None
         captured = _best_captured_job_response(source_response.observed_json_responses)
         html_profile = _infer_html_endpoint_profile(
             endpoint_id=endpoint.endpoint_id,
@@ -870,7 +886,7 @@ class SourceProfiler:
             )
         ):
             report["skipped_reason"] = "complete_html_import_path"
-            return source_response, report, None
+            return source_response, report, None, None
         ranked = sorted(observed, key=_api_url_priority, reverse=True)[
             :_MAX_DISCOVERED_API_CANDIDATES
         ]
@@ -920,9 +936,9 @@ class SourceProfiler:
                     "job_shape_score": score,
                 }
             )
-            return selected, report, observed_response.url
+            return selected, report, observed_response.url, observed_response
         if best is None:
-            return source_response, report, None
+            return source_response, report, None, None
         score, selected = best
         report.update(
             {
@@ -932,7 +948,7 @@ class SourceProfiler:
                 "job_shape_score": score,
             }
         )
-        return selected, report, None
+        return selected, report, None, None
 
 
 def _best_captured_job_response(
@@ -1121,6 +1137,8 @@ def _infer_deterministic_profile(
     fetch_mode: str,
     resource_url: str | None = None,
     browser_response_url: str | None = None,
+    browser_response_method: str | None = None,
+    browser_request_json: dict[str, object] | None = None,
 ) -> EndpointProfile | None:
     profile = _infer_json_endpoint_profile(
         endpoint_id=endpoint_id,
@@ -1130,6 +1148,8 @@ def _infer_deterministic_profile(
         fetch_mode=fetch_mode,
         resource_url=resource_url,
         browser_response_url=browser_response_url,
+        browser_response_method=browser_response_method,
+        browser_request_json=browser_request_json,
     )
     if profile is not None:
         return profile
@@ -1721,6 +1741,8 @@ def _infer_json_endpoint_profile(
     fetch_mode: str,
     resource_url: str | None = None,
     browser_response_url: str | None = None,
+    browser_response_method: str | None = None,
+    browser_request_json: dict[str, object] | None = None,
 ) -> EndpointProfile | None:
     shape = _find_job_json_shape(content)
     if shape is None or shape.score < 9:
@@ -1800,8 +1822,14 @@ def _infer_json_endpoint_profile(
         ),
     }
     pagination = _page_number_pagination(json_resource_url)
+    if pagination["type"] == "none" and browser_response_method == "POST":
+        pagination = _request_body_page_number_pagination(browser_request_json)
     browser_response = (
-        _browser_response_selector(browser_response_url, pagination=pagination)
+        _browser_response_selector(
+            browser_response_url,
+            pagination=pagination,
+            request_method=browser_response_method,
+        )
         if browser_response_url is not None
         else None
     )
@@ -1823,6 +1851,11 @@ def _infer_json_endpoint_profile(
                 "browser_response_path": (
                     browser_response["path"] if browser_response is not None else None
                 ),
+                "browser_response_method": (
+                    browser_response["method"]
+                    if browser_response is not None
+                    else None
+                ),
                 "browser_response_query": (
                     browser_response["query"] if browser_response is not None else {}
                 ),
@@ -1836,6 +1869,7 @@ def _browser_response_selector(
     url: str,
     *,
     pagination: dict[str, Any],
+    request_method: str | None,
 ) -> dict[str, Any]:
     parsed = urlsplit(url)
     page_param = str(pagination.get("page_param") or "")
@@ -1846,7 +1880,11 @@ def _browser_response_selector(
         and key.casefold() not in _VOLATILE_QUERY_KEYS
         and not _is_sensitive_query_key(key)
     }
-    return {"path": parsed.path or "/", "query": query}
+    return {
+        "path": parsed.path or "/",
+        "method": request_method if request_method in {"GET", "POST"} else None,
+        "query": query,
+    }
 
 
 def _page_number_pagination(entry_url: str) -> dict[str, Any]:
@@ -1888,6 +1926,52 @@ def _page_number_pagination(entry_url: str) -> dict[str, Any]:
                     }
                 )
     return pagination
+
+
+def _request_body_page_number_pagination(
+    request_json: dict[str, object] | None,
+) -> dict[str, Any]:
+    if request_json is None:
+        return {"type": "none"}
+    candidates: list[tuple[int, int, str, int]] = []
+
+    def visit(value: object, path: tuple[str, ...]) -> None:
+        if len(path) >= 8 or not isinstance(value, dict):
+            return
+        for raw_key, item in value.items():
+            key = str(raw_key)
+            if re.fullmatch(r"[A-Za-z0-9_:-]+", key) is None:
+                continue
+            next_path = (*path, key)
+            normalized = _normalize_json_key(key)
+            if normalized in _PAGE_PARAMETER_PREFERENCES and isinstance(
+                item, str | int
+            ) and not isinstance(item, bool):
+                try:
+                    page_number = int(item)
+                except ValueError:
+                    pass
+                else:
+                    candidates.append(
+                        (
+                            len(next_path),
+                            _PAGE_PARAMETER_PREFERENCES.index(normalized),
+                            f"$.{'.'.join(next_path)}",
+                            max(0, page_number),
+                        )
+                    )
+            if isinstance(item, dict):
+                visit(item, next_path)
+
+    visit(request_json, ())
+    if not candidates:
+        return {"type": "none"}
+    _, _, page_body_path, start_page = min(candidates)
+    return {
+        "type": "page_number",
+        "page_body_path": page_body_path,
+        "start_page": start_page,
+    }
 
 
 def _job_json_score(content: bytes) -> int:

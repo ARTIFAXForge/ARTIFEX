@@ -220,7 +220,7 @@ function completedRunFeedback(
     return {
       tone: 'success',
       title: '岗位发现完成',
-      message: `数据源“${sourceName}”发现 ${run.items_discovered} 个岗位项，新增 ${run.new_candidates} 个候选；候选将按每批最多 50 条生成待确认导入任务，默认不会导入。当前已由人工确认并落库 ${run.new_jobs_created} 个岗位。`,
+      message: `数据源“${sourceName}”发现 ${run.items_discovered} 个岗位项，新增 ${run.new_candidates} 个候选；同一次发现运行的候选会生成一个待确认导入任务，默认不会导入。当前已由人工确认并落库 ${run.new_jobs_created} 个岗位。`,
     }
   }
 

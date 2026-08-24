@@ -958,6 +958,19 @@ test('preview soft-deletes run histories and serves discovery records', async (c
   assert.equal(discoveryPage.payload.data.total, 1)
   assert.equal(discoveryPage.payload.data.items[0]?.status, 'pending_review')
   assert.match(discoveryPage.payload.data.items[0]?.job_title ?? '', /AI/)
+
+  const discoveryRunPage = await businessRequest<{
+    items: Array<Record<string, unknown>>
+    total: number
+  }>(baseUrl, '/discovery-runs', auth)
+  assert.equal(discoveryRunPage.response.status, 200)
+  assert.ok(discoveryRunPage.payload.data.total > 0)
+  const discoveryRun = discoveryRunPage.payload.data.items[0]
+  assert.equal(typeof discoveryRun?.source_name, 'string')
+  assert.equal(typeof discoveryRun?.duration_ms, 'number')
+  assert.equal('run_id' in (discoveryRun ?? {}), false)
+  assert.equal('source_id' in (discoveryRun ?? {}), false)
+  assert.equal('job_id' in (discoveryRun ?? {}), false)
 })
 
 test('preview discovery import batch defaults to zero and imports only selected items', async (context) => {
@@ -971,6 +984,7 @@ test('preview discovery import batch defaults to zero and imports only selected 
       origin: string
       review_status: string
       accepted_count: number
+      pending_count: number
     }>
   }>(baseUrl, '/imports', auth)
   const batch = list.payload.data.items.find(
@@ -978,6 +992,7 @@ test('preview discovery import batch defaults to zero and imports only selected 
   )
   assert.ok(batch)
   assert.equal(batch.accepted_count, 0)
+  assert.equal(batch.pending_count, 3)
 
   const before = await businessRequest<{
     items: Array<{ item_id: number; status: string }>

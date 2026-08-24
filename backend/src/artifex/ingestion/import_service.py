@@ -95,6 +95,7 @@ class ImportTaskSummaryResult:
     status: str
     progress: float
     accepted_count: int
+    pending_count: int
     rejected_count: int
     processed_count: int
     failed_count: int
@@ -645,6 +646,9 @@ class ImportService:
             status=status.value if status is not None else None,
             source_id=source_id,
         )
+        pending_counts = await self._repository.pending_item_counts(
+            [task.task_id for task in tasks]
+        )
         return ImportTaskPageResult(
             items=[
                 ImportTaskSummaryResult(
@@ -654,6 +658,7 @@ class ImportService:
                     status=task.status,
                     progress=float(task.progress),
                     accepted_count=task.accepted_count,
+                    pending_count=pending_counts.get(task.task_id, 0),
                     rejected_count=task.rejected_count,
                     processed_count=task.processed_count,
                     failed_count=task.failed_count,

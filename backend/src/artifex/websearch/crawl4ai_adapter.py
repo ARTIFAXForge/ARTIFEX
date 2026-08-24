@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
+import json
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -19,10 +21,15 @@ from crawl4ai import (
     ProxyConfig,
 )
 from bs4 import BeautifulSoup, Comment, Tag
-from playwright.async_api import BrowserContext, Page, Response, Route
+from playwright.async_api import BrowserContext, Page, Request, Response, Route
 
-from artifex.websearch.models import WebCrawlRequest, WebFetchError, WebFetchResponse
-from artifex.websearch.models import ObservedJsonResponse
+from artifex.websearch.models import (
+    BrowserJsonPageRewrite,
+    ObservedJsonResponse,
+    WebCrawlRequest,
+    WebFetchError,
+    WebFetchResponse,
+)
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
     normalize_http_url,
@@ -34,8 +41,9 @@ _USER_AGENT = "ARTIFEX-WebSearch/1.0"
 _BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
 _MAX_OBSERVED_JSON_RESPONSES = 20
 _MAX_OBSERVED_JSON_RESPONSE_BYTES = 512 * 1024
+_MAX_OBSERVED_JSON_REQUEST_BYTES = 64 * 1024
 _SENSITIVE_QUERY_KEY_RE = re.compile(
-    r"cookie|authorization|token|secret|password|api[_-]?key|signature|credential",
+    r"cookie|authorization|token|secret|password|api[_-]?key|signature|credential|session",
     re.IGNORECASE,
 )
 
@@ -125,6 +133,7 @@ class Crawl4AIPageCrawler:
                 "allowed_ports": tuple(sorted(request.allowed_ports)),
                 "discover_json_endpoints": request.discover_json_endpoints,
                 "capture_json_responses": request.capture_json_responses,
+                "browser_json_page_rewrite": request.browser_json_page_rewrite,
                 "max_json_capture_bytes": min(max_response_bytes, 2 * 1024 * 1024),
             },
             wait_until="domcontentloaded",
@@ -331,6 +340,9 @@ class Crawl4AIPageCrawler:
         allowed_ports = frozenset(
             int(item) for item in shared.get("allowed_ports", (80, 443))
         )
+        page_rewrite = shared.get("browser_json_page_rewrite")
+        if not isinstance(page_rewrite, BrowserJsonPageRewrite):
+            page_rewrite = None
 
         async def guard(route: Route) -> None:
             browser_request = route.request
@@ -351,6 +363,26 @@ class Crawl4AIPageCrawler:
                 )
             except Exception:
                 await route.abort()
+                return
+            if page_rewrite is not None and _matches_page_rewrite(
+                browser_request,
+                candidate,
+                page_rewrite,
+            ):
+                try:
+                    post_data_raw = browser_request.post_data
+                    if post_data_raw is None or len(
+                        post_data_raw.encode("utf-8")
+                    ) > _MAX_OBSERVED_JSON_REQUEST_BYTES:
+                        raise ValueError("matching browser request body is unavailable")
+                    post_data = _rewrite_json_page_number(
+                        json.loads(post_data_raw),
+                        page_rewrite,
+                    )
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    await route.abort()
+                    return
+                await route.continue_(post_data=post_data)
                 return
             await route.continue_()
 
@@ -433,6 +465,7 @@ class Crawl4AIPageCrawler:
                         content_type=_media_type(content_type),
                         content=body,
                         content_digest=f"sha256:{sha256(body).hexdigest()}",
+                        request_json=_bounded_request_json(response.request),
                     )
                 )
 
@@ -510,6 +543,88 @@ class Crawl4AIPageCrawler:
             allow_fake_ip_proxy=self._allow_fake_ip_proxy,
             fake_ip_cidrs=self._fake_ip_cidrs,
         )
+
+
+def _matches_page_rewrite(
+    request: Request,
+    url: str,
+    rewrite: BrowserJsonPageRewrite,
+) -> bool:
+    if request.method.upper() != "POST":
+        return False
+    parsed = urlsplit(url)
+    if parsed.path != rewrite.request_path:
+        return False
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    return all(query.get(key) == value for key, value in rewrite.request_query)
+
+
+def _rewrite_json_page_number(
+    payload: object,
+    rewrite: BrowserJsonPageRewrite,
+) -> str:
+    if not isinstance(payload, dict):
+        raise ValueError("matching browser request has no JSON object body")
+    updated = deepcopy(payload)
+    current: dict[str, object] = updated
+    tokens = rewrite.body_page_path.removeprefix("$.").split(".")
+    for token in tokens[:-1]:
+        nested = current.get(token)
+        if not isinstance(nested, dict):
+            raise ValueError("body_page_path does not resolve to an object")
+        current = nested
+    leaf = tokens[-1]
+    if leaf not in current:
+        raise ValueError("body_page_path is missing from the request")
+    current[leaf] = rewrite.page_number
+    return json.dumps(updated, ensure_ascii=False, separators=(",", ":"))
+
+
+_DROP_JSON_VALUE = object()
+
+
+def _bounded_request_json(request: Request) -> dict[str, object] | None:
+    if request.method.upper() != "POST":
+        return None
+    try:
+        post_data = request.post_data
+        if post_data is None or len(post_data.encode("utf-8")) > (
+            _MAX_OBSERVED_JSON_REQUEST_BYTES
+        ):
+            return None
+        payload = json.loads(post_data)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    sanitized = _sanitize_request_json_value(payload)
+    return sanitized if isinstance(sanitized, dict) else None
+
+
+def _sanitize_request_json_value(value: object, *, depth: int = 0) -> object:
+    if depth > 8:
+        return _DROP_JSON_VALUE
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    if isinstance(value, list):
+        sanitized_items = [
+            _sanitize_request_json_value(item, depth=depth + 1)
+            for item in value[:100]
+        ]
+        return [item for item in sanitized_items if item is not _DROP_JSON_VALUE]
+    if isinstance(value, dict):
+        sanitized: dict[str, object] = {}
+        for raw_key, item in list(value.items())[:100]:
+            key = str(raw_key)
+            if (
+                not key
+                or len(key) > 100
+                or _is_sensitive_query_key(key)
+            ):
+                continue
+            clean_item = _sanitize_request_json_value(item, depth=depth + 1)
+            if clean_item is not _DROP_JSON_VALUE:
+                sanitized[key] = clean_item
+        return sanitized
+    return _DROP_JSON_VALUE
 
 
 def _wait_condition(request: WebCrawlRequest) -> str | None:

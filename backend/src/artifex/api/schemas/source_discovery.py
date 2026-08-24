@@ -9,6 +9,7 @@ from artifex.models.source_discovery import (
     CandidateStatus,
     CrawlRunStatus,
     CrawlRunType,
+    CrawlTriggerType,
 )
 
 
@@ -144,9 +145,63 @@ class CrawlRunResponse(BaseModel):
     meta: ApiMeta
 
 
+class DiscoveredJobPreviewRead(BaseModel):
+    title: str
+    location: str | None
+
+
+class DiscoveryRunRecordRead(BaseModel):
+    """不暴露任何内部标识的单次岗位发现业务记录。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    source_name: str
+    run_type: Literal[
+        CrawlRunType.INCREMENTAL,
+        CrawlRunType.EXTENDED,
+        CrawlRunType.FULL,
+    ]
+    trigger_type: CrawlTriggerType
+    status: CrawlRunStatus
+    reason: str | None
+    pages_fetched: int = Field(ge=0)
+    items_discovered: int = Field(ge=0)
+    known_items: int = Field(ge=0)
+    new_jobs: int = Field(ge=0)
+    imported_jobs: int = Field(ge=0)
+    locator_updates: int = Field(ge=0)
+    failed_items: int = Field(ge=0)
+    error_summary: str | None
+    duration_ms: int | None = Field(default=None, ge=0)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    token_usage_available: bool
+    new_job_previews: list[DiscoveredJobPreviewRead]
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DiscoveryRunRecordPage(BaseModel):
+    items: list[DiscoveryRunRecordRead]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
 class DiscoveryRecordListResponse(BaseModel):
     success: Literal[True]
     data: DiscoveryRecordPage
+    error: None
+    meta: ApiMeta
+
+
+class DiscoveryRunRecordListResponse(BaseModel):
+    success: Literal[True]
+    data: DiscoveryRunRecordPage
     error: None
     meta: ApiMeta
 
@@ -170,9 +225,13 @@ __all__ = [
     "CrawlRunAcceptedResponse",
     "CrawlRunRead",
     "CrawlRunResponse",
+    "DiscoveredJobPreviewRead",
     "DiscoveryRecordListResponse",
     "DiscoveryRecordPage",
     "DiscoveryRecordRead",
+    "DiscoveryRunRecordListResponse",
+    "DiscoveryRunRecordPage",
+    "DiscoveryRunRecordRead",
     "JobLocatorList",
     "JobLocatorListResponse",
     "JobLocatorRead",

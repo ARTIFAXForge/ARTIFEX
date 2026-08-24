@@ -1203,8 +1203,10 @@ uv run uvicorn artifex.main:app --reload
 
 创建数据源时可同时提交 `allowed_domains`、`endpoints`、抓取周期和是否启用采集。
 实现不按招聘网站域名编写适配器：每个入口先由 `WebSearchService` 调用 Crawl4AI
-获取渲染后的 HTML，并在同域、公开、GET、JSON 响应中发现候选 API；随后根据
-Schema.org、重复稳定身份、详情链接和通用 JSON 字段结构生成声明式 Crawl Profile。
+获取渲染后的 HTML，并在白名单域名内观察公开 JSON 响应。GET API 可做无凭据探测；
+页面自身发起的 JSON POST 只在内存中保留经过脱敏的请求体，用于识别页码字段，回放时
+也只改写该字段，不持久化 Cookie 或会话。随后根据 Schema.org、重复稳定身份、详情链接
+和通用 JSON 字段结构生成声明式 Crawl Profile。
 Agent LLM 也可生成相同 Schema 的 Profile；若模型超时或输出不合规，通用结构推断会
 回退接管。无论来源为何，Profile 必须先通过列表回放、身份唯一性、可导入正文或详情页
 回放验证才会激活。

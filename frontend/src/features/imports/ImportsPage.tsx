@@ -671,6 +671,7 @@ export function ImportsPage({
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
                       <div><dt>{isDiscoveryTask ? '已选' : '接收'}</dt><dd>{task.accepted_count}</dd></div>
+                      <div><dt>待处理</dt><dd>{task.pending_count}</dd></div>
                       <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
                       <div><dt>{isDiscoveryTask ? '未选' : '拒绝'}</dt><dd>{task.rejected_count}</dd></div>
                       <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
