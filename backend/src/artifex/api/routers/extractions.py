@@ -21,8 +21,11 @@ from artifex.api.schemas.extraction import (
     ExtractionRevisionMetadata,
     ExtractionRevisionPage,
     ExtractionRevisionResponse,
+    VisibleEvidenceData,
+    VisibleEvidenceResponse,
 )
 from artifex.core.middleware import request_id_var
+from artifex.extraction.revisions import diff_summary as summarize_extraction_diff
 from artifex.identity.permissions import Permission
 from artifex.ontology.extraction_revision import (
     ExtractionNotFoundError,
@@ -42,7 +45,7 @@ router = APIRouter(
 )
 
 _IF_MATCH_PATTERN = re.compile(
-    r'^(?:(?P<bare>[1-9][0-9]*)|(?:W/)?"(?P<quoted>[1-9][0-9]*)")$'
+    r'^(?:(?P<bare>0|[1-9][0-9]*)|(?:W/)?"(?P<quoted>0|[1-9][0-9]*)")$'
 )
 
 _validation_response = {
@@ -86,6 +89,25 @@ async def get_current_extraction(
     except ExtractionNotFoundError:
         return _error(status.HTTP_404_NOT_FOUND, "EXTRACTION_NOT_FOUND", "当前抽取结果不存在")
     return _revision_response(revision)
+
+
+@router.get(
+    "/evidence",
+    operation_id="getCurrentExtractionEvidence",
+    response_model=VisibleEvidenceResponse,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_current_extraction_evidence(
+    job_id: str,
+    service: FromDishka[ExtractionRevisionService],
+) -> Any:
+    try:
+        claims = await service.get_current_evidence_claims(job_id)
+    except ExtractionNotFoundError:
+        return _error(status.HTTP_404_NOT_FOUND, "EXTRACTION_NOT_FOUND", "当前抽取结果不存在")
+    data = VisibleEvidenceData.model_validate({"claims": claims})
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.put(
@@ -283,6 +305,12 @@ def _parse_if_match(value: str | None) -> int | None:
 
 
 def _revision_metadata(revision: Any) -> ExtractionRevisionMetadata:
+    revision_diff = revision.diff_from_parent
+    summary = revision.diff_summary
+    if isinstance(revision_diff, dict) and (
+        "changes" in revision_diff or "skills" in revision_diff
+    ):
+        summary = summarize_extraction_diff(revision_diff)
     return ExtractionRevisionMetadata(
         job_id=revision.job_id,
         revision_id=revision.revision_id,
@@ -300,8 +328,8 @@ def _revision_metadata(revision: Any) -> ExtractionRevisionMetadata:
         payload_digest=revision.payload_digest,
         source_revision_id=revision.source_revision_id,
         source_content_digest=revision.source_content_digest,
-        diff_from_previous=revision.diff_from_parent,
-        diff_summary=revision.diff_summary,
+        diff_from_previous=revision_diff,
+        diff_summary=summary,
     )
 
 

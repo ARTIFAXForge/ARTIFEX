@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.evaluation.dataset_io import append_jsonl, write_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.evaluation.dataset_quality import validate_annotation
@@ -27,6 +27,7 @@ from artifex.llm import (
     LLMUsageAccumulator,
     StructuredLLMRuntime,
     build_llm_model_settings,
+    resolve_llm_profile,
 )
 from artifex.ontology import FieldCatalogEntry
 
@@ -113,9 +114,9 @@ class LLMFieldClassifier:
     def __init__(
         self,
         runtime: StructuredLLMRuntime,
-        settings: Settings,
+        settings: Settings | LLMProfileSettings,
     ) -> None:
-        llm_config = settings.llm_profile("job")
+        llm_config = resolve_llm_profile(settings, "job_field_relabel")
         self.model_name = runtime.model_name
         self.model_provider = runtime.endpoint_hostname
         self.relabel_version = _field_relabel_version(

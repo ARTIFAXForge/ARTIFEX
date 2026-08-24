@@ -1,0 +1,33 @@
+{
+  "providers": {
+    "test": {
+      "name": "Test OpenAI-compatible provider",
+      "api": "openai-completions",
+      "baseUrl": "http://example.invalid/v1",
+      "apiKey": "unit-test",
+      "models": {
+        "unit-test": {
+          "modelID": "unit-test",
+          "name": "Unit test model",
+          "cost": {
+            "input": 1,
+            "output": 2,
+            "cacheRead": 0.5,
+            "currency": "CNY"
+          },
+          "contextWindow": 8192
+        }
+      }
+    }
+  },
+  "profiles": {
+    "unit": {
+      "model": "test/unit-test",
+      "settings": {
+        "timeoutSeconds": 60,
+        "maxRetries": 2,
+        "temperature": 0
+      }
+    }
+  }
+}

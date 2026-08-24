@@ -12,7 +12,7 @@ from artifex.models.enums import JobLevel
 
 
 CURRENT_EXTRACTION_SCHEMA_VERSION = "1.3.0"
-NORMALIZER_VERSION = "extraction-normalizer/1.0"
+NORMALIZER_VERSION = "extraction-normalizer/1.2"
 DIFF_VERSION = "extraction-diff/1.0"
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
@@ -27,6 +27,7 @@ class ExtractionTextSnapshot(_StrictModel):
     text: NonEmptyString
     confidence: Confidence = 1.0
     evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
 
 
 class ExtractionSkillSnapshot(_StrictModel):
@@ -35,7 +36,8 @@ class ExtractionSkillSnapshot(_StrictModel):
     required: bool = True
     weight: Confidence = 1.0
     confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(min_length=1)
+    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
     category: NonEmptyString | None = None
 
     @model_validator(mode="before")
@@ -164,16 +166,34 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     data["definition"]["evidence_ids"] = sorted(
         set(data["definition"].get("evidence_ids", []))
     )
+    data["definition"]["evidence_texts"] = sorted(
+        {
+            _normalize_text(text)
+            for text in data["definition"].get("evidence_texts", [])
+        }
+    )
 
     for key in ("responsibilities", "application_scenarios"):
         for item in data[key]:
             item["text"] = _normalize_text(item["text"])
             item["evidence_ids"] = sorted(set(item.get("evidence_ids", [])))
+            item["evidence_texts"] = sorted(
+                {
+                    _normalize_text(text)
+                    for text in item.get("evidence_texts", [])
+                }
+            )
 
     normalized_skills: list[dict[str, Any]] = []
     for skill in data["skills"]:
         skill["name"] = _normalize_text(skill["name"])
         skill["evidence_ids"] = sorted(set(skill["evidence_ids"]))
+        skill["evidence_texts"] = sorted(
+            {
+                _normalize_text(text)
+                for text in skill.get("evidence_texts", [])
+            }
+        )
         normalized_skills.append(skill)
 
     # A model or a human client can repeat the same skill by ID or by
@@ -205,6 +225,10 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         match["confidence"] = max(match["confidence"], skill["confidence"])
         match["evidence_ids"] = sorted(
             set(match["evidence_ids"]) | set(skill["evidence_ids"])
+        )
+        match["evidence_texts"] = sorted(
+            set(match.get("evidence_texts", []))
+            | set(skill.get("evidence_texts", []))
         )
         categories = [
             category
@@ -309,14 +333,39 @@ def diff_summary(diff: Mapping[str, Any]) -> str:
         path = str(change["path"])
         label = labels.get(path, path)
         operation = change["operation"]
+        before = change.get("before")
+        after = change.get("after")
+        evidence_count = _evidence_only_change_count(before, after)
+        if evidence_count is not None:
+            if path == "/definition":
+                parts.append("更新岗位定义的证据")
+            elif path == "/responsibilities":
+                parts.append(f"更新 {evidence_count} 项岗位职责的证据")
+            elif path == "/application_scenarios":
+                parts.append(f"更新 {evidence_count} 项应用场景的证据")
+            else:
+                parts.append(f"更新{label}的证据")
+            continue
+
+        structured_summary = _structured_change_summary(
+            path=path,
+            label=label,
+            operation=operation,
+            before=before,
+            after=after,
+        )
+        if structured_summary is not None:
+            parts.append(structured_summary)
+            continue
+
+        before_label = _summary_value(before, path=path)
+        after_label = _summary_value(after, path=path)
         if operation == "add":
-            parts.append(f"新增{label}“{change['after']}”")
+            parts.append(f"新增{label}{after_label}")
         elif operation == "remove":
-            parts.append(f"移除{label}“{change['before']}”")
+            parts.append(f"移除{label}{before_label}")
         else:
-            parts.append(
-                f"{label}由“{change['before']}”修改为“{change['after']}”"
-            )
+            parts.append(f"{label}由{before_label}修改为{after_label}")
 
     skills = diff.get("skills", {})
     added = list(skills.get("added", []))
@@ -331,9 +380,78 @@ def diff_summary(diff: Mapping[str, Any]) -> str:
         suffix = "等" if len(removed) > 5 else ""
         parts.append(f"移除技能 {names}{suffix}")
     if updated:
-        parts.append(f"更新 {len(updated)} 项技能的属性或证据")
+        evidence_only = [
+            item
+            for item in updated
+            if item.get("changes")
+            and all(
+                change.get("path") in {"/evidence_ids", "/evidence_texts"}
+                for change in item["changes"]
+            )
+        ]
+        attribute_or_mixed = len(updated) - len(evidence_only)
+        if evidence_only:
+            parts.append(f"更新 {len(evidence_only)} 项技能的证据")
+        if attribute_or_mixed:
+            parts.append(f"更新 {attribute_or_mixed} 项技能的属性或证据")
 
     return "；".join(parts) + "。" if parts else "无实际变化。"
+
+
+def _evidence_only_change_count(before: Any, after: Any) -> int | None:
+    if before == after or _without_evidence_texts(before) != _without_evidence_texts(after):
+        return None
+    if isinstance(before, list) and isinstance(after, list):
+        changed = sum(
+            1 for before_item, after_item in zip(before, after, strict=True)
+            if before_item != after_item
+        )
+        return changed or None
+    return 1
+
+
+def _without_evidence_texts(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {
+            key: _without_evidence_texts(item)
+            for key, item in value.items()
+            if key != "evidence_texts"
+        }
+    if isinstance(value, list):
+        return [_without_evidence_texts(item) for item in value]
+    return value
+
+
+def _structured_change_summary(
+    *,
+    path: str,
+    label: str,
+    operation: Any,
+    before: Any,
+    after: Any,
+) -> str | None:
+    if not isinstance(before, (Mapping, list)) and not isinstance(after, (Mapping, list)):
+        return None
+    verb = "新增" if operation == "add" else "移除" if operation == "remove" else "更新"
+    value = after if operation != "remove" else before
+    if path in {"/responsibilities", "/application_scenarios", "/warnings"} and isinstance(value, list):
+        return f"{verb}{label}（{len(value)} 项）"
+    return f"{verb}{label}"
+
+
+def _summary_value(value: Any, *, path: str) -> str:
+    if path == "/overall_confidence" and isinstance(value, (int, float)):
+        return f"{round(float(value) * 100)}%"
+    if value is None:
+        return "“空”"
+    if isinstance(value, bool):
+        return "“是”" if value else "“否”"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = " ".join(str(value).split())
+    if len(text) > 48:
+        text = f"{text[:47]}…"
+    return f"“{text}”"
 
 
 def _append_value_diff(

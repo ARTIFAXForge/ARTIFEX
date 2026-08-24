@@ -1,89 +1,54 @@
-"""既有岗位能力动态更新的服务编排。
-
-流程：按其给定时间窗口读取岗位技能时序 -> 运行确定性算法
-(:func:`artifex.evolution.pipeline.diff_skill_profile`) -> 把算法输出映射为契约
-``EvolutionChange``(含置信度/更新说明/数据来源) -> 持久化演化运行与逐技能变化。
-人工确认(``approve``)时把通过的变化应用为一份新的岗位版本。
-"""
+"""Application service for role-capability analysis and profile publication."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal
-from math import erfc, sqrt
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, time
+from hashlib import sha256
+import json
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.schemas.evolution import TimeWindow
-from artifex.evolution.pipeline import diff_skill_profile
-from artifex.evolution.schema import SkillChange
-from artifex.evolution.service_types import (
-    EvolutionChangeRecord,
-    EvolutionRunRecord,
-    JobSkillWindowRecord,
+from artifex.core.settings import Settings
+from artifex.evolution.capability_engine import analyze_role_capabilities
+from artifex.evolution.capability_schema import (
+    CapabilityEvolutionConfig,
+    ExtractionCohort,
 )
-from artifex.storage.postgres.evolution import JobEvolutionRepository
+from artifex.extraction import NORMALIZER_VERSION, PROMPT_VERSION, SCHEMA_VERSION
+from artifex.evolution.service_types import (
+    CapabilityAnalysisInput,
+    CapabilityProfileRecord,
+    CapabilityRunRecord,
+    CapabilitySupplementRecord,
+)
+from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
-
-_CHANGE_LABEL = {
-    "added": "新增技能",
-    "removed": "删除技能",
-    "strengthened": "强化技能",
-    "weakened": "弱化技能",
-}
 
 
 @dataclass(frozen=True, slots=True)
 class AnalyzeTask:
     evolution_id: str
-
-
-def _to_decimal(value: float) -> Decimal:
-    return Decimal(str(round(float(value), 4)))
-
-
-def _confidence(z_score: float) -> float:
-    """把两比例 z 统计量映射为 [0,1] 置信度（1 - 双尾 p 值）。"""
-    p_value = erfc(abs(z_score) / sqrt(2))
-    return round(max(0.0, min(1.0, 1.0 - p_value)), 4)
-
-
-def _evidence_for(
-    change: SkillChange,
-    window: JobSkillWindowRecord,
-) -> tuple[str, ...]:
-    """按变化方向选取得分窗口内支撑该变化的原始招聘帖 id 作为数据来源。"""
-    if change.change_type in {"added", "strengthened"}:
-        return tuple(window.current_evidence.get(change.skill_id, ()))
-    if change.change_type in {"removed", "weakened"}:
-        return tuple(window.baseline_evidence.get(change.skill_id, ()))
-    return ()
-
-
-def _summary(
-    change: SkillChange,
-    window: JobSkillWindowRecord,
-) -> str:
-    label = _CHANGE_LABEL.get(change.change_type, "技能变化")
-    evidence = _evidence_for(change, window)
-    return (
-        f"{label}「{change.name}」：需求占比由 "
-        f"{change.early_share:.0%} 变化至 {change.recent_share:.0%}"
-        f"（基准 {change.early_count} 条、近期 {change.recent_count} 条命中），"
-        f"置信度 {_confidence(change.z_score):.2f}，"
-        f"数据来源 {len(evidence)} 条招聘帖。"
-    )
+    ready: bool
+    task_id: str
+    status: str
+    supplement_run_id: str | None = None
 
 
 class JobEvolutionService:
+    """Orchestrate deterministic analysis without touching extraction rows."""
+
     def __init__(
         self,
-        repository: JobEvolutionRepository,
+        repository: RoleCapabilityRepository,
         session: AsyncSession,
+        settings: Settings | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
+        self._settings = settings
 
     async def analyze(
         self,
@@ -93,81 +58,146 @@ class JobEvolutionService:
         current_window: TimeWindow,
         source_ids: list[str],
         min_confidence: float,
+        allow_web_supplement: bool = True,
+        preferred_cohort: ExtractionCohort | None = None,
     ) -> AnalyzeTask | None:
-        """触发一轮演化分析并立即落库。岗位不存在时返回 None。"""
-        workspace_id = get_workspace_scope(self._session)
-        window = await self._repository.read_windows(
+        baseline_start, baseline_end = _datetime_window(baseline_window)
+        current_start, current_end = _datetime_window(current_window)
+        if baseline_end >= current_start:
+            raise ValueError("基准窗口必须早于且不得重叠当前窗口")
+
+        source = await self._repository.load_analysis_input(
             job_id=job_id,
-            baseline_start=baseline_window.start,
-            baseline_end=baseline_window.end,
-            current_start=current_window.start,
-            current_end=current_window.end,
+            baseline_start=baseline_start,
+            current_end=current_end,
             source_ids=source_ids or None,
         )
-        if window is None:
+        if source is None:
             return None
 
-        timeline = self._repository.to_timeline(window)
-        result = diff_skill_profile(timeline)
-
-        run_id = f"evol_{uuid4().hex[:16]}"
-        changes: list[EvolutionChangeRecord] = []
-        for change in result.changes:
-            if change.change_type is None:
-                continue
-            confidence = _confidence(change.z_score)
-            if confidence < min_confidence:
-                continue
-            changes.append(
-                EvolutionChangeRecord(
-                    change_id=f"evc_{uuid4().hex[:16]}",
-                    skill_id=change.skill_id,
-                    skill_name=change.name,
-                    change_type=change.change_type,
-                    confidence=_to_decimal(confidence),
-                    summary=_summary(change, window),
-                    evidence_ids=_evidence_for(change, window),
-                    early_count=change.early_count,
-                    recent_count=change.recent_count,
-                    early_share=_to_decimal(change.early_share),
-                    recent_share=_to_decimal(change.recent_share),
-                    z_score=_to_decimal(change.z_score),
-                    decision="pending",
-                )
-            )
-
-        record = EvolutionRunRecord(
-            evolution_id=run_id,
-            workspace_id=workspace_id,
-            job_id=result.job_id,
-            job_name=result.job_name,
-            source_ids=tuple(source_ids),
-            baseline_start=baseline_window.start,
-            baseline_end=baseline_window.end,
-            current_start=current_window.start,
-            current_end=current_window.end,
-            confidence_min=_to_decimal(min_confidence),
-            status="needs_review",
-            baseline_posting_count=result.early_posting_count,
-            current_posting_count=result.recent_posting_count,
-            skills_evaluated=result.skills_evaluated,
-            change_count=len(changes),
-            applied_job_version=None,
-            reviewer=None,
-            review_note=None,
-            created_at=None,
-            changes=tuple(changes),
+        config = replace(
+            CapabilityEvolutionConfig(),
+            minimum_skill_confidence=min_confidence,
         )
-        await self._repository.add_run(record)
-        await self._repository.flush()
-        return AnalyzeTask(evolution_id=run_id)
+        analysis = analyze_role_capabilities(
+            source.observations,
+            role_id=source.job_id,
+            role_name=source.job_name,
+            baseline_start=baseline_start,
+            baseline_end=baseline_end,
+            current_start=current_start,
+            current_end=current_end,
+            policies=source.policies,
+            previous_items=source.previous_items,
+            config=config,
+            preferred_cohort=preferred_cohort,
+        )
+        existing = await self._repository.get_run_for_analysis(
+            source_ids=source_ids,
+            base_job_version=source.base_job_version,
+            analysis=analysis,
+            config=config,
+        )
+        evolution_id = (
+            existing.evolution_id
+            if existing is not None
+            else f"evol_{uuid4().hex[:24]}"
+        )
+        if existing is None:
+            await self._repository.save_analysis(
+                evolution_id=evolution_id,
+                workspace_id=get_workspace_scope(self._session),
+                source_ids=source_ids,
+                base_job_version=source.base_job_version,
+                min_confidence=min_confidence,
+                analysis=analysis,
+                config=config,
+            )
+        task = AnalyzeTask(
+            evolution_id=evolution_id,
+            ready=analysis.diagnostics.ready,
+            task_id=evolution_id,
+            status="succeeded",
+        )
+        if not self._should_supplement(
+            source=source,
+            source_ids=source_ids,
+            ready=analysis.diagnostics.ready,
+            allow_web_supplement=allow_web_supplement,
+        ):
+            return task
+        workspace_id = get_workspace_scope(self._session)
+        target_cohort = _target_extraction_cohort(self._settings)
+        dedupe_key = _supplement_dedupe_key(
+            workspace_id=workspace_id,
+            job_id=job_id,
+            profile_hash=analysis.profile_hash,
+            baseline_start=baseline_start,
+            baseline_end=baseline_end,
+            current_start=current_start,
+            current_end=current_end,
+            min_confidence=min_confidence,
+            target_cohort=target_cohort.to_dict(),
+        )
+        supplement = await self._repository.enqueue_supplement(
+            workspace_id=workspace_id,
+            source_evolution_id=evolution_id,
+            job_id=source.job_id,
+            job_name=source.job_name,
+            role_field=source.role_field,
+            role_level=source.role_level,
+            baseline_start=baseline_start,
+            baseline_end=baseline_end,
+            current_start=current_start,
+            current_end=current_end,
+            min_confidence=min_confidence,
+            target_cohort=target_cohort,
+            dedupe_key=dedupe_key,
+            trigger_reason_codes=analysis.diagnostics.reason_codes,
+            trigger_diagnostics=analysis.diagnostics.to_dict(),
+            now=datetime.now(UTC),
+        )
+        return AnalyzeTask(
+            evolution_id=evolution_id,
+            ready=False,
+            task_id=supplement.supplement_run_id,
+            status=_task_status(supplement.status),
+            supplement_run_id=supplement.supplement_run_id,
+        )
 
-    async def get_latest(
+    def _should_supplement(
+        self,
+        *,
+        source: CapabilityAnalysisInput,
+        source_ids: list[str],
+        ready: bool,
+        allow_web_supplement: bool,
+    ) -> bool:
+        settings = self._settings
+        return bool(
+            allow_web_supplement
+            and not ready
+            and source.is_leaf_role
+            and not source_ids
+            and settings is not None
+            and settings.role_capability_web_supplement_enabled
+            and settings.agent_websearch_enabled
+            and settings.agent_websearch_provider != "offline"
+        )
+
+    async def get_latest(self, *, job_id: str) -> CapabilityRunRecord | None:
+        return await self._repository.get_latest_run(job_id)
+
+    async def get_supplement(
         self,
         *,
         job_id: str,
-    ) -> EvolutionRunRecord | None:
-        return await self._repository.get_latest_run(job_id)
+        supplement_run_id: str,
+    ) -> CapabilitySupplementRecord | None:
+        return await self._repository.get_supplement(
+            job_id=job_id,
+            supplement_run_id=supplement_run_id,
+        )
 
     async def approve(
         self,
@@ -175,22 +205,60 @@ class JobEvolutionService:
         job_id: str,
         evolution_id: str,
         reviewer: str,
-        approved_change_ids: list[str],
-        rejected_change_ids: list[str],
+        approved_candidate_ids: list[str],
+        rejected_candidate_ids: list[str],
         review_note: str | None,
-    ) -> int | None:
-        """确认演化结果并应用为新的岗位版本；返回新版本号（无匹配则 None）。"""
-        return await self._repository.approve(
+    ) -> CapabilityProfileRecord | None:
+        return await self._repository.publish_profile(
             job_id=job_id,
             evolution_id=evolution_id,
             reviewer=reviewer,
-            approved_change_ids=approved_change_ids,
-            rejected_change_ids=rejected_change_ids,
+            approved_candidate_ids=approved_candidate_ids,
+            rejected_candidate_ids=rejected_candidate_ids,
             review_note=review_note,
         )
 
+    async def get_latest_profile(
+        self, *, job_id: str
+    ) -> CapabilityProfileRecord | None:
+        return await self._repository.get_latest_profile(job_id)
 
-__all__ = [
-    "AnalyzeTask",
-    "JobEvolutionService",
-]
+
+def _datetime_window(value: TimeWindow) -> tuple[datetime, datetime]:
+    return (
+        datetime.combine(value.start, time.min, tzinfo=UTC),
+        datetime.combine(value.end, time.max, tzinfo=UTC),
+    )
+
+
+def _supplement_dedupe_key(**values: object) -> str:
+    encoded = json.dumps(
+        {"policy": "role-capability-web-supplement/1.3", **values},
+        default=str,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+def _target_extraction_cohort(settings: Settings | None) -> ExtractionCohort:
+    if settings is None:
+        raise RuntimeError("岗位能力补齐缺少 LLM 配置，无法固定目标 cohort")
+    return ExtractionCohort(
+        model_name=settings.llm_profile("job_extraction").model,
+        prompt_version=PROMPT_VERSION,
+        schema_version=SCHEMA_VERSION,
+        normalizer_version=NORMALIZER_VERSION,
+    )
+
+
+def _task_status(value: str) -> str:
+    if value in {"pending", "running", "waiting_imports"}:
+        return "pending"
+    if value == "succeeded":
+        return "succeeded"
+    return "failed"
+
+
+__all__ = ["AnalyzeTask", "JobEvolutionService"]

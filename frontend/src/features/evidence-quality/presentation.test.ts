@@ -5,14 +5,33 @@ import { ApiRequestError } from '../../api/client.ts'
 import {
   formatCleaningWarningCounts,
   formatEvidenceScore,
+  formatJdScore,
   formatTrustLevel,
   getSafeSourceUrl,
+  presentJdQualityDimensions,
   presentEvidenceDimensions,
   presentEvidenceQualityError,
 } from './presentation.ts'
 import { evidenceQualityReportFixture } from './testFixtures.ts'
 
 describe('evidence quality presentation', () => {
+  it('presents the backend JD v3 score without converting its 0-100 scale', () => {
+    assert.equal(formatJdScore(91), '91 分')
+    assert.equal(formatJdScore(88.5), '88.5 分')
+    assert.equal(formatJdScore(null), '未评分')
+    assert.deepEqual(
+      presentJdQualityDimensions(evidenceQualityReportFixture.jd_quality)
+        .map(({ key, value }) => ({ key, value })),
+      [
+        { key: 'data_record_score', value: 83 },
+        { key: 'content_quality_score', value: 88.5 },
+        { key: 'extraction_evidence_score', value: 94 },
+        { key: 'temporal_score', value: 93.5 },
+        { key: 'content_independence_score', value: 100 },
+      ],
+    )
+  })
+
   it('keeps every dimension unassessed in the job-detail fallback', () => {
     const report = {
       ...evidenceQualityReportFixture,
@@ -150,7 +169,7 @@ describe('evidence quality presentation', () => {
         new ApiRequestError(404, 'JOB_NOT_FOUND', '岗位不存在'),
       ),
       {
-        title: '未找到证据质量成果',
+        title: '未找到 JD 评分',
         message: '该岗位不存在，或当前工作区无法读取该岗位。',
         retryable: false,
       },

@@ -46,6 +46,7 @@ const jobPage: JobPage = {
     level: 'senior',
     status: 'published',
     confidence: 0.95,
+    published_at: '2026-08-10T08:00:00Z',
     updated_at: '2026-08-11T08:00:00Z',
   }],
   page: 1,
@@ -74,6 +75,7 @@ const jobDetail: JobDetail = {
     evidence_ids: ['evidence_job_python'],
   }],
   preferred_skills: [],
+  quality_scores: null,
   created_at: '2026-08-10T08:00:00Z',
   updated_at: '2026-08-11T08:00:00Z',
 }

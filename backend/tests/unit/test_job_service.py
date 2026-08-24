@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.api.routers.jobs import (
     create_job,
     get_job,
+    get_job_quality_reasons,
     list_jobs,
     unarchive_job,
     update_job,
@@ -37,6 +39,8 @@ from artifex.ontology.job_service import (
     JobNumberGenerator,
     JobNotFoundError,
     JobPageResult,
+    JobQualityReasonEvidenceResult,
+    JobQualityReasonsResult,
     JobQualityScoreResult,
     JobService,
     JobSkillInput,
@@ -60,6 +64,7 @@ from artifex.storage.postgres.job_status import (
 
 
 NOW = datetime(2026, 7, 28, 8, 30, tzinfo=UTC)
+SOURCE_PUBLISHED_AT = datetime(2026, 7, 9, 9, tzinfo=UTC)
 LEGACY_FIELD = "artificial_intelligence"
 DYNAMIC_FIELD = "content_operations"
 COMPREHENSIVE_RESULT = json.loads(
@@ -418,7 +423,11 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     job = make_job()
     job.occupation_field = SimpleNamespace(display_name="人工智能")
     repository.get_by_id_with_version = AsyncMock(
-        return_value=JobDetailRow(job=job, version=version)
+        return_value=JobDetailRow(
+            job=job,
+            version=version,
+            published_at=SOURCE_PUBLISHED_AT,
+        )
     )
 
     query_as_of = datetime.fromisoformat(
@@ -436,6 +445,7 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         )
 
     assert result.version == 2
+    assert result.published_at == SOURCE_PUBLISHED_AT
     assert result.job_number == "JOB-000001"
     assert result.note is None
     assert result.core_responsibilities == ["设计平台架构", "维护服务稳定性"]
@@ -462,6 +472,114 @@ def test_service_get_detail_rejects_unknown_job() -> None:
         asyncio.run(
             JobService(repository, MagicMock()).get_detail("job_missing")
         )
+
+
+def test_service_quality_reasons_pages_findings_and_fetches_evidence_on_demand() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.get_current_version = AsyncMock(
+        return_value=SimpleNamespace(job_version_id="jv_ai_platform_2")
+    )
+    quality_repository = MagicMock(spec=JobQualityEvaluationRepository)
+    quality_repository.get_latest_for_job_version = AsyncMock(
+        return_value=SimpleNamespace(
+            evaluation_id=COMPREHENSIVE_EVALUATION_ID,
+            raw_posting_id=None,
+            extraction_id="extract_ai_platform_2",
+            evaluation_result=COMPREHENSIVE_RESULT,
+        )
+    )
+    quality_repository.get_evidence_by_segment_ids = AsyncMock(
+        return_value=[
+            SimpleNamespace(
+                segment_id="seg_title",
+                source_text="岗位标题：AI 平台工程师",
+                text_span="AI 平台工程师",
+            )
+        ]
+    )
+
+    result = asyncio.run(
+        JobService(
+            repository,
+            MagicMock(),
+            quality_evaluation_repository=quality_repository,
+            status_repository=MagicMock(spec=JobStatusRepository),
+        ).get_quality_reasons(
+            "job_ai_platform",
+            dimension="content_quality",
+            limit=1,
+            offset=0,
+            include_evidence=True,
+        )
+    )
+
+    assert result.available is True
+    assert [dimension.key for dimension in result.dimensions] == [
+        "data_record",
+        "content_quality",
+        "extraction_evidence",
+        "temporal",
+        "content_independence",
+    ]
+    assert result.detail is not None
+    assert result.detail.subscores[0].key == "b1_core_content_completeness"
+    assert len(result.detail.findings) == 1
+    assert result.detail.findings[0].evidence == [
+        JobQualityReasonEvidenceResult(text="岗位标题：AI 平台工程师")
+    ]
+    assert result.detail.findings[0].evidence_count == 1
+    quality_repository.get_evidence_by_segment_ids.assert_awaited_once_with(
+        extraction_id="extract_ai_platform_2",
+        segment_ids=["seg_title"],
+    )
+
+
+def test_get_job_quality_reasons_endpoint_returns_small_envelope() -> None:
+    service = MagicMock(spec=JobService)
+    service.get_quality_reasons = AsyncMock(
+        return_value=JobQualityReasonsResult(
+            available=False,
+            evaluation_id=None,
+            job_version_id="jv_ai_platform_2",
+            rubric_version=None,
+            score_as_of=None,
+            score_status="not_assessed",
+            dimensions=[],
+            selected_dimension=None,
+            detail=None,
+        )
+    )
+
+    result = asyncio.run(
+        get_job_quality_reasons(
+            "job_ai_platform",
+            service,
+            dimension=None,
+            limit=10,
+            offset=0,
+            include_evidence=False,
+        )
+    )
+
+    assert result["success"] is True
+    assert result["data"] == {
+        "available": False,
+        "evaluation_id": None,
+        "job_version_id": "jv_ai_platform_2",
+        "rubric_version": None,
+        "score_as_of": None,
+        "score_status": "not_assessed",
+        "dimensions": [],
+        "selected_dimension": None,
+        "detail": None,
+    }
+    service.get_quality_reasons.assert_awaited_once_with(
+        "job_ai_platform",
+        dimension=None,
+        limit=10,
+        offset=0,
+        include_evidence=False,
+    )
 
 
 def test_service_creates_complete_draft_graph() -> None:
@@ -833,19 +951,24 @@ def test_create_skills_persists_evidence_links() -> None:
     assert repository.flush.await_count == 1
 
 
-@pytest.mark.parametrize(
-    "evidence_ids",
-    [[], ["evidence_001", "evidence_001"]],
-)
-def test_job_skill_request_rejects_empty_or_duplicate_evidence_ids(
-    evidence_ids: list[str],
-) -> None:
+def test_job_skill_request_allows_empty_evidence_for_manual_jobs() -> None:
+    request = JobSkillRequest(
+        skill_id="skill_python",
+        weight=1.0,
+        confidence=0.9,
+        evidence_texts=["熟悉 Python 后端开发"],
+    )
+    assert request.evidence_ids == []
+    assert request.evidence_texts == ["熟悉 Python 后端开发"]
+
+
+def test_job_skill_request_rejects_duplicate_evidence_ids() -> None:
     with pytest.raises(ValueError):
         JobSkillRequest(
             skill_id="skill_python",
             weight=1.0,
             confidence=0.9,
-            evidence_ids=evidence_ids,
+            evidence_ids=["evidence_001", "evidence_001"],
         )
 
 
@@ -965,7 +1088,7 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
         )
     )
 
-    result = asyncio.run(create_job(make_create_request(), service))
+    result = asyncio.run(create_job(make_create_request(), service, None, None))
 
     assert result["data"] == {
         "job_id": "job_ai_platform",
@@ -980,6 +1103,61 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
     assert call["level"] is JobLevel.SENIOR
     assert call["required_skills"][0]["skill_id"] == "skill_python"
     assert call["core_responsibilities"] == ["设计平台架构"]
+
+
+def test_create_job_endpoint_persists_initial_structured_revision_without_evidence() -> None:
+    service = MagicMock(spec=JobService)
+    service.create_draft = AsyncMock(
+        return_value=JobMutationResult(
+            job_id="job_ai_platform",
+            job_number="JOB-000001",
+            note=None,
+            status=ReviewStatus.PUBLISHED.value,
+            version=1,
+            change_log_id="cl_create",
+        )
+    )
+    service.get_detail = AsyncMock(
+        return_value=replace(
+            make_detail_result(),
+            job_version_id="jv_ai_platform_1",
+            version=1,
+        )
+    )
+    extraction_service = MagicMock()
+    extraction_service.create_human_revision = AsyncMock()
+    request = MagicMock()
+    request.headers = {"Idempotency-Key": "create-job-1"}
+    request.state.principal = SimpleNamespace(actor_id="user_1")
+    payload = CreateJobRequest(
+        job_name="AI 平台工程师",
+        field=DYNAMIC_FIELD,
+        level=JobLevel.SENIOR,
+        definition="负责 AI 平台建设",
+        extraction={
+            "title": "AI 平台工程师",
+            "field": DYNAMIC_FIELD,
+            "level": JobLevel.SENIOR,
+            "definition": {
+                "text": "负责 AI 平台建设",
+                "confidence": 0.72,
+            },
+            "responsibilities": [],
+            "application_scenarios": [],
+            "skills": [],
+            "overall_confidence": 0.72,
+            "warnings": [],
+        },
+    )
+
+    result = asyncio.run(create_job(payload, service, extraction_service, request))
+
+    assert result["data"]["version"] == 1
+    assert service.create_draft.await_args.kwargs["confidence"] == 0.72
+    extraction_call = extraction_service.create_human_revision.await_args.kwargs
+    assert extraction_call["expected_revision_no"] == 0
+    assert extraction_call["job_version_id"] == "jv_ai_platform_1"
+    assert extraction_call["payload"]["definition"]["evidence_texts"] == []
 
 
 @pytest.mark.parametrize(
@@ -1000,7 +1178,7 @@ def test_create_job_endpoint_maps_domain_errors(
     service = MagicMock(spec=JobService)
     service.create_draft = AsyncMock(side_effect=service_error)
 
-    result = asyncio.run(create_job(make_create_request(), service))
+    result = asyncio.run(create_job(make_create_request(), service, None, None))
 
     assert isinstance(result, JSONResponse)
     assert result.status_code == expected_status
@@ -1115,6 +1293,7 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
                 job_name="AI 平台工程师",
                 confidence=Decimal("0.88"),
             ),
+            SOURCE_PUBLISHED_AT,
         )
     ]
     session.execute = AsyncMock(return_value=query_result)
@@ -1143,6 +1322,7 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
             updated_at=NOW,
             job_number="JOB-000001",
             note=None,
+            published_at=SOURCE_PUBLISHED_AT,
         )
     ]
     count_query = str(session.scalar.await_args.args[0])
@@ -1152,6 +1332,8 @@ def test_repository_list_applies_filters_pagination_and_stable_order() -> None:
     assert "jobs.field =" in page_query
     assert "jobs.level =" in page_query
     assert "jobs.status =" in page_query
+    assert "job_version_sources" in page_query
+    assert "raw_job_postings.published_at" in page_query
     assert "ORDER BY jobs.updated_at DESC, jobs.job_id DESC" in page_query
     assert "LIMIT" in page_query
     assert "OFFSET" in page_query
@@ -1230,7 +1412,9 @@ def test_repository_get_detail_handles_missing_and_present_rows(
     job = make_job()
     version = make_version()
     query_result.first.return_value = (
-        (job, version) if database_row == "present" else None
+        (job, version, SOURCE_PUBLISHED_AT)
+        if database_row == "present"
+        else None
     )
     session.execute = AsyncMock(return_value=query_result)
 
@@ -1239,7 +1423,11 @@ def test_repository_get_detail_handles_missing_and_present_rows(
     )
 
     if database_row == "present":
-        assert result == JobDetailRow(job=job, version=version)
+        assert result == JobDetailRow(
+            job=job,
+            version=version,
+            published_at=SOURCE_PUBLISHED_AT,
+        )
     else:
         assert result is None
     statement = session.execute.await_args.args[0]

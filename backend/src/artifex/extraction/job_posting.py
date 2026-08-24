@@ -20,14 +20,14 @@ from pydantic import (
 )
 
 from artifex.cleaning import JobCleaningResult
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.llm import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
     StructuredLLMRuntime,
     StructuredOutputRetry,
 )
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
@@ -38,11 +38,15 @@ from artifex.models.enums import (
     RequirementType,
     SkillCategory,
 )
-from artifex.ontology import FieldCatalogEntry, normalize_ontology_name
+from artifex.ontology import (
+    FieldCatalogEntry,
+    canonicalize_skill_concept_name,
+    normalize_ontology_name,
+)
 
 
 SCHEMA_VERSION = "1.3.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.4.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.5.0"
 
 _TRAIT_NAME_SUFFIXES = (
     "能力",
@@ -161,7 +165,8 @@ def canonicalize_extracted_skill_name(value: str) -> str:
         canonical = stripped
 
     normalized = normalize_ontology_name(canonical)
-    return _CANONICAL_SOFT_SKILL_NAMES.get(normalized, canonical)
+    canonical = _CANONICAL_SOFT_SKILL_NAMES.get(normalized, canonical)
+    return canonicalize_skill_concept_name(canonical)
 
 
 def _strip_trait_quality(value: str) -> str:
@@ -346,12 +351,12 @@ class JobPostingExtractor:
     def __init__(
         self,
         runtime: StructuredLLMRuntime,
-        settings: Settings,
+        settings: Settings | LLMProfileSettings,
         *,
         prompt_instructions: str | None = None,
         prompt_version: str | None = None,
     ) -> None:
-        llm_config = settings.llm_profile("job")
+        llm_config = resolve_llm_profile(settings, "job_extraction")
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname
@@ -478,6 +483,7 @@ def build_extraction_fingerprint(
     graph_version: str,
     prompt_version: str,
     schema_version: str,
+    normalizer_version: str,
     extractor_version: str,
 ) -> str:
     """Build the stable cache key shared by production and dataset extraction."""
@@ -492,6 +498,7 @@ def build_extraction_fingerprint(
             graph_version,
             prompt_version,
             schema_version,
+            normalizer_version,
             extractor_version,
         )
     ).encode("utf-8")

@@ -134,6 +134,8 @@ class StructuredLLMRuntime(Protocol):
     model_name: str
     provider: str
     endpoint_hostname: str
+    base_url: str
+    timeout_seconds: float
     output_strategy: OutputStrategy
 
     async def run(
@@ -204,14 +206,24 @@ class OpenAICompatibleRuntime:
         *,
         model_name: str,
         provider: str,
+        request_provider: str | None = None,
         endpoint_hostname: str,
+        base_url: str | None = None,
+        timeout_seconds: float | None = None,
         output_strategy: OutputStrategy,
         request_capabilities: ModelRequestCapabilities | None = None,
     ) -> None:
         self._client = client
         self.model_name = model_name
+        # ``provider`` is the configured catalogue identifier used in
+        # persisted usage/cost records.  Request-shape compatibility is a
+        # separate concern: a catalogue may deliberately name an
+        # OpenAI-compatible gateway differently from its upstream backend.
         self.provider = provider
+        self._request_provider = request_provider or provider
         self.endpoint_hostname = endpoint_hostname
+        self.base_url = base_url or f"https://{endpoint_hostname}"
+        self.timeout_seconds = timeout_seconds or 0.0
         self.output_strategy = output_strategy
         self.request_capabilities = request_capabilities or ModelRequestCapabilities()
         self._structured_graph = self._build_structured_graph()
@@ -447,7 +459,7 @@ class OpenAICompatibleRuntime:
         if thinking is not None:
             _apply_thinking_setting(
                 extra_body,
-                provider=self.provider,
+                provider=self._request_provider,
                 enabled=bool(thinking),
             )
         if settings:

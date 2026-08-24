@@ -37,8 +37,38 @@ describe('workspace location helpers', () => {
     assert.equal(getWorkspaceHref('jobs'), '/app/resources/jobs')
     assert.equal(getWorkspaceHref('fields'), '/app/resources/fields')
     assert.equal(getWorkspaceHref('skills'), '/app/resources/skills')
+    assert.equal(
+      getWorkspaceHref('extraction-runs'),
+      '/app/governance/extraction-runs',
+    )
+    assert.equal(
+      getWorkspaceHref('discovery-records'),
+      '/app/governance/discovery-records',
+    )
     assert.equal(getWorkspaceHref('graphs'), '/app/graphs')
     assert.equal(getWorkspaceHref('audit'), '/app/audit')
+  })
+
+  it('round-trips the extraction records route', () => {
+    assert.deepEqual(
+      getWorkspaceRoute('/app/governance/extraction-runs'),
+      { section: 'extraction-runs' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'extraction-runs' }),
+      '/app/governance/extraction-runs',
+    )
+  })
+
+  it('round-trips the discovery records route', () => {
+    assert.deepEqual(
+      getWorkspaceRoute('/app/governance/discovery-records'),
+      { section: 'discovery-records' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'discovery-records' }),
+      '/app/governance/discovery-records',
+    )
   })
 
   it('round-trips detail identifiers safely', () => {
@@ -239,6 +269,18 @@ describe('workspace location helpers', () => {
       '/app/analysis/matches?resume_id=%E7%AE%80%E5%8E%86%2F01',
     )
     assert.equal(
+      getWorkspaceRouteHref({ section: 'matching', newAnalysis: true }),
+      '/app/analysis/matches/new',
+    )
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'matching',
+        newAnalysis: true,
+        resumeId: '简历/01',
+      }),
+      '/app/analysis/matches/new?resume_id=%E7%AE%80%E5%8E%86%2F01',
+    )
+    assert.equal(
       getWorkspaceRouteHref({
         section: 'graphs',
         snapshotId: 'snapshot/01',
@@ -287,6 +329,17 @@ describe('workspace location helpers', () => {
     assert.deepEqual(
       getWorkspaceRoute('/app/analysis/matches', '?resume_id=resume_01'),
       { section: 'matching', resumeId: 'resume_01' },
+    )
+    assert.deepEqual(getWorkspaceRoute('/app/analysis/matches/new'), {
+      section: 'matching',
+      newAnalysis: true,
+    })
+    assert.deepEqual(
+      getWorkspaceRoute(
+        '/app/analysis/matches/new',
+        '?resume_id=resume_01',
+      ),
+      { section: 'matching', newAnalysis: true, resumeId: 'resume_01' },
     )
     assert.deepEqual(getWorkspaceRoute('/app/analysis/matches/match_01'), {
       section: 'matching',

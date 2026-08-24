@@ -143,7 +143,7 @@ class EvalRunSummary(_StrictModel):
     average_score: float = Field(ge=0, le=5)
     total_input_tokens: int = Field(ge=0)
     total_output_tokens: int = Field(ge=0)
-    total_cost_usd: float | None = None
+    total_cost_rmb: float | None = None
     results: tuple[EvalCaseResult, ...] = ()
     deltas: tuple[CaseDelta, ...] = ()
 
@@ -158,7 +158,7 @@ class EvalRunSummary(_StrictModel):
             "average_score": round(self.average_score, 4),
             "total_input_tokens": self.total_input_tokens,
             "total_output_tokens": self.total_output_tokens,
-            "total_cost_usd": self.total_cost_usd,
+            "total_cost_rmb": self.total_cost_rmb,
             "results": [result.model_dump() for result in self.results],
             "deltas": [delta.model_dump() for delta in self.deltas],
         }

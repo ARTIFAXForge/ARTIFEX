@@ -13,14 +13,17 @@ from artifex.agent.stream import AgentWorkspaceEventQueryService
 from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.evaluation import JobQualityEvaluator
+from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
 from artifex.llm import (
-    LLM_AGENT_COMPONENT,
-    LLM_JOB_COMPONENT,
-    LLM_RESUME_COMPONENT,
+    LLM_AGENT_PLANNER_COMPONENT,
+    LLM_EVOLUTION_CONTEXT_COMPONENT,
+    LLM_JOB_EXTRACTION_COMPONENT,
+    LLM_RESUME_EXTRACTION_COMPONENT,
     LLMCapacityLimiter,
     StructuredLLMRuntime,
 )
@@ -34,9 +37,6 @@ from tests.fakes import FakeStructuredLLMRuntime
 def test_container_provides_application_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     monkeypatch.setenv("ARTIFEX_NEO4J_USER", "neo4j")
     monkeypatch.setenv("ARTIFEX_NEO4J_PASSWORD", "neo4j-secret")
     monkeypatch.setenv("ARTIFEX_NEO4J_DB", "neo4j")
@@ -54,7 +54,7 @@ def test_container_provides_application_settings(
             await container.close()
 
     settings = asyncio.run(resolve_settings())
-    assert settings.llm_model == "example-model"
+    assert settings.llm_profile("job_extraction").model == "unit-test"
 
 
 def test_container_provides_agent_workspace_event_query_service() -> None:
@@ -74,19 +74,19 @@ def test_container_provides_agent_workspace_event_query_service() -> None:
 def test_container_closes_application_scoped_llm_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     runtime = FakeStructuredLLMRuntime()
 
     async def resolve_runtime() -> StructuredLLMRuntime:
         monkeypatch.setattr(
             "artifex.ioc.provider.create_llm_runtime",
-            lambda _settings: runtime,
+            lambda _settings, *, scenario: runtime,
         )
         container = create_container()
         try:
-            resolved = await container.get(StructuredLLMRuntime)
+            resolved = await container.get(
+                StructuredLLMRuntime,
+                component=LLM_JOB_EXTRACTION_COMPONENT,
+            )
             assert runtime.closed is False
             return resolved
         finally:
@@ -101,15 +101,16 @@ def test_container_closes_application_scoped_llm_runtime(
 def test_container_routes_distinct_llm_profiles_to_components(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ARTIFEX_JOB_LLM_MODEL", "job-model")
-    monkeypatch.setenv("ARTIFEX_RESUME_LLM_MODEL", "resume-model")
-    monkeypatch.setenv("ARTIFEX_AGENT_LLM_MODEL", "agent-model")
     runtimes: dict[str, FakeStructuredLLMRuntime] = {}
 
-    def fake_runtime(config: object) -> FakeStructuredLLMRuntime:
-        model_name = getattr(config, "model")
+    def fake_runtime(
+        settings: Settings,
+        *,
+        scenario: str,
+    ) -> FakeStructuredLLMRuntime:
+        model_name = settings.llm_profile(scenario).model
         runtime = FakeStructuredLLMRuntime(model_name=model_name)
-        runtimes[model_name] = runtime
+        runtimes[scenario] = runtime
         return runtime
 
     monkeypatch.setattr("artifex.ioc.provider.create_llm_runtime", fake_runtime)
@@ -118,37 +119,59 @@ def test_container_routes_distinct_llm_profiles_to_components(
         StructuredLLMRuntime,
         StructuredLLMRuntime,
         StructuredLLMRuntime,
+        StructuredLLMRuntime,
         JobQualityEvaluator,
+        EvolutionContextClassifier,
     ]:
         container = create_container()
         try:
             return (
                 await container.get(
                     StructuredLLMRuntime,
-                    component=LLM_JOB_COMPONENT,
+                    component=LLM_JOB_EXTRACTION_COMPONENT,
                 ),
                 await container.get(
                     StructuredLLMRuntime,
-                    component=LLM_RESUME_COMPONENT,
+                    component=LLM_RESUME_EXTRACTION_COMPONENT,
                 ),
                 await container.get(
                     StructuredLLMRuntime,
-                    component=LLM_AGENT_COMPONENT,
+                    component=LLM_AGENT_PLANNER_COMPONENT,
+                ),
+                await container.get(
+                    StructuredLLMRuntime,
+                    component=LLM_EVOLUTION_CONTEXT_COMPONENT,
                 ),
                 await container.get(JobQualityEvaluator),
+                await container.get(EvolutionContextClassifier),
             )
         finally:
             await container.close()
 
-    job, resume, agent, quality_evaluator = asyncio.run(resolve_profiles())
-
-    assert (job.model_name, resume.model_name, agent.model_name) == (
-        "job-model",
-        "resume-model",
-        "agent-model",
+    job, resume, agent, evolution, quality_evaluator, classifier = asyncio.run(
+        resolve_profiles()
     )
-    assert set(runtimes) == {"job-model", "resume-model", "agent-model"}
-    assert quality_evaluator._runtime is agent
+
+    assert (
+        job.model_name,
+        resume.model_name,
+        agent.model_name,
+        evolution.model_name,
+    ) == (
+        "unit-test",
+        "unit-test",
+        "unit-test",
+        "unit-test",
+    )
+    assert set(runtimes) == {
+        "job_extraction",
+        "resume_extraction",
+        "agent_planner",
+        "evolution_context",
+        "job_quality",
+    }
+    assert quality_evaluator._runtime is runtimes["job_quality"]
+    assert classifier._runtime is evolution
     assert all(runtime.closed for runtime in runtimes.values())
 
 
@@ -203,9 +226,6 @@ def test_container_provides_rapidocr_document_converter() -> None:
 def test_container_provides_workers_and_extractor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     monkeypatch.setenv("ARTIFEX_NEO4J_USER", "neo4j")
     monkeypatch.setenv("ARTIFEX_NEO4J_PASSWORD", "neo4j-secret")
     monkeypatch.setenv("ARTIFEX_NEO4J_DB", "neo4j")
@@ -215,6 +235,7 @@ def test_container_provides_workers_and_extractor(
 
     async def resolve_components() -> tuple[
         ImportWorker,
+        JobQualityScoringWorker,
         SkillResolutionWorker,
         GraphSyncWorker,
         JobPostingExtractor,
@@ -232,6 +253,7 @@ def test_container_provides_workers_and_extractor(
             async with container() as request_container:
                 return (
                     await container.get(ImportWorker),
+                    await container.get(JobQualityScoringWorker),
                     await container.get(SkillResolutionWorker),
                     await container.get(GraphSyncWorker),
                     await container.get(JobPostingExtractor),
@@ -249,6 +271,7 @@ def test_container_provides_workers_and_extractor(
 
     (
         import_worker,
+        job_quality_scoring_worker,
         skill_resolution_worker,
         graph_sync_worker,
         extractor,
@@ -263,12 +286,13 @@ def test_container_provides_workers_and_extractor(
     ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
+    assert isinstance(job_quality_scoring_worker, JobQualityScoringWorker)
     assert isinstance(skill_resolution_worker, SkillResolutionWorker)
     assert import_worker._skill_resolution_notifier == skill_resolution_worker.notify
     assert isinstance(graph_sync_worker, GraphSyncWorker)
     assert isinstance(extractor, JobPostingExtractor)
     assert isinstance(quality_evaluator, JobQualityEvaluator)
-    assert quality_evaluator._runtime.model_name == "example-model"
+    assert quality_evaluator._runtime.model_name == "unit-test"
     assert isinstance(reviewer, SkillAbstainReviewer)
     assert isinstance(run_lock, SkillResolutionRunLock)
     assert import_worker._llm_capacity_limiter is limiter

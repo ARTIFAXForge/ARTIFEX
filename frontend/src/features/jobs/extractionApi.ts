@@ -1,12 +1,11 @@
 import { apiRequest } from '../../api/client.ts'
 import type { JobLevel } from './api.ts'
 
-export type ExtractionRevisionSource = 'ai' | 'human' | 'import' | 'restore'
-
 export type ExtractionText = {
   text: string
   confidence: number
   evidence_ids: string[]
+  evidence_texts?: string[]
 }
 
 export type ExtractionSkill = {
@@ -16,6 +15,7 @@ export type ExtractionSkill = {
   weight: number
   confidence: number
   evidence_ids: string[]
+  evidence_texts?: string[]
   category?: string | null
 }
 
@@ -31,52 +31,32 @@ export type ExtractionPayload = {
   warnings: string[]
 }
 
-export type ExtractionChange = {
-  path: string
-  operation: 'add' | 'remove' | 'replace'
-  before: unknown
-  after: unknown
-}
-
-export type ExtractionSkillUpdate = {
-  skill_id: string
-  changes: ExtractionChange[]
-}
-
-export type ExtractionDiff = {
-  version: string
-  changes: ExtractionChange[]
-  skills: {
-    added: ExtractionSkill[]
-    removed: ExtractionSkill[]
-    updated: ExtractionSkillUpdate[]
-  }
-}
-
-export type ExtractionRevisionMetadata = {
+export type ExtractionRevisionData = {
   job_id: string
   revision_id: string
   revision_no: number
-  source: ExtractionRevisionSource
+  source: 'ai' | 'human' | 'import' | 'restore'
   parent_revision_id: string | null
   restored_from_revision_id: string | null
   run_id: string | null
   created_by: string | null
   created_at: string
   change_reason: string | null
+  payload: ExtractionPayload
   schema_version: string
   normalizer_version: string
   diff_version: string
   payload_digest: string
   source_revision_id: string | null
   source_content_digest: string | null
-  diff_from_previous: ExtractionDiff | null
+  diff_from_previous: Record<string, unknown> | null
   diff_summary: string
 }
 
-export type ExtractionRevisionData = ExtractionRevisionMetadata & {
-  payload: ExtractionPayload
-}
+export type ExtractionRevisionMetadata = Omit<
+  ExtractionRevisionData,
+  'payload'
+>
 
 export type ExtractionRevisionPage = {
   items: ExtractionRevisionMetadata[]
@@ -86,37 +66,39 @@ export type ExtractionRevisionPage = {
   has_next: boolean
 }
 
-export type ExtractionMutationRequest = {
-  payload: ExtractionPayload
-  reason: string
-}
-
-export type ExtractionRestoreRequest = {
-  reason?: string | null
-}
-
 export type ExtractionMutationData = {
   changed: boolean
   current: ExtractionRevisionData
   revision: ExtractionRevisionData | null
 }
 
-export type ExtractionRequestOptions = {
-  signal?: AbortSignal
+export type VisibleEvidenceExcerpt = {
+  evidence_id: string
+  segment_id: string
+  text_span: string
+  source_text: string
 }
 
-export type ExtractionRevisionMutationOptions = {
-  revisionNo: number
-  idempotencyKey: string
-  signal?: AbortSignal
+export type VisibleEvidenceClaim = {
+  claim_type:
+    | 'title'
+    | 'field'
+    | 'level'
+    | 'definition'
+    | 'responsibility'
+    | 'skill'
+    | 'scenario'
+  text: string
+  requirement_type: 'required' | 'preferred' | null
+  evidence: VisibleEvidenceExcerpt[]
+}
+
+export type VisibleEvidenceData = {
+  claims: VisibleEvidenceClaim[]
 }
 
 const extractionPath = (jobId: string): string =>
   `/jobs/${encodeURIComponent(jobId)}/extraction`
-
-export function formatRevisionETag(revisionNo: number): string {
-  return `"${revisionNo}"`
-}
 
 export function getCurrentExtraction(
   jobId: string,
@@ -125,36 +107,51 @@ export function getCurrentExtraction(
   return apiRequest<ExtractionRevisionData>(extractionPath(jobId), { signal })
 }
 
+export function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `job-edit-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
 export function updateCurrentExtraction(
   jobId: string,
-  input: ExtractionMutationRequest,
-  options: ExtractionRevisionMutationOptions,
+  input: { payload: ExtractionPayload; reason: string },
+  options: {
+    revisionNo: number
+    idempotencyKey: string
+    signal?: AbortSignal
+  },
 ): Promise<ExtractionMutationData> {
   return apiRequest<ExtractionMutationData>(extractionPath(jobId), {
     method: 'PUT',
+    body: JSON.stringify(input),
     headers: {
-      'If-Match': formatRevisionETag(options.revisionNo),
+      'If-Match': `"${options.revisionNo}"`,
       'Idempotency-Key': options.idempotencyKey,
     },
-    body: JSON.stringify(input),
     signal: options.signal,
   })
 }
 
+export function getCurrentExtractionEvidence(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<VisibleEvidenceData> {
+  return apiRequest<VisibleEvidenceData>(`${extractionPath(jobId)}/evidence`, { signal })
+}
+
 export function getExtractionRevisions(
   jobId: string,
-  page = 1,
-  pageSize = 20,
-  signal?: AbortSignal,
+  options: { page?: number; pageSize?: number; signal?: AbortSignal } = {},
 ): Promise<ExtractionRevisionPage> {
-  const query = new URLSearchParams({
-    page: String(page),
-    page_size: String(pageSize),
-  })
-
+  const params = new URLSearchParams()
+  if (options.page !== undefined) params.set('page', String(options.page))
+  if (options.pageSize !== undefined) params.set('page_size', String(options.pageSize))
+  const query = params.toString()
   return apiRequest<ExtractionRevisionPage>(
-    `${extractionPath(jobId)}/revisions?${query.toString()}`,
-    { signal },
+    `${extractionPath(jobId)}/revisions${query ? `?${query}` : ''}`,
+    { signal: options.signal },
   )
 }
 
@@ -172,24 +169,23 @@ export function getExtractionRevision(
 export function restoreExtractionRevision(
   jobId: string,
   revisionNo: number,
-  input: ExtractionRestoreRequest | null | undefined,
-  options: ExtractionRevisionMutationOptions,
+  input: { reason?: string | null },
+  options: {
+    revisionNo: number
+    idempotencyKey: string
+    signal?: AbortSignal
+  },
 ): Promise<ExtractionMutationData> {
-  const request: RequestInit = {
-    method: 'POST',
-    headers: {
-      'If-Match': formatRevisionETag(options.revisionNo),
-      'Idempotency-Key': options.idempotencyKey,
-    },
-    signal: options.signal,
-  }
-
-  if (input !== undefined && input !== null) {
-    request.body = JSON.stringify(input)
-  }
-
   return apiRequest<ExtractionMutationData>(
     `${extractionPath(jobId)}/revisions/${revisionNo}/restore`,
-    request,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      headers: {
+        'If-Match': `"${options.revisionNo}"`,
+        'Idempotency-Key': options.idempotencyKey,
+      },
+      signal: options.signal,
+    },
   )
 }

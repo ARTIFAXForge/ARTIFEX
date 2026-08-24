@@ -20,7 +20,7 @@ from artifex.agent.engine import AgentRunEngine
 from artifex.agent.observability.recorder import PlannerUsageRecorder
 from artifex.agent.observability.records import UsageRecordSink
 from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMScenarioName, Settings
 from artifex.llm import (
     LLMCapacityLimiter,
     StructuredLLMRuntime,
@@ -33,9 +33,9 @@ def build_agent_planner(
     settings: Settings,
     *,
     capacity_limiter: LLMCapacityLimiter | None = None,
-    workflow: str = "agent",
+    workflow: LLMScenarioName = "agent_planner",
 ) -> AgentTurnPlanner:
-    """Assemble one production-shaped planner for the ``agent`` LLM profile."""
+    """Assemble one production-shaped planner for an explicit LLM scenario."""
     limiter = capacity_limiter or LLMCapacityLimiter(settings.llm_concurrency)
     profile = settings.llm_profile(workflow)
     return StructuredAgentTurnPlanner(

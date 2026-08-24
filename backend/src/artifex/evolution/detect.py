@@ -21,7 +21,7 @@
 
 from __future__ import annotations
 
-from math import sqrt
+from math import erfc, sqrt
 
 from artifex.evolution.schema import SkillChange, SkillChangeType, SkillShare
 
@@ -50,6 +50,11 @@ def two_proportion_z(
     return (p_recent - p_early) / se
 
 
+def two_sided_p_value(z_score: float) -> float:
+    """Return the two-sided normal-approximation p-value for ``z_score``."""
+    return erfc(abs(z_score) / sqrt(2.0))
+
+
 def _classify(
     early_share: SkillShare,
     recent_share: SkillShare,
@@ -57,6 +62,8 @@ def _classify(
     presence_share: float,
     emergence_share: float,
     z_critical: float,
+    min_share_change: float,
+    require_material_presence: bool,
 ) -> tuple[SkillChangeType | None, float]:
     """判定单一技能在两窗口间的变化类型与 z 值（确定性）。
 
@@ -64,8 +71,9 @@ def _classify(
     - added：早期占比 <= emergence_share，且近期占比 >= presence_share，且 z >= z_critical
       （排除"早期就常见、仅近期偶然没出现"的情况，需近期确实涌现）。
     - removed：早期占比 >= presence_share，且近期占比 <= emergence_share，且 z <= -z_critical。
-    - strengthened：两期都 >= presence_share，且 z >= z_critical。
-    - weakened：两期都 >= presence_share，且 z <= -z_critical。
+    - strengthened：早期不属于缺席、近期达到 presence_share，且 z >= z_critical。
+    - weakened：早期达到 presence_share、近期未消失，且 z <= -z_critical。
+    - 所有类型还必须达到 ``min_share_change`` 的最小绝对占比变化。
     - 否则 None（稳定或样本不足）。
     """
     count_early = early_share.posting_count
@@ -75,18 +83,41 @@ def _classify(
 
     z = two_proportion_z(count_early, total_early, count_recent, total_recent)
 
-    early_is_absent = early_share.share <= emergence_share
-    recent_is_absent = recent_share.share <= emergence_share
+    early_value = early_share.share
+    recent_value = recent_share.share
+    if abs(recent_value - early_value) < min_share_change:
+        return None, z
 
+    early_is_absent = early_value <= emergence_share
+    recent_is_absent = recent_value <= emergence_share
+    early_is_material = early_value >= presence_share
+    recent_is_material = recent_value >= presence_share
+
+    if require_material_presence:
+        # A skill is only "added"/"removed" after crossing the material-presence
+        # boundary.  Values just above the emergence boundary are still rare and
+        # must not become an operational update merely because n is very large.
+        if early_is_absent and recent_is_material and z >= z_critical:
+            return "added", z
+        if early_is_material and recent_is_absent and z <= -z_critical:
+            return "removed", z
+
+        # A meaningful rise/fall can start between the emergence and presence
+        # boundaries.  Requiring both windows to be >= presence_share misses such
+        # threshold-crossing changes (for example 10% -> 30%).
+        if not early_is_absent and recent_is_material and z >= z_critical:
+            return "strengthened", z
+        if early_is_material and not recent_is_absent and z <= -z_critical:
+            return "weakened", z
+        return None, z
+
+    # Compatibility profile used only by the offline evaluator to reproduce the
+    # job-evolution/1.0 baseline exactly.
     if early_is_absent and not recent_is_absent and z >= z_critical:
         return "added", z
     if not early_is_absent and recent_is_absent and z <= -z_critical:
         return "removed", z
-
-    both_present = (
-        early_share.share >= presence_share and recent_share.share >= presence_share
-    )
-    if both_present:
+    if early_is_material and recent_is_material:
         if z >= z_critical:
             return "strengthened", z
         if z <= -z_critical:
@@ -101,6 +132,8 @@ def detect_skill_change(
     presence_share: float,
     emergence_share: float,
     z_critical: float,
+    min_share_change: float = 0.0,
+    require_material_presence: bool = True,
 ) -> SkillChange:
     """对一个技能执行变化判定，返回结果对象。"""
     change_type, z = _classify(
@@ -109,6 +142,8 @@ def detect_skill_change(
         presence_share=presence_share,
         emergence_share=emergence_share,
         z_critical=z_critical,
+        min_share_change=min_share_change,
+        require_material_presence=require_material_presence,
     )
     note = _note_for(change_type, early_share, recent_share, z)
     return SkillChange(
@@ -147,5 +182,6 @@ def _note_for(
 
 __all__ = [
     "detect_skill_change",
+    "two_sided_p_value",
     "two_proportion_z",
 ]

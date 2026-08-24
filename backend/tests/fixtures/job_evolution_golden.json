@@ -1,0 +1,142 @@
+{
+  "schema_version": "job-evolution-eval/1.0",
+  "base_seed": 20260822,
+  "gold_policy": {
+    "meaning": "在当前证据量下 ARTIFEX 是否应报告该技能变化",
+    "presence_share": 0.15,
+    "emergence_share": 0.05,
+    "minimum_absolute_share_change": 0.1,
+    "minimum_window_postings": 30,
+    "small_sample_policy": "任一窗口少于 30 条时不报告变化",
+    "stable_includes": "低占比波动、超大样本下业务微小变化和统计噪声"
+  },
+  "scenarios": [
+    {
+      "scenario_id": "clear_balanced",
+      "category": "clear_signal",
+      "description": "均衡大样本下四类清晰变化与稳定对照",
+      "early_total": 200,
+      "recent_total": 200,
+      "replicates": 30,
+      "skills": [
+        {"key": "added", "label": "added", "early_probability": 0.01, "recent_probability": 0.35, "copies": 4},
+        {"key": "removed", "label": "removed", "early_probability": 0.35, "recent_probability": 0.01, "copies": 4},
+        {"key": "strengthened", "label": "strengthened", "early_probability": 0.25, "recent_probability": 0.55, "copies": 4},
+        {"key": "weakened", "label": "weakened", "early_probability": 0.55, "recent_probability": 0.25, "copies": 4},
+        {"key": "stable", "label": "stable", "early_probability": 0.35, "recent_probability": 0.35, "copies": 4}
+      ]
+    },
+    {
+      "scenario_id": "threshold_crossing",
+      "category": "boundary",
+      "description": "跨越 presence 边界的新增删除和从中间占比开始的强化弱化",
+      "early_total": 400,
+      "recent_total": 400,
+      "replicates": 30,
+      "skills": [
+        {"key": "added_boundary", "label": "added", "early_probability": 0.03, "recent_probability": 0.18, "copies": 3},
+        {"key": "removed_boundary", "label": "removed", "early_probability": 0.18, "recent_probability": 0.03, "copies": 3},
+        {"key": "strengthened_cross", "label": "strengthened", "early_probability": 0.1, "recent_probability": 0.3, "copies": 3},
+        {"key": "weakened_cross", "label": "weakened", "early_probability": 0.3, "recent_probability": 0.1, "copies": 3},
+        {"key": "stable_boundary", "label": "stable", "early_probability": 0.04, "recent_probability": 0.08, "copies": 3}
+      ]
+    },
+    {
+      "scenario_id": "low_prevalence_trap",
+      "category": "false_positive_trap",
+      "description": "极大样本下从缺席升至低占比或反向下降，不应被称为新增或删除",
+      "early_total": 2000,
+      "recent_total": 2000,
+      "replicates": 20,
+      "skills": [
+        {"key": "rare_rise", "label": "stable", "early_probability": 0.0, "recent_probability": 0.08, "copies": 8},
+        {"key": "rare_fall", "label": "stable", "early_probability": 0.08, "recent_probability": 0.0, "copies": 8},
+        {"key": "rare_jitter", "label": "stable", "early_probability": 0.02, "recent_probability": 0.07, "copies": 8}
+      ]
+    },
+    {
+      "scenario_id": "large_n_trivial_effect",
+      "category": "practical_significance",
+      "description": "超大样本使 2-4 个百分点差异统计显著，但业务效应不足",
+      "early_total": 10000,
+      "recent_total": 10000,
+      "replicates": 10,
+      "skills": [
+        {"key": "tiny_rise", "label": "stable", "early_probability": 0.25, "recent_probability": 0.28, "copies": 4},
+        {"key": "tiny_fall", "label": "stable", "early_probability": 0.35, "recent_probability": 0.31, "copies": 4},
+        {"key": "tiny_boundary", "label": "stable", "early_probability": 0.15, "recent_probability": 0.18, "copies": 4}
+      ]
+    },
+    {
+      "scenario_id": "many_stable_skills",
+      "category": "multiple_testing",
+      "description": "同一岗位同时检验 100 个稳定技能，衡量 look-elsewhere 误报",
+      "early_total": 400,
+      "recent_total": 400,
+      "replicates": 30,
+      "skills": [
+        {"key": "stable_many", "label": "stable", "early_probability": 0.3, "recent_probability": 0.3, "copies": 100}
+      ]
+    },
+    {
+      "scenario_id": "mixed_many_skills",
+      "category": "multiple_testing_with_signal",
+      "description": "80 个稳定技能与 20 个真实变化混合，衡量 FDR 与召回权衡",
+      "early_total": 400,
+      "recent_total": 400,
+      "replicates": 30,
+      "skills": [
+        {"key": "stable_mixed", "label": "stable", "early_probability": 0.3, "recent_probability": 0.3, "copies": 80},
+        {"key": "added_mixed", "label": "added", "early_probability": 0.01, "recent_probability": 0.25, "copies": 5},
+        {"key": "removed_mixed", "label": "removed", "early_probability": 0.25, "recent_probability": 0.01, "copies": 5},
+        {"key": "strengthened_mixed", "label": "strengthened", "early_probability": 0.25, "recent_probability": 0.48, "copies": 5},
+        {"key": "weakened_mixed", "label": "weakened", "early_probability": 0.48, "recent_probability": 0.25, "copies": 5}
+      ]
+    },
+    {
+      "scenario_id": "unequal_windows",
+      "category": "sample_imbalance",
+      "description": "基准窗 150 条、近期窗 600 条，验证两比例检验对不均衡样本量的处理",
+      "early_total": 150,
+      "recent_total": 600,
+      "replicates": 30,
+      "skills": [
+        {"key": "added_unequal", "label": "added", "early_probability": 0.01, "recent_probability": 0.25, "copies": 3},
+        {"key": "removed_unequal", "label": "removed", "early_probability": 0.25, "recent_probability": 0.01, "copies": 3},
+        {"key": "strengthened_unequal", "label": "strengthened", "early_probability": 0.25, "recent_probability": 0.48, "copies": 3},
+        {"key": "weakened_unequal", "label": "weakened", "early_probability": 0.48, "recent_probability": 0.25, "copies": 3},
+        {"key": "stable_unequal", "label": "stable", "early_probability": 0.3, "recent_probability": 0.3, "copies": 8}
+      ]
+    },
+    {
+      "scenario_id": "minimum_eligible_window",
+      "category": "power_boundary",
+      "description": "每窗恰好 30 条的最低可用样本，衡量边界功效、类型混淆与误报",
+      "early_total": 30,
+      "recent_total": 30,
+      "replicates": 100,
+      "skills": [
+        {"key": "added_minimum", "label": "added", "early_probability": 0.01, "recent_probability": 0.35, "copies": 2},
+        {"key": "removed_minimum", "label": "removed", "early_probability": 0.35, "recent_probability": 0.01, "copies": 2},
+        {"key": "strengthened_minimum", "label": "strengthened", "early_probability": 0.2, "recent_probability": 0.6, "copies": 2},
+        {"key": "weakened_minimum", "label": "weakened", "early_probability": 0.6, "recent_probability": 0.2, "copies": 2},
+        {"key": "stable_minimum", "label": "stable", "early_probability": 0.3, "recent_probability": 0.3, "copies": 2}
+      ]
+    },
+    {
+      "scenario_id": "small_sample_guard",
+      "category": "insufficient_evidence",
+      "description": "潜在占比变化很大但每窗仅 20 条，Gold 要求等待更多证据而不是报告",
+      "early_total": 20,
+      "recent_total": 20,
+      "replicates": 100,
+      "skills": [
+        {"key": "small_added", "label": "stable", "early_probability": 0.0, "recent_probability": 0.35, "copies": 2},
+        {"key": "small_removed", "label": "stable", "early_probability": 0.35, "recent_probability": 0.0, "copies": 2},
+        {"key": "small_rise", "label": "stable", "early_probability": 0.2, "recent_probability": 0.7, "copies": 2},
+        {"key": "small_fall", "label": "stable", "early_probability": 0.7, "recent_probability": 0.2, "copies": 2},
+        {"key": "small_stable", "label": "stable", "early_probability": 0.3, "recent_probability": 0.3, "copies": 2}
+      ]
+    }
+  ]
+}

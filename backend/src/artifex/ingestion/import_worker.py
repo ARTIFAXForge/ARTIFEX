@@ -26,6 +26,7 @@ from artifex.extraction import (
     JobExtractionOutcome,
     JobExtractionResult,
     JobPostingExtractor,
+    NORMALIZER_VERSION,
     build_extraction_fingerprint,
 )
 from artifex.extraction.revisions import payload_from_job_extraction
@@ -104,9 +105,7 @@ JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
 JobServiceFactory = Callable[[AsyncSession], JobService]
 OccupationFieldRepositoryFactory = Callable[[AsyncSession], OccupationFieldRepository]
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
-ExtractionRevisionServiceFactory = Callable[
-    [AsyncSession], ExtractionRevisionService
-]
+ExtractionRevisionServiceFactory = Callable[[AsyncSession], ExtractionRevisionService]
 JobQualityEvaluationRepositoryFactory = Callable[
     [AsyncSession], JobQualityEvaluationRepository
 ]
@@ -195,9 +194,7 @@ class ImportWorker:
             )
         )
         self._occupation_field_repository_factory = occupation_field_repository_factory
-        self._extraction_revision_service_factory = (
-            extraction_revision_service_factory
-        )
+        self._extraction_revision_service_factory = extraction_revision_service_factory
         self._quality_evaluation_repository_factory = (
             quality_evaluation_repository_factory
         )
@@ -923,7 +920,7 @@ class ImportWorker:
             base_revision_id=item.base_revision_id,
             source_revision_id=item.cleaned_posting_id,
             source_content_digest=item.content_hash,
-            normalizer_version="extraction-normalizer/1.0",
+            normalizer_version=NORMALIZER_VERSION,
             status=ExtractionStatus.SUCCEEDED.value,
             parsed_result=extraction.result.model_dump(mode="json"),
             raw_response=extraction.raw_response,
@@ -1153,9 +1150,7 @@ class ImportWorker:
             job_skill_repository.add_job_skill_evidences(evidence_links)
             await job_skill_repository.flush()
             if self._extraction_revision_service_factory is not None:
-                revision_service = self._extraction_revision_service_factory(
-                    session
-                )
+                revision_service = self._extraction_revision_service_factory(session)
                 revision_payload = payload_from_job_extraction(
                     extraction.result,
                     skill_id_by_normalized_name=skill_id_by_normalized_name,
@@ -1535,6 +1530,7 @@ class ImportWorker:
             graph_version=self._extractor.graph_version,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
+            normalizer_version=NORMALIZER_VERSION,
             extractor_version=self._extractor.extractor_version,
         )
 
@@ -1604,16 +1600,12 @@ class ImportWorker:
             valid_until=result.valid_until,
             data_record_score=_decimal_score(scores.data_record_score),
             content_quality_score=_decimal_score(scores.content_quality_score),
-            extraction_evidence_score=_decimal_score(
-                scores.extraction_evidence_score
-            ),
+            extraction_evidence_score=_decimal_score(scores.extraction_evidence_score),
             temporal_score=_decimal_score(scores.temporal_score),
             content_independence_score=_decimal_score(
                 scores.content_independence_score
             ),
-            jd_snapshot_quality_score=_decimal_score(
-                scores.jd_snapshot_quality_score
-            ),
+            jd_snapshot_quality_score=_decimal_score(scores.jd_snapshot_quality_score),
             jd_overall_score=_decimal_score(scores.jd_overall_score),
             graph_eligibility=usage.graph_eligibility,
             allow_formal_graph_publish=usage.allow_formal_graph_publish,
@@ -1770,9 +1762,7 @@ def _llm_error_code(error: Exception) -> str:
         return "JD_QUALITY_SCORING_TIMEOUT" if quality_failure else "LLM_TIMEOUT"
     if "429" in detail or "rate limit" in detail or "限流" in detail:
         return (
-            "JD_QUALITY_SCORING_RATE_LIMITED"
-            if quality_failure
-            else "LLM_RATE_LIMITED"
+            "JD_QUALITY_SCORING_RATE_LIMITED" if quality_failure else "LLM_RATE_LIMITED"
         )
     if any(
         marker in detail

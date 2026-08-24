@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from artifex.agent.observability import UsageRecord
+from artifex.agent.observability import PriceTable, TokenPrice, UsageRecord
 from artifex.agent.operations import AgentOperationQueryService
 from artifex.agent.rollout import (
     RolloutStage,
@@ -22,22 +23,18 @@ def _observation_service(tmp_path) -> AgentOperationQueryService:
     """构造数据源注入到临时目录的查询服务。"""
     return AgentOperationQueryService(
         observations_dir=tmp_path / "observations",
-        price_table_path=tmp_path / "prices.yaml",
         rollout_state_path=tmp_path / "rollout-state.jsonl",
-    )
-
-
-def _price_table(path) -> None:
-    path.write_text(
-        "version: artifex-prices/1.0\n"
-        "entries:\n"
-        "  - provider: test\n"
-        "    model: m1\n"
-        "    input_per_million: 10\n"
-        "    output_per_million: 20\n"
-        "    cache_read_per_million: 1\n"
-        "    cache_write_per_million: 2\n",
-        encoding="utf-8",
+        price_table=PriceTable(
+            version="test/1.0",
+            entries={
+                "test/m1": TokenPrice(
+                    input_per_million=Decimal("10"),
+                    output_per_million=Decimal("20"),
+                    cache_read_per_million=Decimal("1"),
+                    cache_write_per_million=Decimal("2"),
+                )
+            },
+        ),
     )
 
 
@@ -63,7 +60,6 @@ def _usage_record(**overrides) -> UsageRecord:
 def test_observation_summary_aggregates_records(tmp_path) -> None:
     """写入一条 usage 记录，验证能聚合出关键指标与成本。"""
     (tmp_path / "observations").mkdir(parents=True)
-    _price_table(tmp_path / "prices.yaml")
     record = _usage_record()
     (tmp_path / "observations" / "records.jsonl").write_text(
         record.model_dump_json() + "\n",
@@ -84,8 +80,8 @@ def test_observation_summary_aggregates_records(tmp_path) -> None:
     assert summary["latency_ms"] == {"p50": 100, "p95": 100, "p99": 100}
     assert summary["success_rate"] == 1.0
     assert summary["cache_hit_rate"] == 0.0
-    assert summary["total_cost_usd"] == 30.0
-    assert summary["cost_per_accepted_usd"] == 30.0
+    assert summary["total_cost_rmb"] == 30.0
+    assert summary["cost_per_accepted_rmb"] == 30.0
 
 
 def test_observation_summary_empty_directory_returns_zero_summary(tmp_path) -> None:
@@ -101,7 +97,7 @@ def test_observation_summary_empty_directory_returns_zero_summary(tmp_path) -> N
     assert summary["total_requests"] == 0
     assert summary["total_input_tokens"] == 0
     assert summary["success_rate"] is None
-    assert summary["cost_per_accepted_usd"] is None
+    assert summary["cost_per_accepted_rmb"] is None
 
 
 def test_rollout_state_returns_stored_stage(tmp_path) -> None:

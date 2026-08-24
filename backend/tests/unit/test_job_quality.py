@@ -8,7 +8,7 @@ from hashlib import sha256
 import pytest
 
 from artifex.cleaning import JobPostingCleaner
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings
 from artifex.evaluation import (
     JobQualityEvaluationContext,
     JobQualityEvaluationError,
@@ -27,27 +27,17 @@ RAW_TEXT = (
 )
 
 
-def _settings(**overrides: object) -> Settings:
-    values = {
-        "llm_base_url": "https://generic.example.com/v1",
-        "llm_api_key": "generic-key",
-        "llm_model": "generic-model",
-        "llm_temperature": 0.8,
-        "llm_max_retries": 0,
-        "agent_llm_base_url": "https://agent.example.com/v1",
-        "agent_llm_api_key": "agent-key",
-        "agent_llm_model": "agent-model",
-        "agent_llm_temperature": 0.1,
-        "agent_llm_max_retries": 1,
-        "neo4j_user": "neo4j",
-        "neo4j_password": "neo4j-secret",
-        "neo4j_db": "neo4j",
-        "postgres_user": "artifex",
-        "postgres_password": "postgres-secret",
-        "postgres_db": "artifex",
+def _llm_profile(**overrides: object) -> LLMProfileSettings:
+    values: dict[str, object] = {
+        "base_url": "https://agent.example.com/v1",
+        "api_key": "agent-key",
+        "model": "agent-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 1,
+        "temperature": 0.1,
     }
     values.update(overrides)
-    return Settings(_env_file=None, **values)
+    return LLMProfileSettings(**values)
 
 
 def _inputs() -> tuple[
@@ -212,7 +202,7 @@ def test_job_quality_evaluator_recomputes_weighted_scores_and_uses_agent_profile
         input_tokens=77,
         output_tokens=33,
     )
-    evaluator = JobQualityEvaluator(runtime, _settings())
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
 
     outcome = asyncio.run(
         evaluator.evaluate(
@@ -258,7 +248,7 @@ def test_job_quality_evaluator_rejects_unknown_finding_evidence() -> None:
             _extraction_assessment(),
         ]
     )
-    evaluator = JobQualityEvaluator(runtime, _settings())
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
 
     with pytest.raises(
         JobQualityEvaluationError,
@@ -286,7 +276,7 @@ def test_job_quality_evaluator_coalesces_and_caches_identical_requests() -> None
         input_tokens=77,
         output_tokens=33,
     )
-    evaluator = JobQualityEvaluator(runtime, _settings())
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
 
     async def evaluate_three_times():
         async def evaluate_once():
@@ -339,7 +329,7 @@ def test_job_quality_evaluator_computes_extraction_scores_from_claim_verdicts() 
                 extraction_assessment,
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     outcome = asyncio.run(
@@ -369,6 +359,63 @@ def test_job_quality_evaluator_computes_extraction_scores_from_claim_verdicts() 
     }
 
 
+def test_job_quality_evaluator_marks_generated_findings_without_evidence() -> None:
+    cleaning_result, extraction, context = _inputs()
+    title_segment_id = str(cleaning_result["segments"][0]["segment_id"])
+    first_skill = extraction.result.skills[0].model_copy(
+        update={"evidence_segment_ids": []}
+    )
+    extraction = replace(
+        extraction,
+        result=extraction.result.model_copy(
+            update={"skills": [first_skill, *extraction.result.skills[1:]]}
+        ),
+    )
+    extraction_assessment = _extraction_assessment()
+    semantic_support = extraction_assessment["semantic_support"]
+    relation_strength = extraction_assessment["relation_strength"]
+    entity_normalization = extraction_assessment["entity_normalization"]
+    assert isinstance(semantic_support, dict)
+    assert isinstance(relation_strength, dict)
+    assert isinstance(entity_normalization, dict)
+    semantic_support["skill:000"] = "insufficient_evidence"
+    relation_strength["skill:000"] = "incorrect"
+    entity_normalization["skill:000"] = "incorrect"
+    evaluator = JobQualityEvaluator(
+        FakeStructuredLLMRuntime(
+            responses=[
+                _content_assessment(finding_segment_id=title_segment_id),
+                extraction_assessment,
+            ]
+        ),
+        _settings(),
+    )
+
+    outcome = asyncio.run(
+        evaluator.evaluate(
+            context,
+            extraction,
+            extraction_model_name="job-model",
+            extraction_prompt_version="1.3.2",
+            extractor_version="llm-job-extractor/1.4.0",
+        )
+    )
+
+    generated = [
+        finding
+        for finding in outcome.llm_assessment.findings
+        if finding.machine_reason_code
+        in {
+            "INSUFFICIENT_EXTRACTION_EVIDENCE",
+            "REQUIREMENT_STRENGTH_MISMATCH",
+            "ENTITY_NORMALIZATION_RISK",
+        }
+    ]
+    assert len(generated) == 3
+    assert all(finding.evidence_segment_ids == [] for finding in generated)
+    assert all(finding.evidence_not_available for finding in generated)
+
+
 def test_job_quality_evaluator_requires_every_extraction_claim() -> None:
     cleaning_result, extraction, context = _inputs()
     title_segment_id = str(cleaning_result["segments"][0]["segment_id"])
@@ -383,7 +430,7 @@ def test_job_quality_evaluator_requires_every_extraction_claim() -> None:
                 extraction_assessment,
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     with pytest.raises(
@@ -412,7 +459,7 @@ def test_job_quality_evaluator_blocks_invalid_raw_hash_from_graph() -> None:
                 _extraction_assessment(),
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     outcome = asyncio.run(

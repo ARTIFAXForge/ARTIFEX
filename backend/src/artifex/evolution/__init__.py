@@ -1,15 +1,26 @@
-"""既有岗位能力动态更新：识别既有岗位技能需求的新增/删除/修改，并生成更新说明。
+"""既有岗位能力演化。
 
 模块结构：
-- :mod:`artifex.evolution.schema`     不可变领域对象（时序画像、技能变化单元）
-- :mod:`artifex.evolution.detect`     检测算法（两比例 z 检验的统计变化判定）
-- :mod:`artifex.evolution.pipeline`   纯编排（时序分窗 -> 逐技能变化检测）
-- :mod:`artifex.evolution.service`    面向 API 的服务编排（含只读视图）
+- ``capability_schema`` / ``capability_engine``：独立、确定性的岗位能力画像主链；
+- ``context_classifier``：只注释低频歧义事件，不改变画像决策；
+- ``schema`` / ``detect`` / ``pipeline``：旧时序契约的只读兼容层；
+- ``service``：分析、候选评审与不可变画像发布编排。
 """
+
+from artifex.evolution.capability_engine import analyze_role_capabilities
+from artifex.evolution.capability_schema import (
+    CapabilityEvolutionConfig,
+    CapabilityProfileAnalysis,
+    PostingObservation,
+    ProfileItemCandidate,
+)
 
 from artifex.evolution.pipeline import (
     ANALYSIS_VERSION,
     DEFAULT_EMERGENCE_SHARE,
+    DEFAULT_FALSE_DISCOVERY_RATE,
+    DEFAULT_MIN_SHARE_CHANGE,
+    DEFAULT_MIN_WINDOW_POSTINGS,
     DEFAULT_PRESENCE_SHARE,
     DEFAULT_Z_CRITICAL,
     diff_skill_profile,
@@ -20,17 +31,23 @@ from artifex.evolution.schema import (
     SkillChange,
     SkillShare,
 )
-from artifex.evolution.service import JobEvolutionService
 
 __all__ = [
     "ANALYSIS_VERSION",
+    "CapabilityEvolutionConfig",
+    "CapabilityProfileAnalysis",
     "DEFAULT_EMERGENCE_SHARE",
+    "DEFAULT_FALSE_DISCOVERY_RATE",
+    "DEFAULT_MIN_SHARE_CHANGE",
+    "DEFAULT_MIN_WINDOW_POSTINGS",
     "DEFAULT_PRESENCE_SHARE",
     "DEFAULT_Z_CRITICAL",
     "EvolutionAnalysisResult",
-    "JobEvolutionService",
     "JobSkillTimeline",
+    "PostingObservation",
+    "ProfileItemCandidate",
     "SkillChange",
     "SkillShare",
+    "analyze_role_capabilities",
     "diff_skill_profile",
 ]

@@ -61,9 +61,6 @@ jobs:
         env:
           ARTIFEX_RUN_POSTGRES_INTEGRATION: "1"
           ARTIFEX_ENV: test
-          ARTIFEX_LLM_BASE_URL: http://example.invalid/v1
-          ARTIFEX_LLM_API_KEY: test
-          ARTIFEX_LLM_MODEL: test
           ARTIFEX_NEO4J_USER: test
           ARTIFEX_NEO4J_PASSWORD: test
           ARTIFEX_NEO4J_DB: test

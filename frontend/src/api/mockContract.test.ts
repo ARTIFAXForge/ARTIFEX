@@ -886,6 +886,149 @@ test('preview API keeps write, list, detail and child-item state aligned', async
   assert.ok(relTypes.has('PREFERS'))
 })
 
+test('preview soft-deletes run histories and serves discovery records', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+
+  const before = await businessRequest<{
+    items: Array<{ task_id: string }>
+    total: number
+  }>(baseUrl, '/imports', auth)
+  assert.ok(before.payload.data.total > 0)
+  const hiddenTaskId = before.payload.data.items[0]?.task_id
+  assert.ok(hiddenTaskId)
+
+  const cleared = await businessRequest<{
+    deleted_count: number
+    deleted_at: string
+  }>(baseUrl, '/imports', auth, { method: 'DELETE' })
+  assert.equal(cleared.response.status, 200)
+  assert.equal(cleared.payload.data.deleted_count, before.payload.data.total)
+  assert.ok(Number.isFinite(Date.parse(cleared.payload.data.deleted_at)))
+
+  const after = await businessRequest<{ items: unknown[]; total: number }>(
+    baseUrl,
+    '/imports',
+    auth,
+  )
+  assert.equal(after.payload.data.total, 0)
+  assert.deepEqual(after.payload.data.items, [])
+
+  const hiddenDetail = await businessRequest<unknown>(
+    baseUrl,
+    `/imports/${hiddenTaskId}`,
+    auth,
+  )
+  assert.equal(hiddenDetail.response.status, 404)
+
+  const extractionPage = await businessRequest<{
+    items: Array<{
+      extraction_id: string
+      job_name: string
+      source_name: string
+      status: string
+    }>
+    total: number
+  }>(baseUrl, '/extraction-runs?status=failed&keyword=%E7%A4%BA%E4%BE%8B', auth)
+  assert.equal(extractionPage.response.status, 200)
+  assert.equal(extractionPage.payload.data.total, 1)
+  assert.equal(extractionPage.payload.data.items[0]?.status, 'failed')
+  assert.match(extractionPage.payload.data.items[0]?.source_name ?? '', /示例/)
+
+  const clearedExtractions = await businessRequest<{
+    deleted_count: number
+    deleted_at: string
+  }>(baseUrl, '/extraction-runs', auth, { method: 'DELETE' })
+  assert.equal(clearedExtractions.response.status, 200)
+  assert.ok(clearedExtractions.payload.data.deleted_count > 0)
+
+  const extractionAfter = await businessRequest<{ items: unknown[]; total: number }>(
+    baseUrl,
+    '/extraction-runs',
+    auth,
+  )
+  assert.equal(extractionAfter.payload.data.total, 0)
+
+  const discoveryPage = await businessRequest<{
+    items: Array<{ candidate_id: string; job_title: string; status: string }>
+    total: number
+  }>(baseUrl, '/discovery-records?status=pending_review&keyword=AI', auth)
+  assert.equal(discoveryPage.response.status, 200)
+  assert.equal(discoveryPage.payload.data.total, 1)
+  assert.equal(discoveryPage.payload.data.items[0]?.status, 'pending_review')
+  assert.match(discoveryPage.payload.data.items[0]?.job_title ?? '', /AI/)
+
+  const discoveryRunPage = await businessRequest<{
+    items: Array<Record<string, unknown>>
+    total: number
+  }>(baseUrl, '/discovery-runs', auth)
+  assert.equal(discoveryRunPage.response.status, 200)
+  assert.ok(discoveryRunPage.payload.data.total > 0)
+  const discoveryRun = discoveryRunPage.payload.data.items[0]
+  assert.equal(typeof discoveryRun?.source_name, 'string')
+  assert.equal(typeof discoveryRun?.duration_ms, 'number')
+  assert.equal('run_id' in (discoveryRun ?? {}), false)
+  assert.equal('source_id' in (discoveryRun ?? {}), false)
+  assert.equal('job_id' in (discoveryRun ?? {}), false)
+})
+
+test('preview discovery import batch defaults to zero and imports only selected items', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+
+  const list = await businessRequest<{
+    items: Array<{
+      task_id: string
+      origin: string
+      review_status: string
+      accepted_count: number
+      pending_count: number
+    }>
+  }>(baseUrl, '/imports', auth)
+  const batch = list.payload.data.items.find(
+    (task) => task.origin === 'discovery' && task.review_status === 'pending',
+  )
+  assert.ok(batch)
+  assert.equal(batch.accepted_count, 0)
+  assert.equal(batch.pending_count, 3)
+
+  const before = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
+  assert.equal(before.payload.data.items.length, 3)
+  assert.ok(
+    before.payload.data.items.every((item) => item.status === 'pending_review'),
+  )
+
+  const selectedItemId = before.payload.data.items[1]?.item_id
+  assert.ok(selectedItemId)
+  const reviewed = await businessRequest<{
+    selected_count: number
+    rejected_count: number
+    review_status: string
+  }>(baseUrl, `/imports/${batch.task_id}/review`, auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      decision: 'approve',
+      selected_item_ids: [selectedItemId],
+    }),
+  })
+  assert.equal(reviewed.response.status, 200)
+  assert.equal(reviewed.payload.data.selected_count, 1)
+  assert.equal(reviewed.payload.data.rejected_count, 2)
+  assert.equal(reviewed.payload.data.review_status, 'approved')
+
+  const after = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
+  assert.deepEqual(
+    after.payload.data.items.map((item) => item.status),
+    ['rejected', 'succeeded', 'rejected'],
+  )
+})
+
 test('preview job evidence quality is workspace scoped and preserves auditable evidence', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())

@@ -313,6 +313,62 @@ def test_resolver_requires_context_for_ability_suffix() -> None:
     assert sales_decision.reason == "ability_changes_skill_scope"
 
 
+@pytest.mark.parametrize(
+    ("left", "right", "category"),
+    (
+        ("业务建模", "业务建模能力", "quantitative_methods"),
+        ("IRDrop仿真", "IRDrop仿真分析", "hardware_automation"),
+        ("Gerber文件", "Gerber文件处理", "digital_tools"),
+        ("8D", "8D问题解决法", "quality_safety"),
+    ),
+)
+def test_resolver_merges_context_aligned_concept_wrappers(
+    left: str,
+    right: str,
+    category: str,
+) -> None:
+    fields = ("shared_job_field",)
+    profiles = [
+        make_profile(
+            left,
+            skill_id="skill_left",
+            category=category,
+            fields=fields,
+            job_prefix="left",
+        ),
+        make_profile(
+            right,
+            skill_id="skill_right",
+            category=category,
+            fields=fields,
+            job_prefix="right",
+        ),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_left", "skill_right")
+
+    assert decision is not None
+    assert decision.relation == SkillRelation.EXACT
+    assert decision.reason == "contextual_wrapper_with_aligned_sense"
+    assert plan.clusters[0].member_skill_ids == {"skill_left", "skill_right"}
+
+
+def test_resolver_keeps_contextual_wrapper_without_observations_unmerged() -> None:
+    profiles = [
+        make_profile("业务建模", skill_id="skill_base"),
+        make_profile("业务建模能力", skill_id="skill_wrapper"),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_base", "skill_wrapper")
+
+    assert plan.clusters == ()
+    assert decision is not None
+    assert decision.relation == SkillRelation.ABSTAIN
+    assert decision.reason == "contextual_wrapper_without_aligned_sense"
+
+
 def test_resolver_rejects_repeated_distinct_cooccurrence_before_alias_rule() -> None:
     shared_jobs = ("software_engineering",) * 3
     profiles = [

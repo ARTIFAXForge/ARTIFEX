@@ -327,7 +327,7 @@ describe('agent timeline events', () => {
   })
 
   it('shows an unknown event type rather than dropping it', () => {
-    assert.equal(getAgentEventLabel('run.tool_called'), 'run.tool_called')
+    assert.equal(getAgentEventLabel('run.future_event'), 'run.future_event')
   })
 
   it('surfaces a reason from the event payload when present', () => {

@@ -14,6 +14,7 @@ import yaml
 from artifex.api.routers.extractions import (
     _parse_if_match,
     get_current_extraction,
+    get_current_extraction_evidence,
     get_extraction_revision,
     list_extraction_revisions,
     restore_extraction_revision,
@@ -23,6 +24,7 @@ from artifex.api.schemas.extraction import (
     ExtractionMutationRequest,
     ExtractionRestoreRequest,
 )
+from artifex.extraction.revisions import build_diff
 from artifex.models.extraction import ExtractionRevision
 from artifex.ontology.extraction_revision import (
     ExtractionMutationResult,
@@ -101,6 +103,7 @@ def _request() -> MagicMock:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
+        ("0", 0),
         ("1", 1),
         ('"7"', 7),
         ('W/"9"', 9),
@@ -119,7 +122,6 @@ def test_parse_if_match_accepts_complete_revision_tags(
     [
         None,
         "",
-        "0",
         "01",
         '"1',
         '1"',
@@ -168,7 +170,60 @@ def test_get_current_extraction_returns_etag_and_snapshot() -> None:
     assert json.loads(missing.body)["error"]["code"] == "EXTRACTION_NOT_FOUND"
 
 
-@pytest.mark.parametrize("if_match", [None, '"1', "W/1", "0"])
+def test_get_current_extraction_rebuilds_compact_summary_for_legacy_rows() -> None:
+    before = _payload()
+    after = _payload()
+    after["title"] = "Python 工程师2"
+    revision = _revision()
+    revision.diff_from_parent = build_diff(before, after)
+    revision.diff_summary = "旧版摘要包含完整结构化对象"
+    service = MagicMock(spec=ExtractionRevisionService)
+    service.get_current = AsyncMock(return_value=revision)
+
+    response = asyncio.run(get_current_extraction("job_1", service))
+
+    body = json.loads(response.body)
+    assert body["data"]["diff_summary"] == (
+        "岗位名称由“Python 工程师”修改为“Python 工程师2”。"
+    )
+
+
+def test_get_current_extraction_evidence_returns_claim_to_original_mapping() -> None:
+    service = MagicMock(spec=ExtractionRevisionService)
+    service.get_current_evidence_claims = AsyncMock(
+        return_value=[
+            {
+                "claim_type": "title",
+                "text": "Python 工程师",
+                "requirement_type": None,
+                "evidence": [
+                    {
+                        "evidence_id": "ev_1",
+                        "segment_id": "seg_title",
+                        "text_span": "Python 工程师",
+                        "source_text": "招聘岗位：Python 工程师",
+                    }
+                ],
+            }
+        ]
+    )
+
+    response = asyncio.run(get_current_extraction_evidence("job_1", service))
+
+    assert response["data"]["claims"][0]["claim_type"] == "title"
+    assert response["data"]["claims"][0]["evidence"][0]["source_text"] == (
+        "招聘岗位：Python 工程师"
+    )
+
+    service.get_current_evidence_claims = AsyncMock(
+        side_effect=ExtractionNotFoundError("job_1")
+    )
+    missing = asyncio.run(get_current_extraction_evidence("job_1", service))
+    assert missing.status_code == 404
+    assert json.loads(missing.body)["error"]["code"] == "EXTRACTION_NOT_FOUND"
+
+
+@pytest.mark.parametrize("if_match", [None, '"1', "W/1"])
 def test_update_extraction_requires_valid_if_match_without_calling_service(
     if_match: str | None,
 ) -> None:

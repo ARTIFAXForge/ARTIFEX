@@ -1,0 +1,971 @@
+from __future__ import annotations
+
+import asyncio
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+import json
+import os
+import socket
+from typing import Any
+from uuid import uuid4
+
+from bs4 import BeautifulSoup
+from loguru import logger
+
+from artifex.cleaning import JobPostingCleaner
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.settings import Settings
+from artifex.ingestion.import_service import (
+    DiscoveryImportPreparationError,
+    ImportService,
+    RawJobPostingCommand,
+)
+from artifex.ingestion.source_discovery.identity import build_source_job_identity
+from artifex.ingestion.source_discovery.parser import CrawlExecutor, initial_page_state
+from artifex.ingestion.source_discovery.profiles import (
+    CrawlProfileSpec,
+    EndpointProfile,
+)
+from artifex.ingestion.source_discovery.profiler import (
+    SourceProfileError,
+    SourceProfiler,
+)
+from artifex.models.data_source import DataSourceStatus
+from artifex.models.outbox import OutboxEventType
+from artifex.models.source_discovery import CandidateStatus, CrawlRunType
+from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.source_discovery import (
+    CandidateClaim,
+    CheckpointRecord,
+    CrawlRunClaim,
+    DiscoveryRunContext,
+    EndpointRecord,
+    ObservedCandidate,
+    PagePersistenceResult,
+    SourceDiscoveryRepository,
+)
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
+from artifex.websearch import (
+    InvalidWebUrlError,
+    SSRFBlockedError,
+    WebCrawlRequest,
+    WebFetchError,
+    WebSearchService,
+)
+
+
+class CandidateProcessingError(RuntimeError):
+    def __init__(self, code: str, message: str, *, retryable: bool) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+
+
+class SourceDiscoveryWorker:
+    """Run discovery, package review batches, and stage human-selected candidates."""
+
+    def __init__(
+        self,
+        session_factory: AsyncSessionFactory,
+        profiler: SourceProfiler,
+        executor: CrawlExecutor,
+        web_search: WebSearchService,
+        cleaner: JobPostingCleaner,
+        settings: Settings,
+        *,
+        worker_id: str | None = None,
+    ) -> None:
+        self._session_factory = session_factory
+        self._profiler = profiler
+        self._executor = executor
+        self._web_search = web_search
+        self._cleaner = cleaner
+        self._poll_interval = settings.source_discovery_poll_interval_seconds
+        self._lease_duration = timedelta(
+            seconds=settings.source_discovery_lease_seconds
+        )
+        self._lease_renew_interval = (
+            settings.source_discovery_lease_renew_interval_seconds
+        )
+        self._max_candidate_attempts = settings.source_discovery_max_candidate_attempts
+        self._retry_base = timedelta(
+            seconds=settings.source_discovery_retry_base_seconds
+        )
+        self._import_check_after = timedelta(
+            seconds=settings.source_discovery_import_check_seconds
+        )
+        self._schedule_batch_size = settings.source_discovery_schedule_batch_size
+        self._worker_id = worker_id or (
+            f"{socket.gethostname()}:{os.getpid()}:source-discovery:{uuid4().hex[:8]}"
+        )
+        self._stop_event = asyncio.Event()
+        self._prefer_candidate = False
+
+    async def run(self) -> None:
+        logger.info("Source discovery worker started: worker_id={}", self._worker_id)
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    processed = await self.run_once()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Source discovery worker iteration failed")
+                    processed = False
+                if not processed:
+                    await wait_for_event(self._stop_event, timeout=self._poll_interval)
+        finally:
+            logger.info("Source discovery worker stopped")
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    async def run_once(self) -> bool:
+        await self._schedule_due_runs()
+        packaged = await self._package_discovered_candidates()
+        self._prefer_candidate = not self._prefer_candidate
+        if self._prefer_candidate:
+            candidate = await self._claim_candidate()
+            if candidate is not None:
+                await self._process_candidate_with_lease(candidate)
+                return True
+        run_claim = await self._claim_run()
+        if run_claim is not None:
+            await self._process_run_with_lease(run_claim)
+            return True
+        candidate = await self._claim_candidate()
+        if candidate is not None:
+            await self._process_candidate_with_lease(candidate)
+            return True
+        return packaged > 0
+
+    async def _schedule_due_runs(self) -> None:
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            try:
+                await SourceDiscoveryRepository(session).schedule_due_runs(
+                    now=datetime.now(UTC),
+                    limit=self._schedule_batch_size,
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _package_discovered_candidates(self) -> int:
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            try:
+                task_ids = await SourceDiscoveryRepository(
+                    session
+                ).package_discovered_candidates(now=datetime.now(UTC))
+                await session.commit()
+                return len(task_ids)
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _claim_run(self) -> CrawlRunClaim | None:
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            try:
+                now = datetime.now(UTC)
+                claim = await SourceDiscoveryRepository(session).claim_next_run(
+                    worker_id=self._worker_id,
+                    now=now,
+                    locked_until=now + self._lease_duration,
+                )
+                await session.commit()
+                return claim
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _claim_candidate(self) -> CandidateClaim | None:
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            try:
+                now = datetime.now(UTC)
+                claim = await SourceDiscoveryRepository(session).claim_next_candidate(
+                    worker_id=self._worker_id,
+                    now=now,
+                    locked_until=now + self._lease_duration,
+                    max_attempts=self._max_candidate_attempts,
+                )
+                await session.commit()
+                return claim
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _process_run_with_lease(self, claim: CrawlRunClaim) -> None:
+        heartbeat = asyncio.create_task(
+            self._maintain_run_lease(claim),
+            name=f"source-discovery-run-lease-{claim.run_id}",
+        )
+        context: DiscoveryRunContext | None = None
+        try:
+            context = await self._load_run_context(claim)
+            if context is None:
+                raise RuntimeError("发现运行上下文不存在")
+            if claim.run_type in {
+                CrawlRunType.PROBE.value,
+                CrawlRunType.REPROFILE.value,
+            }:
+                await self._profile_source(claim, context)
+            else:
+                await self._discover_source(claim, context)
+        except asyncio.CancelledError:
+            await cancel_and_wait(heartbeat)
+            await self._shield_cleanup(self._release_run(claim))
+            raise
+        except SourceProfileError as error:
+            await cancel_and_wait(heartbeat)
+            source_status = _source_status(error.source_status)
+            if context is not None and context.active_profile_id is not None:
+                # The previous active Profile remains usable when a new
+                # probe, generation, or replay fails.
+                source_status = DataSourceStatus.DEGRADED
+            await self._fail_run(
+                claim,
+                error,
+                source_status=source_status,
+            )
+        except Exception as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_run(claim, error)
+        else:
+            await cancel_and_wait(heartbeat)
+
+    async def _load_run_context(
+        self, claim: CrawlRunClaim
+    ) -> DiscoveryRunContext | None:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            context = await SourceDiscoveryRepository(session).load_run_context(claim)
+            await session.rollback()
+            return context
+
+    async def _profile_source(
+        self,
+        claim: CrawlRunClaim,
+        context: DiscoveryRunContext,
+    ) -> None:
+        generated = await self._profiler.generate(context)
+        now = datetime.now(UTC)
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                repository = SourceDiscoveryRepository(session)
+                profile_id = await repository.save_active_profile(
+                    claim,
+                    profile_json=generated.profile.model_dump(mode="json"),
+                    confidence=generated.confidence,
+                    report_json=generated.report,
+                    active_endpoint_ids=generated.active_endpoint_ids,
+                    now=now,
+                    created_by=generated.created_by,
+                )
+                completed = await repository.complete_run(
+                    claim,
+                    now=now,
+                    stats_json={
+                        "profile_id": profile_id,
+                        "active_endpoint_ids": list(generated.active_endpoint_ids),
+                    },
+                )
+                if not completed:
+                    await session.rollback()
+                    return
+                outbox = OutboxRepository(session)
+                outbox.enqueue(
+                    event_type=OutboxEventType.SOURCE_PROFILE_ACTIVATED,
+                    aggregate_type="data_source",
+                    aggregate_id=claim.source_id,
+                    payload={
+                        "source_id": claim.source_id,
+                        "profile_id": profile_id,
+                        "crawl_run_id": claim.run_id,
+                    },
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _discover_source(
+        self,
+        claim: CrawlRunClaim,
+        context: DiscoveryRunContext,
+    ) -> None:
+        if context.profile_json is None or context.active_profile_id is None:
+            raise RuntimeError("发现运行没有可回放的 Crawl Profile")
+        spec = CrawlProfileSpec.model_validate(context.profile_json)
+        profile_by_endpoint = {
+            profile.endpoint_id: profile for profile in spec.endpoints
+        }
+        checkpoint_by_endpoint = {
+            checkpoint.endpoint_id: checkpoint for checkpoint in context.checkpoints
+        }
+        stats: dict[str, Any] = {"endpoints": []}
+        succeeded_endpoints = 0
+        for endpoint in context.endpoints:
+            profile = profile_by_endpoint.get(endpoint.endpoint_id)
+            if profile is None:
+                stats["endpoints"].append(
+                    {
+                        "endpoint_id": endpoint.endpoint_id,
+                        "status": "profile_missing",
+                    }
+                )
+                continue
+            endpoint_stats = await self._discover_endpoint(
+                claim,
+                context,
+                endpoint,
+                profile,
+                profile_id=context.active_profile_id,
+                checkpoint=checkpoint_by_endpoint.get(endpoint.endpoint_id),
+            )
+            stats["endpoints"].append(endpoint_stats)
+            succeeded_endpoints += 1
+        if succeeded_endpoints == 0:
+            raise RuntimeError("没有任何启用入口可由当前 Crawl Profile 回放")
+        now = datetime.now(UTC)
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                repository = SourceDiscoveryRepository(session)
+                completed = await repository.complete_run(
+                    claim,
+                    now=now,
+                    stats_json=stats,
+                )
+                if not completed:
+                    await session.rollback()
+                    return
+                OutboxRepository(session).enqueue(
+                    event_type=OutboxEventType.SOURCE_DISCOVERY_COMPLETED,
+                    aggregate_type="crawl_run",
+                    aggregate_id=claim.run_id,
+                    payload={
+                        "source_id": claim.source_id,
+                        "crawl_run_id": claim.run_id,
+                        "run_type": claim.run_type,
+                    },
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _discover_endpoint(
+        self,
+        claim: CrawlRunClaim,
+        context: DiscoveryRunContext,
+        endpoint: EndpointRecord,
+        profile: EndpointProfile,
+        *,
+        profile_id: str,
+        checkpoint: CheckpointRecord | None,
+    ) -> dict[str, Any]:
+        previous_checkpoint = checkpoint.checkpoint_json if checkpoint else {}
+        state = initial_page_state(profile, previous_checkpoint)
+        seen_states: set[tuple[str, int, str | None]] = set()
+        known_page_streak = 0
+        previous_boundary = _optional_str(
+            previous_checkpoint.get("last_boundary_job_key")
+        )
+        boundary_observed = previous_boundary is None
+        head_job_keys: list[str] = []
+        raw_cursor_states = previous_checkpoint.get("cursor_states")
+        cursor_states = (
+            [str(item) for item in raw_cursor_states if isinstance(item, str)]
+            if isinstance(raw_cursor_states, list)
+            else []
+        )
+        pages = 0
+        items = 0
+        invalid_items = 0
+        maximum_pages = _maximum_pages(claim.run_type, profile)
+        while state is not None and pages < maximum_pages:
+            state_key = (state.url, state.page_no, state.cursor_token)
+            if state_key in seen_states:
+                break
+            seen_states.add(state_key)
+            page = await self._executor.fetch(
+                profile,
+                state,
+                allowed_domains=context.allowed_domains,
+            )
+            observations: list[ObservedCandidate] = []
+            for item in page.items:
+                try:
+                    identity = build_source_job_identity(
+                        source_id=context.source_id,
+                        endpoint_id=endpoint.endpoint_id,
+                        external_job_id=item.external_job_id,
+                        detail_url=item.detail_url,
+                        api_resource_url=item.api_resource_url,
+                        title=item.title,
+                        location=item.location,
+                    )
+                except ValueError:
+                    invalid_items += 1
+                    continue
+                observations.append(
+                    ObservedCandidate(
+                        source_job_key=identity.source_job_key,
+                        identity_kind=identity.kind,
+                        external_job_id=item.external_job_id,
+                        detail_url=item.detail_url,
+                        canonical_url=item.canonical_url,
+                        api_resource_url=item.api_resource_url,
+                        title=item.title,
+                        location=item.location,
+                        date_posted=item.date_posted,
+                        description=item.description,
+                        listing_url=item.listing_url,
+                        page_no=item.page_no,
+                        cursor_token=item.cursor_token,
+                        item_index=item.item_index,
+                        scope_json=endpoint.scope_json,
+                        page_param=profile.pagination.page_param,
+                        cursor_param=profile.pagination.cursor_param,
+                    )
+                )
+            if pages == 0:
+                head_job_keys = [
+                    observation.source_job_key for observation in observations[:50]
+                ]
+            if profile.pagination.type == "cursor":
+                cursor_states.append(state.cursor_token or "")
+                cursor_states = cursor_states[-100:]
+            next_cursor = (
+                page.next_state.cursor_token if page.next_state is not None else None
+            )
+            persistence = await self._persist_page(
+                claim,
+                endpoint,
+                profile_id=profile_id,
+                observations=observations,
+                fetched_at=datetime.now(UTC),
+                checkpoint_type=_checkpoint_type(profile),
+                checkpoint_json={
+                    "url": page.fetched_url,
+                    "page_no": page.page_no,
+                    "cursor_token": page.cursor_token,
+                    "etag": page.response_etag,
+                    "last_modified": page.response_last_modified,
+                    "last_scanned_page": page.page_no,
+                    "last_head_job_keys": head_job_keys,
+                    "last_boundary_job_key": (
+                        head_job_keys[-1] if head_job_keys else previous_boundary
+                    ),
+                    "cursor_states": cursor_states,
+                    "next_cursor_token": next_cursor,
+                },
+                boundary_job_key=previous_boundary,
+                full_scan=claim.run_type == CrawlRunType.FULL.value,
+            )
+            pages += 1
+            items += len(observations)
+            boundary_observed = boundary_observed or persistence.boundary_observed
+            if observations and persistence.known_count == len(observations):
+                known_page_streak += 1
+            else:
+                known_page_streak = 0
+            if not observations or page.next_state is None:
+                break
+            if (
+                claim.run_type == CrawlRunType.INCREMENTAL.value
+                and pages >= profile.incremental.minimum_pages
+                and known_page_streak >= profile.incremental.stop_after_known_pages
+                and boundary_observed
+            ):
+                break
+            state = page.next_state
+        return {
+            "endpoint_id": endpoint.endpoint_id,
+            "status": "succeeded",
+            "pages": pages,
+            "items": items,
+            "invalid_items": invalid_items,
+            "boundary_observed": boundary_observed,
+            "maximum_pages": maximum_pages,
+            "stopped_by_known_streak": (
+                claim.run_type == CrawlRunType.INCREMENTAL.value
+                and known_page_streak >= profile.incremental.stop_after_known_pages
+            ),
+        }
+
+    async def _persist_page(
+        self,
+        claim: CrawlRunClaim,
+        endpoint: EndpointRecord,
+        *,
+        profile_id: str,
+        observations: list[ObservedCandidate],
+        fetched_at: datetime,
+        checkpoint_type: str,
+        checkpoint_json: dict[str, Any],
+        boundary_job_key: str | None,
+        full_scan: bool,
+    ) -> PagePersistenceResult:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                result = await SourceDiscoveryRepository(
+                    session
+                ).persist_discovery_page(
+                    claim=claim,
+                    endpoint=endpoint,
+                    profile_id=profile_id,
+                    observations=observations,
+                    fetched_at=fetched_at,
+                    checkpoint_type=checkpoint_type,
+                    checkpoint_json=checkpoint_json,
+                    boundary_job_key=boundary_job_key,
+                    full_scan=full_scan,
+                )
+                outbox = OutboxRepository(session)
+                for candidate_id in result.new_candidate_ids:
+                    outbox.enqueue(
+                        event_type=OutboxEventType.JOB_CANDIDATE_DISCOVERED,
+                        aggregate_type="job_candidate",
+                        aggregate_id=candidate_id,
+                        payload={
+                            "candidate_id": candidate_id,
+                            "source_id": claim.source_id,
+                            "crawl_run_id": claim.run_id,
+                            "endpoint_id": endpoint.endpoint_id,
+                        },
+                    )
+                await session.commit()
+                return result
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _process_candidate_with_lease(self, claim: CandidateClaim) -> None:
+        heartbeat = asyncio.create_task(
+            self._maintain_candidate_lease(claim),
+            name=f"source-candidate-lease-{claim.candidate_id}",
+        )
+        try:
+            if claim.previous_status == CandidateStatus.QUEUED.value:
+                await self._reconcile_candidate_import(claim)
+            else:
+                await self._queue_candidate_import(claim)
+        except asyncio.CancelledError:
+            await cancel_and_wait(heartbeat)
+            await self._shield_cleanup(self._release_candidate(claim))
+            raise
+        except CandidateProcessingError as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_candidate(claim, error, retryable=error.retryable)
+        except DiscoveryImportPreparationError as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_candidate(claim, error, retryable=False)
+        except WebFetchError as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_candidate(claim, error, retryable=error.retryable)
+        except (InvalidWebUrlError, SSRFBlockedError) as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_candidate(claim, error, retryable=False)
+        except Exception as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_candidate(claim, error, retryable=True)
+        else:
+            await cancel_and_wait(heartbeat)
+
+    async def _queue_candidate_import(self, claim: CandidateClaim) -> None:
+        if claim.import_task_id is None:
+            raise CandidateProcessingError(
+                "DISCOVERY_IMPORT_TASK_MISSING",
+                "人工已选择的候选岗位没有关联导入任务",
+                retryable=False,
+            )
+        raw_text, source_url, title = await self._candidate_content(claim)
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                await ImportService(
+                    ImportTaskRepository(session),
+                    session,
+                    self._cleaner,
+                ).stage_discovered_candidate_in_transaction(
+                    task_id=claim.import_task_id,
+                    candidate_id=claim.candidate_id,
+                    command=RawJobPostingCommand(
+                        external_id=claim.source_job_key,
+                        title=title,
+                        company=None,
+                        location=claim.location,
+                        raw_text=raw_text,
+                        url=source_url,
+                        published_at=claim.date_posted,
+                    )
+                )
+                queued = await SourceDiscoveryRepository(
+                    session
+                ).queue_candidate_import(
+                    claim,
+                    import_task_id=claim.import_task_id,
+                    now=datetime.now(UTC),
+                    check_after=self._import_check_after,
+                )
+                if not queued:
+                    await session.rollback()
+                    return
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _candidate_content(
+        self, claim: CandidateClaim
+    ) -> tuple[str, str | None, str]:
+        description = _optional_str(claim.discovery_context_json.get("description"))
+        if description is not None and len(description.strip()) >= 100:
+            return description, claim.detail_url, claim.title or claim.source_name
+        target_url = claim.detail_url or _optional_str(
+            claim.discovery_context_json.get("api_resource_url")
+        )
+        if target_url is None:
+            raise CandidateProcessingError(
+                "CANDIDATE_DETAIL_MISSING",
+                "新岗位候选没有可抓取的详情 URL 或 API 资源 URL",
+                retryable=False,
+            )
+        endpoint_profile = _candidate_endpoint_profile(claim)
+        render_javascript = (
+            endpoint_profile.detail.fetch_mode == "browser"
+            if endpoint_profile is not None
+            else True
+        )
+        content_selector = (
+            endpoint_profile.detail.content_selector
+            if endpoint_profile is not None
+            else None
+        )
+        response = await self._web_search.crawl_page(
+            WebCrawlRequest(
+                url=target_url,
+                render_javascript=render_javascript,
+                wait_for_selector=content_selector,
+                wait_for_min_text_chars=(
+                    300 if render_javascript and content_selector is None else None
+                ),
+                check_robots_txt=True,
+                allowed_ports=frozenset({80, 443}),
+                max_response_bytes=5 * 1024 * 1024,
+                total_timeout_seconds=20,
+            ),
+            allowed_domains=claim.allowed_domains,
+        )
+        if not 200 <= response.status_code < 300:
+            raise WebFetchError(
+                f"岗位详情返回 HTTP {response.status_code}",
+                code=f"HTTP_{response.status_code}",
+                retryable=response.status_code == 429
+                or 500 <= response.status_code <= 599,
+                status_code=response.status_code,
+            )
+        body = response.content.decode("utf-8", errors="replace")
+        raw_text = _extract_detail_text(
+            body,
+            content_type=response.content_type,
+            selector=content_selector,
+        )
+        if not raw_text:
+            raise CandidateProcessingError(
+                "CANDIDATE_DETAIL_EMPTY",
+                "岗位详情抓取后没有可导入文本",
+                retryable=True,
+            )
+        title = claim.title or _html_title(body) or claim.source_name
+        return raw_text, response.final_url, title
+
+    async def _reconcile_candidate_import(self, claim: CandidateClaim) -> None:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                repository = SourceDiscoveryRepository(session)
+                outcome = await repository.candidate_import_outcome(claim)
+                now = datetime.now(UTC)
+                if outcome.status == "pending":
+                    await repository.defer_queued_candidate(
+                        claim,
+                        now=now,
+                        check_after=self._import_check_after,
+                    )
+                elif outcome.status == "succeeded" and outcome.job_id is not None:
+                    finalized = await repository.finalize_candidate(
+                        claim,
+                        job_id=outcome.job_id,
+                        now=now,
+                    )
+                    if finalized is not None:
+                        binding_id, locator_ids = finalized
+                        outbox = OutboxRepository(session)
+                        for locator_id in locator_ids:
+                            outbox.enqueue(
+                                event_type=OutboxEventType.JOB_LOCATOR_CREATED,
+                                aggregate_type="job_source_binding",
+                                aggregate_id=binding_id,
+                                payload={
+                                    "job_id": outcome.job_id,
+                                    "binding_id": binding_id,
+                                    "locator_id": locator_id,
+                                    "source_id": claim.source_id,
+                                },
+                            )
+                elif outcome.status == "failed":
+                    raise CandidateProcessingError(
+                        outcome.error_code or "CANDIDATE_IMPORT_FAILED",
+                        outcome.error_message or "现有岗位导入任务失败",
+                        retryable=False,
+                    )
+                else:
+                    raise CandidateProcessingError(
+                        "CANDIDATE_IMPORT_MISSING",
+                        "候选岗位关联的导入任务或落库结果不存在",
+                        # Task and candidate are linked in one transaction. If
+                        # that durable row is now missing, polling cannot heal
+                        # it and must not leave the candidate queued forever.
+                        retryable=False,
+                    )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _fail_run(
+        self,
+        claim: CrawlRunClaim,
+        error: BaseException,
+        *,
+        source_status: DataSourceStatus = DataSourceStatus.DEGRADED,
+    ) -> None:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                failed = await SourceDiscoveryRepository(session).fail_run(
+                    claim,
+                    now=datetime.now(UTC),
+                    error=error,
+                    source_status=source_status,
+                )
+                if failed:
+                    OutboxRepository(session).enqueue(
+                        event_type=OutboxEventType.SOURCE_DEGRADED,
+                        aggregate_type="data_source",
+                        aggregate_id=claim.source_id,
+                        payload={
+                            "source_id": claim.source_id,
+                            "crawl_run_id": claim.run_id,
+                            "error_type": type(error).__name__,
+                        },
+                    )
+                    await session.commit()
+                else:
+                    await session.rollback()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _fail_candidate(
+        self,
+        claim: CandidateClaim,
+        error: BaseException,
+        *,
+        retryable: bool,
+    ) -> None:
+        multiplier = 2 ** max(claim.attempt_count - 1, 0)
+        retry_after = min(
+            self._retry_base * multiplier,
+            timedelta(hours=1),
+        )
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                await SourceDiscoveryRepository(session).fail_candidate(
+                    claim,
+                    now=datetime.now(UTC),
+                    error=error,
+                    retryable=retryable,
+                    retry_after=retry_after,
+                    max_attempts=self._max_candidate_attempts,
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _maintain_run_lease(self, claim: CrawlRunClaim) -> None:
+        while True:
+            await asyncio.sleep(self._lease_renew_interval)
+            async with self._session_factory() as session:
+                set_workspace_scope(session, claim.workspace_id)
+                try:
+                    now = datetime.now(UTC)
+                    renewed = await SourceDiscoveryRepository(session).renew_run_claim(
+                        claim,
+                        now=now,
+                        locked_until=now + self._lease_duration,
+                    )
+                    await session.commit()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    await session.rollback()
+                    logger.exception(
+                        "Source discovery run lease renewal failed: run_id={}",
+                        claim.run_id,
+                    )
+                    continue
+            if not renewed:
+                return
+
+    async def _maintain_candidate_lease(self, claim: CandidateClaim) -> None:
+        while True:
+            await asyncio.sleep(self._lease_renew_interval)
+            async with self._session_factory() as session:
+                set_workspace_scope(session, claim.workspace_id)
+                try:
+                    now = datetime.now(UTC)
+                    renewed = await SourceDiscoveryRepository(
+                        session
+                    ).renew_candidate_claim(
+                        claim,
+                        now=now,
+                        locked_until=now + self._lease_duration,
+                    )
+                    await session.commit()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    await session.rollback()
+                    logger.exception(
+                        "Source candidate lease renewal failed: candidate_id={}",
+                        claim.candidate_id,
+                    )
+                    continue
+            if not renewed:
+                return
+
+    async def _release_run(self, claim: CrawlRunClaim) -> None:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                await SourceDiscoveryRepository(session).release_run_claim(
+                    claim,
+                    now=datetime.now(UTC),
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _release_candidate(self, claim: CandidateClaim) -> None:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                await SourceDiscoveryRepository(session).release_candidate_claim(
+                    claim,
+                    now=datetime.now(UTC),
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    @staticmethod
+    async def _shield_cleanup(cleanup: Any) -> None:
+        with suppress(TimeoutError):
+            await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+def _checkpoint_type(profile: EndpointProfile) -> str:
+    if profile.method == "sitemap":
+        return "sitemap"
+    if profile.pagination.type == "cursor":
+        return "cursor"
+    if profile.pagination.type in {"page_number", "next_link"}:
+        return "page"
+    return "none"
+
+
+def _maximum_pages(run_type: str, profile: EndpointProfile) -> int:
+    configured = profile.incremental.maximum_pages
+    if run_type == CrawlRunType.EXTENDED.value:
+        return min(configured, 20)
+    return configured
+
+
+def _candidate_endpoint_profile(claim: CandidateClaim) -> EndpointProfile | None:
+    if claim.profile_json is None:
+        return None
+    spec = CrawlProfileSpec.model_validate(claim.profile_json)
+    return next(
+        (
+            profile
+            for profile in spec.endpoints
+            if profile.endpoint_id == claim.endpoint_id
+        ),
+        None,
+    )
+
+
+def _extract_detail_text(
+    body: str,
+    *,
+    content_type: str | None,
+    selector: str | None,
+) -> str:
+    if "json" in (content_type or "").casefold() or body.lstrip().startswith(
+        ("{", "[")
+    ):
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError:
+            return body.strip()
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    soup = BeautifulSoup(body, "html.parser")
+    if selector:
+        selected = soup.select_one(selector)
+        if selected is not None:
+            soup = BeautifulSoup(str(selected), "html.parser")
+    for node in soup.find_all(["script", "style", "noscript", "nav", "footer"]):
+        node.decompose()
+    return "\n".join(
+        line for line in (part.strip() for part in soup.stripped_strings) if line
+    )
+
+
+def _html_title(body: str) -> str | None:
+    title = BeautifulSoup(body, "html.parser").title
+    if title is None:
+        return None
+    value = " ".join(title.get_text(" ", strip=True).split())
+    return value[:300] or None
+
+
+def _optional_str(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _source_status(value: str) -> DataSourceStatus:
+    try:
+        return DataSourceStatus(value)
+    except ValueError:
+        return DataSourceStatus.DEGRADED
+
+
+__all__ = ["CandidateProcessingError", "SourceDiscoveryWorker"]

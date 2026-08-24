@@ -6,8 +6,12 @@ from pydantic import SecretStr
 import pytest
 from qdrant_client import AsyncQdrantClient
 
-from artifex.core.health import HealthCheckService, format_health_report
-from artifex.core.settings import Settings
+from artifex.core.health import (
+    LLM_HEALTH_PROFILES,
+    HealthCheckService,
+    format_health_report,
+)
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.ioc.container import create_container
 from artifex.storage.qdrant import (
     QdrantClientManager,
@@ -19,10 +23,6 @@ from tests.fakes import FakeStructuredLLMRuntime
 def qdrant_settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "_env_file": None,
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": SecretStr("secret-key"),
-        "llm_model": "example-model",
-        "llm_thinking_enabled": None,
         "neo4j_user": "neo4j",
         "neo4j_password": SecretStr("neo4j-secret"),
         "neo4j_db": "neo4j",
@@ -41,12 +41,46 @@ def qdrant_settings(**overrides: object) -> Settings:
     return Settings(**values)
 
 
+class _SettingsWithHealthProfiles:
+    def __init__(
+        self,
+        settings: Settings,
+        profiles: dict[str, LLMProfileSettings],
+    ) -> None:
+        self._settings = settings
+        self._profiles = profiles
+
+    def llm_profile(self, scenario: str) -> LLMProfileSettings:
+        return self._profiles[scenario]
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._settings, name)
+
+
+def _health_settings(
+    *,
+    profiles: dict[str, LLMProfileSettings] | None = None,
+    **profile_overrides: object,
+) -> _SettingsWithHealthProfiles:
+    default_values: dict[str, object] = {
+        "base_url": "https://llm.example.com/v1",
+        "api_key": "secret-key",
+        "model": "test-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 0,
+        "temperature": 0.0,
+    }
+    default_values.update(profile_overrides)
+    default = LLMProfileSettings(**default_values)
+    return _SettingsWithHealthProfiles(
+        qdrant_settings(),
+        profiles or {scenario: default for scenario in LLM_HEALTH_PROFILES},
+    )
+
+
 @pytest.fixture
 def isolated_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     env = {
-        "ARTIFEX_LLM_BASE_URL": "https://llm.example.com/v1",
-        "ARTIFEX_LLM_API_KEY": "secret-key",
-        "ARTIFEX_LLM_MODEL": "example-model",
         "ARTIFEX_NEO4J_URI": "bolt://graph.internal:7687",
         "ARTIFEX_NEO4J_USER": "neo4j",
         "ARTIFEX_NEO4J_PASSWORD": "neo4j-secret",
@@ -350,41 +384,48 @@ def test_llm_health_check_reports_each_configured_profile() -> None:
             _llm_runtime,
             _settings,
         ) = _mock_health_service_dependencies()
-        settings = qdrant_settings(
-            agent_llm_model="agent-model",
-            job_llm_model="job-model",
-            resume_llm_model="resume-model",
-        )
+        profiles = {
+            scenario: LLMProfileSettings(
+                base_url="https://llm.example.com/v1",
+                api_key="secret-key",
+                model=f"{scenario}-model",
+                timeout_seconds=60.0,
+                max_retries=0,
+                temperature=0.0,
+            )
+            for scenario in LLM_HEALTH_PROFILES
+        }
+        settings = _health_settings(profiles=profiles)
         runtimes = {
-            "agent": FakeStructuredLLMRuntime(model_name="agent-model"),
-            "job": FakeStructuredLLMRuntime(model_name="job-model"),
-            "resume": FakeStructuredLLMRuntime(model_name="resume-model"),
+            scenario: FakeStructuredLLMRuntime(
+                model_name=f"{scenario}-model"
+            )
+            for scenario in LLM_HEALTH_PROFILES
         }
         service = HealthCheckService(
             session_factory=session_factory,
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             llm_runtimes=runtimes,
-            settings=settings,
+            settings=settings,  # type: ignore[arg-type]
         )
 
         report = await service.check_dependencies()
         llm = report["dependencies"]["llm"]
 
         assert report["status"] == "ok"
-        assert set(llm["profiles"]) == {"agent", "job", "resume"}
+        assert set(llm["profiles"]) == set(LLM_HEALTH_PROFILES)
         assert {
             profile: llm["profiles"][profile]["model"]
-            for profile in ("agent", "job", "resume")
+            for profile in LLM_HEALTH_PROFILES
         } == {
-            "agent": "agent-model",
-            "job": "job-model",
-            "resume": "resume-model",
+            scenario: f"{scenario}-model"
+            for scenario in LLM_HEALTH_PROFILES
         }
         formatted = format_health_report(report)
-        assert "llm.agent" in formatted
-        assert "llm.job" in formatted
-        assert "llm.resume" in formatted
+        assert "llm.agent_planner" in formatted
+        assert "llm.job_extraction" in formatted
+        assert "llm.resume_extraction" in formatted
         assert all(runtime.calls for runtime in runtimes.values())
 
         second_report = await service.check_dependencies()
@@ -403,21 +444,21 @@ def test_llm_health_check_marks_only_failed_profile_and_aggregate() -> None:
             _llm_runtime,
             _settings,
         ) = _mock_health_service_dependencies()
-        failed_runtime = FakeStructuredLLMRuntime(model_name="job-model")
+        failed_runtime = FakeStructuredLLMRuntime(model_name="job-extraction-model")
         failed_runtime.complete_text = AsyncMock(
             side_effect=ConnectionError("job provider refused"),
         )
         runtimes = {
-            "agent": FakeStructuredLLMRuntime(model_name="agent-model"),
-            "job": failed_runtime,
-            "resume": FakeStructuredLLMRuntime(model_name="resume-model"),
+            scenario: FakeStructuredLLMRuntime(model_name=f"{scenario}-model")
+            for scenario in LLM_HEALTH_PROFILES
         }
+        runtimes["job_extraction"] = failed_runtime
         service = HealthCheckService(
             session_factory=session_factory,
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             llm_runtimes=runtimes,
-            settings=qdrant_settings(),
+            settings=_health_settings(),  # type: ignore[arg-type]
         )
 
         report = await service.check_dependencies()
@@ -425,11 +466,11 @@ def test_llm_health_check_marks_only_failed_profile_and_aggregate() -> None:
 
         assert report["status"] == "unhealthy"
         assert report["dependencies"]["llm"]["status"] == "error"
-        assert profiles["agent"]["status"] == "ok"
-        assert profiles["resume"]["status"] == "ok"
-        assert profiles["job"] == {
+        assert profiles["agent_planner"]["status"] == "ok"
+        assert profiles["resume_extraction"]["status"] == "ok"
+        assert profiles["job_extraction"] == {
             "status": "error",
-            "latency_ms": profiles["job"]["latency_ms"],
+            "latency_ms": profiles["job_extraction"]["latency_ms"],
             "error": "ConnectionError",
         }
 
@@ -445,17 +486,17 @@ def test_llm_health_check_disables_siliconflow_thinking() -> None:
             llm_runtime,
             _settings,
         ) = _mock_health_service_dependencies()
-        settings = qdrant_settings(
-            llm_base_url="https://api.siliconflow.cn/v1",
-            llm_model="Qwen/Qwen3.5-35B-A3B",
-            llm_thinking_enabled=False,
+        settings = _health_settings(
+            base_url="https://api.siliconflow.cn/v1",
+            model="Qwen/Qwen3.5-35B-A3B",
+            thinking_enabled=False,
         )
         service = HealthCheckService(
             session_factory=session_factory,
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             llm_runtime=llm_runtime,
-            settings=settings,
+            settings=settings,  # type: ignore[arg-type]
         )
 
         result = await service.check_llm()
@@ -485,18 +526,18 @@ def test_llm_health_check_does_not_inherit_agent_reasoning_strength() -> None:
             llm_runtime,
             _settings,
         ) = _mock_health_service_dependencies()
-        settings = qdrant_settings(
-            agent_llm_base_url="https://api.deepseek.com",
-            agent_llm_api_key="agent-secret",
-            agent_llm_model="deepseek-v4-flash",
-            agent_llm_reasoning_effort="max",
+        settings = _health_settings(
+            base_url="https://api.deepseek.com",
+            api_key="agent-secret",
+            model="deepseek-v4-flash",
+            reasoning_effort="max",
         )
         service = HealthCheckService(
             session_factory=session_factory,
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             llm_runtime=llm_runtime,
-            settings=settings,
+            settings=settings,  # type: ignore[arg-type]
         )
 
         result = await service.check_llm()

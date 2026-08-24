@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -25,6 +26,7 @@ from artifex.models.job import (
     JobScenario,
     JobSkillEvidence,
     JobVersion,
+    JobVersionSource,
     JobVersionSkill,
 )
 from artifex.models.occupation_field import OccupationField
@@ -150,6 +152,32 @@ def test_normalization_deduplicates_skill_identity_and_merges_evidence() -> None
     assert normalized["skills"][0]["evidence_ids"] == ["ev_1", "ev_2"]
 
 
+def test_normalization_keeps_optional_manual_evidence_texts() -> None:
+    candidate = payload(
+        skills=[
+            {
+                "skill_id": "skill_python",
+                "name": "Python",
+                "required": True,
+                "weight": 0.9,
+                "confidence": 0.95,
+                "evidence_ids": [],
+                "evidence_texts": [
+                    " 熟悉 Python 后端开发。 ",
+                    "熟悉 Python 后端开发。",
+                ],
+            }
+        ]
+    )
+    candidate["definition"]["evidence_texts"] = [" 负责后端服务。 "]  # type: ignore[index]
+
+    normalized = normalize_payload(candidate)
+
+    assert normalized["definition"]["evidence_texts"] == ["负责后端服务。"]  # type: ignore[index]
+    assert normalized["skills"][0]["evidence_ids"] == []  # type: ignore[index]
+    assert normalized["skills"][0]["evidence_texts"] == ["熟悉 Python 后端开发。"]  # type: ignore[index]
+
+
 def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
     before = payload()
     after = payload(
@@ -173,6 +201,34 @@ def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
     assert diff["skills"]["added"][0]["skill_id"] == "skill_docker"  # type: ignore[index]
     assert diff_summary(diff).startswith("岗位名称由")
     assert diff_summary(diff) == diff_summary(build_diff(before, after))
+
+
+def test_diff_summary_compacts_resolved_evidence_without_dumping_payloads() -> None:
+    before = payload(title="电商大数据开发工程师")
+    before["responsibilities"] = [
+        {
+            "text": "参与电商数据工程的设计和研发",
+            "confidence": 0.95,
+            "evidence_ids": ["ev_1"],
+            "evidence_texts": [],
+        }
+    ]
+    after = deepcopy(before)
+    after["title"] = "电商大数据开发工程师2"
+    evidence_text = "工作职责与工作要求的完整原始岗位文本，不应出现在修订摘要中。"
+    after["definition"]["evidence_texts"] = [evidence_text]  # type: ignore[index]
+    after["responsibilities"][0]["evidence_texts"] = [evidence_text]  # type: ignore[index]
+    after["skills"][0]["evidence_texts"] = [evidence_text]  # type: ignore[index]
+
+    summary = diff_summary(build_diff(before, after))
+
+    assert summary == (
+        "更新岗位定义的证据；更新 1 项岗位职责的证据；"
+        "岗位名称由“电商大数据开发工程师”修改为“电商大数据开发工程师2”；"
+        "更新 1 项技能的证据。"
+    )
+    assert "evidence_texts" not in summary
+    assert evidence_text not in summary
 
 
 def test_upgrade_payload_does_not_mutate_legacy_shape() -> None:
@@ -591,6 +647,14 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     session = MagicMock()
     session.add = MagicMock()
     session.execute = AsyncMock()
+    source_row = JobVersionSource(
+        job_version_id="jobv_1",
+        raw_posting_id="raw_1",
+        contribution_weight=None,
+    )
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[source_row]))
+    )
     skill = Skill(
         skill_id="skill_python",
         name="Python",
@@ -659,7 +723,9 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     )
 
     added = [call.args[0] for call in session.add.call_args_list]
+    added.extend(list(session.add_all.call_args.args[0]))
     version = next(item for item in added if isinstance(item, JobVersion))
+    source = next(item for item in added if isinstance(item, JobVersionSource))
     relation = next(item for item in added if isinstance(item, JobVersionSkill))
     evidences = [item for item in added if isinstance(item, JobSkillEvidence)]
     responsibility = next(
@@ -669,6 +735,8 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     assert job_version_id == version.job_version_id
     assert version.version == 2
     assert version.job_name == "Python 工程师"
+    assert source.job_version_id == version.job_version_id
+    assert source.raw_posting_id == "raw_1"
     assert relation.job_version_id == version.job_version_id
     assert relation.skill_id == "skill_python"
     assert [item.evidence_id for item in evidences] == ["ev_1", "ev_2"]
@@ -874,6 +942,15 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
         job_id="job_1",
         revision_id=revision.revision_id,
         revision_no=2,
+    )
+    outbox.enqueue_job_published.assert_called_once_with(
+        job_id="job_1",
+        job_version_id="jobv_2",
+    )
+    outbox.enqueue_job_quality_scoring_requested.assert_called_once_with(
+        job_id="job_1",
+        job_version_id="jobv_2",
+        revision_id=revision.revision_id,
     )
     idempotency = repository.add_idempotency.call_args.args[0]
     assert idempotency.response["job_version_id"] == "jobv_2"

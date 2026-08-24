@@ -18,6 +18,8 @@ tags:
     description: Organization、Workspace、成员和 API Key 管理
   - name: data-sources
     description: 数据源和导入任务
+  - name: source-discovery
+    description: 基于来源网址的 Crawl4AI 岗位发现、AI Crawl Profile 与岗位定位
   - name: fields
     description: 动态岗位领域字典
   - name: jobs
@@ -615,7 +617,7 @@ paths:
       summary: 查询 Agent 观测摘要
       description: >-
         聚合本机离线观测平面（runtime/agent-observations 下的 usage 记录），
-        返回 p50/p95/p99 延迟、cost_per_accepted_usd、success_rate 等关键指标；
+        返回 p50/p95/p99 延迟、cost_per_accepted_rmb、success_rate 等关键指标；
         目录无记录时返回全零空摘要。
       operationId: getAgentObservationSummary
       security:
@@ -1321,6 +1323,16 @@ paths:
                   license: public
                   trust_level: medium
                   description: 用于采集人工智能相关岗位 JD
+                  allowed_domains: [example.com]
+                  crawl_enabled: true
+                  crawl_interval_seconds: 3600
+                  endpoints:
+                    - name: 招聘岗位列表
+                      url: https://example.com/careers
+                      endpoint_type: listing
+                      fetch_mode: browser
+                      scope:
+                        region: CN
       responses:
         "201":
           description: 数据源创建成功
@@ -1332,6 +1344,267 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /data-sources/{source_id}:
+    put:
+      tags: [data-sources]
+      summary: 更新数据源全部可编辑信息
+      operationId: updateDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDataSourceRequest"
+      responses:
+        "200":
+          description: 数据源更新成功；采集配置变化时可能同时排队入口探测
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [data-sources]
+      summary: 删除数据源及其独占岗位
+      description: 删除数据源、导入与发现历史，并删除仅归属于该数据源的岗位；具有其他来源的共享岗位仅移除本数据源的来源关系。
+      operationId: deleteDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "204":
+          description: 数据源及其独占岗位已删除
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/archive:
+    post:
+      tags: [data-sources]
+      summary: 归档数据源及其独占岗位
+      operationId: archiveDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: 数据源及其独占岗位已归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceLifecycleResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/unarchive:
+    post:
+      tags: [data-sources]
+      summary: 取消归档数据源并恢复由本次归档影响的岗位
+      operationId: unarchiveDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: 数据源及由本次归档影响的岗位已恢复
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceLifecycleResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /data-sources/{source_id}/probe:
+    post:
+      tags: [source-discovery]
+      summary: 探测来源并生成可回放 Crawl Profile
+      operationId: probeDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "202":
+          description: 探测运行已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/discovery-runs:
+    post:
+      tags: [source-discovery]
+      summary: 启动一次岗位发现运行
+      operationId: startSourceDiscoveryRun
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartDiscoveryRunRequest"
+      responses:
+        "202":
+          description: 发现运行已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/reprofile:
+    post:
+      tags: [source-discovery]
+      summary: 重新生成并回放验证来源 Crawl Profile
+      operationId: reprofileDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "202":
+          description: Reprofile 运行已持久化并排队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /discovery-runs/{run_id}:
+    get:
+      tags: [source-discovery]
+      summary: 查询岗位发现运行及真实落库计数
+      operationId: getSourceDiscoveryRun
+      parameters:
+        - $ref: "#/components/parameters/DiscoveryRunId"
+      responses:
+        "200":
+          description: 发现运行状态、阶段计数和错误摘要
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlRunResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /discovery-runs:
+    get:
+      tags: [source-discovery]
+      summary: 查询每次岗位发现运行记录
+      description: 返回每次真实岗位发现运行的业务摘要，不返回内部或业务标识。
+      operationId: listSourceDiscoveryRuns
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, running, succeeded, failed, cancelled]
+        - name: source_id
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 岗位发现运行记录分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoveryRunRecordListResponse"
+
+  /discovery-records:
+    get:
+      tags: [source-discovery]
+      summary: 查询岗位发现记录
+      operationId: listDiscoveryRecords
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CandidateStatus"
+        - name: source_id
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 岗位发现记录分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoveryRecordListResponse"
+
+  /job-source-bindings/{binding_id}/locators:
+    get:
+      tags: [source-discovery]
+      summary: 查询岗位在来源站点中的多级 Locator
+      operationId: listJobSourceLocators
+      parameters:
+        - $ref: "#/components/parameters/JobSourceBindingId"
+      responses:
+        "200":
+          description: Locator 健康度排序列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobLocatorListResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /job-source-bindings/{binding_id}/resolve-locator:
+    post:
+      tags: [source-discovery]
+      summary: 解析当前岗位来源地址，必要时排队修复扫描
+      operationId: resolveJobSourceLocator
+      parameters:
+        - $ref: "#/components/parameters/JobSourceBindingId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveLocatorRequest"
+      responses:
+        "200":
+          description: 解析结果；未解析时返回 retryable 和 repair_run_id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResolveLocatorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /imports:
     get:
@@ -1361,6 +1634,58 @@ paths:
                   externalValue: ./examples/import-task-list.json
         "400":
           $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [data-sources]
+      summary: 清空当前工作区的导入运行记录
+      description: 仅在数据库中标记删除；不物理删除任务及关联记录，也不取消正在执行的任务。
+      operationId: clearImportTasks
+      responses:
+        "200":
+          description: 导入运行记录已标记删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskClearResponse"
+
+  /extraction-runs:
+    get:
+      tags: [extraction]
+      summary: 查询岗位抽取运行记录
+      operationId: listExtractionRuns
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ExtractionStatus"
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 抽取运行分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionRunListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [extraction]
+      summary: 清空当前工作区的抽取运行记录
+      description: 仅在数据库中标记删除；不物理删除运行及关联记录，也不取消正在执行的抽取。
+      operationId: clearExtractionRuns
+      responses:
+        "200":
+          description: 抽取运行记录已标记删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionRunClearResponse"
 
   /fields:
     get:
@@ -1575,6 +1900,37 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /imports/{task_id}/review:
+    post:
+      tags: [data-sources]
+      summary: 审核岗位发现导入批次
+      description: 岗位发现结果默认不导入。同一次发现运行的候选岗位进入同一个待确认任务；数据管理员可跨页选择任意数量的候选开始导入，或放弃整批；决定只能提交一次。
+      operationId: reviewDiscoveryImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewDiscoveryImportTaskRequest"
+      responses:
+        "200":
+          description: 人工决定已保存；确认的岗位将异步准备并导入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskReviewResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-review.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /imports/{task_id}/rerun:
     post:
       tags: [data-sources]
@@ -1757,6 +2113,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /jobs/{job_id}/quality-reasons:
+    get:
+      tags: [jobs]
+      summary: 查询岗位 JD 质量评分原因
+      description: 按需读取 JD 质量评分原因；证据原文只在显式请求时返回。
+      operationId: getJobQualityReasons
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: dimension
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+              - type: "null"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 10
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000
+            default: 0
+        - name: include_evidence
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 岗位 JD 质量评分原因
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobQualityReasonsResponse"
+              examples:
+                default:
+                  externalValue: ./examples/job-quality-reasons.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /jobs/{job_id}/archive:
     post:
       tags: [jobs]
@@ -1871,6 +2280,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /jobs/{job_id}/extraction/evidence:
+    get:
+      tags: [extraction]
+      summary: 查询当前抽取声明对应的证据原文
+      operationId: getCurrentExtractionEvidence
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 当前抽取声明与证据原文的一一对应关系
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisibleEvidenceResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /jobs/{job_id}/extraction/revisions:
     get:
@@ -2104,11 +2530,21 @@ paths:
               $ref: "#/components/schemas/AnalyzeEvolutionRequest"
       responses:
         "202":
-          description: 演化分析任务已创建
+          description: 演化分析或同 cohort 补齐任务已接受
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /jobs/{job_id}/evolution/latest:
     get:
@@ -2127,6 +2563,51 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/evolution-latest.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/evolution/profile:
+    get:
+      tags: [evolution]
+      summary: 查询岗位最新已发布能力画像
+      operationId: getLatestRoleCapabilityProfile
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 最新不可变能力画像；尚未发布时 items 为空
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityProfileResponse"
+
+  /jobs/{job_id}/evolution/supplements/{supplement_run_id}:
+    get:
+      tags: [evolution]
+      summary: 查询叶子岗位 WebSearch 补齐任务及逐条检索审计
+      operationId: getJobEvolutionSupplement
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: supplement_run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 补齐状态、每次搜索元数据与每个 URL 的抓取/导入/纳入结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilitySupplementResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /jobs/{job_id}/evolution/{evolution_id}/approve:
     post:
@@ -2149,6 +2630,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApproveEvolutionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /panorama/overview:
     get:
@@ -3088,10 +3579,10 @@ components:
       name: If-Match
       in: header
       required: true
-      description: 当前抽取 Revision 的 revision_no，例如 "7"；用于 CAS 并发控制
+      description: 当前抽取 Revision 的 revision_no，例如 "7"；新建岗位尚无版本时使用 "0"
       schema:
         type: string
-        pattern: '^(?:[1-9][0-9]*|(?:W/)?"[1-9][0-9]*")$'
+        pattern: '^(?:0|[1-9][0-9]*|(?:W/)?"(?:0|[1-9][0-9]*)")$'
     ExtractionRevisionNo:
       name: revision_no
       in: path
@@ -3159,6 +3650,27 @@ components:
       required: true
       schema:
         type: string
+    SourceId:
+      name: source_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    DiscoveryRunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    JobSourceBindingId:
+      name: binding_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     CandidateId:
       name: candidate_id
       in: path
@@ -4225,8 +4737,8 @@ components:
         - success_rate
         - expert_intervention_rate
         - accepted_count
-        - total_cost_usd
-        - cost_per_accepted_usd
+        - total_cost_rmb
+        - cost_per_accepted_rmb
       properties:
         total_records:
           type: integer
@@ -4267,10 +4779,10 @@ components:
         accepted_count:
           type: integer
           minimum: 0
-        total_cost_usd:
+        total_cost_rmb:
           type: number
           minimum: 0
-        cost_per_accepted_usd:
+        cost_per_accepted_rmb:
           type: [number, "null"]
           minimum: 0
 
@@ -5120,9 +5632,25 @@ components:
       type: string
       enum: [pending, running, succeeded, failed, cancelled]
 
+    ExtractionStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    CandidateStatus:
+      type: string
+      enum: [discovered, pending_review, approved, queued, fetching, ingested, known, dismissed, retryable_failed, permanent_failed]
+
     ImportItemStatus:
       type: string
-      enum: [accepted, rejected, processing, succeeded, failed]
+      enum: [pending_review, accepted, rejected, processing, succeeded, failed]
+
+    ImportTaskOrigin:
+      type: string
+      enum: [manual, discovery]
+
+    ImportReviewStatus:
+      type: string
+      enum: [not_required, pending, preparing, approved, rejected]
 
     SkillCategory:
       type: string
@@ -5187,7 +5715,7 @@ components:
 
     Task:
       type: object
-      required: [task_id, task_type, status, progress, created_at, updated_at]
+      required: [task_id, task_type, status, progress, origin, review_status, created_at, updated_at]
       properties:
         task_id:
           type: string
@@ -5199,6 +5727,17 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        origin:
+          $ref: "#/components/schemas/ImportTaskOrigin"
+        review_status:
+          $ref: "#/components/schemas/ImportReviewStatus"
+        discovery_run_id:
+          type: [string, "null"]
+        reviewed_by_actor_id:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
         message:
           type: string
         result_id:
@@ -5215,7 +5754,7 @@ components:
 
     ImportTaskSummary:
       type: object
-      required: [task_id, source_id, task_type, status, progress, accepted_count, rejected_count, processed_count, failed_count, created_at, updated_at]
+      required: [task_id, source_id, task_type, status, progress, origin, review_status, accepted_count, pending_count, rejected_count, processed_count, failed_count, created_at, updated_at]
       properties:
         task_id:
           type: string
@@ -5230,9 +5769,24 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        origin:
+          $ref: "#/components/schemas/ImportTaskOrigin"
+        review_status:
+          $ref: "#/components/schemas/ImportReviewStatus"
+        discovery_run_id:
+          type: [string, "null"]
+        reviewed_by_actor_id:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
         accepted_count:
           type: integer
           minimum: 0
+        pending_count:
+          type: integer
+          minimum: 0
+          description: 尚未开始处理的条目数，包括待人工选择和已接收但尚未进入处理的条目。
         rejected_count:
           type: integer
           minimum: 0
@@ -5248,6 +5802,18 @@ components:
           type: string
           format: date-time
         updated_at:
+          type: string
+          format: date-time
+
+    ImportTaskClearResult:
+      type: object
+      additionalProperties: false
+      required: [deleted_count, deleted_at]
+      properties:
+        deleted_count:
+          type: integer
+          minimum: 0
+        deleted_at:
           type: string
           format: date-time
 
@@ -5389,20 +5955,205 @@ components:
         embedding_model_version:
           type: [string, "null"]
 
+    JobQualityReasonEvidence:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+
+    JobQualityReasonFinding:
+      type: object
+      additionalProperties: false
+      required: [finding_id, severity, detail, remediation, source, evidence_count, evidence_available]
+      properties:
+        finding_id:
+          type: string
+          minLength: 1
+        severity:
+          type: string
+          enum: [info, minor, major, critical]
+        detail:
+          type: string
+          minLength: 1
+        remediation:
+          type: [string, "null"]
+        source:
+          type: string
+          enum: [rule, llm, status_classifier, human]
+        evidence_count:
+          type: integer
+          minimum: 0
+        evidence_available:
+          type: boolean
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonEvidence"
+
+    JobQualityReasonSubscore:
+      type: object
+      additionalProperties: false
+      required: [key, label, score, weight]
+      properties:
+        key:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    JobQualityReasonDimensionSummary:
+      type: object
+      additionalProperties: false
+      required: [key, label, score, weight, summary, finding_count, highest_severity]
+      properties:
+        key:
+          type: string
+          enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+        label:
+          type: string
+          minLength: 1
+        score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          minimum: 0
+          maximum: 100
+        summary:
+          type: string
+          minLength: 1
+        finding_count:
+          type: integer
+          minimum: 0
+        highest_severity:
+          type: [string, "null"]
+          enum: [info, minor, major, critical, null]
+
+    JobQualityReasonDimensionDetail:
+      type: object
+      additionalProperties: false
+      required: [key, label, score, weight, summary, subscores, findings, offset, limit, has_more]
+      properties:
+        key:
+          type: string
+          enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+        label:
+          type: string
+          minLength: 1
+        score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          minimum: 0
+          maximum: 100
+        summary:
+          type: string
+          minLength: 1
+        subscores:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonSubscore"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonFinding"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+        has_more:
+          type: boolean
+
+    JobQualityReasons:
+      type: object
+      additionalProperties: false
+      required: [available, evaluation_id, job_version_id, rubric_version, score_as_of, score_status, dimensions, selected_dimension, detail]
+      properties:
+        available:
+          type: boolean
+        evaluation_id:
+          type: [string, "null"]
+        job_version_id:
+          type: string
+        rubric_version:
+          anyOf:
+            - type: string
+              const: jd_comprehensive_rubric_v3.0
+            - type: "null"
+        score_as_of:
+          type: [string, "null"]
+          format: date-time
+        score_status:
+          type: string
+          enum: [scored, partial, not_assessed, expired]
+        dimensions:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonDimensionSummary"
+        selected_dimension:
+          type: [string, "null"]
+          enum: [data_record, content_quality, extraction_evidence, temporal, content_independence, null]
+        detail:
+          anyOf:
+            - $ref: "#/components/schemas/JobQualityReasonDimensionDetail"
+            - type: "null"
+
+    JobQualityReasonsResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/JobQualityReasons"
+        error:
+          type: "null"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
     ImportTaskItemDetail:
       type: object
       additionalProperties: false
-      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at, quality_scores]
+      required: [item_id, raw_posting_id, candidate_id, external_id, title, location, source_url, published_at, status, error_code, error_message, created_at, updated_at, quality_scores]
       properties:
         item_id:
           type: integer
           minimum: 1
         raw_posting_id:
           type: [string, "null"]
+        candidate_id:
+          type: [string, "null"]
         external_id:
           type: string
         title:
           type: [string, "null"]
+        location:
+          type: [string, "null"]
+        source_url:
+          type: [string, "null"]
+          format: uri
+        published_at:
+          type: [string, "null"]
+          format: date-time
         status:
           $ref: "#/components/schemas/ImportItemStatus"
         error_code:
@@ -5420,9 +6171,70 @@ components:
             - $ref: "#/components/schemas/ImportTaskItemQualityScores"
             - type: "null"
 
+    ReviewDiscoveryImportTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        selected_item_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+      allOf:
+        - if:
+            properties:
+              decision:
+                const: approve
+          then:
+            required: [selected_item_ids]
+            properties:
+              selected_item_ids:
+                minItems: 1
+        - if:
+            properties:
+              decision:
+                const: reject
+          then:
+            properties:
+              selected_item_ids:
+                maxItems: 0
+
+    ImportTaskReviewResult:
+      type: object
+      additionalProperties: false
+      required: [task_id, status, review_status, selected_count, rejected_count, reviewed_at, reviewed_by_actor_id]
+      properties:
+        task_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        review_status:
+          $ref: "#/components/schemas/ImportReviewStatus"
+        selected_count:
+          type: integer
+          minimum: 0
+        rejected_count:
+          type: integer
+          minimum: 0
+        reviewed_at:
+          type: string
+          format: date-time
+        reviewed_by_actor_id:
+          type: string
+
     DataSource:
       type: object
-      required: [source_id, name, source_type, trust_level, status]
+      required:
+        - source_id
+        - name
+        - source_type
+        - trust_level
+        - status
       properties:
         source_id:
           type: string
@@ -5431,17 +6243,150 @@ components:
         source_type:
           $ref: "#/components/schemas/SourceType"
         base_url:
-          type: string
+          type: [string, "null"]
           format: uri
         license:
-          type: string
+          type: [string, "null"]
         trust_level:
           $ref: "#/components/schemas/TrustLevel"
         description:
-          type: string
+          type: [string, "null"]
         status:
           type: string
-          enum: [active, inactive]
+          enum: [pending_probe, active, degraded, paused, authorization_required, unsupported, inactive, archived]
+        allowed_domains:
+          type: array
+          items:
+            type: string
+        crawl_enabled:
+          type: boolean
+        crawl_interval_seconds:
+          type: integer
+          minimum: 300
+        active_profile_id:
+          type: [string, "null"]
+        health_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        consecutive_failures:
+          type: integer
+          minimum: 0
+        last_probe_at:
+          type: [string, "null"]
+          format: date-time
+        last_discovery_at:
+          type: [string, "null"]
+          format: date-time
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+        next_discovery_at:
+          type: [string, "null"]
+          format: date-time
+        archived_at:
+          type: [string, "null"]
+          format: date-time
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataSourceEndpoint"
+        probe_run_id:
+          type: [string, "null"]
+
+    DataSourceEndpoint:
+      type: object
+      additionalProperties: false
+      required: [endpoint_id, name, url, endpoint_type, fetch_mode, scope_json, priority, enabled, endpoint_status]
+      properties:
+        endpoint_id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        endpoint_type:
+          type: string
+          enum: [auto, listing, sitemap, api, rss, search, detail_seed]
+        fetch_mode:
+          type: string
+          enum: [auto, http, browser]
+        scope_json:
+          type: object
+          additionalProperties: true
+        priority:
+          type: integer
+          minimum: 0
+        enabled:
+          type: boolean
+        endpoint_status:
+          type: string
+          enum: [pending, active, degraded, disabled]
+
+    CreateDataSourceEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        url:
+          type: string
+          format: uri
+        endpoint_type:
+          type: string
+          enum: [auto, listing, sitemap, api, rss, search, detail_seed]
+          default: auto
+        fetch_mode:
+          type: string
+          enum: [auto, http, browser]
+          default: auto
+        scope:
+          type: object
+          additionalProperties: true
+          default: {}
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 100
+        enabled:
+          type: boolean
+          default: true
+
+    UpdateDataSourceEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [name, url, endpoint_type, fetch_mode, scope, priority, enabled]
+      properties:
+        endpoint_id:
+          type: [string, "null"]
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        url:
+          type: string
+          format: uri
+        endpoint_type:
+          type: string
+          enum: [auto, listing, sitemap, api, rss, search, detail_seed]
+        fetch_mode:
+          type: string
+          enum: [auto, http, browser]
+        scope:
+          type: object
+          additionalProperties: true
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        enabled:
+          type: boolean
 
     CreateDataSourceRequest:
       type: object
@@ -5461,6 +6406,458 @@ components:
           $ref: "#/components/schemas/TrustLevel"
         description:
           type: string
+        allowed_domains:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+            pattern: '^[A-Za-z0-9.-]+$'
+          default: []
+        crawl_enabled:
+          type: boolean
+          default: false
+        crawl_interval_seconds:
+          type: integer
+          minimum: 300
+          maximum: 604800
+          default: 3600
+        endpoints:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CreateDataSourceEndpointRequest"
+          default: []
+
+    UpdateDataSourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - source_type
+        - base_url
+        - license
+        - trust_level
+        - description
+        - allowed_domains
+        - crawl_enabled
+        - crawl_interval_seconds
+        - endpoints
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        base_url:
+          type: [string, "null"]
+          format: uri
+        license:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 100
+        trust_level:
+          $ref: "#/components/schemas/TrustLevel"
+        description:
+          type: [string, "null"]
+          minLength: 1
+        allowed_domains:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+            pattern: '^[A-Za-z0-9.-]+$'
+        crawl_enabled:
+          type: boolean
+        crawl_interval_seconds:
+          type: integer
+          minimum: 300
+          maximum: 604800
+        endpoints:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/UpdateDataSourceEndpointRequest"
+
+    DataSourceLifecycleResult:
+      type: object
+      additionalProperties: false
+      required: [source_id, status, affected_job_count, shared_job_count]
+      properties:
+        source_id:
+          type: string
+        status:
+          type: string
+          enum: [pending_probe, active, degraded, paused, authorization_required, unsupported, inactive, archived]
+        affected_job_count:
+          type: integer
+          minimum: 0
+        shared_job_count:
+          type: integer
+          minimum: 0
+
+    StartDiscoveryRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        run_type:
+          type: string
+          enum: [incremental, extended, full]
+          default: incremental
+        endpoint_ids:
+          type: [array, "null"]
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+        reason:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 500
+
+    CrawlRunAccepted:
+      type: object
+      additionalProperties: false
+      required: [run_id, status]
+      properties:
+        run_id:
+          type: string
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
+
+    CrawlRun:
+      type: object
+      additionalProperties: false
+      required: [run_id, source_id, endpoint_id, profile_id, run_type, trigger_type, status, reason, pages_fetched, items_discovered, known_items, new_candidates, new_jobs_created, locator_updates, failed_items, error_summary, stats, candidate_status_counts, candidate_processing_complete, started_at, finished_at, created_at, updated_at]
+      properties:
+        run_id:
+          type: string
+        source_id:
+          type: string
+        endpoint_id:
+          type: [string, "null"]
+        profile_id:
+          type: [string, "null"]
+        run_type:
+          type: string
+          enum: [incremental, extended, full, repair, probe, reprofile]
+        trigger_type:
+          type: string
+          enum: [manual, scheduled, locator_repair, system]
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
+        reason:
+          type: [string, "null"]
+        pages_fetched:
+          type: integer
+          minimum: 0
+        items_discovered:
+          type: integer
+          minimum: 0
+        known_items:
+          type: integer
+          minimum: 0
+        new_candidates:
+          type: integer
+          minimum: 0
+        new_jobs_created:
+          type: integer
+          minimum: 0
+          description: 仅统计已由现有 ImportWorker 完成并真实落库的岗位
+        locator_updates:
+          type: integer
+          minimum: 0
+        failed_items:
+          type: integer
+          minimum: 0
+        error_summary:
+          type: [string, "null"]
+        stats:
+          type: object
+          additionalProperties: true
+        candidate_status_counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+          description: 本次运行关联候选项按 candidate_status 聚合的实时数量
+        candidate_processing_complete:
+          type: boolean
+          description: 扫描已结束且不存在等待抓取、导入或重试的候选项
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    DiscoveredJobPreviewRead:
+      type: object
+      additionalProperties: false
+      required: [title, location]
+      properties:
+        title:
+          type: string
+        location:
+          type: [string, "null"]
+
+    DiscoveryRunRecordRead:
+      type: object
+      additionalProperties: false
+      required: [source_name, run_type, trigger_type, status, reason, pages_fetched, items_discovered, known_items, new_jobs, imported_jobs, locator_updates, failed_items, error_summary, input_tokens, output_tokens, total_tokens, token_usage_available, new_job_previews, started_at, finished_at, created_at, updated_at]
+      properties:
+        source_name:
+          type: string
+        run_type:
+          type: string
+          enum: [incremental, extended, full]
+        trigger_type:
+          type: string
+          enum: [manual, scheduled, locator_repair, system]
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
+        reason:
+          type: [string, "null"]
+        pages_fetched:
+          type: integer
+          minimum: 0
+        items_discovered:
+          type: integer
+          minimum: 0
+        known_items:
+          type: integer
+          minimum: 0
+        new_jobs:
+          type: integer
+          minimum: 0
+          description: 本次运行首次观察到的岗位数量
+        imported_jobs:
+          type: integer
+          minimum: 0
+          description: 本次运行关联候选中已由导入流程真实落库的岗位数量
+        locator_updates:
+          type: integer
+          minimum: 0
+        failed_items:
+          type: integer
+          minimum: 0
+        error_summary:
+          type: [string, "null"]
+        duration_ms:
+          type: [integer, "null"]
+          minimum: 0
+        input_tokens:
+          type: integer
+          minimum: 0
+        output_tokens:
+          type: integer
+          minimum: 0
+        total_tokens:
+          type: integer
+          minimum: 0
+        token_usage_available:
+          type: boolean
+          description: 本次运行是否实际记录了模型 Token；规则回放为 false
+        new_job_previews:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoveredJobPreviewRead"
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    DiscoveryRunRecordPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoveryRunRecordRead"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
+    DiscoveryRecord:
+      type: object
+      additionalProperties: false
+      required: [candidate_id, job_id, job_number, job_title, source_name, location, source_url, status, date_posted, first_discovered_at, updated_at, error_message]
+      properties:
+        candidate_id:
+          type: string
+        job_id:
+          type: [string, "null"]
+        job_number:
+          type: [string, "null"]
+        job_title:
+          type: string
+        source_name:
+          type: string
+        location:
+          type: [string, "null"]
+        source_url:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/CandidateStatus"
+        date_posted:
+          type: [string, "null"]
+          format: date-time
+        first_discovered_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        error_message:
+          type: [string, "null"]
+
+    DiscoveryRecordPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoveryRecord"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
+    JobLocator:
+      type: object
+      additionalProperties: false
+      required: [locator_id, locator_type, locator, priority, health_score, status, profile_id, last_success_at, last_failure_at, consecutive_failures]
+      properties:
+        locator_id:
+          type: string
+        locator_type:
+          type: string
+          enum: [detail_url, canonical_url, api_resource, listing_position, category_path, site_search, sitemap_entry]
+        locator:
+          type: object
+          additionalProperties: true
+        priority:
+          type: integer
+          minimum: 0
+        health_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        status:
+          type: string
+          enum: [healthy, degraded, invalid, superseded]
+        profile_id:
+          type: [string, "null"]
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+        last_failure_at:
+          type: [string, "null"]
+          format: date-time
+        consecutive_failures:
+          type: integer
+          minimum: 0
+
+    JobLocatorList:
+      type: object
+      additionalProperties: false
+      required: [binding_id, items]
+      properties:
+        binding_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobLocator"
+
+    ResolveLocatorRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        allow_browser:
+          type: boolean
+          default: true
+        repair:
+          type: boolean
+          default: true
+
+    ResolvedJobLocator:
+      type: object
+      additionalProperties: false
+      required: [binding_id, resolved, locator_id, locator_type, url, external_job_id, confidence, resolution_path, reason, retryable, source_status, repair_run_id]
+      properties:
+        binding_id:
+          type: string
+        resolved:
+          type: boolean
+        locator_id:
+          type: [string, "null"]
+        locator_type:
+          type: [string, "null"]
+        url:
+          type: [string, "null"]
+          format: uri
+        external_job_id:
+          type: [string, "null"]
+        confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        resolution_path:
+          type: array
+          items:
+            type: string
+        reason:
+          type: [string, "null"]
+        retryable:
+          type: boolean
+        source_status:
+          type: [string, "null"]
+        repair_run_id:
+          type: [string, "null"]
 
     OccupationField:
       type: object
@@ -5528,6 +6925,7 @@ components:
         published_at:
           type: string
           format: date-time
+          description: 来源 JD 的发布时间；未知时不传
 
     ImportJobPostingsRequest:
       type: object
@@ -5570,6 +6968,10 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        published_at:
+          type: [string, "null"]
+          format: date-time
+          description: 优先取关联源 JD 的发布时间（同一岗位版本取最新源日期）；没有关联源 JD 时回退到岗位版本发布时间；源日期未知时为 null
         updated_at:
           type: string
           format: date-time
@@ -5658,7 +7060,7 @@ components:
     JobSkillInput:
       type: object
       additionalProperties: false
-      required: [skill_id, weight, confidence, evidence_ids]
+      required: [skill_id, weight, confidence]
       properties:
         skill_id:
           type: string
@@ -5673,9 +7075,17 @@ components:
           maximum: 1
         evidence_ids:
           type: array
-          description: evidences.evidence_id；证据内容在共享 evidences 表中只保存一次
-          minItems: 1
+          description: 已有来源的内部关联；页面不要求用户填写
           uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+        evidence_texts:
+          type: array
+          description: 人工维护的证据原文快照；可为空
+          uniqueItems: true
+          default: []
           items:
             type: string
             minLength: 1
@@ -5718,6 +7128,10 @@ components:
           type: array
           items:
             type: string
+        extraction:
+          allOf:
+            - $ref: "#/components/schemas/ExtractionPayload"
+          description: 新建岗位使用的完整结构化快照；证据可直接填写原文且可以为空
     UpdateJobRequest:
       type: object
       additionalProperties: false
@@ -5736,7 +7150,7 @@ components:
     ExtractionText:
       type: object
       additionalProperties: false
-      required: [text, confidence, evidence_ids]
+      required: [text, confidence]
       properties:
         text:
           type: string
@@ -5748,6 +7162,15 @@ components:
         evidence_ids:
           type: array
           uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+        evidence_texts:
+          type: array
+          description: 人工维护的证据原文快照；不要求用户填写证据编号
+          uniqueItems: true
+          default: []
           items:
             type: string
             minLength: 1
@@ -5755,7 +7178,7 @@ components:
     ExtractionSkill:
       type: object
       additionalProperties: false
-      required: [skill_id, name, required, weight, confidence, evidence_ids]
+      required: [skill_id, name, required, weight, confidence]
       properties:
         skill_id:
           type: string
@@ -5775,8 +7198,16 @@ components:
           maximum: 1
         evidence_ids:
           type: array
-          minItems: 1
           uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+        evidence_texts:
+          type: array
+          description: 人工维护的证据原文快照；可以为空
+          uniqueItems: true
+          default: []
           items:
             type: string
             minLength: 1
@@ -5886,6 +7317,93 @@ components:
               items:
                 $ref: "#/components/schemas/ExtractionRevisionMetadata"
 
+    ExtractionRunListItem:
+      type: object
+      additionalProperties: false
+      required:
+        - extraction_id
+        - job_id
+        - job_number
+        - job_name
+        - source_name
+        - status
+        - model_name
+        - prompt_version
+        - schema_version
+        - input_tokens
+        - output_tokens
+        - latency_ms
+        - error_message
+        - created_at
+        - finished_at
+      properties:
+        extraction_id:
+          type: string
+        job_id:
+          type: [string, "null"]
+        job_number:
+          type: [string, "null"]
+        job_name:
+          type: string
+        source_name:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExtractionStatus"
+        model_name:
+          type: string
+        prompt_version:
+          type: string
+        schema_version:
+          type: string
+        input_tokens:
+          type: [integer, "null"]
+        output_tokens:
+          type: [integer, "null"]
+        latency_ms:
+          type: [integer, "null"]
+        error_message:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+
+    ExtractionRunPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractionRunListItem"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
+    ExtractionRunClearResult:
+      type: object
+      additionalProperties: false
+      required: [deleted_count, deleted_at]
+      properties:
+        deleted_count:
+          type: integer
+          minimum: 0
+        deleted_at:
+          type: string
+          format: date-time
+
     ExtractionMutationRequest:
       type: object
       additionalProperties: false
@@ -5926,6 +7444,59 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/ExtractionRevisionData"
+
+    VisibleEvidenceExcerpt:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, segment_id, text_span, source_text]
+      properties:
+        evidence_id:
+          type: string
+          minLength: 1
+        segment_id:
+          type: string
+          minLength: 1
+        text_span:
+          type: string
+        source_text:
+          type: string
+
+    VisibleEvidenceClaim:
+      type: object
+      additionalProperties: false
+      required: [claim_type, text, evidence]
+      properties:
+        claim_type:
+          type: string
+          enum: [title, field, level, definition, responsibility, skill, scenario]
+        text:
+          type: string
+          minLength: 1
+        requirement_type:
+          type: [string, "null"]
+          enum: [required, preferred, null]
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleEvidenceExcerpt"
+
+    VisibleEvidenceData:
+      type: object
+      additionalProperties: false
+      required: [claims]
+      properties:
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleEvidenceClaim"
+
+    VisibleEvidenceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VisibleEvidenceData"
 
     ExtractionRevisionResponse:
       allOf:
@@ -6018,6 +7589,9 @@ components:
         min_confidence:
           type: number
           default: 0.75
+          minimum: 0
+          maximum: 1
+          description: 新兴岗位候选的最低置信度
 
     PromoteCandidateRequest:
       type: object
@@ -6033,6 +7607,7 @@ components:
 
     AnalyzeEvolutionRequest:
       type: object
+      additionalProperties: false
       required: [baseline_window, current_window, source_ids]
       properties:
         baseline_window:
@@ -6041,50 +7616,466 @@ components:
           $ref: "#/components/schemas/TimeWindow"
         source_ids:
           type: array
+          uniqueItems: true
+          maxItems: 100
           items:
             type: string
+            minLength: 1
+            maxLength: 200
         min_confidence:
           type: number
           default: 0.75
+          minimum: 0
+          maximum: 1
+          description: 已抽取 Skill 进入画像统计的最低证据置信度；不会重新执行 Skill 抽取
 
-    EvolutionChange:
+    ExtractionCohort:
       type: object
-      required: [change_type, skill_id, skill_name, confidence, summary, evidence_ids]
+      additionalProperties: false
+      required: [model_name, prompt_version, schema_version, normalizer_version]
       properties:
-        change_id:
+        model_name: {type: string}
+        prompt_version: {type: string}
+        schema_version: {type: string}
+        normalizer_version: {type: [string, "null"]}
+
+    CapabilityWebRetrieval:
+      type: object
+      additionalProperties: false
+      required:
+        - retrieval_id
+        - target_window
+        - observed_window
+        - origin
+        - query
+        - provider
+        - search_rank
+        - result_title
+        - result_snippet
+        - result_source
+        - requested_url
+        - final_url
+        - source_domain
+        - status
+        - http_status_code
+        - content_type
+        - content_digest
+        - content_bytes
+        - observed_title
+        - observed_company
+        - observed_location
+        - observed_published_at
+        - source_id
+        - import_task_id
+        - import_retry_count
+        - import_attempts
+        - next_import_retry_at
+        - raw_posting_id
+        - extraction_id
+        - matched_job_id
+        - job_version_id
+        - fetch_mode
+        - crawl4ai_used
+        - duplicate_content
+        - role_match_confidence
+        - extraction_cohort
+        - decision_reason_codes
+        - error_code
+        - error_message
+        - searched_at
+        - fetched_at
+      properties:
+        retrieval_id: {type: string}
+        target_window:
           type: string
-        change_type:
+          enum: [baseline, current]
+        observed_window:
+          type: [string, "null"]
+          enum: [baseline, current, null]
+        origin:
           type: string
-          enum: [added, removed, strengthened, weakened, renamed, merged, split]
-        skill_id:
-          type: string
-        skill_name:
-          type: string
-        confidence:
-          type: number
-        summary:
-          type: string
-        evidence_ids:
+          enum: [websearch, corpus_replay]
+        query: {type: string}
+        provider: {type: string}
+        search_rank: {type: integer, minimum: 1}
+        result_title: {type: string}
+        result_snippet: {type: string}
+        result_source: {type: string}
+        requested_url: {type: string, format: uri}
+        final_url: {type: [string, "null"], format: uri}
+        source_domain: {type: string}
+        status: {type: string}
+        http_status_code: {type: [integer, "null"]}
+        content_type: {type: [string, "null"]}
+        content_digest: {type: [string, "null"]}
+        content_bytes: {type: [integer, "null"], minimum: 0}
+        observed_title: {type: [string, "null"]}
+        observed_company: {type: [string, "null"]}
+        observed_location: {type: [string, "null"]}
+        observed_published_at: {type: [string, "null"], format: date-time}
+        source_id: {type: [string, "null"]}
+        import_task_id: {type: [string, "null"]}
+        import_retry_count: {type: integer, minimum: 0}
+        import_attempts:
           type: array
           items:
+            type: object
+            additionalProperties: true
+        next_import_retry_at: {type: [string, "null"], format: date-time}
+        raw_posting_id: {type: [string, "null"]}
+        extraction_id: {type: [string, "null"]}
+        matched_job_id: {type: [string, "null"]}
+        job_version_id: {type: [string, "null"]}
+        fetch_mode: {type: [string, "null"]}
+        crawl4ai_used: {type: boolean}
+        duplicate_content: {type: boolean}
+        role_match_confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        extraction_cohort:
+          oneOf:
+            - $ref: "#/components/schemas/ExtractionCohort"
+            - type: "null"
+        decision_reason_codes:
+          type: array
+          items: {type: string}
+        error_code: {type: [string, "null"]}
+        error_message: {type: [string, "null"]}
+        searched_at: {type: string, format: date-time}
+        fetched_at: {type: [string, "null"], format: date-time}
+
+    CapabilitySupplementData:
+      type: object
+      additionalProperties: false
+      required:
+        - supplement_run_id
+        - source_evolution_id
+        - result_evolution_id
+        - job_id
+        - job_name
+        - role_field
+        - role_level
+        - baseline_window
+        - current_window
+        - min_confidence
+        - target_cohort
+        - status
+        - trigger_reason_codes
+        - trigger_diagnostics
+        - search_log
+        - result_ready
+        - error_code
+        - error_message
+        - attempt_count
+        - failure_count
+        - started_at
+        - finished_at
+        - created_at
+        - updated_at
+        - retrievals
+      properties:
+        supplement_run_id: {type: string}
+        source_evolution_id: {type: string}
+        result_evolution_id: {type: [string, "null"]}
+        job_id: {type: string}
+        job_name: {type: string}
+        role_field: {type: string}
+        role_level: {type: string}
+        baseline_window: {$ref: "#/components/schemas/TimeWindow"}
+        current_window: {$ref: "#/components/schemas/TimeWindow"}
+        min_confidence: {type: number, minimum: 0, maximum: 1}
+        target_cohort: {$ref: "#/components/schemas/ExtractionCohort"}
+        status: {type: string}
+        trigger_reason_codes:
+          type: array
+          items: {type: string}
+        trigger_diagnostics:
+          type: object
+          additionalProperties: true
+        search_log:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        result_ready: {type: boolean}
+        error_code: {type: [string, "null"]}
+        error_message: {type: [string, "null"]}
+        attempt_count: {type: integer, minimum: 0}
+        failure_count: {type: integer, minimum: 0}
+        started_at: {type: [string, "null"], format: date-time}
+        finished_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        retrievals:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityWebRetrieval"
+
+    CapabilitySupplementResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CapabilitySupplementData"
+
+    CapabilityCandidate:
+      type: object
+      additionalProperties: false
+      required:
+        - candidate_id
+        - item_type
+        - item_id
+        - name
+        - requirement_level
+        - trend_state
+        - scope
+        - confidence
+        - publishable
+        - decision
+        - details
+      properties:
+        candidate_id:
+          type: string
+        item_type:
+          type: string
+          enum: [skill, derived_capability]
+        item_id:
+          type: string
+        name:
+          type: string
+        requirement_level:
+          type: string
+          enum: [core, common, optional, excluded]
+        trend_state:
+          type: string
+          enum: [emerging, stable, declining]
+        scope:
+          type: string
+          enum: [exact_role, child_specialization, context_only, parent_generalized]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 画像项的证据强度；变化显著性见 details.change_confidence/change_p_value
+        publishable:
+          type: boolean
+        decision:
+          type: string
+          enum: [pending, approved, rejected]
+        details:
+          type: object
+          additionalProperties: true
+
+    EvolutionEventData:
+      type: object
+      additionalProperties: false
+      required: [event_type, item_type, item_id, name, before_requirement_level, after_requirement_level, before_trend_state, after_trend_state, scope, confidence, reason_codes]
+      properties:
+        event_type: {type: string}
+        item_type: {type: string}
+        item_id: {type: string}
+        name: {type: string}
+        before_requirement_level: {type: string}
+        after_requirement_level: {type: string}
+        before_trend_state: {type: string}
+        after_trend_state: {type: string}
+        scope: {type: string}
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 时间变化的统计置信度，不等同于画像项证据强度
+        reason_codes:
+          type: array
+          items: {type: string}
+
+    ExtractionCohort:
+      type: object
+      required: [model_name, prompt_version, schema_version, normalizer_version]
+      properties:
+        model_name:
+          type: string
+        prompt_version:
+          type: string
+        schema_version:
+          type: string
+        normalizer_version:
+          type: [string, "null"]
+
+    EvolutionCohortCount:
+      type: object
+      required: [cohort, posting_count]
+      properties:
+        cohort:
+          $ref: "#/components/schemas/ExtractionCohort"
+        posting_count:
+          type: integer
+          minimum: 0
+
+    EvolutionSourceCount:
+      type: object
+      required: [source_id, posting_count]
+      properties:
+        source_id:
+          type: string
+        posting_count:
+          type: integer
+          minimum: 0
+
+    EvolutionWindowDiagnostics:
+      type: object
+      required:
+        - raw_posting_count
+        - deduplicated_posting_count
+        - selected_posting_count
+        - duplicate_posting_count
+        - missing_extraction_count
+        - grounded_posting_count
+        - selected_cohort_coverage
+        - grounded_posting_share
+        - cohort_counts
+        - source_counts
+      properties:
+        raw_posting_count:
+          type: integer
+          minimum: 0
+        deduplicated_posting_count:
+          type: integer
+          minimum: 0
+        selected_posting_count:
+          type: integer
+          minimum: 0
+        duplicate_posting_count:
+          type: integer
+          minimum: 0
+        missing_extraction_count:
+          type: integer
+          minimum: 0
+        grounded_posting_count:
+          type: integer
+          minimum: 0
+        selected_cohort_coverage:
+          type: number
+          minimum: 0
+          maximum: 1
+        grounded_posting_share:
+          type: number
+          minimum: 0
+          maximum: 1
+        cohort_counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvolutionCohortCount"
+        source_counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvolutionSourceCount"
+
+    EvolutionReadiness:
+      type: object
+      required:
+        - ready
+        - reason_codes
+        - selected_cohort
+        - linked_posting_count
+        - missing_published_at_count
+        - published_at_coverage
+        - source_mix_overlap
+        - baseline
+        - current
+      properties:
+        ready:
+          type: boolean
+        reason_codes:
+          type: array
+          uniqueItems: true
+          items:
             type: string
+        selected_cohort:
+          anyOf:
+            - $ref: "#/components/schemas/ExtractionCohort"
+            - type: "null"
+        linked_posting_count:
+          type: integer
+          minimum: 0
+        missing_published_at_count:
+          type: integer
+          minimum: 0
+        published_at_coverage:
+          type: number
+          minimum: 0
+          maximum: 1
+        source_mix_overlap:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 两窗口来源占比分布的直方图交集，1 表示完全一致
+        baseline:
+          $ref: "#/components/schemas/EvolutionWindowDiagnostics"
+        current:
+          $ref: "#/components/schemas/EvolutionWindowDiagnostics"
+
+    CapabilityProfileItem:
+      type: object
+      additionalProperties: false
+      required: [item_type, item_id, name, requirement_level, trend_state, scope, confidence, details]
+      properties:
+        item_type:
+          type: string
+          enum: [skill, derived_capability]
+        item_id: {type: string}
+        name: {type: string}
+        requirement_level:
+          type: string
+          enum: [core, common, optional]
+        trend_state:
+          type: string
+          enum: [emerging, stable, declining]
+        scope:
+          type: string
+          enum: [exact_role, parent_generalized]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 画像项证据强度；变化显著性保存在 details 中
+        details:
+          type: object
+          additionalProperties: true
 
     ApproveEvolutionRequest:
       type: object
-      required: [reviewer, approved_change_ids, rejected_change_ids]
+      additionalProperties: false
+      required: [reviewer, approved_candidate_ids, rejected_candidate_ids]
       properties:
         reviewer:
           type: string
-        approved_change_ids:
+          minLength: 1
+          maxLength: 200
+        approved_candidate_ids:
           type: array
+          uniqueItems: true
+          maxItems: 1000
+          description: 明确纳入新画像快照的候选 ID
           items:
             type: string
-        rejected_change_ids:
+            minLength: 1
+            maxLength: 64
+        rejected_candidate_ids:
           type: array
+          uniqueItems: true
+          maxItems: 1000
+          description: 明确排除的候选 ID；两组 ID 必须完整覆盖本次运行的全部候选
           items:
             type: string
+            minLength: 1
+            maxLength: 64
         review_note:
-          type: string
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 10000
 
     Skill:
       type: object
@@ -7060,6 +9051,62 @@ components:
                       items:
                         $ref: "#/components/schemas/DataSource"
 
+    DataSourceLifecycleResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DataSourceLifecycleResult"
+
+    CrawlRunAcceptedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CrawlRunAccepted"
+
+    CrawlRunResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CrawlRun"
+
+    DiscoveryRunRecordListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DiscoveryRunRecordPage"
+
+    DiscoveryRecordListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DiscoveryRecordPage"
+
+    JobLocatorListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JobLocatorList"
+
+    ResolveLocatorResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResolvedJobLocator"
+
     OccupationFieldResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -7130,6 +9177,14 @@ components:
                       items:
                         $ref: "#/components/schemas/ImportTaskSummary"
 
+    ImportTaskClearResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ImportTaskClearResult"
+
     ImportTaskItemListResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -7144,6 +9199,30 @@ components:
                       type: array
                       items:
                         $ref: "#/components/schemas/ImportTaskItemDetail"
+
+    ImportTaskReviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ImportTaskReviewResult"
+
+    ExtractionRunListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRunPage"
+
+    ExtractionRunClearResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRunClearResult"
 
     TaskResponse:
       allOf:
@@ -7264,24 +9343,44 @@ components:
           properties:
             data:
               type: object
-              required: [job_id, job_name, baseline_window, current_window, changes, status]
+              required: [job_id, job_name, ready, diagnostics, events, candidates, status]
               properties:
                 evolution_id:
-                  type: string
+                  type: [string, "null"]
                 job_id:
                   type: string
                 job_name:
                   type: string
                 baseline_window:
-                  $ref: "#/components/schemas/TimeWindow"
+                  oneOf:
+                    - $ref: "#/components/schemas/TimeWindow"
+                    - type: "null"
                 current_window:
-                  $ref: "#/components/schemas/TimeWindow"
-                changes:
+                  oneOf:
+                    - $ref: "#/components/schemas/TimeWindow"
+                    - type: "null"
+                analysis_version:
+                  type: [string, "null"]
+                profile_hash:
+                  type: [string, "null"]
+                  pattern: "^[0-9a-f]{64}$"
+                ready:
+                  type: boolean
+                diagnostics:
+                  type: object
+                  additionalProperties: true
+                events:
                   type: array
                   items:
-                    $ref: "#/components/schemas/EvolutionChange"
+                    $ref: "#/components/schemas/EvolutionEventData"
+                candidates:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/CapabilityCandidate"
+                applied_profile_version_id:
+                  type: [string, "null"]
                 status:
-                  $ref: "#/components/schemas/ReviewStatus"
+                  type: string
 
     ApproveEvolutionResponse:
       allOf:
@@ -7290,14 +9389,50 @@ components:
           properties:
             data:
               type: object
-              required: [evolution_id, status, applied_job_version]
+              required: [evolution_id, status, profile_version_id, profile_version, profile_hash]
               properties:
                 evolution_id:
                   type: string
                 status:
-                  $ref: "#/components/schemas/ReviewStatus"
-                applied_job_version:
-                  type: integer
+                  type: string
+                profile_version_id:
+                  type: [string, "null"]
+                profile_version:
+                  type: [integer, "null"]
+                  minimum: 1
+                profile_hash:
+                  type: [string, "null"]
+                  pattern: "^[0-9a-f]{64}$"
+
+    CapabilityProfileResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [job_id, items]
+              properties:
+                job_id: {type: string}
+                profile_version_id: {type: [string, "null"]}
+                version:
+                  type: [integer, "null"]
+                  minimum: 1
+                profile_hash:
+                  type: [string, "null"]
+                  pattern: "^[0-9a-f]{64}$"
+                algorithm_version: {type: [string, "null"]}
+                source_evolution_id: {type: [string, "null"]}
+                previous_profile_version_id: {type: [string, "null"]}
+                published_by: {type: [string, "null"]}
+                publish_note: {type: [string, "null"]}
+                published_at:
+                  type: [string, "null"]
+                  format: date-time
+                items:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/CapabilityProfileItem"
 
     PanoramaOverviewResponse:
       allOf:

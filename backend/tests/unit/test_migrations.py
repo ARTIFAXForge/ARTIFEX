@@ -24,7 +24,17 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260822_0056"]
+    assert script.get_heads() == ["20260824_0065"]
+    assert script.get_revision("20260824_0065").down_revision == "20260824_0064"
+    assert script.get_revision("20260824_0064").down_revision == "20260824_0063"
+    assert script.get_revision("20260824_0062").down_revision == "20260824_0061"
+    assert script.get_revision("20260824_0061").down_revision == "20260824_0060"
+    assert script.get_revision("20260824_0060").down_revision == "20260824_0059"
+    assert script.get_revision("20260824_0059").down_revision == "5cc2f6fc2da3"
+    assert set(script.get_revision("5cc2f6fc2da3").down_revision) == {
+        "20260823_0057",
+        "20260823_0058",
+    }
     assert set(script.get_revision("20260822_0056").down_revision) == {
         "20260822_0052",
         "20260822_0055",
@@ -68,6 +78,75 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_role_capability_supplement_tables_keep_workspace_integrity() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260824_0060_add_role_capability_web_supplement.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert source.count('["workspace_id"], ["workspaces.workspace_id"]') == 2
+    for index_name in (
+        "ix_role_capability_supplement_runs_workspace_id",
+        "ix_role_capability_web_retrievals_workspace_id",
+    ):
+        assert index_name in upgrade
+        assert index_name in downgrade
+
+
+def test_renumbered_source_discovery_migrations_reconcile_legacy_0060() -> None:
+    versions = ROOT / "database" / "postgres" / "migrations" / "versions"
+    role_supplement = (
+        versions / "20260824_0060_add_role_capability_web_supplement.py"
+    ).read_text(encoding="utf-8")
+    target_cohort = (
+        versions / "20260824_0061_pin_role_capability_target_cohort.py"
+    ).read_text(encoding="utf-8")
+    source_lifecycle = (
+        versions / "20260824_0062_add_data_source_lifecycle.py"
+    ).read_text(encoding="utf-8")
+    discovery_review = (
+        versions / "20260824_0063_add_discovery_import_review.py"
+    ).read_text(encoding="utf-8")
+
+    role_upgrade = role_supplement[
+        role_supplement.index("def upgrade()") : role_supplement.index(
+            "def downgrade()"
+        )
+    ]
+    cohort_upgrade = target_cohort[
+        target_cohort.index("def upgrade()") : target_cohort.index("def downgrade()")
+    ]
+    lifecycle_upgrade = source_lifecycle[
+        source_lifecycle.index("def upgrade()") : source_lifecycle.index(
+            "def downgrade()"
+        )
+    ]
+    review_upgrade = discovery_review[
+        discovery_review.index("def upgrade()") : discovery_review.index(
+            "def downgrade()"
+        )
+    ]
+
+    assert role_upgrade.index("_ensure_role_capability_base_schema()") < (
+        role_upgrade.index('op.create_table(\n        "role_capability_supplement_runs"')
+    )
+    assert "20260824_0059_refactor_role_capability_evolution.py" in role_supplement
+    assert cohort_upgrade.index("_ensure_reconciled_predecessors()") < (
+        cohort_upgrade.index('op.add_column(\n        "role_capability_supplement_runs"')
+    )
+    assert "20260824_0060_add_role_capability_web_supplement.py" in target_cohort
+    for upgrade in (lifecycle_upgrade, review_upgrade):
+        assert 'if legacy_state == "complete":\n        return' in upgrade
+        assert 'if legacy_state == "partial":' in upgrade
 
 
 def test_agent_match_provenance_migration_binds_exact_tenant_resources() -> None:
@@ -639,6 +718,28 @@ def test_workspace_scope_downgrade_guard_runs_before_schema_changes() -> None:
         'op.drop_index("uq_jobs_concept_normalized_name"'
     )
     assert "不能降级 20260807_0023" in downgrade
+
+
+def test_job_evolution_hardening_backfills_safe_legacy_state() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260823_0057_harden_job_evolution.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"base_job_version"' in upgrade
+    assert "job.current_version" in upgrade
+    assert "legacy_run_missing_readiness" in upgrade
+    assert (
+        'op.alter_column("job_evolution_runs", "readiness", nullable=False)' in upgrade
+    )
+    assert downgrade.index('"base_job_version"') > downgrade.index('"analysis_version"')
 
 
 def test_sso_identity_and_state_uniqueness_are_database_enforced() -> None:

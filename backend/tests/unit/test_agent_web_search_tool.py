@@ -47,7 +47,7 @@ def test_web_search_tool_freezes_r0_read_only_safe_contract() -> None:
         "web.search",
         "1",
     )
-    assert contract.risk_level is RiskLevel.R0
+    assert contract.risk_level is RiskLevel.R1
     assert contract.side_effect_kind is SideEffectKind.NONE
     assert contract.idempotency is IdempotencyStrategy.NONE
     assert contract.reconciliation is ReconciliationStrategy.NONE

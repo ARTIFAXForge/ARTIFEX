@@ -38,16 +38,16 @@ import { describeMissingPermission, roleHasPermission } from '../features/auth/p
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const AuditLogsPage = lazy(() => import('../features/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })))
 const DataSourcesPage = lazy(() => import('../features/data-sources/DataSourcesPage').then((module) => ({ default: module.DataSourcesPage })))
+const DiscoveryRecordsPage = lazy(() => import('../features/discovery-records/DiscoveryRecordsPage').then((module) => ({ default: module.DiscoveryRecordsPage })))
 const SourceImportsRoute = lazy(() => import('../features/data-sources/SourceImportsRoute').then((module) => ({ default: module.SourceImportsRoute })))
 const EvidenceQualityPage = lazy(() => import('../features/evidence-quality/EvidenceQualityPage').then((module) => ({ default: module.EvidenceQualityPage })))
+const ExtractionRunsPage = lazy(() => import('../features/extraction-runs/ExtractionRunsPage').then((module) => ({ default: module.ExtractionRunsPage })))
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
 const GraphsPage = lazy(() => import('../features/graphs/GraphsPage').then((module) => ({ default: module.GraphsPage })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
-const DevelopmentPlanPage = lazy(() => import('../features/matching/DevelopmentPlanPage').then((module) => ({ default: module.DevelopmentPlanPage })))
-const MatchingPage = lazy(() => import('../features/matching/MatchingPage').then((module) => ({ default: module.MatchingPage })))
+const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
 const WorkspaceAdminPage = lazy(() => import('../features/workspace-admin/WorkspaceAdminPage').then((module) => ({ default: module.WorkspaceAdminPage })))
-const ResumesPage = lazy(() => import('../features/resumes/ResumesPage').then((module) => ({ default: module.ResumesPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
 const TaskWorkbenchPage = lazy(() => import('../features/task-workbench/TaskWorkbenchPage').then((module) => ({ default: module.TaskWorkbenchPage })))
 const WorkspaceOverviewPage = lazy(() => import('../features/workspace-overview/WorkspaceOverviewPage').then((module) => ({ default: module.WorkspaceOverviewPage })))
@@ -254,7 +254,6 @@ function WorkbenchApp({
   }
 
   function openSourceImports(source: DataSource) {
-    if (source.status !== 'active') return
     setKnownSource(source)
     commitRoute({ section: 'data-sources', sourceId: source.source_id })
   }
@@ -345,7 +344,6 @@ function WorkbenchApp({
           <ImportsPage
             initialTaskId={route.importTaskId}
             canManage={can('data.manage')}
-            onOpenDataSources={() => selectSection('data-sources')}
             onTaskSelected={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
             }
@@ -356,110 +354,63 @@ function WorkbenchApp({
         )
       case 'resumes':
         return (
-          <ResumesPage
+          <CandidateWorkflowPage
+            surface="resumes"
             initialResumeId={route.resumeId}
             isSessionTransitionPending={
               isLogoutPending || switchingWorkspaceId !== null
             }
-            canManage={can('data.manage')}
+            canManageResumes={can('data.manage')}
+            canAnalyze={can('analysis.run')}
             onResumeSelected={(resumeId) =>
               commitRoute({ section: 'resumes', resumeId })
             }
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
             onStartMatch={(resumeId) =>
-              commitRoute({ section: 'matching', resumeId })
+              commitRoute({ section: 'matching', newAnalysis: true, resumeId })
             }
             onUploadPendingChange={handleResumeUploadPendingChange}
+            onMatchSelected={(matchId) => commitRoute({ section: 'matching', matchId })}
+            onMatchClosed={() => commitRoute({ section: 'matching' })}
           />
         )
       case 'matching':
-        if (
-          route.developmentView
-          || route.recommendationId
-          || route.learningPathId
-        ) {
-          const developmentView = route.learningPathId
-            ? 'learning-path' as const
-            : 'recommendations' as const
-          const activeDevelopmentView = route.developmentView ?? developmentView
-          return (
-            <DevelopmentPlanPage
-              key={route.matchId ?? 'development-plan'}
-              initialMatchId={route.matchId}
-              initialRecommendationId={route.recommendationId}
-              initialLearningPathId={route.learningPathId}
-              initialView={activeDevelopmentView}
-              canAnalyze={can('analysis.run')}
-              onMatchSelected={(matchId) =>
-                commitRoute({
-                  section: 'matching',
-                  matchId,
-                  developmentView: activeDevelopmentView,
-                })
-              }
-              onMatchClosed={() =>
-                commitRoute(
-                  route.matchId
-                    ? { section: 'matching', matchId: route.matchId }
-                    : { section: 'matching' },
-                )
-              }
-              onViewChange={(view) =>
-                route.matchId && commitRoute({
-                  section: 'matching',
-                  matchId: route.matchId,
-                  developmentView: view,
-                })
-              }
-              onArtifactSelected={(view, artifactId) => {
-                if (!route.matchId) return
-                commitRoute(
-                  view === 'recommendations'
-                    ? {
-                        section: 'matching',
-                        matchId: route.matchId,
-                        recommendationId: artifactId,
-                      }
-                    : {
-                        section: 'matching',
-                        matchId: route.matchId,
-                        learningPathId: artifactId,
-                      },
-                )
-              }}
-              onOpenMatch={(matchId) =>
-                commitRoute({ section: 'matching', matchId })
-              }
-              onStartMatching={() => commitRoute({ section: 'matching' })}
-            />
-          )
-        }
         return (
-          <MatchingPage
+          <CandidateWorkflowPage
+            surface="matching"
             initialMatchId={route.matchId}
+            initialNewAnalysis={route.newAnalysis}
             initialResumeId={route.matchId ? undefined : route.resumeId}
+            initialRecommendationId={route.recommendationId}
+            initialLearningPathId={route.learningPathId}
+            initialDevelopmentView={route.developmentView}
             canAnalyze={can('analysis.run')}
-            canUseResume={can('analysis.run')}
+            canManageResumes={can('data.manage')}
             onMatchSelected={(matchId) =>
               commitRoute({ section: 'matching', matchId })
             }
             onMatchClosed={() => commitRoute({ section: 'matching' })}
-            // Reading a resume needs data.manage, which analysis.run does not
-            // imply. Without it the link is omitted rather than left to 403.
             onOpenResume={
               can('data.manage')
                 ? (resumeId) => commitRoute({ section: 'resumes', resumeId })
                 : undefined
             }
-            onOpenDevelopmentPlan={(matchId, view, artifactId) =>
+            onOpenArtifact={(view, artifactId) => {
+              if (!route.matchId) return
               commitRoute(
-                view === 'recommendations' && artifactId
-                  ? { section: 'matching', matchId, recommendationId: artifactId }
-                  : view === 'learning-path' && artifactId
-                    ? { section: 'matching', matchId, learningPathId: artifactId }
-                    : { section: 'matching', matchId, developmentView: view },
+                view === 'recommendations'
+                  ? { section: 'matching', matchId: route.matchId, recommendationId: artifactId }
+                  : { section: 'matching', matchId: route.matchId, learningPathId: artifactId },
               )
-            }
+            }}
+            onOpenMatch={(matchId) => commitRoute({ section: 'matching', matchId })}
+            onStartMatching={() => commitRoute({ section: 'matching', newAnalysis: true })}
+            onViewChange={(view) => {
+              if (route.matchId) commitRoute({ section: 'matching', matchId: route.matchId, developmentView: view })
+            }}
+            onResumeSelected={(resumeId) => commitRoute({ section: 'resumes', resumeId })}
+            onResumeClosed={() => commitRoute({ section: 'resumes' })}
+            onStartMatch={(resumeId) => commitRoute({ section: 'matching', resumeId })}
           />
         )
       case 'jobs':
@@ -497,6 +448,15 @@ function WorkbenchApp({
         return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
         return <SkillsPage canEdit={can('catalog.edit')} />
+      case 'discovery-records':
+        return <DiscoveryRecordsPage />
+      case 'extraction-runs':
+        return (
+          <ExtractionRunsPage
+            canManage={can('data.manage')}
+            onOpenJob={(jobId) => commitRoute({ section: 'jobs', jobId })}
+          />
+        )
       case 'graphs':
         return (
           <GraphsPage
@@ -656,7 +616,7 @@ function WorkbenchApp({
         <main
           ref={workspaceContentRef}
           id="workspace-content"
-          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'resumes' || activeSection === 'matching' ? ' workspace-content--candidate' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
           aria-hidden={isNavigationOpen || undefined}
           inert={isNavigationOpen || undefined}
           aria-busy={isContentTransitioning || undefined}

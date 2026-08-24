@@ -19,10 +19,10 @@ from pydantic import (
 )
 
 from artifex.cleaning import JobCleaningResult
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction import JobExtractionOutcome
 from artifex.llm import LLMUsage, StructuredLLMResult, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.job_quality_evaluation import (
     JOB_CONTENT_QUALITY_INSTRUCTIONS,
     JOB_EXTRACTION_QUALITY_INSTRUCTIONS,
@@ -505,8 +505,12 @@ class JobQualityEvaluationError(RuntimeError):
 
 
 class JobQualityEvaluator:
-    def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
-        llm_config = settings.llm_profile("agent")
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        settings: Settings | LLMProfileSettings,
+    ) -> None:
+        llm_config = resolve_llm_profile(settings, "job_quality")
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname
@@ -915,25 +919,37 @@ def _build_extraction_findings(
         evidence_segment_ids = list(
             payload_by_id[claim.claim_id]["evidence_segment_ids"]
         )
+        evidence_not_available = not evidence_segment_ids
         if claim.semantic_support != "supported":
-            contradicted = claim.semantic_support == "contradicted"
+            contradicted = (
+                claim.semantic_support == "contradicted"
+                and not evidence_not_available
+            )
             findings.append(
                 LLMQualityFinding(
                     dimension="C2_semantic_support",
                     severity="major",
                     message=(
-                        f"抽取声明 {claim.claim_id} 与引用证据冲突。"
-                        if contradicted
-                        else f"引用证据不足以完整支持抽取声明 {claim.claim_id}。"
+                        f"抽取声明 {claim.claim_id} 缺少可核验的引用证据。"
+                        if evidence_not_available
+                        else (
+                            f"抽取声明 {claim.claim_id} 与引用证据冲突。"
+                            if contradicted
+                            else f"引用证据不足以完整支持抽取声明 {claim.claim_id}。"
+                        )
                     ),
                     evidence_segment_ids=evidence_segment_ids,
-                    evidence_not_available=False,
+                    evidence_not_available=evidence_not_available,
                     machine_reason_code=(
                         "UNSUPPORTED_EXTRACTION_CLAIM"
                         if contradicted
                         else "INSUFFICIENT_EXTRACTION_EVIDENCE"
                     ),
-                    remediation="依据引用片段修正或移除该抽取声明。",
+                    remediation=(
+                        "补充可回溯的 evidence segment，或移除该抽取声明。"
+                        if evidence_not_available
+                        else "依据引用片段修正或移除该抽取声明。"
+                    ),
                 )
             )
         if claim.relation_strength == "incorrect":
@@ -942,13 +958,23 @@ def _build_extraction_findings(
                     dimension="C3_relation_strength",
                     severity="major",
                     message=(
-                        f"技能声明 {claim.claim_id} 的 required/preferred "
-                        "强度与证据不一致。"
+                        f"技能声明 {claim.claim_id} 缺少可核验的 evidence，"
+                        "无法确认 required/preferred 强度。"
+                        if evidence_not_available
+                        else (
+                            f"技能声明 {claim.claim_id} 的 required/preferred "
+                            "强度与证据不一致。"
+                        )
                     ),
                     evidence_segment_ids=evidence_segment_ids,
-                    evidence_not_available=False,
+                    evidence_not_available=evidence_not_available,
                     machine_reason_code="REQUIREMENT_STRENGTH_MISMATCH",
-                    remediation="按原文强度、条件和否定关系修正 requirement_type。",
+                    remediation=(
+                        "补充能证明要求强度的 evidence segment，再复核 "
+                        "requirement_type。"
+                        if evidence_not_available
+                        else "按原文强度、条件和否定关系修正 requirement_type。"
+                    ),
                 )
             )
         if claim.entity_normalization in {"incorrect", "uncertain"}:
@@ -958,14 +984,23 @@ def _build_extraction_findings(
                     dimension="C4_entity_normalization",
                     severity="minor" if uncertain else "major",
                     message=(
-                        f"抽取声明 {claim.claim_id} 的实体归一化无法由证据确认。"
-                        if uncertain
-                        else f"抽取声明 {claim.claim_id} 的实体归一化改变了原文概念边界。"
+                        f"抽取声明 {claim.claim_id} 缺少可核验的 evidence，"
+                        "无法确认实体归一化。"
+                        if evidence_not_available
+                        else (
+                            f"抽取声明 {claim.claim_id} 的实体归一化无法由证据确认。"
+                            if uncertain
+                            else f"抽取声明 {claim.claim_id} 的实体归一化改变了原文概念边界。"
+                        )
                     ),
                     evidence_segment_ids=evidence_segment_ids,
-                    evidence_not_available=False,
+                    evidence_not_available=evidence_not_available,
                     machine_reason_code="ENTITY_NORMALIZATION_RISK",
-                    remediation="保留原文概念边界并进入实体归一化复核。",
+                    remediation=(
+                        "补充能证明概念边界的 evidence segment，再复核实体归一化。"
+                        if evidence_not_available
+                        else "保留原文概念边界并进入实体归一化复核。"
+                    ),
                 )
             )
     return findings

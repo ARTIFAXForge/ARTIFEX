@@ -164,6 +164,22 @@ class StaticClassifier:
         return self.outcome
 
 
+class AsyncClassifier(StaticClassifier):
+    def __init__(
+        self,
+        factory: FakeSessionFactory,
+        outcome: JobStatusClassification,
+    ) -> None:
+        super().__init__(outcome)
+        self.factory = factory
+
+    async def classify(self, **_kwargs: object) -> JobStatusClassification:
+        assert self.factory.active_count == 0
+        await asyncio.sleep(0)
+        self.calls += 1
+        return self.outcome
+
+
 def _settings() -> SimpleNamespace:
     return SimpleNamespace(
         status_refresh_poll_interval_seconds=0.01,
@@ -282,8 +298,59 @@ def test_worker_fetches_without_database_session_and_appends_bounded_evidence() 
     assert "owner@example.com" not in excerpt
     assert "13800138000" not in excerpt
     assert "<redacted>" in excerpt
+    assert evidence["llm"] is None
     assert factory.sessions[0].commit.await_count == 1
     assert factory.sessions[1].commit.await_count == 1
+
+
+def test_worker_awaits_async_classifier_without_database_session() -> None:
+    factory = FakeSessionFactory()
+    repository = FakeStatusRepository(_claim())
+    classifier = AsyncClassifier(factory, _active_classification())
+    worker = _worker(
+        factory=factory,
+        repository=repository,
+        fetcher=FakeFetcher(factory, _fetched()),
+        classifier=classifier,  # type: ignore[arg-type]
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert classifier.calls == 1
+    assert repository.completed[0]["observation"].observed_status == "active"
+    assert factory.active_count == 0
+
+
+def test_worker_persists_llm_usage_in_bounded_evidence() -> None:
+    factory = FakeSessionFactory()
+    repository = FakeStatusRepository(_claim())
+    classification = replace(
+        _active_classification(),
+        llm_model_name="agent-model",
+        llm_prompt_version="1.0.0",
+        llm_requests=1,
+        llm_input_tokens=120,
+        llm_output_tokens=12,
+        llm_latency_ms=345.6,
+    )
+    worker = _worker(
+        factory=factory,
+        repository=repository,
+        fetcher=FakeFetcher(factory, _fetched()),
+        classifier=StaticClassifier(classification),
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    evidence = repository.completed[0]["observation"].evidence_payload
+    assert evidence["llm"] == {
+        "model_name": "agent-model",
+        "prompt_version": "1.0.0",
+        "requests": 1,
+        "input_tokens": 120,
+        "output_tokens": 12,
+        "latency_ms": 345.6,
+    }
 
 
 def test_worker_converts_classifier_failure_to_retryable_failure() -> None:

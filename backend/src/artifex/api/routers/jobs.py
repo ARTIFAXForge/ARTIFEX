@@ -1,7 +1,8 @@
+from dataclasses import asdict
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
@@ -28,8 +29,20 @@ from artifex.api.schemas.job import (
     JobSummary,
     UpdateJobRequest,
 )
+from artifex.api.schemas.job_quality import (
+    JobQualityDimensionKey,
+    JobQualityReasons,
+    JobQualityReasonsResponse,
+)
 from artifex.models.enums import JobLevel, ReviewStatus
 from artifex.identity.permissions import Permission
+from artifex.ontology.extraction_revision import (
+    ExtractionNotFoundError,
+    ExtractionRevisionConflictError,
+    ExtractionRevisionIdempotencyConflictError,
+    ExtractionRevisionService,
+    ExtractionValidationError,
+)
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
@@ -94,6 +107,7 @@ async def list_jobs(
                 level=item.level,
                 status=item.status,
                 confidence=item.confidence,
+                published_at=item.published_at,
                 updated_at=item.updated_at,
             )
             for item in result.items
@@ -127,6 +141,8 @@ async def list_jobs(
 async def create_job(
     payload: CreateJobRequest,
     service: FromDishka[JobService],
+    extraction_service: FromDishka[ExtractionRevisionService],
+    request: Request,
 ) -> Any:
     """创建岗位并立即生效。"""
     try:
@@ -140,6 +156,11 @@ async def create_job(
             preferred_skills=[s.model_dump() for s in payload.preferred_skills],
             core_responsibilities=payload.core_responsibilities,
             application_scenarios=payload.application_scenarios,
+            confidence=(
+                payload.extraction.overall_confidence
+                if payload.extraction is not None
+                else None
+            ),
         )
     except SkillNotFoundError as error:
         return JSONResponse(
@@ -167,12 +188,50 @@ async def create_job(
             content=api_error("JOB_CONFLICT", str(error)),
         )
 
+    version = result.version
+    if payload.extraction is not None:
+        if extraction_service is None or request is None:
+            raise RuntimeError("创建岗位所需的结构化版本服务不可用")
+        try:
+            detail = await service.get_detail(result.job_id)
+            await extraction_service.create_human_revision(
+                job_id=result.job_id,
+                payload=payload.extraction.model_dump(mode="json"),
+                expected_revision_no=0,
+                idempotency_key=(
+                    request.headers.get("Idempotency-Key")
+                    or f"job-create:{result.job_id}"
+                ),
+                change_reason="初始岗位信息",
+                actor_id=request.state.principal.actor_id,
+                job_version_id=detail.job_version_id,
+            )
+            version = detail.version
+        except ExtractionNotFoundError as error:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=api_error("EXTRACTION_NOT_FOUND", str(error)),
+            )
+        except ExtractionValidationError as error:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content=api_error("EXTRACTION_VALIDATION_FAILED", str(error)),
+            )
+        except (
+            ExtractionRevisionConflictError,
+            ExtractionRevisionIdempotencyConflictError,
+        ) as error:
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content=api_error("EXTRACTION_REVISION_CONFLICT", str(error)),
+            )
+
     data = JobMutationResult(
         job_id=result.job_id,
         job_number=result.job_number,
         note=result.note,
         status=result.status,
-        version=result.version,
+        version=version,
         change_log_id=result.change_log_id,
     )
     return api_success(data.model_dump(mode="json"))
@@ -306,6 +365,7 @@ async def get_job(
             for s in result.preferred_skills
         ],
         created_at=result.created_at,
+        published_at=result.published_at,
         updated_at=result.updated_at,
         quality_scores=(
             ImportTaskItemQualityScores.model_validate(
@@ -316,6 +376,51 @@ async def get_job(
             else None
         ),
     )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/{job_id}/quality-reasons",
+    operation_id="getJobQualityReasons",
+    response_model=JobQualityReasonsResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "岗位不存在",
+        },
+    },
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_job_quality_reasons(
+    job_id: str,
+    service: FromDishka[JobService],
+    dimension: JobQualityDimensionKey | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=20),
+    offset: int = Query(default=0, ge=0, le=1000),
+    include_evidence: bool = Query(default=False),
+) -> Any:
+    """按需读取 JD 质量评分原因；证据原文只在显式请求时返回。"""
+    try:
+        result = await service.get_quality_reasons(
+            job_id,
+            dimension=dimension,
+            limit=limit,
+            offset=offset,
+            include_evidence=include_evidence,
+        )
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except ValueError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("QUALITY_REASON_INVALID", str(error)),
+        )
+
+    data = JobQualityReasons.model_validate(asdict(result))
     return api_success(data.model_dump(mode="json"))
 
 
@@ -370,6 +475,7 @@ __all__ = [
     "archive_job",
     "create_job",
     "get_job",
+    "get_job_quality_reasons",
     "list_jobs",
     "router",
     "unarchive_job",

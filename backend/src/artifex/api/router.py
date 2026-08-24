@@ -10,6 +10,7 @@ from artifex.api.routers.emerging_jobs import router as emerging_jobs_router
 from artifex.api.routers.evolution import router as evolution_router
 from artifex.api.routers.panorama import router as panorama_router
 from artifex.api.routers.extractions import router as extractions_router
+from artifex.api.routers.extraction_runs import router as extraction_runs_router
 from artifex.api.routers.fields import router as fields_router
 from artifex.api.routers.graphs import router as graphs_router
 from artifex.api.routers.health import router as health_router
@@ -20,6 +21,7 @@ from artifex.api.routers.recommendations import router as recommendations_router
 from artifex.api.routers.resumes import router as resumes_router
 from artifex.api.routers.resume_skills import router as resume_skills_router
 from artifex.api.routers.skills import router as skills_router
+from artifex.api.routers.source_discovery import router as source_discovery_router
 from artifex.api.routers.sso import router as sso_router
 from artifex.api.routers.workspaces import router as workspaces_router
 
@@ -31,10 +33,12 @@ api_router.include_router(auth_router)
 api_router.include_router(sso_router)
 api_router.include_router(workspaces_router)
 api_router.include_router(data_sources_router)
+api_router.include_router(source_discovery_router)
 api_router.include_router(emerging_jobs_router)
 api_router.include_router(evolution_router)
 api_router.include_router(panorama_router)
 api_router.include_router(extractions_router)
+api_router.include_router(extraction_runs_router)
 api_router.include_router(fields_router)
 api_router.include_router(graphs_router)
 api_router.include_router(imports_router)

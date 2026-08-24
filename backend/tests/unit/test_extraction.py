@@ -14,9 +14,10 @@ from openai import AsyncOpenAI
 import pytest
 
 from artifex.cleaning import JobPostingCleaner
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction import (
     EXTRACTOR_VERSION,
+    NORMALIZER_VERSION,
     JobExtractionError,
     JobExtractionOutcome,
     JobExtractionResult,
@@ -36,8 +37,10 @@ from artifex.models.occupation_field import OccupationField
 from artifex.ontology import FieldCatalogEntry
 from artifex.models.import_task import (
     CleanedJobPosting,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
+    ImportTaskOrigin,
     RawJobPosting,
     TaskStatus,
 )
@@ -67,10 +70,6 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def make_settings(**overrides: object) -> Settings:
     values = {
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": "secret-key",
-        "llm_model": "example-model",
-        "llm_max_retries": 0,
         "neo4j_user": "neo4j",
         "neo4j_password": "neo4j-secret",
         "neo4j_db": "neo4j",
@@ -80,6 +79,21 @@ def make_settings(**overrides: object) -> Settings:
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def make_llm_profile(**overrides: object) -> LLMProfileSettings:
+    values: dict[str, object] = {
+        "base_url": "https://llm.example.com/v1",
+        "api_key": "secret-key",
+        "model": "example-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 0,
+        "temperature": 0.0,
+        "thinking_enabled": None,
+        "reasoning_effort": None,
+    }
+    values.update(overrides)
+    return LLMProfileSettings(**values)
 
 
 def make_cleaning_result() -> dict[str, object]:
@@ -112,15 +126,11 @@ def make_extraction_quality_assessment(
     result: JobExtractionResult,
 ) -> dict[str, object]:
     responsibility_claims = tuple(
-        f"responsibility:{index:03d}"
-        for index in range(len(result.responsibilities))
+        f"responsibility:{index:03d}" for index in range(len(result.responsibilities))
     )
-    skill_claims = tuple(
-        f"skill:{index:03d}" for index in range(len(result.skills))
-    )
+    skill_claims = tuple(f"skill:{index:03d}" for index in range(len(result.skills)))
     scenario_claims = tuple(
-        f"scenario:{index:03d}"
-        for index in range(len(result.application_scenarios))
+        f"scenario:{index:03d}" for index in range(len(result.application_scenarios))
     )
     normalization_claims = {
         "normalized_title",
@@ -139,9 +149,7 @@ def make_extraction_quality_assessment(
     )
     return {
         "semantic_support": {claim_id: "supported" for claim_id in claim_ids},
-        "relation_strength": {
-            claim_id: "correct" for claim_id in skill_claims
-        },
+        "relation_strength": {claim_id: "correct" for claim_id in skill_claims},
         "entity_normalization": {
             claim_id: "correct" for claim_id in normalization_claims
         },
@@ -218,7 +226,7 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
     runtime = FakeStructuredLLMRuntime(expected.model_dump(mode="json"))
     extractor = JobPostingExtractor(
         runtime,
-        make_settings(),
+        make_llm_profile(),
     )
 
     fields = (FieldCatalogEntry("artificial_intelligence", "人工智能", None),)
@@ -255,9 +263,10 @@ def test_extractor_version_invalidates_existing_fingerprint() -> None:
         "graph_version": "test-graph/1.0",
         "prompt_version": "1.0.0",
         "schema_version": "1.3.0",
+        "normalizer_version": "extraction-normalizer/1.2",
     }
 
-    assert EXTRACTOR_VERSION == "llm-job-extractor/1.4.0"
+    assert EXTRACTOR_VERSION == "llm-job-extractor/1.5.0"
     assert build_extraction_fingerprint(
         **inputs,
         extractor_version=EXTRACTOR_VERSION,
@@ -278,6 +287,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
         "graph_version": "test-graph/1.0",
         "prompt_version": "1.0.0",
         "schema_version": "1.3.0",
+        "normalizer_version": "extraction-normalizer/1.2",
         "extractor_version": EXTRACTOR_VERSION,
     }
     baseline = build_extraction_fingerprint(**inputs)
@@ -288,6 +298,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
         "output_strategy": "json_object",
         "runtime_version": "test-runtime/2.0",
         "graph_version": "test-graph/2.0",
+        "normalizer_version": "extraction-normalizer/2.0",
     }.items():
         changed = {**inputs, field: changed_value}
         assert build_extraction_fingerprint(**changed) != baseline
@@ -296,7 +307,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
 def test_extractor_can_disable_provider_thinking() -> None:
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(),
-        make_settings(llm_thinking_enabled=False),
+        make_llm_profile(thinking_enabled=False),
     )
 
     assert extractor._model_settings == {
@@ -308,9 +319,9 @@ def test_extractor_can_disable_provider_thinking() -> None:
 def test_extractor_uses_dashscope_thinking_parameter() -> None:
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(),
-        make_settings(
-            llm_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            llm_thinking_enabled=False,
+        make_llm_profile(
+            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+            thinking_enabled=False,
         ),
     )
 
@@ -388,14 +399,14 @@ def test_qwen_extractor_uses_prompted_json_output(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=qwen_client),
         )
-        settings = make_settings(
-            llm_base_url=base_url,
-            llm_model=model_name,
-            llm_thinking_enabled=False,
+        profile = make_llm_profile(
+            base_url=base_url,
+            model=model_name,
+            thinking_enabled=False,
         )
-        runtime = create_llm_runtime(settings)
+        runtime = create_llm_runtime(profile)
         try:
-            extractor = JobPostingExtractor(runtime, settings)
+            extractor = JobPostingExtractor(runtime, profile)
             return await extractor.extract(
                 cleaning_result,
                 fields=(
@@ -566,14 +577,14 @@ def test_additional_backends_complete_prompted_extraction(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=backend_client),
         )
-        settings = make_settings(
-            llm_base_url=base_url,
-            llm_model=model_name,
-            llm_thinking_enabled=False,
+        profile = make_llm_profile(
+            base_url=base_url,
+            model=model_name,
+            thinking_enabled=False,
         )
-        runtime = create_llm_runtime(settings)
+        runtime = create_llm_runtime(profile)
         try:
-            extractor = JobPostingExtractor(runtime, settings)
+            extractor = JobPostingExtractor(runtime, profile)
             return await extractor.extract(
                 cleaning_result,
                 fields=(
@@ -619,7 +630,7 @@ def test_extractor_rejects_unknown_evidence_segment() -> None:
     )
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(invalid),
-        make_settings(),
+        make_llm_profile(),
     )
 
     with pytest.raises(JobExtractionError) as error:
@@ -647,7 +658,7 @@ def test_extractor_accepts_runtime_published_field() -> None:
     data["field"] = "cyber_security"
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(data),
-        make_settings(),
+        make_llm_profile(),
     )
 
     outcome = asyncio.run(
@@ -665,7 +676,7 @@ def test_extractor_rejects_field_outside_runtime_catalog() -> None:
     expected = extraction_result_for(cleaning_result)
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(expected.model_dump(mode="json")),
-        make_settings(),
+        make_llm_profile(),
     )
 
     with pytest.raises(JobExtractionError, match="LLM 岗位抽取失败"):
@@ -688,7 +699,7 @@ def test_extractor_rejects_field_outside_runtime_catalog() -> None:
 
 def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
     runtime = FakeStructuredLLMRuntime()
-    extractor = JobPostingExtractor(runtime, make_settings())
+    extractor = JobPostingExtractor(runtime, make_llm_profile())
 
     with pytest.raises(JobExtractionError, match="没有可用于岗位抽取"):
         asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
@@ -711,6 +722,15 @@ def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
         ("增强", "增强"),
         ("能力强", "能力强"),
         ("有氧能力", "有氧能力"),
+        ("Python编程", "Python"),
+        ("C/C++编程", "C/C++"),
+        ("PMP认证", "PMP"),
+        ("5Why分析", "5Why"),
+        ("机械工程专业知识", "机械工程"),
+        ("人工智能知识", "人工智能"),
+        ("Machine Learning知识", "Machine Learning"),
+        ("面向对象编程", "面向对象编程"),
+        ("行业知识", "行业知识"),
     ],
 )
 def test_canonicalize_extracted_skill_name(
@@ -775,7 +795,7 @@ def test_extractor_canonicalizes_and_merges_initial_skill_mentions() -> None:
     ]
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(data),
-        make_settings(),
+        make_llm_profile(),
     )
 
     outcome = asyncio.run(
@@ -876,10 +896,10 @@ def test_extractor_repairs_conflicting_canonical_skills_with_real_runtime(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=client),
         )
-        settings = make_settings(llm_max_retries=1)
-        runtime = create_llm_runtime(settings)
+        profile = make_llm_profile(max_retries=1)
+        runtime = create_llm_runtime(profile)
         try:
-            return await JobPostingExtractor(runtime, settings).extract(
+            return await JobPostingExtractor(runtime, profile).extract(
                 cleaning_result,
                 fields=(
                     FieldCatalogEntry("artificial_intelligence", "人工智能", None),
@@ -904,9 +924,9 @@ def test_extractor_enforces_total_run_timeout(
 ) -> None:
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(),
-        make_settings(
-            llm_timeout_seconds=0.01,
-            llm_max_retries=1,
+        make_llm_profile(
+            timeout_seconds=0.01,
+            max_retries=1,
         ),
     )
 
@@ -1180,7 +1200,7 @@ def make_worker_components(
             ],
             model_name="agent-quality-model",
         ),
-        make_settings(),
+        make_llm_profile(),
     )
 
     def extraction_repository_factory(session: FakeSession) -> MagicMock:
@@ -1273,6 +1293,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert fields == (FieldCatalogEntry("artificial_intelligence", "人工智能", None),)
     run = extraction_repository.add_run.call_args.args[0]
     assert run.status == ExtractionStatus.SUCCEEDED.value
+    assert run.normalizer_version == NORMALIZER_VERSION
     assert run.parsed_result == result.model_dump(mode="json")
     assert extraction_repository.flush.await_count == 2
     assert [call[0] for call in extraction_repository.method_calls] == [
@@ -1289,9 +1310,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert {evidence.segment_id for evidence in evidences} == expected_segment_ids
     assert len(evidences) == len(expected_segment_ids)
     assert max(float(evidence.confidence) for evidence in evidences) == 0.99
-    quality_repository = worker._quality_evaluation_repository_factory(
-        session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
     quality = quality_repository.add.call_args.args[0]
     assert isinstance(quality, JobQualityEvaluation)
     assert quality.extraction_id == run.extraction_id
@@ -1301,9 +1320,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert float(quality.jd_snapshot_quality_score) > 0
     assert quality.score_status == "partial"
     assert quality.jd_overall_score is None
-    assert quality.evaluation_result["missing_dimensions"] == [
-        "content_independence"
-    ]
+    assert quality.evaluation_result["missing_dimensions"] == ["content_independence"]
     assert "static_evaluation_id" not in quality.evaluation_result
     assert quality.model_name == "agent-quality-model"
     comprehensive_repository = worker._comprehensive_quality_repository_factory(
@@ -1319,9 +1336,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert len(corpus.records) == 1
     status_repository = worker._status_repository_factory(session_factory)
     status_repository.upsert_refresh_state.assert_awaited_once()
-    enrollment = status_repository.upsert_refresh_state.await_args.kwargs[
-        "enrollment"
-    ]
+    enrollment = status_repository.upsert_refresh_state.await_args.kwargs["enrollment"]
     assert enrollment.refreshability == "eligible"
     assert enrollment.normalized_source_url == "https://jobs.example.com/001"
     job_service = worker._job_service_factory(session_factory)
@@ -1399,11 +1414,13 @@ def test_import_worker_degrades_embedding_failure_after_closing_read_session() -
 
     quality_repository = worker._quality_evaluation_repository_factory(session_factory)
     quality = quality_repository.add.call_args.args[0]
-    assert quality.evaluation_result["content_provenance"][
-        "candidate_recall_mode"
-    ] == "lexical_only"
-    assert "Embedding 或 Qdrant 不可用，本次已降级为 lexical_only" in (
-        quality.evaluation_result["limitations"]
+    assert (
+        quality.evaluation_result["content_provenance"]["candidate_recall_mode"]
+        == "lexical_only"
+    )
+    assert (
+        "Embedding 或 Qdrant 不可用，本次已降级为 lexical_only"
+        in (quality.evaluation_result["limitations"])
     )
 
 
@@ -1434,9 +1451,7 @@ def test_import_worker_repeated_execution_reuses_one_successful_result() -> None
     extraction_repository.find_succeeded_by_fingerprint.side_effect = (
         find_after_first_save
     )
-    quality_repository = worker._quality_evaluation_repository_factory(
-        _session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(_session_factory)
 
     async def find_quality_after_first_save(
         **_kwargs: object,
@@ -1489,9 +1504,7 @@ def test_import_worker_reuses_extraction_when_quality_version_changes() -> None:
     extraction_repository.find_succeeded_by_fingerprint.side_effect = (
         find_extraction_after_first_save
     )
-    quality_repository = worker._quality_evaluation_repository_factory(
-        session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
 
     async def find_matching_quality(
         **versions: object,
@@ -1544,9 +1557,7 @@ def test_import_worker_skips_duplicate_quality_created_during_llm_call() -> None
         None,
         competing_run,
     ]
-    quality_repository = worker._quality_evaluation_repository_factory(
-        session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
     quality_repository.find_evaluation.return_value = JobQualityEvaluation(
         evaluation_id="jdeval_competing",
         evaluation_result={},
@@ -1604,7 +1615,9 @@ def test_import_worker_does_not_save_after_item_lease_is_lost() -> None:
     extractor.extract.assert_awaited_once()
     extraction_repository.add_run.assert_not_called()
     extraction_repository.add_evidences.assert_not_called()
-    worker._job_service_factory(_session_factory).create_extracted_job_version.assert_not_awaited()
+    worker._job_service_factory(
+        _session_factory
+    ).create_extracted_job_version.assert_not_awaited()
     import_repository.record_item_outcome.assert_not_awaited()
 
 
@@ -1939,11 +1952,11 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
                 worker_id="test-worker",
                 attempt_count=1,
                 reclaimed=False,
-                ),
-                None,
-                False,
-                0.0,
-                1.0,
+            ),
+            None,
+            False,
+            0.0,
+            1.0,
         )
 
     async def fake_extract(
@@ -2209,9 +2222,7 @@ def test_import_worker_records_post_extraction_quality_failure() -> None:
     recorded = import_repository.record_item_outcome.await_args.kwargs
     assert recorded["error_code"] == "JD_QUALITY_SCORING_FAILED"
     assert recorded["succeeded"] is False
-    quality_repository = worker._quality_evaluation_repository_factory(
-        _session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(_session_factory)
     quality_repository.add.assert_not_called()
 
 
@@ -2500,6 +2511,8 @@ def make_import_task(**overrides: object) -> ImportTask:
         "task_id": "task_import_001",
         "source_id": "src_test_001",
         "status": TaskStatus.RUNNING.value,
+        "origin": ImportTaskOrigin.MANUAL.value,
+        "review_status": ImportReviewStatus.NOT_REQUIRED.value,
         "accepted_count": 2,
         "rejected_count": 0,
         "processed_count": 0,
@@ -2824,6 +2837,30 @@ def test_repository_completes_partially_successful_task() -> None:
     assert task.message == "岗位数据导入完成，1 条抽取或评分失败"
     task_query = session.scalar.await_args_list[0].args[0]
     assert task_query._for_update_arg is not None
+
+
+def test_repository_does_not_refresh_task_waiting_for_human_review() -> None:
+    session = MagicMock()
+    task = make_import_task(
+        status=TaskStatus.PENDING.value,
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        accepted_count=0,
+        started_at=None,
+        locked_by=None,
+        locked_until=None,
+    )
+    session.scalar = AsyncMock(return_value=task)
+
+    became_terminal = asyncio.run(
+        ImportTaskRepository(session).refresh_task_progress(task.task_id)
+    )
+
+    assert became_terminal is False
+    assert task.status == TaskStatus.PENDING.value
+    assert task.review_status == ImportReviewStatus.PENDING.value
+    assert task.finished_at is None
+    assert session.scalar.await_count == 1
 
 
 def test_repository_filters_resolution_requests_to_terminal_tasks() -> None:

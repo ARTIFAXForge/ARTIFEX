@@ -6,6 +6,7 @@ import {
   Bot,
   ChevronDown,
   Clock3,
+  ClipboardCheck,
   Database,
   Download,
   FileText,
@@ -14,6 +15,7 @@ import {
   PanelLeft,
   PanelRightOpen,
   Plus,
+  Radar,
   Search,
   UsersRound,
   WandSparkles,
@@ -89,6 +91,8 @@ const analysisItems: ResourceItem[] = [
 ]
 
 const governanceItems: ResourceItem[] = [
+  { section: 'discovery-records', label: '发现岗位记录', icon: Radar },
+  { section: 'extraction-runs', label: '抽取记录', icon: ClipboardCheck },
   { section: 'audit', label: '审计记录', icon: Clock3 },
 ]
 
@@ -101,14 +105,21 @@ const taskStatusLabels: Record<ImportTaskSummary['status'], string> = {
 }
 
 function getImportTaskTitle(task: ImportTaskSummary) {
+  if (task.origin === 'discovery') {
+    return '岗位发现导入批次'
+  }
   const message = task.message?.trim()
   return message && message.length <= 56 ? message : '岗位 JD 导入'
 }
 
 function getImportTaskMeta(task: ImportTaskSummary) {
+  if (task.origin === 'discovery' && task.review_status === 'pending') {
+    return '待人工确认 · 默认导入 0 条'
+  }
   const total = task.accepted_count + task.rejected_count
   const progress = total > 0 ? `${task.processed_count}/${total} 条` : '等待数据'
-  return `岗位 JD 导入 · ${taskStatusLabels[task.status]} · ${progress}`
+  const taskType = task.origin === 'discovery' ? '岗位发现' : '岗位 JD 导入'
+  return `${taskType} · ${taskStatusLabels[task.status]} · ${progress}`
 }
 
 function RailSection({
@@ -427,7 +438,7 @@ export function TaskWorkbenchPage({
               {recentImports.status === 'error' && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>暂时无法读取</span></div>}
               {recentImports.status === 'success' && recentImports.items.length === 0 && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>暂无导入运行</span></div>}
               {recentImports.status === 'success' && recentImports.items.map((task) => (
-                <button key={task.task_id} className="task-workbench__nav-link task-workbench__recent-import" type="button" title={task.task_id} onClick={() => { setIsRailOpen(false); onOpenImportTask?.(task.task_id) }}>
+                <button key={task.task_id} className="task-workbench__nav-link task-workbench__recent-import" type="button" onClick={() => { setIsRailOpen(false); onOpenImportTask?.(task.task_id) }}>
                   <Clock3 aria-hidden="true" size={15} />
                   <span><strong>{getImportTaskTitle(task)}</strong><small>{getImportTaskMeta(task)}</small></span>
                 </button>

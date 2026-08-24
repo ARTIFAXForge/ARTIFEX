@@ -25,6 +25,7 @@ from artifex.models.extraction import (
     ExtractionRevision,
     ExtractionRevisionIdempotency,
     ExtractionRevisionSource,
+    ExtractionRun,
 )
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import (
@@ -33,6 +34,7 @@ from artifex.models.job import (
     JobScenario,
     JobSkillEvidence,
     JobVersion,
+    JobVersionSource,
     JobVersionSkill,
 )
 from artifex.models.occupation_field import OccupationField
@@ -105,6 +107,222 @@ class ExtractionRevisionService:
             raise ExtractionNotFoundError(job_id)
         return current
 
+    async def get_current_evidence_claims(self, job_id: str) -> list[dict[str, Any]]:
+        """Return each current extraction claim together with its original text."""
+
+        revision = await self.get_current(job_id)
+        payload = revision.payload if isinstance(revision.payload, Mapping) else {}
+
+        run: ExtractionRun | None = None
+        if revision.run_id:
+            run = await self._session.scalar(
+                select(ExtractionRun).where(
+                    ExtractionRun.extraction_id == revision.run_id,
+                )
+            )
+        if run is None:
+            current_version = await self._repository.get_current_job_version(job_id)
+            if current_version is not None:
+                run = await self._session.scalar(
+                    select(ExtractionRun)
+                    .where(
+                        ExtractionRun.job_version_id == current_version.job_version_id,
+                        ExtractionRun.status == "succeeded",
+                    )
+                    .order_by(ExtractionRun.created_at.desc())
+                    .limit(1)
+                )
+
+        parsed_result: Mapping[str, Any] = {}
+        if run is not None and isinstance(run.parsed_result, Mapping):
+            parsed_result = run.parsed_result
+
+        payload_evidence_ids: set[str] = set()
+
+        def strings(value: Any) -> list[str]:
+            if not isinstance(value, (list, tuple)):
+                return []
+            return [
+                item.strip()
+                for item in value
+                if isinstance(item, str) and item.strip()
+            ]
+
+        def mapping(value: Any) -> Mapping[str, Any]:
+            return value if isinstance(value, Mapping) else {}
+
+        def collect_payload_evidence(value: Any) -> None:
+            if isinstance(value, Mapping):
+                payload_evidence_ids.update(strings(value.get("evidence_ids")))
+                for child in value.values():
+                    collect_payload_evidence(child)
+            elif isinstance(value, list):
+                for child in value:
+                    collect_payload_evidence(child)
+
+        collect_payload_evidence(payload)
+
+        if run is not None:
+            evidence_rows = list(
+                (
+                    await self._session.scalars(
+                        select(Evidence)
+                        .where(Evidence.extraction_id == run.extraction_id)
+                        .order_by(Evidence.source_order.asc(), Evidence.evidence_id.asc())
+                    )
+                ).all()
+            )
+        elif payload_evidence_ids:
+            evidence_rows = list(
+                (
+                    await self._session.scalars(
+                        select(Evidence)
+                        .where(Evidence.evidence_id.in_(payload_evidence_ids))
+                        .order_by(Evidence.source_order.asc(), Evidence.evidence_id.asc())
+                    )
+                ).all()
+            )
+        else:
+            evidence_rows = []
+
+        evidence_by_id = {row.evidence_id: row for row in evidence_rows}
+        evidence_by_segment = {row.segment_id: row for row in evidence_rows}
+
+        def claim_evidence_ids(
+            payload_item: Any = None,
+            parsed_item: Any = None,
+            parsed_segment_ids: Any = None,
+        ) -> list[str]:
+            references: list[str] = []
+            for item in (payload_item, parsed_item):
+                item_mapping = mapping(item)
+                references.extend(strings(item_mapping.get("evidence_ids")))
+                for segment_id in strings(item_mapping.get("evidence_segment_ids")):
+                    row = evidence_by_segment.get(segment_id)
+                    if row is not None:
+                        references.append(row.evidence_id)
+            for segment_id in strings(parsed_segment_ids):
+                row = evidence_by_segment.get(segment_id)
+                if row is not None:
+                    references.append(row.evidence_id)
+            return list(dict.fromkeys(references))
+
+        def excerpts_for(evidence_ids: list[str]) -> list[dict[str, str]]:
+            return [
+                {
+                    "evidence_id": row.evidence_id,
+                    "segment_id": row.segment_id,
+                    "text_span": row.text_span,
+                    "source_text": row.source_text,
+                }
+                for evidence_id in evidence_ids
+                if (row := evidence_by_id.get(evidence_id)) is not None
+            ]
+
+        claims: list[dict[str, Any]] = []
+
+        def add_claim(
+            claim_type: str,
+            text: Any,
+            *,
+            payload_item: Any = None,
+            parsed_item: Any = None,
+            parsed_segment_ids: Any = None,
+            requirement_type: str | None = None,
+        ) -> None:
+            if not isinstance(text, str) or not text.strip():
+                return
+            evidence_ids = claim_evidence_ids(
+                payload_item,
+                parsed_item,
+                parsed_segment_ids,
+            )
+            claims.append(
+                {
+                    "claim_type": claim_type,
+                    "text": text.strip(),
+                    "requirement_type": requirement_type,
+                    "evidence": excerpts_for(evidence_ids),
+                }
+            )
+
+        add_claim(
+            "title",
+            payload.get("title"),
+            parsed_segment_ids=parsed_result.get("normalized_title_evidence_segment_ids"),
+        )
+        add_claim(
+            "field",
+            payload.get("field"),
+            parsed_segment_ids=parsed_result.get("field_evidence_segment_ids"),
+        )
+        add_claim(
+            "level",
+            payload.get("level"),
+            parsed_segment_ids=parsed_result.get("level_evidence_segment_ids"),
+        )
+
+        definition = payload.get("definition")
+        parsed_definition = parsed_result.get("definition")
+        add_claim(
+            "definition",
+            mapping(definition).get("text"),
+            payload_item=definition,
+            parsed_item=parsed_definition,
+        )
+
+        responsibilities = payload.get("responsibilities")
+        parsed_responsibilities = parsed_result.get("responsibilities")
+        for index, item in enumerate(responsibilities if isinstance(responsibilities, list) else ()):
+            parsed_item = (
+                parsed_responsibilities[index]
+                if isinstance(parsed_responsibilities, list)
+                and index < len(parsed_responsibilities)
+                else None
+            )
+            add_claim(
+                "responsibility",
+                mapping(item).get("text"),
+                payload_item=item,
+                parsed_item=parsed_item,
+            )
+
+        skills = payload.get("skills")
+        parsed_skills = parsed_result.get("skills")
+        for index, item in enumerate(skills if isinstance(skills, list) else ()):
+            parsed_item = (
+                parsed_skills[index]
+                if isinstance(parsed_skills, list) and index < len(parsed_skills)
+                else None
+            )
+            add_claim(
+                "skill",
+                mapping(item).get("name"),
+                payload_item=item,
+                parsed_item=parsed_item,
+                requirement_type=(
+                    "required" if mapping(item).get("required", True) else "preferred"
+                ),
+            )
+
+        scenarios = payload.get("application_scenarios")
+        parsed_scenarios = parsed_result.get("application_scenarios")
+        for index, item in enumerate(scenarios if isinstance(scenarios, list) else ()):
+            parsed_item = (
+                parsed_scenarios[index]
+                if isinstance(parsed_scenarios, list)
+                and index < len(parsed_scenarios)
+                else None
+            )
+            add_claim(
+                "scenario",
+                mapping(item).get("text"),
+                payload_item=item,
+                parsed_item=parsed_item,
+            )
+
+        return claims
+
     async def list_history(
         self,
         *,
@@ -147,6 +365,7 @@ class ExtractionRevisionService:
         idempotency_key: str,
         change_reason: str,
         actor_id: str,
+        job_version_id: str | None = None,
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
         return await self._create_revision(
@@ -157,6 +376,7 @@ class ExtractionRevisionService:
             idempotency_key=idempotency_key,
             change_reason=change_reason,
             created_by=actor_id,
+            job_version_id=job_version_id,
             request_id=request_id,
         )
 
@@ -415,6 +635,7 @@ class ExtractionRevisionService:
         await self._repository.flush()
 
         effective_job_version_id = job_version_id
+        created_new_job_version = effective_job_version_id is None
         if effective_job_version_id is None:
             effective_job_version_id = await self._apply_relational_projection(
                 job=job,
@@ -462,6 +683,16 @@ class ExtractionRevisionService:
             revision_id=revision.revision_id,
             revision_no=revision.revision_no,
         )
+        if created_new_job_version:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job_id,
+                job_version_id=effective_job_version_id,
+            )
+            self._outbox_repository.enqueue_job_quality_scoring_requested(
+                job_id=job_id,
+                job_version_id=effective_job_version_id,
+                revision_id=revision.revision_id,
+            )
 
         result = ExtractionMutationResult(
             changed=True,
@@ -533,6 +764,50 @@ class ExtractionRevisionService:
             published_at=datetime.now(UTC),
         )
         self._session.add(version)
+        if current_version is not None:
+            source_rows = list(
+                (
+                    await self._session.scalars(
+                        select(JobVersionSource).where(
+                            JobVersionSource.job_version_id
+                            == current_version.job_version_id
+                        )
+                    )
+                ).all()
+            )
+            if not source_rows:
+                # Older human revisions did not copy source bindings. Recover
+                # them from the newest version that still has an immutable
+                # source relation so the next published version can be scored.
+                source_rows = list(
+                    (
+                        await self._session.scalars(
+                            select(JobVersionSource)
+                            .join(
+                                JobVersion,
+                                JobVersion.job_version_id
+                                == JobVersionSource.job_version_id,
+                            )
+                            .where(JobVersion.job_id == job.job_id)
+                            .order_by(
+                                JobVersion.version.desc(),
+                                JobVersionSource.raw_posting_id.asc(),
+                            )
+                        )
+                    ).all()
+                )
+            source_rows_by_raw: dict[str, JobVersionSource] = {}
+            for source_row in source_rows:
+                source_rows_by_raw.setdefault(source_row.raw_posting_id, source_row)
+            self._session.add_all(
+                JobVersionSource(
+                    workspace_id=job.workspace_id,
+                    job_version_id=version.job_version_id,
+                    raw_posting_id=source_row.raw_posting_id,
+                    contribution_weight=source_row.contribution_weight,
+                )
+                for source_row in source_rows_by_raw.values()
+            )
         await self._archive_other_published_versions(
             job_id=job.job_id,
             keep_version_id=version.job_version_id,

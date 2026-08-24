@@ -2,12 +2,15 @@
 
 from artifex.websearch.fetcher import DnsOverHttpsResolver, WebPageFetcher
 from artifex.websearch.models import (
+    BrowserJsonPageRewrite,
     CleanedWebPage,
     InvalidWebUrlError,
+    ObservedJsonResponse,
     ProviderSearchOutput,
     SSRFBlockedError,
     SearchHit,
     SearchResponse,
+    WebCrawlRequest,
     WebFetchError,
     WebFetchRequest,
     WebFetchResponse,
@@ -17,7 +20,10 @@ from artifex.websearch.models import (
     WebSearchProvider,
     WebSearchUnavailableError,
 )
-from artifex.websearch.providers import DuckDuckGoSearchProvider, OfflineSearchProvider
+from artifex.websearch.providers import (
+    DuckDuckGoSearchProvider,
+    OfflineSearchProvider,
+)
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
     normalize_http_url,
@@ -32,17 +38,20 @@ from artifex.websearch.service import (
 )
 
 __all__ = [
+    "BrowserJsonPageRewrite",
     "CleanedWebPage",
     "DEFAULT_FAKE_IP_CIDRS",
     "DnsOverHttpsResolver",
     "DuckDuckGoSearchProvider",
     "InvalidWebUrlError",
     "OfflineSearchProvider",
+    "ObservedJsonResponse",
     "ProviderSearchOutput",
     "SSRFBlockedError",
     "SearchHit",
     "SearchResponse",
     "WebFetchError",
+    "WebCrawlRequest",
     "WebFetchRequest",
     "WebFetchResponse",
     "WebPage",

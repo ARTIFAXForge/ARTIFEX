@@ -21,8 +21,7 @@ const appSurfaceSource = readFileSync(
   'utf8',
 )
 const featurePaletteStyles = [
-  ['matching', readFileSync(new URL('../../features/matching/MatchingPage.css', import.meta.url), 'utf8')],
-  ['development', readFileSync(new URL('../../features/matching/DevelopmentPlanPage.css', import.meta.url), 'utf8')],
+  ['candidate-workflow', readFileSync(new URL('../../features/candidate-workflow/CandidateWorkflowPage.css', import.meta.url), 'utf8')],
   ['graphs', readFileSync(new URL('../../features/graphs/GraphsPage.css', import.meta.url), 'utf8')],
 ] as const
 

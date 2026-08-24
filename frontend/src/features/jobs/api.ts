@@ -1,7 +1,7 @@
 import { apiRequest } from '../../api/client.ts'
 import type { SkillCategory } from '../skills/types.ts'
 import { buildJobsPath } from './jobQuery.ts'
-import type { JobSkillInput } from './jobForm.ts'
+import type { ExtractionPayload } from './extractionApi.ts'
 
 const jobsPath = '/jobs'
 
@@ -30,6 +30,7 @@ export type JobSummary = {
   level: JobLevel
   status: ReviewStatus
   confidence: number
+  published_at: string | null
   updated_at: string | null
 }
 
@@ -43,6 +44,60 @@ export type JobSkill = {
   evidence_ids: string[]
 }
 
+export type JobQualityScoreStatus =
+  | 'scored'
+  | 'partial'
+  | 'not_assessed'
+  | 'expired'
+
+export type JobQualityMissingDimension =
+  | 'data_record'
+  | 'content_quality'
+  | 'extraction_evidence'
+  | 'temporal'
+  | 'content_independence'
+
+export type JobQualityScores = {
+  snapshot_evaluation_id: string
+  rubric_version: 'jd_comprehensive_rubric_v3.0'
+  schema_version: '2.0.0'
+  score_scope: 'as_of_comprehensive'
+  score_status: JobQualityScoreStatus
+  data_record_score: number | null
+  content_quality_score: number | null
+  extraction_evidence_score: number | null
+  temporal_score: number | null
+  content_independence_score: number | null
+  jd_snapshot_quality_score: number | null
+  jd_overall_score: number | null
+  score_as_of: string
+  valid_until: string | null
+  status_observation_id: string | null
+  observed_status: 'active' | 'inactive' | 'closed' | 'unknown'
+  status_observed_at: string | null
+  status_confidence: number | null
+  market_freshness_score: number | null
+  temporal_basis:
+    | 'observed_status'
+    | 'stale_observed_status'
+    | 'published_at_estimate'
+    | 'collected_at_proxy'
+    | 'not_assessed'
+  current_active_count_eligible: boolean
+  missing_dimensions: JobQualityMissingDimension[]
+  corpus_scope: string | null
+  corpus_snapshot_id: string | null
+  corpus_record_count: number
+  candidate_recall_mode: 'lexical_only' | 'lexical_and_embedding'
+  embedding_model: string | null
+  embedding_dimension: number | null
+  score_policy_version: string
+  temporal_policy_version: string
+  provenance_detector_version: string
+  projection_version: string
+  embedding_model_version: string | null
+}
+
 export type JobDetail = JobSummary & {
   job_version_id: string
   field_name: string
@@ -54,6 +109,7 @@ export type JobDetail = JobSummary & {
   application_scenarios: string[]
   required_skills: JobSkill[]
   preferred_skills: JobSkill[]
+  quality_scores: JobQualityScores | null
   created_at: string
   updated_at: string
 }
@@ -113,8 +169,19 @@ export type CreateJobInput = {
   note?: string | null
   core_responsibilities?: string[]
   application_scenarios?: string[]
-  required_skills?: JobSkillInput[]
-  preferred_skills?: JobSkillInput[]
+  required_skills?: Array<{
+    skill_id: string
+    weight: number
+    confidence: number
+    evidence_ids?: string[]
+  }>
+  preferred_skills?: Array<{
+    skill_id: string
+    weight: number
+    confidence: number
+    evidence_ids?: string[]
+  }>
+  extraction: ExtractionPayload
 }
 
 export type UpdateJobInput = {

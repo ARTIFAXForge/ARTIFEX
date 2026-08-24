@@ -11,7 +11,7 @@ async function loadExample(name) {
   return JSON.parse(await readFile(url, 'utf8'))
 }
 
-const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample] = await Promise.all([
+const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample, discoveryRunRecordExample] = await Promise.all([
   loadExample('data-source-list.json'),
   loadExample('import-task-list.json'),
   loadExample('import-task-items.json'),
@@ -22,6 +22,7 @@ const [sourceExample, importExample, importItemExample, jobExample, jobDetailExa
   loadExample('audit-logs.json'),
   loadExample('resume-parse.json'),
   loadExample('resume-skill-candidate-list.json'),
+  loadExample('discovery-run-record-page.json'),
 ])
 
 const now = () => new Date().toISOString()
@@ -29,13 +30,148 @@ const meta = (requestId = 'req_preview') => ({ request_id: requestId, timestamp:
 const ok = (data, requestId = 'req_preview') => ({ success: true, data, error: null, meta: meta(requestId) })
 const fail = (status, code, message, requestId = 'req_preview', headers = {}) => ({ status, body: { success: false, data: null, error: { code, message }, meta: meta(requestId) }, headers })
 
-const dataSources = [...sourceExample.data.items]
+const dataSources = [...sourceExample.data.items].map((source, index) => ({
+  ...source,
+  allowed_domains: source.base_url
+    ? [new URL(source.base_url).hostname]
+    : [],
+  crawl_enabled: index === 0,
+  crawl_interval_seconds: 3600,
+  active_profile_id: index === 0 ? 'profile_preview_source' : null,
+  health_score: index === 0 ? 0.92 : 1,
+  consecutive_failures: 0,
+  last_probe_at: index === 0 ? '2026-08-23T09:30:00Z' : null,
+  last_discovery_at: index === 0 ? '2026-08-23T09:42:00Z' : null,
+  last_success_at: index === 0 ? '2026-08-23T09:42:00Z' : null,
+  next_discovery_at: index === 0 ? '2026-08-23T10:42:00Z' : null,
+  archived_at: null,
+  endpoints: index === 0
+    ? [{
+        endpoint_id: 'endpoint_preview_jobs',
+        name: '岗位列表入口',
+        url: source.base_url ?? 'https://jobs.example.com',
+        endpoint_type: 'auto',
+        fetch_mode: 'auto',
+        scope_json: {},
+        priority: 100,
+        enabled: true,
+        endpoint_status: 'active',
+      }]
+    : [],
+  probe_run_id: null,
+}))
+const discoveryRuns = new Map()
+const discoveryRunRecordSeeds = discoveryRunRecordExample.data.items.map((item) => ({
+  ...item,
+  source_name: dataSources[0]?.name ?? item.source_name,
+  new_job_previews: item.new_job_previews.map((preview) => ({ ...preview })),
+}))
 const fields = [
   { code: 'artificial_intelligence', display_name: '人工智能', description: '面向智能系统与大模型应用的岗位领域。', status: 'published' },
   { code: 'software_engineering', display_name: '软件工程', description: '覆盖后端、平台与工程效率岗位。', status: 'published' },
   { code: 'data_engineering', display_name: '数据工程', description: '数据平台、治理与分析工程。', status: 'needs_review' },
 ]
 const jobs = [...jobExample.data.items]
+const extractionRuns = [
+  {
+    extraction_id: 'extract_preview_001',
+    job_id: jobs[0]?.job_id ?? null,
+    job_number: jobs[0]?.job_number ?? null,
+    job_name: jobs[0]?.job_name ?? 'AI 应用工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    status: 'succeeded',
+    model_name: 'qwen-extraction-preview',
+    prompt_version: 'job-extraction/1.0',
+    schema_version: '1.3.0',
+    input_tokens: 1640,
+    output_tokens: 522,
+    latency_ms: 2860,
+    error_message: null,
+    created_at: '2026-08-24T08:30:00Z',
+    finished_at: '2026-08-24T08:30:03Z',
+  },
+  {
+    extraction_id: 'extract_preview_002',
+    job_id: jobs[1]?.job_id ?? null,
+    job_number: jobs[1]?.job_number ?? null,
+    job_name: jobs[1]?.job_name ?? 'Java 后端开发工程师',
+    source_name: dataSources[1]?.name ?? '数字经济行业报告',
+    status: 'running',
+    model_name: 'qwen-extraction-preview',
+    prompt_version: 'job-extraction/1.0',
+    schema_version: '1.3.0',
+    input_tokens: null,
+    output_tokens: null,
+    latency_ms: null,
+    error_message: null,
+    created_at: '2026-08-24T09:08:00Z',
+    finished_at: null,
+  },
+  {
+    extraction_id: 'extract_preview_003',
+    job_id: null,
+    job_number: null,
+    job_name: '数据治理工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    status: 'failed',
+    model_name: 'qwen-extraction-preview',
+    prompt_version: 'job-extraction/1.0',
+    schema_version: '1.3.0',
+    input_tokens: 1180,
+    output_tokens: 0,
+    latency_ms: 30120,
+    error_message: '模型输出未通过结构校验，等待重新处理。',
+    created_at: '2026-08-23T11:20:00Z',
+    finished_at: '2026-08-23T11:20:30Z',
+  },
+].map((run) => ({ ...run, deleted_at: null }))
+const discoveryRecords = [
+  {
+    candidate_id: 'candidate_preview_001',
+    source_id: dataSources[0]?.source_id,
+    job_id: null,
+    job_number: null,
+    job_title: 'AI 平台工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    location: '上海',
+    source_url: 'https://jobs.example.com/preview/1',
+    status: 'pending_review',
+    date_posted: '2026-08-23T00:00:00Z',
+    first_discovered_at: '2026-08-24T03:00:00Z',
+    updated_at: '2026-08-24T03:00:00Z',
+    error_message: null,
+  },
+  {
+    candidate_id: 'candidate_preview_002',
+    source_id: dataSources[0]?.source_id,
+    job_id: jobs[0]?.job_id ?? null,
+    job_number: jobs[0]?.job_number ?? null,
+    job_title: jobs[0]?.job_name ?? 'AI 应用工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    location: '北京',
+    source_url: 'https://jobs.example.com/preview/2',
+    status: 'ingested',
+    date_posted: '2026-08-22T00:00:00Z',
+    first_discovered_at: '2026-08-23T05:20:00Z',
+    updated_at: '2026-08-23T05:28:00Z',
+    error_message: null,
+  },
+  {
+    candidate_id: 'candidate_preview_003',
+    source_id: dataSources[1]?.source_id,
+    job_id: null,
+    job_number: null,
+    job_title: '数据基础设施工程师',
+    source_name: dataSources[1]?.name ?? '数字经济行业报告',
+    location: '深圳',
+    source_url: null,
+    status: 'retryable_failed',
+    date_posted: null,
+    first_discovered_at: '2026-08-22T02:15:00Z',
+    updated_at: '2026-08-22T02:19:00Z',
+    error_message: '岗位详情暂时无法读取，等待重试。',
+  },
+]
 const jobDetails = new Map([[jobDetailExample.data.job_id, {
   ...jobDetailExample.data,
   review_status: jobDetailExample.data.status,
@@ -43,11 +179,132 @@ const jobDetails = new Map([[jobDetailExample.data.job_id, {
   created_at: jobDetailExample.data.updated_at,
   updated_at: jobDetailExample.data.updated_at,
 }]] )
+
+const extractionRevisions = new Map()
+const extractionRevisionHistory = new Map()
+
+function storeExtractionRevision(jobId, revision) {
+  extractionRevisions.set(jobId, revision)
+  const history = extractionRevisionHistory.get(jobId) ?? []
+  const nextHistory = history.filter((item) => item.revision_id !== revision.revision_id)
+  nextHistory.push(revision)
+  nextHistory.sort((left, right) => right.revision_no - left.revision_no)
+  extractionRevisionHistory.set(jobId, nextHistory)
+}
+
+function extractionText(text, confidence, evidenceIds = []) {
+  return { text: text || '未填写', confidence, evidence_ids: [...evidenceIds], evidence_texts: [] }
+}
+
+function extractionPayloadFromDetail(detail) {
+  return {
+    title: detail.job_name,
+    field: detail.field,
+    level: detail.level,
+    definition: extractionText(detail.definition, detail.confidence),
+    responsibilities: (detail.core_responsibilities ?? []).map((text) => extractionText(text, detail.confidence)),
+    application_scenarios: (detail.application_scenarios ?? []).map((text) => extractionText(text, detail.confidence)),
+    skills: [
+      ...(detail.required_skills ?? []).map((skill) => ({
+        skill_id: skill.skill_id,
+        name: skill.skill_name,
+        required: true,
+        weight: skill.weight,
+        confidence: skill.confidence,
+        evidence_ids: [...(skill.evidence_ids ?? [])],
+        evidence_texts: [...(skill.evidence_texts ?? [])],
+        category: skill.category ?? null,
+      })),
+      ...(detail.preferred_skills ?? []).map((skill) => ({
+        skill_id: skill.skill_id,
+        name: skill.skill_name,
+        required: false,
+        weight: skill.weight,
+        confidence: skill.confidence,
+        evidence_ids: [...(skill.evidence_ids ?? [])],
+        evidence_texts: [...(skill.evidence_texts ?? [])],
+        category: skill.category ?? null,
+      })),
+    ],
+    overall_confidence: detail.confidence,
+    warnings: [],
+  }
+}
+
+function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', changeReason = null, options = {}) {
+  const payloadDigest = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
+  return {
+    job_id: detail.job_id,
+    revision_id: `revision_${detail.job_id}_${revisionNo}`,
+    revision_no: revisionNo,
+    source,
+    parent_revision_id: revisionNo > 1 ? `revision_${detail.job_id}_${revisionNo - 1}` : null,
+    restored_from_revision_id: options.restoredFromRevisionId ?? null,
+    run_id: null,
+    created_by: source === 'human' ? 'preview_user' : null,
+    created_at: now(),
+    change_reason: changeReason,
+    payload,
+    schema_version: '1.3.0',
+    normalizer_version: 'extraction-normalizer/1.2',
+    diff_version: 'extraction-diff/1.0',
+    payload_digest: payloadDigest,
+    source_revision_id: options.sourceRevisionId ?? null,
+    source_content_digest: null,
+    diff_from_previous: null,
+    diff_summary: source === 'human' ? '本地演示人工修订' : '本地演示当前抽取结果',
+  }
+}
+
+function extractionEvidenceClaims(revision) {
+  const payload = revision?.payload ?? {}
+  const excerpt = (evidenceId) => {
+    const evidence = graphEvidenceCatalog.get(evidenceId)
+    if (!evidence) return null
+    return {
+      evidence_id: evidence.evidence_id,
+      segment_id: evidence.segment_id,
+      text_span: evidence.text_span,
+      source_text: evidence.source_text ?? evidence.text_span,
+    }
+  }
+  const claim = (claimType, item, requirementType = null) => {
+    if (!item?.text) return null
+    return {
+      claim_type: claimType,
+      text: item.text,
+      requirement_type: requirementType,
+      evidence: (item.evidence_ids ?? []).map(excerpt).filter(Boolean),
+    }
+  }
+  return [
+    claim('definition', payload.definition),
+    ...(payload.responsibilities ?? []).map((item) => claim('responsibility', item)),
+    ...(payload.skills ?? []).map((item) => claim('skill', {
+      ...item,
+      text: item.name,
+    }, item.required ? 'required' : 'preferred')),
+    ...(payload.application_scenarios ?? []).map((item) => claim('scenario', item)),
+  ].filter(Boolean)
+}
+
+for (const detail of jobDetails.values()) {
+  const payload = extractionPayloadFromDetail(detail)
+  storeExtractionRevision(detail.job_id, buildExtractionRevision(detail, payload, 1))
+}
 const evidenceQualityReports = new Map([
   ['ws_preview_primary:job_ai_application_engineer', {
     job_id: 'job_ai_application_engineer',
     job_version_id: 'jv_ai_application_engineer_v3',
     job_name: 'AI 应用工程师',
+    job_context: {
+      field: 'artificial_intelligence',
+      field_name: '人工智能',
+      level: 'junior',
+      status: 'published',
+      published_at: '2026-07-09T09:00:00+08:00',
+      updated_at: '2026-07-09T10:30:00+08:00',
+    },
     generated_at: '2026-08-11T08:20:00Z',
     status: 'review_required',
     overall_score: 0.6842,
@@ -329,7 +586,10 @@ const evidenceQualityReports = new Map([
 ])
 const skills = [...skillExample.data.items]
 const resumeSkillCandidates = resumeSkillCandidateExample.data.items.map((item) => ({ ...item }))
-const imports = [...importExample.data.items]
+const imports = [...importExample.data.items].map((task) => ({
+  ...task,
+  deleted_at: null,
+}))
 const importItemsByTask = new Map(
   imports.map((task, index) => [
     task.task_id,
@@ -344,6 +604,86 @@ const importItemsByTask = new Map(
       : [],
   ]),
 )
+const importTaskSummaryView = (task) => ({
+  ...task,
+  pending_count: (importItemsByTask.get(task.task_id) ?? []).filter(
+    (item) => item.status === 'pending_review' || item.status === 'accepted',
+  ).length,
+})
+const discoveryPreviewTask = {
+  task_id: 'task_import_discovery_review_preview',
+  source_id: importExample.data.items[0]?.source_id ?? 'src_job_board_001',
+  task_type: 'import_job_postings',
+  status: 'pending',
+  progress: 0,
+  origin: 'discovery',
+  review_status: 'pending',
+  discovery_run_id: 'crawl_discovery_review_preview',
+  reviewed_by_actor_id: null,
+  reviewed_at: null,
+  accepted_count: 0,
+  rejected_count: 0,
+  processed_count: 0,
+  failed_count: 0,
+  message: '岗位发现批次包含 3 条候选，等待人工选择；默认不会导入',
+  created_at: '2026-08-24T03:00:00Z',
+  updated_at: '2026-08-24T03:00:00Z',
+  deleted_at: null,
+}
+imports.unshift(discoveryPreviewTask)
+const findVisibleImportTask = (taskId) => imports.find(
+  (task) => task.task_id === taskId && task.deleted_at === null,
+)
+importItemsByTask.set(discoveryPreviewTask.task_id, [
+  {
+    item_id: 9101,
+    raw_posting_id: null,
+    candidate_id: 'candidate_preview_1',
+    external_id: 'preview:external:1',
+    title: 'AI 平台工程师',
+    location: '上海',
+    source_url: 'https://jobs.example.com/preview/1',
+    published_at: '2026-08-23T00:00:00Z',
+    status: 'pending_review',
+    error_code: null,
+    error_message: null,
+    created_at: discoveryPreviewTask.created_at,
+    updated_at: discoveryPreviewTask.updated_at,
+    quality_scores: null,
+  },
+  {
+    item_id: 9102,
+    raw_posting_id: null,
+    candidate_id: 'candidate_preview_2',
+    external_id: 'preview:external:2',
+    title: '数据基础设施工程师',
+    location: '深圳',
+    source_url: 'https://jobs.example.com/preview/2',
+    published_at: null,
+    status: 'pending_review',
+    error_code: null,
+    error_message: null,
+    created_at: discoveryPreviewTask.created_at,
+    updated_at: discoveryPreviewTask.updated_at,
+    quality_scores: null,
+  },
+  {
+    item_id: 9103,
+    raw_posting_id: null,
+    candidate_id: 'candidate_preview_3',
+    external_id: 'preview:external:3',
+    title: '智能体应用工程师',
+    location: '北京',
+    source_url: 'https://jobs.example.com/preview/3',
+    published_at: '2026-08-22T00:00:00Z',
+    status: 'pending_review',
+    error_code: null,
+    error_message: null,
+    created_at: discoveryPreviewTask.created_at,
+    updated_at: discoveryPreviewTask.updated_at,
+    quality_scores: null,
+  },
+])
 const reviews = [...reviewExample.data.items]
 const audits = [...auditExample.data.items]
 const graphSnapshots = new Map()
@@ -1043,6 +1383,131 @@ function pageData(items, requestUrl) {
   const start = (page - 1) * pageSize
   const visible = items.slice(start, start + pageSize)
   return { items: visible, page, page_size: pageSize, total: items.length, has_next: start + pageSize < items.length }
+}
+
+function createPreviewDiscoveryRun(source, runType, reason) {
+  const timestamp = now()
+  const runId = nextId('crawl')
+  const run = {
+    run_id: runId,
+    source_id: source.source_id,
+    endpoint_id: source.endpoints?.find((endpoint) => endpoint.enabled)?.endpoint_id ?? null,
+    profile_id: source.active_profile_id ?? null,
+    run_type: runType,
+    trigger_type: 'manual',
+    status: 'pending',
+    reason,
+    pages_fetched: 0,
+    items_discovered: 0,
+    known_items: 0,
+    new_candidates: 0,
+    new_jobs_created: 0,
+    locator_updates: 0,
+    failed_items: 0,
+    error_summary: null,
+    stats: {},
+    candidate_status_counts: {},
+    candidate_processing_complete: false,
+    started_at: null,
+    finished_at: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+  }
+  discoveryRuns.set(runId, { run, poll_count: 0 })
+  return run
+}
+
+function readPreviewDiscoveryRun(runId) {
+  const record = discoveryRuns.get(runId)
+  if (!record) return null
+
+  record.poll_count += 1
+  const timestamp = now()
+  if (record.poll_count === 1) {
+    record.run = {
+      ...record.run,
+      status: 'running',
+      started_at: record.run.started_at ?? timestamp,
+      updated_at: timestamp,
+    }
+  } else if (record.poll_count >= 2 && record.run.status !== 'succeeded') {
+    const isDiscovery = record.run.run_type === 'incremental'
+      || record.run.run_type === 'extended'
+      || record.run.run_type === 'full'
+    const source = dataSources.find((item) => item.source_id === record.run.source_id)
+    record.run = {
+      ...record.run,
+      status: 'succeeded',
+      pages_fetched: 2,
+      items_discovered: isDiscovery ? 8 : 1,
+      known_items: isDiscovery ? 3 : 0,
+      new_candidates: isDiscovery ? 5 : 0,
+      new_jobs_created: isDiscovery ? 3 : 0,
+      candidate_processing_complete: isDiscovery,
+      candidate_status_counts: isDiscovery ? { queued: 2, ingested: 3 } : {},
+      finished_at: timestamp,
+      updated_at: timestamp,
+      stats: { preview: true },
+    }
+    if (source) {
+      source.status = 'active'
+      source.last_success_at = timestamp
+      if (record.run.run_type === 'probe' || record.run.run_type === 'reprofile') {
+        source.active_profile_id = source.active_profile_id ?? `profile_${record.run.run_id}`
+        source.last_probe_at = timestamp
+        source.endpoints = (source.endpoints ?? []).map((endpoint) => ({
+          ...endpoint,
+          endpoint_status: endpoint.enabled ? 'active' : endpoint.endpoint_status,
+        }))
+      } else {
+        source.last_discovery_at = timestamp
+        source.next_discovery_at = new Date(Date.now() + 3600 * 1000).toISOString()
+      }
+    }
+  }
+  discoveryRuns.set(runId, record)
+  return record.run
+}
+
+function discoveryRunRecordView(run) {
+  const source = dataSources.find((item) => item.source_id === run.source_id)
+  const start = run.started_at ? new Date(run.started_at).getTime() : null
+  const end = run.finished_at ? new Date(run.finished_at).getTime() : null
+  const durationMs = start !== null && end !== null
+    ? Math.max(0, end - start)
+    : null
+  const previews = run.new_candidates > 0
+    ? discoveryRecords
+      .filter((item) => item.source_id === run.source_id)
+      .slice(0, Math.min(3, run.new_candidates))
+      .map((item) => ({ title: item.job_title, location: item.location }))
+    : []
+
+  return {
+    source_name: source?.name ?? '未命名数据源',
+    run_type: run.run_type,
+    trigger_type: run.trigger_type,
+    status: run.status,
+    reason: run.reason,
+    pages_fetched: run.pages_fetched,
+    items_discovered: run.items_discovered,
+    known_items: run.known_items,
+    new_jobs: run.new_candidates,
+    imported_jobs: run.new_jobs_created,
+    locator_updates: run.locator_updates,
+    failed_items: run.failed_items,
+    error_summary: run.error_summary,
+    duration_ms: durationMs,
+    input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    token_usage_available: false,
+    new_job_previews: previews,
+    started_at: run.started_at,
+    finished_at: run.finished_at,
+    created_at: run.created_at,
+    updated_at: run.updated_at,
+  }
 }
 
 async function readRequestBody(request) {
@@ -2424,6 +2889,108 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   }
 
   if (parts[0] === 'data-sources') {
+    if (parts.length === 2 && method === 'PUT') {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      const required = ['name', 'source_type', 'trust_level', 'allowed_domains', 'crawl_enabled', 'crawl_interval_seconds', 'endpoints']
+      if (required.some((field) => !(field in body))) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const existingEndpoints = new Map((source.endpoints ?? []).map((endpoint) => [endpoint.endpoint_id, endpoint]))
+      const endpoints = body.endpoints.map((endpoint) => {
+        const existing = endpoint.endpoint_id ? existingEndpoints.get(endpoint.endpoint_id) : null
+        return {
+          endpoint_id: existing?.endpoint_id ?? nextId('endpoint'),
+          name: endpoint.name,
+          url: endpoint.url,
+          endpoint_type: endpoint.endpoint_type,
+          fetch_mode: endpoint.fetch_mode,
+          scope_json: endpoint.scope,
+          priority: endpoint.priority,
+          enabled: endpoint.enabled,
+          endpoint_status: endpoint.enabled ? (existing?.endpoint_status ?? 'pending') : 'disabled',
+        }
+      })
+      Object.assign(source, {
+        name: body.name,
+        source_type: body.source_type,
+        base_url: body.base_url,
+        license: body.license,
+        trust_level: body.trust_level,
+        description: body.description,
+        allowed_domains: body.allowed_domains,
+        crawl_enabled: body.crawl_enabled,
+        crawl_interval_seconds: body.crawl_interval_seconds,
+        endpoints,
+        probe_run_id: null,
+      })
+      return { status: 200, body: ok(source, 'req_preview_source_updated') }
+    }
+    if (parts.length === 2 && method === 'DELETE') {
+      const index = dataSources.findIndex((item) => item.source_id === parts[1])
+      if (index < 0) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      dataSources.splice(index, 1)
+      return { status: 204 }
+    }
+    if (
+      method === 'POST' &&
+      parts.length === 3 &&
+      (parts[2] === 'archive' || parts[2] === 'unarchive')
+    ) {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      if (parts[2] === 'archive') {
+        source.status_before_archive = source.status
+        source.status = 'archived'
+        source.archived_at = now()
+      } else {
+        if (source.status !== 'archived') {
+          return fail(409, 'DATA_SOURCE_INVALID_TRANSITION', '只有已归档的数据源可以取消归档')
+        }
+        source.status = source.status_before_archive ?? 'active'
+        source.status_before_archive = null
+        source.archived_at = null
+      }
+      return {
+        status: 200,
+        body: ok({
+          source_id: source.source_id,
+          status: source.status,
+          affected_job_count: 0,
+          shared_job_count: 0,
+        }, 'req_preview_source_lifecycle'),
+      }
+    }
+    if (
+      method === 'POST' &&
+      parts.length === 3 &&
+      (parts[2] === 'probe' || parts[2] === 'reprofile')
+    ) {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      if (!source.endpoints?.some((endpoint) => endpoint.enabled)) {
+        return fail(400, 'DATA_SOURCE_CRAWL_CONFIG_INVALID', '数据源没有启用的岗位入口')
+      }
+      const run = createPreviewDiscoveryRun(
+        source,
+        parts[2] === 'probe' ? 'probe' : 'reprofile',
+        parts[2] === 'probe' ? 'manual_probe' : 'manual_reprofile',
+      )
+      source.status = 'pending_probe'
+      return { status: 202, body: ok({ run_id: run.run_id, status: run.status }, 'req_preview_crawl_accepted') }
+    }
+    if (method === 'POST' && parts.length === 3 && parts[2] === 'discovery-runs') {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      if (!source.crawl_enabled || !source.active_profile_id) {
+        return fail(400, 'DATA_SOURCE_NOT_READY', '数据源尚未完成入口探测')
+      }
+      const runType = ['incremental', 'extended', 'full'].includes(body.run_type)
+        ? body.run_type
+        : 'incremental'
+      const run = createPreviewDiscoveryRun(source, runType, body.reason ?? 'manual')
+      return { status: 202, body: ok({ run_id: run.run_id, status: run.status }, 'req_preview_crawl_accepted') }
+    }
     if (method === 'GET' && parts.length === 1) {
       const sourceType = requestUrl.searchParams.get('source_type')
       const filtered = sourceType ? dataSources.filter((item) => item.source_type === sourceType) : dataSources
@@ -2433,58 +3000,260 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (!body.name || !body.source_type || !body.trust_level) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       const duplicate = dataSources.some((item) => item.name === body.name && item.source_type === body.source_type)
       if (duplicate) return fail(409, 'DATA_SOURCE_ALREADY_EXISTS', '同名且同类型的数据源已存在')
-      const source = { source_id: nextId('src'), name: body.name, source_type: body.source_type, base_url: body.base_url ?? null, license: body.license ?? null, trust_level: body.trust_level, description: body.description ?? null, status: 'active' }
+      const endpoints = Array.isArray(body.endpoints)
+        ? body.endpoints.map((endpoint) => ({
+            endpoint_id: nextId('endpoint'),
+            name: endpoint.name,
+            url: endpoint.url,
+            endpoint_type: endpoint.endpoint_type ?? 'auto',
+            fetch_mode: endpoint.fetch_mode ?? 'auto',
+            scope_json: endpoint.scope ?? {},
+            priority: endpoint.priority ?? 100,
+            enabled: endpoint.enabled !== false,
+            endpoint_status: 'pending',
+          }))
+        : []
+      const crawlEnabled = body.crawl_enabled === true
+      const source = {
+        source_id: nextId('src'),
+        name: body.name,
+        source_type: body.source_type,
+        base_url: body.base_url ?? null,
+        license: body.license ?? null,
+        trust_level: body.trust_level,
+        description: body.description ?? null,
+        status: crawlEnabled ? 'pending_probe' : 'active',
+        allowed_domains: body.allowed_domains ?? [],
+        crawl_enabled: crawlEnabled,
+        crawl_interval_seconds: body.crawl_interval_seconds ?? 3600,
+        active_profile_id: null,
+        health_score: 1,
+        consecutive_failures: 0,
+        last_probe_at: null,
+        last_discovery_at: null,
+        last_success_at: null,
+        next_discovery_at: null,
+        archived_at: null,
+        endpoints,
+        probe_run_id: null,
+      }
       dataSources.unshift(source)
+      if (crawlEnabled && endpoints.some((endpoint) => endpoint.enabled)) {
+        const run = createPreviewDiscoveryRun(source, 'probe', 'source_created')
+        source.probe_run_id = run.run_id
+      }
       return { status: 201, body: ok(source, 'req_preview_source_created') }
     }
   }
 
+  if (parts[0] === 'discovery-runs' && method === 'GET' && parts.length === 1) {
+    const status = requestUrl.searchParams.get('status')
+    const sourceId = requestUrl.searchParams.get('source_id')
+    const keyword = requestUrl.searchParams.get('keyword')?.trim().toLocaleLowerCase('zh-CN')
+    let filtered = [
+      ...discoveryRunRecordSeeds,
+      ...Array.from(discoveryRuns.values())
+        .map((record) => record.run)
+        .filter((run) => ['incremental', 'extended', 'full'].includes(run.run_type))
+        .map(discoveryRunRecordView),
+    ].sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)))
+    if (status) filtered = filtered.filter((run) => run.status === status)
+    if (sourceId) {
+      const sourceName = dataSources.find((source) => source.source_id === sourceId)?.name
+      filtered = sourceName
+        ? filtered.filter((run) => run.source_name === sourceName)
+        : []
+    }
+    if (keyword) {
+      filtered = filtered.filter((run) => {
+        return [run.source_name, run.reason].some((value) => (
+          value?.toLocaleLowerCase('zh-CN').includes(keyword)
+        ))
+      })
+    }
+    return {
+      status: 200,
+      body: ok(pageData(filtered, requestUrl), 'req_preview_discovery_runs'),
+    }
+  }
+
+  if (parts[0] === 'discovery-runs' && method === 'GET' && parts.length === 2) {
+    const run = readPreviewDiscoveryRun(parts[1])
+    if (!run) return fail(404, 'DISCOVERY_RUN_NOT_FOUND', '指定的运行不存在')
+    return { status: 200, body: ok(run, 'req_preview_crawl_run') }
+  }
+
   if (parts[0] === 'imports') {
     if (method === 'GET' && parts.length === 1) {
-      let filtered = imports
+      let filtered = imports.filter((item) => item.deleted_at === null)
       const status = requestUrl.searchParams.get('status')
       const sourceId = requestUrl.searchParams.get('source_id')
       if (status) filtered = filtered.filter((item) => item.status === status)
       if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
-      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_imports') }
+      return {
+        status: 200,
+        body: ok(
+          pageData(filtered.map(importTaskSummaryView), requestUrl),
+          'req_preview_imports',
+        ),
+      }
+    }
+    if (method === 'DELETE' && parts.length === 1) {
+      const timestamp = now()
+      const visible = imports.filter((item) => item.deleted_at === null)
+      for (const task of visible) task.deleted_at = timestamp
+      return {
+        status: 200,
+        body: ok({ deleted_count: visible.length, deleted_at: timestamp }, 'req_preview_imports_cleared'),
+      }
     }
     if (method === 'POST' && parts[1] === 'job-postings') {
       if (!body.source_id || !Array.isArray(body.items) || body.items.length === 0) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       if (!dataSources.some((item) => item.source_id === body.source_id)) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
       const timestamp = now()
-      const task = { task_id: nextId('task_import'), source_id: body.source_id, task_type: 'import_job_postings', status: 'succeeded', progress: 1, accepted_count: body.items.length, rejected_count: 0, processed_count: body.items.length, failed_count: 0, message: '本地演示任务已完成', created_at: timestamp, updated_at: timestamp }
+      const task = {
+        task_id: nextId('task_import'),
+        source_id: body.source_id,
+        task_type: 'import_job_postings',
+        status: 'succeeded',
+        progress: 1,
+        origin: 'manual',
+        review_status: 'not_required',
+        discovery_run_id: null,
+        reviewed_by_actor_id: null,
+        reviewed_at: null,
+        accepted_count: body.items.length,
+        rejected_count: 0,
+        processed_count: body.items.length,
+        failed_count: 0,
+        message: '本地演示任务已完成',
+        created_at: timestamp,
+        updated_at: timestamp,
+        deleted_at: null,
+      }
       imports.unshift(task)
       importItemsByTask.set(task.task_id, body.items.map((item) => ({
         item_id: sequence++,
         raw_posting_id: nextId('raw_job'),
+        candidate_id: null,
         external_id: item.external_id,
         title: item.title,
+        location: item.location ?? null,
+        source_url: item.url ?? null,
+        published_at: item.published_at ?? null,
         status: 'succeeded',
         error_code: null,
         error_message: null,
         created_at: timestamp,
         updated_at: timestamp,
+        quality_scores: null,
       })))
       return { status: 202, body: ok({ task_id: task.task_id, status: task.status, accepted_count: task.accepted_count, rejected_count: 0 }, 'req_preview_import_accepted') }
     }
     if (parts[1] && method === 'GET' && parts.length === 2) {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       const result = task.status === 'succeeded'
         ? { created_count: task.processed_count - task.failed_count, rejected_count: task.rejected_count }
         : null
-      return { status: 200, body: ok({ task_id: task.task_id, task_type: task.task_type, status: task.status, progress: task.progress, message: task.message, result_id: null, result, created_at: task.created_at, updated_at: task.updated_at }, 'req_preview_import_detail') }
+      return {
+        status: 200,
+        body: ok({
+          task_id: task.task_id,
+          task_type: task.task_type,
+          status: task.status,
+          progress: task.progress,
+          origin: task.origin,
+          review_status: task.review_status,
+          discovery_run_id: task.discovery_run_id,
+          reviewed_by_actor_id: task.reviewed_by_actor_id,
+          reviewed_at: task.reviewed_at,
+          message: task.message,
+          result_id: null,
+          result,
+          created_at: task.created_at,
+          updated_at: task.updated_at,
+        }, 'req_preview_import_detail'),
+      }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'items') {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       let items = importItemsByTask.get(task.task_id) ?? []
       const status = requestUrl.searchParams.get('status')
       if (status) items = items.filter((item) => item.status === status)
       return { status: 200, body: ok(pageData(items, requestUrl), 'req_preview_import_items') }
     }
+    if (parts[1] && method === 'POST' && parts[2] === 'review') {
+      const task = findVisibleImportTask(parts[1])
+      if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
+      if (!reviewEditRoles.has(access.workspace.role)) {
+        return fail(403, 'HTTP_403', '当前角色不能提交岗位发现导入决定')
+      }
+      if (task.origin !== 'discovery' || task.review_status !== 'pending') {
+        return fail(409, 'IMPORT_TASK_NOT_REVIEWABLE', '任务已不在等待人工确认状态')
+      }
+      if (
+        !isRequestObject(body) ||
+        !['approve', 'reject'].includes(body.decision) ||
+        !Array.isArray(body.selected_item_ids) ||
+        body.selected_item_ids.length > 50 ||
+        new Set(body.selected_item_ids).size !== body.selected_item_ids.length
+      ) {
+        return fail(400, 'IMPORT_REVIEW_SELECTION_INVALID', '请求中的岗位选择不合法')
+      }
+      const items = importItemsByTask.get(task.task_id) ?? []
+      const availableItemIds = new Set(items.map((item) => item.item_id))
+      const selectedItemIds = new Set(body.selected_item_ids)
+      if (
+        (body.decision === 'approve' && selectedItemIds.size === 0) ||
+        (body.decision === 'reject' && selectedItemIds.size > 0) ||
+        [...selectedItemIds].some((itemId) => !availableItemIds.has(itemId))
+      ) {
+        return fail(400, 'IMPORT_REVIEW_SELECTION_INVALID', '请求中的岗位选择不合法')
+      }
+      const timestamp = now()
+      const approve = body.decision === 'approve'
+      for (const item of items) {
+        const selected = approve && selectedItemIds.has(item.item_id)
+        Object.assign(item, {
+          raw_posting_id: selected ? nextId('raw_job') : null,
+          status: selected ? 'succeeded' : 'rejected',
+          error_code: selected ? null : 'MANUAL_NOT_SELECTED',
+          error_message: selected ? null : '人工审核未选择导入该岗位',
+          updated_at: timestamp,
+        })
+      }
+      Object.assign(task, {
+        status: approve ? 'succeeded' : 'cancelled',
+        progress: 1,
+        review_status: approve ? 'approved' : 'rejected',
+        reviewed_by_actor_id: access.user.user_id,
+        reviewed_at: timestamp,
+        accepted_count: selectedItemIds.size,
+        rejected_count: items.length - selectedItemIds.size,
+        processed_count: selectedItemIds.size,
+        failed_count: 0,
+        message: approve
+          ? `本地演示已导入人工选择的 ${selectedItemIds.size} 条岗位`
+          : '人工已放弃该岗位发现批次，未导入任何岗位',
+        updated_at: timestamp,
+      })
+      return {
+        status: 200,
+        body: ok({
+          task_id: task.task_id,
+          status: task.status,
+          review_status: task.review_status,
+          selected_count: selectedItemIds.size,
+          rejected_count: items.length - selectedItemIds.size,
+          reviewed_at: timestamp,
+          reviewed_by_actor_id: access.user.user_id,
+        }, 'req_preview_import_review'),
+      }
+    }
     if (parts[1] && method === 'POST' && (parts[2] === 'rerun' || parts[2] === 'retry-failed')) {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       const sourceItems = importItemsByTask.get(task.task_id) ?? []
       const isRetryFailed = parts[2] === 'retry-failed'
@@ -2494,10 +3263,87 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         : sourceItems
       if (isRetryFailed && selectedItems.length === 0) return fail(409, 'IMPORT_TASK_NOT_RERUNNABLE', '当前任务没有可重试的失败条目')
       const timestamp = now()
-      const next = { ...task, task_id: nextId('task_import'), status: 'pending', progress: 0, accepted_count: selectedItems.length, rejected_count: 0, processed_count: 0, failed_count: 0, message: isRetryFailed ? '失败条目已重新入队' : '任务已重新入队', created_at: timestamp, updated_at: timestamp }
+      const next = {
+        ...task,
+        task_id: nextId('task_import'),
+        status: 'pending',
+        progress: 0,
+        origin: 'manual',
+        review_status: 'not_required',
+        discovery_run_id: null,
+        reviewed_by_actor_id: null,
+        reviewed_at: null,
+        accepted_count: selectedItems.length,
+        rejected_count: 0,
+        processed_count: 0,
+        failed_count: 0,
+        message: isRetryFailed ? '失败条目已重新入队' : '任务已重新入队',
+        created_at: timestamp,
+        updated_at: timestamp,
+        deleted_at: null,
+      }
       imports.unshift(next)
-      importItemsByTask.set(next.task_id, selectedItems.map((item) => ({ ...item, item_id: sequence++, raw_posting_id: null, status: 'accepted', error_code: null, error_message: null, created_at: timestamp, updated_at: timestamp })))
+      importItemsByTask.set(next.task_id, selectedItems.map((item) => ({
+        ...item,
+        item_id: sequence++,
+        raw_posting_id: null,
+        candidate_id: null,
+        status: 'accepted',
+        error_code: null,
+        error_message: null,
+        created_at: timestamp,
+        updated_at: timestamp,
+      })))
       return { status: 202, body: ok({ task_id: next.task_id, status: next.status, accepted_count: next.accepted_count, rejected_count: next.rejected_count }, 'req_preview_import_retry') }
+    }
+  }
+
+  if (parts[0] === 'extraction-runs' && method === 'GET' && parts.length === 1) {
+    const status = requestUrl.searchParams.get('status')
+    const keyword = requestUrl.searchParams.get('keyword')?.trim().toLocaleLowerCase('zh-CN')
+    let filtered = extractionRuns.filter((item) => item.deleted_at === null)
+    if (status) filtered = filtered.filter((item) => item.status === status)
+    if (keyword) {
+      filtered = filtered.filter((item) => [
+        item.job_name,
+        item.job_number,
+        item.source_name,
+      ].some((value) => value?.toLocaleLowerCase('zh-CN').includes(keyword)))
+    }
+    return {
+      status: 200,
+      body: ok(pageData(filtered, requestUrl), 'req_preview_extraction_runs'),
+    }
+  }
+  if (parts[0] === 'extraction-runs' && method === 'DELETE' && parts.length === 1) {
+    const timestamp = now()
+    const visible = extractionRuns.filter((item) => item.deleted_at === null)
+    for (const run of visible) run.deleted_at = timestamp
+    return {
+      status: 200,
+      body: ok({ deleted_count: visible.length, deleted_at: timestamp }, 'req_preview_extraction_runs_cleared'),
+    }
+  }
+
+  if (parts[0] === 'discovery-records' && method === 'GET' && parts.length === 1) {
+    const status = requestUrl.searchParams.get('status')
+    const sourceId = requestUrl.searchParams.get('source_id')
+    const keyword = requestUrl.searchParams.get('keyword')?.trim().toLocaleLowerCase('zh-CN')
+    let filtered = discoveryRecords
+    if (status) filtered = filtered.filter((item) => item.status === status)
+    if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
+    if (keyword) {
+      filtered = filtered.filter((item) => [
+        item.job_title,
+        item.job_number,
+        item.source_name,
+        item.location,
+      ].some((value) => value?.toLocaleLowerCase('zh-CN').includes(keyword)))
+    }
+    const visibleRecords = filtered.map(({ source_id: _sourceId, ...item }) => item)
+    return {
+      status: 200,
+      body: ok(pageData(visibleRecords, requestUrl), 'req_preview_discovery_records'),
     }
   }
 
@@ -2544,10 +3390,138 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
     if (method === 'POST' && parts.length === 1) {
       const jobId = nextId('job')
-      const job = { job_id: jobId, job_name: body.job_name ?? '未命名岗位', normalized_name: String(body.job_name ?? 'job').toLowerCase().replace(/\s+/g, '_'), field: body.field ?? fields[0].code, level: body.level ?? 'intermediate', status: 'draft', confidence: 0.5, updated_at: now() }
+      const timestamp = now()
+      const jobNumber = `JOB-PREVIEW-${String(sequence).padStart(4, '0')}`
+      const payload = body.extraction ?? {
+        title: body.job_name ?? '未命名岗位',
+        field: body.field ?? fields[0].code,
+        level: body.level ?? 'intermediate',
+        definition: extractionText(body.definition, 0.5),
+        responsibilities: (body.core_responsibilities ?? []).map((text) => extractionText(text, 0.5)),
+        application_scenarios: (body.application_scenarios ?? []).map((text) => extractionText(text, 0.5)),
+        skills: [
+          ...(body.required_skills ?? []).map((skill) => ({ ...skill, name: skill.skill_id, required: true, evidence_ids: [...(skill.evidence_ids ?? [])], evidence_texts: [] })),
+          ...(body.preferred_skills ?? []).map((skill) => ({ ...skill, name: skill.skill_id, required: false, evidence_ids: [...(skill.evidence_ids ?? [])], evidence_texts: [] })),
+        ],
+        overall_confidence: 0.5,
+        warnings: [],
+      }
+      const job = { job_id: jobId, job_number: jobNumber, note: body.note ?? null, job_name: payload.title, normalized_name: String(payload.title ?? 'job').toLowerCase().replace(/\s+/g, '_'), field: payload.field, level: payload.level, status: 'published', confidence: payload.overall_confidence ?? 0.5, published_at: null, updated_at: timestamp }
       jobs.unshift(job)
-      jobDetails.set(jobId, { ...job, job_version_id: nextId('jv'), version: 1, definition: body.definition ?? '', review_status: 'draft', change_reason: null, core_responsibilities: body.core_responsibilities ?? [], application_scenarios: body.application_scenarios ?? [], required_skills: body.required_skills ?? [], preferred_skills: body.preferred_skills ?? [], created_at: now(), updated_at: now() })
-      return { status: 201, body: ok({ job_id: jobId, status: 'draft', version: 1, change_log_id: nextId('change') }, 'req_preview_job_created') }
+      const detail = {
+        ...job,
+        job_version_id: nextId('jv'),
+        version: 1,
+        definition: payload.definition?.text ?? '',
+        review_status: 'published',
+        change_reason: '初始岗位信息',
+        core_responsibilities: (payload.responsibilities ?? []).map((item) => item.text),
+        application_scenarios: (payload.application_scenarios ?? []).map((item) => item.text),
+        required_skills: (payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...(skill.evidence_ids ?? [])] })),
+        preferred_skills: (payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...(skill.evidence_ids ?? [])] })),
+        quality_scores: null,
+        created_at: timestamp,
+        updated_at: timestamp,
+      }
+      jobDetails.set(jobId, detail)
+      storeExtractionRevision(jobId, buildExtractionRevision(detail, payload, 1, 'human', '初始岗位信息'))
+      return { status: 201, body: ok({ job_id: jobId, job_number: jobNumber, status: 'published', version: 1, change_log_id: nextId('change'), note: job.note }, 'req_preview_job_created') }
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'evidence' && parts.length === 4) {
+      const revision = extractionRevisions.get(parts[1])
+      return revision
+        ? { status: 200, body: ok({ claims: extractionEvidenceClaims(revision) }, 'req_preview_current_extraction_evidence') }
+        : fail(404, 'EXTRACTION_NOT_FOUND', '当前抽取结果不存在')
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'revisions' && parts.length === 4) {
+      const history = extractionRevisionHistory.get(parts[1]) ?? []
+      const page = Number(requestUrl.searchParams.get('page') ?? '1')
+      const pageSize = Number(requestUrl.searchParams.get('page_size') ?? '20')
+      const start = Math.max(0, (page - 1) * pageSize)
+      const items = history.slice(start, start + pageSize).map(({ payload, ...metadata }) => metadata)
+      return {
+        status: 200,
+        body: ok({
+          items,
+          page,
+          page_size: pageSize,
+          total: history.length,
+          has_next: start + pageSize < history.length,
+        }, 'req_preview_extraction_revisions'),
+      }
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'revisions' && parts.length === 5) {
+      const revisionNo = Number(parts[4])
+      const revision = (extractionRevisionHistory.get(parts[1]) ?? []).find((item) => item.revision_no === revisionNo)
+      return revision
+        ? { status: 200, body: ok(revision, 'req_preview_extraction_revision') }
+        : fail(404, 'EXTRACTION_REVISION_NOT_FOUND', '抽取修订不存在')
+    }
+    if (parts[1] && method === 'POST' && parts[2] === 'extraction' && parts[3] === 'revisions' && parts[5] === 'restore' && parts.length === 6) {
+      const detail = jobDetails.get(parts[1])
+      if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
+      const current = extractionRevisions.get(parts[1])
+      const expectedRevision = Number(String(request.headers['if-match'] ?? '').replaceAll('"', ''))
+      if (!Number.isInteger(expectedRevision) || expectedRevision !== (current?.revision_no ?? 0)) {
+        return fail(409, 'EXTRACTION_REVISION_CONFLICT', '岗位当前版本已变化，请刷新后重试')
+      }
+      const targetRevisionNo = Number(parts[4])
+      const target = (extractionRevisionHistory.get(parts[1]) ?? []).find((item) => item.revision_no === targetRevisionNo)
+      if (!target) return fail(404, 'EXTRACTION_REVISION_NOT_FOUND', '抽取修订不存在')
+      const nextRevision = buildExtractionRevision(
+        detail,
+        target.payload,
+        (current?.revision_no ?? 0) + 1,
+        'restore',
+        body?.reason ?? `恢复抽取修订 r${targetRevisionNo}`,
+        { restoredFromRevisionId: target.revision_id, sourceRevisionId: target.revision_id },
+      )
+      storeExtractionRevision(parts[1], nextRevision)
+      const restoredRequiredSkills = (target.payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      const restoredPreferredSkills = (target.payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      Object.assign(detail, {
+        job_name: target.payload.title,
+        normalized_name: target.payload.title.toLowerCase().replace(/\s+/g, '_'),
+        field: target.payload.field,
+        level: target.payload.level,
+        definition: target.payload.definition.text,
+        core_responsibilities: target.payload.responsibilities.map((item) => item.text),
+        application_scenarios: target.payload.application_scenarios.map((item) => item.text),
+        required_skills: restoredRequiredSkills,
+        preferred_skills: restoredPreferredSkills,
+        job_version_id: nextId('jv'),
+        version: detail.version + 1,
+        change_reason: nextRevision.change_reason,
+        quality_scores: null,
+        updated_at: now(),
+      })
+      const summary = jobs.find((item) => item.job_id === parts[1])
+      if (summary) Object.assign(summary, { job_name: detail.job_name, normalized_name: detail.normalized_name, field: detail.field, level: detail.level, confidence: target.payload.overall_confidence, updated_at: detail.updated_at })
+      return { status: 200, body: ok({ changed: true, current: nextRevision, revision: nextRevision }, 'req_preview_extraction_restored'), headers: { ETag: `"${nextRevision.revision_no}"` } }
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts.length === 3) {
+      const revision = extractionRevisions.get(parts[1])
+      return revision
+        ? { status: 200, body: ok(revision, 'req_preview_current_extraction'), headers: { ETag: `"${revision.revision_no}"` } }
+        : fail(404, 'EXTRACTION_NOT_FOUND', '当前抽取结果不存在')
+    }
+    if (parts[1] && method === 'PUT' && parts[2] === 'extraction' && parts.length === 3) {
+      const detail = jobDetails.get(parts[1])
+      if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
+      const current = extractionRevisions.get(parts[1])
+      const expectedRevision = Number(String(request.headers['if-match'] ?? '').replaceAll('"', ''))
+      if (!Number.isInteger(expectedRevision) || expectedRevision !== (current?.revision_no ?? 0)) {
+        return fail(409, 'EXTRACTION_REVISION_CONFLICT', '岗位当前版本已变化，请刷新后重试')
+      }
+      const payload = body.payload
+      const nextRevision = buildExtractionRevision(detail, payload, (current?.revision_no ?? 0) + 1, 'human', body.reason ?? null)
+      storeExtractionRevision(parts[1], nextRevision)
+      const requiredSkills = (payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      const preferredSkills = (payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      Object.assign(detail, { job_name: payload.title, normalized_name: payload.title.toLowerCase().replace(/\s+/g, '_'), field: payload.field, level: payload.level, definition: payload.definition.text, core_responsibilities: payload.responsibilities.map((item) => item.text), application_scenarios: payload.application_scenarios.map((item) => item.text), required_skills: requiredSkills, preferred_skills: preferredSkills, job_version_id: nextId('jv'), version: detail.version + 1, change_reason: body.reason ?? null, quality_scores: null, updated_at: now() })
+      const summary = jobs.find((item) => item.job_id === parts[1])
+      if (summary) Object.assign(summary, { job_name: detail.job_name, normalized_name: detail.normalized_name, field: detail.field, level: detail.level, confidence: payload.overall_confidence, updated_at: detail.updated_at })
+      return { status: 200, body: ok({ changed: true, current: nextRevision, revision: nextRevision }, 'req_preview_extraction_updated'), headers: { ETag: `"${nextRevision.revision_no}"` } }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'evidence-quality' && parts.length === 3) {
       const report = evidenceQualityReports.get(`${access.workspace.workspace_id}:${parts[1]}`)
@@ -2562,10 +3536,11 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (parts[1] && method === 'PATCH' && parts.length === 2) {
       const detail = jobDetails.get(parts[1])
       if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
-      Object.assign(detail, { definition: body.definition ?? detail.definition, core_responsibilities: body.core_responsibilities ?? detail.core_responsibilities, application_scenarios: body.application_scenarios ?? detail.application_scenarios, required_skills: body.required_skills ?? detail.required_skills, preferred_skills: body.preferred_skills ?? detail.preferred_skills, change_reason: body.change_reason ?? null, version: detail.version + 1, updated_at: now() })
+      const note = Object.hasOwn(body, 'note') ? body.note : detail.note
+      Object.assign(detail, { note, updated_at: now() })
       const summary = jobs.find((item) => item.job_id === parts[1])
-      if (summary) Object.assign(summary, { version: detail.version, updated_at: detail.updated_at })
-      return { status: 200, body: ok({ job_id: detail.job_id, status: detail.status, version: detail.version, change_log_id: nextId('change') }, 'req_preview_job_updated') }
+      if (summary) Object.assign(summary, { note, updated_at: detail.updated_at })
+      return { status: 200, body: ok({ job_id: detail.job_id, job_number: detail.job_number, note }, 'req_preview_job_note_updated') }
     }
   }
 

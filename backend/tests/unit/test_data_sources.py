@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,17 +14,34 @@ from artifex.api.routers.data_sources import (
     create_data_source,
     list_data_sources,
 )
-from artifex.api.schemas.data_source import CreateDataSourceRequest
+from artifex.api.schemas.data_source import (
+    CreateDataSourceRequest,
+    UpdateDataSourceRequest,
+)
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
+    CreateDataSourceEndpointCommand,
     DataSourceAlreadyExistsError,
     DataSourcePageResult,
     DataSourceResult,
     DataSourceService,
+    UpdateDataSourceCommand,
+    UpdateDataSourceEndpointCommand,
 )
 from artifex.main import create_app
 from artifex.models.data_source import DataSource, SourceType, TrustLevel
-from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.models.job import Job, JobVersion
+from artifex.models.source_discovery import (
+    DataSourceEndpoint,
+    EndpointType,
+    FetchMode,
+)
+from artifex.storage.postgres.data_sources import (
+    DataSourceRepository,
+    SourceJobPartition,
+)
+from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 
 
 def make_data_source(**overrides: str) -> DataSource:
@@ -36,6 +54,16 @@ def make_data_source(**overrides: str) -> DataSource:
         "trust_level": "medium",
         "description": "Test source",
         "status": "active",
+        "allowed_domains": [],
+        "crawl_enabled": False,
+        "crawl_interval_seconds": 3600,
+        "active_profile_id": None,
+        "health_score": 1.0,
+        "consecutive_failures": 0,
+        "last_probe_at": None,
+        "last_discovery_at": None,
+        "last_success_at": None,
+        "next_discovery_at": None,
     }
     values.update(overrides)
     return DataSource(**values)
@@ -67,6 +95,17 @@ def test_create_data_source_request_rejects_unknown_fields() -> None:
         )
 
 
+def test_update_data_source_request_requires_full_editable_shape() -> None:
+    with pytest.raises(ValidationError, match="Field required"):
+        UpdateDataSourceRequest.model_validate(
+            {
+                "name": "Example Jobs",
+                "source_type": "job_board",
+                "trust_level": "medium",
+            }
+        )
+
+
 def test_service_creates_active_data_source() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=DataSourceRepository)
@@ -91,6 +130,257 @@ def test_service_creates_active_data_source() -> None:
     assert isinstance(persisted, DataSource)
     assert persisted.source_id == item.source_id
     repository.flush.assert_awaited_once_with()
+
+
+def test_service_queues_probe_for_enabled_endpoints_only() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.flush = AsyncMock()
+    discovery = MagicMock(spec=SourceDiscoveryRepository)
+    discovery.create_run = AsyncMock(
+        return_value=SimpleNamespace(run_id="crawl_probe_1")
+    )
+    command = CreateDataSourceCommand(
+        name="Example Crawl",
+        source_type=SourceType.JOB_BOARD,
+        base_url="https://jobs.example.com/",
+        license="public",
+        trust_level=TrustLevel.MEDIUM,
+        description=None,
+        allowed_domains=("example.com",),
+        crawl_enabled=True,
+        endpoints=(
+            CreateDataSourceEndpointCommand(
+                name="Open roles",
+                url="https://jobs.example.com/openings",
+                endpoint_type=EndpointType.LISTING,
+                fetch_mode=FetchMode.BROWSER,
+            ),
+            CreateDataSourceEndpointCommand(
+                name="Disabled archive",
+                url="https://jobs.example.com/archive",
+                enabled=False,
+            ),
+        ),
+    )
+
+    result = asyncio.run(
+        DataSourceService(repository, session, discovery).create(command)
+    )
+
+    endpoint_inputs = discovery.add_endpoints.call_args.kwargs["endpoints"]
+    enabled_ids = tuple(item.endpoint_id for item in endpoint_inputs if item.enabled)
+    assert len(endpoint_inputs) == 2
+    assert result.crawl_enabled is True
+    assert result.status == "pending_probe"
+    assert result.probe_run_id == "crawl_probe_1"
+    assert discovery.create_run.await_args.kwargs["endpoint_ids"] == enabled_ids
+
+
+def test_service_rejects_crawl_source_without_enabled_endpoint() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.flush = AsyncMock()
+    discovery = MagicMock(spec=SourceDiscoveryRepository)
+    command = CreateDataSourceCommand(
+        name="Disabled Crawl",
+        source_type=SourceType.JOB_BOARD,
+        base_url="https://jobs.example.com/",
+        license=None,
+        trust_level=TrustLevel.MEDIUM,
+        description=None,
+        crawl_enabled=True,
+        endpoints=(
+            CreateDataSourceEndpointCommand(
+                name="Disabled",
+                url="https://jobs.example.com/archive",
+                enabled=False,
+            ),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="已启用的 endpoint"):
+        asyncio.run(DataSourceService(repository, session, discovery).create(command))
+
+
+def test_data_source_result_preserves_zero_health_score() -> None:
+    result = DataSourceService._result(make_data_source(health_score=0))
+
+    assert result.health_score == 0.0
+
+
+def test_update_can_enable_existing_profile_without_reprobe() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.flush = AsyncMock()
+    source = make_data_source(
+        source_id="src_tencent",
+        name="腾讯招聘",
+        base_url="https://careers.tencent.com/home.html",
+        allowed_domains=["careers.tencent.com"],
+        crawl_enabled=False,
+        active_profile_id="profile_tencent",
+    )
+    source.workspace_id = "ws_default"
+    repository.get_by_id = AsyncMock(return_value=source)
+    endpoint = DataSourceEndpoint(
+        workspace_id="ws_default",
+        endpoint_id="endpoint_tencent",
+        source_id=source.source_id,
+        name="岗位入口",
+        url="https://careers.tencent.com/home.html",
+        endpoint_type="auto",
+        fetch_mode="auto",
+        scope_json={},
+        priority=100,
+        enabled=True,
+        endpoint_status="active",
+    )
+    discovery = MagicMock(spec=SourceDiscoveryRepository)
+    discovery.list_endpoint_models_for_update = AsyncMock(
+        side_effect=[(endpoint,), (endpoint,)]
+    )
+    discovery.create_run = AsyncMock()
+    command = UpdateDataSourceCommand(
+        name=source.name,
+        source_type=SourceType.COMPANY_SITE,
+        base_url=source.base_url,
+        license=source.license,
+        trust_level=TrustLevel.HIGH,
+        description=source.description,
+        allowed_domains=("careers.tencent.com",),
+        crawl_enabled=True,
+        crawl_interval_seconds=3600,
+        endpoints=(
+            UpdateDataSourceEndpointCommand(
+                endpoint_id=endpoint.endpoint_id,
+                name=endpoint.name,
+                url=endpoint.url,
+                endpoint_type=EndpointType.AUTO,
+                fetch_mode=FetchMode.AUTO,
+                scope_json={},
+                priority=100,
+                enabled=True,
+            ),
+        ),
+    )
+
+    result = asyncio.run(
+        DataSourceService(repository, session, discovery).update(
+            source.source_id,
+            command,
+        )
+    )
+
+    assert result.crawl_enabled is True
+    assert result.status == "active"
+    assert result.active_profile_id == "profile_tencent"
+    discovery.create_run.assert_not_awaited()
+
+
+def test_update_rolls_back_cross_field_validation_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=DataSourceRepository)
+    service = DataSourceService(repository, session)
+    monkeypatch.setattr(
+        service,
+        "update_in_transaction",
+        AsyncMock(side_effect=ValueError("invalid replacement")),
+    )
+    command = UpdateDataSourceCommand(
+        name="Example Jobs",
+        source_type=SourceType.JOB_BOARD,
+        base_url=None,
+        license=None,
+        trust_level=TrustLevel.MEDIUM,
+        description=None,
+        allowed_domains=(),
+        crawl_enabled=False,
+        crawl_interval_seconds=3600,
+        endpoints=(),
+    )
+
+    with pytest.raises(ValueError, match="invalid replacement"):
+        asyncio.run(service.update("src_test_001", command))
+
+    session.rollback.assert_awaited_once_with()
+
+
+def test_archive_and_unarchive_restore_original_job_state() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.flush = AsyncMock()
+    repository.delete_job_archive_states = AsyncMock()
+    source = make_data_source(source_id="src_archive")
+    source.workspace_id = "ws_default"
+    repository.get_by_id = AsyncMock(return_value=source)
+    repository.partition_source_jobs = AsyncMock(
+        return_value=SourceJobPartition(("job_1",), ("job_shared",))
+    )
+    job = Job(
+        workspace_id="ws_default",
+        job_id="job_1",
+        job_number="JOB-000001",
+        identity_type="source_posting",
+        normalized_name="测试岗位",
+        field="software_development",
+        level="intern",
+        status="published",
+        current_version=1,
+        published_version=1,
+    )
+    version = JobVersion(
+        workspace_id="ws_default",
+        job_version_id="jobv_1",
+        job_id=job.job_id,
+        version=1,
+        job_name="测试岗位",
+        definition="测试",
+        confidence=1,
+        review_status="published",
+    )
+    repository.list_current_jobs_for_update = AsyncMock(return_value=[(job, version)])
+    repository.list_job_archive_states_for_update = AsyncMock(return_value=[])
+    discovery = MagicMock(spec=SourceDiscoveryRepository)
+    discovery.suspend_source_work = AsyncMock(return_value=(1, 2))
+    outbox = MagicMock(spec=OutboxRepository)
+    service = DataSourceService(
+        repository,
+        session,
+        discovery,
+        outbox,
+    )
+
+    archived = asyncio.run(service.archive(source.source_id))
+
+    assert archived.status == "archived"
+    assert archived.affected_job_count == 1
+    assert archived.shared_job_count == 1
+    assert job.status == "archived"
+    assert version.review_status == "archived"
+    state = repository.add_job_archive_state.call_args.args[0]
+    assert state.job_status == "published"
+    outbox.enqueue_job_archived.assert_called_once_with(
+        job_id=job.job_id,
+        job_version_id=version.job_version_id,
+    )
+
+    repository.list_job_archive_states_for_update = AsyncMock(return_value=[state])
+    repository.list_current_jobs_for_update = AsyncMock(return_value=[(job, version)])
+    restored = asyncio.run(service.unarchive(source.source_id))
+
+    assert restored.status == "active"
+    assert restored.affected_job_count == 1
+    assert job.status == "published"
+    assert job.published_version == 1
+    assert version.review_status == "published"
+    outbox.enqueue_job_published.assert_called_once_with(
+        job_id=job.job_id,
+        job_version_id=version.job_version_id,
+    )
 
 
 def test_service_translates_duplicate_constraint_and_rolls_back() -> None:
@@ -194,14 +484,25 @@ def test_create_endpoint_returns_created_data_source() -> None:
         "trust_level": "medium",
         "description": "Test source",
         "status": "active",
+        "allowed_domains": [],
+        "crawl_enabled": False,
+        "crawl_interval_seconds": 3600,
+        "active_profile_id": None,
+        "health_score": 1.0,
+        "consecutive_failures": 0,
+        "last_probe_at": None,
+        "last_discovery_at": None,
+        "last_success_at": None,
+        "next_discovery_at": None,
+        "archived_at": None,
+        "endpoints": [],
+        "probe_run_id": None,
     }
 
 
 def test_create_endpoint_rejects_duplicate_data_source() -> None:
     service = MagicMock(spec=DataSourceService)
-    service.create = AsyncMock(
-        side_effect=DataSourceAlreadyExistsError()
-    )
+    service.create = AsyncMock(side_effect=DataSourceAlreadyExistsError())
     payload = CreateDataSourceRequest(
         name="Example Jobs",
         source_type="job_board",
@@ -278,6 +579,15 @@ def test_openapi_declares_data_source_response_models() -> None:
     assert operations["post"]["responses"]["201"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/DataSourceResponse"}
+    item_operations = schema["paths"]["/api/v1/data-sources/{source_id}"]
+    assert item_operations["put"]["operationId"] == "updateDataSource"
+    assert item_operations["delete"]["responses"]["204"]["description"]
+    assert (
+        schema["paths"]["/api/v1/data-sources/{source_id}/archive"]["post"][
+            "operationId"
+        ]
+        == "archiveDataSource"
+    )
 
 
 def test_openapi_documents_validation_as_400_instead_of_422() -> None:

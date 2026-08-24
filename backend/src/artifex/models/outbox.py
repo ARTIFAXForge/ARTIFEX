@@ -31,6 +31,7 @@ class OutboxStatus(StrEnum):
 class OutboxEventType(StrEnum):
     EXTRACTION_REVISION_CHANGED = "extraction.revision.changed"
     JOB_PUBLISHED = "job.published"
+    JOB_QUALITY_SCORING_REQUESTED = "job.quality.scoring.requested"
     JOB_ARCHIVED = "job.archived"
     SKILL_PUBLISHED = "skill.published"
     SKILL_ARCHIVED = "skill.archived"
@@ -40,6 +41,14 @@ class OutboxEventType(StrEnum):
     KNOWLEDGE_UPDATED = "knowledge.updated"
     KNOWLEDGE_DELETED = "knowledge.deleted"
     GRAPHRAG_EXPORT_REQUIRED = "graphrag.export.required"
+    SOURCE_PROFILE_ACTIVATED = "source.profile.activated@1"
+    SOURCE_DISCOVERY_COMPLETED = "source.discovery.completed@1"
+    SOURCE_DEGRADED = "source.degraded@1"
+    SOURCE_REPROFILE_REQUESTED = "source.reprofile.requested@1"
+    JOB_CANDIDATE_DISCOVERED = "job.candidate.discovered@1"
+    JOB_LOCATOR_CREATED = "job.locator.created@1"
+    JOB_LOCATOR_UPDATED = "job.locator.updated@1"
+    JOB_LOCATOR_UNRESOLVED = "job.locator.unresolved@1"
 
 
 class OutboxEvent(WorkspaceScoped, Base):

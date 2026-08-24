@@ -18,8 +18,10 @@ from artifex.agent.budgets import (
     record_planner_usage,
     reserve_tool_call,
 )
+from artifex.agent.context import CONTEXT_TOKEN_BUDGET, ContextMessage, bounded_context
 from artifex.agent.contracts import (
     AgentAuthorizationSnapshot,
+    AgentContextMessage,
     AgentDecisionResume,
     AgentInputExchange,
     AgentInputRequest,
@@ -68,6 +70,7 @@ class AgentGraphState(TypedDict, total=False):
     error_code: str | None
     planner_model: str | None
     planner_prompt_version: str | None
+    context_history: list[dict[str, Any]]
 
 
 class CurrentAgentAuthorizationPort(Protocol):
@@ -126,6 +129,7 @@ class AgentQueryGraph:
         resume: bool = False,
         resume_input: Mapping[str, object] | None = None,
         resume_decision: Mapping[str, object] | None = None,
+        context_history: tuple[ContextMessage, ...] = (),
     ) -> AgentGraphState:
         """Start or resume one attempt without ever selecting Saver ``latest``.
 
@@ -167,7 +171,7 @@ class AgentQueryGraph:
                 # checkpoint without adding another channel write.
                 graph_input = None
         else:
-            graph_input = self.initial_state(request, authorization)
+            graph_input = self.initial_state(request, authorization, context_history)
         return cast(
             AgentGraphState,
             await self._compiled.ainvoke(graph_input, config=graph_config),
@@ -177,6 +181,7 @@ class AgentQueryGraph:
     def initial_state(
         request: AgentRunRequest,
         authorization: AgentAuthorizationSnapshot,
+        context_history: tuple[ContextMessage, ...] = (),
     ) -> AgentGraphState:
         return {
             "graph_version": AGENT_GRAPH_VERSION,
@@ -194,6 +199,10 @@ class AgentQueryGraph:
             "error_code": None,
             "planner_model": None,
             "planner_prompt_version": None,
+            "context_history": [
+                item.model_dump()
+                for item in bounded_context(context_history, max_tokens=CONTEXT_TOKEN_BUDGET)
+            ],
         }
 
     def _build(self, checkpointer: BaseCheckpointSaver | None):
@@ -273,6 +282,10 @@ class AgentQueryGraph:
             user_message=request.user_message,
             observations=observations,
             input_exchanges=input_exchanges,
+            context_history=tuple(
+                AgentContextMessage.model_validate(item)
+                for item in state.get("context_history", [])
+            ),
             tools=self._registry.visible_tools(
                 mode=request.mode,
                 permissions=authorization.permissions,
@@ -282,6 +295,7 @@ class AgentQueryGraph:
             remaining_llm_requests=(
                 request.budget.max_llm_requests - budget_state.llm_requests
             ),
+            request_id=request.request_id,
         )
         try:
             planned = await self._planner.plan(planner_request)

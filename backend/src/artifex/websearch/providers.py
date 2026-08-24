@@ -114,8 +114,7 @@ class DuckDuckGoSearchProvider:
         try:
             await self._resolver(host)
             response = await self._request(
-                f"{self._base_url}/{self._ENDPOINT_PATH}?"
-                f"{urlencode({'q': query})}"
+                f"{self._base_url}/{self._ENDPOINT_PATH}?{urlencode({'q': query})}"
             )
         except Exception:
             return ProviderSearchOutput(

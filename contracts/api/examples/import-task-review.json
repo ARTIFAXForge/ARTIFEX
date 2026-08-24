@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "task_id": "task_import_discovery_001",
+    "status": "pending",
+    "review_status": "preparing",
+    "selected_count": 2,
+    "rejected_count": 48,
+    "reviewed_at": "2026-08-24T14:30:00+08:00",
+    "reviewed_by_actor_id": "user_data_manager_001"
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_import_review_001",
+    "timestamp": "2026-08-24T14:30:00+08:00"
+  }
+}

@@ -36,7 +36,7 @@
 
 - `Task.created_at`、`Task.updated_at` 在后端响应模型中必填，但 OpenAPI `Task.required` 未包含。
 - `Task.message`、`Task.result`，以及 `DataSource.base_url`、`license`、`description` 在后端允许 `null`，OpenAPI nullable 描述不完整。
-- `JobSummary.updated_at` 在后端允许 `null`，需要同步 OpenAPI。
+- `JobSummary.published_at`、`updated_at` 在后端允许 `null`，需要同步 OpenAPI。
 - 请以仓库 OpenAPI 作为唯一事实来源，并在后端模型变化时同步更新。
 
 ### 2. result 与 result_id
@@ -108,6 +108,8 @@
 - 仓库 OpenAPI 当前 80 个操作；共享 Mock 当前未通过 Vite 代理暴露可读取的 OpenAPI 路径，请提供最新操作清单或同步方式。
 - 本地 Mock 仍保留历史治理路由测试夹具；本批次按边界不更新 `frontend/mocks/**`，这些夹具不代表真实后端或当前可见入口。
 - 本地 Mock 实现了 `GET /jobs/{job_id}/evidence-quality`，但真实后端没有该路由，前端会捕获 404 后走客户端回退。请勿据此认为该能力已可用。
+- 真实后端新增 `GET /jobs/{job_id}/quality-reasons`：不带 `dimension` 时只返回五维原因摘要；展开单项后才携带 `dimension` 和 `include_evidence=true` 请求子项、问题和证据原文，前端按 `job_version_id + evaluation_id + dimension` 缓存，不把证据/评估原始 ID 展示到原因卡片。
+- JD 评分回退视图会继续读取真实 `GET /jobs/{job_id}`，并复用 `GET /graphs/jobs/{job_id}` 返回的 `source_text` 展示证据原文；这只能补足可追溯文本，不能替代完整审计。
 - 请避免共享 Mock 独有字段被误认为真实后端能力。
 
 ### 9. 稳定任务样本

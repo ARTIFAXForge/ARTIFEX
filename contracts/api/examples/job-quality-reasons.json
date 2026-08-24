@@ -1,0 +1,104 @@
+{
+  "success": true,
+  "data": {
+    "available": true,
+    "evaluation_id": "jdeval_example_001",
+    "job_version_id": "jv_ai_application_engineer_v3",
+    "rubric_version": "jd_comprehensive_rubric_v3.0",
+    "score_as_of": "2026-07-09T10:30:00+08:00",
+    "score_status": "scored",
+    "dimensions": [
+      {
+        "key": "data_record",
+        "label": "数据记录",
+        "score": 83,
+        "weight": 20,
+        "summary": "当前评估未生成需要单独提示的问题项，分数由该维度子项按既定权重计算。",
+        "finding_count": 0,
+        "highest_severity": null
+      },
+      {
+        "key": "content_quality",
+        "label": "内容质量",
+        "score": 88.5,
+        "weight": 30,
+        "summary": "主要原因：职责描述仍有部分笼统表述。",
+        "finding_count": 1,
+        "highest_severity": "minor"
+      },
+      {
+        "key": "extraction_evidence",
+        "label": "抽取与证据",
+        "score": 94,
+        "weight": 20,
+        "summary": "当前评估未生成需要单独提示的问题项，分数由该维度子项按既定权重计算。",
+        "finding_count": 0,
+        "highest_severity": null
+      },
+      {
+        "key": "temporal",
+        "label": "时效性",
+        "score": 93.5,
+        "weight": 15,
+        "summary": "当前评估未生成需要单独提示的问题项，分数由该维度子项按既定权重计算。",
+        "finding_count": 0,
+        "highest_severity": null
+      },
+      {
+        "key": "content_independence",
+        "label": "内容独立性",
+        "score": 100,
+        "weight": 15,
+        "summary": "当前评估未生成需要单独提示的问题项，分数由该维度子项按既定权重计算。",
+        "finding_count": 0,
+        "highest_severity": null
+      }
+    ],
+    "selected_dimension": "content_quality",
+    "detail": {
+      "key": "content_quality",
+      "label": "内容质量",
+      "score": 88.5,
+      "weight": 30,
+      "summary": "主要原因：职责描述仍有部分笼统表述。",
+      "subscores": [
+        {
+          "key": "b1_core_content_completeness",
+          "label": "核心内容完整性",
+          "score": 95,
+          "weight": 20
+        },
+        {
+          "key": "b2_responsibility_specificity",
+          "label": "职责具体性",
+          "score": 72,
+          "weight": 15
+        }
+      ],
+      "findings": [
+        {
+          "finding_id": "jdeval_example_001:finding:2",
+          "severity": "minor",
+          "detail": "职责描述仍有部分笼统表述。",
+          "remediation": "补充可验证的职责边界。",
+          "source": "rule",
+          "evidence_count": 1,
+          "evidence_available": true,
+          "evidence": [
+            {
+              "text": "负责大模型应用建设，并持续优化服务质量。"
+            }
+          ]
+        }
+      ],
+      "offset": 0,
+      "limit": 10,
+      "has_more": false
+    }
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_job_quality_reasons_001",
+    "timestamp": "2026-07-09T10:30:00+08:00"
+  }
+}

@@ -454,7 +454,7 @@ def test_cli_disposes_engine_when_llm_runtime_close_fails(
     monkeypatch.setattr(
         tool,
         "create_llm_runtime",
-        lambda _settings: runtime,
+        lambda _settings, *, scenario: runtime,
     )
     monkeypatch.setattr(tool, "SkillAbstainReviewer", MagicMock())
     monkeypatch.setattr(

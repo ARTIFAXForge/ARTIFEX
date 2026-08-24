@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
+import json
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from artifex.agent.observability import (
     records_from_event_file,
     usage_record_from_planner_turn,
 )
+from artifex.core.llm_config import load_llm_catalog
 
 
 def _record(
@@ -50,6 +52,14 @@ def _record(
 
 
 class TestPriceTable:
+    def test_token_price_rejects_non_rmb_currency(self) -> None:
+        with pytest.raises(ValueError, match="必须为 CNY"):
+            TokenPrice(
+                input_per_million=Decimal("1"),
+                output_per_million=Decimal("2"),
+                currency="USD",
+            )
+
     def test_exact_and_wildcard_resolution(self) -> None:
         table = PriceTable(
             version="test/1.0",
@@ -80,22 +90,33 @@ class TestPriceTable:
         with pytest.raises(UnknownPriceError):
             table.price_for(provider="x", model="y")
 
-    def test_from_yaml(self, tmp_path: Path) -> None:
-        path = tmp_path / "prices.yaml"
+    def test_from_catalog(self, tmp_path: Path) -> None:
+        path = tmp_path / "llm.json"
         path.write_text(
-            "version: '1.0'\n"
-            "default:\n"
-            "  input_per_million: 1.0\n"
-            "  output_per_million: 2.0\n"
-            "entries:\n"
-            "  - provider: deepseek\n"
-            "    model: '*'\n"
-            "    input_per_million: 0.27\n"
-            "    output_per_million: 1.10\n",
+            json.dumps(
+                {
+                    "providers": {
+                        "deepseek": {
+                            "baseUrl": "https://llm.example.test/v1",
+                            "apiKey": "literal-key",
+                            "models": [
+                                {
+                                    "id": "v3",
+                                    "cost": {
+                                        "input": 0.27,
+                                        "output": 1.10,
+                                        "currency": "CNY",
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                }
+            ),
             encoding="utf-8",
         )
-        table = PriceTable.from_yaml(path)
-        assert table.version == "1.0"
+        table = PriceTable.from_catalog(load_llm_catalog(path))
+        assert table.version == "artifex-llm-cost/1.0"
         assert table.price_for(provider="deepseek", model="v3").input_per_million == Decimal(
             "0.27"
         )
@@ -193,13 +214,13 @@ class TestAggregator:
         assert summary.accepted_count == 4
         assert summary.success_rate == 0.8
         assert summary.cache_hit_rate == 100 / (1000 + 100)
-        assert summary.cost_per_accepted_usd is not None
+        assert summary.cost_per_accepted_rmb is not None
         # 1M 输入 * 1 + 100*2/1M*... 用记录值精确断言
         expected = (
             Decimal(5 * 1000) * Decimal("1")
             + Decimal(5 * 100) * Decimal("2")
         ) / Decimal(1_000_000)
-        assert summary.total_cost_usd == expected
+        assert summary.total_cost_rmb == expected
 
     def test_summary_json_roundtrip(self) -> None:
         records = [
@@ -231,8 +252,8 @@ class TestAggregator:
         assert rebuilt.accepted_count == summary.accepted_count
         assert rebuilt.cache_hit_rate == round(summary.cache_hit_rate or 0, 4)
         assert rebuilt.success_rate == round(summary.success_rate or 0, 4)
-        assert rebuilt.total_cost_usd == summary.total_cost_usd
-        assert rebuilt.cost_per_accepted_usd == summary.cost_per_accepted_usd
+        assert rebuilt.total_cost_rmb == summary.total_cost_rmb
+        assert rebuilt.cost_per_accepted_rmb == summary.cost_per_accepted_rmb
         assert rebuilt.per_model == summary.per_model
         # 兼容普通元组形式的 latency_ms
         direct = ObservationSummary.from_dict(

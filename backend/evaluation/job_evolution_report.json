@@ -1,0 +1,1680 @@
+{
+  "dataset": {
+    "base_seed": 20260822,
+    "batch_count": 380,
+    "example_count": 10250,
+    "gold_policy": {
+      "emergence_share": 0.05,
+      "meaning": "在当前证据量下 ARTIFEX 是否应报告该技能变化",
+      "minimum_absolute_share_change": 0.1,
+      "minimum_window_postings": 30,
+      "presence_share": 0.15,
+      "small_sample_policy": "任一窗口少于 30 条时不报告变化",
+      "stable_includes": "低占比波动、超大样本下业务微小变化和统计噪声"
+    },
+    "scenario_count": 9,
+    "schema_version": "job-evolution-eval/1.0",
+    "sha256": "6e048298c1af3e5353c45b2d0835a33280cda97dbf5cd5857247174e954fe2b4"
+  },
+  "limitations": [
+    "该 Gold 为固定种子的合成运营评测，不等价于人工标注真实招聘市场数据。",
+    "评测只覆盖给定技能计数后的变化检测，不覆盖 JD 抽取、技能归一或来源偏差。",
+    "双窗口输入不能识别窗口内部的短暂尖峰、季节性或持续趋势形状。"
+  ],
+  "profiles": {
+    "guarded-1.1": {
+      "by_scenario": {
+        "clear_balanced": {
+          "change_f1": 0.995851,
+          "change_precision": 0.991736,
+          "change_recall": 1.0,
+          "confusion": {
+            "added": {
+              "added": 120,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 120,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 116,
+              "strengthened": 1,
+              "weakened": 3
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 120,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 120
+            }
+          },
+          "exact_accuracy": 0.993333,
+          "examples": 600,
+          "gold_changes": 480,
+          "macro_f1": 0.993311,
+          "per_label": {
+            "added": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 120
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 120
+            },
+            "stable": {
+              "f1": 0.983051,
+              "precision": 1.0,
+              "recall": 0.966667,
+              "support": 120
+            },
+            "strengthened": {
+              "f1": 0.995851,
+              "precision": 0.991736,
+              "recall": 1.0,
+              "support": 120
+            },
+            "weakened": {
+              "f1": 0.987654,
+              "precision": 0.97561,
+              "recall": 1.0,
+              "support": 120
+            }
+          },
+          "reported_changes": 484,
+          "stable_false_positive_rate": 0.033333
+        },
+        "large_n_trivial_effect": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 120,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 1.0,
+          "examples": 120,
+          "gold_changes": 0,
+          "macro_f1": 0.2,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 120
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 0,
+          "stable_false_positive_rate": 0.0
+        },
+        "low_prevalence_trap": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 480,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 1.0,
+          "examples": 480,
+          "gold_changes": 0,
+          "macro_f1": 0.2,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 480
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 0,
+          "stable_false_positive_rate": 0.0
+        },
+        "many_stable_skills": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 2998,
+              "strengthened": 1,
+              "weakened": 1
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 0.999333,
+          "examples": 3000,
+          "gold_changes": 0,
+          "macro_f1": 0.199933,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 0.999667,
+              "precision": 1.0,
+              "recall": 0.999333,
+              "support": 3000
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 2,
+          "stable_false_positive_rate": 0.000667
+        },
+        "minimum_eligible_window": {
+          "change_f1": 0.96401,
+          "change_precision": 0.992063,
+          "change_recall": 0.9375,
+          "confusion": {
+            "added": {
+              "added": 192,
+              "removed": 0,
+              "stable": 2,
+              "strengthened": 6,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 183,
+              "stable": 10,
+              "strengthened": 0,
+              "weakened": 7
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 194,
+              "strengthened": 2,
+              "weakened": 4
+            },
+            "strengthened": {
+              "added": 3,
+              "removed": 0,
+              "stable": 21,
+              "strengthened": 176,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 1,
+              "stable": 17,
+              "strengthened": 0,
+              "weakened": 182
+            }
+          },
+          "exact_accuracy": 0.927,
+          "examples": 1000,
+          "gold_changes": 800,
+          "macro_f1": 0.928405,
+          "per_label": {
+            "added": {
+              "f1": 0.972152,
+              "precision": 0.984615,
+              "recall": 0.96,
+              "support": 200
+            },
+            "removed": {
+              "f1": 0.953125,
+              "precision": 0.994565,
+              "recall": 0.915,
+              "support": 200
+            },
+            "stable": {
+              "f1": 0.873874,
+              "precision": 0.795082,
+              "recall": 0.97,
+              "support": 200
+            },
+            "strengthened": {
+              "f1": 0.916667,
+              "precision": 0.956522,
+              "recall": 0.88,
+              "support": 200
+            },
+            "weakened": {
+              "f1": 0.926209,
+              "precision": 0.943005,
+              "recall": 0.91,
+              "support": 200
+            }
+          },
+          "reported_changes": 756,
+          "stable_false_positive_rate": 0.03
+        },
+        "mixed_many_skills": {
+          "change_f1": 0.995851,
+          "change_precision": 0.991736,
+          "change_recall": 1.0,
+          "confusion": {
+            "added": {
+              "added": 150,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 150,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 2395,
+              "strengthened": 4,
+              "weakened": 1
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 150,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 150
+            }
+          },
+          "exact_accuracy": 0.998333,
+          "examples": 3000,
+          "gold_changes": 600,
+          "macro_f1": 0.996495,
+          "per_label": {
+            "added": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 150
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 150
+            },
+            "stable": {
+              "f1": 0.998957,
+              "precision": 1.0,
+              "recall": 0.997917,
+              "support": 2400
+            },
+            "strengthened": {
+              "f1": 0.986842,
+              "precision": 0.974026,
+              "recall": 1.0,
+              "support": 150
+            },
+            "weakened": {
+              "f1": 0.996678,
+              "precision": 0.993377,
+              "recall": 1.0,
+              "support": 150
+            }
+          },
+          "reported_changes": 605,
+          "stable_false_positive_rate": 0.002083
+        },
+        "small_sample_guard": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 1000,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 1.0,
+          "examples": 1000,
+          "gold_changes": 0,
+          "macro_f1": 0.2,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 1000
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 0,
+          "stable_false_positive_rate": 0.0
+        },
+        "threshold_crossing": {
+          "change_f1": 0.990182,
+          "change_precision": 1.0,
+          "change_recall": 0.980556,
+          "confusion": {
+            "added": {
+              "added": 89,
+              "removed": 0,
+              "stable": 1,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 84,
+              "stable": 6,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 90,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 90,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 90
+            }
+          },
+          "exact_accuracy": 0.984444,
+          "examples": 450,
+          "gold_changes": 360,
+          "macro_f1": 0.984499,
+          "per_label": {
+            "added": {
+              "f1": 0.994413,
+              "precision": 1.0,
+              "recall": 0.988889,
+              "support": 90
+            },
+            "removed": {
+              "f1": 0.965517,
+              "precision": 1.0,
+              "recall": 0.933333,
+              "support": 90
+            },
+            "stable": {
+              "f1": 0.962567,
+              "precision": 0.927835,
+              "recall": 1.0,
+              "support": 90
+            },
+            "strengthened": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            },
+            "weakened": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            }
+          },
+          "reported_changes": 353,
+          "stable_false_positive_rate": 0.0
+        },
+        "unequal_windows": {
+          "change_f1": 0.994475,
+          "change_precision": 0.989011,
+          "change_recall": 1.0,
+          "confusion": {
+            "added": {
+              "added": 90,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 90,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 236,
+              "strengthened": 1,
+              "weakened": 3
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 90,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 90
+            }
+          },
+          "exact_accuracy": 0.993333,
+          "examples": 600,
+          "gold_changes": 360,
+          "macro_f1": 0.993936,
+          "per_label": {
+            "added": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            },
+            "stable": {
+              "f1": 0.991597,
+              "precision": 1.0,
+              "recall": 0.983333,
+              "support": 240
+            },
+            "strengthened": {
+              "f1": 0.994475,
+              "precision": 0.989011,
+              "recall": 1.0,
+              "support": 90
+            },
+            "weakened": {
+              "f1": 0.983607,
+              "precision": 0.967742,
+              "recall": 1.0,
+              "support": 90
+            }
+          },
+          "reported_changes": 364,
+          "stable_false_positive_rate": 0.016667
+        }
+      },
+      "description": "优化实现：最低窗口样本、最小业务效应、material presence 边界与 Benjamini-Hochberg FDR。",
+      "options": {},
+      "overall": {
+        "change_f1": 0.984895,
+        "change_precision": 0.99181,
+        "change_recall": 0.978077,
+        "confusion": {
+          "added": {
+            "added": 641,
+            "removed": 0,
+            "stable": 3,
+            "strengthened": 6,
+            "weakened": 0
+          },
+          "removed": {
+            "added": 0,
+            "removed": 627,
+            "stable": 16,
+            "strengthened": 0,
+            "weakened": 7
+          },
+          "stable": {
+            "added": 0,
+            "removed": 0,
+            "stable": 7629,
+            "strengthened": 9,
+            "weakened": 12
+          },
+          "strengthened": {
+            "added": 3,
+            "removed": 0,
+            "stable": 21,
+            "strengthened": 626,
+            "weakened": 0
+          },
+          "weakened": {
+            "added": 0,
+            "removed": 1,
+            "stable": 17,
+            "strengthened": 0,
+            "weakened": 632
+          }
+        },
+        "exact_accuracy": 0.990732,
+        "examples": 10250,
+        "gold_changes": 2600,
+        "macro_f1": 0.981642,
+        "per_label": {
+          "added": {
+            "f1": 0.990726,
+            "precision": 0.995342,
+            "recall": 0.986154,
+            "support": 650
+          },
+          "removed": {
+            "f1": 0.981221,
+            "precision": 0.998408,
+            "recall": 0.964615,
+            "support": 650
+          },
+          "stable": {
+            "f1": 0.994914,
+            "precision": 0.992584,
+            "recall": 0.997255,
+            "support": 7650
+          },
+          "strengthened": {
+            "f1": 0.969791,
+            "precision": 0.976599,
+            "recall": 0.963077,
+            "support": 650
+          },
+          "weakened": {
+            "f1": 0.97156,
+            "precision": 0.970814,
+            "recall": 0.972308,
+            "support": 650
+          }
+        },
+        "reported_changes": 2564,
+        "stable_false_positive_rate": 0.002745
+      }
+    },
+    "legacy-1.0": {
+      "by_scenario": {
+        "clear_balanced": {
+          "change_f1": 0.995851,
+          "change_precision": 0.991736,
+          "change_recall": 1.0,
+          "confusion": {
+            "added": {
+              "added": 120,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 120,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 116,
+              "strengthened": 1,
+              "weakened": 3
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 120,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 120
+            }
+          },
+          "exact_accuracy": 0.993333,
+          "examples": 600,
+          "gold_changes": 480,
+          "macro_f1": 0.993311,
+          "per_label": {
+            "added": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 120
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 120
+            },
+            "stable": {
+              "f1": 0.983051,
+              "precision": 1.0,
+              "recall": 0.966667,
+              "support": 120
+            },
+            "strengthened": {
+              "f1": 0.995851,
+              "precision": 0.991736,
+              "recall": 1.0,
+              "support": 120
+            },
+            "weakened": {
+              "f1": 0.987654,
+              "precision": 0.97561,
+              "recall": 1.0,
+              "support": 120
+            }
+          },
+          "reported_changes": 484,
+          "stable_false_positive_rate": 0.033333
+        },
+        "large_n_trivial_effect": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 15,
+              "strengthened": 65,
+              "weakened": 40
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 0.125,
+          "examples": 120,
+          "gold_changes": 0,
+          "macro_f1": 0.044444,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 0.222222,
+              "precision": 1.0,
+              "recall": 0.125,
+              "support": 120
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 105,
+          "stable_false_positive_rate": 0.875
+        },
+        "low_prevalence_trap": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 320,
+              "removed": 160,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 0.0,
+          "examples": 480,
+          "gold_changes": 0,
+          "macro_f1": 0.0,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 480
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 480,
+          "stable_false_positive_rate": 1.0
+        },
+        "many_stable_skills": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 2866,
+              "strengthened": 68,
+              "weakened": 66
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 0.955333,
+          "examples": 3000,
+          "gold_changes": 0,
+          "macro_f1": 0.195431,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 0.977156,
+              "precision": 1.0,
+              "recall": 0.955333,
+              "support": 3000
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 134,
+          "stable_false_positive_rate": 0.044667
+        },
+        "minimum_eligible_window": {
+          "change_f1": 0.888581,
+          "change_precision": 0.995349,
+          "change_recall": 0.8025,
+          "confusion": {
+            "added": {
+              "added": 192,
+              "removed": 0,
+              "stable": 8,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 189,
+              "stable": 11,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 197,
+              "strengthened": 2,
+              "weakened": 1
+            },
+            "strengthened": {
+              "added": 3,
+              "removed": 0,
+              "stable": 64,
+              "strengthened": 133,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 1,
+              "stable": 75,
+              "strengthened": 0,
+              "weakened": 124
+            }
+          },
+          "exact_accuracy": 0.835,
+          "examples": 1000,
+          "gold_changes": 800,
+          "macro_f1": 0.84168,
+          "per_label": {
+            "added": {
+              "f1": 0.972152,
+              "precision": 0.984615,
+              "recall": 0.96,
+              "support": 200
+            },
+            "removed": {
+              "f1": 0.969231,
+              "precision": 0.994737,
+              "recall": 0.945,
+              "support": 200
+            },
+            "stable": {
+              "f1": 0.70991,
+              "precision": 0.55493,
+              "recall": 0.985,
+              "support": 200
+            },
+            "strengthened": {
+              "f1": 0.79403,
+              "precision": 0.985185,
+              "recall": 0.665,
+              "support": 200
+            },
+            "weakened": {
+              "f1": 0.763077,
+              "precision": 0.992,
+              "recall": 0.62,
+              "support": 200
+            }
+          },
+          "reported_changes": 645,
+          "stable_false_positive_rate": 0.015
+        },
+        "mixed_many_skills": {
+          "change_f1": 0.91047,
+          "change_precision": 0.835655,
+          "change_recall": 1.0,
+          "confusion": {
+            "added": {
+              "added": 150,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 150,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 2282,
+              "strengthened": 67,
+              "weakened": 51
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 150,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 150
+            }
+          },
+          "exact_accuracy": 0.960667,
+          "examples": 3000,
+          "gold_changes": 600,
+          "macro_f1": 0.929387,
+          "per_label": {
+            "added": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 150
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 150
+            },
+            "stable": {
+              "f1": 0.974797,
+              "precision": 1.0,
+              "recall": 0.950833,
+              "support": 2400
+            },
+            "strengthened": {
+              "f1": 0.817439,
+              "precision": 0.691244,
+              "recall": 1.0,
+              "support": 150
+            },
+            "weakened": {
+              "f1": 0.854701,
+              "precision": 0.746269,
+              "recall": 1.0,
+              "support": 150
+            }
+          },
+          "reported_changes": 718,
+          "stable_false_positive_rate": 0.049167
+        },
+        "small_sample_guard": {
+          "change_f1": 0.0,
+          "change_precision": 0.0,
+          "change_recall": 0.0,
+          "confusion": {
+            "added": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 206,
+              "removed": 205,
+              "stable": 289,
+              "strengthened": 148,
+              "weakened": 152
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 0.289,
+          "examples": 1000,
+          "gold_changes": 0,
+          "macro_f1": 0.089682,
+          "per_label": {
+            "added": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "removed": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "stable": {
+              "f1": 0.44841,
+              "precision": 1.0,
+              "recall": 0.289,
+              "support": 1000
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 0
+            }
+          },
+          "reported_changes": 711,
+          "stable_false_positive_rate": 0.711
+        },
+        "threshold_crossing": {
+          "change_f1": 0.593081,
+          "change_precision": 0.728745,
+          "change_recall": 0.5,
+          "confusion": {
+            "added": {
+              "added": 90,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 90,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 67,
+              "removed": 0,
+              "stable": 23,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 90,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 90,
+              "strengthened": 0,
+              "weakened": 0
+            }
+          },
+          "exact_accuracy": 0.451111,
+          "examples": 450,
+          "gold_changes": 360,
+          "macro_f1": 0.377148,
+          "per_label": {
+            "added": {
+              "f1": 0.728745,
+              "precision": 0.573248,
+              "recall": 1.0,
+              "support": 90
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            },
+            "stable": {
+              "f1": 0.156997,
+              "precision": 0.1133,
+              "recall": 0.255556,
+              "support": 90
+            },
+            "strengthened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 90
+            },
+            "weakened": {
+              "f1": 0.0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "support": 90
+            }
+          },
+          "reported_changes": 247,
+          "stable_false_positive_rate": 0.744444
+        },
+        "unequal_windows": {
+          "change_f1": 0.982265,
+          "change_precision": 0.965147,
+          "change_recall": 1.0,
+          "confusion": {
+            "added": {
+              "added": 90,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 90,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 227,
+              "strengthened": 3,
+              "weakened": 10
+            },
+            "strengthened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 90,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 0,
+              "stable": 0,
+              "strengthened": 0,
+              "weakened": 90
+            }
+          },
+          "exact_accuracy": 0.978333,
+          "examples": 600,
+          "gold_changes": 360,
+          "macro_f1": 0.980628,
+          "per_label": {
+            "added": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            },
+            "removed": {
+              "f1": 1.0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "support": 90
+            },
+            "stable": {
+              "f1": 0.972163,
+              "precision": 1.0,
+              "recall": 0.945833,
+              "support": 240
+            },
+            "strengthened": {
+              "f1": 0.983607,
+              "precision": 0.967742,
+              "recall": 1.0,
+              "support": 90
+            },
+            "weakened": {
+              "f1": 0.947368,
+              "precision": 0.9,
+              "recall": 1.0,
+              "support": 90
+            }
+          },
+          "reported_changes": 373,
+          "stable_false_positive_rate": 0.054167
+        }
+      },
+      "description": "原实现：单技能 z>=1.96；无最低样本、无最小效应、无多重检验校正，新增/删除只需越过 emergence 阈值。",
+      "options": {
+        "false_discovery_rate": null,
+        "min_share_change": 0.0,
+        "min_window_postings": 0,
+        "require_material_presence": false
+      },
+      "overall": {
+        "change_f1": 0.696321,
+        "change_precision": 0.580446,
+        "change_recall": 0.87,
+        "confusion": {
+          "added": {
+            "added": 642,
+            "removed": 0,
+            "stable": 8,
+            "strengthened": 0,
+            "weakened": 0
+          },
+          "removed": {
+            "added": 0,
+            "removed": 639,
+            "stable": 11,
+            "strengthened": 0,
+            "weakened": 0
+          },
+          "stable": {
+            "added": 593,
+            "removed": 365,
+            "stable": 6015,
+            "strengthened": 354,
+            "weakened": 323
+          },
+          "strengthened": {
+            "added": 3,
+            "removed": 0,
+            "stable": 154,
+            "strengthened": 493,
+            "weakened": 0
+          },
+          "weakened": {
+            "added": 0,
+            "removed": 1,
+            "stable": 165,
+            "strengthened": 0,
+            "weakened": 484
+          }
+        },
+        "exact_accuracy": 0.807122,
+        "examples": 10250,
+        "gold_changes": 2600,
+        "macro_f1": 0.726884,
+        "per_label": {
+          "added": {
+            "f1": 0.680085,
+            "precision": 0.518578,
+            "recall": 0.987692,
+            "support": 650
+          },
+          "removed": {
+            "f1": 0.772205,
+            "precision": 0.635821,
+            "recall": 0.983077,
+            "support": 650
+          },
+          "stable": {
+            "f1": 0.859102,
+            "precision": 0.946797,
+            "recall": 0.786275,
+            "support": 7650
+          },
+          "strengthened": {
+            "f1": 0.658651,
+            "precision": 0.582054,
+            "recall": 0.758462,
+            "support": 650
+          },
+          "weakened": {
+            "f1": 0.664379,
+            "precision": 0.599752,
+            "recall": 0.744615,
+            "support": 650
+          }
+        },
+        "reported_changes": 3897,
+        "stable_false_positive_rate": 0.213725
+      }
+    }
+  },
+  "quality_gates": {
+    "metrics": {
+      "change_f1": {
+        "actual": 0.984895,
+        "direction": "minimum",
+        "passed": true,
+        "threshold": 0.97
+      },
+      "change_precision": {
+        "actual": 0.99181,
+        "direction": "minimum",
+        "passed": true,
+        "threshold": 0.98
+      },
+      "change_recall": {
+        "actual": 0.978077,
+        "direction": "minimum",
+        "passed": true,
+        "threshold": 0.95
+      },
+      "macro_f1": {
+        "actual": 0.981642,
+        "direction": "minimum",
+        "passed": true,
+        "threshold": 0.97
+      },
+      "stable_false_positive_rate": {
+        "actual": 0.002745,
+        "direction": "maximum",
+        "passed": true,
+        "threshold": 0.01
+      }
+    },
+    "passed": true,
+    "profile": "guarded-1.1"
+  },
+  "schema_version": "job-evolution-evaluation-report/1.1"
+}

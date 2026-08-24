@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from artifex.models.base import WorkspaceScoped
@@ -14,6 +22,13 @@ class RawJobPosting(WorkspaceScoped, Base):
     __table_args__ = (
         UniqueConstraint(
             "source_id", "external_id", name="uq_raw_job_postings_source_external"
+        ),
+        Index(
+            "ix_raw_job_postings_workspace_published_source",
+            "workspace_id",
+            "published_at",
+            "source_id",
+            "content_hash",
         ),
     )
 

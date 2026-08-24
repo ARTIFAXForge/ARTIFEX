@@ -190,6 +190,7 @@
 }
 
 .import-task-detail-dialog__actions,
+.import-task-detail-dialog__review,
 .import-task-detail-dialog__items {
   display: grid;
   gap: 12px;
@@ -199,15 +200,37 @@
 
 .import-task-detail-dialog__actions h3,
 .import-task-detail-dialog__actions p,
+.import-task-detail-dialog__review h3,
+.import-task-detail-dialog__review p,
 .import-task-detail-dialog__items h3,
 .import-task-detail-dialog__items p {
   margin: 0;
 }
 
 .import-task-detail-dialog__actions p,
+.import-task-detail-dialog__review p,
 .import-task-detail-dialog__items p,
-.import-task-detail-dialog__actions small {
+.import-task-detail-dialog__actions small,
+.import-task-detail-dialog__review small {
   color: var(--artifex-text-secondary);
+}
+
+.import-task-detail-dialog__review {
+  padding: 14px;
+  background: var(--state-info-soft);
+  border: 1px solid var(--state-info-line);
+}
+
+.import-task-detail-dialog__review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.import-task-detail-dialog__review-actions > span {
+  margin-right: auto;
+  font-weight: 600;
 }
 
 .import-task-detail-dialog__action-buttons,
@@ -220,6 +243,8 @@
 }
 
 .import-task-detail-dialog__action-buttons button,
+.import-task-detail-dialog__review-actions button,
+.import-task-detail-dialog__select-all,
 .import-task-detail-dialog__confirm button,
 .import-task-detail-dialog__items-error button,
 .import-task-detail-dialog__item-pagination button {
@@ -233,12 +258,28 @@
 }
 
 .import-task-detail-dialog__action-buttons button:disabled,
+.import-task-detail-dialog__review-actions button:disabled,
+.import-task-detail-dialog__select-all:disabled,
 .import-task-detail-dialog__confirm button:disabled,
 .import-task-detail-dialog__item-pagination button:disabled {
   color: var(--artifex-text-disabled);
   background: var(--artifex-bg-subtle);
   border-color: var(--artifex-border);
   cursor: not-allowed;
+}
+
+.import-task-detail-dialog__review-actions button:first-of-type {
+  color: var(--btn-ink);
+  background: var(--btn-face);
+  border-color: var(--btn-line);
+  box-shadow: var(--btn-lift);
+}
+
+.import-task-detail-dialog__review-actions button:first-of-type:disabled {
+  color: var(--artifex-text-disabled);
+  background: var(--artifex-bg-subtle);
+  border-color: var(--artifex-border);
+  box-shadow: none;
 }
 
 .import-task-detail-dialog__confirm {
@@ -318,13 +359,56 @@
   font-size: 11px;
 }
 
-.import-task-detail-dialog__item-list li > p {
+.import-task-detail-dialog__item-list li > p:not(.import-task-detail-dialog__item-context) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px;
   color: var(--artifex-error);
   background: var(--state-error-soft);
+}
+
+.import-task-detail-dialog__item-list li.import-task-detail-dialog__item--selected {
+  background: var(--state-info-soft);
+  outline: 1px solid var(--state-info-line);
+  outline-offset: -1px;
+}
+
+.import-task-detail-dialog__item-choice {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 8px;
+  color: var(--artifex-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.import-task-detail-dialog__item-choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--artifex-brand);
+}
+
+.import-task-detail-dialog__item-choice:has(input:disabled) {
+  color: var(--artifex-text-disabled);
+  cursor: not-allowed;
+}
+
+.import-task-detail-dialog__item-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0;
+  color: var(--artifex-text-secondary);
+  background: transparent;
+  font-size: 12px;
+}
+
+.import-task-detail-dialog__item-context a {
+  color: var(--artifex-brand);
 }
 
 .import-task-detail-dialog__item-list small {
@@ -359,6 +443,27 @@
   color: var(--artifex-brand);
   background: var(--artifex-brand-light);
   border-color: var(--state-info-line);
+}
+
+.import-item-status--pending_review {
+  color: var(--artifex-brand);
+  background: var(--state-info-soft);
+  border-color: var(--state-info-line);
+}
+
+@media (max-width: 520px) {
+  .import-task-detail-dialog__metadata {
+    grid-template-columns: 1fr;
+  }
+
+  .import-task-detail-dialog__section-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .import-task-detail-dialog__select-all {
+    align-self: flex-start;
+  }
 }
 
 .import-task-detail-dialog__item-pagination {

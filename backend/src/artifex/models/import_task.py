@@ -35,7 +35,21 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class ImportTaskOrigin(StrEnum):
+    MANUAL = "manual"
+    DISCOVERY = "discovery"
+
+
+class ImportReviewStatus(StrEnum):
+    NOT_REQUIRED = "not_required"
+    PENDING = "pending"
+    PREPARING = "preparing"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
 class ImportItemStatus(StrEnum):
+    PENDING_REVIEW = "pending_review"
     ACCEPTED = "accepted"
     REJECTED = "rejected"
     PROCESSING = "processing"
@@ -49,6 +63,27 @@ class ImportTask(WorkspaceScoped, Base):
         CheckConstraint(
             "status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')",
             name="ck_import_tasks_status",
+        ),
+        CheckConstraint(
+            "origin IN ('manual', 'discovery')",
+            name="ck_import_tasks_origin",
+        ),
+        CheckConstraint(
+            "review_status IN ('not_required', 'pending', 'preparing', "
+            "'approved', 'rejected')",
+            name="ck_import_tasks_review_status",
+        ),
+        CheckConstraint(
+            "(origin = 'manual' AND review_status = 'not_required' "
+            "AND discovery_run_id IS NULL) OR "
+            "(origin = 'discovery' AND review_status IN "
+            "('pending', 'preparing', 'approved', 'rejected') "
+            "AND discovery_run_id IS NOT NULL)",
+            name="ck_import_tasks_review_origin",
+        ),
+        CheckConstraint(
+            "(reviewed_at IS NULL) = (reviewed_by_actor_id IS NULL)",
+            name="ck_import_tasks_reviewer_pair",
         ),
         CheckConstraint(
             "progress >= 0 AND progress <= 1",
@@ -78,6 +113,17 @@ class ImportTask(WorkspaceScoped, Base):
             "locked_until",
             "created_at",
         ),
+        Index(
+            "ix_import_tasks_review_status_created_at",
+            "review_status",
+            "created_at",
+        ),
+        Index(
+            "ix_import_tasks_visible_created_at",
+            "created_at",
+            "task_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
     task_id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -87,6 +133,24 @@ class ImportTask(WorkspaceScoped, Base):
         index=True,
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    origin: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ImportTaskOrigin.MANUAL.value,
+        server_default=text("'manual'"),
+    )
+    review_status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ImportReviewStatus.NOT_REQUIRED.value,
+        server_default=text("'not_required'"),
+    )
+    discovery_run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("crawl_runs.run_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    reviewed_by_actor_id: Mapped[str | None] = mapped_column(String(200))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     rejected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     processed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -105,6 +169,7 @@ class ImportTask(WorkspaceScoped, Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -165,6 +230,14 @@ class ImportTaskItem(WorkspaceScoped, Base):
         UniqueConstraint(
             "task_id", "external_id", name="uq_import_task_items_task_external"
         ),
+        UniqueConstraint(
+            "candidate_id", name="uq_import_task_items_candidate"
+        ),
+        CheckConstraint(
+            "status IN ('pending_review', 'accepted', 'rejected', 'processing', "
+            "'succeeded', 'failed')",
+            name="ck_import_task_items_status",
+        ),
         Index(
             "ix_import_task_items_task_status_locked_until",
             "task_id",
@@ -192,6 +265,10 @@ class ImportTaskItem(WorkspaceScoped, Base):
     )
     raw_posting_id: Mapped[str | None] = mapped_column(
         ForeignKey("raw_job_postings.raw_posting_id", ondelete="SET NULL"), index=True
+    )
+    candidate_id: Mapped[str | None] = mapped_column(
+        ForeignKey("job_candidates.candidate_id", ondelete="SET NULL"),
+        index=True,
     )
     external_id: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)

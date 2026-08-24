@@ -14,7 +14,8 @@ import {
   ResourceFeedback,
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
-import { getJobEvidenceQuality } from './api'
+import type { JobQualityScores, ReviewStatus } from '../jobs/api.ts'
+import { getJobEvidenceQuality, getJobQualityReasons } from './api'
 import {
   citationStatusLabels,
   claimTypeLabels,
@@ -23,22 +24,33 @@ import {
   evidenceStatusTones,
   findingSeverityLabels,
   formatEvidenceDateTime,
+  formatEvidenceField,
+  formatEvidenceLevel,
   formatEvidenceRatio,
   formatEvidenceScore,
   formatRequirementType,
   formatTrustLevel,
+  formatJdScore,
   freshnessLabels,
   getFindingDimensionLabel,
   getFindingGuidance,
   getReportAssessmentCoverage,
   getSafeSourceUrl,
+  jdQualityMissingDimensionLabels,
+  jdQualityStatusLabels,
+  jdQualityStatusTones,
+  presentJdQualityDimensions,
   presentEvidenceDimensions,
   presentEvidenceQualityError,
   type EvidenceQualityErrorPresentation,
 } from './presentation'
 import type {
   EvidenceAssessmentStatus,
+  EvidenceQualityJobContext,
   EvidenceQualityReport,
+  JobQualityReasonDimensionDetail,
+  JobQualityReasonDimensionKey,
+  JobQualityReasons,
 } from './types'
 import './EvidenceQualityPage.css'
 
@@ -65,6 +77,432 @@ function AssessmentStatus({ status }: { status: EvidenceAssessmentStatus }) {
       <StatusIcon status={status} />
       {evidenceStatusLabels[status]}
     </span>
+  )
+}
+
+function JdScoreStatus({
+  status,
+}: {
+  status: JobQualityScores['score_status']
+}) {
+  const Icon = status === 'scored'
+    ? BadgeCheck
+    : status === 'not_assessed'
+      ? CircleHelp
+      : TriangleAlert
+  const tone = jdQualityStatusTones[status]
+
+  return (
+    <span className={`evidence-quality-status evidence-quality-status--${tone}`}>
+      <Icon size={18} aria-hidden="true" />
+      {jdQualityStatusLabels[status]}
+    </span>
+  )
+}
+
+const observedStatusLabels: Record<JobQualityScores['observed_status'], string> = {
+  active: '在招',
+  inactive: '未在招',
+  closed: '已关闭',
+  unknown: '未知',
+}
+
+const jobStatusLabels: Record<ReviewStatus, string> = {
+  draft: '草稿',
+  needs_review: '待审核',
+  approved: '已批准',
+  rejected: '已驳回',
+  published: '已发布',
+  archived: '已归档',
+}
+
+function formatScoreField(
+  field: string | null | undefined,
+  fieldName: string | null | undefined,
+): string {
+  const normalizedField = field?.trim() ?? ''
+  const normalizedName = fieldName?.trim() ?? ''
+  const candidate = normalizedName && normalizedName !== normalizedField
+    ? normalizedName
+    : normalizedField
+  if (!candidate) return '未提供'
+
+  const formatted = formatEvidenceField(candidate)
+  return formatted !== candidate || /[\u3400-\u9fff]/u.test(candidate)
+    ? formatted
+    : '未提供'
+}
+
+function formatScoreLevel(value: string | null | undefined): string {
+  if (!value) return '未提供'
+  const formatted = formatEvidenceLevel(value)
+  return formatted === value ? '未提供' : formatted
+}
+
+function formatScoreStatus(value: string | null | undefined): string {
+  return value ? jobStatusLabels[value as ReviewStatus] ?? '未提供' : '未提供'
+}
+
+const jdReasonSeverityLabels = {
+  info: '提示',
+  minor: '轻微问题',
+  major: '主要问题',
+  critical: '严重问题',
+} as const
+
+const jdReasonSourceLabels = {
+  rule: '规则',
+  llm: '模型评估',
+  status_classifier: '状态判断',
+  human: '人工复核',
+} as const
+
+type JdReasonDetailCacheEntry = {
+  cacheKey: string
+  detail: JobQualityReasonDimensionDetail
+}
+
+type JdReasonPanelState = {
+  requestKey: string
+  summary: JobQualityReasons | null
+  error: string | null
+}
+
+function JdScorePanel({
+  jobId,
+  report,
+  scores,
+  compact = false,
+}: {
+  jobId: string
+  report: EvidenceQualityReport
+  scores: JobQualityScores | null | undefined
+  compact?: boolean
+}) {
+  const scoreEvaluationId = scores?.snapshot_evaluation_id ?? null
+  const reasonRequestKey = `${jobId}:${scoreEvaluationId ?? 'none'}`
+  const [reasonState, setReasonState] = useState<JdReasonPanelState>(() => ({
+    requestKey: reasonRequestKey,
+    summary: null,
+    error: null,
+  }))
+  const [expandedDimension, setExpandedDimension] = useState<JobQualityReasonDimensionKey | null>(null)
+  const [detailsByDimension, setDetailsByDimension] = useState<
+    Partial<Record<JobQualityReasonDimensionKey, JdReasonDetailCacheEntry>>
+  >({})
+  const [loadingDimension, setLoadingDimension] = useState<JobQualityReasonDimensionKey | null>(null)
+  const detailRequestRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    detailRequestRef.current?.abort()
+    detailRequestRef.current = null
+
+    void getJobQualityReasons(jobId, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setReasonState({ requestKey: reasonRequestKey, summary: data, error: null })
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setReasonState({
+            requestKey: reasonRequestKey,
+            summary: null,
+            error: error instanceof Error ? error.message : '评分原因暂时无法读取。',
+          })
+        }
+      })
+
+    return () => {
+      controller.abort()
+      detailRequestRef.current?.abort()
+    }
+  }, [jobId, reasonRequestKey])
+
+  const isCurrentJobState = reasonState.requestKey === reasonRequestKey
+  const reasonSummary = isCurrentJobState ? reasonState.summary : null
+  const reasonError = isCurrentJobState ? reasonState.error : null
+  const visibleExpandedDimension = isCurrentJobState ? expandedDimension : null
+  const visibleLoadingDimension = isCurrentJobState ? loadingDimension : null
+  const dimensions = presentJdQualityDimensions(scores)
+  const overallScore = scores?.jd_overall_score ?? null
+  const snapshotScore = scores?.jd_snapshot_quality_score ?? null
+  const headlineScore = overallScore ?? snapshotScore
+  const headlineLabel = overallScore === null && snapshotScore !== null
+    ? 'JD 快照分'
+    : 'JD 综合分'
+  const scoreStatus = scores?.score_status ?? 'not_assessed'
+  const context: EvidenceQualityJobContext | undefined = report.job_context
+  const reasonCacheBase = reasonSummary
+    ? `${reasonSummary.job_version_id}:${reasonSummary.evaluation_id ?? 'none'}`
+    : null
+
+  const loadDimensionDetail = (dimension: JobQualityReasonDimensionKey) => {
+    if (isCurrentJobState && expandedDimension === dimension) {
+      detailRequestRef.current?.abort()
+      setExpandedDimension(null)
+      setLoadingDimension(null)
+      return
+    }
+
+    setExpandedDimension(dimension)
+    const cached = detailsByDimension[dimension]
+    if (cached && reasonCacheBase && cached.cacheKey === reasonCacheBase) return
+
+    detailRequestRef.current?.abort()
+    const controller = new AbortController()
+    detailRequestRef.current = controller
+    setLoadingDimension(dimension)
+
+    void getJobQualityReasons(jobId, {
+      dimension,
+      limit: 10,
+      offset: 0,
+      includeEvidence: true,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted) return
+        if (data.detail) {
+          setDetailsByDimension((current) => ({
+            ...current,
+            [dimension]: {
+              cacheKey: `${data.job_version_id}:${data.evaluation_id ?? 'none'}`,
+              detail: data.detail,
+            },
+          }))
+        }
+        setLoadingDimension(null)
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoadingDimension(null)
+          setReasonState({
+            requestKey: reasonRequestKey,
+            summary: reasonSummary,
+            error: error instanceof Error ? error.message : '评分原因暂时无法读取。',
+          })
+        }
+      })
+  }
+
+  return (
+    <section className="jd-score-panel" aria-labelledby="jd-score-heading">
+      <div className="jd-score-panel__summary">
+        <div className="evidence-quality-section-heading">
+          <div>
+            <span className="jd-score-panel__eyebrow">JD 质量模型</span>
+            <h2 id="jd-score-heading">JD 综合评分</h2>
+          </div>
+          <JdScoreStatus status={scoreStatus} />
+        </div>
+
+        <div
+          className="jd-score-panel__headline"
+          aria-label={`${headlineLabel} ${formatJdScore(headlineScore)}`}
+        >
+          <span className="jd-score-panel__headline-label">{headlineLabel}</span>
+          <div className="jd-score-panel__headline-value">
+            <strong>{formatJdScore(headlineScore)}</strong>
+            <span>/ 100</span>
+          </div>
+        </div>
+        <p className="jd-score-panel__interpretation">
+          {scores
+            ? scoreStatus === 'expired'
+              ? '综合分已过期，分项结果仍可复核。'
+              : scoreStatus === 'partial'
+                ? `缺少${scores.missing_dimensions.map((dimension) => jdQualityMissingDimensionLabels[dimension]).join('、')}数据，综合分暂不生成。`
+                : '五维分数齐全，可用于后续抽取与治理。'
+            : '尚无可用服务端评分。'}
+        </p>
+
+        <dl className="jd-score-panel__meta">
+          <div>
+            <dt>领域</dt>
+            <dd>{formatScoreField(context?.field ?? report.scope.field, context?.field_name)}</dd>
+          </div>
+          <div>
+            <dt>层级</dt>
+            <dd>{formatScoreLevel(context?.level ?? report.scope.level)}</dd>
+          </div>
+          <div>
+            <dt>状态</dt>
+            <dd>{formatScoreStatus(context?.status)}</dd>
+          </div>
+          <div>
+            <dt>发布时间</dt>
+            <dd>
+              <time dateTime={context?.published_at ?? undefined}>
+                {formatEvidenceDateTime(context?.published_at ?? null)}
+              </time>
+            </dd>
+          </div>
+          <div>
+            <dt>更新时间</dt>
+            <dd>
+              <time dateTime={context?.updated_at ?? undefined}>
+                {formatEvidenceDateTime(context?.updated_at ?? null)}
+              </time>
+            </dd>
+          </div>
+          <div>
+            <dt>静态快照分</dt>
+            <dd>{formatJdScore(scores?.jd_snapshot_quality_score)}</dd>
+          </div>
+          <div>
+            <dt>评分时间</dt>
+            <dd>{formatEvidenceDateTime(scores?.score_as_of ?? null)}</dd>
+          </div>
+          <div>
+            <dt>有效至</dt>
+            <dd>{formatEvidenceDateTime(scores?.valid_until ?? null)}</dd>
+          </div>
+          <div>
+            <dt>岗位状态观察</dt>
+            <dd>{scores ? observedStatusLabels[scores.observed_status] : '未提供'}</dd>
+          </div>
+          {!compact && (
+            <>
+              <div>
+                <dt>评分策略</dt>
+                <dd><code>{scores?.score_policy_version ?? '未提供'}</code></dd>
+              </div>
+              <div>
+                <dt>评分版本</dt>
+                <dd><code>{scores?.rubric_version ?? '未提供'}</code></dd>
+              </div>
+            </>
+          )}
+        </dl>
+      </div>
+
+      <div className="jd-score-panel__breakdown">
+        <div className="jd-score-panel__breakdown-heading">
+          <h3>评分构成</h3>
+          {!compact && <p>综合分权重固定为 20% / 30% / 20% / 15% / 15%。</p>}
+        </div>
+        <div className="jd-score-panel__dimensions" role="list">
+          {dimensions.map((dimension) => {
+            const summary = reasonSummary?.dimensions.find(
+              (item) => item.key === dimension.reasonKey,
+            )
+            const isExpanded = visibleExpandedDimension === dimension.reasonKey
+            const cached = detailsByDimension[dimension.reasonKey]
+            const detail = cached && reasonCacheBase && cached.cacheKey === reasonCacheBase
+              ? cached.detail
+              : null
+            const detailId = `jd-quality-reason-${dimension.reasonKey}`
+
+            return (
+              <div className="jd-score-panel__dimension" key={dimension.key} role="listitem">
+                <button
+                  className="jd-score-panel__dimension-toggle"
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={detailId}
+                  onClick={() => loadDimensionDetail(dimension.reasonKey)}
+                >
+                  <span className="jd-score-panel__dimension-name">
+                    <strong>{dimension.label}</strong>
+                    <span>{dimension.weight}</span>
+                  </span>
+                  <strong className="jd-score-panel__dimension-value">
+                    {formatJdScore(dimension.value)}
+                  </strong>
+                  <span className="jd-score-panel__dimension-action">
+                    {isExpanded ? '收起评分原因' : '查看评分原因'}
+                  </span>
+                </button>
+              <div className="jd-score-panel__meter-wrap">
+                <div
+                  className="jd-score-panel__meter"
+                  role="progressbar"
+                  aria-label={`${dimension.label} ${formatJdScore(dimension.value)}`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  {...(dimension.value === null
+                    ? { 'aria-valuetext': '未评分' }
+                    : { 'aria-valuenow': dimension.value })}
+                >
+                  <span style={{ inlineSize: `${dimension.value ?? 0}%` }} />
+                </div>
+                <small>{summary?.summary ?? dimension.description}</small>
+              </div>
+                {isExpanded && (
+                  <div
+                    className="jd-score-panel__reason-detail"
+                    id={detailId}
+                    role="region"
+                    aria-label={`${dimension.label}评分原因`}
+                  >
+                    {visibleLoadingDimension === dimension.reasonKey && (
+                      <p className="jd-score-panel__reason-muted">正在加载评分原因与证据原文…</p>
+                    )}
+                    {visibleLoadingDimension !== dimension.reasonKey && detail && (
+                      <>
+                        <p className="jd-score-panel__reason-summary">{detail.summary}</p>
+                        <div className="jd-score-panel__subscores" aria-label={`${dimension.label}子项评分`}>
+                          {detail.subscores.map((subscore) => (
+                            <div key={subscore.key}>
+                              <span>{subscore.label}</span>
+                              <strong>{formatJdScore(subscore.score)}</strong>
+                              <small>{subscore.weight}%</small>
+                            </div>
+                          ))}
+                        </div>
+                        {detail.findings.length === 0 ? (
+                          <p className="jd-score-panel__reason-muted">该维度没有需要单独说明的问题项。</p>
+                        ) : (
+                          <div className="jd-score-panel__findings">
+                            {detail.findings.map((finding) => (
+                              <article key={finding.finding_id}>
+                                <div className="jd-score-panel__finding-heading">
+                                  <strong>{jdReasonSeverityLabels[finding.severity]}</strong>
+                                  <span>{jdReasonSourceLabels[finding.source]}</span>
+                                </div>
+                                <p>{finding.detail}</p>
+                                {finding.remediation && (
+                                  <small>建议：{finding.remediation}</small>
+                                )}
+                                {finding.evidence.length > 0 ? (
+                                  <div className="jd-score-panel__finding-evidence">
+                                    <span>证据原文</span>
+                                    {finding.evidence.map((evidence, index) => (
+                                      <blockquote key={`${finding.finding_id}-${index}`}>
+                                        {evidence.text}
+                                      </blockquote>
+                                    ))}
+                                  </div>
+                                ) : finding.evidence_available ? (
+                                  <small className="jd-score-panel__reason-muted">该原因有证据引用，但暂未返回可展示原文。</small>
+                                ) : null}
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                        {detail.has_more && (
+                          <p className="jd-score-panel__reason-muted">还有更多原因项，可继续展开查看。</p>
+                        )}
+                      </>
+                    )}
+                    {visibleLoadingDimension !== dimension.reasonKey && !detail && (
+                      <p className="jd-score-panel__reason-muted">
+                        {reasonError ?? '当前没有可展示的评分原因。'}
+                      </p>
+                    )}
+                  </div>
+                )}
+            </div>
+            )
+          })}
+        </div>
+        {reasonError && !visibleExpandedDimension && (
+          <p className="jd-score-panel__reason-muted">评分原因暂时无法读取。</p>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -115,7 +553,25 @@ export function EvidenceQualityPage({
     ? state
     : { status: 'loading', requestKey: currentRequestKey }
   const report = visibleState.status === 'success' ? visibleState.data : null
+  const isFallbackReport = report?.report_mode === 'job_detail_fallback'
   const dimensions = report ? presentEvidenceDimensions(report) : []
+  const evidenceExcerpts = report
+    ? [...new Map(report.evidence_excerpts.map((excerpt) => [excerpt.evidence_id, excerpt])).values()]
+    : []
+  const evidenceBySegment = new Map(
+    evidenceExcerpts.map((excerpt) => [excerpt.segment_id, excerpt]),
+  )
+  const fallbackClaimEvidence = report && isFallbackReport
+    ? report.claim_support.map((claim) => ({
+      claim,
+      excerpts: [...new Map(
+        claim.valid_segment_ids
+          .map((segmentId) => evidenceBySegment.get(segmentId))
+          .filter((excerpt) => excerpt !== undefined)
+          .map((excerpt) => [excerpt.evidence_id, excerpt]),
+      ).values()],
+    }))
+    : []
 
   return (
     <section
@@ -125,20 +581,19 @@ export function EvidenceQualityPage({
       <ResourcePageHeader
         icon={ShieldCheck}
         headingId="evidence-quality-heading"
-        eyebrow="Evidence quality"
-        title={report ? `${report.job_name}的证据质量` : '岗位证据质量'}
+        eyebrow="JD 评分"
+        title={report ? `${report.job_name}的 JD 评分` : '岗位 JD 评分'}
         actions={(
           <button className="rw-button evidence-quality-back" type="button" onClick={onBack}>
             <ArrowLeft size={17} aria-hidden="true" />
             返回岗位详情
           </button>
         )}
-        context={report ? <code>{report.job_version_id}</code> : <code>{jobId}</code>}
       />
 
       {visibleState.status === 'loading' && (
-        <ResourceFeedback tone="loading" title="正在读取证据质量成果">
-          正在核对岗位版本、原子事实、来源台账与策略检查结果。
+        <ResourceFeedback tone="loading" title="正在读取 JD 评分与证据对照">
+          正在读取岗位评分和证据原文。
         </ResourceFeedback>
       )}
 
@@ -167,110 +622,182 @@ export function EvidenceQualityPage({
       )}
 
       {report && (
-        <div className="evidence-quality-workspace">
-          {report.report_mode === 'job_detail_fallback' && (
-            <aside className="evidence-quality-boundary" aria-label="当前数据边界">
-              <CircleAlert size={19} aria-hidden="true" />
-              <div>
-                <strong>当前为岗位详情降级视图</strong>
-                <p>后端未提供证据质量审计接口。本页只核对岗位详情中可见的 evidence_id，不计算多源、噪声、时效、近重复或事实正确性。</p>
-              </div>
-            </aside>
-          )}
-          <section className="evidence-quality-overview" aria-labelledby="quality-overview-heading">
-            <div className="evidence-quality-overview__summary">
+        <>
+          <JdScorePanel
+            jobId={jobId}
+            report={report}
+            scores={report.jd_quality}
+            compact={isFallbackReport}
+          />
+
+          {isFallbackReport ? (
+            <section className="evidence-quality-section" aria-labelledby="evidence-originals-heading">
               <div className="evidence-quality-section-heading">
                 <div>
-                  <h2 id="quality-overview-heading">当前结论</h2>
-                  <p>{report.summary.headline}</p>
-                  <p>{report.summary.source_statement}</p>
+                  <h2 id="evidence-originals-heading">证据原文</h2>
                 </div>
-                <AssessmentStatus status={report.status} />
+                <span>{evidenceExcerpts.length} 个片段</span>
               </div>
-              <dl className="evidence-quality-scope">
-                <div>
-                  <dt>规范岗位</dt>
-                  <dd>{report.scope.normalized_name || '未提供'}</dd>
+              {fallbackClaimEvidence.length === 0 ? (
+                <ResourceEmpty
+                  headingLevel={3}
+                  title="暂无证据原文"
+                  description="当前岗位没有返回可展示的证据原文。"
+                />
+              ) : (
+                <div className="evidence-quality-claim-pairs" aria-label="事实与证据对应关系">
+                  {fallbackClaimEvidence.map(({ claim, excerpts }) => (
+                    <article className="evidence-quality-claim-pair" key={claim.claim_id}>
+                      <div className="evidence-quality-claim-pair__claim">
+                        <span>{claimTypeLabels[claim.claim_type]}</span>
+                        {claim.requirement_type && (
+                          <small>{formatRequirementType(claim.requirement_type)}</small>
+                        )}
+                        <strong>
+                          {claim.claim_type === 'field'
+                            ? formatEvidenceField(claim.text)
+                            : claim.claim_type === 'level'
+                              ? formatEvidenceLevel(claim.text)
+                              : claim.text || '未提供文本'}
+                        </strong>
+                      </div>
+                      <div className="evidence-quality-claim-pair__evidence">
+                        {excerpts.length === 0 ? (
+                          <span className="evidence-quality-claim-pair__empty">暂无对应证据原文</span>
+                        ) : (
+                          excerpts.map((excerpt) => (
+                            <blockquote key={excerpt.evidence_id}>
+                              {excerpt.source_text || excerpt.text_span}
+                            </blockquote>
+                          ))
+                        )}
+                      </div>
+                    </article>
+                  ))}
                 </div>
-                <div>
-                  <dt>领域 / 层级</dt>
-                  <dd>{report.scope.field || '未提供'} / {report.scope.level || '未提供'}</dd>
-                </div>
-                <div>
-                  <dt>对照岗位（不含当前）</dt>
-                  <dd>{report.scope.peer_job_count} 个岗位</dd>
-                </div>
-                <div>
-                  <dt>评估文档</dt>
-                  <dd>{report.scope.evaluated_document_count} / {report.scope.document_count} 份</dd>
-                </div>
-                <div>
-                  <dt>评估来源 / 全部来源</dt>
-                  <dd>{report.scope.evaluated_source_count} / {report.scope.source_count} 个</dd>
-                </div>
-                <div>
-                  <dt>生成时间</dt>
-                  <dd>{formatEvidenceDateTime(report.generated_at)}</dd>
-                </div>
-                <div>
-                  <dt>评估覆盖</dt>
-                  <dd>{getReportAssessmentCoverage(report)}</dd>
-                </div>
-              </dl>
-            </div>
-            <div className="evidence-quality-score" aria-label={`策略质量分 ${formatEvidenceScore(report.overall_score)}`}>
-              <span>策略质量分</span>
-              <strong>{formatEvidenceScore(report.overall_score)}</strong>
-              <p>{report.policy.score_interpretation}</p>
-              <small>该分数衡量证据覆盖与治理策略执行，不是事实正确率。</small>
-            </div>
-          </section>
+              )}
+            </section>
+          ) : (
+            <>
+          <div className="evidence-quality-comparison-intro">
+            <h2>证据对照</h2>
+          </div>
 
-          <aside className="evidence-quality-boundary" aria-label="核验边界">
-            <FileCheck2 size={19} aria-hidden="true" />
-            <div>
-              <strong><code>semantic_verification={report.dimensions.grounding.semantic_verification}</code></strong>
-              <p>{report.summary.grounding_statement}</p>
-              <p>当前成果未进行语义事实核验。引用完整≠事实正确，引用存在也不代表其足以支持原子事实。</p>
-            </div>
-          </aside>
-
-          <section className="evidence-quality-section" aria-labelledby="quality-dimensions-heading">
-            <div className="evidence-quality-section-heading">
-              <div>
-                <h2 id="quality-dimensions-heading">五维策略检查</h2>
-                <p>分别呈现交叉佐证、清洗、时效、近重复风险与引用完整性，不把未评估项折算为通过。</p>
+          <div className="evidence-quality-workspace">
+            <section className="evidence-quality-overview" aria-labelledby="quality-overview-heading">
+              <div className="evidence-quality-overview__summary">
+                <div className="evidence-quality-section-heading">
+                  <div>
+                    <h2 id="quality-overview-heading">证据对照结论</h2>
+                    <p>{report.summary.headline}</p>
+                    <p>{report.summary.source_statement}</p>
+                  </div>
+                  <AssessmentStatus status={report.status} />
+                </div>
+                <dl className="evidence-quality-scope">
+                  <div>
+                    <dt>规范岗位</dt>
+                    <dd>{report.scope.normalized_name || '未提供'}</dd>
+                  </div>
+                  <div>
+                    <dt>领域 / 层级</dt>
+                    <dd>{formatEvidenceField(report.scope.field) || '未提供'} / {formatEvidenceLevel(report.scope.level) || '未提供'}</dd>
+                  </div>
+                  <div>
+                    <dt>对照岗位（不含当前）</dt>
+                    <dd>{report.scope.peer_job_count} 个岗位</dd>
+                  </div>
+                  <div>
+                    <dt>评估文档</dt>
+                    <dd>{report.scope.evaluated_document_count} / {report.scope.document_count} 份</dd>
+                  </div>
+                  <div>
+                    <dt>评估来源 / 全部来源</dt>
+                    <dd>{report.scope.evaluated_source_count} / {report.scope.source_count} 个</dd>
+                  </div>
+                  <div>
+                    <dt>生成时间</dt>
+                    <dd>{formatEvidenceDateTime(report.generated_at)}</dd>
+                  </div>
+                  <div>
+                    <dt>评估覆盖</dt>
+                    <dd>{getReportAssessmentCoverage(report)}</dd>
+                  </div>
+                </dl>
               </div>
-            </div>
-            <div className="evidence-quality-dimensions" role="list">
-              {dimensions.map((dimension) => (
-                  <article className="evidence-quality-dimension" key={dimension.key} role="listitem">
-                    <div className="evidence-quality-dimension__name">
-                      <h3>{dimension.label}</h3>
-                      <AssessmentStatus status={dimension.status} />
-                    </div>
-                    <strong className="evidence-quality-dimension__score">
-                      {dimension.keyValue}
-                    </strong>
-                    <p>{dimension.summary}</p>
-                    <dl>
-                      {dimension.metrics.map((metric) => (
-                        <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
-                      ))}
-                    </dl>
-                  </article>
-                ))}
-            </div>
-          </section>
+              <div
+                className="evidence-quality-score"
+                aria-label={`证据策略分 ${formatEvidenceScore(report.overall_score)}`}
+              >
+                <span>证据策略分</span>
+                <strong>{formatEvidenceScore(report.overall_score)}</strong>
+                <p>{report.policy.score_interpretation}</p>
+                <small>该分数衡量证据覆盖与治理策略执行，不是事实正确率。</small>
+              </div>
+            </section>
+
+            <aside className="evidence-quality-boundary" aria-label="核验边界">
+                <FileCheck2 size={19} aria-hidden="true" />
+                <div>
+                  <strong><code>semantic_verification={report.dimensions.grounding.semantic_verification}</code></strong>
+                  <p>{report.summary.grounding_statement}</p>
+                  <p>当前成果未进行语义事实核验。引用完整≠事实正确，引用存在也不代表其足以支持原子事实。</p>
+                </div>
+            </aside>
+
+            {dimensions.length > 0 && (
+              <section className="evidence-quality-section" aria-labelledby="quality-dimensions-heading">
+                <div className="evidence-quality-section-heading">
+                  <div>
+                    <h2 id="quality-dimensions-heading">证据对照维度</h2>
+                    <p>交叉佐证、清洗、时效、近重复与引用完整性。</p>
+                  </div>
+                </div>
+                <div className="evidence-quality-dimensions" role="list">
+                  {dimensions.map((dimension) => (
+                    <article className="evidence-quality-dimension" key={dimension.key} role="listitem">
+                      <div className="evidence-quality-dimension__name">
+                        <h3>{dimension.label}</h3>
+                        <AssessmentStatus status={dimension.status} />
+                      </div>
+                      <strong className="evidence-quality-dimension__score">
+                        {dimension.keyValue}
+                      </strong>
+                      <p>{dimension.summary}</p>
+                      <dl>
+                        {dimension.metrics.map((metric) => (
+                          <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
+                        ))}
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
 
           <section className="evidence-quality-section" aria-labelledby="claim-support-heading">
             <div className="evidence-quality-section-heading">
               <div>
-                <h2 id="claim-support-heading">原子事实（claim）支持清单</h2>
+                <h2 id="claim-support-heading">原子事实支持清单</h2>
                 <p>覆盖标题、领域、层级、定义、职责、技能和场景。引用完整性不代表已完成事实核验。</p>
               </div>
-              <span>{report.claim_support.length} 条 · {report.evidence_excerpts.length} 个片段</span>
+              <span>{report.claim_support.length} 条 · {evidenceExcerpts.length} 个片段</span>
             </div>
+            {evidenceExcerpts.length > 0 && (
+              <div className="evidence-quality-originals" aria-label="证据原文">
+                <div className="evidence-quality-originals__heading">
+                  <strong>证据原文</strong>
+                  <span>{evidenceExcerpts.length} 个片段</span>
+                </div>
+                <ul>
+                  {evidenceExcerpts.map((excerpt) => (
+                    <li key={excerpt.evidence_id}>
+                      <blockquote>{excerpt.source_text || excerpt.text_span}</blockquote>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {report.claim_support.length === 0 ? (
               <ResourceEmpty
                 headingLevel={3}
@@ -332,11 +859,11 @@ export function EvidenceQualityPage({
                             <td colSpan={6}>
                               <details>
                                 <summary>
-                                  核对证据片段与来源组（{excerpts.length} 个有效片段）
+                                  查看证据原文与来源定位（{excerpts.length} 个有效片段）
                                 </summary>
                                 <div className="evidence-quality-claim-evidence">
                                   <div>
-                                    <strong>片段 ID</strong>
+                                    <strong>来源定位</strong>
                                     <p>引用：{claim.referenced_segment_ids.join('、') || '无'}</p>
                                     <p>有效：{claim.valid_segment_ids.join('、') || '无'}</p>
                                     {unavailableSegmentIds.length > 0 && (
@@ -361,8 +888,7 @@ export function EvidenceQualityPage({
                                       <ul>
                                         {excerpts.map((excerpt) => (
                                           <li key={excerpt.evidence_id}>
-                                            <blockquote>{excerpt.text_span}</blockquote>
-                                            <code>{excerpt.evidence_id} · {excerpt.segment_id} · {excerpt.raw_posting_id}</code>
+                                            <blockquote>{excerpt.source_text || excerpt.text_span}</blockquote>
                                           </li>
                                         ))}
                                       </ul>
@@ -484,24 +1010,15 @@ export function EvidenceQualityPage({
             )}
           </section>
 
-          <section className="evidence-quality-policy" aria-labelledby="quality-policy-heading">
+          <section
+            className="evidence-quality-policy"
+            aria-labelledby="quality-policy-heading"
+          >
             <div>
               <h2 id="quality-policy-heading">策略说明</h2>
-              {report.report_mode === 'job_detail_fallback' ? (
-                <p><code>{report.policy.policy_version}</code> · 当前只展示岗位接口可见字段，没有执行证据质量评分策略。</p>
-              ) : (
-                <p><code>{report.policy.policy_version}</code> · 最多比较 {report.policy.max_documents} 份文档，近重复阈值 {formatEvidenceRatio(report.policy.near_duplicate_threshold)}</p>
-              )}
+              <p><code>{report.policy.policy_version}</code> · 最多比较 {report.policy.max_documents} 份文档，近重复阈值 {formatEvidenceRatio(report.policy.near_duplicate_threshold)}</p>
             </div>
-            {report.report_mode === 'job_detail_fallback' ? (
-              <ul>
-                <li>{report.policy.trust_level_interpretation}</li>
-                <li>{report.policy.missing_cleaning_result_interpretation}</li>
-                <li>{report.policy.duplication_interpretation}</li>
-                <li>{report.policy.threshold_interpretation}</li>
-              </ul>
-            ) : (
-              <ul>
+            <ul>
                 <li>新鲜阈值 {report.policy.freshness_fresh_days} 天，陈旧阈值 {report.policy.freshness_stale_days} 天。</li>
                 <li>可靠状态至少需要 {report.policy.reliable_min_independent_sources} 个独立来源组。</li>
                 <li>认可来源配置等级：{report.policy.reliable_trust_levels.join('、')}；{report.policy.trust_level_interpretation}</li>
@@ -513,10 +1030,12 @@ export function EvidenceQualityPage({
                 <li>{report.policy.threshold_interpretation}</li>
                 <li>不计分清洗 warning：{report.policy.non_penalized_cleaning_warnings.join('、') || '无'}</li>
                 <li>{report.policy.comparison_truncated ? '本次比较已按策略上限截断。' : '本次比较未触发文档上限截断。'}</li>
-              </ul>
-            )}
+            </ul>
           </section>
-        </div>
+          </div>
+            </>
+          )}
+        </>
       )}
     </section>
   )

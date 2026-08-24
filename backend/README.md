@@ -64,6 +64,19 @@ uv sync
 uv sync --group dev
 ```
 
+来源网址发现功能通过 `WebSearchService` 统一调用 Crawl4AI。首次安装还需准备
+Chromium（Docker 镜像已在构建时安装）：
+
+```bash
+uv run playwright install chromium
+```
+
+也可以运行 Crawl4AI 的完整初始化命令：
+
+```bash
+uv run crawl4ai-setup
+```
+
 ## 环境变量配置
 
 复制环境变量示例文件：
@@ -75,48 +88,22 @@ cp .env.example .env
 然后编辑 `.env`，填写本地开发环境所需的配置信息：
 
 ```dotenv
-# LLM
-# 兼容回退配置；未填写某个业务 profile 的字段时使用。
-ARTIFEX_LLM_BASE_URL=https://api.deepseek.com
-ARTIFEX_LLM_API_KEY=your_llm_api_key
-ARTIFEX_LLM_MODEL=deepseek-v4-flash
-ARTIFEX_LLM_TIMEOUT_SECONDS=60
-ARTIFEX_LLM_MAX_RETRIES=2
-ARTIFEX_LLM_TEMPERATURE=0.0
-ARTIFEX_LLM_THINKING_ENABLED=
-ARTIFEX_LLM_REASONING_EFFORT=
+# LLM：所有 provider、模型、apiKey、请求参数和价格只在一个 git-ignored JSON 文件。
+ARTIFEX_LLM_CONFIG_FILE=../configs/llm.json
+ARTIFEX_LLM_JOB_EXTRACTION_PROFILE=job-extraction
+ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE=job-field-relabel
+ARTIFEX_LLM_JOB_QUALITY_PROFILE=job-quality
+ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE=resume-extraction
+ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE=skill-pair-review
+ARTIFEX_LLM_AGENT_PLANNER_PROFILE=agent-planner
+ARTIFEX_LLM_SOURCE_PROFILE_PROFILE=source-profile
+ARTIFEX_LLM_JOB_STATUS_PROFILE=job-status
+ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE=evolution-context
+ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE=agent-eval-judge
+ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE=offline-skill-evaluation
+ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE=offline-training-relabel
 ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS=300
 ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS=30
-
-# JD 岗位抽取与岗位字段重分类
-ARTIFEX_JOB_LLM_BASE_URL=https://api.deepseek.com
-ARTIFEX_JOB_LLM_API_KEY=your_job_llm_api_key
-ARTIFEX_JOB_LLM_MODEL=deepseek-v4-flash
-ARTIFEX_JOB_LLM_TIMEOUT_SECONDS=60
-ARTIFEX_JOB_LLM_MAX_RETRIES=2
-ARTIFEX_JOB_LLM_TEMPERATURE=0.0
-ARTIFEX_JOB_LLM_THINKING_ENABLED=false
-ARTIFEX_JOB_LLM_REASONING_EFFORT=
-
-# 简历抽取与 Skill 合并/ABSTAIN 复核（两者共用此 profile）
-ARTIFEX_RESUME_LLM_BASE_URL=https://api.deepseek.com
-ARTIFEX_RESUME_LLM_API_KEY=your_resume_llm_api_key
-ARTIFEX_RESUME_LLM_MODEL=deepseek-v4-flash
-ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS=60
-ARTIFEX_RESUME_LLM_MAX_RETRIES=2
-ARTIFEX_RESUME_LLM_TEMPERATURE=0.0
-ARTIFEX_RESUME_LLM_THINKING_ENABLED=false
-ARTIFEX_RESUME_LLM_REASONING_EFFORT=
-
-# Agent Planner / durable Agent Run / JD 解析后质量评分（共用同一 profile）
-ARTIFEX_AGENT_LLM_BASE_URL=https://api.deepseek.com
-ARTIFEX_AGENT_LLM_API_KEY=your_agent_llm_api_key
-ARTIFEX_AGENT_LLM_MODEL=deepseek-v4-flash
-ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS=60
-ARTIFEX_AGENT_LLM_MAX_RETRIES=2
-ARTIFEX_AGENT_LLM_TEMPERATURE=0.0
-ARTIFEX_AGENT_LLM_THINKING_ENABLED=false
-ARTIFEX_AGENT_LLM_REASONING_EFFORT=off
 
 # Import worker
 ARTIFEX_EXTRACTION_TASK_CONCURRENCY=200
@@ -180,39 +167,43 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 
 ### LLM 配置
 
-| 环境变量                          | 说明                    | 示例                         |
-| ----------------------------- | --------------------- | -------------------------- |
-| `ARTIFEX_LLM_BASE_URL`        | OpenAI 兼容服务的 API 基础地址 | `https://api.deepseek.com` |
-| `ARTIFEX_LLM_API_KEY`         | LLM 服务的 API Key       | `your_llm_api_key`         |
-| `ARTIFEX_LLM_MODEL`           | 调用的模型名称               | `deepseek-v4-flash`        |
-| `ARTIFEX_LLM_TIMEOUT_SECONDS` | 单次请求超时时间，单位为秒         | `60`                       |
-| `ARTIFEX_LLM_MAX_RETRIES`     | 请求失败后的最大重试次数          | `2`                        |
-| `ARTIFEX_LLM_TEMPERATURE`     | 模型生成温度                | `0.0`                      |
-| `ARTIFEX_LLM_THINKING_ENABLED` | 可选的模型思考模式开关；留空时使用服务默认值 | 留空 |
-| `ARTIFEX_LLM_REASONING_EFFORT` | 可选思考强度；支持 `off/minimal/low/medium/high/xhigh/max`，优先于旧开关 | 留空 |
-| `ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS` | LLM 健康检查成功结果缓存秒数 | `300` |
-| `ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS` | LLM 健康检查失败结果缓存秒数 | `30` |
+ARTIFEX 只读取一个 git-ignored 的 `configs/llm.json`：provider、模型、字面量
+`apiKey`、请求覆盖和 `cost` 都在该文件；`.env` **仅**把业务场景路由到其中的
+profile。格式兼容 OpenCode 的 `provider`（也接受 ARTIFEX `providers`）、
+`settings.baseURL`、`options.baseURL`、模型 map、
+`modelID` 和直接 `variants` option，也接受 Pi/OpenCode 风格的顶层
+`baseUrl`/`apiKey`/`api`/`models` 单 provider JSON。可从
+[`configs/llm.example.json`](../configs/llm.example.json) 复制：
 
-业务调用已经按三个 runtime component 分流：
+`npm`/`package` 是 OpenCode 的 Node adapter 加载指令，不是 ARTIFEX 可执行的
+HTTP 协议；ARTIFEX 会在启动时拒绝它们，改用显式 `api`。
 
-- `JOB`：岗位 JD 抽取、岗位字段重分类；
-- `RESUME`：简历抽取，Skill 合并/ABSTAIN 复核也固定使用这一组；
-- `AGENT`：Agent Planner 和 durable Agent Run。
+```bash
+cp ../configs/llm.example.json ../configs/llm.json
+```
 
-每组支持相同的 `BASE_URL`、`API_KEY`、`MODEL`、`TIMEOUT_SECONDS`、`MAX_RETRIES`、
-`TEMPERATURE`、`THINKING_ENABLED`、`REASONING_EFFORT` 后缀。profile 未填写的字段回退到对应的
-`ARTIFEX_LLM_*` 旧配置，因此可以逐组迁移。
+`cost.input`、`output`、`cacheRead` 和 `cacheWrite` 均是 **人民币/百万 Token**；
+未标价模型在观测中会被显式列为 `unpriced_models`，不会用虚假的默认价格结算。
+`apiKey` 必须是 JSON 中的非空字面量，`${...}` / `{env:...}` 形式被拒绝。生产环境应把
+同类 JSON 作为只读 secret mount，再用 `ARTIFEX_LLM_CONFIG_FILE` 指向挂载路径。
+完整格式、迁移命令和失败条件见
+[`docs/deployment/llm-configuration.md`](../docs/deployment/llm-configuration.md)。
 
-项目通过 OpenAI 兼容接口访问大语言模型，因此也可以替换为其他支持兼容 API 的服务。
-`GET /api/v1/health/dependencies` 会真实检查 LLM，但会按上述窗口缓存结果，并对
-`agent`、`job`、`resume` 三个 profile 分别探针。响应中的 `llm` 是聚合状态，
-`llm.profiles` 会标明每一路实际检查的模型、延迟和错误；每个 profile 的缓存独立，
-缓存过期后的并发探针也只会对同一路 profile 合并，避免常规健康检查反复消耗 Token。
+`.env` 需要为以下每个实际调用场景提供 `ARTIFEX_LLM_<SCENE>_PROFILE`：岗位抽取、字段重标、
+质量评分、简历抽取、Skill 复核、Agent Planner、来源画像、岗位状态、演化语境、Agent 评测裁判、
+离线 Skill 评测、离线训练重标。每个值可以是 `profiles` 中的名称，也可以直接是
+`provider/model#variant`。不存在文件、重复 JSON 键/模型、空密钥、未知 profile/model 都会在
+`Settings` 初始化时失败；不会等到 Worker 首次调用才暴露。
+
+项目通过 OpenAI 兼容接口访问大语言模型，`GET /api/v1/health/dependencies` 会按场景探测
+生产 runtime，并按配置的 TTL 缓存结果。响应中的 `llm.profiles` 会标明每一路实际检查的模型、
+延迟和错误；缓存过期后的并发探针只会对同一路合并，避免常规健康检查反复消耗 Token。
 
 #### 自动选择 LLM 后端
 
-运行时会根据每个 profile 的 `*_LLM_BASE_URL` hostname 标记 Provider，并选择请求参数与
-结构化输出策略，无需新增 backend 变量。当前仍识别：
+运行时会根据已解析 profile 的 `baseUrl` hostname 标记 Provider，并选择请求参数与
+结构化输出策略；覆盖项写在 JSON 的 provider/model/variant/profile `settings`、`headers`、
+`body` 中，无需再增加连接环境变量。当前仍识别：
 
 | 后端 | 自动识别的基础地址 | 模型名示例 |
 | --- | --- | --- |
@@ -232,14 +223,14 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 `call_model -> validate_output -> repair_output`。图不会发送强制 Tool Calling；
 `json_object` 仅约束合法 JSON，最终仍由业务 Pydantic Schema 和 validation context
 校验。通用兼容网关、百炼非 Qwen 3.5 模型等保守使用 `prompted_json`。Kimi
-K2.5/K2.6/K2.7/K3 的固定温度不会被
-`ARTIFEX_LLM_TEMPERATURE=0` 覆盖；GLM 在温度为 `0` 时也会省略该参数，让
-服务使用合法默认值。新的 `*_LLM_REASONING_EFFORT` 使用 Provider-neutral
-`off/minimal/low/medium/high/xhigh/max` 契约。每个 Provider/模型只公布自己确切
+K2.5/K2.6/K2.7/K3 的固定温度不会被 profile 的 `settings.temperature=0` 覆盖；GLM
+在温度为 `0` 时也会省略该参数，让服务使用合法默认值。JSON 中的
+`settings.reasoningEffort` 使用 Provider-neutral `off/minimal/low/medium/high/xhigh/max`
+契约。每个 Provider/模型只公布自己确切
 支持的子集，不支持的显式档位会在 Provider I/O 前失败，不会被静默降级；Agent Run
-还可以通过 `reasoning_effort` 覆盖 `AGENT` profile 默认值。显式 requested 值参与
+还可以通过 `reasoning_effort` 覆盖 `agent_planner` 场景的 profile 默认值。显式 requested 值参与
 Run 请求摘要，requested/effective 值都持久化到 Run，effective 值随图状态进入
-Checkpoint。`ARTIFEX_LLM_THINKING_ENABLED` 继续作为兼容开关，会分别映射为百炼的
+Checkpoint。JSON 中的 `settings.thinkingEnabled` 会分别映射为百炼的
 `enable_thinking`、SiliconFlow 支持模型的 `enable_thinking`、Together 的
 `reasoning.enabled`、OpenRouter/Ollama/Z.AI 的统一 thinking 设置，以及其他
 兼容服务的 `thinking.type`。Kimi K2.7、Kimi K3 和 SiliconFlow 上的
@@ -261,8 +252,8 @@ DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁�
 | Z.AI、SiliconFlow hybrid、百炼普通 hybrid、其他已识别开关模型 | `off/high` | Provider 原生 thinking 开关 |
 
 未知自建 OpenAI-compatible 网关不会仅凭模型名猜测多档能力；已识别 Provider
-上的未知模型族也不会继承整个 Provider 的思考能力。此时可以继续使用旧的
-`THINKING_ENABLED` 兼容开关，或先为该路由补充并验证精确能力映射。
+上的未知模型族也不会继承整个 Provider 的思考能力。此时应在该 profile 的 JSON
+`settings` 中显式设置 `thinkingEnabled`，或先为该路由补充并验证精确能力映射。
 
 未命中的地址仍使用通用 OpenAI 兼容 Provider 和 `prompted_json`。因此 One API、LiteLLM 和企业
 自建网关无需登记域名即可继续使用；此时项目无法从任意自定义域名可靠推断其
@@ -273,13 +264,26 @@ DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁�
 
 #### 使用 Qwen 抽取
 
-阿里云百炼的 Qwen 使用 OpenAI 兼容 Chat Completions 接口，例如：
+阿里云百炼的 Qwen 使用 OpenAI 兼容 Chat Completions 接口；在 `llm.json` 中为它声明
+一个 provider/model，再让岗位场景选中对应 profile，例如：
 
-```dotenv
-ARTIFEX_JOB_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-ARTIFEX_JOB_LLM_API_KEY=your_dashscope_api_key
-ARTIFEX_JOB_LLM_MODEL=qwen3.5-plus
-ARTIFEX_JOB_LLM_THINKING_ENABLED=false
+```json
+{
+  "provider": {
+    "dashscope": {
+      "api": "openai-completions",
+      "options": {"baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+      "apiKey": "your_literal_dashscope_key",
+      "models": {
+        "qwen35": {
+          "modelID": "qwen3.5-plus",
+          "settings": {"thinkingEnabled": false}
+        }
+      }
+    }
+  },
+  "profiles": {"job-extraction": {"model": "dashscope/qwen35"}}
+}
 ```
 
 运行时会识别百炼中国站、国际站、美国站及工作空间地域域名。Qwen 3.5 使用
@@ -1081,7 +1085,7 @@ JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一
 失败时，脚本默认最多执行 3 次 import attempt，后续只重试失败项，已成功项不会重复
 调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
 可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
-`ARTIFEX_JOB_LLM_TIMEOUT_SECONDS * (ARTIFEX_JOB_LLM_MAX_RETRIES + 1)`，避免流式响应持续
+岗位抽取 profile 的 `settings.timeoutSeconds * (settings.maxRetries + 1)`，避免流式响应持续
 回传时无限阻塞整批任务。
 
 每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：
@@ -1185,6 +1189,106 @@ uv run python
 ```bash
 uv run uvicorn artifex.main:app --reload
 ```
+
+## 基于来源网址发现新岗位
+
+创建数据源时可同时提交 `allowed_domains`、`endpoints`、抓取周期和是否启用采集。
+实现不按招聘网站域名编写适配器：每个入口先由 `WebSearchService` 调用 Crawl4AI
+获取渲染后的 HTML，并在白名单域名内观察公开 JSON 响应。GET API 可做无凭据探测；
+页面自身发起的 JSON POST 只在内存中保留经过脱敏的请求体，用于识别页码字段，回放时
+也只改写该字段，不持久化 Cookie 或会话。随后根据 Schema.org、重复稳定身份、详情链接
+和通用 JSON 字段结构生成声明式 Crawl Profile。
+Agent LLM 也可生成相同 Schema 的 Profile；若模型超时或输出不合规，通用结构推断会
+回退接管。无论来源为何，Profile 必须先通过列表回放、身份唯一性、可导入正文或详情页
+回放验证才会激活。
+
+Profile 不允许保存 Cookie、Token、签名查询参数、任意 JavaScript 或跨白名单地址；
+动态 API 中观察到的凭据会在离开 Crawl4AI 适配层前删除。站点要求登录、验证码或私有
+API 凭据时会明确失败，不会把当前浏览器会话固化为采集规则。之后可以通过以下 HTTP
+API 控制和查询：
+
+```text
+POST /api/v1/data-sources/{source_id}/probe
+POST /api/v1/data-sources/{source_id}/discovery-runs
+POST /api/v1/data-sources/{source_id}/reprofile
+GET  /api/v1/discovery-runs/{run_id}
+GET  /api/v1/job-source-bindings/{binding_id}/locators
+POST /api/v1/job-source-bindings/{binding_id}/resolve-locator
+```
+
+腾讯招聘只是一个真实黑盒回归样例，不存在腾讯域名或接口路径特判。可按“首页探测 +
+列表发现”两个 Endpoint 注册：首页用于检测入口可达性，岗位发现以 `search.html` 为准；
+某个 Endpoint 不支持岗位回放时，不会阻止同一 DataSource 中其他已验证 Endpoint 激活：
+
+```json
+{
+  "name": "腾讯招聘",
+  "source_type": "company_site",
+  "base_url": "https://careers.tencent.com/home.html",
+  "trust_level": "high",
+  "allowed_domains": ["careers.tencent.com"],
+  "crawl_enabled": true,
+  "crawl_interval_seconds": 3600,
+  "endpoints": [
+    {
+      "name": "招聘首页",
+      "url": "https://careers.tencent.com/home.html",
+      "endpoint_type": "auto",
+      "fetch_mode": "auto",
+      "priority": 200
+    },
+    {
+      "name": "岗位列表",
+      "url": "https://careers.tencent.com/search.html",
+      "endpoint_type": "search",
+      "fetch_mode": "browser",
+      "priority": 100
+    }
+  ]
+}
+```
+
+若要为来源 Profile 生成单独选用模型，请在 `llm.json` 增加一个 profile，并让
+`ARTIFEX_LLM_SOURCE_PROFILE_PROFILE` 选择它。密钥只放 git-ignored 的 LLM JSON 或生产
+secret mount，绝不要写入 DataSource、业务 Profile 或源码：
+
+```json
+{
+  "profiles": {
+    "source-profile": {
+      "model": "provider-id/catalog-model#variant",
+      "settings": {"reasoningEffort": "low"}
+    }
+  }
+}
+```
+
+可重复运行腾讯、Greenhouse、Workable、Ashby 等公开招聘页面的 Crawl4AI 黑盒实测；
+该工具只输出耗时、内容大小、稳定身份提示数和脱敏后的公开 JSON Endpoint，不保存
+岗位正文或浏览器凭据：
+
+```bash
+uv run python tools/evaluate_source_discovery_live.py --allow-fake-ip-proxy
+```
+
+加上 `--profile` 会关闭 LLM、强制走通用确定性推断，并验证列表回放、详情正文和前三条
+岗位元数据；这用于证明规则不是靠某次模型猜测才能工作。例如：
+
+```bash
+uv run python tools/evaluate_source_discovery_live.py \
+  --profile --site tencent-search --allow-fake-ip-proxy
+```
+
+`CrawlRun.status=succeeded` 表示来源列表扫描已经结束；只有响应中的
+`candidate_processing_complete=true` 才表示该运行关联的新候选已经由现有
+ImportWorker 完成首次导入，或进入不可重试的失败终态。`new_jobs_created` 只统计
+真实落库并建立 `job_source_binding` 的岗位，不把 queued 当作完成。
+
+所有列表页、详情页和定位验证都走 `WebSearchService.crawl_page()` 包装的
+Crawl4AI。robots.txt 读取及既有状态刷新继续使用安全 HTTP fetcher。两条路径都执行
+域名白名单、DNS/IP、端口、重定向、响应大小和超时校验；默认拒绝内网与 Fake-IP，
+不绕过登录、验证码、robots.txt 或访问控制。后台处理需要启用
+`ARTIFEX_EMBEDDED_WORKERS_ENABLED=true`。
 
 ## 自动修复碎片化技能
 
@@ -1368,11 +1472,12 @@ ARTIFEX_NEO4J_URI=bolt://localhost:7687
 
 检查以下配置：
 
-* API Key 是否有效
-* `ARTIFEX_LLM_BASE_URL` 是否正确
-* 模型名称是否受到当前服务支持
+* `ARTIFEX_LLM_CONFIG_FILE` 是否指向存在且可读的 JSON
+* 所选 profile 的字面量 `apiKey` 是否有效且非空
+* profile 是否引用了该 provider 的已声明模型/variant
+* `baseUrl` 和模型名称是否受到当前服务支持
 * 当前网络是否能够访问对应的 LLM 服务
-* 请求超时时间是否过短
+* profile `settings.timeoutSeconds` 是否过短
 
 ## 安全说明
 

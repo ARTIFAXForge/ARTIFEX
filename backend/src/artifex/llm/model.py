@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -9,8 +11,8 @@ from urllib.parse import urlparse
 from openai import AsyncOpenAI
 
 from artifex.core.settings import (
-    LLMProfileName,
     LLMProfileSettings,
+    LLMScenarioName,
     Settings,
 )
 from artifex.core.reasoning import ReasoningEffort
@@ -36,9 +38,14 @@ LLMBackend = Literal[
     "zai",
 ]
 
-LLM_JOB_COMPONENT = "llm.job"
-LLM_RESUME_COMPONENT = "llm.resume"
-LLM_AGENT_COMPONENT = "llm.agent"
+LLM_JOB_EXTRACTION_COMPONENT = "llm.job_extraction"
+LLM_JOB_QUALITY_COMPONENT = "llm.job_quality"
+LLM_RESUME_EXTRACTION_COMPONENT = "llm.resume_extraction"
+LLM_SKILL_PAIR_REVIEW_COMPONENT = "llm.skill_pair_review"
+LLM_AGENT_PLANNER_COMPONENT = "llm.agent_planner"
+LLM_SOURCE_PROFILE_COMPONENT = "llm.source_profile"
+LLM_JOB_STATUS_COMPONENT = "llm.job_status"
+LLM_EVOLUTION_CONTEXT_COMPONENT = "llm.evolution_context"
 
 _JSON_OBJECT_BACKENDS: frozenset[LLMBackend] = frozenset(
     {
@@ -131,9 +138,7 @@ class ModelReasoningProfile:
         requested_effort: ReasoningEffort | None,
     ) -> ReasoningEffort | None:
         effective = (
-            requested_effort
-            if requested_effort is not None
-            else self.default_effort
+            requested_effort if requested_effort is not None else self.default_effort
         )
         if effective is not None and effective not in self.supported_efforts:
             raise UnsupportedReasoningEffortError(
@@ -256,13 +261,11 @@ def model_request_capabilities(
     endpoint_hostname: str | None = None,
 ) -> ModelRequestCapabilities:
     """Resolve the explicit request contract for a provider/model pair."""
-    if backend != "openai" or not _is_official_openai_hostname(
-        endpoint_hostname or ""
-    ):
+    if backend != "openai" or not _is_official_openai_hostname(endpoint_hostname or ""):
         return ModelRequestCapabilities()
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
-    reasoning_enabled_by_default, reasoning_can_be_disabled = (
-        _openai_reasoning_support(normalized_name)
+    reasoning_enabled_by_default, reasoning_can_be_disabled = _openai_reasoning_support(
+        normalized_name
     )
     return ModelRequestCapabilities(
         max_tokens_parameter="max_completion_tokens",
@@ -290,7 +293,7 @@ def _openai_reasoning_support(model_name: str) -> tuple[bool, bool]:
 def model_reasoning_profile(
     settings: Settings | LLMProfileSettings,
     *,
-    profile: LLMProfileName = "default",
+    scenario: LLMScenarioName | None = None,
 ) -> ModelReasoningProfile:
     """Resolve exact selectable levels for the configured Provider/model.
 
@@ -298,7 +301,7 @@ def model_reasoning_profile(
     unsupported requests instead of silently clamping them.
     """
 
-    config = _resolve_llm_profile(settings, profile)
+    config = resolve_llm_profile(settings, scenario)
     backend = detect_llm_backend(config.base_url)
     supported_efforts = _supported_reasoning_efforts(
         backend,
@@ -347,9 +350,7 @@ def _supported_reasoning_efforts(
     if backend == "ollama":
         return (
             _STANDARD_REASONING_EFFORTS
-            if normalized_name.startswith(
-                ("deepseek-r1", "gpt-oss", "qwen3", "qwq")
-            )
+            if normalized_name.startswith(("deepseek-r1", "gpt-oss", "qwen3", "qwq"))
             else ()
         )
     if backend == "zai":
@@ -370,9 +371,7 @@ def _supported_reasoning_efforts(
             return _DEEPSEEK_REASONING_EFFORTS
         return (
             _TOGGLE_REASONING_EFFORTS
-            if normalized_name.startswith(
-                ("qwen3", "qwq", "deepseek", "glm-", "kimi-")
-            )
+            if normalized_name.startswith(("qwen3", "qwq", "deepseek", "glm-", "kimi-"))
             else ()
         )
     if backend == "together":
@@ -405,11 +404,7 @@ def _supported_reasoning_efforts(
     if backend == "moonshotai":
         if normalized_name.startswith(("kimi-k2.7", "kimi-k3")):
             return (ReasoningEffort.HIGH,)
-        return (
-            _TOGGLE_REASONING_EFFORTS
-            if normalized_name.startswith("kimi-")
-            else ()
-        )
+        return _TOGGLE_REASONING_EFFORTS if normalized_name.startswith("kimi-") else ()
     if backend in {"fireworks", "nebius", "sambanova"}:
         return (
             _TOGGLE_REASONING_EFFORTS
@@ -446,6 +441,7 @@ def _is_known_reasoning_model(model_name: str) -> bool:
             "o1",
             "o3",
             "o4",
+            "ox-alpha",
             "qwen3",
             "qwq",
         )
@@ -554,9 +550,7 @@ def _reasoning_effort_model_settings(
         return {"reasoning_effort": wire_effort}
     if backend == "deepseek":
         settings: dict[str, Any] = {
-            "extra_body": {
-                "thinking": {"type": "enabled" if enabled else "disabled"}
-            }
+            "extra_body": {"thinking": {"type": "enabled" if enabled else "disabled"}}
         }
         if enabled:
             settings["reasoning_effort"] = effort.value
@@ -607,15 +601,17 @@ def build_llm_model_settings(
     settings: Settings | LLMProfileSettings,
     *,
     temperature: float | None = None,
-    profile: LLMProfileName = "default",
+    scenario: LLMScenarioName | None = None,
     reasoning_effort: ReasoningEffort | None | object = _REASONING_OVERRIDE_UNSET,
 ) -> dict[str, Any]:
     """Build request settings while honoring backend-specific constraints."""
-    config = _resolve_llm_profile(settings, profile)
+    config = resolve_llm_profile(settings, scenario)
     backend = detect_llm_backend(config.base_url)
     endpoint_hostname = _endpoint_hostname(config.base_url)
     resolved_temperature = config.temperature if temperature is None else temperature
-    model_settings: dict[str, Any] = {}
+    model_settings: dict[str, Any] = (
+        {"extra_body": deepcopy(config.body)} if config.body else {}
+    )
 
     if not _uses_fixed_kimi_temperature(backend, config.model) and not (
         backend == "zai" and resolved_temperature == 0
@@ -630,7 +626,8 @@ def build_llm_model_settings(
     if effective_reasoning_effort is not None:
         if not isinstance(effective_reasoning_effort, ReasoningEffort):
             raise TypeError("reasoning_effort must be a ReasoningEffort or None")
-        model_settings.update(
+        model_settings = _merge_model_settings(
+            model_settings,
             _reasoning_effort_model_settings(
                 backend,
                 config.model,
@@ -642,12 +639,11 @@ def build_llm_model_settings(
         reasoning_effort is _REASONING_OVERRIDE_UNSET
         and config.thinking_enabled is not None
     ):
-        if backend == "openai" and _is_official_openai_hostname(
-            endpoint_hostname
-        ):
+        if backend == "openai" and _is_official_openai_hostname(endpoint_hostname):
             model_settings["thinking"] = config.thinking_enabled
         else:
-            model_settings.update(
+            model_settings = _merge_model_settings(
+                model_settings,
                 _thinking_model_settings(
                     backend,
                     config.model,
@@ -661,23 +657,30 @@ def build_llm_model_settings(
 def create_llm_runtime(
     settings: Settings | LLMProfileSettings,
     *,
-    profile: LLMProfileName = "default",
+    scenario: LLMScenarioName | None = None,
 ) -> OpenAICompatibleRuntime:
     """Create one application-scoped runtime for a resolved LLM profile."""
-    config = _resolve_llm_profile(settings, profile)
+    config = resolve_llm_profile(settings, scenario)
     client = AsyncOpenAI(
         api_key=config.api_key.get_secret_value(),
         base_url=config.base_url,
         timeout=config.timeout_seconds,
         max_retries=config.max_retries,
+        default_headers=config.headers or None,
     )
     backend = detect_llm_backend(config.base_url)
     endpoint_hostname = _endpoint_hostname(config.base_url) or "openai-compatible"
     return OpenAICompatibleRuntime(
         client,
         model_name=config.model,
-        provider=backend,
+        # ``provider_id`` is the catalogue key, so persisted usage and cost
+        # lookup remain stable even when an OpenAI-compatible gateway hides
+        # its upstream vendor hostname.
+        provider=(config.provider_id if config.provider_id != "unknown" else backend),
+        request_provider=backend,
         endpoint_hostname=endpoint_hostname,
+        base_url=config.base_url,
+        timeout_seconds=config.timeout_seconds,
         output_strategy=structured_output_strategy(
             backend,
             config.model,
@@ -691,20 +694,42 @@ def create_llm_runtime(
     )
 
 
-def _resolve_llm_profile(
+def resolve_llm_profile(
     settings: Settings | LLMProfileSettings,
-    profile: LLMProfileName,
+    scenario: LLMScenarioName | None,
 ) -> LLMProfileSettings:
     if isinstance(settings, LLMProfileSettings):
         return settings
-    return settings.llm_profile(profile)
+    if scenario is None:
+        raise ValueError("Settings 创建 LLM runtime 时必须显式指定 scenario")
+    return settings.llm_profile(scenario)
+
+
+def _merge_model_settings(
+    base: Mapping[str, Any],
+    overlay: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Merge generated reasoning settings without dropping config ``body``."""
+    result = deepcopy(dict(base))
+    for key, value in overlay.items():
+        previous = result.get(key)
+        if isinstance(previous, Mapping) and isinstance(value, Mapping):
+            result[key] = _merge_model_settings(previous, value)
+        else:
+            result[key] = deepcopy(value)
+    return result
 
 
 __all__ = [
     "LLMBackend",
-    "LLM_AGENT_COMPONENT",
-    "LLM_JOB_COMPONENT",
-    "LLM_RESUME_COMPONENT",
+    "LLM_AGENT_PLANNER_COMPONENT",
+    "LLM_EVOLUTION_CONTEXT_COMPONENT",
+    "LLM_JOB_EXTRACTION_COMPONENT",
+    "LLM_JOB_QUALITY_COMPONENT",
+    "LLM_JOB_STATUS_COMPONENT",
+    "LLM_RESUME_EXTRACTION_COMPONENT",
+    "LLM_SKILL_PAIR_REVIEW_COMPONENT",
+    "LLM_SOURCE_PROFILE_COMPONENT",
     "ModelReasoningProfile",
     "UnsupportedReasoningEffortError",
     "build_llm_model_settings",
@@ -714,5 +739,6 @@ __all__ = [
     "is_qwen_model",
     "model_request_capabilities",
     "model_reasoning_profile",
+    "resolve_llm_profile",
     "structured_output_strategy",
 ]

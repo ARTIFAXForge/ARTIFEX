@@ -1,0 +1,319 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import { ImportTaskDetail } from './ImportTaskDetail'
+import {
+  getImportTask,
+  getImportTaskItems,
+  reviewDiscoveryImportTask,
+  type ImportTaskDetail as ImportTaskDetailData,
+} from './api'
+
+vi.mock('./api', async () => {
+  const actual = await vi.importActual<typeof import('./api')>('./api')
+  return {
+    ...actual,
+    getImportTask: vi.fn(),
+    getImportTaskItems: vi.fn(),
+    rerunImportTask: vi.fn(),
+    reviewDiscoveryImportTask: vi.fn(),
+    retryFailedImportTask: vi.fn(),
+  }
+})
+
+const task: ImportTaskDetailData = {
+  task_id: 'task_discovery_1',
+  task_type: 'import_job_postings',
+  status: 'pending',
+  progress: 0,
+  origin: 'discovery',
+  review_status: 'pending',
+  discovery_run_id: 'crawl_1',
+  reviewed_by_actor_id: null,
+  reviewed_at: null,
+  message: '岗位发现批次包含 2 条候选，等待人工选择；默认不会导入',
+  result: {
+    accepted_count: 0,
+    rejected_count: 0,
+    processed_count: 0,
+    failed_count: 0,
+  },
+  created_at: '2026-08-24T03:00:00Z',
+  updated_at: '2026-08-24T03:00:00Z',
+}
+
+const reviewItems = {
+  items: [
+    {
+      item_id: 1,
+      raw_posting_id: null,
+      candidate_id: 'candidate_1',
+      external_id: 'source:external:1',
+      title: 'AI 工程师',
+      location: '上海',
+      source_url: 'https://jobs.example.com/1',
+      published_at: '2026-08-23T00:00:00Z',
+      status: 'pending_review' as const,
+      error_code: null,
+      error_message: null,
+      created_at: '2026-08-24T03:00:00Z',
+      updated_at: '2026-08-24T03:00:00Z',
+    },
+    {
+      item_id: 2,
+      raw_posting_id: null,
+      candidate_id: 'candidate_2',
+      external_id: 'source:external:2',
+      title: '数据工程师',
+      location: '深圳',
+      source_url: 'https://jobs.example.com/2',
+      published_at: null,
+      status: 'pending_review' as const,
+      error_code: null,
+      error_message: null,
+      created_at: '2026-08-24T03:00:00Z',
+      updated_at: '2026-08-24T03:00:00Z',
+    },
+  ],
+  page: 1,
+  page_size: 100,
+  total: 2,
+  has_next: false,
+}
+
+const emptyFailedItems = {
+  items: [],
+  page: 1,
+  page_size: 1,
+  total: 0,
+  has_next: false,
+}
+
+const showModalDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'showModal',
+)
+const closeDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'close',
+)
+
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    },
+  })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    },
+  })
+})
+
+afterAll(() => {
+  if (showModalDescriptor) {
+    Object.defineProperty(
+      HTMLDialogElement.prototype,
+      'showModal',
+      showModalDescriptor,
+    )
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  }
+  if (closeDescriptor) {
+    Object.defineProperty(
+      HTMLDialogElement.prototype,
+      'close',
+      closeDescriptor,
+    )
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  }
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(getImportTask).mockResolvedValue(task)
+  vi.mocked(getImportTaskItems).mockImplementation((_taskId, options) =>
+    Promise.resolve(options.status === 'failed' ? emptyFailedItems : reviewItems),
+  )
+  vi.mocked(reviewDiscoveryImportTask).mockResolvedValue({
+    task_id: task.task_id,
+    status: 'pending',
+    review_status: 'preparing',
+    selected_count: 1,
+    rejected_count: 1,
+    reviewed_at: '2026-08-24T03:05:00Z',
+    reviewed_by_actor_id: 'actor_admin',
+  })
+})
+
+describe('ImportTaskDetail discovery review', () => {
+  it('sends manual imports directly to extraction without a review action', async () => {
+    vi.mocked(getImportTask).mockResolvedValue({
+      ...task,
+      origin: 'manual',
+      review_status: 'not_required',
+      discovery_run_id: null,
+      message: '岗位数据已完成清洗，已进入结构化抽取队列',
+    })
+
+    render(
+      <ImportTaskDetail
+        taskId={task.task_id}
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('提交后直接抽取')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '人工决定导入范围' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导入已选岗位' })).not.toBeInTheDocument()
+  })
+
+  it('imports only explicitly selected items after confirmation', async () => {
+    const user = userEvent.setup()
+    const onTaskUpdated = vi.fn()
+
+    render(
+      <ImportTaskDetail
+        taskId={task.task_id}
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+        onTaskUpdated={onTaskUpdated}
+      />,
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: '人工决定导入范围' }),
+    ).toBeVisible()
+    expect(screen.getAllByText('待人工确认')).toHaveLength(2)
+    expect(screen.getByText(/默认一条也不会导入/)).toBeVisible()
+    expect(screen.queryByText(task.task_id)).not.toBeInTheDocument()
+    expect(screen.queryByText(task.discovery_run_id as string)).not.toBeInTheDocument()
+    expect(screen.queryByText('source:external:1')).not.toBeInTheDocument()
+    const importButton = screen.getByRole('button', {
+      name: '导入已选岗位',
+    })
+    expect(importButton).toBeDisabled()
+
+    const checkboxes = await screen.findAllByRole('checkbox', {
+      name: '选择导入',
+    })
+    await user.click(checkboxes[1])
+    expect(importButton).toBeEnabled()
+    expect(screen.getByText('已选择 1 条')).toBeVisible()
+
+    await user.click(importButton)
+    expect(screen.getByText('确认导入已选的 1 条岗位？')).toBeVisible()
+    await user.click(
+      screen.getByRole('button', { name: '确认导入已选岗位' }),
+    )
+
+    await waitFor(() => {
+      expect(reviewDiscoveryImportTask).toHaveBeenCalledWith(
+        task.task_id,
+        { decision: 'approve', selected_item_ids: [2] },
+        expect.any(AbortSignal),
+      )
+    })
+    expect(onTaskUpdated).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps selections while paging through a batch larger than one page', async () => {
+    const user = userEvent.setup()
+    const secondPage = {
+      items: [
+        {
+          ...reviewItems.items[0],
+          item_id: 101,
+          candidate_id: 'candidate_101',
+          external_id: 'source:external:101',
+          title: '平台架构师',
+        },
+      ],
+      page: 2,
+      page_size: 100,
+      total: 101,
+      has_next: false,
+    }
+    vi.mocked(getImportTaskItems).mockImplementation((_taskId, options) => {
+      if (options.status === 'failed') return Promise.resolve(emptyFailedItems)
+      if (options.page === 2) return Promise.resolve(secondPage)
+      return Promise.resolve({
+        ...reviewItems,
+        total: 101,
+        has_next: true,
+      })
+    })
+
+    render(
+      <ImportTaskDetail
+        taskId={task.task_id}
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+      />,
+    )
+
+    const firstPageCheckboxes = await screen.findAllByRole('checkbox', {
+      name: '选择导入',
+    })
+    await user.click(firstPageCheckboxes[0])
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+    expect(await screen.findByText('平台架构师')).toBeVisible()
+    await user.click(screen.getByRole('checkbox', { name: '选择导入' }))
+    expect(screen.getByText('已选择 2 条')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '导入已选岗位' }))
+    await user.click(
+      screen.getByRole('button', { name: '确认导入已选岗位' }),
+    )
+
+    await waitFor(() => {
+      expect(reviewDiscoveryImportTask).toHaveBeenCalledWith(
+        task.task_id,
+        { decision: 'approve', selected_item_ids: [1, 101] },
+        expect.any(AbortSignal),
+      )
+    })
+  })
+
+  it('can explicitly reject the complete batch without selecting an item', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ImportTaskDetail
+        taskId={task.task_id}
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+      />,
+    )
+
+    await user.click(
+      await screen.findByRole('button', { name: '放弃整批' }),
+    )
+    expect(screen.getByText('确认放弃整个发现批次？')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '确认放弃整批' }))
+
+    await waitFor(() => {
+      expect(reviewDiscoveryImportTask).toHaveBeenCalledWith(
+        task.task_id,
+        { decision: 'reject', selected_item_ids: [] },
+        expect.any(AbortSignal),
+      )
+    })
+  })
+})

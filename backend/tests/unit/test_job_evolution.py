@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from artifex.evolution.detect import two_proportion_z
+from artifex.evolution.detect import two_proportion_z, two_sided_p_value
 from artifex.evolution.pipeline import (
     DEFAULT_EMERGENCE_SHARE,
+    DEFAULT_FALSE_DISCOVERY_RATE,
+    DEFAULT_MIN_SHARE_CHANGE,
+    DEFAULT_MIN_WINDOW_POSTINGS,
     DEFAULT_PRESENCE_SHARE,
     DEFAULT_Z_CRITICAL,
     diff_skill_profile,
@@ -23,7 +26,9 @@ def _timeline(
     name: str = "Java开发工程师",
     job_id: str = "j1",
 ) -> JobSkillTimeline:
-    def _shares(rows: list[tuple[str, int, int]], window_total: int) -> tuple[SkillShare, ...]:
+    def _shares(
+        rows: list[tuple[str, int, int]], window_total: int
+    ) -> tuple[SkillShare, ...]:
         return tuple(
             SkillShare(
                 skill_id=skill_id,
@@ -56,6 +61,99 @@ def test_two_proportion_z_sign_and_magnitude() -> None:
     # 分母为 0 / 无方差时不崩
     assert two_proportion_z(0, 0, 5, 10) == 0.0
     assert two_proportion_z(0, 10, 0, 10) == 0.0
+    assert two_sided_p_value(0.0) == 1.0
+    assert two_sided_p_value(z_inc) < 0.001
+
+
+def test_low_prevalence_rise_is_not_mislabeled_as_added() -> None:
+    timeline = _timeline(
+        early=[("s_rare", 0, 1000)],
+        recent=[("s_rare", 80, 1000)],
+        early_total=1000,
+        recent_total=1000,
+    )
+    guarded = diff_skill_profile(
+        timeline,
+        min_share_change=0,
+        false_discovery_rate=None,
+    )
+    legacy = diff_skill_profile(
+        timeline,
+        min_window_postings=0,
+        min_share_change=0,
+        false_discovery_rate=None,
+        require_material_presence=False,
+    )
+    assert guarded.changes[0].change_type is None
+    assert legacy.changes[0].change_type == "added"
+
+
+def test_threshold_crossing_change_is_strengthened() -> None:
+    timeline = _timeline(
+        early=[("s_cross", 20, 200)],
+        recent=[("s_cross", 60, 200)],
+        early_total=200,
+        recent_total=200,
+    )
+    result = diff_skill_profile(timeline)
+    assert result.changes[0].change_type == "strengthened"
+
+
+def test_small_window_is_not_reported_as_change() -> None:
+    timeline = _timeline(
+        early=[("s_small", 0, 20)],
+        recent=[("s_small", 8, 20)],
+        early_total=20,
+        recent_total=20,
+    )
+    guarded = diff_skill_profile(timeline, false_discovery_rate=None)
+    unguarded = diff_skill_profile(
+        timeline,
+        min_window_postings=0,
+        false_discovery_rate=None,
+    )
+    assert guarded.changes[0].change_type is None
+    assert "样本不足" in guarded.changes[0].note
+    assert unguarded.changes[0].change_type == "added"
+
+
+def test_large_sample_trivial_effect_is_not_reported() -> None:
+    timeline = _timeline(
+        early=[("s_tiny", 3000, 10000)],
+        recent=[("s_tiny", 3200, 10000)],
+        early_total=10000,
+        recent_total=10000,
+    )
+    guarded = diff_skill_profile(timeline, false_discovery_rate=None)
+    unguarded = diff_skill_profile(
+        timeline,
+        min_share_change=0,
+        false_discovery_rate=None,
+    )
+    assert guarded.changes[0].change_type is None
+    assert unguarded.changes[0].change_type == "strengthened"
+
+
+def test_fdr_filters_one_borderline_signal_among_many_tests() -> None:
+    early = [("s_border", 60, 200)] + [
+        (f"s_stable_{index}", 70, 200) for index in range(19)
+    ]
+    recent = [("s_border", 80, 200)] + [
+        (f"s_stable_{index}", 70, 200) for index in range(19)
+    ]
+    timeline = _timeline(
+        early=early,
+        recent=recent,
+        early_total=200,
+        recent_total=200,
+    )
+    without_fdr = diff_skill_profile(timeline, false_discovery_rate=None)
+    with_fdr = diff_skill_profile(timeline)
+    without_by_id = {change.skill_id: change for change in without_fdr.changes}
+    with_by_id = {change.skill_id: change for change in with_fdr.changes}
+    assert without_by_id["s_border"].change_type == "strengthened"
+    assert with_by_id["s_border"].change_type is None
+    assert "BH-FDR" in with_by_id["s_border"].note
 
 
 def test_added_skill_when_rare_then_emerging() -> None:
@@ -122,9 +220,7 @@ def test_empty_window_handled_without_error() -> None:
         job_version_id="v_j0",
         name="空岗位",
         field=FIELD,
-        early_skills=(
-            SkillShare("s_a", "s_a", posting_count=10, window_total=10),
-        ),
+        early_skills=(SkillShare("s_a", "s_a", posting_count=10, window_total=10),),
         recent_skills=(),
     )
     result = diff_skill_profile(timeline)
@@ -155,6 +251,9 @@ def test_pipeline_aggregates_metrics() -> None:
     assert DEFAULT_PRESENCE_SHARE == 0.15
     assert DEFAULT_EMERGENCE_SHARE == 0.05
     assert DEFAULT_Z_CRITICAL == 1.96
+    assert DEFAULT_MIN_WINDOW_POSTINGS == 30
+    assert DEFAULT_MIN_SHARE_CHANGE == 0.10
+    assert DEFAULT_FALSE_DISCOVERY_RATE == 0.05
 
 
 def test_note_text_mentions_type_for_changed_skills() -> None:
@@ -178,152 +277,26 @@ def test_note_text_mentions_type_for_changed_skills() -> None:
             assert labels[change.change_type] in change.note
 
 
-# —— 服务编排层：analyze -> latest -> approve（DB-free，用假仓储驱动) ——
-
-from datetime import date  # noqa: E402
-
-import asyncio  # noqa: E402
-
-from artifex.api.schemas.evolution import TimeWindow  # noqa: E402
-from artifex.evolution.service import JobEvolutionService  # noqa: E402
-from artifex.evolution.service_types import JobSkillWindowRecord  # noqa: E402
+# —— 安全边界：旧审批入口不得改写 JobVersion ——
 
 
-class _FakeEvolutionRepository:
-    def __init__(self, window: JobSkillWindowRecord) -> None:
-        self.window = window
-        self.latest = None
-        self.saved_runs: list = []
-        self.approve_returns = 7
+def test_legacy_approval_cannot_mutate_job_versions() -> None:
+    import asyncio
 
-    async def read_windows(self, **kwargs) -> JobSkillWindowRecord | None:
-        return self.window
+    import pytest
 
-    def to_timeline(self, window: JobSkillWindowRecord) -> JobSkillTimeline:
-        return JobSkillTimeline(
-            job_id=window.job_id,
-            job_version_id=window.job_id,
-            name=window.name,
-            field=window.field,
-            early_skills=tuple(
-                SkillShare(
-                    skill_id=sid,
-                    name=window.skill_names.get(sid, sid),
-                    posting_count=count,
-                    window_total=window.baseline_total,
-                )
-                for sid, count in sorted(window.baseline_counts.items())
-            ),
-            recent_skills=tuple(
-                SkillShare(
-                    skill_id=sid,
-                    name=window.skill_names.get(sid, sid),
-                    posting_count=count,
-                    window_total=window.current_total,
-                )
-                for sid, count in sorted(window.current_counts.items())
-            ),
+    from artifex.storage.postgres.evolution import JobEvolutionRepository
+
+    repository = JobEvolutionRepository(object())  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="legacy evolution approval is disabled"):
+        asyncio.run(
+            repository.approve(
+                job_id="job_1",
+                evolution_id="evol_1",
+                reviewer="reviewer",
+                approved_change_ids=["change_1"],
+                rejected_change_ids=[],
+                review_note=None,
+            )
         )
-
-    async def add_run(self, record) -> None:
-        self.saved_runs.append(record)
-        self.latest = record
-
-    async def flush(self) -> None:
-        return None
-
-    async def get_latest_run(self, *, job_id: str):
-        return self.latest
-
-    async def approve(self, **kwargs) -> int | None:
-        return self.approve_returns
-
-
-def _window(
-    *,
-    baseline_counts: dict[str, int],
-    current_counts: dict[str, int],
-    baseline_total: int,
-    current_total: int,
-) -> JobSkillWindowRecord:
-    skill_names = {sid: sid for sid in set(baseline_counts) | set(current_counts)}
-    return JobSkillWindowRecord(
-        job_id="j1",
-        name="Java开发工程师",
-        field="IT",
-        baseline_counts=baseline_counts,
-        baseline_total=baseline_total,
-        current_counts=current_counts,
-        current_total=current_total,
-        skill_names=skill_names,
-        baseline_evidence={sid: [f"b_{sid}"] for sid in baseline_counts},
-        current_evidence={sid: [f"c_{sid}"] for sid in current_counts},
-    )
-
-
-class _FakeSession:
-    info = {"artifex_workspace_id": "ws_1"}
-
-
-def _service(window: JobSkillWindowRecord) -> tuple[JobEvolutionService, _FakeEvolutionRepository]:
-    repo = _FakeEvolutionRepository(window)
-    service = JobEvolutionService(repo, _FakeSession())
-    return service, repo
-
-
-def test_service_analyze_maps_contract_change_with_source_and_confidence() -> None:
-    window = _window(
-        baseline_counts={"s_base": 100, "s_new": 0},
-        current_counts={"s_base": 110, "s_new": 160},
-        baseline_total=200,
-        current_total=200,
-    )
-    service, repo = _service(window)
-
-    async def _run():
-        return await service.analyze(
-            job_id="j1",
-            baseline_window=TimeWindow(start=date(2026, 3, 1), end=date(2026, 4, 30)),
-            current_window=TimeWindow(start=date(2026, 5, 1), end=date(2026, 7, 9)),
-            source_ids=[],
-            min_confidence=0.75,
-        )
-
-    result = asyncio.run(_run())
-    assert result is not None
-    assert result.evolution_id.startswith("evol_")
-    assert repo.saved_runs and repo.saved_runs[0].job_id == "j1"
-    run = repo.saved_runs[0]
-    assert run.status == "needs_review"
-    assert run.change_count >= 1
-    by_skill = {c.skill_id: c for c in run.changes}
-    added = by_skill.get("s_new")
-    assert added is not None and added.change_type == "added"
-    assert added.evidence_ids == ("c_s_new",)
-    assert 0 <= float(added.confidence) <= 1
-    assert float(added.confidence) > 0.9
-    assert "新增技能" in added.summary or "s_new" in added.summary
-
-
-def test_service_approve_returns_applied_version() -> None:
-    service, _repo = _service(
-        _window(
-            baseline_counts={"s_base": 100},
-            current_counts={"s_base": 110},
-            baseline_total=200,
-            current_total=200,
-        )
-    )
-
-    async def _run():
-        return await service.approve(
-            job_id="j1",
-            evolution_id="evol_x",
-            reviewer="reviewer_a",
-            approved_change_ids=["evc_1"],
-            rejected_change_ids=[],
-            review_note="ok",
-        )
-
-    version = asyncio.run(_run())
-    assert version == 7

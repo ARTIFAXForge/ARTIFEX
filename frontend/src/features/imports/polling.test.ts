@@ -6,6 +6,7 @@ import {
   canContinueTaskPolling,
   getTaskPollingDelay,
   hasActiveImportTasks,
+  isImportTaskActivelyProcessing,
   isActiveTaskStatus,
 } from './polling.ts'
 
@@ -16,7 +17,13 @@ function createTask(status: TaskStatus): ImportTaskSummary {
     task_type: 'import_job_postings',
     status,
     progress: 0,
+    origin: 'manual',
+    review_status: 'not_required',
+    discovery_run_id: null,
+    reviewed_by_actor_id: null,
+    reviewed_at: null,
     accepted_count: 1,
+    pending_count: 1,
     rejected_count: 0,
     processed_count: 0,
     failed_count: 0,
@@ -50,6 +57,24 @@ describe('task polling policy', () => {
       ]),
       false,
     )
+  })
+
+  it('does not poll a discovery batch that is waiting for a human decision', () => {
+    const reviewTask = {
+      ...createTask('pending'),
+      origin: 'discovery' as const,
+      review_status: 'pending' as const,
+    }
+
+    assert.equal(
+      isImportTaskActivelyProcessing('pending', 'pending'),
+      false,
+    )
+    assert.equal(
+      isImportTaskActivelyProcessing('pending', 'preparing'),
+      true,
+    )
+    assert.equal(hasActiveImportTasks([reviewTask]), false)
   })
 
   it('backs off failures and caps the delay', () => {

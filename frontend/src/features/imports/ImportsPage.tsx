@@ -7,9 +7,9 @@ import {
 } from 'react'
 import {
   ArrowLeft,
-  Database,
   Plus,
   RefreshCw,
+  Trash2,
   Workflow,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
@@ -20,7 +20,10 @@ import {
   ResourcePageHeader,
   ResourcePagination,
 } from '../../components/workspace/ResourceWorkspace'
-import { getAllDataSources } from '../data-sources/api'
+import {
+  getAllDataSources,
+  type DataSourceStatus,
+} from '../data-sources/api'
 import {
   buildDataSourceNameMap,
   resolveDataSourceName,
@@ -29,7 +32,9 @@ import {
 import { ImportJobPostingsForm } from './ImportJobPostingsForm'
 import { ImportTaskDetail } from './ImportTaskDetail'
 import {
+  clearImportTasks,
   getImportTasks,
+  type ImportReviewStatus,
   type ImportTaskPage,
   type TaskStatus,
 } from './api'
@@ -38,6 +43,7 @@ import {
   getTaskPollingDelay,
   hasActiveImportTasks,
 } from './polling'
+import './ImportsPage.css'
 
 const taskStatusLabels: Record<TaskStatus, string> = {
   pending: '等待处理',
@@ -55,6 +61,14 @@ const taskStatusOrder: TaskStatus[] = [
   'cancelled',
 ]
 
+const reviewStatusLabels: Record<ImportReviewStatus, string> = {
+  not_required: '无需确认',
+  pending: '待人工确认',
+  preparing: '正在准备导入',
+  approved: '已确认导入',
+  rejected: '已人工放弃',
+}
+
 type ImportTasksState =
   | { status: 'loading' }
   | { status: 'success'; data: ImportTaskPage }
@@ -68,7 +82,7 @@ type DataSourceCatalogState =
 type ImportSource = {
   source_id: string
   name: string
-  status: 'active' | 'inactive'
+  status: DataSourceStatus
 }
 
 type ImportsPageProps = {
@@ -80,7 +94,6 @@ type ImportsPageProps = {
    */
   canManage?: boolean
   onBackToDataSources?: () => void
-  onOpenDataSources?: () => void
   onTaskSelected?: (taskId: string) => void
   onTaskClosed?: () => void
 }
@@ -153,7 +166,6 @@ export function ImportsPage({
   initialTaskId,
   canManage = true,
   onBackToDataSources,
-  onOpenDataSources,
   onTaskSelected,
   onTaskClosed,
 }: ImportsPageProps) {
@@ -184,6 +196,10 @@ export function ImportsPage({
   const [pollingFailureCount, setPollingFailureCount] = useState(0)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [isComposerOpen, setIsComposerOpen] = useState(false)
+  const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
+  const [clearError, setClearError] = useState('')
+  const [clearFeedback, setClearFeedback] = useState('')
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
@@ -269,6 +285,16 @@ export function ImportsPage({
     () =>
       state.status === 'success' &&
       hasActiveImportTasks(state.data.items),
+    [state],
+  )
+  const pendingReviewCount = useMemo(
+    () =>
+      state.status === 'success'
+        ? state.data.items.filter(
+            (task) =>
+              task.origin === 'discovery' && task.review_status === 'pending',
+          ).length
+        : 0,
     [state],
   )
 
@@ -405,6 +431,29 @@ export function ImportsPage({
     )
   }
 
+  async function confirmClearHistory() {
+    const controller = new AbortController()
+    setIsClearing(true)
+    setClearError('')
+
+    try {
+      const result = await clearImportTasks(controller.signal)
+      setIsClearConfirmOpen(false)
+      setClearFeedback(
+        result.deleted_count > 0
+          ? `已清空 ${result.deleted_count} 条运行记录。`
+          : '当前没有可清空的运行记录。',
+      )
+      startForegroundRequest()
+      setPage(1)
+      setRequestVersion((version) => version + 1)
+    } catch (error: unknown) {
+      setClearError(getErrorMessage(error))
+    } finally {
+      setIsClearing(false)
+    }
+  }
+
   return (
     <section className="resource-page imports-page" aria-labelledby="imports-heading">
       <ResourcePageHeader
@@ -415,31 +464,48 @@ export function ImportsPage({
         context={source ? <>数据源 · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
         actions={
           source ? (
-            <button className="rw-button" type="button" onClick={onBackToDataSources}>
-              <ArrowLeft size={15} aria-hidden="true" />返回来源
+            <>
+              {canManage && (
+                <button
+                  className="rw-button rw-button--primary"
+                  type="button"
+                  onClick={() => setIsComposerOpen(true)}
+                >
+                  <Plus size={15} aria-hidden="true" />导入岗位
+                </button>
+              )}
+              <button className="rw-button" type="button" onClick={onBackToDataSources}>
+                <ArrowLeft size={15} aria-hidden="true" />返回来源
+              </button>
+            </>
+          ) : canManage ? (
+            <button
+              className="rw-button"
+              type="button"
+              onClick={() => {
+                setClearError('')
+                setIsClearConfirmOpen(true)
+              }}
+            >
+              <Trash2 size={15} aria-hidden="true" />清空运行记录
             </button>
-          ) : (
-            <button className="rw-button rw-button--primary" type="button" onClick={onOpenDataSources}>
-              <Database size={16} aria-hidden="true" />选择数据源
-            </button>
-          )
+          ) : undefined
         }
       />
 
-      {!source && (
+      {clearFeedback && (
         <ResourceFeedback
-          tone="notice"
-          title="导入必须从具体数据源发起"
-          action={<button className="rw-button" type="button" onClick={onOpenDataSources}>打开来源目录</button>}
+          tone="success"
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setClearFeedback('')}>知道了</button>}
         >
-          创建时系统会锁定来源编号；这里专注于监控跨来源运行，不提供自由创建入口。
+          {clearFeedback}
         </ResourceFeedback>
       )}
 
       <form className="rw-commandbar" onSubmit={handleFilterSubmit}>
         <div className="rw-commandbar__lead">
           <strong>运行视图</strong>
-          <span>{source ? `限定为 ${source.name}` : '按状态与来源编号精确定位'}</span>
+          {source && <span>限定为 {source.name}</span>}
         </div>
         <label className="rw-control" htmlFor="import-task-status-filter">
           <span>运行状态</span>
@@ -460,13 +526,24 @@ export function ImportsPage({
         </label>
         {!source && (
           <label className="rw-control rw-control--wide" htmlFor="import-task-source-filter">
-            <span>数据源编号</span>
-            <input
+            <span>数据源名称</span>
+            <select
               id="import-task-source-filter"
               value={sourceIdInput}
               onChange={(event) => setSourceIdInput(event.target.value)}
-              placeholder="例如 src_job_board_001"
-            />
+              disabled={dataSourceCatalog.status !== 'success'}
+            >
+              <option value="">
+                {dataSourceCatalog.status === 'loading'
+                  ? '正在加载数据源……'
+                  : dataSourceCatalog.status === 'error'
+                    ? '数据源名称暂不可用'
+                    : '全部数据源'}
+              </option>
+              {dataSourceCatalog.status === 'success' && dataSourceCatalog.data.map((item) => (
+                <option key={item.source_id} value={item.source_id}>{item.name}</option>
+              ))}
+            </select>
           </label>
         )}
         {!source && sourceIdFilter && (
@@ -482,7 +559,7 @@ export function ImportsPage({
             清除来源
           </button>
         )}
-        <button className="rw-button" type="submit">应用视图</button>
+        <button className="rw-button" type="submit">应用</button>
       </form>
 
       {!source && dataSourceCatalog.status === 'error' && (
@@ -491,7 +568,7 @@ export function ImportsPage({
           title="来源名称暂不可用"
           action={<button className="rw-button" type="button" onClick={reloadDataSourceCatalog}>重试目录</button>}
         >
-          {dataSourceCatalog.message}。运行数据仍按来源编号正常展示。
+          {dataSourceCatalog.message}。运行列表仍可正常展示。
         </ResourceFeedback>
       )}
 
@@ -515,6 +592,14 @@ export function ImportsPage({
 
       {state.status === 'success' && (
         <>
+          {pendingReviewCount > 0 && (
+            <ResourceFeedback
+              tone="notice"
+              title={`${pendingReviewCount} 个岗位发现批次等待人工确认`}
+            >
+              发现结果默认不会导入。打开批次后勾选需要的岗位，或明确放弃整批。
+            </ResourceFeedback>
+          )}
           {hasActiveTasks && (
             <ResourceFeedback
               tone="notice"
@@ -541,43 +626,58 @@ export function ImportsPage({
                     ? '创建一次真实导入，或调整运行状态。'
                     : '从数据源发起导入，或调整当前筛选条件。'
               }
-              action={canManage && source && source.status === 'active' ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsComposerOpen(true)}><Plus size={16} aria-hidden="true" />新建导入</button> : undefined}
             />
           ) : (
             <div className="rw-run-list" aria-label="导入运行列表">
               {state.data.items.map((task) => {
                 const progressPercent = getProgressPercent(task.progress)
+                const isDiscoveryTask = task.origin === 'discovery'
+                const isAwaitingReview =
+                  isDiscoveryTask && task.review_status === 'pending'
                 const sourceName = resolveDataSourceName(dataSourceNames, task.source_id)
                 const resolvedSourceName = sourceName ?? (
                   dataSourceCatalog.status === 'loading'
                     ? '来源名称加载中'
                     : dataSourceCatalog.status === 'error'
                       ? '来源目录不可用'
-                      : task.source_id
+                      : '未知数据源'
                 )
 
                 return (
                   <article className="rw-run-card" key={task.task_id}>
                     <div className="rw-run-card__identity">
-                      <strong>岗位 JD 导入</strong>
-                      <code title={task.task_id}>{task.task_id}</code>
+                      <strong>
+                        {isDiscoveryTask ? '岗位发现导入批次' : '岗位 JD 导入'}
+                      </strong>
                       <small>{resolvedSourceName} · {formatDateTime(task.updated_at)}</small>
+                      {task.message && <small>{task.message}</small>}
                     </div>
                     <div className="rw-run-card__state">
-                      <span className={`rw-pill rw-pill--${task.status}`}>{taskStatusLabels[task.status]}</span>
-                      <div className="rw-run-card__progress">
-                        <progress value={progressPercent} max={100}>{progressPercent}%</progress>
-                        <strong>{progressPercent}%</strong>
-                      </div>
+                      <span className={`rw-pill rw-pill--${task.status}`}>
+                        {isDiscoveryTask
+                          ? task.review_status === 'approved'
+                            ? taskStatusLabels[task.status]
+                            : reviewStatusLabels[task.review_status]
+                          : taskStatusLabels[task.status]}
+                      </span>
+                      {isAwaitingReview ? (
+                        <strong>默认导入 0 条</strong>
+                      ) : (
+                        <div className="rw-run-card__progress">
+                          <progress value={progressPercent} max={100}>{progressPercent}%</progress>
+                          <strong>{progressPercent}%</strong>
+                        </div>
+                      )}
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
-                      <div><dt>接收</dt><dd>{task.accepted_count}</dd></div>
+                      <div><dt>{isDiscoveryTask ? '已选' : '接收'}</dt><dd>{task.accepted_count}</dd></div>
+                      <div><dt>待处理</dt><dd>{task.pending_count}</dd></div>
                       <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
-                      <div><dt>拒绝</dt><dd>{task.rejected_count}</dd></div>
+                      <div><dt>{isDiscoveryTask ? '未选' : '拒绝'}</dt><dd>{task.rejected_count}</dd></div>
                       <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
                     </dl>
                     <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
-                      查看运行
+                      {isAwaitingReview ? '选择岗位' : '查看运行'}
                     </button>
                   </article>
                 )
@@ -608,7 +708,7 @@ export function ImportsPage({
         <ResourceDrawer
           eyebrow="New import"
           title="创建 JD 导入"
-          description={`来源已锁定为 ${source.name}，提交后会生成新的导入任务。`}
+          description={`来源已锁定为 ${source.name}，提交后将直接开始抽取。`}
           onClose={() => setIsComposerOpen(false)}
           className="rw-drawer--import"
         >
@@ -617,6 +717,28 @@ export function ImportsPage({
             source={source}
             onAccepted={handleImportAccepted}
           />
+        </ResourceDrawer>
+      )}
+
+      {!source && isClearConfirmOpen && (
+        <ResourceDrawer
+          eyebrow="Confirm action"
+          title="清空运行记录"
+          description="确认后，本页将不再展示当前工作区的导入运行历史。"
+          onClose={() => {
+            if (!isClearing) setIsClearConfirmOpen(false)
+          }}
+          className="rw-drawer--compact"
+        >
+          <div className="imports-clear-confirm">
+            {clearError && <p className="imports-clear-confirm__error" role="alert">清空失败：{clearError}</p>}
+            <footer>
+              <button className="rw-button" type="button" disabled={isClearing} onClick={() => setIsClearConfirmOpen(false)}>取消</button>
+              <button className="rw-button rw-button--primary" type="button" disabled={isClearing} onClick={() => { void confirmClearHistory() }}>
+                {isClearing ? '正在清空……' : '确认清空'}
+              </button>
+            </footer>
+          </div>
         </ResourceDrawer>
       )}
 
@@ -630,6 +752,7 @@ export function ImportsPage({
             reloadFirstPage()
             openTaskDetail(task.task_id)
           }}
+          onTaskUpdated={reloadFirstPage}
         />
       )}
     </section>

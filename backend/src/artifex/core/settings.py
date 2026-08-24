@@ -8,6 +8,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     SecretStr,
     field_validator,
     model_validator,
@@ -16,6 +17,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from artifex.core.auth_error_codes import AuthErrorCode
 from artifex.core.auth_methods import AuthMethod, parse_auth_methods
+from artifex.core.llm_config import (
+    LLMCatalog,
+    LLMConfigurationError,
+    LLMTokenCost,
+    load_llm_catalog,
+)
 from artifex.core.reasoning import ReasoningEffort
 
 
@@ -40,18 +47,46 @@ LogCompression = Literal[
     "tar.xz",
     "zip",
 ]
-LLMProfileName = Literal["default", "job", "resume", "agent"]
+LLMScenarioName = Literal[
+    "job_extraction",
+    "job_field_relabel",
+    "job_quality",
+    "resume_extraction",
+    "skill_pair_review",
+    "agent_planner",
+    "source_profile",
+    "job_status",
+    "evolution_context",
+    "agent_eval_judge",
+    "offline_skill_evaluation",
+    "offline_training_relabel",
+]
+LLM_SCENARIOS: tuple[LLMScenarioName, ...] = (
+    "job_extraction",
+    "job_field_relabel",
+    "job_quality",
+    "resume_extraction",
+    "skill_pair_review",
+    "agent_planner",
+    "source_profile",
+    "job_status",
+    "evolution_context",
+    "agent_eval_judge",
+    "offline_skill_evaluation",
+    "offline_training_relabel",
+)
 
 
 class LLMProfileSettings(BaseModel):
-    """Resolved settings for one business LLM profile.
-
-    ``Settings`` keeps the legacy ``llm_*`` fields as a compatibility fallback,
-    while role-specific environment variables override them per profile.
-    """
+    """Resolved immutable route for one explicit ARTIFEX LLM scenario."""
 
     model_config = ConfigDict(frozen=True)
 
+    profile_id: str = "direct"
+    provider_id: str = "unknown"
+    catalog_model_id: str = "unknown"
+    name: str = ""
+    api: str = "openai-completions"
     base_url: str
     api_key: SecretStr
     model: str
@@ -60,6 +95,12 @@ class LLMProfileSettings(BaseModel):
     temperature: float
     thinking_enabled: bool | None = None
     reasoning_effort: ReasoningEffort | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: dict[str, object] = Field(default_factory=dict)
+    cost: LLMTokenCost | None = None
+    context_window: int | None = Field(default=None, gt=0)
+    max_output_tokens: int | None = Field(default=None, gt=0)
+    variant_id: str | None = None
 
 
 class LoggingSettings(BaseSettings):
@@ -79,6 +120,8 @@ class LoggingSettings(BaseSettings):
 class Settings(BaseSettings):
     model_config = _SETTINGS_CONFIG
 
+    _llm_catalog: LLMCatalog = PrivateAttr()
+
     environment: str = Field(
         default="development",
         validation_alias="ARTIFEX_ENV",
@@ -86,40 +129,22 @@ class Settings(BaseSettings):
     embedded_workers_enabled: bool | None = None
     agent_worker_enabled: bool = False
 
-    llm_base_url: str
-    llm_api_key: SecretStr
-    llm_model: str
-    llm_timeout_seconds: float = 60.0
-    llm_max_retries: int = 2
-    llm_temperature: float = 0.0
-    llm_thinking_enabled: bool | None = None
-    llm_reasoning_effort: ReasoningEffort | None = None
-    # Role-specific overrides.  When omitted, the legacy llm_* value is used
-    # so existing deployments can migrate one role at a time.
-    job_llm_base_url: str | None = None
-    job_llm_api_key: SecretStr | None = None
-    job_llm_model: str | None = None
-    job_llm_timeout_seconds: float | None = Field(default=None, gt=0)
-    job_llm_max_retries: int | None = Field(default=None, ge=0)
-    job_llm_temperature: float | None = None
-    job_llm_thinking_enabled: bool | None = None
-    job_llm_reasoning_effort: ReasoningEffort | None = None
-    resume_llm_base_url: str | None = None
-    resume_llm_api_key: SecretStr | None = None
-    resume_llm_model: str | None = None
-    resume_llm_timeout_seconds: float | None = Field(default=None, gt=0)
-    resume_llm_max_retries: int | None = Field(default=None, ge=0)
-    resume_llm_temperature: float | None = None
-    resume_llm_thinking_enabled: bool | None = None
-    resume_llm_reasoning_effort: ReasoningEffort | None = None
-    agent_llm_base_url: str | None = None
-    agent_llm_api_key: SecretStr | None = None
-    agent_llm_model: str | None = None
-    agent_llm_timeout_seconds: float | None = Field(default=None, gt=0)
-    agent_llm_max_retries: int | None = Field(default=None, ge=0)
-    agent_llm_temperature: float | None = None
-    agent_llm_thinking_enabled: bool | None = None
-    agent_llm_reasoning_effort: ReasoningEffort | None = None
+    # Exactly one git-ignored JSON file holds all LLM provider/model details.
+    # Each environment only routes a concrete business scenario to one named
+    # profile (or a provider/model reference) from that catalogue.
+    llm_config_file: Path
+    llm_job_extraction_profile: str = Field(min_length=1)
+    llm_job_field_relabel_profile: str = Field(min_length=1)
+    llm_job_quality_profile: str = Field(min_length=1)
+    llm_resume_extraction_profile: str = Field(min_length=1)
+    llm_skill_pair_review_profile: str = Field(min_length=1)
+    llm_agent_planner_profile: str = Field(min_length=1)
+    llm_source_profile_profile: str = Field(min_length=1)
+    llm_job_status_profile: str = Field(min_length=1)
+    llm_evolution_context_profile: str = Field(min_length=1)
+    llm_agent_eval_judge_profile: str = Field(min_length=1)
+    llm_offline_skill_evaluation_profile: str = Field(min_length=1)
+    llm_offline_training_relabel_profile: str = Field(min_length=1)
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
     extraction_task_concurrency: int = Field(
@@ -165,6 +190,44 @@ class Settings(BaseSettings):
     )
     status_fetch_proxy_url: SecretStr | None = None
     status_fetch_allow_legacy_tls: bool = False
+    source_discovery_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    source_discovery_lease_seconds: float = Field(default=120.0, gt=0)
+    source_discovery_lease_renew_interval_seconds: float = Field(
+        default=30.0,
+        gt=0,
+    )
+    source_discovery_max_candidate_attempts: int = Field(default=5, ge=1, le=20)
+    source_discovery_retry_base_seconds: float = Field(default=30.0, gt=0)
+    source_discovery_import_check_seconds: float = Field(default=5.0, gt=0)
+    source_discovery_schedule_batch_size: int = Field(default=20, ge=1, le=200)
+    role_capability_web_supplement_enabled: bool = True
+    role_capability_supplement_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    role_capability_supplement_lease_seconds: float = Field(default=180.0, gt=0)
+    role_capability_supplement_lease_renew_interval_seconds: float = Field(
+        default=30.0, gt=0
+    )
+    role_capability_supplement_import_check_seconds: float = Field(default=5.0, gt=0)
+    role_capability_supplement_import_retry_base_seconds: float = Field(
+        default=60.0, gt=0
+    )
+    role_capability_supplement_import_max_retries: int = Field(default=3, ge=0, le=10)
+    role_capability_supplement_retry_base_seconds: float = Field(default=30.0, gt=0)
+    role_capability_supplement_max_attempts: int = Field(default=3, ge=1, le=10)
+    role_capability_supplement_queries_per_window: int = Field(default=3, ge=1, le=3)
+    role_capability_supplement_results_per_query: int = Field(default=10, ge=1, le=10)
+    role_capability_supplement_search_concurrency: int = Field(default=3, ge=1, le=6)
+    role_capability_supplement_max_crawls_per_run: int = Field(default=60, ge=1, le=60)
+    role_capability_supplement_max_corpus_replays_per_run: int = Field(
+        default=60, ge=0, le=60
+    )
+    role_capability_supplement_max_crawl4ai_fallbacks: int = Field(
+        default=6, ge=0, le=20
+    )
+    role_capability_supplement_fetch_concurrency: int = Field(default=8, ge=1, le=16)
+    role_capability_supplement_minimum_text_chars: int = Field(
+        default=300, ge=100, le=5000
+    )
+    role_capability_supplement_title_match_min: float = Field(default=0.55, ge=0, le=1)
     skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
     skill_resolution_event_batch_size: int = Field(
         default=1000,
@@ -227,10 +290,11 @@ class Settings(BaseSettings):
     agent_checkpoint_connect_timeout_seconds: float = Field(default=30.0, gt=0)
     agent_checkpoint_probe_timeout_seconds: float = Field(default=5.0, gt=0)
     agent_checkpoint_close_timeout_seconds: float = Field(default=5.0, gt=0)
-    # Shared WebSearchService / Agent Tool data-source configuration. Default
-    # offline keeps tests and local runs reproducible; duckduckgo opts into egress.
+    # Shared WebSearchService / Agent Tool data-source configuration.  The only
+    # online search provider is DuckDuckGo; ``offline`` remains available for
+    # deterministic tests and air-gapped deployments.
     agent_websearch_enabled: bool = True
-    agent_websearch_provider: Literal["offline", "duckduckgo"] = "offline"
+    agent_websearch_provider: Literal["offline", "duckduckgo"] = "duckduckgo"
     agent_websearch_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
     agent_websearch_duckduckgo_base_url: str = Field(
         default="https://html.duckduckgo.com/",
@@ -350,33 +414,6 @@ class Settings(BaseSettings):
     postgres_pool_timeout_seconds: float = Field(default=30.0, gt=0)
     postgres_pool_recycle_seconds: int = Field(default=1800, ge=1)
 
-    @model_validator(mode="before")
-    @classmethod
-    def populate_legacy_llm_fallback(cls, value: object) -> object:
-        """Allow a role-only configuration while preserving old validation.
-
-        The legacy fields remain required at the model boundary for backward
-        compatibility.  If a deployment provides only the new role-specific
-        variables, the JD profile seeds those legacy fields before Pydantic
-        validates them; every role still resolves its own explicit overrides.
-        """
-        if not isinstance(value, dict):
-            return value
-        values = dict(value)
-        for legacy_field, role_suffix in (
-            ("llm_base_url", "base_url"),
-            ("llm_api_key", "api_key"),
-            ("llm_model", "model"),
-        ):
-            if _has_configured_value(values.get(legacy_field)):
-                continue
-            for profile in ("job", "resume", "agent"):
-                candidate = values.get(f"{profile}_llm_{role_suffix}")
-                if _has_configured_value(candidate):
-                    values[legacy_field] = candidate
-                    break
-        return values
-
     @field_validator(
         "feishu_app_id",
         "feishu_app_secret",
@@ -407,6 +444,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_runtime_limits(self) -> "Settings":
+        try:
+            self._llm_catalog = load_llm_catalog(self.llm_config_file)
+            # Resolve every configured scene during startup.  A typo, a missing
+            # profile, or a missing model must never wait until a worker calls
+            # the provider hours later.
+            for scenario in LLM_SCENARIOS:
+                self.llm_profile(scenario)
+        except LLMConfigurationError as error:
+            raise ValueError(str(error)) from error
         if (
             self.extraction_lease_renew_interval_seconds
             >= self.extraction_lease_seconds
@@ -431,6 +477,22 @@ class Settings(BaseSettings):
                 "status_refresh_lease_renew_interval_seconds 必须小于 "
                 "status_refresh_lease_seconds"
             )
+        if (
+            self.source_discovery_lease_renew_interval_seconds
+            >= self.source_discovery_lease_seconds
+        ):
+            raise ValueError(
+                "source_discovery_lease_renew_interval_seconds 必须小于 "
+                "source_discovery_lease_seconds"
+            )
+        if (
+            self.role_capability_supplement_lease_renew_interval_seconds
+            >= self.role_capability_supplement_lease_seconds
+        ):
+            raise ValueError(
+                "role_capability_supplement_lease_renew_interval_seconds 必须小于 "
+                "role_capability_supplement_lease_seconds"
+            )
         if self.status_fetch_total_timeout_seconds < max(
             self.status_fetch_connect_timeout_seconds,
             self.status_fetch_read_timeout_seconds,
@@ -442,18 +504,14 @@ class Settings(BaseSettings):
             _validate_status_fetch_proxy_url(
                 self.status_fetch_proxy_url.get_secret_value()
             )
-        if (
-            self.agent_run_lease_renew_interval_seconds
-            >= self.agent_run_lease_seconds
-        ):
+        if self.agent_run_lease_renew_interval_seconds >= self.agent_run_lease_seconds:
             raise ValueError(
                 "agent_run_lease_renew_interval_seconds 必须小于 "
                 "agent_run_lease_seconds"
             )
         if self.agent_retry_max_seconds < self.agent_retry_base_seconds:
             raise ValueError(
-                "agent_retry_max_seconds 必须大于等于 "
-                "agent_retry_base_seconds"
+                "agent_retry_max_seconds 必须大于等于 agent_retry_base_seconds"
             )
         if self.agent_checkpoint_pool_max_size < self.agent_checkpoint_pool_min_size:
             raise ValueError(
@@ -528,56 +586,47 @@ class Settings(BaseSettings):
             self.auth_mode == "dev_auto_login"
             and self.environment.lower() != "development"
         ):
-            raise ValueError(
-                "auth_mode=dev_auto_login 仅允许在 development 环境启用"
-            )
+            raise ValueError("auth_mode=dev_auto_login 仅允许在 development 环境启用")
         if self.auth_cookie_secure is None:
             self.auth_cookie_secure = production
         elif production and not self.auth_cookie_secure:
             raise ValueError("生产环境必须启用 auth_cookie_secure")
         return self
 
-    def llm_profile(self, profile: LLMProfileName) -> LLMProfileSettings:
-        """Return the effective configuration for one LLM business role."""
-        if profile == "default":
-            prefix = None
-        else:
-            prefix = f"{profile}_llm"
+    @property
+    def llm_catalog(self) -> LLMCatalog:
+        """The validated single source of truth for LLM providers and models."""
+        return self._llm_catalog
 
-        def text_value(field: str, fallback: str) -> str:
-            if prefix is not None:
-                value = getattr(self, f"{prefix}_{field}")
-                if isinstance(value, str) and value.strip():
-                    return value
-            return fallback
-
-        def secret_value(field: str, fallback: SecretStr) -> SecretStr:
-            if prefix is not None:
-                value = getattr(self, f"{prefix}_{field}")
-                if _has_configured_value(value):
-                    return value
-            return fallback
-
-        def scalar_value(field: str, fallback: object) -> object:
-            if prefix is not None:
-                value = getattr(self, f"{prefix}_{field}")
-                if value is not None:
-                    return value
-            return fallback
-
+    def llm_profile(self, scenario: LLMScenarioName) -> LLMProfileSettings:
+        """Return the explicitly routed LLM configuration for one scene."""
+        profile_name = getattr(self, f"llm_{scenario}_profile")
+        try:
+            resolved = self._llm_catalog.resolve(profile_name)
+        except LLMConfigurationError as error:
+            raise ValueError(
+                f"LLM 场景 {scenario!r} 的 profile {profile_name!r} 无法解析: {error}"
+            ) from error
         return LLMProfileSettings(
-            base_url=text_value("base_url", self.llm_base_url),
-            api_key=secret_value("api_key", self.llm_api_key),
-            model=text_value("model", self.llm_model),
-            timeout_seconds=scalar_value("timeout_seconds", self.llm_timeout_seconds),
-            max_retries=scalar_value("max_retries", self.llm_max_retries),
-            temperature=scalar_value("temperature", self.llm_temperature),
-            thinking_enabled=scalar_value(
-                "thinking_enabled", self.llm_thinking_enabled
-            ),
-            reasoning_effort=scalar_value(
-                "reasoning_effort", self.llm_reasoning_effort
-            ),
+            profile_id=resolved.profile_id,
+            provider_id=resolved.provider_id,
+            catalog_model_id=resolved.catalog_model_id,
+            name=resolved.name,
+            api=resolved.api,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+            model=resolved.model,
+            timeout_seconds=resolved.timeout_seconds,
+            max_retries=resolved.max_retries,
+            temperature=resolved.temperature,
+            thinking_enabled=resolved.thinking_enabled,
+            reasoning_effort=resolved.reasoning_effort,
+            headers=resolved.headers,
+            body=resolved.body,
+            cost=resolved.cost,
+            context_window=resolved.context_window,
+            max_output_tokens=resolved.max_output_tokens,
+            variant_id=resolved.variant_id,
         )
 
     @property
@@ -635,9 +684,7 @@ def _validate_status_fetch_proxy_url(value: str) -> None:
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError(
-            "status_fetch_proxy_url 必须是本机回环 HTTP(S) 代理 URL"
-        )
+        raise ValueError("status_fetch_proxy_url 必须是本机回环 HTTP(S) 代理 URL")
     try:
         port = parsed.port
     except ValueError as error:
@@ -650,16 +697,15 @@ def _validate_status_fetch_proxy_url(value: str) -> None:
     try:
         address = ipaddress.ip_address(host)
     except ValueError as error:
-        raise ValueError(
-            "status_fetch_proxy_url 只允许本机回环代理"
-        ) from error
+        raise ValueError("status_fetch_proxy_url 只允许本机回环代理") from error
     if not address.is_loopback:
         raise ValueError("status_fetch_proxy_url 只允许本机回环代理")
 
 
 __all__ = [
     "AuthMode",
-    "LLMProfileName",
+    "LLMScenarioName",
+    "LLM_SCENARIOS",
     "LLMProfileSettings",
     "ReasoningEffort",
     "LoggingSettings",

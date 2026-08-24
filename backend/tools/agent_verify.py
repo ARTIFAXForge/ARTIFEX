@@ -105,8 +105,8 @@ def _checks() -> list[tuple[str, bool, str]]:
         record("p95 延迟", summary.latency_ms[1] == 500, f"p95={summary.latency_ms[1]}")
         record(
             "cost per accepted",
-            summary.accepted_count == 4 and summary.cost_per_accepted_usd is not None,
-            f"accepted={summary.accepted_count} cpa={summary.cost_per_accepted_usd}",
+            summary.accepted_count == 4 and summary.cost_per_accepted_rmb is not None,
+            f"accepted={summary.accepted_count} cpa={summary.cost_per_accepted_rmb}",
         )
 
     # --- 3. 放量：迁移、门禁、回退 ---
@@ -133,7 +133,7 @@ def _checks() -> list[tuple[str, bool, str]]:
                 r3_tool_registered=False,
             )
         ),
-        max_cost_per_accepted_usd=Decimal("1"),
+        max_cost_per_accepted_rmb=Decimal("1"),
         min_success_rate=0.85,  # 场景成功率 0.8 < 0.85，触发自动回退
     )
     state = WorkspaceRolloutState(

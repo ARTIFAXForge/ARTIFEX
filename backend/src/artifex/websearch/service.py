@@ -10,6 +10,7 @@ import html as html_module
 import re
 import ssl
 from time import monotonic
+from typing import Protocol
 from urllib.parse import urlsplit
 
 import httpx2
@@ -24,6 +25,7 @@ from artifex.websearch.fetcher import (
 from artifex.websearch.models import (
     CleanedWebPage,
     SearchResponse,
+    WebCrawlRequest,
     WebFetchError,
     WebFetchRequest,
     WebFetchResponse,
@@ -31,7 +33,10 @@ from artifex.websearch.models import (
     WebPageCleaningError,
     WebSearchProvider,
 )
-from artifex.websearch.providers import DuckDuckGoSearchProvider, OfflineSearchProvider
+from artifex.websearch.providers import (
+    DuckDuckGoSearchProvider,
+    OfflineSearchProvider,
+)
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
     normalize_http_url,
@@ -97,6 +102,18 @@ class _CacheEntry:
     size_bytes: int
 
 
+class BrowserPageCrawler(Protocol):
+    async def fetch(
+        self,
+        request: WebCrawlRequest,
+        *,
+        allowed_domains: tuple[str, ...],
+        blocked_domains: tuple[str, ...],
+    ) -> WebFetchResponse: ...
+
+    async def close(self) -> None: ...
+
+
 class WebSearchService:
     """Search public metadata and fetch bounded HTML pages.
 
@@ -115,6 +132,7 @@ class WebSearchService:
         client: httpx2.AsyncClient | None = None,
         owns_client: bool = False,
         resolver: AddressResolver | None = None,
+        browser_crawler: BrowserPageCrawler | None = None,
     ) -> None:
         self._config = config or WebSearchServiceConfig()
         self._provider = provider or OfflineSearchProvider()
@@ -150,6 +168,7 @@ class WebSearchService:
             allow_fake_ip_proxy=self._config.allow_fake_ip_proxy,
             fake_ip_cidrs=self._config.fake_ip_cidrs,
         )
+        self._browser_crawler = browser_crawler
         self._fetch_semaphore = asyncio.Semaphore(self._config.max_concurrent_fetches)
         self._cache: OrderedDict[str, _CacheEntry] = OrderedDict()
         self._cache_bytes = 0
@@ -166,6 +185,8 @@ class WebSearchService:
         if self._closed:
             return
         self._closed = True
+        if self._browser_crawler is not None:
+            await self._browser_crawler.close()
         if self._owns_client and self._client is not None:
             await self._client.aclose()
         close_provider = getattr(self._provider, "close", None)
@@ -217,6 +238,7 @@ class WebSearchService:
             provider=self._provider.name,
             truncated=output.truncated or len(output.results) > limit,
             notice=output.notice,
+            metadata=dict(output.metadata),
         )
 
     async def fetch_html(
@@ -293,6 +315,34 @@ class WebSearchService:
             return await self._page_fetcher.fetch(
                 replace(request, url=normalized),
                 validate_destination=validate_destination,
+            )
+
+    async def crawl_page(
+        self,
+        request: WebCrawlRequest,
+        *,
+        allowed_domains: Sequence[str] = (),
+        blocked_domains: Sequence[str] = (),
+    ) -> WebFetchResponse:
+        """Render one bounded page through Crawl4AI behind this safe facade."""
+
+        self._ensure_open()
+        allowed, blocked = _normalize_domain_filters(
+            allowed_domains,
+            blocked_domains,
+        )
+        normalized = normalize_http_url(request.url, preserve_fragment=True)
+        _enforce_domain_policy(normalized, allowed=allowed, blocked=blocked)
+        if self._browser_crawler is None:
+            raise WebFetchError(
+                "Crawl4AI browser crawler is not configured",
+                code="CRAWL4AI_NOT_CONFIGURED",
+            )
+        async with self._fetch_semaphore:
+            return await self._browser_crawler.fetch(
+                replace(request, url=normalized),
+                allowed_domains=allowed,
+                blocked_domains=blocked,
             )
 
     async def fetch_and_clean(
@@ -440,6 +490,15 @@ def build_web_search_service(
         )
     else:
         provider = OfflineSearchProvider()
+    from artifex.websearch.crawl4ai_adapter import Crawl4AIPageCrawler
+
+    browser_crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=config.fetch_timeout_seconds,
+        default_max_response_bytes=config.max_response_bytes,
+        allow_fake_ip_proxy=config.allow_fake_ip_proxy,
+        fake_ip_cidrs=config.fake_ip_cidrs,
+        proxy_url=proxy_url,
+    )
     return WebSearchService(
         provider,
         cleaner=cleaner,
@@ -447,6 +506,7 @@ def build_web_search_service(
         client=client,
         owns_client=True,
         resolver=page_resolver,
+        browser_crawler=browser_crawler,
     )
 
 
@@ -573,6 +633,7 @@ def _extract_title(value: str) -> str:
 
 
 __all__ = [
+    "BrowserPageCrawler",
     "WebSearchService",
     "WebSearchServiceConfig",
     "build_web_search_service",

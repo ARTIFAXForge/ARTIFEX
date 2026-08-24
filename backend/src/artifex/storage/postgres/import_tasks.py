@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,7 +18,9 @@ from artifex.models.data_source import DataSource
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
+    ImportReviewStatus,
     ImportTask,
+    ImportTaskOrigin,
     ImportTaskItem,
     RawJobPosting,
     TaskStatus,
@@ -25,6 +28,7 @@ from artifex.models.import_task import (
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.models.source_discovery import JobCandidate
 
 
 _TERMINAL_TASK_STATUSES = {
@@ -87,6 +91,13 @@ class ImportRerunItem:
     external_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class ImportReprocessablePosting:
+    raw_posting_id: str
+    source_id: str
+    external_id: str
+
+
 ImportTaskItemQualityScoresRecord = JobQualityScoreSummary
 
 
@@ -102,6 +113,10 @@ class ImportTaskItemRecord:
     created_at: datetime
     updated_at: datetime
     quality_scores: ImportTaskItemQualityScoresRecord | None = None
+    candidate_id: str | None = None
+    location: str | None = None
+    source_url: str | None = None
+    published_at: datetime | None = None
 
 
 class ImportTaskRepository:
@@ -180,7 +195,45 @@ class ImportTaskRepository:
         await self._session.flush()
 
     async def get(self, task_id: str) -> ImportTask | None:
-        return await self._session.get(ImportTask, task_id)
+        return await self._session.scalar(
+            select(ImportTask).where(
+                ImportTask.task_id == task_id,
+                ImportTask.deleted_at.is_(None),
+            )
+        )
+
+    async def soft_delete_all(self, *, deleted_at: datetime) -> int:
+        """Hide every visible run without interrupting background processing."""
+        result = await self._session.execute(
+            update(ImportTask)
+            .where(ImportTask.deleted_at.is_(None))
+            .values(deleted_at=deleted_at)
+        )
+        return int(result.rowcount or 0)
+
+    async def get_discovery_item_for_update(
+        self,
+        *,
+        task_id: str,
+        candidate_id: str,
+    ) -> tuple[ImportTask, ImportTaskItem] | None:
+        row = (
+            await self._session.execute(
+                select(ImportTask, ImportTaskItem)
+                .join(
+                    ImportTaskItem,
+                    ImportTaskItem.task_id == ImportTask.task_id,
+                )
+                .where(
+                    ImportTask.task_id == task_id,
+                    ImportTaskItem.candidate_id == candidate_id,
+                )
+                .with_for_update(of=(ImportTask, ImportTaskItem))
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return row[0], row[1]
 
     async def list_rerunnable_items(
         self,
@@ -214,6 +267,33 @@ class ImportTaskRepository:
             )
             for row in rows.all()
         ]
+
+    async def get_reprocessable_posting(
+        self,
+        raw_posting_id: str,
+    ) -> ImportReprocessablePosting | None:
+        row = (
+            await self._session.execute(
+                select(
+                    RawJobPosting.raw_posting_id,
+                    RawJobPosting.source_id,
+                    RawJobPosting.external_id,
+                )
+                .join(
+                    CleanedJobPosting,
+                    CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                )
+                .where(RawJobPosting.raw_posting_id == raw_posting_id)
+                .limit(1)
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return ImportReprocessablePosting(
+            raw_posting_id=str(row.raw_posting_id),
+            source_id=str(row.source_id),
+            external_id=str(row.external_id),
+        )
 
     async def list_items(
         self,
@@ -276,8 +356,20 @@ class ImportTaskRepository:
             select(
                 ImportTaskItem.item_id,
                 ImportTaskItem.raw_posting_id,
+                ImportTaskItem.candidate_id,
                 ImportTaskItem.external_id,
-                RawJobPosting.title,
+                func.coalesce(
+                    RawJobPosting.title,
+                    JobCandidate.observed_title,
+                ).label("title"),
+                func.coalesce(
+                    RawJobPosting.location,
+                    JobCandidate.observed_location,
+                ).label("location"),
+                func.coalesce(
+                    RawJobPosting.source_url,
+                    JobCandidate.observed_detail_url,
+                ).label("source_url"),
                 ImportTaskItem.status,
                 ImportTaskItem.error_code,
                 ImportTaskItem.error_message,
@@ -285,7 +377,10 @@ class ImportTaskRepository:
                 ImportTaskItem.updated_at,
                 latest_quality.c.evaluation_id,
                 latest_quality.c.evaluation_result,
-                RawJobPosting.published_at,
+                func.coalesce(
+                    RawJobPosting.published_at,
+                    JobCandidate.observed_date_posted,
+                ).label("published_at"),
                 RawJobPosting.collected_at,
                 DataSource.source_type,
                 latest_status.c.observation_id.label("status_observation_id"),
@@ -296,6 +391,10 @@ class ImportTaskRepository:
             .outerjoin(
                 RawJobPosting,
                 RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
+            )
+            .outerjoin(
+                JobCandidate,
+                JobCandidate.candidate_id == ImportTaskItem.candidate_id,
             )
             .outerjoin(DataSource, DataSource.source_id == RawJobPosting.source_id)
             .outerjoin(latest_quality, true())
@@ -310,8 +409,12 @@ class ImportTaskRepository:
                 ImportTaskItemRecord(
                     item_id=row.item_id,
                     raw_posting_id=row.raw_posting_id,
+                    candidate_id=row.candidate_id,
                     external_id=row.external_id,
                     title=row.title,
+                    location=row.location,
+                    source_url=row.source_url,
+                    published_at=row.published_at,
                     status=row.status,
                     error_code=row.error_code,
                     error_message=row.error_message,
@@ -334,13 +437,27 @@ class ImportTaskRepository:
         now: datetime,
         locked_until: datetime,
     ) -> ImportTaskClaim | None:
+        review_ready = or_(
+            and_(
+                ImportTask.origin == ImportTaskOrigin.MANUAL.value,
+                ImportTask.review_status == ImportReviewStatus.NOT_REQUIRED.value,
+            ),
+            and_(
+                ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+                ImportTask.review_status == ImportReviewStatus.APPROVED.value,
+            ),
+        )
         task = await self._session.scalar(
             select(ImportTask)
             .where(
                 or_(
-                    ImportTask.status == TaskStatus.PENDING.value,
+                    and_(
+                        ImportTask.status == TaskStatus.PENDING.value,
+                        review_ready,
+                    ),
                     and_(
                         ImportTask.status == TaskStatus.RUNNING.value,
+                        review_ready,
                         or_(
                             ImportTask.locked_until.is_(None),
                             ImportTask.locked_until <= now,
@@ -769,6 +886,15 @@ class ImportTaskRepository:
             raise LookupError("导入任务不存在")
         if task.status in _TERMINAL_TASK_STATUSES:
             return False
+        review_ready = (
+            task.origin == ImportTaskOrigin.MANUAL.value
+            and task.review_status == ImportReviewStatus.NOT_REQUIRED.value
+        ) or (
+            task.origin == ImportTaskOrigin.DISCOVERY.value
+            and task.review_status == ImportReviewStatus.APPROVED.value
+        )
+        if not review_ready:
+            return False
 
         processed_count = int(
             await self._session.scalar(
@@ -833,7 +959,7 @@ class ImportTaskRepository:
         status: str | None,
         source_id: str | None,
     ) -> tuple[list[ImportTask], int]:
-        filters = []
+        filters = [ImportTask.deleted_at.is_(None)]
         if status is not None:
             filters.append(ImportTask.status == status)
         if source_id is not None:
@@ -850,6 +976,28 @@ class ImportTaskRepository:
             .limit(page_size)
         )
         return list(result.all()), int(total or 0)
+
+    async def pending_item_counts(self, task_ids: Sequence[str]) -> dict[str, int]:
+        """Count items that are still waiting to start processing."""
+        if not task_ids:
+            return {}
+        rows = await self._session.execute(
+            select(ImportTaskItem.task_id, func.count())
+            .where(
+                ImportTaskItem.task_id.in_(task_ids),
+                ImportTaskItem.status.in_(
+                    (
+                        ImportItemStatus.PENDING_REVIEW.value,
+                        ImportItemStatus.ACCEPTED.value,
+                    )
+                ),
+            )
+            .group_by(ImportTaskItem.task_id)
+        )
+        return {
+            str(task_id): int(pending_count)
+            for task_id, pending_count in rows.all()
+        }
 
 
 def _quality_scores_record(

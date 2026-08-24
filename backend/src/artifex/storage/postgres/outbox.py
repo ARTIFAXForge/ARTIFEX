@@ -56,6 +56,24 @@ class OutboxRepository:
             payload={"job_id": job_id, "job_version_id": job_version_id},
         )
 
+    def enqueue_job_quality_scoring_requested(
+        self,
+        *,
+        job_id: str,
+        job_version_id: str,
+        revision_id: str,
+    ) -> OutboxEvent:
+        return self.enqueue(
+            event_type=OutboxEventType.JOB_QUALITY_SCORING_REQUESTED,
+            aggregate_type="job",
+            aggregate_id=job_id,
+            payload={
+                "job_id": job_id,
+                "job_version_id": job_version_id,
+                "revision_id": revision_id,
+            },
+        )
+
     def enqueue_extraction_revision_changed(
         self,
         *,

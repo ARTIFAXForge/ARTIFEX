@@ -11,29 +11,28 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 import tracemalloc
 from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-import sys
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.evaluate_paper_skill_match import (
+from tools.evaluate_paper_skill_match import (  # noqa: E402
     DEFAULT_MODEL,
     Progress,
     import_encoder,
     load_esco,
     load_jsonl_pairs,
-    read_env,
-    env_value,
     run_esco,
     translate_terms,
     classify_skill_pairs,
 )
+from artifex.core.settings import Settings  # noqa: E402
 
 
 DEFAULT_INPUT = ROOT.parent / "测试集" / "dev_input.jsonl"
@@ -89,11 +88,7 @@ def main() -> int:
     parser.add_argument("--model-path", type=Path, default=DEFAULT_MODEL)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--top-k", type=int, default=40)
-    parser.add_argument("--llm", action="store_true", help="make real DeepSeek translation and classification calls")
-    parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
-    parser.add_argument("--base-url", default="")
-    parser.add_argument("--api-key", default="")
-    parser.add_argument("--llm-model", default="")
+    parser.add_argument("--llm", action="store_true", help="make real configured LLM translation and classification calls")
     parser.add_argument("--llm-concurrency", type=int, default=2)
     parser.add_argument("--llm-retries", type=int, default=2)
     parser.add_argument("--output", type=Path, default=ROOT / "evaluation" / "skill_field_merge_cpu_benchmark.json")
@@ -112,12 +107,10 @@ def main() -> int:
     llm_timing: dict[str, float] = {}
     llm_stats: dict[str, object] = {}
     if args.llm:
-        env = read_env(args.env_file)
-        base_url = args.base_url or env_value(env, "ARTIFEX_LLM_BASE_URL", "https://api.deepseek.com")
-        api_key = args.api_key or env_value(env, "ARTIFEX_LLM_API_KEY")
-        model_name = args.llm_model or env_value(env, "ARTIFEX_LLM_MODEL", "deepseek-chat")
-        if not api_key:
-            raise RuntimeError(f"LLM API key is missing; checked {args.env_file}")
+        llm_profile = Settings().llm_profile("offline_skill_evaluation")
+        base_url = llm_profile.base_url
+        api_key = llm_profile.api_key.get_secret_value()
+        model_name = llm_profile.model
         translation_started = time.perf_counter()
         translations = asyncio.run(translate_terms(
             [term for case in cases for term in (case.left, case.right)],
@@ -180,29 +173,29 @@ def main() -> int:
             "python_tracemalloc_peak": python_peak,
         },
         "llm_usage_estimate": _estimate_llm_usage(rows, cases),
-        "note": "DeepSeek was not called; timing is local CPU E5 + ESCO retrieval only.",
+        "note": "LLM was not called; timing is local CPU E5 + ESCO retrieval only.",
     }
     if args.llm:
         relations: dict[str, int] = {}
         for row in result["rows"]:
             relation = str(row.get("llm_relation", "UNKNOWN"))
             relations[relation] = relations.get(relation, 0) + 1
-        benchmark["mode"] = "cpu_local_retrieval_plus_real_deepseek"
-        benchmark["timing_seconds"]["deepseek_translation"] = round(llm_timing["translation"], 4)
-        benchmark["timing_seconds"]["deepseek_classification"] = round(llm_timing["classification"], 4)
+        benchmark["mode"] = "cpu_local_retrieval_plus_configured_llm"
+        benchmark["timing_seconds"]["llm_translation"] = round(llm_timing["translation"], 4)
+        benchmark["timing_seconds"]["llm_classification"] = round(llm_timing["classification"], 4)
         benchmark["timing_seconds"]["total_end_to_end"] = round(
             load_seconds + llm_timing["translation"] + elapsed + llm_timing["classification"], 4
         )
-        benchmark["deepseek"] = {
+        benchmark["llm"] = {
             "base_url": base_url,
             "model": model_name,
             "concurrency": args.llm_concurrency,
             "retries": args.llm_retries,
             "stats": llm_stats,
             "relations": relations,
-            "note": "Real DeepSeek API calls were made; estimated token usage is reported separately.",
+            "note": "Real configured LLM calls were made; estimated token usage is reported separately.",
         }
-        benchmark["note"] = "Real DeepSeek calls were included in this benchmark."
+        benchmark["note"] = "Real configured LLM calls were included in this benchmark."
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(benchmark, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(benchmark, ensure_ascii=False, indent=2))

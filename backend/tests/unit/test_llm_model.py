@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 import pytest
 
 from artifex.core.reasoning import ReasoningEffort
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings
 from artifex.llm import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
@@ -52,22 +52,20 @@ def make_settings(
     base_url: str,
     model_name: str,
     **overrides: Any,
-) -> Settings:
+) -> LLMProfileSettings:
     values: dict[str, Any] = {
-        "_env_file": None,
-        "llm_base_url": base_url,
-        "llm_api_key": "secret-key",
-        "llm_model": model_name,
-        "llm_max_retries": 0,
-        "neo4j_user": "neo4j",
-        "neo4j_password": "neo4j-secret",
-        "neo4j_db": "neo4j",
-        "postgres_user": "artifex",
-        "postgres_password": "postgres-secret",
-        "postgres_db": "artifex",
+        "base_url": base_url,
+        "api_key": "secret-key",
+        "model": model_name,
+        "provider_id": detect_llm_backend(base_url),
+        "timeout_seconds": 60,
+        "max_retries": 0,
+        "temperature": 0,
     }
-    values.update(overrides)
-    return Settings(**values)
+    for key, value in overrides.items():
+        normalized = key.removeprefix("llm_")
+        values[normalized] = value
+    return LLMProfileSettings(**values)
 
 
 @pytest.mark.parametrize(
@@ -580,6 +578,15 @@ def test_build_llm_model_settings_maps_thinking_parameters(
             {
                 "temperature": 0.0,
                 "extra_body": {"reasoning": {"effort": "xhigh"}},
+            },
+        ),
+        (
+            "https://openrouter.ai/api/v1",
+            "stealth/ox-alpha",
+            ReasoningEffort.LOW,
+            {
+                "temperature": 0.0,
+                "extra_body": {"reasoning": {"effort": "low"}},
             },
         ),
         (

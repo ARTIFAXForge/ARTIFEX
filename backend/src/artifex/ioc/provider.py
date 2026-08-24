@@ -23,7 +23,9 @@ from artifex.cleaning import (
     RoutedDocumentConverter,
 )
 from artifex.discovery.service import EmergingRoleService
+from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.service import JobEvolutionService
+from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.panorama.service import PanoramaService
 from artifex.agent.control import (
     AgentRuntimeReadiness,
@@ -73,10 +75,15 @@ from artifex.identity.sso_providers import (
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
 from artifex.llm import (
-    LLM_AGENT_COMPONENT,
+    LLM_AGENT_PLANNER_COMPONENT,
     LLMCapacityLimiter,
-    LLM_JOB_COMPONENT,
-    LLM_RESUME_COMPONENT,
+    LLM_EVOLUTION_CONTEXT_COMPONENT,
+    LLM_JOB_EXTRACTION_COMPONENT,
+    LLM_JOB_QUALITY_COMPONENT,
+    LLM_JOB_STATUS_COMPONENT,
+    LLM_RESUME_EXTRACTION_COMPONENT,
+    LLM_SKILL_PAIR_REVIEW_COMPONENT,
+    LLM_SOURCE_PROFILE_COMPONENT,
     OpenAIEmbeddingProvider,
     StructuredLLMRuntime,
     build_llm_model_settings,
@@ -86,18 +93,25 @@ from artifex.llm import (
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.job_status import (
-    ExplicitPageStatusClassifier,
     JobStatusClassifier,
 )
+from artifex.ingestion.job_status_llm import AgentLLMPageStatusClassifier
 from artifex.ingestion.resume_service import ResumeService
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
+from artifex.ingestion.source_discovery.locator import JobLocatorService
+from artifex.ingestion.source_discovery.parser import CrawlExecutor
+from artifex.ingestion.source_discovery.profiler import SourceProfiler
+from artifex.ingestion.source_discovery.service import SourceDiscoveryService
+from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.matching import MatchingService
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
 from artifex.ontology.extraction_revision import ExtractionRevisionService
+from artifex.ontology.extraction_run_service import ExtractionRunQueryService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
@@ -125,7 +139,7 @@ from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
-from artifex.storage.postgres.evolution import JobEvolutionRepository
+from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.panorama import PanoramaRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
@@ -141,6 +155,7 @@ from artifex.storage.postgres.post_commit import (
     run_post_commit_callbacks,
 )
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
+from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
@@ -240,6 +255,26 @@ class AppProvider(Provider):
             await service.close()
 
     @provide(scope=Scope.APP)
+    def provide_crawl_executor(
+        self,
+        web_search: WebSearchService,
+    ) -> CrawlExecutor:
+        return CrawlExecutor(web_search)
+
+    @provide(scope=Scope.APP)
+    def provide_source_profiler(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SOURCE_PROFILE_COMPONENT),
+        ],
+        web_search: WebSearchService,
+        executor: CrawlExecutor,
+        settings: Settings,
+    ) -> SourceProfiler:
+        return SourceProfiler(llm_runtime, web_search, executor, settings)
+
+    @provide(scope=Scope.APP)
     def provide_resume_cleaning_service(
         self,
         document_converter: RoutedDocumentConverter,
@@ -274,8 +309,36 @@ class AppProvider(Provider):
             yield client
 
     @provide(scope=Scope.APP)
-    def provide_job_status_classifier(self) -> JobStatusClassifier:
-        return ExplicitPageStatusClassifier()
+    def provide_job_status_classifier(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_STATUS_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> JobStatusClassifier:
+        return AgentLLMPageStatusClassifier(
+            llm_runtime,
+            settings.llm_profile("job_status"),
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_evolution_context_classifier(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> EvolutionContextClassifier:
+        return EvolutionContextClassifier(
+            llm_runtime,
+            settings.llm_profile("evolution_context"),
+            llm_capacity_limiter,
+        )
 
     @provide(scope=Scope.APP)
     def provide_sso_provider_registry(
@@ -367,8 +430,9 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_agent_operation_query_service(
         self,
+        settings: Settings,
     ) -> AgentOperationQueryService:
-        return AgentOperationQueryService()
+        return AgentOperationQueryService(settings=settings)
 
     @provide(scope=Scope.APP)
     def provide_owner_bootstrap_service(
@@ -432,6 +496,13 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> ExtractionRepository:
         return ExtractionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_extraction_run_query_service(
+        self,
+        repository: ExtractionRepository,
+    ) -> ExtractionRunQueryService:
+        return ExtractionRunQueryService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_extraction_revision_service(
@@ -576,6 +647,13 @@ class AppProvider(Provider):
         return OutboxRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_source_discovery_repository(
+        self,
+        session: AsyncSession,
+    ) -> SourceDiscoveryRepository:
+        return SourceDiscoveryRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_agent_control_repository(
         self,
         session: AsyncSession,
@@ -633,16 +711,17 @@ class AppProvider(Provider):
     def provide_job_evolution_repository(
         self,
         session: AsyncSession,
-    ) -> JobEvolutionRepository:
-        return JobEvolutionRepository(session)
+    ) -> RoleCapabilityRepository:
+        return RoleCapabilityRepository(session)
 
     @provide(scope=Scope.REQUEST)
     def provide_job_evolution_service(
         self,
-        repository: JobEvolutionRepository,
+        repository: RoleCapabilityRepository,
         session: AsyncSession,
+        settings: Settings,
     ) -> JobEvolutionService:
-        return JobEvolutionService(repository, session)
+        return JobEvolutionService(repository, session, settings)
 
     @provide(scope=Scope.REQUEST)
     def provide_panorama_repository(
@@ -662,9 +741,37 @@ class AppProvider(Provider):
     def provide_data_source_service(
         self,
         repository: DataSourceRepository,
+        discovery_repository: SourceDiscoveryRepository,
+        outbox_repository: OutboxRepository,
         session: AsyncSession,
     ) -> DataSourceService:
-        return DataSourceService(repository, session)
+        return DataSourceService(
+            repository,
+            session,
+            discovery_repository,
+            outbox_repository,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_source_discovery_service(
+        self,
+        repository: SourceDiscoveryRepository,
+        outbox_repository: OutboxRepository,
+    ) -> SourceDiscoveryService:
+        return SourceDiscoveryService(repository, outbox_repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_locator_service(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        request: Request,
+    ) -> JobLocatorService:
+        return JobLocatorService(
+            session_factory,
+            web_search,
+            workspace_id=request.state.workspace_context.workspace_id,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_run_control_service(
@@ -674,7 +781,10 @@ class AppProvider(Provider):
         readiness: AgentRuntimeReadiness,
         settings: Settings,
     ) -> RunControlService:
-        reasoning_profile = model_reasoning_profile(settings, profile="agent")
+        reasoning_profile = model_reasoning_profile(
+            settings,
+            scenario="agent_planner",
+        )
         return RunControlService(
             repository,
             outbox_repository,
@@ -753,7 +863,9 @@ class AppProvider(Provider):
         resume_repository: ResumeRepository,
         session: AsyncSession,
     ) -> MatchingService:
-        return MatchingService(matching_repository, job_repository, resume_repository, session)
+        return MatchingService(
+            matching_repository, job_repository, resume_repository, session
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_recommendation_service(
@@ -822,7 +934,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_JOB_COMPONENT),
+            FromComponent(LLM_JOB_EXTRACTION_COMPONENT),
         ],
         settings: Settings,
     ) -> JobPostingExtractor:
@@ -833,7 +945,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_JOB_QUALITY_COMPONENT),
         ],
         settings: Settings,
     ) -> JobQualityEvaluator:
@@ -844,7 +956,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_RESUME_EXTRACTION_COMPONENT),
         ],
         settings: Settings,
     ) -> ResumeExtractor:
@@ -862,7 +974,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
         ],
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
@@ -906,6 +1018,23 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
+    def provide_job_quality_scoring_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        quality_evaluator: JobQualityEvaluator,
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+        embedding_index: JobContentEmbeddingIndex,
+    ) -> JobQualityScoringWorker:
+        return JobQualityScoringWorker(
+            session_factory,
+            quality_evaluator,
+            settings,
+            embedding_index=(embedding_index if settings.embedding_enabled else None),
+            llm_capacity_limiter=llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
     def provide_status_refresh_worker(
         self,
         session_factory: AsyncSessionFactory,
@@ -917,6 +1046,40 @@ class AppProvider(Provider):
             session_factory,
             web_search,
             classifier,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_source_discovery_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        profiler: SourceProfiler,
+        executor: CrawlExecutor,
+        web_search: WebSearchService,
+        cleaner: JobPostingCleaner,
+        settings: Settings,
+    ) -> SourceDiscoveryWorker:
+        return SourceDiscoveryWorker(
+            session_factory,
+            profiler,
+            executor,
+            web_search,
+            cleaner,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_role_capability_supplement_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        cleaner: JobPostingCleaner,
+        settings: Settings,
+    ) -> RoleCapabilitySupplementWorker:
+        return RoleCapabilitySupplementWorker(
+            session_factory,
+            web_search,
+            cleaner,
             settings,
         )
 
@@ -985,12 +1148,12 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_AGENT_PLANNER_COMPONENT),
         ],
         llm_capacity_limiter: LLMCapacityLimiter,
         settings: Settings,
     ) -> AgentTurnPlanner:
-        llm_config = settings.llm_profile("agent")
+        llm_config = settings.llm_profile("agent_planner")
         return StructuredAgentTurnPlanner(
             llm_runtime,
             llm_capacity_limiter,
@@ -1042,25 +1205,26 @@ class AppProvider(Provider):
             graph_runner,
             poll_interval=settings.agent_worker_poll_interval_seconds,
             recovery_interval=settings.agent_recovery_sweep_interval_seconds,
-            run_lease_duration=timedelta(
-                seconds=settings.agent_run_lease_seconds
-            ),
-            heartbeat_interval=(
-                settings.agent_run_lease_renew_interval_seconds
-            ),
+            run_lease_duration=timedelta(seconds=settings.agent_run_lease_seconds),
+            heartbeat_interval=(settings.agent_run_lease_renew_interval_seconds),
             max_recoveries=settings.agent_run_max_recoveries,
             retry_base_seconds=settings.agent_retry_base_seconds,
             retry_max_seconds=settings.agent_retry_max_seconds,
             failure_summary_generator=failure_summary_generator,
         )
 
-    @provide(scope=Scope.APP)
-    async def provide_llm_runtime(
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_EXTRACTION_COMPONENT),
+        ],
+    )
+    async def provide_job_extraction_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings)
-
+        runtime = create_llm_runtime(settings, scenario="job_extraction")
         try:
             yield runtime
         finally:
@@ -1070,14 +1234,14 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_JOB_COMPONENT),
+            FromComponent(LLM_JOB_QUALITY_COMPONENT),
         ],
     )
-    async def provide_job_llm_runtime(
+    async def provide_job_quality_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("job"))
+        runtime = create_llm_runtime(settings, scenario="job_quality")
         try:
             yield runtime
         finally:
@@ -1087,14 +1251,14 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_RESUME_EXTRACTION_COMPONENT),
         ],
     )
-    async def provide_resume_llm_runtime(
+    async def provide_resume_extraction_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("resume"))
+        runtime = create_llm_runtime(settings, scenario="resume_extraction")
         try:
             yield runtime
         finally:
@@ -1104,14 +1268,82 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
         ],
     )
-    async def provide_agent_llm_runtime(
+    async def provide_skill_pair_review_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("agent"))
+        runtime = create_llm_runtime(settings, scenario="skill_pair_review")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_PLANNER_COMPONENT),
+        ],
+    )
+    async def provide_agent_planner_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="agent_planner")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SOURCE_PROFILE_COMPONENT),
+        ],
+    )
+    async def provide_source_profile_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="source_profile")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_STATUS_COMPONENT),
+        ],
+    )
+    async def provide_job_status_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="job_status")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+    )
+    async def provide_evolution_context_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="evolution_context")
         try:
             yield runtime
         finally:
@@ -1215,17 +1447,37 @@ class AppProvider(Provider):
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        job_llm_runtime: Annotated[
+        job_extraction_llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_JOB_COMPONENT),
+            FromComponent(LLM_JOB_EXTRACTION_COMPONENT),
         ],
-        resume_llm_runtime: Annotated[
+        job_quality_llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_JOB_QUALITY_COMPONENT),
         ],
-        agent_llm_runtime: Annotated[
+        resume_extraction_llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_RESUME_EXTRACTION_COMPONENT),
+        ],
+        skill_pair_review_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
+        ],
+        agent_planner_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_PLANNER_COMPONENT),
+        ],
+        source_profile_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SOURCE_PROFILE_COMPONENT),
+        ],
+        job_status_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_STATUS_COMPONENT),
+        ],
+        evolution_context_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
         ],
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
@@ -1234,9 +1486,14 @@ class AppProvider(Provider):
         return HealthCheckService(
             session_factory=session_factory,
             llm_runtimes={
-                "agent": agent_llm_runtime,
-                "job": job_llm_runtime,
-                "resume": resume_llm_runtime,
+                "job_extraction": job_extraction_llm_runtime,
+                "job_quality": job_quality_llm_runtime,
+                "resume_extraction": resume_extraction_llm_runtime,
+                "skill_pair_review": skill_pair_review_llm_runtime,
+                "agent_planner": agent_planner_llm_runtime,
+                "source_profile": source_profile_llm_runtime,
+                "job_status": job_status_llm_runtime,
+                "evolution_context": evolution_context_llm_runtime,
             },
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,

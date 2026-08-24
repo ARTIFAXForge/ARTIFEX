@@ -1,42 +1,94 @@
 {
   "success": true,
   "data": {
-    "evolution_id": "evo_java_001",
-    "job_id": "job_java_backend_engineer",
-    "job_name": "Java 后端开发工程师",
+    "evolution_id": "evol_4f81208486534fd58368821d",
+    "job_id": "job_platform_engineer",
+    "job_name": "平台工程师",
     "baseline_window": {
       "start": "2026-03-01",
       "end": "2026-04-30"
     },
     "current_window": {
       "start": "2026-05-01",
-      "end": "2026-07-09"
+      "end": "2026-07-31"
     },
-    "changes": [
+    "analysis_version": "capability-evolution/2.0",
+    "profile_hash": "c91db79e650e343bf0fcbe8f63fbb67b3410f359d91abc1cb7f26515c3d9cfe4",
+    "ready": true,
+    "diagnostics": {
+      "ready": true,
+      "baseline_selected_count": 184,
+      "current_selected_count": 216,
+      "baseline_company_count": 61,
+      "current_company_count": 74,
+      "baseline_source_count": 3,
+      "current_source_count": 3,
+      "source_mix_overlap": 0.94,
+      "reason_codes": []
+    },
+    "events": [
       {
-        "change_id": "change_001",
-        "change_type": "added",
-        "skill_id": "skill_ai_integration",
-        "skill_name": "AI 应用集成",
-        "confidence": 0.82,
-        "summary": "近期 JD 中显著增加大模型接口接入和智能应用集成要求。",
-        "evidence_ids": ["ev_201", "ev_202"]
-      },
-      {
-        "change_id": "change_002",
-        "change_type": "strengthened",
-        "skill_id": "skill_cloud_native",
-        "skill_name": "云原生",
-        "confidence": 0.79,
-        "summary": "微服务、容器部署和可观测性要求出现频率上升。",
-        "evidence_ids": ["ev_203"]
+        "event_type": "ITEM_PROMOTED",
+        "item_type": "skill",
+        "item_id": "skill_kubernetes",
+        "name": "Kubernetes",
+        "before_requirement_level": "optional",
+        "after_requirement_level": "common",
+        "before_trend_state": "stable",
+        "after_trend_state": "emerging",
+        "scope": "exact_role",
+        "confidence": 0.96,
+        "reason_codes": []
       }
     ],
+    "candidates": [
+      {
+        "candidate_id": "capcand_6ff878b6f3b46ead00fd0e8dfd538160",
+        "item_type": "skill",
+        "item_id": "skill_kubernetes",
+        "name": "Kubernetes",
+        "requirement_level": "common",
+        "trend_state": "emerging",
+        "scope": "exact_role",
+        "confidence": 0.92,
+        "publishable": true,
+        "decision": "pending",
+        "details": {
+          "baseline": {"prevalence": 0.18, "company_support_count": 19},
+          "current": {"prevalence": 0.34, "company_support_count": 31},
+          "delta_pp": 0.16,
+          "change_confidence": 0.96,
+          "change_p_value": 0.04,
+          "change_significant": true,
+          "evidence_ids": ["ev_201", "ev_202"]
+        }
+      },
+      {
+        "candidate_id": "capcand_b69a155631374f61d6ebdbb40e43814f",
+        "item_type": "skill",
+        "item_id": "skill_ai",
+        "name": "AI",
+        "requirement_level": "excluded",
+        "trend_state": "emerging",
+        "scope": "context_only",
+        "confidence": 0.88,
+        "publishable": false,
+        "decision": "pending",
+        "details": {
+          "change_confidence": 0.99,
+          "change_p_value": 0.01,
+          "change_significant": true,
+          "reason_codes": ["generic_context_blocked"],
+          "context": {"context_type": "BUSINESS_CONTEXT"}
+        }
+      }
+    ],
+    "applied_profile_version_id": null,
     "status": "needs_review"
   },
   "error": null,
   "meta": {
     "request_id": "req_mock_evolution_001",
-    "timestamp": "2026-07-09T10:30:00+08:00"
+    "timestamp": "2026-08-24T10:30:00+08:00"
   }
 }

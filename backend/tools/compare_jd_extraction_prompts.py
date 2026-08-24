@@ -239,7 +239,7 @@ async def run(args: argparse.Namespace) -> int:
     settings = Settings()
     engine = create_postgres_engine(settings)
     session_factory = create_postgres_session_factory(engine, workspace_id=args.workspace_id)
-    runtime = create_llm_runtime(settings)
+    runtime = create_llm_runtime(settings, scenario="job_extraction")
     try:
         async with session_factory() as session:
             field_rows = await OccupationFieldRepository(session).list_published()

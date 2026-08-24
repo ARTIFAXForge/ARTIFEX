@@ -15,24 +15,29 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.imports import (
+    clear_import_tasks,
     get_import_task,
     import_job_postings,
     list_import_task_items,
     list_import_tasks,
+    review_discovery_import_task,
     rerun_import_task,
     retry_failed_import_task,
 )
 from artifex.api.schemas.data_source import (
     ImportJobPostingsRequest,
     RawJobPostingInput,
+    ReviewDiscoveryImportTaskRequest,
 )
 from artifex.cleaning import JobPostingCleaner
 from artifex.ingestion.import_service import (
     ImportAcceptedResult,
     ImportConflictError,
+    DiscoveryImportPreparationError,
     ImportJobPostingsCommand,
     ImportService,
     ImportTaskItemPageResult,
+    ImportTaskClearResult,
     ImportTaskItemResult,
     ImportTaskPageResult,
     ImportTaskResult,
@@ -42,20 +47,25 @@ from artifex.ingestion.import_service import (
     RawJobPostingCommand,
     SourceNotFoundError,
 )
+from artifex.ingestion.source_discovery.service import SourceDiscoveryService
 from artifex.main import create_app
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
+    ImportTaskOrigin,
     RawJobPosting,
     TaskStatus,
 )
 from artifex.storage.postgres.import_tasks import (
+    ImportReprocessablePosting,
     ImportRerunItem,
     ImportTaskItemRecord,
     ImportTaskRepository,
 )
+from artifex.storage.postgres.source_discovery import DiscoveryImportReviewOutcome
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -137,6 +147,43 @@ def test_import_requests_reject_unknown_fields(
         model.model_validate(payload)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"decision": "approve", "selected_item_ids": []},
+        {"decision": "reject", "selected_item_ids": [1]},
+        {"decision": "approve", "selected_item_ids": [1, 1]},
+    ],
+)
+def test_discovery_import_review_request_rejects_unsafe_selections(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        ReviewDiscoveryImportTaskRequest.model_validate(payload)
+
+
+def test_discovery_import_review_request_accepts_partial_or_whole_rejection() -> None:
+    approved = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "approve", "selected_item_ids": [3, 8]}
+    )
+    rejected = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "reject"}
+    )
+
+    assert approved.selected_item_ids == [3, 8]
+    assert rejected.selected_item_ids == []
+
+
+def test_discovery_import_review_request_has_no_fifty_item_limit() -> None:
+    selected_item_ids = list(range(1, 52))
+
+    approved = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "approve", "selected_item_ids": selected_item_ids}
+    )
+
+    assert approved.selected_item_ids == selected_item_ids
+
+
 def make_import_task(**overrides: object) -> ImportTask:
     now = datetime.now(UTC)
     values = {
@@ -173,6 +220,10 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert result.status == "pending"
     assert result.accepted_count == 1
     assert result.rejected_count == 2
+    task = repository.add_task.call_args.args[0]
+    assert task.origin == ImportTaskOrigin.MANUAL.value
+    assert task.review_status == ImportReviewStatus.NOT_REQUIRED.value
+    assert task.message == "岗位数据已完成清洗，已进入结构化抽取队列"
     raw_postings = repository.add_raw_postings.call_args.args[0]
     cleaned_postings = repository.add_cleaned_postings.call_args.args[0]
     task_items = repository.add_task_items.call_args.args[0]
@@ -208,6 +259,128 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
         "add_task_items",
         "flush",
     ]
+
+
+def test_service_stages_selected_discovery_candidate_in_existing_task() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    task = make_import_task(
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PREPARING.value,
+        discovery_run_id="crawl_001",
+    )
+    item = ImportTaskItem(
+        task_id=task.task_id,
+        candidate_id="candidate_001",
+        external_id="source:external:001",
+        status=ImportItemStatus.PENDING_REVIEW.value,
+    )
+    repository.get_discovery_item_for_update = AsyncMock(return_value=(task, item))
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.lock_content_hashes = AsyncMock()
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(
+        return_value={}
+    )
+    repository.flush = AsyncMock()
+
+    raw_posting_id = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).stage_discovered_candidate_in_transaction(
+            task_id=task.task_id,
+            candidate_id="candidate_001",
+            command=RawJobPostingCommand(
+                external_id=item.external_id,
+                title="AI 工程师",
+                company=None,
+                location="上海",
+                raw_text="AI 工程师\n负责构建可靠的人工智能平台和数据处理流程。",
+                url="https://jobs.example.com/001",
+                published_at=None,
+            ),
+        )
+    )
+
+    assert raw_posting_id.startswith("raw_job_")
+    assert item.raw_posting_id == raw_posting_id
+    assert item.status == ImportItemStatus.ACCEPTED.value
+    repository.add_task.assert_not_called()
+    assert repository.add_raw_postings.call_args.args[0][0].external_id == item.external_id
+    assert repository.flush.await_count == 3
+
+
+def test_service_refuses_to_stage_unapproved_discovery_candidate() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    task = make_import_task(
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        discovery_run_id="crawl_001",
+    )
+    item = ImportTaskItem(
+        task_id=task.task_id,
+        candidate_id="candidate_001",
+        external_id="source:external:001",
+        status=ImportItemStatus.PENDING_REVIEW.value,
+    )
+    repository.get_discovery_item_for_update = AsyncMock(return_value=(task, item))
+
+    with pytest.raises(
+        DiscoveryImportPreparationError,
+        match="当前不能准备导入",
+    ):
+        asyncio.run(
+            ImportService(
+                repository, session, JobPostingCleaner()
+            ).stage_discovered_candidate_in_transaction(
+                task_id=task.task_id,
+                candidate_id="candidate_001",
+                command=RawJobPostingCommand(
+                    external_id=item.external_id,
+                    title="AI 工程师",
+                    company=None,
+                    location=None,
+                    raw_text="足够长的岗位详情文本用于验证默认不能导入。",
+                    url=None,
+                    published_at=None,
+                ),
+            )
+        )
+
+    repository.add_raw_postings.assert_not_called()
+
+
+def test_service_reprocesses_exactly_one_existing_raw_posting() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get_reprocessable_posting = AsyncMock(
+        return_value=ImportReprocessablePosting(
+            raw_posting_id="raw_job_existing",
+            source_id="src_existing",
+            external_id="external_existing",
+        )
+    )
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        ImportService(
+            repository,
+            session,
+            JobPostingCleaner(),
+        ).reprocess_raw_posting_in_transaction(
+            "raw_job_existing",
+            reason="target cohort",
+        )
+    )
+
+    assert result.accepted_count == 1
+    task = repository.add_task.call_args.args[0]
+    item = repository.add_task_items.call_args.args[0][0]
+    assert task.source_id == "src_existing"
+    assert item.raw_posting_id == "raw_job_existing"
+    assert item.external_id == "external_existing"
+    assert item.status == ImportItemStatus.ACCEPTED.value
+    assert repository.flush.await_count == 2
 
 
 def test_service_rejects_duplicate_cleaned_content_without_reprocessing() -> None:
@@ -370,8 +543,49 @@ def test_repository_lists_filtered_import_tasks() -> None:
     page_query = session.scalars.await_args.args[0]
     assert "import_tasks.status" in str(count_query)
     assert "import_tasks.source_id" in str(count_query)
+    assert "import_tasks.deleted_at IS NULL" in str(count_query)
+    assert "import_tasks.deleted_at IS NULL" in str(page_query)
     assert page_query._offset_clause.value == 1
     assert page_query._limit_clause.value == 1
+
+
+def test_repository_counts_items_waiting_to_start() -> None:
+    session = MagicMock(spec=AsyncSession)
+    result = MagicMock()
+    result.all.return_value = [
+        ("task_import_001", 3),
+        ("task_import_002", 1),
+    ]
+    session.execute = AsyncMock(return_value=result)
+
+    counts = asyncio.run(
+        ImportTaskRepository(session).pending_item_counts(
+            ["task_import_001", "task_import_002"]
+        )
+    )
+
+    assert counts == {"task_import_001": 3, "task_import_002": 1}
+    query = session.execute.await_args.args[0]
+    assert "import_task_items.status" in str(query)
+    assert "GROUP BY import_task_items.task_id" in str(query)
+
+
+def test_repository_soft_deletes_only_visible_import_tasks() -> None:
+    deleted_at = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
+    session = MagicMock(spec=AsyncSession)
+    result = MagicMock(rowcount=4)
+    session.execute = AsyncMock(return_value=result)
+
+    deleted_count = asyncio.run(
+        ImportTaskRepository(session).soft_delete_all(deleted_at=deleted_at)
+    )
+
+    assert deleted_count == 4
+    statement = session.execute.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "UPDATE import_tasks" in compiled
+    assert "import_tasks.deleted_at IS NULL" in compiled
+    assert "deleted_at='2026-08-24 09:30:00+00:00'" in compiled
 
 
 def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
@@ -397,6 +611,27 @@ def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
     assert "import_task_items.task_id" in query
 
 
+def test_import_worker_claim_excludes_tasks_waiting_for_review() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=None)
+
+    claim = asyncio.run(
+        ImportTaskRepository(session).claim_next_task(
+            worker_id="import-worker-1",
+            now=datetime.now(UTC),
+            locked_until=datetime.now(UTC),
+        )
+    )
+
+    assert claim is None
+    statement = session.scalar.await_args.args[0]
+    sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "import_tasks.origin = 'manual'" in sql
+    assert "import_tasks.review_status = 'not_required'" in sql
+    assert "import_tasks.origin = 'discovery'" in sql
+    assert "import_tasks.review_status = 'approved'" in sql
+
+
 def test_repository_lists_failed_import_items_with_error_details() -> None:
     now = datetime.now(UTC)
     session = MagicMock(spec=AsyncSession)
@@ -406,8 +641,12 @@ def test_repository_lists_failed_import_items_with_error_details() -> None:
         MagicMock(
             item_id=31,
             raw_posting_id="raw_job_031",
+            candidate_id=None,
             external_id="job_031",
             title="PDK 经理",
+            location=None,
+            source_url=None,
+            published_at=None,
             status=ImportItemStatus.FAILED.value,
             error_code="LLM_EXTRACTION_FAILED",
             error_message="模型输出超过最大重试次数",
@@ -455,6 +694,9 @@ def test_service_lists_import_task_page() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=ImportTaskRepository)
     repository.list = AsyncMock(return_value=([make_import_task()], 3))
+    repository.pending_item_counts = AsyncMock(
+        return_value={"task_import_001": 1}
+    )
 
     result = asyncio.run(
         ImportService(repository, session, JobPostingCleaner()).list_tasks(
@@ -469,11 +711,29 @@ def test_service_lists_import_task_page() -> None:
     assert result.has_next is True
     assert result.items[0].source_id == "src_test_001"
     assert result.items[0].accepted_count == 1
+    assert result.items[0].pending_count == 1
     repository.list.assert_awaited_once_with(
         page=1,
         page_size=2,
         status="pending",
         source_id="src_test_001",
+    )
+    repository.pending_item_counts.assert_awaited_once_with(["task_import_001"])
+
+
+def test_service_soft_deletes_import_task_history() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.soft_delete_all = AsyncMock(return_value=5)
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).clear_task_history()
+    )
+
+    assert result.deleted_count == 5
+    assert result.deleted_at.tzinfo is UTC
+    repository.soft_delete_all.assert_awaited_once_with(
+        deleted_at=result.deleted_at,
     )
 
 
@@ -528,7 +788,8 @@ def test_service_reruns_terminal_task_without_modifying_source() -> None:
     assert new_task.task_id == result.task_id
     assert new_task.source_id == source_task.source_id
     assert new_task.progress == 0
-    assert source_task.task_id in new_task.message
+    assert source_task.task_id not in new_task.message
+    assert "历史运行" in new_task.message
     new_items = repository.add_task_items.call_args.args[0]
     assert {item.task_id for item in new_items} == {result.task_id}
     assert {item.raw_posting_id for item in new_items} == {
@@ -573,7 +834,8 @@ def test_service_retries_only_failed_items_without_modifying_source() -> None:
         status=ImportItemStatus.FAILED.value,
     )
     new_task = repository.add_task.call_args.args[0]
-    assert source_task.task_id in new_task.message
+    assert source_task.task_id not in new_task.message
+    assert "历史运行" in new_task.message
     assert "仅重试失败条目" in new_task.message
     new_items = repository.add_task_items.call_args.args[0]
     assert [(item.raw_posting_id, item.status) for item in new_items] == [
@@ -768,6 +1030,7 @@ def test_list_import_tasks_endpoint_returns_pagination() -> None:
                     status=task.status,
                     progress=float(task.progress),
                     accepted_count=task.accepted_count,
+                    pending_count=1,
                     rejected_count=task.rejected_count,
                     processed_count=task.processed_count,
                     failed_count=task.failed_count,
@@ -797,6 +1060,27 @@ def test_list_import_tasks_endpoint_returns_pagination() -> None:
     assert result["data"]["total"] == 1
     assert result["data"]["items"][0]["task_id"] == "task_import_001"
     assert result["data"]["items"][0]["source_id"] == "src_test_001"
+    assert result["data"]["items"][0]["pending_count"] == 1
+
+
+def test_clear_import_tasks_endpoint_returns_soft_delete_summary() -> None:
+    deleted_at = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
+    service = MagicMock(spec=ImportService)
+    service.clear_task_history = AsyncMock(
+        return_value=ImportTaskClearResult(
+            deleted_count=3,
+            deleted_at=deleted_at,
+        )
+    )
+
+    result = asyncio.run(clear_import_tasks(service))
+
+    assert result["success"] is True
+    assert result["data"] == {
+        "deleted_count": 3,
+        "deleted_at": "2026-08-24T09:30:00Z",
+    }
+    service.clear_task_history.assert_awaited_once_with()
 
 
 def test_list_import_task_items_endpoint_returns_failure_details() -> None:
@@ -838,8 +1122,12 @@ def test_list_import_task_items_endpoint_returns_failure_details() -> None:
     assert result["data"]["items"][0] == {
         "item_id": 31,
         "raw_posting_id": "raw_job_031",
+        "candidate_id": None,
         "external_id": "job_031",
         "title": "PDK 经理",
+        "location": None,
+        "source_url": None,
+        "published_at": None,
         "status": "failed",
         "error_code": "LLM_EXTRACTION_FAILED",
         "error_message": "模型输出超过最大重试次数",
@@ -874,6 +1162,44 @@ def test_list_import_task_items_endpoint_returns_404_when_task_is_missing() -> N
     assert isinstance(result, JSONResponse)
     assert result.status_code == 404
     assert json.loads(result.body)["error"]["code"] == "IMPORT_TASK_NOT_FOUND"
+
+
+def test_review_discovery_import_endpoint_forwards_selected_items_and_actor() -> None:
+    now = datetime.now(UTC)
+    service = MagicMock(spec=SourceDiscoveryService)
+    service.review_import_task = AsyncMock(
+        return_value=DiscoveryImportReviewOutcome(
+            task_id="task_discovery_1",
+            status=TaskStatus.PENDING.value,
+            review_status=ImportReviewStatus.PREPARING.value,
+            selected_count=2,
+            rejected_count=1,
+            reviewed_at=now,
+            reviewed_by_actor_id="actor_admin",
+        )
+    )
+    request = MagicMock()
+    request.state.principal.actor_id = "actor_admin"
+    payload = ReviewDiscoveryImportTaskRequest(
+        decision="approve",
+        selected_item_ids=[2, 3],
+    )
+
+    result = asyncio.run(
+        review_discovery_import_task(
+            "task_discovery_1",
+            payload,
+            request,
+            service,
+        )
+    )
+
+    assert result["success"] is True
+    assert result["data"]["selected_count"] == 2
+    command = service.review_import_task.await_args.args[0]
+    assert command.task_id == "task_discovery_1"
+    assert command.selected_item_ids == (2, 3)
+    assert command.actor_id == "actor_admin"
 
 
 def test_import_endpoint_returns_404_for_unknown_source() -> None:
@@ -1064,6 +1390,7 @@ def test_unauthenticated_import_items_are_rejected_before_validation() -> None:
 def test_import_openapi_matches_contract_response_models() -> None:
     schema = create_app().openapi()
     list_operation = schema["paths"]["/api/v1/imports"]["get"]
+    clear_operation = schema["paths"]["/api/v1/imports"]["delete"]
     create_operation = schema["paths"]["/api/v1/imports/job-postings"]["post"]
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
     items_operation = schema["paths"]["/api/v1/imports/{task_id}/items"]["get"]
@@ -1081,6 +1408,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert list_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskListResponse"}
+    assert clear_operation["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskClearResponse"}
     assert rerun_operation["responses"]["202"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
@@ -1091,6 +1421,7 @@ def test_import_openapi_matches_contract_response_models() -> None:
         "application/json"
     ]["schema"] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
     assert "422" not in list_operation["responses"]
+    assert "422" not in clear_operation["responses"]
     assert "422" not in create_operation["responses"]
     assert "422" not in get_operation["responses"]
     assert "422" not in rerun_operation["responses"]
@@ -1100,10 +1431,38 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert schema["components"]["schemas"]["ImportItemStatus"]["enum"] == (
         expected_item_statuses
     )
+    runtime_schemas = schema["components"]["schemas"]
+    runtime_summary = runtime_schemas["ImportTaskSummary"]
+    runtime_review_request = runtime_schemas["ReviewDiscoveryImportTaskRequest"]
+    runtime_review_result = runtime_schemas["ImportTaskReviewResult"]
+    assert "pending_count" in runtime_summary["required"]
+    assert "pending_count" in runtime_summary["properties"]
+    assert "maxItems" not in runtime_review_request["properties"][
+        "selected_item_ids"
+    ]
+    assert "maximum" not in runtime_review_result["properties"]["selected_count"]
+    assert "maximum" not in runtime_review_result["properties"]["rejected_count"]
 
     static_schema = yaml.safe_load(
         (ROOT / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
     )
+    static_schemas = static_schema["components"]["schemas"]
+    static_summary = static_schemas["ImportTaskSummary"]
+    static_review_request = static_schemas["ReviewDiscoveryImportTaskRequest"]
+    static_review_result = static_schemas["ImportTaskReviewResult"]
+    assert "pending_count" in static_summary["required"]
+    assert "pending_count" in static_summary["properties"]
+    assert "maxItems" not in static_review_request["properties"][
+        "selected_item_ids"
+    ]
+    assert "maximum" not in static_review_result["properties"]["selected_count"]
+    assert "maximum" not in static_review_result["properties"]["rejected_count"]
+    static_clear = static_schema["paths"]["/imports"]["delete"]
+    assert static_clear["operationId"] == "clearImportTasks"
+    assert set(static_clear["responses"]) == {"200"}
+    assert static_clear["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskClearResponse"}
     static_rerun = static_schema["paths"]["/imports/{task_id}/rerun"]["post"]
     assert static_rerun["operationId"] == "rerunImportTask"
     assert set(static_rerun["responses"]) == {"202", "404", "409"}
