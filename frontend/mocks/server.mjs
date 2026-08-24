@@ -175,6 +175,16 @@ const jobDetails = new Map([[jobDetailExample.data.job_id, {
 }]] )
 
 const extractionRevisions = new Map()
+const extractionRevisionHistory = new Map()
+
+function storeExtractionRevision(jobId, revision) {
+  extractionRevisions.set(jobId, revision)
+  const history = extractionRevisionHistory.get(jobId) ?? []
+  const nextHistory = history.filter((item) => item.revision_id !== revision.revision_id)
+  nextHistory.push(revision)
+  nextHistory.sort((left, right) => right.revision_no - left.revision_no)
+  extractionRevisionHistory.set(jobId, nextHistory)
+}
 
 function extractionText(text, confidence, evidenceIds = []) {
   return { text: text || '未填写', confidence, evidence_ids: [...evidenceIds], evidence_texts: [] }
@@ -215,7 +225,7 @@ function extractionPayloadFromDetail(detail) {
   }
 }
 
-function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', changeReason = null) {
+function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', changeReason = null, options = {}) {
   const payloadDigest = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
   return {
     job_id: detail.job_id,
@@ -223,7 +233,7 @@ function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', cha
     revision_no: revisionNo,
     source,
     parent_revision_id: revisionNo > 1 ? `revision_${detail.job_id}_${revisionNo - 1}` : null,
-    restored_from_revision_id: null,
+    restored_from_revision_id: options.restoredFromRevisionId ?? null,
     run_id: null,
     created_by: source === 'human' ? 'preview_user' : null,
     created_at: now(),
@@ -233,7 +243,7 @@ function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', cha
     normalizer_version: 'extraction-normalizer/1.2',
     diff_version: 'extraction-diff/1.0',
     payload_digest: payloadDigest,
-    source_revision_id: null,
+    source_revision_id: options.sourceRevisionId ?? null,
     source_content_digest: null,
     diff_from_previous: null,
     diff_summary: source === 'human' ? '本地演示人工修订' : '本地演示当前抽取结果',
@@ -274,7 +284,7 @@ function extractionEvidenceClaims(revision) {
 
 for (const detail of jobDetails.values()) {
   const payload = extractionPayloadFromDetail(detail)
-  extractionRevisions.set(detail.job_id, buildExtractionRevision(detail, payload, 1))
+  storeExtractionRevision(detail.job_id, buildExtractionRevision(detail, payload, 1))
 }
 const evidenceQualityReports = new Map([
   ['ws_preview_primary:job_ai_application_engineer', {
@@ -3324,7 +3334,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         updated_at: timestamp,
       }
       jobDetails.set(jobId, detail)
-      extractionRevisions.set(jobId, buildExtractionRevision(detail, payload, 1, 'human', '初始岗位信息'))
+      storeExtractionRevision(jobId, buildExtractionRevision(detail, payload, 1, 'human', '初始岗位信息'))
       return { status: 201, body: ok({ job_id: jobId, job_number: jobNumber, status: 'published', version: 1, change_log_id: nextId('change'), note: job.note }, 'req_preview_job_created') }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'evidence' && parts.length === 4) {
@@ -3332,6 +3342,72 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return revision
         ? { status: 200, body: ok({ claims: extractionEvidenceClaims(revision) }, 'req_preview_current_extraction_evidence') }
         : fail(404, 'EXTRACTION_NOT_FOUND', '当前抽取结果不存在')
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'revisions' && parts.length === 4) {
+      const history = extractionRevisionHistory.get(parts[1]) ?? []
+      const page = Number(requestUrl.searchParams.get('page') ?? '1')
+      const pageSize = Number(requestUrl.searchParams.get('page_size') ?? '20')
+      const start = Math.max(0, (page - 1) * pageSize)
+      const items = history.slice(start, start + pageSize).map(({ payload, ...metadata }) => metadata)
+      return {
+        status: 200,
+        body: ok({
+          items,
+          page,
+          page_size: pageSize,
+          total: history.length,
+          has_next: start + pageSize < history.length,
+        }, 'req_preview_extraction_revisions'),
+      }
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'revisions' && parts.length === 5) {
+      const revisionNo = Number(parts[4])
+      const revision = (extractionRevisionHistory.get(parts[1]) ?? []).find((item) => item.revision_no === revisionNo)
+      return revision
+        ? { status: 200, body: ok(revision, 'req_preview_extraction_revision') }
+        : fail(404, 'EXTRACTION_REVISION_NOT_FOUND', '抽取修订不存在')
+    }
+    if (parts[1] && method === 'POST' && parts[2] === 'extraction' && parts[3] === 'revisions' && parts[5] === 'restore' && parts.length === 6) {
+      const detail = jobDetails.get(parts[1])
+      if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
+      const current = extractionRevisions.get(parts[1])
+      const expectedRevision = Number(String(request.headers['if-match'] ?? '').replaceAll('"', ''))
+      if (!Number.isInteger(expectedRevision) || expectedRevision !== (current?.revision_no ?? 0)) {
+        return fail(409, 'EXTRACTION_REVISION_CONFLICT', '岗位当前版本已变化，请刷新后重试')
+      }
+      const targetRevisionNo = Number(parts[4])
+      const target = (extractionRevisionHistory.get(parts[1]) ?? []).find((item) => item.revision_no === targetRevisionNo)
+      if (!target) return fail(404, 'EXTRACTION_REVISION_NOT_FOUND', '抽取修订不存在')
+      const nextRevision = buildExtractionRevision(
+        detail,
+        target.payload,
+        (current?.revision_no ?? 0) + 1,
+        'restore',
+        body?.reason ?? `恢复抽取修订 r${targetRevisionNo}`,
+        { restoredFromRevisionId: target.revision_id, sourceRevisionId: target.revision_id },
+      )
+      storeExtractionRevision(parts[1], nextRevision)
+      const restoredRequiredSkills = (target.payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      const restoredPreferredSkills = (target.payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      Object.assign(detail, {
+        job_name: target.payload.title,
+        normalized_name: target.payload.title.toLowerCase().replace(/\s+/g, '_'),
+        field: target.payload.field,
+        level: target.payload.level,
+        definition: target.payload.definition.text,
+        core_responsibilities: target.payload.responsibilities.map((item) => item.text),
+        application_scenarios: target.payload.application_scenarios.map((item) => item.text),
+        required_skills: restoredRequiredSkills,
+        preferred_skills: restoredPreferredSkills,
+        job_version_id: nextId('jv'),
+        version: detail.version + 1,
+        change_reason: nextRevision.change_reason,
+        quality_scores: null,
+        updated_at: now(),
+      })
+      const summary = jobs.find((item) => item.job_id === parts[1])
+      if (summary) Object.assign(summary, { job_name: detail.job_name, normalized_name: detail.normalized_name, field: detail.field, level: detail.level, confidence: target.payload.overall_confidence, updated_at: detail.updated_at })
+      return { status: 200, body: ok({ changed: true, current: nextRevision, revision: nextRevision }, 'req_preview_extraction_restored'), headers: { ETag: `"${nextRevision.revision_no}"` } }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts.length === 3) {
       const revision = extractionRevisions.get(parts[1])
@@ -3349,10 +3425,10 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       }
       const payload = body.payload
       const nextRevision = buildExtractionRevision(detail, payload, (current?.revision_no ?? 0) + 1, 'human', body.reason ?? null)
-      extractionRevisions.set(parts[1], nextRevision)
+      storeExtractionRevision(parts[1], nextRevision)
       const requiredSkills = (payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
       const preferredSkills = (payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
-      Object.assign(detail, { job_name: payload.title, normalized_name: payload.title.toLowerCase().replace(/\s+/g, '_'), field: payload.field, level: payload.level, definition: payload.definition.text, core_responsibilities: payload.responsibilities.map((item) => item.text), application_scenarios: payload.application_scenarios.map((item) => item.text), required_skills: requiredSkills, preferred_skills: preferredSkills, job_version_id: nextId('jv'), version: detail.version + 1, change_reason: body.reason ?? null, updated_at: now() })
+      Object.assign(detail, { job_name: payload.title, normalized_name: payload.title.toLowerCase().replace(/\s+/g, '_'), field: payload.field, level: payload.level, definition: payload.definition.text, core_responsibilities: payload.responsibilities.map((item) => item.text), application_scenarios: payload.application_scenarios.map((item) => item.text), required_skills: requiredSkills, preferred_skills: preferredSkills, job_version_id: nextId('jv'), version: detail.version + 1, change_reason: body.reason ?? null, quality_scores: null, updated_at: now() })
       const summary = jobs.find((item) => item.job_id === parts[1])
       if (summary) Object.assign(summary, { job_name: detail.job_name, normalized_name: detail.normalized_name, field: detail.field, level: detail.level, confidence: payload.overall_confidence, updated_at: detail.updated_at })
       return { status: 200, body: ok({ changed: true, current: nextRevision, revision: nextRevision }, 'req_preview_extraction_updated'), headers: { ETag: `"${nextRevision.revision_no}"` } }

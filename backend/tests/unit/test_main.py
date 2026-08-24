@@ -23,6 +23,7 @@ from artifex.identity.bootstrap import (
     OwnerBootstrapService,
 )
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
@@ -400,6 +401,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     )
     import_worker = MagicMock(spec=ImportWorker)
     import_worker.run = AsyncMock()
+    job_quality_scoring_worker = MagicMock(spec=JobQualityScoringWorker)
+    job_quality_scoring_worker.run = AsyncMock()
     skill_resolution_worker = MagicMock(spec=SkillResolutionWorker)
     skill_resolution_worker.run = AsyncMock()
     graph_sync_worker = MagicMock(spec=GraphSyncWorker)
@@ -427,6 +430,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             runtime_settings,
             agent_readiness,
             import_worker,
+            job_quality_scoring_worker,
             skill_resolution_worker,
             graph_sync_worker,
             graph_projection_worker,
@@ -457,10 +461,12 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
         asyncio.run(run_lifespan())
 
     import_worker.run.assert_awaited_once_with()
+    job_quality_scoring_worker.run.assert_awaited_once_with()
     owner_bootstrap.ensure_initial_owner.assert_awaited_once_with()
     assert isinstance(installed_handler, BootstrapCredentialsLogHandler)
     assert installed_handler not in root_logger.handlers
     import_worker.stop.assert_called_once_with()
+    job_quality_scoring_worker.stop.assert_called_once_with()
     skill_resolution_worker.run.assert_awaited_once_with()
     skill_resolution_worker.stop.assert_called_once_with()
     graph_sync_worker.run.assert_awaited_once_with()

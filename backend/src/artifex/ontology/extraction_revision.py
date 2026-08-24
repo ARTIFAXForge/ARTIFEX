@@ -34,6 +34,7 @@ from artifex.models.job import (
     JobScenario,
     JobSkillEvidence,
     JobVersion,
+    JobVersionSource,
     JobVersionSkill,
 )
 from artifex.models.occupation_field import OccupationField
@@ -634,6 +635,7 @@ class ExtractionRevisionService:
         await self._repository.flush()
 
         effective_job_version_id = job_version_id
+        created_new_job_version = effective_job_version_id is None
         if effective_job_version_id is None:
             effective_job_version_id = await self._apply_relational_projection(
                 job=job,
@@ -681,6 +683,16 @@ class ExtractionRevisionService:
             revision_id=revision.revision_id,
             revision_no=revision.revision_no,
         )
+        if created_new_job_version:
+            self._outbox_repository.enqueue_job_published(
+                job_id=job_id,
+                job_version_id=effective_job_version_id,
+            )
+            self._outbox_repository.enqueue_job_quality_scoring_requested(
+                job_id=job_id,
+                job_version_id=effective_job_version_id,
+                revision_id=revision.revision_id,
+            )
 
         result = ExtractionMutationResult(
             changed=True,
@@ -752,6 +764,50 @@ class ExtractionRevisionService:
             published_at=datetime.now(UTC),
         )
         self._session.add(version)
+        if current_version is not None:
+            source_rows = list(
+                (
+                    await self._session.scalars(
+                        select(JobVersionSource).where(
+                            JobVersionSource.job_version_id
+                            == current_version.job_version_id
+                        )
+                    )
+                ).all()
+            )
+            if not source_rows:
+                # Older human revisions did not copy source bindings. Recover
+                # them from the newest version that still has an immutable
+                # source relation so the next published version can be scored.
+                source_rows = list(
+                    (
+                        await self._session.scalars(
+                            select(JobVersionSource)
+                            .join(
+                                JobVersion,
+                                JobVersion.job_version_id
+                                == JobVersionSource.job_version_id,
+                            )
+                            .where(JobVersion.job_id == job.job_id)
+                            .order_by(
+                                JobVersion.version.desc(),
+                                JobVersionSource.raw_posting_id.asc(),
+                            )
+                        )
+                    ).all()
+                )
+            source_rows_by_raw: dict[str, JobVersionSource] = {}
+            for source_row in source_rows:
+                source_rows_by_raw.setdefault(source_row.raw_posting_id, source_row)
+            self._session.add_all(
+                JobVersionSource(
+                    workspace_id=job.workspace_id,
+                    job_version_id=version.job_version_id,
+                    raw_posting_id=source_row.raw_posting_id,
+                    contribution_weight=source_row.contribution_weight,
+                )
+                for source_row in source_rows_by_raw.values()
+            )
         await self._archive_other_published_versions(
             job_id=job.job_id,
             keep_version_id=version.job_version_id,

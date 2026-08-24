@@ -49,7 +49,15 @@ import {
   createIdempotencyKey,
   getCurrentExtraction,
   getCurrentExtractionEvidence,
+  getExtractionRevision,
+  getExtractionRevisions,
+  restoreExtractionRevision,
   updateCurrentExtraction,
+} from './extractionApi'
+import type {
+  ExtractionRevisionData,
+  ExtractionRevisionMetadata,
+  ExtractionRevisionPage,
 } from './extractionApi'
 import { getJobErrorMessage, isJobConflict } from './jobErrors'
 import './JobsPage.css'
@@ -78,6 +86,21 @@ type JobEditorState =
   | { status: 'ready'; jobId: string; revisionNo: number; draft: JobFormDraft }
   | { status: 'error'; jobId: string; fallback: JobFormDraft; message: string }
 
+type VersionHistoryState =
+  | { status: 'loading'; jobId: string }
+  | { status: 'success'; jobId: string; data: ExtractionRevisionPage }
+  | { status: 'error'; jobId: string; message: string }
+
+type RevisionPreviewState =
+  | { status: 'loading'; revisionNo: number }
+  | { status: 'success'; data: ExtractionRevisionData }
+  | { status: 'error'; revisionNo: number; message: string }
+
+type RestoreTarget = {
+  revisionNo: number
+  summary: string
+}
+
 type ArchiveTarget = {
   jobId: string
   jobNumber: string
@@ -102,6 +125,20 @@ const statusLabels: Record<ReviewStatus, string> = {
   rejected: '已驳回',
   published: '已发布',
   archived: '已归档',
+}
+
+const revisionSourceLabels: Record<ExtractionRevisionMetadata['source'], string> = {
+  ai: 'AI 抽取',
+  human: '人工修订',
+  import: '导入基线',
+  restore: '版本恢复',
+}
+
+const qualityStatusLabels: Record<NonNullable<JobDetail['quality_scores']>['score_status'], string> = {
+  scored: '已完成',
+  partial: '部分完成',
+  not_assessed: '未评估',
+  expired: '已过期',
 }
 
 const levels = Object.keys(levelLabels) as JobLevel[]
@@ -268,6 +305,12 @@ export function JobsPage({
   const [jobEditorState, setJobEditorState] = useState<JobEditorState | null>(null)
   const [jobEditorError, setJobEditorError] = useState<string | null>(null)
   const [jobEditorConflict, setJobEditorConflict] = useState(false)
+  const [versionHistoryState, setVersionHistoryState] = useState<VersionHistoryState | null>(null)
+  const [revisionPreviewState, setRevisionPreviewState] = useState<RevisionPreviewState | null>(null)
+  const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null)
+  const [restoreReason, setRestoreReason] = useState('')
+  const [restoreError, setRestoreError] = useState<string | null>(null)
+  const [isRestoring, setIsRestoring] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null)
@@ -277,11 +320,15 @@ export function JobsPage({
   const archiveControllerRef = useRef<AbortController | null>(null)
   const mutationControllerRef = useRef<AbortController | null>(null)
   const editorControllerRef = useRef<AbortController | null>(null)
+  const revisionControllerRef = useRef<AbortController | null>(null)
 
   const displayedDetailState: DetailState | null = selectedJobId
     ? detailState?.jobId === selectedJobId
       ? detailState
       : { status: 'loading', jobId: selectedJobId }
+    : null
+  const activeVersionHistoryState = versionHistoryState?.jobId === selectedJobId
+    ? versionHistoryState
     : null
   const publishedFields = fields.filter((field) => field.status === 'published')
   const fieldNamesByCode = new Map(fields.map((field) => [field.code, field.display_name]))
@@ -290,6 +337,13 @@ export function JobsPage({
     const displayName = fieldNamesByCode.get(fieldCode) ?? detailName
     return displayName && displayName !== fieldCode ? displayName : '—'
   }
+
+  const currentRevisionNo = activeVersionHistoryState?.status === 'success'
+    ? activeVersionHistoryState.data.items.reduce(
+        (max, revision) => Math.max(max, revision.revision_no),
+        0,
+      )
+    : null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -359,6 +413,40 @@ export function JobsPage({
   }, [selectedJobId, requestVersion])
 
   useEffect(() => {
+    if (!selectedJobId) return
+    const controller = new AbortController()
+    const requestedJobId = selectedJobId
+    void getExtractionRevisions(requestedJobId, {
+      page: 1,
+      pageSize: 50,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setVersionHistoryState({ status: 'success', jobId: requestedJobId, data })
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          if (error instanceof ApiRequestError && error.status === 404) {
+            setVersionHistoryState({
+              status: 'success',
+              jobId: requestedJobId,
+              data: { items: [], page: 1, page_size: 50, total: 0, has_next: false },
+            })
+          } else {
+            setVersionHistoryState({
+              status: 'error',
+              jobId: requestedJobId,
+              message: getJobErrorMessage(error),
+            })
+          }
+        }
+      })
+    return () => controller.abort()
+  }, [requestVersion, selectedJobId])
+
+  useEffect(() => {
     return () => archiveControllerRef.current?.abort()
   }, [])
 
@@ -370,6 +458,10 @@ export function JobsPage({
     return () => editorControllerRef.current?.abort()
   }, [])
 
+  useEffect(() => {
+    return () => revisionControllerRef.current?.abort()
+  }, [])
+
   function reload() {
     setListState({ status: 'loading' })
     setRequestVersion((version) => version + 1)
@@ -378,10 +470,14 @@ export function JobsPage({
   function refreshAfterJobConflict() {
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
+    revisionControllerRef.current?.abort()
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
     setJobEditorConflict(false)
+    setVersionHistoryState(null)
+    setRevisionPreviewState(null)
+    setRestoreTarget(null)
     if (selectedJobId) {
       setDetailState({ status: 'loading', jobId: selectedJobId })
     }
@@ -391,11 +487,15 @@ export function JobsPage({
   function selectJob(jobId: string) {
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
+    revisionControllerRef.current?.abort()
     setMutationError(null)
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
     setJobEditorConflict(false)
+    setVersionHistoryState(null)
+    setRevisionPreviewState(null)
+    setRestoreTarget(null)
     setDetailState({ status: 'loading', jobId })
     if (isJobSelectionControlled) onJobSelected?.(jobId)
     else setLocalSelectedJobId(jobId)
@@ -404,10 +504,14 @@ export function JobsPage({
   function closeDetail() {
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
+    revisionControllerRef.current?.abort()
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
     setJobEditorConflict(false)
+    setVersionHistoryState(null)
+    setRevisionPreviewState(null)
+    setRestoreTarget(null)
     if (isJobSelectionControlled) onJobClosed?.()
     else setLocalSelectedJobId(null)
   }
@@ -514,6 +618,78 @@ export function JobsPage({
       })
   }
 
+  function openRevisionPreview(revisionNo: number) {
+    if (!selectedJobId) return
+    revisionControllerRef.current?.abort()
+    const controller = new AbortController()
+    revisionControllerRef.current = controller
+    setRevisionPreviewState({ status: 'loading', revisionNo })
+    void getExtractionRevision(selectedJobId, revisionNo, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setRevisionPreviewState({ status: 'success', data })
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setRevisionPreviewState({
+            status: 'error',
+            revisionNo,
+            message: getJobErrorMessage(error),
+          })
+        }
+      })
+      .finally(() => {
+        if (revisionControllerRef.current === controller) revisionControllerRef.current = null
+      })
+  }
+
+  function requestRestore(revision: ExtractionRevisionMetadata) {
+    if (!canEdit) return
+    setRestoreError(null)
+    setRestoreTarget({
+      revisionNo: revision.revision_no,
+      summary: revision.diff_summary || '恢复该抽取修订',
+    })
+    setRestoreReason(`恢复抽取修订 r${revision.revision_no}`)
+  }
+
+  async function confirmRestore() {
+    if (!selectedJobId || !restoreTarget) return
+    mutationControllerRef.current?.abort()
+    const controller = new AbortController()
+    mutationControllerRef.current = controller
+    setIsRestoring(true)
+    setRestoreError(null)
+    try {
+      const current = await getCurrentExtraction(selectedJobId, controller.signal)
+      await restoreExtractionRevision(
+        selectedJobId,
+        restoreTarget.revisionNo,
+        { reason: restoreReason.trim() || `恢复抽取修订 r${restoreTarget.revisionNo}` },
+        {
+          revisionNo: current.revision_no,
+          idempotencyKey: createIdempotencyKey(),
+          signal: controller.signal,
+        },
+      )
+      if (controller.signal.aborted) return
+      setRestoreTarget(null)
+      setRestoreReason('')
+      setRevisionPreviewState(null)
+      setFeedback(
+        `已恢复抽取修订 r${restoreTarget.revisionNo}，已发布新的岗位版本；评分已加入后台队列`,
+      )
+      if (selectedJobId) setDetailState({ status: 'loading', jobId: selectedJobId })
+      reload()
+    } catch (error: unknown) {
+      if (!controller.signal.aborted) {
+        setRestoreError(getJobEditorErrorMessage(error))
+      }
+    } finally {
+      if (mutationControllerRef.current === controller) mutationControllerRef.current = null
+      setIsRestoring(false)
+    }
+  }
+
   async function handleJobEditorSubmit(draft: JobFormDraft, reason: string) {
     if (!selectedJobId || jobEditorState?.status !== 'ready') return
     const currentDetail = displayedDetailState?.status === 'success'
@@ -561,7 +737,7 @@ export function JobsPage({
       setJobEditorConflict(false)
       setFeedback(
         result.changed
-          ? `岗位信息已保存，已生成人工修订版本 v${result.current.revision_no}`
+          ? `岗位信息已保存，已发布新的岗位版本（抽取修订 r${result.current.revision_no}）；评分已加入后台队列`
           : '岗位信息已保存，结构化内容没有变化',
       )
       setDetailState({ status: 'loading', jobId: selectedJobId })
@@ -903,10 +1079,93 @@ export function JobsPage({
                       </button>
                     )}
                   </div>
+                  <section className="jobs-page__version-section" aria-labelledby="job-version-management-heading">
+                    <div className="jobs-page__version-heading">
+                      <div>
+                        <h4 id="job-version-management-heading">版本管理</h4>
+                        <p>岗位版本是已发布的业务快照；抽取修订保留每次结构化内容变化，可查看并恢复为新的岗位版本。</p>
+                      </div>
+                      <div className="jobs-page__version-summary">
+                        <span>岗位版本 <strong>v{displayedDetailState.data.version}</strong></span>
+                        <span>当前抽取修订 <strong>{currentRevisionNo ? `r${currentRevisionNo}` : '—'}</strong></span>
+                        <span>
+                          评分{' '}
+                          <strong>
+                            {displayedDetailState.data.quality_scores
+                              ? qualityStatusLabels[displayedDetailState.data.quality_scores.score_status]
+                              : '等待后台任务'}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                    {(!activeVersionHistoryState || activeVersionHistoryState.status === 'loading') && (
+                      <p className="jobs-page__version-muted" role="status">正在读取抽取修订历史……</p>
+                    )}
+                    {activeVersionHistoryState?.status === 'error' && (
+                      <ResourceFeedback tone="error" title="版本历史不可用">
+                        {activeVersionHistoryState.message}
+                      </ResourceFeedback>
+                    )}
+                    {activeVersionHistoryState?.status === 'success' && activeVersionHistoryState.data.items.length === 0 && (
+                      <p className="jobs-page__version-muted">当前岗位暂无可审计的抽取修订。</p>
+                    )}
+                    {activeVersionHistoryState?.status === 'success' && activeVersionHistoryState.data.items.length > 0 && (
+                      <ol className="jobs-page__version-list">
+                        {activeVersionHistoryState.data.items.map((revision) => {
+                          const isCurrent = revision.revision_no === currentRevisionNo
+                          return (
+                            <li key={revision.revision_id} className={isCurrent ? 'is-current' : undefined}>
+                              <div className="jobs-page__version-item-head">
+                                <strong>抽取修订 r{revision.revision_no}</strong>
+                                {isCurrent && <span className="rw-pill rw-pill--published">当前</span>}
+                                <span>{revisionSourceLabels[revision.source]}</span>
+                                <time dateTime={revision.created_at}>{formatDateTime(revision.created_at)}</time>
+                              </div>
+                              <p>{revision.diff_summary || '没有记录字段差异摘要。'}</p>
+                              <div className="jobs-page__version-item-actions">
+                                <button className="rw-button rw-button--quiet" type="button" onClick={() => openRevisionPreview(revision.revision_no)}>
+                                  查看内容
+                                </button>
+                                {canEdit && !isCurrent && (
+                                  <button className="rw-button rw-button--quiet" type="button" onClick={() => requestRestore(revision)}>
+                                    恢复并发布
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    )}
+                    {revisionPreviewState?.status === 'loading' && (
+                      <p className="jobs-page__version-muted" role="status">正在读取抽取修订内容……</p>
+                    )}
+                    {revisionPreviewState?.status === 'error' && (
+                      <ResourceFeedback tone="error" title={`抽取修订 r${revisionPreviewState.revisionNo} 不可用`}>
+                        {revisionPreviewState.message}
+                      </ResourceFeedback>
+                    )}
+                    {revisionPreviewState?.status === 'success' && (
+                      <div className="jobs-page__version-preview">
+                        <div className="jobs-page__version-item-head">
+                          <strong>修订内容 r{revisionPreviewState.data.revision_no}</strong>
+                          <span>{revisionSourceLabels[revisionPreviewState.data.source]}</span>
+                          <time dateTime={revisionPreviewState.data.created_at}>{formatDateTime(revisionPreviewState.data.created_at)}</time>
+                        </div>
+                        <dl>
+                          <div><dt>岗位名称</dt><dd>{revisionPreviewState.data.payload.title}</dd></div>
+                          <div><dt>领域 / 层级</dt><dd>{resolveFieldName(revisionPreviewState.data.payload.field)} / {levelLabels[revisionPreviewState.data.payload.level]}</dd></div>
+                          <div><dt>技能数量</dt><dd>{revisionPreviewState.data.payload.skills.length}</dd></div>
+                        </dl>
+                        <p><strong>岗位定义：</strong>{revisionPreviewState.data.payload.definition.text}</p>
+                        <p><strong>变更原因：</strong>{revisionPreviewState.data.change_reason ?? '—'}</p>
+                      </div>
+                    )}
+                  </section>
                   <dl>
                     <div><dt>业务岗位编号</dt><dd><code>{displayedDetailState.data.job_number}</code></dd></div>
                     <div><dt>岗位 ID</dt><dd><code>{displayedDetailState.data.job_id}</code></dd></div>
-                    <div><dt>版本</dt><dd>v{displayedDetailState.data.version}</dd></div>
+                    <div><dt>岗位版本</dt><dd>v{displayedDetailState.data.version}</dd></div>
                     <div><dt>领域</dt><dd>{resolveFieldName(displayedDetailState.data.field, displayedDetailState.data.field_name)}</dd></div>
                     <div><dt>层级</dt><dd>{levelLabels[displayedDetailState.data.level]}</dd></div>
                     <div><dt>状态</dt><dd>{statusLabels[displayedDetailState.data.status]}</dd></div>
@@ -946,6 +1205,57 @@ export function JobsPage({
             <p>{archiveTarget.action === 'archive' ? '归档后岗位不再作为当前可用资源，但历史引用会保留。' : '取消归档会将岗位恢复为已发布状态。'}</p>
             {archiveError && <ResourceFeedback tone="error" title="操作失败">{archiveError}</ResourceFeedback>}
             <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>取消</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? '处理中……' : archiveTarget.action === 'archive' ? '确认归档' : '确认取消归档'}</button></footer>
+          </div>
+        </JobDialog>
+      )}
+
+      {restoreTarget && (
+        <JobDialog
+          className="jobs-page__restore-dialog"
+          labelledBy="job-restore-heading"
+          onClose={() => {
+            if (!isRestoring) {
+              setRestoreTarget(null)
+              setRestoreError(null)
+            }
+          }}
+        >
+          <header>
+            <div>
+              <small>确认版本操作</small>
+              <h3 id="job-restore-heading">恢复并发布抽取修订 r{restoreTarget.revisionNo}</h3>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭"
+              disabled={isRestoring}
+              onClick={() => {
+                if (!isRestoring) {
+                  setRestoreTarget(null)
+                  setRestoreError(null)
+                }
+              }}
+            >×</button>
+          </header>
+          <div className="jobs-page__restore-confirm">
+            <p>{restoreTarget.summary}</p>
+            <p>恢复不会覆盖历史记录，而是创建新的抽取修订并发布新的岗位版本；有原始 JD 来源的版本会自动进入后台评分。</p>
+            <label>
+              <span>变更原因</span>
+              <textarea
+                value={restoreReason}
+                onChange={(event) => setRestoreReason(event.target.value)}
+                disabled={isRestoring}
+                rows={3}
+              />
+            </label>
+            {restoreError && <ResourceFeedback tone="error" title="恢复失败">{restoreError}</ResourceFeedback>}
+            <footer>
+              <button className="rw-button" type="button" disabled={isRestoring} onClick={() => setRestoreTarget(null)}>取消</button>
+              <button className="rw-button rw-button--primary" type="button" disabled={isRestoring} onClick={() => { void confirmRestore() }}>
+                {isRestoring ? '处理中……' : '确认恢复并发布'}
+              </button>
+            </footer>
           </div>
         </JobDialog>
       )}
