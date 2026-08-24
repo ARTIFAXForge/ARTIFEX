@@ -170,10 +170,13 @@ ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH=runtime/bootstrap/owner-credentials.json
 ARTIFEX 只读取一个 git-ignored 的 `configs/llm.json`：provider、模型、字面量
 `apiKey`、请求覆盖和 `cost` 都在该文件；`.env` **仅**把业务场景路由到其中的
 profile。格式兼容 OpenCode 的 `provider`（也接受 ARTIFEX `providers`）、
-`npm: "@ai-sdk/openai-compatible"`、`settings.baseURL`、`options.baseURL`、模型 map、
+`settings.baseURL`、`options.baseURL`、模型 map、
 `modelID` 和直接 `variants` option，也接受 Pi/OpenCode 风格的顶层
 `baseUrl`/`apiKey`/`api`/`models` 单 provider JSON。可从
 [`configs/llm.example.json`](../configs/llm.example.json) 复制：
+
+`npm`/`package` 是 OpenCode 的 Node adapter 加载指令，不是 ARTIFEX 可执行的
+HTTP 协议；ARTIFEX 会在启动时拒绝它们，改用显式 `api`。
 
 ```bash
 cp ../configs/llm.example.json ../configs/llm.json
@@ -268,10 +271,9 @@ DeepSeek R1 这类不可关闭思考的模型不会收到服务会拒绝的禁�
 {
   "provider": {
     "dashscope": {
-      "npm": "@ai-sdk/openai-compatible",
+      "api": "openai-completions",
       "options": {"baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
       "apiKey": "your_literal_dashscope_key",
-      "api": "openai-completions",
       "models": {
         "qwen35": {
           "modelID": "qwen3.5-plus",

@@ -174,7 +174,6 @@ def _catalog_from_profiles(profiles: dict[str, dict[str, Any]]) -> dict[str, Any
             provider_id = _provider_identifier(profile["base_url"], providers)
             route_key_to_provider[route_key] = provider_id
             providers[provider_id] = {
-                "npm": "@ai-sdk/openai-compatible",
                 "name": provider_id,
                 "api": "openai-completions",
                 "options": {"baseURL": profile["base_url"].rstrip("/")},

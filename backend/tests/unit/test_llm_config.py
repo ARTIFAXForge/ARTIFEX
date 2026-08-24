@@ -63,7 +63,7 @@ def test_open_code_provider_model_variant_overlays_are_merged(tmp_path: Path) ->
         {
             "providers": {
                 "acme": {
-                    "package": "@opencode-ai/ai/providers/openai-compatible",
+                    "api": "openai-completions",
                     "settings": {"baseURL": "https://acme.example/v1", "timeout": 10},
                     "apiKey": "literal-key",
                     "headers": {"X-Provider": "provider"},
@@ -117,7 +117,7 @@ def test_open_code_provider_model_variant_overlays_are_merged(tmp_path: Path) ->
     assert resolved.max_output_tokens == 4096
 
 
-def test_open_code_options_npm_and_direct_variant_options_are_supported(
+def test_open_code_options_and_direct_variant_options_are_supported(
     tmp_path: Path,
 ) -> None:
     path = _write(
@@ -125,7 +125,7 @@ def test_open_code_options_npm_and_direct_variant_options_are_supported(
         {
             "provider": {
                 "gateway": {
-                    "npm": "@ai-sdk/openai-compatible",
+                    "api": "openai-completions",
                     "apiKey": "literal-key",
                     "options": {
                         "baseURL": "https://gateway.example/v1",
@@ -167,7 +167,7 @@ def test_open_code_top_level_model_becomes_default_profile(tmp_path: Path) -> No
         {
             "provider": {
                 "gateway": {
-                    "npm": "@ai-sdk/openai-compatible",
+                    "api": "openai-completions",
                     "apiKey": "literal-key",
                     "options": {"baseURL": "https://gateway.example/v1"},
                     "models": {"code": {"id": "upstream-code"}},
@@ -189,7 +189,7 @@ def test_rejects_profile_targeting_disabled_open_code_variant(tmp_path: Path) ->
         {
             "provider": {
                 "gateway": {
-                    "npm": "@ai-sdk/openai-compatible",
+                    "api": "openai-completions",
                     "apiKey": "literal-key",
                     "options": {"baseURL": "https://gateway.example/v1"},
                     "models": {
@@ -215,6 +215,28 @@ def test_rejects_profile_targeting_disabled_open_code_variant(tmp_path: Path) ->
         (
             {"providers": {"a": {**_provider(), "baseUrl": "not-a-url"}}},
             r"http\(s\) URL",
+        ),
+        (
+            {
+                "providers": {
+                    "a": {
+                        **_provider(),
+                        "npm": "@ai-sdk/openai-compatible",
+                    }
+                }
+            },
+            "npm 已移除",
+        ),
+        (
+            {
+                "providers": {
+                    "a": {
+                        **_provider(),
+                        "package": "@opencode-ai/ai/providers/openai-compatible",
+                    }
+                }
+            },
+            "package 已移除",
         ),
         (
             {

@@ -2,7 +2,6 @@
   "schemaVersion": "artifex-llm/1.0",
   "provider": {
     "kimi": {
-      "npm": "@ai-sdk/openai-compatible",
       "name": "Moonshot AI",
       "api": "openai-completions",
       "options": {

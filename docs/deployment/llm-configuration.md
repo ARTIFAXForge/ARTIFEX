@@ -18,8 +18,8 @@ cp backend/.env.example backend/.env
 `apiKey` / `api` / `models` 数组格式：
 
 - OpenCode 根节点 `provider`；ARTIFEX 也接受 `providers`。
-- 自定义 OpenCode provider 的 `npm: "@ai-sdk/openai-compatible"` 和
-  `options.baseURL`。
+- OpenCode 的 `options.baseURL`、模型 `options` 和 `variants`；ARTIFEX 不接受
+  OpenCode 的 `npm`/`package` adapter 字段，必须用显式 `api` 选择 HTTP 协议。
 - `models` 对象或数组、模型 `id`/`modelID`、以及 `variants`。
 - provider/model 的 `options` 和 variant 直接 option（例如
   `reasoningEffort`）。ARTIFEX 的 `settings`、`headers`、`body` 可在
@@ -28,6 +28,11 @@ cp backend/.env.example backend/.env
 ARTIFEX 运行时只实现 OpenAI Chat Completions 兼容接口，因此 `api` 必须是
 `openai-completions` 或 `openai-chat-completions`；其他 OpenCode provider
 adapter 会在启动时被拒绝，而不会假装可用。
+
+`npm`/`package` 是 OpenCode 的 Node/AI SDK adapter 加载指令，不是 HTTP 协议。
+ARTIFEX 不动态安装或执行 JSON 中声明的 Node 包：这样会使启动行为、依赖版本和供应链
+边界不可控。因此该字段已从 ARTIFEX 配置中删除；请以明确的 `api`、`baseUrl` 和
+`headers`/`body` 描述可执行的 HTTP 接口。
 
 `apiKey` 必须在 JSON 中以字面量填写。`${...}`、`$VAR` 和 `{env:...}` 形式的
 环境变量引用会被拒绝。每个模型的 `cost.input`、`cost.output`、`cacheRead` 和
@@ -41,7 +46,7 @@ adapter 会在启动时被拒绝，而不会假装可用。
 {
   "provider": {
     "gateway": {
-      "npm": "@ai-sdk/openai-compatible",
+      "api": "openai-completions",
       "apiKey": "literal-local-key",
       "options": { "baseURL": "https://gateway.example/v1" },
       "models": {

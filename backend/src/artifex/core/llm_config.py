@@ -396,18 +396,16 @@ def _parse_provider(identifier: str, raw: Mapping[str, Any]) -> _Provider:
     location = f"providers.{identifier}"
     settings, headers, body = _request_overlays(raw, location)
     options = _mapping(raw.get("options", {}), f"{location}.options")
-    package = _first_value(raw, "package", "npm")
-    if package is not None and (
-        not isinstance(package, str) or not package.endswith("openai-compatible")
-    ):
+    package_keys = tuple(key for key in ("npm", "package") if key in raw)
+    if package_keys:
         raise LLMConfigurationError(
-            f"{location}.npm/package={package!r} 尚不受 ARTIFEX 支持；"
-            "当前运行时仅支持 OpenAI-compatible adapter"
+            f"{location}.{'/'.join(package_keys)} 已移除；"
+            "ARTIFEX 不执行 Node/npm adapter，请使用显式 api 声明 HTTP 协议"
         )
-    api = _first_value(raw, "api", default=None)
-    if api is None and isinstance(package, str) and package.endswith("openai-compatible"):
-        api = "openai-completions"
-    api = _nonempty_text(api or "openai-completions", f"{location}.api")
+    api = _nonempty_text(
+        _first_value(raw, "api", default="openai-completions"),
+        f"{location}.api",
+    )
     if api not in _OPENAI_COMPATIBLE_APIS:
         raise LLMConfigurationError(
             f"{location}.api={api!r} 尚不受 ARTIFEX 支持；"

@@ -40,9 +40,7 @@ def test_migrates_legacy_env_into_open_code_shaped_catalog(tmp_path: Path) -> No
 
     assert "provider" in catalog
     assert "providers" not in catalog
-    assert next(iter(catalog["provider"].values()))["npm"] == (
-        "@ai-sdk/openai-compatible"
-    )
+    assert "npm" not in next(iter(catalog["provider"].values()))
     assert load_llm_catalog(catalog_path).resolve("default").model == "upstream-code"
     rewritten_env = target.read_text(encoding="utf-8")
     assert secret not in rewritten_env
