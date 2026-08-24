@@ -188,6 +188,7 @@ def analyze_role_capabilities(
     policies: Iterable[SkillProfilePolicy] = (),
     previous_items: Iterable[PreviousProfileItem] = (),
     config: CapabilityEvolutionConfig | None = None,
+    preferred_cohort: ExtractionCohort | None = None,
 ) -> CapabilityProfileAnalysis:
     """Build a provisional role profile and deterministic evolution events.
 
@@ -239,7 +240,11 @@ def analyze_role_capabilities(
     )
     baseline_raw = _in_window(eligible, baseline_start, baseline_end)
     current_raw = _in_window(eligible, current_start, current_end)
-    selected_cohort = _select_common_cohort(baseline_raw, current_raw)
+    selected_cohort = _select_common_cohort(
+        baseline_raw,
+        current_raw,
+        preferred_cohort=preferred_cohort,
+    )
     baseline = _prepare_window(
         baseline_raw,
         cohort=selected_cohort,
@@ -548,7 +553,14 @@ def _in_window(
 def _select_common_cohort(
     baseline: tuple[PostingObservation, ...],
     current: tuple[PostingObservation, ...],
+    *,
+    preferred_cohort: ExtractionCohort | None = None,
 ) -> ExtractionCohort | None:
+    # Supplementation pins the cohort it is actively building. Returning that
+    # cohort even while one window is still empty prevents an older common
+    # cohort from masking an incomplete replay.
+    if preferred_cohort is not None:
+        return preferred_cohort
     baseline_counts = _cohort_unique_counts(baseline)
     current_counts = _cohort_unique_counts(current)
     common = set(baseline_counts) & set(current_counts)

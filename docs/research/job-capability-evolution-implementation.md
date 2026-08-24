@@ -1,8 +1,8 @@
 # 既有岗位能力演化 v2 · 实现与验收说明
 
-> 状态：2026-08-24 已在独立 worktree 实现确定性主链和叶子岗 WebSearch 补齐链路。
-> 当前仍不宣称达到效果层生产标准：真实老岗位验证已证明检索、抓取、审计和导入可运行，但
-> 基准窗样本仍不足，且指定模型的共享上游出现 429，系统正在按持久化退避策略重试。
+> 状态：2026-08-24 已在独立 worktree 实现确定性主链、同 cohort 库内回放和叶子岗 WebSearch 补齐链路。
+> 真实老岗位的历史窗与当前窗已补到同一抽取 cohort；当前仍不宣称达到效果层生产标准，因为
+> 两窗有效样本、企业数和来源数仍未达到画像发布门槛。指定模型曾出现共享上游 429，持久化重试已验证可恢复。
 > 核心边界：复用现有 Skill 抽取结果，但不修改抽取 Prompt、Skill、Evidence、
 > `JobVersion` 或 `JobVersionSkill`。岗位能力画像是独立、可追溯、不可变的发布快照。
 
@@ -131,16 +131,19 @@ provider、响应 ID、模型、token、费用、工具调用次数、结果数�
 
 URL 后续处理复用最新主线的共享 `WebSearchService`：
 
-1. 优先使用带 SSRF、端口、重定向、响应大小、超时和域并发限制的直接 HTTP fetch；
-2. 页面不能静态解析时，最多 6 个 URL 进入现有 `Crawl4AIPageCrawler`，仍执行 robots、公开地址和
+1. 先固定当前 Job 抽取的 model、prompt、schema、normalizer 为 `target_cohort`，按历史窗/当前窗逐条回放库内
+   已有真实 JD；抽取指纹包含 normalizer，不能再用旧规范化结果伪装重跑成功；
+2. 库内回放仍不足时，优先使用带 SSRF、端口、重定向、响应大小、超时和域并发限制的直接 HTTP fetch；
+3. 页面不能静态解析时，最多 6 个 URL 进入现有 `Crawl4AIPageCrawler`，仍执行 robots、公开地址和
    内容上限校验；Crawl4AI 串行浏览器锁不会被错误放大为高并发；
-3. 搜索摘要只作发现元数据。只有页面自身能给出岗位标题、公司、发布日期和至少 300 字正文时，
+4. 搜索摘要只作发现元数据。只有页面自身能给出岗位标题、公司、发布日期和至少 300 字正文时，
    才创建低信任 `WebSearch:{domain}` 数据源并进入现有 `ImportService`；
-4. 导入后必须再次满足规范岗位名、field、level、岗位置信度和非重复内容约束；否则逐条拒绝；
-5. 429/timeout 不终止补齐，按 60/120/240 秒持久化退避；所有旧 ImportTask 及错误保存在
+5. 导入后必须再次满足规范岗位名、field、level、岗位置信度、目标 cohort 和非重复内容约束；否则逐条拒绝；
+6. 429/timeout 不终止补齐，按 60/120/240 秒持久化退避；所有旧 ImportTask 及错误保存在
    `import_attempts`，不能覆盖历史。
 
-查询默认每个窗口 3 条、每条最多 10 个结果，搜索并发 3、页面并发 8、单次最多 60 个 URL。
+查询默认每个窗口 3 条、每条最多 10 个结果，搜索并发 3、页面并发 8、每个补齐任务最多回放
+60 条库内 JD、最多处理 60 个 Web URL。
 这些是资源上限，不代表会把 60 条结果加入统计。
 
 ## 五、API 与审批语义
@@ -158,9 +161,11 @@ URL 后续处理复用最新主线的共享 `WebSearchService`：
 
 ## 六、持久化
 
-迁移：`20260824_0059_refactor_role_capability_evolution.py` 和
-`20260824_0060_add_role_capability_web_supplement.py`；rebase 后迁移链为
-`20260823_0058 -> 20260824_0059 -> 20260824_0060`，保持单 head。
+迁移：`20260824_0059_refactor_role_capability_evolution.py`、
+`20260824_0060_add_role_capability_web_supplement.py` 和
+`20260824_0061_pin_role_capability_target_cohort.py`；迁移链为
+`20260823_0057 + 20260823_0058 -> 5cc2f6fc2da3 -> 20260824_0059 -> 20260824_0060 -> 20260824_0061`，
+保持单 head。其中 `5cc2f6fc2da3` 是最新主线已提供的 Alembic mergepoint。
 
 新增：
 
@@ -169,9 +174,9 @@ URL 后续处理复用最新主线的共享 `WebSearchService`：
 - `role_capability_profile_items`：不可变发布项；
 - `skill_profile_policies`：不修改 canonical Skill 的画像适用策略；
 - `role_taxonomy_relations`：显式父子岗位关系。
-- `role_capability_supplement_runs`：补齐状态、触发诊断、全部搜索调用及失败计数；
-- `role_capability_web_retrievals`：每条 citation 的搜索、抓取、Crawl4AI、页面元数据、ImportTask
-  历史、指数退避、抽取归类和纳入/拒绝决定。
+- `role_capability_supplement_runs`：补齐状态、固定的 `target_cohort`、触发诊断、全部搜索调用及失败计数；
+- `role_capability_web_retrievals`：库内回放或 WebSearch 来源、每条 citation 的搜索、抓取、Crawl4AI、
+  页面元数据、ImportTask 历史、指数退避、实际抽取 cohort、归类和纳入/拒绝决定。
 
 扩展 `job_evolution_runs` 保存配置、诊断、事件、分析哈希、ready 状态和已应用画像版本。画像版本号通过
 锁定 `Job` 聚合行分配；画像先 flush，再在同一事务回指运行，解决 FK 顺序并保持原子回滚。
@@ -219,8 +224,8 @@ uv run python tools/audit_postgres_migration_state.py --isolated-roundtrip
 
 临时数据库会自动创建并删除。已验证 180 条 JD（含 20 条零 Skill 分母）完成 migration → 读取 → 分析 →
 落候选 → 审批 → 发布 → 幂等重放；`JobVersion` 始终 180 行、`JobVersionSkill` 始终 160 行，画像版本
-1、画像项 1。补齐表加入后，另以空白隔离库验证 `base -> 0060`，再执行
-`0060 -> 0059 -> 0060`；降级后补齐表消失、回升后恢复，最后删除临时数据库。
+1、画像项 1，运行报告读取到的单一迁移 head 为 `20260824_0061`。补齐表加入后，另以空白隔离库执行
+`0060 -> 0061 -> 0060 -> 0061`；目标 cohort、来源类型与实际抽取 cohort 约束均通过，最后删除临时数据库。
 
 ### 7.4 库内老岗位与真实 WebSearch
 
@@ -277,20 +282,35 @@ HTTP 抓取后的审计规则拒绝，4 条经 Crawl4AI 后仍不满足审计，
 画像发布门槛；同时单条约 98 秒和同模型共享池 429 暴露了延迟与可用性风险。
 
 将新观测与原岗位立即重算后，分析器关联到 3 条 JD，但最终仍只选择基准窗 1 条、当前窗 1 条，ESS 为
-`1.0 / 1.0`，`ready=false`。原因不是检索结果被静默丢弃，而是线上新导入被最新主线错误硬编码为
+`1.0 / 1.0`，`ready=false`。原因不是检索结果被静默丢弃，而是线上新导入曾被错误硬编码为
 `extraction-normalizer/1.0`，原有两条真实 JD 为 `1.1`，跨窗 cohort 门槛因此拒绝混算，当前窗 cohort
 覆盖率为 0.5。已将 ImportWorker 改为写入代码事实源 `NORMALIZER_VERSION`（当前为 `1.2`）并增加持久化
-回归。该修复防止后续导入继续被错标，但不会篡改历史 `1.1` 事实；生产前仍需用同一当前 cohort 补齐
-两个时间窗，或建立有证据的历史规范化回放，不能通过放松 cohort 门槛制造样本增长。
+回归；同时将 normalizer 纳入抽取指纹，避免回放继续命中旧缓存。
 
-共享开发库记录的修订仍为 `20260823_0057`，而当前代码 head 为 `20260824_0060`；因此所有写验证均在
-独立数据库完成，未直接升级共享库。
+随后在同一隔离库按目标 cohort 逐条回放上述 3 个真实 raw posting，不复制或覆盖原文。3 个独立 ImportTask
+均成功，实际 ExtractionRun 四元组全部为
+`stealth/ox-alpha / 1.3.2 / 1.3.0 / extraction-normalizer/1.2`；岗位名、field、level、岗位置信度硬门槛
+全部通过并记为 `included`。固定目标 cohort 重算后，基准窗 1 条、当前窗 2 条，cohort coverage 均为
+1.0，ESS 为 `1.0 / 1.976`。因此“同 cohort 的历史/当前窗补齐”已闭环，但样本量仍未达到发布门槛。
+
+为验证库内回放后仍不足会继续 WebSearch，又创建全新补齐任务。新查询携带精确 `after/before` 与
+`-校招 -应届 -实习`，6 次 OpenRouter 调用得到 60 条 citation、30,501 token、0.0420 USD；页面阶段
+产生基准窗 9 条、当前窗 8 条 ImportTask，6 个页面使用 Crawl4AI。实测发现响应头缺 charset 的
+GB2312 历史招聘页会乱码，增加 HTML meta charset 检测后，国投证券 2024 社招页可直接 HTTP 解析出公司、
+发布日期和 579 字正文。该页完整 Import/Extraction/Quality 成功，但模型归类为
+`互联网应用java开发工程师 / software_development / junior`，最终因岗位名和 level 不一致被拒绝，未进入画像。
+搜索仍会返回显式校招标题，因此又增加页面阶段就业轨道预过滤，减少无意义 LLM 调用；最终抽取硬门槛仍保留。
+
+共享开发库位于最新主线 mergepoint `5cc2f6fc2da3`，本分支 head 为 `20260824_0061`。
+审计工具以只读事务确认该差距且没有未知 revision；全链升级、`0061 -> 0060 -> 0061`
+往返以及画像发布写验证均在临时独立数据库完成，未直接升级共享库。
 
 ### 7.5 代码回归
 
-在 rebase 到 `origin/main@75bd453` 后重新验证：本次变更文件的 Ruff、`git diff --check` 和定向契约测试
+在 rebase 到 `origin/main@d4e69ef` 后重新验证：本次变更文件的 Ruff、静态/运行时 OpenAPI、
+Alembic 单 head 与隔离库往返、`git diff --check` 和定向契约测试
 均通过；排除仓库中既有且未被本分支修改的 `tests/unit/test_agent_runtime.py` 后，后端单元测试为
-1,853 passed。该文件单独运行仍为 6 failed、19 passed，失败均为测试假数据返回 tuple，而运行时代码读取
+1,903 passed。该文件单独运行仍为 6 failed、19 passed，失败均为测试假数据返回 tuple，而运行时代码读取
 `message_type` 属性；本分支相对 `origin/main` 未修改该运行时文件或对应测试。
 
 ## 八、主要入口
@@ -302,6 +322,6 @@ HTTP 抓取后的审计规则拒绝，4 条经 Crawl4AI 后仍不满足审计，
 | 服务/传输 | `backend/src/artifex/evolution/service.py`、`service_types.py` |
 | WebSearch 补齐 | `backend/src/artifex/evolution/web_supplement.py`、`supplement_worker.py`、`websearch/providers.py` |
 | PostgreSQL | `backend/src/artifex/storage/postgres/role_capability.py`、`role_capability_supplement.py` |
-| ORM/迁移 | `backend/src/artifex/models/evolution.py`、`database/postgres/migrations/versions/20260824_0059_refactor_role_capability_evolution.py`、`20260824_0060_add_role_capability_web_supplement.py` |
+| ORM/迁移 | `backend/src/artifex/models/evolution.py`、`database/postgres/migrations/versions/20260824_0059_refactor_role_capability_evolution.py`、`20260824_0060_add_role_capability_web_supplement.py`、`20260824_0061_pin_role_capability_target_cohort.py` |
 | API | `backend/src/artifex/api/routers/evolution.py`、`api/schemas/evolution.py` |
 | 测试 | `backend/tests/unit/test_capability_engine.py`、`test_evolution_context_classifier.py`、`test_role_capability_service.py` |

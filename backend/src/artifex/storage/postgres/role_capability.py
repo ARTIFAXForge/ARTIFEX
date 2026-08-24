@@ -29,6 +29,11 @@ from artifex.evolution.capability_schema import (
     SkillObservation,
     SkillProfilePolicy as SkillProfilePolicyValue,
 )
+from artifex.evolution.errors import (
+    JobEvolutionApprovalConflictError,
+    JobEvolutionJobNotFoundError,
+    JobEvolutionRunNotFoundError,
+)
 from artifex.evolution.service_types import (
     CapabilityAnalysisInput,
     CapabilityCandidateRecord,
@@ -70,6 +75,32 @@ def _stable_id(prefix: str, *parts: str) -> str:
     return f"{prefix}_{digest}"
 
 
+def _analysis_input_digest(
+    *,
+    source_ids: Iterable[str],
+    base_job_version: int,
+    analysis: CapabilityProfileAnalysis,
+    config: CapabilityEvolutionConfig,
+) -> str:
+    payload = {
+        "job_id": analysis.role_id,
+        "base_job_version": base_job_version,
+        "source_ids": sorted(set(source_ids)),
+        "analysis_config": asdict(config),
+        # The profile hash includes both requested windows, selected cohort,
+        # diagnostics, candidate items and events.  Replays of the exact same
+        # effective input therefore share one durable run.
+        "profile_hash": analysis.profile_hash,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
 class RoleCapabilityRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -82,7 +113,12 @@ class RoleCapabilityRepository:
         current_end: datetime,
         source_ids: Iterable[str] | None,
     ) -> CapabilityAnalysisInput | None:
-        job = await self._session.scalar(select(Job).where(Job.job_id == job_id))
+        # Serialize identical analyses for one role.  The unique input digest
+        # remains the database backstop, while this aggregate lock lets an
+        # idempotent replay observe the first run instead of surfacing a 500.
+        job = await self._session.scalar(
+            select(Job).where(Job.job_id == job_id).with_for_update()
+        )
         if job is None:
             return None
 
@@ -304,20 +340,12 @@ class RoleCapabilityRepository:
         config: CapabilityEvolutionConfig,
     ) -> None:
         diagnostics = analysis.diagnostics
-        input_digest = sha256(
-            json.dumps(
-                {
-                    "job_id": analysis.role_id,
-                    "base_job_version": base_job_version,
-                    "source_ids": sorted(set(source_ids)),
-                    "analysis_config": asdict(config),
-                    "profile_hash": analysis.profile_hash,
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        input_digest = _analysis_input_digest(
+            source_ids=source_ids,
+            base_job_version=base_job_version,
+            analysis=analysis,
+            config=config,
+        )
         run = JobEvolutionRun(
             evolution_id=evolution_id,
             workspace_id=workspace_id,
@@ -371,6 +399,30 @@ class RoleCapabilityRepository:
         self._session.add(run)
         await self._session.flush()
 
+    async def get_run_for_analysis(
+        self,
+        *,
+        source_ids: Iterable[str],
+        base_job_version: int,
+        analysis: CapabilityProfileAnalysis,
+        config: CapabilityEvolutionConfig,
+    ) -> CapabilityRunRecord | None:
+        input_digest = _analysis_input_digest(
+            source_ids=source_ids,
+            base_job_version=base_job_version,
+            analysis=analysis,
+            config=config,
+        )
+        run = await self._session.scalar(
+            select(JobEvolutionRun)
+            .where(
+                JobEvolutionRun.job_id == analysis.role_id,
+                JobEvolutionRun.input_digest == input_digest,
+            )
+            .options(selectinload(JobEvolutionRun.candidates))
+        )
+        return _run_record(run) if run is not None else None
+
     async def enqueue_supplement(
         self,
         *,
@@ -385,6 +437,7 @@ class RoleCapabilityRepository:
         current_start: datetime,
         current_end: datetime,
         min_confidence: float,
+        target_cohort: ExtractionCohort,
         dedupe_key: str,
         trigger_reason_codes: Iterable[str],
         trigger_diagnostics: dict[str, Any],
@@ -406,6 +459,7 @@ class RoleCapabilityRepository:
                 current_start=current_start.date(),
                 current_end=current_end.date(),
                 min_confidence=min_confidence,
+                target_cohort=target_cohort.to_dict(),
                 status=CapabilitySupplementStatus.PENDING.value,
                 dedupe_key=dedupe_key,
                 trigger_reason_codes=sorted(set(trigger_reason_codes)),
@@ -492,7 +546,7 @@ class RoleCapabilityRepository:
             select(Job).where(Job.job_id == job_id).with_for_update()
         )
         if job is None:
-            return None
+            raise JobEvolutionJobNotFoundError(job_id)
         run = await self._session.scalar(
             select(JobEvolutionRun)
             .where(
@@ -503,12 +557,18 @@ class RoleCapabilityRepository:
             .options(selectinload(JobEvolutionRun.candidates))
         )
         if run is None:
-            return None
+            raise JobEvolutionRunNotFoundError(evolution_id)
         if run.applied_profile_version_id is not None:
             existing = await self._read_profile(run.applied_profile_version_id)
-            return _profile_record(existing) if existing is not None else None
+            if existing is None:
+                raise JobEvolutionApprovalConflictError(
+                    "演化运行已关联的能力画像不存在"
+                )
+            return _profile_record(existing)
         if not run.ready or run.status != "needs_review":
-            return None
+            raise JobEvolutionApprovalConflictError(
+                f"状态为 {run.status!r} 的演化运行不能审批"
+            )
 
         approved = set(approved_candidate_ids)
         rejected = set(rejected_candidate_ids)
@@ -517,8 +577,15 @@ class RoleCapabilityRepository:
         # empty published profile when every candidate is rejected (or the
         # analysis has no current items), which is necessary to represent real
         # removals without mutating prior snapshots.
-        if approved & rejected or approved | rejected != all_ids:
-            return None
+        if approved & rejected:
+            raise JobEvolutionApprovalConflictError("同一候选不能同时通过和拒绝")
+        if approved | rejected != all_ids:
+            missing = sorted(all_ids - (approved | rejected))
+            unknown = sorted((approved | rejected) - all_ids)
+            raise JobEvolutionApprovalConflictError(
+                "审批必须完整覆盖本次运行的候选；"
+                f"missing={missing!r}, unknown={unknown!r}"
+            )
         selected = [item for item in run.candidates if item.candidate_id in approved]
         if any(
             not item.publishable
@@ -526,7 +593,9 @@ class RoleCapabilityRepository:
             or item.scope not in {"exact_role", "parent_generalized"}
             for item in selected
         ):
-            return None
+            raise JobEvolutionApprovalConflictError(
+                "审批集包含不可发布或非本岗位范围的候选"
+            )
 
         previous = await self._session.scalar(
             select(RoleCapabilityProfileVersion)
@@ -764,6 +833,7 @@ def _supplement_record(
         current_start=run.current_start,
         current_end=run.current_end,
         min_confidence=float(run.min_confidence),
+        target_cohort=dict(run.target_cohort),
         status=run.status,
         trigger_reason_codes=tuple(run.trigger_reason_codes),
         trigger_diagnostics=dict(run.trigger_diagnostics),
@@ -782,6 +852,7 @@ def _supplement_record(
                 retrieval_id=item.retrieval_id,
                 target_window=item.target_window,
                 observed_window=item.observed_window,
+                origin=item.origin,
                 query=item.query,
                 provider=item.provider,
                 search_rank=item.search_rank,
@@ -815,6 +886,11 @@ def _supplement_record(
                 role_match_confidence=(
                     float(item.role_match_confidence)
                     if item.role_match_confidence is not None
+                    else None
+                ),
+                extraction_cohort=(
+                    dict(item.extraction_cohort)
+                    if item.extraction_cohort is not None
                     else None
                 ),
                 decision_reason_codes=tuple(item.decision_reason_codes),

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import os
+import re
 import socket
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -19,7 +20,10 @@ from artifex.cleaning import JobPostingCleaner
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
 from artifex.evolution.service import JobEvolutionService
-from artifex.evolution.capability_schema import CapabilityEvolutionConfig
+from artifex.evolution.capability_schema import (
+    CapabilityEvolutionConfig,
+    PostingObservation,
+)
 from artifex.evolution.web_supplement import (
     ParsedJobPage,
     SupplementWindow,
@@ -114,6 +118,9 @@ class RoleCapabilitySupplementWorker:
             settings.role_capability_supplement_search_concurrency
         )
         self._max_crawls = settings.role_capability_supplement_max_crawls_per_run
+        self._max_corpus_replays = (
+            settings.role_capability_supplement_max_corpus_replays_per_run
+        )
         self._max_crawl4ai_fallbacks = (
             settings.role_capability_supplement_max_crawl4ai_fallbacks
         )
@@ -183,7 +190,8 @@ class RoleCapabilitySupplementWorker:
             name=f"capability-supplement-lease-{claim.supplement_run_id}",
         )
         try:
-            if claim.previous_status == "waiting_imports":
+            corpus_replay_count = await self._queue_corpus_replays(claim)
+            if claim.previous_status == "waiting_imports" or corpus_replay_count:
                 await self._reconcile_imports(claim)
             else:
                 await self._discover_fetch_and_queue(claim)
@@ -305,6 +313,84 @@ class RoleCapabilitySupplementWorker:
         else:
             await self._reanalyze_and_complete(claim, included_count=0)
 
+    async def _queue_corpus_replays(self, claim: SupplementClaim) -> int:
+        if self._max_corpus_replays <= 0:
+            return 0
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            try:
+                role_repository = RoleCapabilityRepository(session)
+                source = await role_repository.load_analysis_input(
+                    job_id=claim.job_id,
+                    baseline_start=claim.baseline_start,
+                    current_end=claim.current_end,
+                    source_ids=None,
+                )
+                if source is None:
+                    raise SupplementProcessingError(
+                        "SUPPLEMENT_ROLE_MISSING",
+                        "补齐任务的目标岗位不存在",
+                    )
+                supplement_repository = RoleCapabilitySupplementRepository(session)
+                already_queued = await supplement_repository.corpus_replay_raw_ids(
+                    claim
+                )
+                remaining_replays = max(
+                    0,
+                    self._max_corpus_replays - len(already_queued),
+                )
+                candidates = _corpus_replay_candidates(
+                    claim,
+                    source.observations,
+                    excluded_posting_ids=already_queued,
+                    limit=remaining_replays,
+                )
+                import_service = ImportService(
+                    ImportTaskRepository(session),
+                    session,
+                    self._cleaner,
+                )
+                for rank, (target_window, observation) in enumerate(
+                    candidates,
+                    start=1,
+                ):
+                    result = await import_service.reprocess_raw_posting_in_transaction(
+                        observation.posting_id,
+                        reason=(
+                            "岗位能力补齐固定抽取 cohort："
+                            f"{claim.target_cohort.to_dict()}"
+                        ),
+                    )
+                    now = datetime.now(UTC)
+                    await supplement_repository.record_corpus_replay(
+                        claim,
+                        observation=observation,
+                        target_window=target_window,
+                        import_task_id=result.task_id,
+                        import_attempts=[
+                            _import_attempt(
+                                result.task_id,
+                                status=result.status,
+                                at=now,
+                                metadata={
+                                    "source_cohort": (
+                                        observation.cohort.to_dict()
+                                        if observation.cohort is not None
+                                        else None
+                                    ),
+                                    "target_cohort": claim.target_cohort.to_dict(),
+                                },
+                            )
+                        ],
+                        search_rank=rank,
+                        now=now,
+                    )
+                await session.commit()
+                return len(candidates)
+            except BaseException:
+                await session.rollback()
+                raise
+
     async def _fetch_and_queue_one(
         self,
         claim: SupplementClaim,
@@ -411,6 +497,8 @@ class RoleCapabilitySupplementWorker:
             audit_codes.append("search_window_reclassified")
         if title_confidence < self._title_match_min:
             reasons.append("title_role_mismatch")
+        if _employment_track_mismatch(claim.role_level, parsed.title):
+            reasons.append("employment_track_mismatch")
         observed_values = {
             **common_values,
             "observed_title": parsed.title,
@@ -719,6 +807,11 @@ class RoleCapabilitySupplementWorker:
                             "job_version_id": outcome.job_version_id,
                             "matched_job_id": outcome.matched_job_id,
                             "role_match_confidence": outcome.role_confidence,
+                            "extraction_cohort": (
+                                outcome.extraction_cohort.to_dict()
+                                if outcome.extraction_cohort is not None
+                                else None
+                            ),
                             "duplicate_content": outcome.duplicate_content,
                             "import_attempts": [
                                 *retrieval.import_attempts,
@@ -748,10 +841,19 @@ class RoleCapabilitySupplementWorker:
                     claim,
                     statuses=(CapabilityRetrievalStatus.INCLUDED.value,),
                 )
+                has_websearch = await repository.has_websearch_retrievals(claim)
                 await session.commit()
             except BaseException:
                 await session.rollback()
                 raise
+        baseline_count, current_count = await self._target_cohort_window_counts(claim)
+        minimum_sample = CapabilityEvolutionConfig().minimum_effective_sample_size
+        if baseline_count >= minimum_sample and current_count >= minimum_sample:
+            await self._reanalyze_and_complete(claim, included_count=included_count)
+            return
+        if not has_websearch:
+            await self._discover_fetch_and_queue(claim)
+            return
         await self._reanalyze_and_complete(claim, included_count=included_count)
 
     async def _reanalyze_and_complete(
@@ -760,6 +862,8 @@ class RoleCapabilitySupplementWorker:
         *,
         included_count: int,
     ) -> None:
+        baseline_count, current_count = await self._target_cohort_window_counts(claim)
+        cohort_complete = baseline_count > 0 and current_count > 0
         async with self._session_factory() as session:
             set_workspace_scope(session, claim.workspace_id)
             try:
@@ -781,6 +885,7 @@ class RoleCapabilitySupplementWorker:
                     source_ids=[],
                     min_confidence=claim.min_confidence,
                     allow_web_supplement=False,
+                    preferred_cohort=claim.target_cohort,
                 )
                 if task is None:
                     raise SupplementProcessingError(
@@ -792,11 +897,22 @@ class RoleCapabilitySupplementWorker:
                     now=datetime.now(UTC),
                     result_evolution_id=task.evolution_id,
                     result_ready=task.ready,
-                    error_code=("NO_NEW_UNIQUE_JD" if included_count == 0 else None),
+                    error_code=(
+                        "TARGET_COHORT_WINDOW_INCOMPLETE"
+                        if not cohort_complete
+                        else ("NO_INCLUDED_JD" if included_count == 0 else None)
+                    ),
                     error_message=(
-                        "搜索与抓取已完成，但没有新增可纳入的独立 JD"
-                        if included_count == 0
-                        else None
+                        (
+                            "目标抽取 cohort 未覆盖全部分析窗口："
+                            f"baseline={baseline_count}, current={current_count}"
+                        )
+                        if not cohort_complete
+                        else (
+                            "搜索与抓取已完成，但没有通过全部硬门槛的独立 JD"
+                            if included_count == 0
+                            else None
+                        )
                     ),
                 )
                 await session.commit()
@@ -868,6 +984,23 @@ class RoleCapabilitySupplementWorker:
             )
             await session.rollback()
             return len(rows)
+
+    async def _target_cohort_window_counts(
+        self,
+        claim: SupplementClaim,
+    ) -> tuple[int, int]:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            source = await RoleCapabilityRepository(session).load_analysis_input(
+                job_id=claim.job_id,
+                baseline_start=claim.baseline_start,
+                current_end=claim.current_end,
+                source_ids=None,
+            )
+            await session.rollback()
+        if source is None:
+            return (0, 0)
+        return _target_cohort_counts(claim, source.observations)
 
     async def _update_retrieval(
         self,
@@ -968,6 +1101,90 @@ class RoleCapabilitySupplementWorker:
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))  # type: ignore[arg-type]
 
 
+def _corpus_replay_candidates(
+    claim: SupplementClaim,
+    observations: tuple[PostingObservation, ...],
+    *,
+    excluded_posting_ids: set[str],
+    limit: int,
+) -> tuple[tuple[str, PostingObservation], ...]:
+    if limit <= 0:
+        return ()
+    role_confidence_min = CapabilityEvolutionConfig().minimum_role_confidence
+    target_posting_ids = {
+        item.posting_id for item in observations if item.cohort == claim.target_cohort
+    }
+    target_hashes = {
+        item.content_hash
+        for item in observations
+        if item.cohort == claim.target_cohort
+        and item.role_confidence >= role_confidence_min
+        and item.published_at is not None
+        and _observed_window(claim, item.published_at) is not None
+    }
+    by_window: dict[str, list[PostingObservation]] = {
+        "baseline": [],
+        "current": [],
+    }
+    seen_postings: set[str] = set(excluded_posting_ids)
+    seen_hashes: set[str] = set(target_hashes)
+    for item in sorted(
+        observations,
+        key=lambda value: (
+            value.published_at or claim.current_end,
+            value.posting_id,
+            value.cohort.key if value.cohort is not None else "",
+        ),
+    ):
+        if (
+            item.posting_id in seen_postings
+            or item.posting_id in target_posting_ids
+            or item.content_hash in seen_hashes
+            or item.published_at is None
+            or item.role_confidence < role_confidence_min
+        ):
+            continue
+        window = _observed_window(claim, item.published_at)
+        if window is None:
+            continue
+        seen_postings.add(item.posting_id)
+        seen_hashes.add(item.content_hash)
+        by_window[window].append(item)
+
+    baseline_count, current_count = _target_cohort_counts(claim, observations)
+    order = (
+        ("baseline", "current")
+        if baseline_count <= current_count
+        else ("current", "baseline")
+    )
+    selected: list[tuple[str, PostingObservation]] = []
+    while len(selected) < limit and any(by_window.values()):
+        for window in order:
+            if by_window[window] and len(selected) < limit:
+                selected.append((window, by_window[window].pop(0)))
+    return tuple(selected)
+
+
+def _target_cohort_counts(
+    claim: SupplementClaim,
+    observations: tuple[PostingObservation, ...],
+) -> tuple[int, int]:
+    role_confidence_min = CapabilityEvolutionConfig().minimum_role_confidence
+    hashes: dict[str, set[str]] = {"baseline": set(), "current": set()}
+    for item in observations:
+        if (
+            item.cohort != claim.target_cohort
+            or item.published_at is None
+            or item.role_confidence < role_confidence_min
+        ):
+            continue
+        window = _observed_window(claim, item.published_at)
+        if window is not None:
+            hashes[window].add(item.content_hash)
+    hashes["baseline"] -= hashes["current"]
+    return len(hashes["baseline"]), len(hashes["current"])
+
+
 def _observed_window(claim: SupplementClaim, published_at: datetime) -> str | None:
     if claim.baseline_start <= published_at <= claim.baseline_end:
         return "baseline"
@@ -992,7 +1209,21 @@ def _post_import_reasons(claim: SupplementClaim, outcome) -> list[str]:
         outcome.role_confidence or 0.0
     ) < CapabilityEvolutionConfig().minimum_role_confidence:
         reasons.append("extracted_role_confidence_low")
+    if outcome.extraction_cohort != claim.target_cohort:
+        reasons.append("extraction_cohort_mismatch")
     return reasons
+
+
+def _employment_track_mismatch(role_level: str, title: str) -> bool:
+    if role_level not in {"intermediate", "senior", "expert"}:
+        return False
+    return bool(
+        re.search(
+            r"(?:校招|校园招聘|应届|毕业生|实习|\b20\d{2}届\b)",
+            title,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _retryable_import_error(error_code: str | None) -> bool:
@@ -1013,12 +1244,14 @@ def _import_attempt(
     at: datetime,
     error_code: str | None = None,
     error_message: str | None = None,
+    metadata: dict[str, object] | None = None,
 ) -> dict[str, object]:
     return {
         "task_id": task_id,
         "status": status,
         "error_code": error_code,
         "error_message": error_message[:1000] if error_message else None,
+        "metadata": metadata or {},
         "recorded_at": at.isoformat(),
     }
 

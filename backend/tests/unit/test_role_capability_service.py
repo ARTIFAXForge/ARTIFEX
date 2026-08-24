@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 from artifex.api.schemas.evolution import TimeWindow
 from artifex.evolution.capability_schema import (
@@ -13,6 +14,7 @@ from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.service_types import (
     CapabilityAnalysisInput,
     CapabilityProfileRecord,
+    CapabilityRunRecord,
 )
 
 
@@ -28,6 +30,9 @@ class _FakeRepository:
 
     async def save_analysis(self, **kwargs) -> None:
         self.saved = kwargs
+
+    async def get_run_for_analysis(self, **kwargs):
+        return None
 
     async def get_latest_run(self, job_id: str):
         return None
@@ -68,6 +73,11 @@ class _SupplementSettings:
     role_capability_web_supplement_enabled = True
     agent_websearch_enabled = True
     agent_websearch_provider = "duckduckgo"
+
+    @staticmethod
+    def llm_profile(profile: str):
+        assert profile == "job"
+        return SimpleNamespace(model="stealth/ox-alpha")
 
 
 def _source() -> CapabilityAnalysisInput:
@@ -136,6 +146,45 @@ def test_service_analyzes_and_saves_separate_capability_run() -> None:
     assert python.publishable is True
 
 
+def test_service_replays_identical_analysis_without_duplicate_run() -> None:
+    repository = _FakeRepository(_source())
+    existing = CapabilityRunRecord(
+        evolution_id="evol_existing",
+        job_id="role_1",
+        job_name="平台工程师",
+        baseline_start=date(2026, 3, 5),
+        baseline_end=date(2026, 5, 3),
+        current_start=date(2026, 5, 4),
+        current_end=date(2026, 8, 1),
+        status="needs_review",
+        ready=True,
+        analysis_version="capability-evolution/2.0",
+        profile_hash="a" * 64,
+        diagnostics={},
+        events=(),
+        candidates=(),
+    )
+
+    async def _existing(**kwargs):
+        return existing
+
+    repository.get_run_for_analysis = _existing  # type: ignore[method-assign]
+    service = JobEvolutionService(repository, _FakeSession())
+
+    result = asyncio.run(
+        service.analyze(
+            job_id="role_1",
+            baseline_window=TimeWindow(start=date(2026, 3, 5), end=date(2026, 5, 3)),
+            current_window=TimeWindow(start=date(2026, 5, 4), end=date(2026, 8, 1)),
+            source_ids=[],
+            min_confidence=0.75,
+        )
+    )
+
+    assert result is not None and result.evolution_id == "evol_existing"
+    assert repository.saved is None
+
+
 def test_service_approval_publishes_profile_not_job_version() -> None:
     repository = _FakeRepository(_source())
     service = JobEvolutionService(repository, _FakeSession())
@@ -188,6 +237,13 @@ def test_service_queues_websearch_only_for_insufficient_leaf_role() -> None:
     assert result.status == "pending"
     assert repository.supplement_kwargs is not None
     assert repository.supplement_kwargs["source_evolution_id"] == result.evolution_id
+    assert (
+        repository.supplement_kwargs["target_cohort"].model_name == "stealth/ox-alpha"
+    )
+    assert (
+        repository.supplement_kwargs["target_cohort"].normalizer_version
+        == "extraction-normalizer/1.2"
+    )
     assert (
         "baseline_effective_sample_too_small"
         in repository.supplement_kwargs["trigger_reason_codes"]

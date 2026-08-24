@@ -405,6 +405,54 @@ def test_extraction_cohort_mismatch_is_not_market_change() -> None:
     assert result.events == ()
 
 
+def test_preferred_cohort_cannot_be_masked_by_larger_legacy_cohort() -> None:
+    preferred = ExtractionCohort(
+        model_name=COHORT.model_name,
+        prompt_version=COHORT.prompt_version,
+        schema_version=COHORT.schema_version,
+        normalizer_version="extraction-normalizer/1.2",
+    )
+    observations = [
+        _posting(
+            role_id="role_ops",
+            role_name="运维工程师",
+            parent_role_id=None,
+            month=month,
+            index=index,
+            skills=(_skill("skill_k8s", "Kubernetes"),),
+        )
+        for month in (0, 3)
+        for index in range(20)
+    ]
+    observations.extend(
+        _posting(
+            role_id="role_ops",
+            role_name="运维工程师",
+            parent_role_id=None,
+            month=month,
+            index=100 + month,
+            skills=(_skill("skill_java", "Java"),),
+            cohort=preferred,
+        )
+        for month in (0, 3)
+    )
+
+    result = analyze_role_capabilities(
+        observations,
+        role_id="role_ops",
+        role_name="运维工程师",
+        baseline_start=BASELINE_START,
+        baseline_end=BASELINE_END,
+        current_start=CURRENT_START,
+        current_end=CURRENT_END,
+        preferred_cohort=preferred,
+    )
+
+    assert result.diagnostics.selected_cohort == preferred
+    assert result.diagnostics.baseline_selected_count == 1
+    assert result.diagnostics.current_selected_count == 1
+
+
 def test_requirement_hysteresis_keeps_common_until_exit_threshold() -> None:
     observations = _six_month_role(
         role_id="role_ops",

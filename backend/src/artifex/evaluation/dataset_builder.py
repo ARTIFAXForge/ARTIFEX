@@ -9,6 +9,7 @@ from typing import Protocol
 from urllib.parse import urlparse
 
 from artifex.extraction import (
+    NORMALIZER_VERSION,
     JobExtractionOutcome,
     JobPostingExtractor,
     build_extraction_fingerprint,
@@ -126,6 +127,7 @@ class DatasetBuilder:
             graph_version=self._extractor.graph_version,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
+            normalizer_version=NORMALIZER_VERSION,
             extractor_version=self._extractor.extractor_version,
         )
         record.extraction_fingerprint = fingerprint
@@ -259,6 +261,7 @@ class DatasetBuilder:
             graph_version=self._extractor.graph_version,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
+            normalizer_version=NORMALIZER_VERSION,
             extractor_version=self._extractor.extractor_version,
         )
         return (

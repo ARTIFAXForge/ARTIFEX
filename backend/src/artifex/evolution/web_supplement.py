@@ -8,7 +8,7 @@ title, employer, publication time, and a sufficiently long description.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 import json
 import re
@@ -74,10 +74,19 @@ def build_supplement_queries(
             if window.start.year == window.end.year
             else f"{window.start.year}..{window.end.year}"
         )
+        date_filter = (
+            f"after:{(window.start - timedelta(days=1)).isoformat()} "
+            f"before:{(window.end + timedelta(days=1)).isoformat()}"
+        )
+        employment_filter = (
+            "-校招 -应届 -实习"
+            if role_level in {"intermediate", "senior", "expert"}
+            else ""
+        )
         candidates = (
-            f'"{role}" 招聘 发布时间 {year_hint}',
-            f'"{role}" {level_hint} 任职要求 {year_hint}',
-            f'"{role}" {level_hint} 岗位职责 {year_hint} site:nowcoder.com/jobs/detail',
+            f'"{role}" "发布时间" {year_hint} {date_filter} {employment_filter}',
+            f'"{role}" {level_hint} "岗位职责" {year_hint} {date_filter} {employment_filter}',
+            f'"{role}" "社招公告" {year_hint} {date_filter} {employment_filter}',
         )
         planned_by_window.append((window, candidates[:maximum_per_window]))
     result: list[SupplementQuery] = []
@@ -127,6 +136,11 @@ def parse_job_page(
         )
     if company is None:
         company = _visible_company(soup)
+    if company is None:
+        company = _document_title_company(
+            _tag_value(soup.title),
+            expected_role=expected_role,
+        )
     published_raw = (
         _first_value(structured, ("datePosted", "pubDate", "publishTime"))
         or _tag_content(soup.select_one('[itemprop="datePosted"]'))
@@ -163,6 +177,8 @@ def parse_job_page(
     ):
         if node := soup.select_one(selector):
             descriptions.append(node.get_text("\n"))
+    if visible_description := _visible_job_description(soup):
+        descriptions.append(visible_description)
     description = max(descriptions, key=len, default="")
 
     title = _clean_text(title, maximum=300)
@@ -311,15 +327,84 @@ def _visible_company(soup: BeautifulSoup) -> str | None:
     if label:
         return label.group(1)
     lines = [_clean_text(line, maximum=120) for line in text.splitlines()]
-    return next(
+    for line in lines[:500]:
+        if 4 <= len(line) <= 100 and re.search(
+            r"(?:有限责任公司|股份有限公司|有限公司|集团|分公司)$",
+            line,
+        ):
+            return line
+        recruitment = re.fullmatch(
+            r"(.{2,80}(?:证券|银行|科技|集团|公司|研究院|事务所))招聘",
+            line,
+        )
+        if recruitment and line not in {"银行招聘", "校园招聘", "社会招聘"}:
+            return recruitment.group(1)
+    return None
+
+
+def _document_title_company(
+    value: str | None,
+    *,
+    expected_role: str | None,
+) -> str | None:
+    title = _clean_text(value, maximum=300)
+    if not title:
+        return None
+    recruitment = re.search(r"招聘[_｜|]\s*([^_｜|]{2,100}?)招聘(?:[_｜|]|$)", title)
+    if recruitment and recruitment.group(1) not in {
+        "人才",
+        "社会",
+        "校园",
+        "银行",
+        "岗位",
+    }:
+        return recruitment.group(1)
+    for segment in re.split(r"[_｜|]", title):
+        match = re.fullmatch(r"(.{2,100}?)(?:社招|校招|招聘)", segment.strip())
+        if match:
+            candidate = match.group(1)
+            if candidate in {"人才", "社会", "校园", "银行", "岗位"}:
+                continue
+            if normalize_ontology_name(candidate) != normalize_ontology_name(
+                expected_role or ""
+            ):
+                return candidate
+    if expected_role:
+        match = re.search(
+            rf"{re.escape(expected_role)}\s*[-—–]\s*"
+            r"([^_｜|]{2,100}(?:公司|集团|研究院|事务所))(?=[_｜|]|$)",
+            title,
+            re.IGNORECASE,
+        )
+        if match:
+            return match.group(1)
+    return None
+
+
+def _visible_job_description(soup: BeautifulSoup) -> str | None:
+    lines = [
+        _clean_text(line, maximum=1000) for line in soup.get_text("\n").splitlines()
+    ]
+    lines = [line for line in lines if line]
+    start = next(
         (
-            line
-            for line in lines[:80]
-            if 4 <= len(line) <= 100
-            and re.search(r"(?:有限责任公司|股份有限公司|有限公司|集团)$", line)
+            index
+            for index, line in enumerate(lines)
+            if re.search(r"(?:岗位职责|工作职责|职位描述|岗位要求|任职要求)", line)
         ),
         None,
     )
+    if start is None:
+        return None
+    selected: list[str] = []
+    for line in lines[start:]:
+        if selected and re.search(
+            r"^(?:上一篇|下一篇|版权所有|联系我们|网站地图|浏览次数|打印|关闭)",
+            line,
+        ):
+            break
+        selected.append(line)
+    return "\n".join(selected)
 
 
 def _clean_company(value: str | None) -> str:
@@ -338,6 +423,15 @@ def _clean_company(value: str | None) -> str:
         " 公司简介:",
     ):
         cleaned = cleaned.split(marker, 1)[0].strip()
+    cleaned = cleaned.lstrip("·• ")
+    role_prefixed = re.match(
+        r"^.*(?:工程师|开发|招聘|岗位)[-_—–]+"
+        r"([^_—–]{2,120}?(?:有限责任公司|股份有限公司|有限公司|集团|分公司|研究院|事务所))$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if role_prefixed:
+        cleaned = role_prefixed.group(1)
     if (
         not cleaned
         or len(cleaned) > 120
@@ -400,7 +494,17 @@ def _tag_value(node: Tag | None, *, separator: str = " ") -> str | None:
 
 def _decode(content: bytes, content_type: str | None) -> str:
     match = re.search(r"charset=([\w.-]+)", content_type or "", re.IGNORECASE)
-    encoding = match.group(1) if match else "utf-8"
+    if match is None:
+        meta = re.search(
+            rb"charset\s*=\s*[\"']?([\w.-]+)",
+            content[:8192],
+            re.IGNORECASE,
+        )
+        encoding = meta.group(1).decode("ascii", errors="ignore") if meta else "utf-8"
+    else:
+        encoding = match.group(1)
+    if encoding.casefold() in {"gb2312", "gbk"}:
+        encoding = "gb18030"
     try:
         return content.decode(encoding, errors="replace")
     except LookupError:

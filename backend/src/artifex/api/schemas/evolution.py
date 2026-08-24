@@ -3,14 +3,38 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import ReviewStatus
 from artifex.models.import_task import TaskStatus
+
+
+SourceId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+]
+EvolutionCandidateId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
+]
+ReviewerName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+]
+ReviewNote = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000),
+]
 
 
 class TimeWindow(BaseModel):
@@ -27,25 +51,29 @@ class TimeWindow(BaseModel):
 class AnalyzeEvolutionRequest(StrictRequestModel):
     baseline_window: TimeWindow
     current_window: TimeWindow
-    source_ids: list[str]
+    source_ids: list[SourceId] = Field(max_length=100)
     min_confidence: float = Field(default=0.75, ge=0, le=1)
 
     @model_validator(mode="after")
     def _non_overlapping(self) -> AnalyzeEvolutionRequest:
         if self.baseline_window.end >= self.current_window.start:
             raise ValueError("基准窗口必须早于且不得重叠当前窗口")
+        if len(set(self.source_ids)) != len(self.source_ids):
+            raise ValueError("source_ids 不得重复")
         return self
 
 
 class ApproveEvolutionRequest(StrictRequestModel):
-    reviewer: str = Field(min_length=1, max_length=200)
-    approved_candidate_ids: list[str] = Field(
-        validation_alias=AliasChoices("approved_candidate_ids", "approved_change_ids")
+    reviewer: ReviewerName
+    approved_candidate_ids: list[EvolutionCandidateId] = Field(
+        validation_alias=AliasChoices("approved_candidate_ids", "approved_change_ids"),
+        max_length=1_000,
     )
-    rejected_candidate_ids: list[str] = Field(
-        validation_alias=AliasChoices("rejected_candidate_ids", "rejected_change_ids")
+    rejected_candidate_ids: list[EvolutionCandidateId] = Field(
+        validation_alias=AliasChoices("rejected_candidate_ids", "rejected_change_ids"),
+        max_length=1_000,
     )
-    review_note: str | None = None
+    review_note: ReviewNote | None = None
 
     @model_validator(mode="after")
     def _disjoint(self) -> ApproveEvolutionRequest:
@@ -128,10 +156,18 @@ class TaskAcceptedResponse(BaseModel):
     meta: ApiMeta
 
 
+class ExtractionCohortData(BaseModel):
+    model_name: str
+    prompt_version: str
+    schema_version: str
+    normalizer_version: str | None
+
+
 class CapabilityWebRetrievalData(BaseModel):
     retrieval_id: str
     target_window: Literal["baseline", "current"]
     observed_window: Literal["baseline", "current"] | None
+    origin: Literal["websearch", "corpus_replay"]
     query: str
     provider: str
     search_rank: int
@@ -163,6 +199,7 @@ class CapabilityWebRetrievalData(BaseModel):
     crawl4ai_used: bool
     duplicate_content: bool
     role_match_confidence: float | None
+    extraction_cohort: ExtractionCohortData | None
     decision_reason_codes: list[str]
     error_code: str | None
     error_message: str | None
@@ -181,6 +218,7 @@ class CapabilitySupplementData(BaseModel):
     baseline_window: TimeWindow
     current_window: TimeWindow
     min_confidence: float
+    target_cohort: ExtractionCohortData
     status: str
     trigger_reason_codes: list[str]
     trigger_diagnostics: dict[str, Any]
@@ -266,6 +304,7 @@ __all__ = [
     "EvolutionData",
     "EvolutionEventData",
     "EvolutionResponse",
+    "ExtractionCohortData",
     "TaskAcceptedData",
     "TaskAcceptedResponse",
     "TimeWindow",

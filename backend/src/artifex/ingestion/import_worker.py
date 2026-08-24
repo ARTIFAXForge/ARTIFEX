@@ -22,7 +22,6 @@ from artifex.cleaning import JobCleaningResult
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
 from artifex.extraction import (
-    NORMALIZER_VERSION,
     JobExtractionError,
     JobExtractionOutcome,
     JobExtractionResult,
@@ -1531,6 +1530,7 @@ class ImportWorker:
             graph_version=self._extractor.graph_version,
             prompt_version=self._extractor.prompt_version,
             schema_version=self._extractor.schema_version,
+            normalizer_version=NORMALIZER_VERSION,
             extractor_version=self._extractor.extractor_version,
         )
 

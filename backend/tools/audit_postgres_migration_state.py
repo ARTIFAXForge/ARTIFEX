@@ -48,6 +48,8 @@ REQUIRED_HEAD_TABLES = frozenset(
         "role_capability_candidates",
         "role_capability_profile_items",
         "role_capability_profile_versions",
+        "role_capability_supplement_runs",
+        "role_capability_web_retrievals",
         "role_taxonomy_relations",
         "skill_profile_policies",
         "job_quality_evaluations",

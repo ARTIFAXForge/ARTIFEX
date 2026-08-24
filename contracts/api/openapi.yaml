@@ -2271,12 +2271,12 @@ paths:
             schema:
               $ref: "#/components/schemas/AnalyzeEvolutionRequest"
       responses:
-        "200":
-          description: 演化分析已同步完成
+        "202":
+          description: 演化分析或同 cohort 补齐任务已接受
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EvolutionResponse"
+                $ref: "#/components/schemas/TaskAcceptedResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -6844,6 +6844,16 @@ components:
           maximum: 1
           description: 已抽取 Skill 进入画像统计的最低证据置信度；不会重新执行 Skill 抽取
 
+    ExtractionCohort:
+      type: object
+      additionalProperties: false
+      required: [model_name, prompt_version, schema_version, normalizer_version]
+      properties:
+        model_name: {type: string}
+        prompt_version: {type: string}
+        schema_version: {type: string}
+        normalizer_version: {type: [string, "null"]}
+
     CapabilityWebRetrieval:
       type: object
       additionalProperties: false
@@ -6851,6 +6861,7 @@ components:
         - retrieval_id
         - target_window
         - observed_window
+        - origin
         - query
         - provider
         - search_rank
@@ -6882,6 +6893,7 @@ components:
         - crawl4ai_used
         - duplicate_content
         - role_match_confidence
+        - extraction_cohort
         - decision_reason_codes
         - error_code
         - error_message
@@ -6895,6 +6907,9 @@ components:
         observed_window:
           type: [string, "null"]
           enum: [baseline, current, null]
+        origin:
+          type: string
+          enum: [websearch, corpus_replay]
         query: {type: string}
         provider: {type: string}
         search_rank: {type: integer, minimum: 1}
@@ -6933,6 +6948,10 @@ components:
           type: [number, "null"]
           minimum: 0
           maximum: 1
+        extraction_cohort:
+          oneOf:
+            - $ref: "#/components/schemas/ExtractionCohort"
+            - type: "null"
         decision_reason_codes:
           type: array
           items: {type: string}
@@ -6955,6 +6974,7 @@ components:
         - baseline_window
         - current_window
         - min_confidence
+        - target_cohort
         - status
         - trigger_reason_codes
         - trigger_diagnostics
@@ -6980,6 +7000,7 @@ components:
         baseline_window: {$ref: "#/components/schemas/TimeWindow"}
         current_window: {$ref: "#/components/schemas/TimeWindow"}
         min_confidence: {type: number, minimum: 0, maximum: 1}
+        target_cohort: {$ref: "#/components/schemas/ExtractionCohort"}
         status: {type: string}
         trigger_reason_codes:
           type: array

@@ -32,6 +32,12 @@ from artifex.api.schemas.evolution import (
     TaskAcceptedResponse,
     TimeWindow,
 )
+from artifex.evolution.errors import (
+    JobEvolutionApprovalConflictError,
+    JobEvolutionJobNotFoundError,
+    JobEvolutionNotReadyError,
+    JobEvolutionRunNotFoundError,
+)
 from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.service_types import (
     CapabilityProfileRecord,
@@ -138,6 +144,7 @@ def _supplement_data(
             end=supplement.current_end,
         ),
         min_confidence=supplement.min_confidence,
+        target_cohort=supplement.target_cohort,
         status=supplement.status,
         trigger_reason_codes=list(supplement.trigger_reason_codes),
         trigger_diagnostics=supplement.trigger_diagnostics,
@@ -163,22 +170,50 @@ def _supplement_data(
     operation_id="analyzeJobEvolution",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=TaskAcceptedResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
 )
 @require_workspace(Permission.CATALOG_EDIT)
 async def analyze_job_evolution(
     job_id: str,
     body: AnalyzeEvolutionRequest,
     service: FromDishka[JobEvolutionService],
-) -> dict[str, object]:
-    task = await service.analyze(
-        job_id=job_id,
-        baseline_window=body.baseline_window,
-        current_window=body.current_window,
-        source_ids=body.source_ids,
-        min_confidence=body.min_confidence,
-    )
+) -> dict[str, object] | JSONResponse:
+    try:
+        task = await service.analyze(
+            job_id=job_id,
+            baseline_window=body.baseline_window,
+            current_window=body.current_window,
+            source_ids=body.source_ids,
+            min_confidence=body.min_confidence,
+        )
+    except ValueError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("EVOLUTION_INVALID_REQUEST", str(error)),
+        )
+    except JobEvolutionJobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except JobEvolutionNotReadyError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error(
+                "EVOLUTION_NOT_READY",
+                "岗位演化数据尚未达到分析条件",
+                [{"readiness": error.readiness.to_dict()}],
+            ),
+        )
     if task is None:
-        return _task_response(f"evol_missing_{job_id}", "failed")
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
     return _task_response(task.task_id, task.status)
 
 
@@ -213,19 +248,34 @@ async def get_job_evolution_supplement(
     "/latest",
     operation_id="getLatestJobEvolution",
     response_model=EvolutionResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+    },
 )
 @require_workspace(Permission.CATALOG_READ)
 async def get_latest_job_evolution(
     job_id: str,
     service: FromDishka[JobEvolutionService],
-) -> dict[str, object]:
-    run = await service.get_latest(job_id=job_id)
-    data = (
-        EvolutionData(job_id=job_id, job_name=job_id)
-        if run is None
-        else _evolution_data(run)
-    )
-    return api_success(data.model_dump(mode="json"))
+) -> dict[str, object] | JSONResponse:
+    try:
+        run = await service.get_latest(job_id=job_id)
+    except JobEvolutionJobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except JobEvolutionRunNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVOLUTION_NOT_FOUND", "岗位尚无演化分析结果"),
+        )
+    if run is None:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVOLUTION_NOT_FOUND", "岗位尚无演化分析结果"),
+        )
+    return api_success(_evolution_data(run).model_dump(mode="json"))
 
 
 @router.get(
@@ -248,6 +298,11 @@ async def get_latest_role_capability_profile(
     "/{evolution_id}/approve",
     operation_id="approveJobEvolution",
     response_model=ApproveEvolutionResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
 )
 @require_workspace(Permission.CATALOG_EDIT)
 async def approve_job_evolution(
@@ -255,23 +310,40 @@ async def approve_job_evolution(
     evolution_id: str,
     body: ApproveEvolutionRequest,
     service: FromDishka[JobEvolutionService],
-) -> dict[str, object]:
-    profile = await service.approve(
-        job_id=job_id,
-        evolution_id=evolution_id,
-        reviewer=body.reviewer,
-        approved_candidate_ids=body.approved_candidate_ids,
-        rejected_candidate_ids=body.rejected_candidate_ids,
-        review_note=body.review_note,
-    )
+) -> dict[str, object] | JSONResponse:
+    try:
+        profile = await service.approve(
+            job_id=job_id,
+            evolution_id=evolution_id,
+            reviewer=body.reviewer,
+            approved_candidate_ids=body.approved_candidate_ids,
+            rejected_candidate_ids=body.rejected_candidate_ids,
+            review_note=body.review_note,
+        )
+    except (JobEvolutionJobNotFoundError, JobEvolutionRunNotFoundError):
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVOLUTION_NOT_FOUND", "岗位演化运行不存在"),
+        )
+    except JobEvolutionApprovalConflictError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("EVOLUTION_APPROVAL_CONFLICT", str(error)),
+        )
+    if profile is None:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error(
+                "EVOLUTION_APPROVAL_CONFLICT",
+                "演化运行未就绪、已审批失配或候选集未完整覆盖",
+            ),
+        )
     data = ApproveEvolutionData(
         evolution_id=evolution_id,
-        status="approved" if profile is not None else "rejected",
-        profile_version_id=(
-            profile.profile_version_id if profile is not None else None
-        ),
-        profile_version=profile.version if profile is not None else None,
-        profile_hash=profile.profile_hash if profile is not None else None,
+        status="approved",
+        profile_version_id=profile.profile_version_id,
+        profile_version=profile.version,
+        profile_hash=profile.profile_hash,
     )
     return api_success(data.model_dump(mode="json"))
 

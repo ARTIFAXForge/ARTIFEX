@@ -250,6 +250,7 @@ def test_extractor_version_invalidates_existing_fingerprint() -> None:
         "graph_version": "test-graph/1.0",
         "prompt_version": "1.0.0",
         "schema_version": "1.3.0",
+        "normalizer_version": "extraction-normalizer/1.2",
     }
 
     assert EXTRACTOR_VERSION == "llm-job-extractor/1.5.0"
@@ -273,6 +274,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
         "graph_version": "test-graph/1.0",
         "prompt_version": "1.0.0",
         "schema_version": "1.3.0",
+        "normalizer_version": "extraction-normalizer/1.2",
         "extractor_version": EXTRACTOR_VERSION,
     }
     baseline = build_extraction_fingerprint(**inputs)
@@ -283,6 +285,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
         "output_strategy": "json_object",
         "runtime_version": "test-runtime/2.0",
         "graph_version": "test-graph/2.0",
+        "normalizer_version": "extraction-normalizer/2.0",
     }.items():
         changed = {**inputs, field: changed_value}
         assert build_extraction_fingerprint(**changed) != baseline

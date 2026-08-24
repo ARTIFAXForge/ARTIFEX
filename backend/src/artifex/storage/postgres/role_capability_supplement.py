@@ -12,6 +12,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.evolution.capability_schema import ExtractionCohort, PostingObservation
 from artifex.models.data_source import (
     DataSource,
     DataSourceStatus,
@@ -50,6 +51,7 @@ class SupplementClaim:
     current_start: datetime
     current_end: datetime
     min_confidence: float
+    target_cohort: ExtractionCohort
     worker_id: str
     attempt_count: int
     previous_status: str
@@ -67,6 +69,7 @@ class ImportOutcome:
     role_field: str | None = None
     role_level: str | None = None
     role_confidence: float | None = None
+    extraction_cohort: ExtractionCohort | None = None
     duplicate_content: bool = False
     error_code: str | None = None
     error_message: str | None = None
@@ -147,6 +150,7 @@ class RoleCapabilitySupplementRepository:
             current_start=_at_start(run.current_start),
             current_end=_at_end(run.current_end),
             min_confidence=float(run.min_confidence),
+            target_cohort=_extraction_cohort(run.target_cohort),
             worker_id=worker_id,
             attempt_count=run.attempt_count,
             previous_status=previous_status,
@@ -221,6 +225,7 @@ class RoleCapabilitySupplementRepository:
                     workspace_id=claim.workspace_id,
                     supplement_run_id=claim.supplement_run_id,
                     target_window=target_window,
+                    origin="websearch",
                     query=query,
                     provider=provider,
                     search_rank=hit.rank,
@@ -265,6 +270,88 @@ class RoleCapabilitySupplementRepository:
                 )
             ).all()
         )
+
+    async def corpus_replay_raw_ids(self, claim: SupplementClaim) -> set[str]:
+        rows = await self._session.scalars(
+            select(RoleCapabilityWebRetrieval.raw_posting_id).where(
+                RoleCapabilityWebRetrieval.supplement_run_id == claim.supplement_run_id,
+                RoleCapabilityWebRetrieval.origin == "corpus_replay",
+                RoleCapabilityWebRetrieval.raw_posting_id.is_not(None),
+            )
+        )
+        return {str(value) for value in rows.all() if value is not None}
+
+    async def has_websearch_retrievals(self, claim: SupplementClaim) -> bool:
+        value = await self._session.scalar(
+            select(RoleCapabilityWebRetrieval.retrieval_id)
+            .where(
+                RoleCapabilityWebRetrieval.supplement_run_id == claim.supplement_run_id,
+                RoleCapabilityWebRetrieval.origin == "websearch",
+            )
+            .limit(1)
+        )
+        return value is not None
+
+    async def record_corpus_replay(
+        self,
+        claim: SupplementClaim,
+        *,
+        observation: PostingObservation,
+        target_window: str,
+        import_task_id: str,
+        import_attempts: list[dict[str, Any]],
+        search_rank: int,
+        now: datetime,
+    ) -> str:
+        await self._required_claim(claim, now=now)
+        requested_url = f"artifex://raw-job/{observation.posting_id}"
+        query = (
+            "corpus-replay:"
+            + sha256(claim.target_cohort.key.encode("utf-8")).hexdigest()[:16]
+        )
+        retrieval_id = _stable_id(
+            "capret",
+            claim.supplement_run_id,
+            target_window,
+            query,
+            requested_url,
+        )
+        await self._session.execute(
+            postgres_insert(RoleCapabilityWebRetrieval)
+            .values(
+                retrieval_id=retrieval_id,
+                workspace_id=claim.workspace_id,
+                supplement_run_id=claim.supplement_run_id,
+                target_window=target_window,
+                observed_window=target_window,
+                origin="corpus_replay",
+                query=query,
+                provider="artifex_corpus",
+                search_rank=search_rank,
+                result_title=observation.title[:300],
+                result_snippet="复用库内真实 JD 并按目标 cohort 重新抽取",
+                result_source="existing_corpus",
+                requested_url=requested_url,
+                final_url=requested_url,
+                source_domain="local-corpus",
+                status=CapabilityRetrievalStatus.IMPORT_QUEUED.value,
+                observed_title=observation.title[:300],
+                observed_company=(observation.company or "")[:300] or None,
+                observed_published_at=observation.published_at,
+                source_id=observation.source_id,
+                import_task_id=import_task_id,
+                import_attempts=import_attempts,
+                raw_posting_id=observation.posting_id,
+                fetch_mode="existing_corpus",
+                decision_reason_codes=["corpus_cohort_replay_queued"],
+                searched_at=now,
+                fetched_at=now,
+            )
+            .on_conflict_do_nothing(
+                constraint="uq_role_capability_web_retrievals_run_query_url"
+            )
+        )
+        return retrieval_id
 
     async def count_retrievals(
         self,
@@ -411,6 +498,10 @@ class RoleCapabilitySupplementRepository:
                         Job.field,
                         Job.level,
                         ExtractionRun.extraction_id,
+                        ExtractionRun.model_name,
+                        ExtractionRun.prompt_version,
+                        ExtractionRun.schema_version,
+                        ExtractionRun.normalizer_version,
                         CleanedJobPosting.canonical_raw_posting_id,
                     )
                     .join(
@@ -432,7 +523,7 @@ class RoleCapabilitySupplementRepository:
                     .where(JobVersionSource.raw_posting_id == row.raw_posting_id)
                     .order_by(
                         JobVersion.version.desc(),
-                        ExtractionRun.created_at.asc(),
+                        ExtractionRun.created_at.desc(),
                     )
                     .limit(1)
                 )
@@ -454,6 +545,16 @@ class RoleCapabilitySupplementRepository:
                 role_field=result.field,
                 role_level=result.level,
                 role_confidence=float(result.confidence),
+                extraction_cohort=ExtractionCohort(
+                    model_name=str(result.model_name),
+                    prompt_version=str(result.prompt_version),
+                    schema_version=str(result.schema_version),
+                    normalizer_version=(
+                        str(result.normalizer_version)
+                        if result.normalizer_version is not None
+                        else None
+                    ),
+                ),
                 duplicate_content=result.canonical_raw_posting_id is not None,
             )
         if row.item_status in {
@@ -570,6 +671,19 @@ def _at_end(value) -> datetime:
     from datetime import UTC, time
 
     return datetime.combine(value, time.max, tzinfo=UTC)
+
+
+def _extraction_cohort(value: dict[str, Any]) -> ExtractionCohort:
+    required = ("model_name", "prompt_version", "schema_version")
+    if any(not str(value.get(key) or "").strip() for key in required):
+        raise RuntimeError("岗位能力补齐任务缺少完整 target_cohort")
+    normalizer = value.get("normalizer_version")
+    return ExtractionCohort(
+        model_name=str(value["model_name"]),
+        prompt_version=str(value["prompt_version"]),
+        schema_version=str(value["schema_version"]),
+        normalizer_version=(str(normalizer) if normalizer is not None else None),
+    )
 
 
 __all__ = [

@@ -2,27 +2,20 @@
 
 读取侧：把一个既定岗位关联的已发布招聘帖按请求给定的基准/当前两个时间窗口读取，
 把样本交给纯窗口策略完成 cohort 锁定、内容去重、证据归因与就绪度判定；写入侧持久化
-演化运行和逐技能变化，并在人工确认时把通过的变化应用到一份新的已发布岗位版本上。
+演化运行和逐技能变化。该仓储仅保留主线历史读取兼容能力；旧的审批写入入口已永久禁用，
+审批只能通过 ``RoleCapabilityRepository.publish_profile`` 发布独立的能力画像。
 工作区作用域由会话自动施加。
 """
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
-from hashlib import sha256
-import json
 from typing import Iterable
-from uuid import uuid4
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from artifex.evolution.errors import (
-    JobEvolutionApprovalConflictError,
-    JobEvolutionJobNotFoundError,
-    JobEvolutionRunNotFoundError,
-)
 from artifex.evolution.schema import JobSkillTimeline, SkillShare
 from artifex.evolution.service_types import (
     EvolutionApprovalResult,
@@ -41,15 +34,12 @@ from artifex.evolution.windowing import (
 )
 from artifex.models.enums import ReviewStatus
 from artifex.models.evolution import (
-    EvolutionDecision,
     JobEvolutionChange,
     JobEvolutionRun,
 )
 from artifex.models.extraction import Evidence, ExtractionRun
 from artifex.models.job import (
     Job,
-    JobResponsibility,
-    JobScenario,
     JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
@@ -57,7 +47,6 @@ from artifex.models.job import (
 )
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill, SkillAlias
-from artifex.storage.postgres.outbox import OutboxRepository
 
 CURATED_STATUSES = (
     ReviewStatus.PUBLISHED.value,
@@ -65,19 +54,9 @@ CURATED_STATUSES = (
 )
 
 
-def _stable_id(prefix: str, *parts: str) -> str:
-    value = "\x1f".join(parts).encode("utf-8")
-    return f"{prefix}_{sha256(value).hexdigest()[:32]}"
-
-
 class JobEvolutionRepository:
-    def __init__(
-        self,
-        session: AsyncSession,
-        outbox_repository: OutboxRepository | None = None,
-    ) -> None:
+    def __init__(self, session: AsyncSession) -> None:
         self._session = session
-        self._outbox_repository = outbox_repository or OutboxRepository(session)
 
     async def get_job_info(self, job_id: str) -> tuple[str, str] | None:
         """返回 ``(name, field)``；岗位不存在返回 None。"""
@@ -552,308 +531,11 @@ class JobEvolutionRepository:
         rejected_change_ids: list[str],
         review_note: str | None,
     ) -> EvolutionApprovalResult:
-        """原子审批；相同请求可重放，不同的重复请求明确冲突。"""
-        request_digest = _approval_digest(
-            reviewer=reviewer,
-            approved_change_ids=approved_change_ids,
-            rejected_change_ids=rejected_change_ids,
-            review_note=review_note,
+        """永久禁用旧的“演化审批即改写岗位版本”路径。"""
+        raise RuntimeError(
+            "legacy evolution approval is disabled; use "
+            "RoleCapabilityRepository.publish_profile()"
         )
-        run = await self._session.scalar(
-            select(JobEvolutionRun)
-            .where(
-                JobEvolutionRun.evolution_id == evolution_id,
-                JobEvolutionRun.job_id == job_id,
-            )
-            .with_for_update()
-            .options(selectinload(JobEvolutionRun.changes))
-        )
-        if run is None:
-            raise JobEvolutionRunNotFoundError(evolution_id)
-
-        if run.status in {"approved", "rejected"}:
-            if run.approval_digest != request_digest:
-                raise JobEvolutionApprovalConflictError(
-                    "演化运行已由另一份审批请求完成"
-                )
-            return EvolutionApprovalResult(
-                status=run.status,
-                applied_job_version=run.applied_job_version,
-                idempotent_replay=True,
-            )
-        if run.status != "needs_review":
-            raise JobEvolutionApprovalConflictError(
-                f"状态为 {run.status!r} 的演化运行不能审批"
-            )
-        if (
-            not isinstance(run.readiness, dict)
-            or run.readiness.get("ready") is not True
-        ):
-            raise JobEvolutionApprovalConflictError(
-                "该演化运行未通过数据就绪度校验，请重新分析"
-            )
-
-        approved_set = set(approved_change_ids)
-        rejected_set = set(rejected_change_ids)
-        if approved_set & rejected_set:
-            raise JobEvolutionApprovalConflictError("同一变化不能同时通过和拒绝")
-        expected_ids = {change.change_id for change in run.changes}
-        submitted_ids = approved_set | rejected_set
-        if submitted_ids != expected_ids:
-            missing = sorted(expected_ids - submitted_ids)
-            unknown = sorted(submitted_ids - expected_ids)
-            raise JobEvolutionApprovalConflictError(
-                "审批必须完整覆盖本次运行的变化；"
-                f"missing={missing!r}, unknown={unknown!r}"
-            )
-
-        approved_records: list[EvolutionChangeRecord] = []
-        for change in run.changes:
-            if change.change_id in approved_set:
-                change.decision = EvolutionDecision.APPROVED.value
-                approved_records.append(_change_record(change))
-            else:
-                change.decision = EvolutionDecision.REJECTED.value
-
-        version_number: int | None = None
-        if approved_records:
-            version_number = await self._apply_new_version(
-                job_id=job_id,
-                job_name=run.job_name,
-                expected_base_version=run.base_job_version,
-                approved=approved_records,
-                change_reason=_change_reason(approved_records),
-                reviewer=reviewer,
-                review_note=review_note,
-            )
-            run.status = "approved"
-        else:
-            run.status = "rejected"
-        run.applied_job_version = version_number
-        run.reviewer = reviewer
-        run.review_note = review_note
-        run.approved_at = datetime.now(UTC)
-        run.approval_digest = request_digest
-        await self.flush()
-        return EvolutionApprovalResult(
-            status=run.status,
-            applied_job_version=version_number,
-        )
-
-    async def _apply_new_version(
-        self,
-        *,
-        job_id: str,
-        job_name: str,
-        expected_base_version: int,
-        approved: list[EvolutionChangeRecord],
-        change_reason: str,
-        reviewer: str,
-        review_note: str | None,
-    ) -> int:
-        """把通过的变化应用为一份新的已发布岗位版本。"""
-        job = await self._session.scalar(
-            select(Job).where(Job.job_id == job_id).with_for_update()
-        )
-        if job is None:
-            raise JobEvolutionJobNotFoundError(job_id)
-        if (
-            job.current_version != expected_base_version
-            or job.published_version != expected_base_version
-        ):
-            raise JobEvolutionApprovalConflictError(
-                "岗位头版本已变化或不再是已发布版本，请重新分析后审批"
-            )
-        latest = await self._session.scalar(
-            select(JobVersion)
-            .where(
-                JobVersion.job_id == job_id,
-                JobVersion.version == job.current_version,
-            )
-            .options(
-                selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
-                selectinload(JobVersion.responsibilities),
-                selectinload(JobVersion.scenarios),
-                selectinload(JobVersion.sources),
-            )
-        )
-        if latest is None:
-            raise JobEvolutionApprovalConflictError(
-                "岗位当前版本不存在，不能应用演化结果"
-            )
-        version_number = job.current_version + 1
-        job_version_id = f"jobv_evol_{uuid4().hex[:16]}"
-        new_version = JobVersion(
-            job_version_id=job_version_id,
-            job_id=job_id,
-            version=version_number,
-            job_name=latest.job_name or job_name,
-            definition=latest.definition,
-            confidence=latest.confidence,
-            review_status=ReviewStatus.PUBLISHED.value,
-            change_reason=change_reason,
-            reviewer=reviewer,
-            review_note=review_note,
-            published_at=datetime.now(UTC),
-        )
-        self._session.add(new_version)
-
-        base_skills = {rel.skill_id: rel for rel in latest.skills}
-        approved_by_skill = {c.skill_id: c for c in approved}
-        for skill_id, rel in base_skills.items():
-            if skill_id in approved_by_skill:
-                approved_change = approved_by_skill[skill_id]
-                if approved_change.change_type == "removed":
-                    continue
-                weight = _adjusted_weight(
-                    rel.weight,
-                    approved_change.recent_share,
-                    approved_change.change_type,
-                )
-                confidence = max(
-                    float(rel.confidence),
-                    float(approved_change.confidence),
-                )
-            else:
-                weight = rel.weight
-                confidence = rel.confidence
-            relation_id = _stable_id("jobvs", job_version_id, skill_id)
-            self._session.add(
-                JobVersionSkill(
-                    job_version_skill_id=relation_id,
-                    job_version_id=job_version_id,
-                    skill_id=skill_id,
-                    requirement_type=rel.requirement_type,
-                    weight=weight,
-                    confidence=confidence,
-                )
-            )
-            evidence_ids = (
-                approved_by_skill[skill_id].evidence_ids
-                if skill_id in approved_by_skill
-                else tuple(item.evidence_id for item in rel.evidences)
-            )
-            _add_skill_evidence_links(
-                self._session,
-                relation_id=relation_id,
-                evidence_ids=evidence_ids,
-            )
-        for skill_id, approved_change in approved_by_skill.items():
-            if skill_id in base_skills:
-                continue
-            if approved_change.change_type in {"added", "strengthened"}:
-                relation_id = _stable_id("jobvs", job_version_id, skill_id)
-                self._session.add(
-                    JobVersionSkill(
-                        job_version_skill_id=relation_id,
-                        job_version_id=job_version_id,
-                        skill_id=skill_id,
-                        requirement_type="preferred",
-                        weight=float(approved_change.recent_share),
-                        confidence=float(approved_change.confidence),
-                    )
-                )
-                _add_skill_evidence_links(
-                    self._session,
-                    relation_id=relation_id,
-                    evidence_ids=approved_change.evidence_ids,
-                )
-
-        responsibility_rels = latest.responsibilities
-        for index, rel in enumerate(responsibility_rels):
-            self._session.add(
-                JobResponsibility(
-                    responsibility_id=_stable_id("jobresp", job_version_id, str(index)),
-                    job_version_id=job_version_id,
-                    content=rel.content,
-                    sort_order=rel.sort_order,
-                    confidence=rel.confidence,
-                )
-            )
-        scenario_rels = latest.scenarios
-        for index, rel in enumerate(scenario_rels):
-            self._session.add(
-                JobScenario(
-                    scenario_id=_stable_id("jobscenario", job_version_id, str(index)),
-                    job_version_id=job_version_id,
-                    content=rel.content,
-                    sort_order=rel.sort_order,
-                )
-            )
-        source_by_posting = {
-            rel.raw_posting_id: rel.contribution_weight for rel in latest.sources
-        }
-        for change in approved:
-            for raw_posting_id in change.source_posting_ids:
-                source_by_posting.setdefault(raw_posting_id, None)
-        for raw_posting_id, contribution_weight in sorted(source_by_posting.items()):
-            self._session.add(
-                JobVersionSource(
-                    job_version_id=job_version_id,
-                    raw_posting_id=raw_posting_id,
-                    contribution_weight=contribution_weight,
-                )
-            )
-
-        job.current_version = version_number
-        job.published_version = version_number
-        job.status = ReviewStatus.PUBLISHED.value
-        self._outbox_repository.enqueue_job_published(
-            job_id=job_id,
-            job_version_id=job_version_id,
-        )
-        await self.flush()
-        return version_number
-
-
-def _add_skill_evidence_links(
-    session: AsyncSession,
-    *,
-    relation_id: str,
-    evidence_ids: Iterable[str],
-) -> None:
-    for evidence_id in sorted(set(evidence_ids)):
-        session.add(
-            JobSkillEvidence(
-                job_version_skill_id=relation_id,
-                evidence_id=evidence_id,
-            )
-        )
-
-
-def _approval_digest(
-    *,
-    reviewer: str,
-    approved_change_ids: Iterable[str],
-    rejected_change_ids: Iterable[str],
-    review_note: str | None,
-) -> str:
-    payload = {
-        "reviewer": reviewer,
-        "approved_change_ids": sorted(approved_change_ids),
-        "rejected_change_ids": sorted(rejected_change_ids),
-        "review_note": review_note,
-    }
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return sha256(encoded).hexdigest()
-
-
-def _adjusted_weight(
-    current: object,
-    recent_share: object,
-    change_type: str,
-) -> object:
-    """按变化方向调整技能权重：强化取大、弱化向下收敛（保留 0.05 下限）。"""
-    current_value = float(current)
-    recent = float(recent_share) if recent_share is not None else 0.0
-    if change_type == "weakened":
-        return max(0.05, min(current_value, recent))
-    return max(current_value, recent)
 
 
 def _run_record(run: JobEvolutionRun) -> EvolutionRunRecord:
@@ -903,45 +585,6 @@ def _run_record(run: JobEvolutionRun) -> EvolutionRunRecord:
             for change in run.changes
         ),
     )
-
-
-def _change_record(change: JobEvolutionChange) -> EvolutionChangeRecord:
-    return EvolutionChangeRecord(
-        change_id=change.change_id,
-        skill_id=change.skill_id,
-        skill_name=change.skill_name,
-        change_type=change.change_type,
-        confidence=change.confidence,
-        summary=change.summary,
-        evidence_ids=tuple(change.evidence_ids or ()),
-        source_posting_ids=tuple(change.evidence_raw_posting_ids or ()),
-        early_count=change.early_count,
-        recent_count=change.recent_count,
-        early_share=change.early_share,
-        recent_share=change.recent_share,
-        z_score=change.z_score,
-        decision=change.decision,
-    )
-
-
-def _change_reason(approved: list[EvolutionChangeRecord]) -> str:
-    """根据通过的变化生成岗位版更说明。"""
-    if not approved:
-        return "岗位能力演化分析：未通过任何技能变化。"
-    groups: dict[str, list[str]] = {}
-    for change in approved:
-        groups.setdefault(change.change_type, []).append(change.skill_name)
-    label = {
-        "added": "新增",
-        "removed": "删除",
-        "strengthened": "强化",
-        "weakened": "弱化",
-    }
-    parts = [
-        f"{label.get(change_type, change_type)}:{'、'.join(names)}"
-        for change_type, names in groups.items()
-    ]
-    return "岗位能力动态更新，" + "；".join(parts) + "。"
 
 
 __all__ = ["JobEvolutionRepository"]

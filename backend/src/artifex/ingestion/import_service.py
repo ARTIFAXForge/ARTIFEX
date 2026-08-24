@@ -329,6 +329,48 @@ class ImportService:
     async def retry_failed_task(self, task_id: str) -> ImportAcceptedResult:
         return await self._create_replay_task(task_id, failed_only=True)
 
+    async def reprocess_raw_posting_in_transaction(
+        self,
+        raw_posting_id: str,
+        *,
+        reason: str,
+    ) -> ImportAcceptedResult:
+        """Queue exactly one persisted JD without creating a duplicate raw row."""
+
+        posting = await self._repository.get_reprocessable_posting(raw_posting_id)
+        if posting is None:
+            raise ImportTaskNotRerunnableError(
+                "岗位原文或清洗结果不存在，无法按目标 cohort 重新抽取"
+            )
+        task_id = f"task_import_{uuid4().hex}"
+        task = ImportTask(
+            task_id=task_id,
+            source_id=posting.source_id,
+            status=TaskStatus.PENDING.value,
+            accepted_count=1,
+            rejected_count=0,
+            processed_count=0,
+            failed_count=0,
+            progress=0,
+            message=f"定向重抽取 {raw_posting_id}：{reason[:500]}",
+        )
+        item = ImportTaskItem(
+            task_id=task_id,
+            raw_posting_id=posting.raw_posting_id,
+            external_id=posting.external_id,
+            status=ImportItemStatus.ACCEPTED.value,
+        )
+        self._repository.add_task(task)
+        await self._repository.flush()
+        self._repository.add_task_items([item])
+        await self._repository.flush()
+        return ImportAcceptedResult(
+            task_id=task_id,
+            status=task.status,
+            accepted_count=1,
+            rejected_count=0,
+        )
+
     async def _create_replay_task(
         self,
         task_id: str,

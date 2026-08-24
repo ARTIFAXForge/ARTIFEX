@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+from artifex.evolution.capability_schema import ExtractionCohort, PostingObservation
 from artifex.evolution.supplement_worker import (
+    _corpus_replay_candidates,
+    _employment_track_mismatch,
     _post_import_reasons,
     _retryable_import_error,
 )
@@ -41,7 +44,9 @@ def test_query_plan_is_bounded_and_records_window_year() -> None:
     assert all("2024" in queries[index].query for index in (0, 2))
     assert all("2025" in queries[index].query for index in (1, 3))
     assert "高级 5年以上" in queries[2].query
-    assert "校招" not in " ".join(item.query for item in queries)
+    assert all("-校招" in item.query for item in queries)
+    assert all("after:" in item.query and "before:" in item.query for item in queries)
+    assert all("-应届" in item.query for item in queries)
 
 
 def test_parser_accepts_auditable_schema_org_job_posting() -> None:
@@ -157,6 +162,68 @@ def test_parser_bounds_company_metadata_blob() -> None:
     assert parsed.company == "小红书(xiaohongshu)"
 
 
+def test_parser_supports_visible_recruitment_article_without_schema_org() -> None:
+    description = (
+        "岗位职责：负责Java服务开发、性能优化和单元测试。任职要求：熟悉Spring。" * 20
+    )
+    html = f"""
+    <html><head><title>2024国投证券Java开发工程师社招公告_银行招聘网</title></head>
+    <body><nav>国投证券招聘</nav><p>发布时间：2024-03-11</p>
+    <div>{description}</div><footer>版权所有</footer></body></html>
+    """
+
+    parsed = parse_job_page(
+        html.encode(),
+        content_type="text/html",
+        minimum_text_chars=300,
+        expected_role="Java开发工程师",
+    )
+
+    assert parsed is not None
+    assert parsed.company == "国投证券"
+    assert parsed.published_at == datetime(2024, 3, 11, tzinfo=UTC)
+    assert parsed.raw_text.startswith("岗位职责")
+
+
+def test_parser_honors_html_meta_charset_without_response_charset() -> None:
+    description = "岗位职责：负责Java服务开发。任职要求：熟悉Spring和数据库。" * 25
+    html = f"""
+    <html><head><meta http-equiv="Content-Type" content="text/html; charset=gb2312">
+    <title>Java开发工程师_示例证券社招_银行招聘网</title></head>
+    <body><p>示例证券招聘</p><p>发布时间：2024-03-11</p><div>{description}</div></body></html>
+    """.encode("gb18030")
+
+    parsed = parse_job_page(
+        html,
+        content_type="text/html",
+        minimum_text_chars=300,
+        expected_role="Java开发工程师",
+    )
+
+    assert parsed is not None
+    assert parsed.company == "示例证券"
+    assert parsed.published_at == datetime(2024, 3, 11, tzinfo=UTC)
+
+
+def test_parser_removes_role_prefix_from_visible_company_line() -> None:
+    description = "岗位职责：负责Java服务开发。任职要求：熟悉Spring和数据库。" * 25
+    html = f"""
+    <html><head><title>Java开发工程师-深圳竹云科技股份有限公司北京分公司</title></head>
+    <body><p>Java开发工程师-深圳竹云科技股份有限公司北京分公司</p>
+    <p>发布时间：2024-11-26</p><div>{description}</div></body></html>
+    """
+
+    parsed = parse_job_page(
+        html.encode(),
+        content_type="text/html",
+        minimum_text_chars=300,
+        expected_role="Java开发工程师",
+    )
+
+    assert parsed is not None
+    assert parsed.company == "深圳竹云科技股份有限公司北京分公司"
+
+
 def test_role_title_match_is_deterministic() -> None:
     assert role_title_match_confidence("平台工程师", "平台工程师") == 1.0
     assert role_title_match_confidence("平台工程师", "高级平台工程师") > 0.5
@@ -165,6 +232,91 @@ def test_role_title_match_is_deterministic() -> None:
         role_title_match_confidence("java开发工程师", "Java开发工程师（2026届春招）")
         == 0.9
     )
+
+
+def test_intermediate_role_rejects_explicit_campus_title_before_llm() -> None:
+    assert _employment_track_mismatch(
+        "intermediate",
+        "2024届校招-Java开发工程师-本科",
+    )
+    assert _employment_track_mismatch("senior", "Java开发工程师（应届生）")
+    assert not _employment_track_mismatch(
+        "intermediate",
+        "Java开发工程师-社会招聘",
+    )
+    assert not _employment_track_mismatch("junior", "Java开发工程师-校招")
+
+
+def test_corpus_replay_balances_windows_and_respects_run_budget() -> None:
+    target = ExtractionCohort(
+        "stealth/ox-alpha",
+        "1.3.2",
+        "1.3.0",
+        "extraction-normalizer/1.2",
+    )
+    legacy = ExtractionCohort(
+        "stealth/ox-alpha",
+        "1.3.2",
+        "1.3.0",
+        "extraction-normalizer/1.1",
+    )
+    claim = SupplementClaim(
+        supplement_run_id="capsup_test",
+        workspace_id="ws_test",
+        source_evolution_id="evol_test",
+        job_id="job_test",
+        job_name="Java开发工程师",
+        role_field="software_development",
+        role_level="intermediate",
+        baseline_start=datetime(2024, 1, 1, tzinfo=UTC),
+        baseline_end=datetime(2024, 12, 31, 23, 59, 59, tzinfo=UTC),
+        current_start=datetime(2026, 1, 1, tzinfo=UTC),
+        current_end=datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC),
+        min_confidence=0.75,
+        target_cohort=target,
+        worker_id="worker-test",
+        attempt_count=1,
+        previous_status="pending",
+    )
+
+    def observation(
+        posting_id: str,
+        published_at: datetime,
+        cohort: ExtractionCohort,
+    ) -> PostingObservation:
+        return PostingObservation(
+            posting_id=posting_id,
+            role_id="job_test",
+            role_name="Java开发工程师",
+            parent_role_id=None,
+            published_at=published_at,
+            collected_at=published_at,
+            source_id="source_test",
+            source_weight=1.0,
+            company=f"company-{posting_id}",
+            content_hash=f"hash-{posting_id}",
+            role_confidence=0.9,
+            cohort=cohort,
+            title="Java开发工程师",
+        )
+
+    candidates = _corpus_replay_candidates(
+        claim,
+        (
+            observation("target-baseline", claim.baseline_start, target),
+            observation("legacy-baseline-1", claim.baseline_start, legacy),
+            observation("legacy-baseline-2", claim.baseline_end, legacy),
+            observation("legacy-current-1", claim.current_start, legacy),
+            observation("legacy-current-2", claim.current_end, legacy),
+        ),
+        excluded_posting_ids={"legacy-baseline-1"},
+        limit=2,
+    )
+
+    assert [(window, item.posting_id) for window, item in candidates] == [
+        ("current", "legacy-current-1"),
+        ("baseline", "legacy-baseline-2"),
+    ]
 
 
 def test_import_retry_is_limited_to_transient_provider_failures() -> None:
@@ -189,6 +341,12 @@ def test_post_import_gate_accepts_only_exact_leaf_role() -> None:
         current_start=datetime(2026, 1, 1, tzinfo=UTC),
         current_end=datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC),
         min_confidence=0.75,
+        target_cohort=ExtractionCohort(
+            "stealth/ox-alpha",
+            "1.3.2",
+            "1.3.0",
+            "extraction-normalizer/1.2",
+        ),
         worker_id="worker-test",
         attempt_count=1,
         previous_status="waiting_imports",
@@ -200,6 +358,7 @@ def test_post_import_gate_accepts_only_exact_leaf_role() -> None:
         role_field="software_development",
         role_level="intermediate",
         role_confidence=0.93,
+        extraction_cohort=claim.target_cohort,
     )
     assert _post_import_reasons(claim, accepted) == []
 
@@ -210,6 +369,12 @@ def test_post_import_gate_accepts_only_exact_leaf_role() -> None:
         role_level="junior",
         role_confidence=0.70,
         duplicate_content=True,
+        extraction_cohort=ExtractionCohort(
+            "stealth/ox-alpha",
+            "1.3.2",
+            "1.3.0",
+            "extraction-normalizer/1.1",
+        ),
     )
     assert _post_import_reasons(claim, rejected) == [
         "duplicate_content_reused",
@@ -217,4 +382,5 @@ def test_post_import_gate_accepts_only_exact_leaf_role() -> None:
         "extracted_role_field_mismatch",
         "extracted_role_level_mismatch",
         "extracted_role_confidence_low",
+        "extraction_cohort_mismatch",
     ]

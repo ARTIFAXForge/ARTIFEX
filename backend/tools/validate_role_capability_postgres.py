@@ -34,6 +34,7 @@ from audit_postgres_migration_state import (
     _drop_temporary_database,
     _run_alembic,
     _settings,
+    local_migration_history,
 )
 
 
@@ -361,7 +362,8 @@ def main() -> None:
         _run_alembic(database_name, "upgrade", "head")
         report = asyncio.run(_exercise(database_name))
         report["temporary_database"] = "created_and_dropped"
-        report["migration_head"] = "20260824_0059"
+        heads, _, _ = local_migration_history()
+        report["migration_head"] = ",".join(heads)
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     finally:
         _drop_temporary_database(settings, database_name)

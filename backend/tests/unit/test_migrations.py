@@ -24,7 +24,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260824_0060"]
+    assert script.get_heads() == ["20260824_0061"]
+    assert script.get_revision("20260824_0061").down_revision == "20260824_0060"
     assert script.get_revision("20260824_0060").down_revision == "20260824_0059"
     assert script.get_revision("20260824_0059").down_revision == "5cc2f6fc2da3"
     assert set(script.get_revision("5cc2f6fc2da3").down_revision) == {
@@ -74,6 +75,28 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_role_capability_supplement_tables_keep_workspace_integrity() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260824_0060_add_role_capability_web_supplement.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert source.count('["workspace_id"], ["workspaces.workspace_id"]') == 2
+    for index_name in (
+        "ix_role_capability_supplement_runs_workspace_id",
+        "ix_role_capability_web_retrievals_workspace_id",
+    ):
+        assert index_name in upgrade
+        assert index_name in downgrade
 
 
 def test_agent_match_provenance_migration_binds_exact_tenant_resources() -> None:
@@ -663,10 +686,10 @@ def test_job_evolution_hardening_backfills_safe_legacy_state() -> None:
     assert '"base_job_version"' in upgrade
     assert "job.current_version" in upgrade
     assert "legacy_run_missing_readiness" in upgrade
-    assert 'op.alter_column("job_evolution_runs", "readiness", nullable=False)' in upgrade
-    assert downgrade.index('"base_job_version"') > downgrade.index(
-        '"analysis_version"'
+    assert (
+        'op.alter_column("job_evolution_runs", "readiness", nullable=False)' in upgrade
     )
+    assert downgrade.index('"base_job_version"') > downgrade.index('"analysis_version"')
 
 
 def test_sso_identity_and_state_uniqueness_are_database_enforced() -> None:

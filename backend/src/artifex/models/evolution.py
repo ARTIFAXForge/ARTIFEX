@@ -1,9 +1,8 @@
-"""既有岗位能力动态更新的持久化模型。
+"""既有岗位能力演化的持久化模型。
 
-面向契约的三态工作流：
-- ``JobEvolutionRun``  一次演化分析运行记录（含基准/当前时间窗口与审批结果）
-- ``JobEvolutionChange`` 运行中识别出的单条技能变化（含置信度、更新说明与数据来源）
-- 人工确认后 ``JobEvolutionRun`` 记录 ``applied_job_version`` 并落审计词
+``JobEvolutionRun`` 同时保留主线历史分析字段和新的独立能力画像字段。
+人工审批只发布不可变的 ``RoleCapabilityProfileVersion``，不创建新的
+``JobVersion``，也不改写抽取产生的 ``JobVersionSkill``。
 """
 
 from __future__ import annotations
@@ -102,8 +101,8 @@ def _skill_change_type_values() -> str:
 class JobEvolutionRun(WorkspaceScoped, Base):
     """一次既有岗位能力演化分析运行（可多次分析，latest 取最新一条）。
 
-    人工确认后 ``status`` 由 ``needs_review`` 流转为 ``approved`` 或 ``rejected``；
-    至少通过一条变化时才生成新岗位版本。
+    人工确认后 ``status`` 由 ``needs_review`` 流转为 ``approved``，并通过
+    ``applied_profile_version_id`` 关联新的能力画像快照。
     """
 
     __tablename__ = "job_evolution_runs"
@@ -126,8 +125,7 @@ class JobEvolutionRun(WorkspaceScoped, Base):
             name="ck_job_evolution_runs_status",
         ),
         CheckConstraint(
-            "analysis_profile_hash IS NULL OR "
-            "char_length(analysis_profile_hash) = 64",
+            "analysis_profile_hash IS NULL OR char_length(analysis_profile_hash) = 64",
             name="ck_job_evolution_runs_profile_hash",
         ),
         UniqueConstraint(
@@ -428,6 +426,14 @@ class RoleCapabilitySupplementRun(WorkspaceScoped, Base):
             name="ck_role_capability_supplement_runs_confidence",
         ),
         CheckConstraint(
+            "jsonb_typeof(target_cohort) = 'object' "
+            "AND target_cohort ? 'model_name' "
+            "AND target_cohort ? 'prompt_version' "
+            "AND target_cohort ? 'schema_version' "
+            "AND target_cohort ? 'normalizer_version'",
+            name="ck_role_capability_supplement_runs_target_cohort",
+        ),
+        CheckConstraint(
             "attempt_count >= 0",
             name="ck_role_capability_supplement_runs_attempt_count",
         ),
@@ -473,6 +479,7 @@ class RoleCapabilitySupplementRun(WorkspaceScoped, Base):
     current_start: Mapped[date] = mapped_column(Date, nullable=False)
     current_end: Mapped[date] = mapped_column(Date, nullable=False)
     min_confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
+    target_cohort: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -543,6 +550,10 @@ class RoleCapabilityWebRetrieval(WorkspaceScoped, Base):
             name="ck_role_capability_web_retrievals_status",
         ),
         CheckConstraint(
+            "origin IN ('websearch', 'corpus_replay')",
+            name="ck_role_capability_web_retrievals_origin",
+        ),
+        CheckConstraint(
             "search_rank > 0",
             name="ck_role_capability_web_retrievals_rank",
         ),
@@ -558,6 +569,15 @@ class RoleCapabilityWebRetrieval(WorkspaceScoped, Base):
             "role_match_confidence IS NULL OR "
             "(role_match_confidence >= 0 AND role_match_confidence <= 1)",
             name="ck_role_capability_web_retrievals_role_confidence",
+        ),
+        CheckConstraint(
+            "extraction_cohort IS NULL OR ("
+            "jsonb_typeof(extraction_cohort) = 'object' "
+            "AND extraction_cohort ? 'model_name' "
+            "AND extraction_cohort ? 'prompt_version' "
+            "AND extraction_cohort ? 'schema_version' "
+            "AND extraction_cohort ? 'normalizer_version')",
+            name="ck_role_capability_web_retrievals_extraction_cohort",
         ),
         Index(
             "ix_role_capability_web_retrievals_run_status",
@@ -582,6 +602,9 @@ class RoleCapabilityWebRetrieval(WorkspaceScoped, Base):
     )
     target_window: Mapped[str] = mapped_column(String(20), nullable=False)
     observed_window: Mapped[str | None] = mapped_column(String(20))
+    origin: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="websearch", server_default="websearch"
+    )
     query: Mapped[str] = mapped_column(String(300), nullable=False)
     provider: Mapped[str] = mapped_column(String(100), nullable=False)
     search_rank: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -642,6 +665,7 @@ class RoleCapabilityWebRetrieval(WorkspaceScoped, Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     role_match_confidence: Mapped[float | None] = mapped_column(Numeric(7, 6))
+    extraction_cohort: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     decision_reason_codes: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )

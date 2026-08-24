@@ -276,8 +276,8 @@ class JobSkillWindowRecord:
 class CapabilityAnalysisInput:
     job_id: str
     job_name: str
-    base_job_version: int
     observations: tuple[PostingObservation, ...]
+    base_job_version: int = 1
     role_field: str = ""
     role_level: str = ""
     is_leaf_role: bool = True
@@ -352,6 +352,7 @@ class CapabilityWebRetrievalRecord:
     retrieval_id: str
     target_window: str
     observed_window: str | None
+    origin: str
     query: str
     provider: str
     search_rank: int
@@ -383,6 +384,7 @@ class CapabilityWebRetrievalRecord:
     crawl4ai_used: bool
     duplicate_content: bool
     role_match_confidence: float | None
+    extraction_cohort: dict[str, Any] | None
     decision_reason_codes: tuple[str, ...]
     error_code: str | None
     error_message: str | None
@@ -404,6 +406,7 @@ class CapabilitySupplementRecord:
     current_start: date
     current_end: date
     min_confidence: float
+    target_cohort: dict[str, Any]
     status: str
     trigger_reason_codes: tuple[str, ...]
     trigger_diagnostics: dict[str, Any]

@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.api.schemas.evolution import TimeWindow
 from artifex.core.settings import Settings
 from artifex.evolution.capability_engine import analyze_role_capabilities
-from artifex.evolution.capability_schema import CapabilityEvolutionConfig
+from artifex.evolution.capability_schema import (
+    CapabilityEvolutionConfig,
+    ExtractionCohort,
+)
+from artifex.extraction import NORMALIZER_VERSION, PROMPT_VERSION, SCHEMA_VERSION
 from artifex.evolution.service_types import (
     CapabilityAnalysisInput,
     CapabilityProfileRecord,
@@ -55,6 +59,7 @@ class JobEvolutionService:
         source_ids: list[str],
         min_confidence: float,
         allow_web_supplement: bool = True,
+        preferred_cohort: ExtractionCohort | None = None,
     ) -> AnalyzeTask | None:
         baseline_start, baseline_end = _datetime_window(baseline_window)
         current_start, current_end = _datetime_window(current_window)
@@ -85,17 +90,29 @@ class JobEvolutionService:
             policies=source.policies,
             previous_items=source.previous_items,
             config=config,
+            preferred_cohort=preferred_cohort,
         )
-        evolution_id = f"evol_{uuid4().hex[:24]}"
-        await self._repository.save_analysis(
-            evolution_id=evolution_id,
-            workspace_id=get_workspace_scope(self._session),
+        existing = await self._repository.get_run_for_analysis(
             source_ids=source_ids,
             base_job_version=source.base_job_version,
-            min_confidence=min_confidence,
             analysis=analysis,
             config=config,
         )
+        evolution_id = (
+            existing.evolution_id
+            if existing is not None
+            else f"evol_{uuid4().hex[:24]}"
+        )
+        if existing is None:
+            await self._repository.save_analysis(
+                evolution_id=evolution_id,
+                workspace_id=get_workspace_scope(self._session),
+                source_ids=source_ids,
+                base_job_version=source.base_job_version,
+                min_confidence=min_confidence,
+                analysis=analysis,
+                config=config,
+            )
         task = AnalyzeTask(
             evolution_id=evolution_id,
             ready=analysis.diagnostics.ready,
@@ -110,6 +127,7 @@ class JobEvolutionService:
         ):
             return task
         workspace_id = get_workspace_scope(self._session)
+        target_cohort = _target_extraction_cohort(self._settings)
         dedupe_key = _supplement_dedupe_key(
             workspace_id=workspace_id,
             job_id=job_id,
@@ -119,6 +137,7 @@ class JobEvolutionService:
             current_start=current_start,
             current_end=current_end,
             min_confidence=min_confidence,
+            target_cohort=target_cohort.to_dict(),
         )
         supplement = await self._repository.enqueue_supplement(
             workspace_id=workspace_id,
@@ -132,6 +151,7 @@ class JobEvolutionService:
             current_start=current_start,
             current_end=current_end,
             min_confidence=min_confidence,
+            target_cohort=target_cohort,
             dedupe_key=dedupe_key,
             trigger_reason_codes=analysis.diagnostics.reason_codes,
             trigger_diagnostics=analysis.diagnostics.to_dict(),
@@ -213,13 +233,24 @@ def _datetime_window(value: TimeWindow) -> tuple[datetime, datetime]:
 
 def _supplement_dedupe_key(**values: object) -> str:
     encoded = json.dumps(
-        {"policy": "role-capability-web-supplement/1.2", **values},
+        {"policy": "role-capability-web-supplement/1.3", **values},
         default=str,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
     return sha256(encoded).hexdigest()
+
+
+def _target_extraction_cohort(settings: Settings | None) -> ExtractionCohort:
+    if settings is None:
+        raise RuntimeError("岗位能力补齐缺少 LLM 配置，无法固定目标 cohort")
+    return ExtractionCohort(
+        model_name=settings.llm_profile("job").model,
+        prompt_version=PROMPT_VERSION,
+        schema_version=SCHEMA_VERSION,
+        normalizer_version=NORMALIZER_VERSION,
+    )
 
 
 def _task_status(value: str) -> str:

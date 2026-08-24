@@ -202,6 +202,9 @@ class Settings(BaseSettings):
     role_capability_supplement_results_per_query: int = Field(default=10, ge=1, le=10)
     role_capability_supplement_search_concurrency: int = Field(default=3, ge=1, le=6)
     role_capability_supplement_max_crawls_per_run: int = Field(default=60, ge=1, le=60)
+    role_capability_supplement_max_corpus_replays_per_run: int = Field(
+        default=60, ge=0, le=60
+    )
     role_capability_supplement_max_crawl4ai_fallbacks: int = Field(
         default=6, ge=0, le=20
     )

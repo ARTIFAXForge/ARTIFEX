@@ -11,7 +11,6 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-
 revision = "20260824_0060"
 down_revision = "20260824_0059"
 branch_labels = None
@@ -117,6 +116,9 @@ def upgrade() -> None:
             name="ck_role_capability_supplement_runs_lease_pair",
         ),
         sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.workspace_id"], ondelete="RESTRICT"
+        ),
+        sa.ForeignKeyConstraint(
             ["source_evolution_id"],
             ["job_evolution_runs.evolution_id"],
             ondelete="CASCADE",
@@ -143,6 +145,11 @@ def upgrade() -> None:
         "ix_role_capability_supplement_runs_job_created",
         "role_capability_supplement_runs",
         ["workspace_id", "job_id", "created_at"],
+    )
+    op.create_index(
+        "ix_role_capability_supplement_runs_workspace_id",
+        "role_capability_supplement_runs",
+        ["workspace_id"],
     )
 
     op.create_table(
@@ -189,9 +196,7 @@ def upgrade() -> None:
             server_default=sa.text("'[]'::jsonb"),
             nullable=False,
         ),
-        sa.Column(
-            "next_import_retry_at", sa.DateTime(timezone=True), nullable=True
-        ),
+        sa.Column("next_import_retry_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("raw_posting_id", sa.String(), nullable=True),
         sa.Column("extraction_id", sa.String(), nullable=True),
         sa.Column("matched_job_id", sa.String(), nullable=True),
@@ -262,6 +267,9 @@ def upgrade() -> None:
             name="ck_role_capability_web_retrievals_role_confidence",
         ),
         sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.workspace_id"], ondelete="RESTRICT"
+        ),
+        sa.ForeignKeyConstraint(
             ["supplement_run_id"],
             ["role_capability_supplement_runs.supplement_run_id"],
             ondelete="CASCADE",
@@ -310,9 +318,18 @@ def upgrade() -> None:
         "role_capability_web_retrievals",
         ["workspace_id", "extraction_id"],
     )
+    op.create_index(
+        "ix_role_capability_web_retrievals_workspace_id",
+        "role_capability_web_retrievals",
+        ["workspace_id"],
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ix_role_capability_web_retrievals_workspace_id",
+        table_name="role_capability_web_retrievals",
+    )
     op.drop_index(
         "ix_role_capability_web_retrievals_extraction",
         table_name="role_capability_web_retrievals",
@@ -322,6 +339,10 @@ def downgrade() -> None:
         table_name="role_capability_web_retrievals",
     )
     op.drop_table("role_capability_web_retrievals")
+    op.drop_index(
+        "ix_role_capability_supplement_runs_workspace_id",
+        table_name="role_capability_supplement_runs",
+    )
     op.drop_index(
         "ix_role_capability_supplement_runs_job_created",
         table_name="role_capability_supplement_runs",
