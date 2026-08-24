@@ -153,7 +153,6 @@ def test_import_requests_reject_unknown_fields(
         {"decision": "approve", "selected_item_ids": []},
         {"decision": "reject", "selected_item_ids": [1]},
         {"decision": "approve", "selected_item_ids": [1, 1]},
-        {"decision": "approve", "selected_item_ids": list(range(1, 52))},
     ],
 )
 def test_discovery_import_review_request_rejects_unsafe_selections(
@@ -173,6 +172,16 @@ def test_discovery_import_review_request_accepts_partial_or_whole_rejection() ->
 
     assert approved.selected_item_ids == [3, 8]
     assert rejected.selected_item_ids == []
+
+
+def test_discovery_import_review_request_has_no_fifty_item_limit() -> None:
+    selected_item_ids = list(range(1, 52))
+
+    approved = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "approve", "selected_item_ids": selected_item_ids}
+    )
+
+    assert approved.selected_item_ids == selected_item_ids
 
 
 def make_import_task(**overrides: object) -> ImportTask:
@@ -540,6 +549,27 @@ def test_repository_lists_filtered_import_tasks() -> None:
     assert page_query._limit_clause.value == 1
 
 
+def test_repository_counts_items_waiting_to_start() -> None:
+    session = MagicMock(spec=AsyncSession)
+    result = MagicMock()
+    result.all.return_value = [
+        ("task_import_001", 3),
+        ("task_import_002", 1),
+    ]
+    session.execute = AsyncMock(return_value=result)
+
+    counts = asyncio.run(
+        ImportTaskRepository(session).pending_item_counts(
+            ["task_import_001", "task_import_002"]
+        )
+    )
+
+    assert counts == {"task_import_001": 3, "task_import_002": 1}
+    query = session.execute.await_args.args[0]
+    assert "import_task_items.status" in str(query)
+    assert "GROUP BY import_task_items.task_id" in str(query)
+
+
 def test_repository_soft_deletes_only_visible_import_tasks() -> None:
     deleted_at = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
     session = MagicMock(spec=AsyncSession)
@@ -664,6 +694,9 @@ def test_service_lists_import_task_page() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=ImportTaskRepository)
     repository.list = AsyncMock(return_value=([make_import_task()], 3))
+    repository.pending_item_counts = AsyncMock(
+        return_value={"task_import_001": 1}
+    )
 
     result = asyncio.run(
         ImportService(repository, session, JobPostingCleaner()).list_tasks(
@@ -678,12 +711,14 @@ def test_service_lists_import_task_page() -> None:
     assert result.has_next is True
     assert result.items[0].source_id == "src_test_001"
     assert result.items[0].accepted_count == 1
+    assert result.items[0].pending_count == 1
     repository.list.assert_awaited_once_with(
         page=1,
         page_size=2,
         status="pending",
         source_id="src_test_001",
     )
+    repository.pending_item_counts.assert_awaited_once_with(["task_import_001"])
 
 
 def test_service_soft_deletes_import_task_history() -> None:
@@ -995,6 +1030,7 @@ def test_list_import_tasks_endpoint_returns_pagination() -> None:
                     status=task.status,
                     progress=float(task.progress),
                     accepted_count=task.accepted_count,
+                    pending_count=1,
                     rejected_count=task.rejected_count,
                     processed_count=task.processed_count,
                     failed_count=task.failed_count,
@@ -1024,6 +1060,7 @@ def test_list_import_tasks_endpoint_returns_pagination() -> None:
     assert result["data"]["total"] == 1
     assert result["data"]["items"][0]["task_id"] == "task_import_001"
     assert result["data"]["items"][0]["source_id"] == "src_test_001"
+    assert result["data"]["items"][0]["pending_count"] == 1
 
 
 def test_clear_import_tasks_endpoint_returns_soft_delete_summary() -> None:
@@ -1394,10 +1431,32 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert schema["components"]["schemas"]["ImportItemStatus"]["enum"] == (
         expected_item_statuses
     )
+    runtime_schemas = schema["components"]["schemas"]
+    runtime_summary = runtime_schemas["ImportTaskSummary"]
+    runtime_review_request = runtime_schemas["ReviewDiscoveryImportTaskRequest"]
+    runtime_review_result = runtime_schemas["ImportTaskReviewResult"]
+    assert "pending_count" in runtime_summary["required"]
+    assert "pending_count" in runtime_summary["properties"]
+    assert "maxItems" not in runtime_review_request["properties"][
+        "selected_item_ids"
+    ]
+    assert "maximum" not in runtime_review_result["properties"]["selected_count"]
+    assert "maximum" not in runtime_review_result["properties"]["rejected_count"]
 
     static_schema = yaml.safe_load(
         (ROOT / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
     )
+    static_schemas = static_schema["components"]["schemas"]
+    static_summary = static_schemas["ImportTaskSummary"]
+    static_review_request = static_schemas["ReviewDiscoveryImportTaskRequest"]
+    static_review_result = static_schemas["ImportTaskReviewResult"]
+    assert "pending_count" in static_summary["required"]
+    assert "pending_count" in static_summary["properties"]
+    assert "maxItems" not in static_review_request["properties"][
+        "selected_item_ids"
+    ]
+    assert "maximum" not in static_review_result["properties"]["selected_count"]
+    assert "maximum" not in static_review_result["properties"]["rejected_count"]
     static_clear = static_schema["paths"]["/imports"]["delete"]
     assert static_clear["operationId"] == "clearImportTasks"
     assert set(static_clear["responses"]) == {"200"}

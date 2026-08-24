@@ -706,6 +706,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/data-sources/{source_id}/reprofile",
         "/api/v1/data-sources/{source_id}/unarchive",
         "/api/v1/discovery-records",
+        "/api/v1/discovery-runs",
         "/api/v1/discovery-runs/{run_id}",
         "/api/v1/emerging-jobs/analyze",
         "/api/v1/emerging-jobs/candidates",

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -975,6 +976,28 @@ class ImportTaskRepository:
             .limit(page_size)
         )
         return list(result.all()), int(total or 0)
+
+    async def pending_item_counts(self, task_ids: Sequence[str]) -> dict[str, int]:
+        """Count items that are still waiting to start processing."""
+        if not task_ids:
+            return {}
+        rows = await self._session.execute(
+            select(ImportTaskItem.task_id, func.count())
+            .where(
+                ImportTaskItem.task_id.in_(task_ids),
+                ImportTaskItem.status.in_(
+                    (
+                        ImportItemStatus.PENDING_REVIEW.value,
+                        ImportItemStatus.ACCEPTED.value,
+                    )
+                ),
+            )
+            .group_by(ImportTaskItem.task_id)
+        )
+        return {
+            str(task_id): int(pending_count)
+            for task_id, pending_count in rows.all()
+        }
 
 
 def _quality_scores_record(

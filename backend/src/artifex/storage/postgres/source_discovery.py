@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -100,6 +100,42 @@ class CrawlRunRecord:
     stats_json: dict[str, Any]
     candidate_status_counts: dict[str, int]
     candidate_processing_complete: bool
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveredJobPreview:
+    title: str
+    location: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryRunRecord:
+    """Business-facing summary of one real岗位发现运行。"""
+
+    run_id: str
+    source_name: str
+    run_type: str
+    trigger_type: str
+    status: str
+    reason: str | None
+    pages_fetched: int
+    items_discovered: int
+    known_items: int
+    new_jobs: int
+    imported_jobs: int
+    locator_updates: int
+    failed_items: int
+    error_summary: str | None
+    duration_ms: int | None
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    token_usage_available: bool
+    new_job_previews: tuple[DiscoveredJobPreview, ...]
     started_at: datetime | None
     finished_at: datetime | None
     created_at: datetime
@@ -255,10 +291,6 @@ class DiscoveryImportReviewConflictError(RuntimeError):
 
 class DiscoveryImportSelectionError(ValueError):
     pass
-
-
-DISCOVERY_IMPORT_BATCH_SIZE = 50
-_DISCOVERY_IMPORT_PACKAGE_LIMIT = 500
 
 
 class SourceDiscoveryRepository:
@@ -544,6 +576,100 @@ class SourceDiscoveryRepository:
             candidate_processing_complete=processing_complete,
         )
 
+    async def list_discovery_runs(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: str | None,
+        source_id: str | None,
+        keyword: str | None,
+    ) -> tuple[list[DiscoveryRunRecord], int]:
+        """List one business record for each actual岗位发现运行.
+
+        Probe and profile-maintenance runs intentionally stay out of this
+        list.  They prepare a source; they are not a岗位发现 event.
+        """
+        discovery_run_types = (
+            CrawlRunType.INCREMENTAL.value,
+            CrawlRunType.EXTENDED.value,
+            CrawlRunType.FULL.value,
+        )
+        filters = [CrawlRun.run_type.in_(discovery_run_types)]
+        if status is not None:
+            filters.append(CrawlRun.status == status)
+        if source_id is not None:
+            filters.append(CrawlRun.source_id == source_id)
+        if keyword is not None:
+            pattern = f"%{keyword}%"
+            filters.append(
+                or_(
+                    DataSource.name.ilike(pattern),
+                    CrawlRun.reason.ilike(pattern),
+                )
+            )
+
+        count_statement = (
+            select(func.count())
+            .select_from(CrawlRun)
+            .join(DataSource, DataSource.source_id == CrawlRun.source_id)
+        )
+        total = await self._session.scalar(count_statement.where(*filters))
+
+        rows = (
+            await self._session.execute(
+                select(CrawlRun, DataSource.name.label("source_name"))
+                .join(DataSource, DataSource.source_id == CrawlRun.source_id)
+                .where(*filters)
+                .order_by(CrawlRun.created_at.desc(), CrawlRun.run_id.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        ).all()
+        run_ids = [run.run_id for run, _source_name in rows]
+        previews_by_run: dict[str, list[DiscoveredJobPreview]] = {
+            run_id: [] for run_id in run_ids
+        }
+        if run_ids:
+            preview_rows = (
+                await self._session.execute(
+                    select(
+                        JobCandidate.crawl_run_id,
+                        JobCandidate.observed_title,
+                        JobCandidate.observed_location,
+                    )
+                    .where(JobCandidate.crawl_run_id.in_(run_ids))
+                    .order_by(
+                        JobCandidate.first_discovered_at.asc(),
+                        JobCandidate.candidate_id.asc(),
+                    )
+                )
+            ).all()
+            for run_id, title, location in preview_rows:
+                previews = previews_by_run.setdefault(run_id, [])
+                if len(previews) >= 5:
+                    continue
+                previews.append(
+                    DiscoveredJobPreview(
+                        title=title or "未命名岗位",
+                        location=location,
+                    )
+                )
+
+        now = datetime.now(UTC)
+        return (
+            [
+                _discovery_run_record(
+                    run,
+                    source_name=source_name,
+                    new_job_previews=previews_by_run.get(run.run_id, []),
+                    now=now,
+                )
+                for run, source_name in rows
+            ],
+            int(total or 0),
+        )
+
     async def list_discovery_records(
         self,
         *,
@@ -703,16 +829,53 @@ class SourceDiscoveryRepository:
         self,
         *,
         now: datetime,
-        limit: int = _DISCOVERY_IMPORT_PACKAGE_LIMIT,
     ) -> tuple[str, ...]:
-        """Move terminal-run candidates into review-only import batches."""
+        """Move every candidate from one terminal run into one review task."""
+
+        candidate_exists = (
+            select(JobCandidate.candidate_id)
+            .where(
+                JobCandidate.crawl_run_id == CrawlRun.run_id,
+                JobCandidate.import_task_id.is_(None),
+                JobCandidate.candidate_status.in_(
+                    (
+                        CandidateStatus.DISCOVERED.value,
+                        CandidateStatus.RETRYABLE_FAILED.value,
+                    )
+                ),
+            )
+            .exists()
+        )
+        run = await self._session.scalar(
+            select(CrawlRun)
+            .where(
+                CrawlRun.status.in_(
+                    (
+                        CrawlRunStatus.SUCCEEDED.value,
+                        CrawlRunStatus.FAILED.value,
+                        CrawlRunStatus.CANCELLED.value,
+                    )
+                ),
+                candidate_exists,
+            )
+            .order_by(
+                CrawlRun.workspace_id.asc(),
+                CrawlRun.source_id.asc(),
+                CrawlRun.created_at.asc(),
+                CrawlRun.run_id.asc(),
+            )
+            .with_for_update(of=CrawlRun, skip_locked=True)
+            .limit(1)
+        )
+        if run is None:
+            return ()
 
         candidates = list(
             (
                 await self._session.scalars(
                     select(JobCandidate)
-                    .join(CrawlRun, CrawlRun.run_id == JobCandidate.crawl_run_id)
                     .where(
+                        JobCandidate.crawl_run_id == run.run_id,
                         JobCandidate.import_task_id.is_(None),
                         JobCandidate.candidate_status.in_(
                             (
@@ -720,85 +883,60 @@ class SourceDiscoveryRepository:
                                 CandidateStatus.RETRYABLE_FAILED.value,
                             )
                         ),
-                        CrawlRun.status.in_(
-                            (
-                                CrawlRunStatus.SUCCEEDED.value,
-                                CrawlRunStatus.FAILED.value,
-                                CrawlRunStatus.CANCELLED.value,
-                            )
-                        ),
                     )
                     .order_by(
-                        JobCandidate.workspace_id.asc(),
-                        JobCandidate.source_id.asc(),
-                        JobCandidate.crawl_run_id.asc(),
                         JobCandidate.first_discovered_at.asc(),
                         JobCandidate.candidate_id.asc(),
                     )
-                    .with_for_update(of=JobCandidate, skip_locked=True)
-                    .limit(limit)
+                    .with_for_update(of=JobCandidate)
                 )
             ).all()
         )
-        grouped: dict[tuple[str, str, str], list[JobCandidate]] = {}
-        for candidate in candidates:
-            grouped.setdefault(
-                (
-                    candidate.workspace_id,
-                    candidate.source_id,
-                    candidate.crawl_run_id,
-                ),
-                [],
-            ).append(candidate)
+        if not candidates:
+            return ()
 
-        task_ids: list[str] = []
-        for (workspace_id, source_id, crawl_run_id), group in grouped.items():
-            for offset in range(0, len(group), DISCOVERY_IMPORT_BATCH_SIZE):
-                batch = group[offset : offset + DISCOVERY_IMPORT_BATCH_SIZE]
-                task_id = f"task_import_{uuid4().hex}"
-                task = ImportTask(
-                    workspace_id=workspace_id,
+        task_id = f"task_import_{uuid4().hex}"
+        task = ImportTask(
+            workspace_id=run.workspace_id,
+            task_id=task_id,
+            source_id=run.source_id,
+            status=TaskStatus.PENDING.value,
+            origin=ImportTaskOrigin.DISCOVERY.value,
+            review_status=ImportReviewStatus.PENDING.value,
+            discovery_run_id=run.run_id,
+            accepted_count=0,
+            rejected_count=0,
+            processed_count=0,
+            failed_count=0,
+            progress=Decimal("0"),
+            message=(
+                f"岗位发现批次包含 {len(candidates)} 条候选，等待人工选择；"
+                "默认不会导入"
+            ),
+        )
+        self._session.add(task)
+        self._session.add_all(
+            [
+                ImportTaskItem(
+                    workspace_id=run.workspace_id,
                     task_id=task_id,
-                    source_id=source_id,
-                    status=TaskStatus.PENDING.value,
-                    origin=ImportTaskOrigin.DISCOVERY.value,
-                    review_status=ImportReviewStatus.PENDING.value,
-                    discovery_run_id=crawl_run_id,
-                    accepted_count=0,
-                    rejected_count=0,
-                    processed_count=0,
-                    failed_count=0,
-                    progress=Decimal("0"),
-                    message=(
-                        f"岗位发现批次包含 {len(batch)} 条候选，等待人工选择；"
-                        "默认不会导入"
-                    ),
+                    candidate_id=candidate.candidate_id,
+                    external_id=candidate.source_job_key,
+                    status=ImportItemStatus.PENDING_REVIEW.value,
                 )
-                self._session.add(task)
-                self._session.add_all(
-                    [
-                        ImportTaskItem(
-                            workspace_id=workspace_id,
-                            task_id=task_id,
-                            candidate_id=candidate.candidate_id,
-                            external_id=candidate.source_job_key,
-                            status=ImportItemStatus.PENDING_REVIEW.value,
-                        )
-                        for candidate in batch
-                    ]
-                )
-                for candidate in batch:
-                    candidate.import_task_id = task_id
-                    candidate.candidate_status = CandidateStatus.PENDING_REVIEW.value
-                    candidate.attempt_count = 0
-                    candidate.next_retry_at = None
-                    candidate.locked_by = None
-                    candidate.locked_until = None
-                    candidate.updated_at = now
-                task_ids.append(task_id)
-        if task_ids:
-            await self._session.flush()
-        return tuple(task_ids)
+                for candidate in candidates
+            ]
+        )
+        for candidate in candidates:
+            candidate.import_task_id = task_id
+            candidate.candidate_status = CandidateStatus.PENDING_REVIEW.value
+            candidate.attempt_count = 0
+            candidate.next_retry_at = None
+            candidate.locked_by = None
+            candidate.locked_until = None
+            candidate.updated_at = now
+        await self._session.flush()
+        return (task_id,)
 
     async def review_candidate_import_task(
         self,
@@ -2182,6 +2320,99 @@ def _run_record(
     )
 
 
+def _discovery_run_record(
+    item: CrawlRun,
+    *,
+    source_name: str,
+    new_job_previews: Sequence[DiscoveredJobPreview],
+    now: datetime,
+) -> DiscoveryRunRecord:
+    input_tokens, output_tokens, total_tokens, token_usage_available = (
+        _token_usage_from_stats(item.stats_json)
+    )
+    duration_end = item.finished_at
+    if duration_end is None and item.status == CrawlRunStatus.RUNNING.value:
+        duration_end = now
+    duration_ms = (
+        None
+        if item.started_at is None or duration_end is None
+        else max(0, round((duration_end - item.started_at).total_seconds() * 1000))
+    )
+    return DiscoveryRunRecord(
+        run_id=item.run_id,
+        source_name=source_name,
+        run_type=item.run_type,
+        trigger_type=item.trigger_type,
+        status=item.status,
+        reason=item.reason,
+        pages_fetched=item.pages_fetched,
+        items_discovered=item.items_discovered,
+        known_items=item.known_items,
+        new_jobs=item.new_candidates,
+        imported_jobs=item.new_jobs_created,
+        locator_updates=item.locator_updates,
+        failed_items=item.failed_items,
+        error_summary=item.error_summary,
+        duration_ms=duration_ms,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        token_usage_available=token_usage_available,
+        new_job_previews=tuple(new_job_previews),
+        started_at=item.started_at,
+        finished_at=item.finished_at,
+        created_at=item.created_at,
+        updated_at=item.updated_at,
+    )
+
+
+def _token_usage_from_stats(
+    stats: dict[str, Any],
+) -> tuple[int, int, int, bool]:
+    usages: list[dict[str, Any]] = []
+    top_level = stats.get("llm_usage")
+    if isinstance(top_level, dict):
+        usages.append(top_level)
+    endpoint_stats = stats.get("endpoints")
+    if isinstance(endpoint_stats, list):
+        for endpoint in endpoint_stats:
+            if not isinstance(endpoint, dict):
+                continue
+            usage = endpoint.get("llm_usage")
+            if isinstance(usage, dict):
+                usages.append(usage)
+
+    input_tokens = 0
+    output_tokens = 0
+    reported_total = 0
+    available = False
+    for usage in usages:
+        input_value = _nonnegative_int(usage.get("input_tokens"))
+        output_value = _nonnegative_int(usage.get("output_tokens"))
+        total_value = _nonnegative_int(usage.get("total_tokens"))
+        if input_value is None and output_value is None and total_value is None:
+            continue
+        available = True
+        input_tokens += input_value or 0
+        output_tokens += output_value or 0
+        reported_total += total_value or 0
+
+    total_tokens = input_tokens + output_tokens
+    if total_tokens == 0 and reported_total > 0:
+        total_tokens = reported_total
+    return input_tokens, output_tokens, total_tokens, available
+
+
+def _nonnegative_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float) and value.is_integer() and value >= 0:
+        return int(value)
+    return None
+
+
 def _locator_record(item: JobLocator) -> LocatorRecord:
     return LocatorRecord(
         locator_id=item.locator_id,
@@ -2332,6 +2563,8 @@ __all__ = [
     "CandidateImportOutcome",
     "CrawlRunClaim",
     "CrawlRunRecord",
+    "DiscoveredJobPreview",
+    "DiscoveryRunRecord",
     "DiscoveryRunContext",
     "DiscoveryRecord",
     "EndpointInput",

@@ -262,6 +262,7 @@ class ImportTaskSummary(BaseModel):
     status: TaskStatus
     progress: float = Field(ge=0, le=1)
     accepted_count: int = Field(ge=0)
+    pending_count: int = Field(ge=0)
     rejected_count: int = Field(ge=0)
     processed_count: int = Field(ge=0)
     failed_count: int = Field(ge=0)
@@ -402,7 +403,6 @@ class ReviewDiscoveryImportTaskRequest(StrictRequestModel):
     decision: Literal["approve", "reject"]
     selected_item_ids: list[Annotated[int, Field(ge=1)]] = Field(
         default_factory=list,
-        max_length=50,
     )
 
     @model_validator(mode="after")
@@ -420,8 +420,8 @@ class ImportTaskReviewResult(BaseModel):
     task_id: str
     status: TaskStatus
     review_status: ImportReviewStatus
-    selected_count: int = Field(ge=0, le=50)
-    rejected_count: int = Field(ge=0, le=50)
+    selected_count: int = Field(ge=0)
+    rejected_count: int = Field(ge=0)
     reviewed_at: datetime
     reviewed_by_actor_id: str
 

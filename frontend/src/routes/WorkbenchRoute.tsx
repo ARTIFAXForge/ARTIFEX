@@ -449,11 +449,7 @@ function WorkbenchApp({
       case 'skills':
         return <SkillsPage canEdit={can('catalog.edit')} />
       case 'discovery-records':
-        return (
-          <DiscoveryRecordsPage
-            onOpenJob={(jobId) => commitRoute({ section: 'jobs', jobId })}
-          />
-        )
+        return <DiscoveryRecordsPage />
       case 'extraction-runs':
         return (
           <ExtractionRunsPage

@@ -1062,7 +1062,7 @@ def test_profile_selection_continues_to_json_when_html_has_identity_only() -> No
         endpoint_status="pending",
     )
 
-    selected, report, browser_response_url = asyncio.run(
+    selected, report, browser_response_url, browser_response = asyncio.run(
         profiler._select_profile_response(
             source_response,
             endpoint=endpoint,
@@ -1072,6 +1072,7 @@ def test_profile_selection_continues_to_json_when_html_has_identity_only() -> No
 
     assert selected.final_url == api_url
     assert browser_response_url is None
+    assert browser_response is None
     assert report["selected"] is True
     assert report["probed_json_endpoints"] == 1
     assert report["job_shape_score"] >= 9
@@ -1133,7 +1134,7 @@ def test_profile_selection_prefers_captured_jobs_over_rendered_html() -> None:
         endpoint_status="pending",
     )
 
-    selected, report, browser_response_url = asyncio.run(
+    selected, report, browser_response_url, browser_response = asyncio.run(
         profiler._select_profile_response(
             source_response,
             endpoint=endpoint,
@@ -1143,8 +1144,103 @@ def test_profile_selection_prefers_captured_jobs_over_rendered_html() -> None:
 
     assert selected.final_url == api_url
     assert browser_response_url == api_url
+    assert browser_response is source_response.observed_json_responses[0]
     assert report["selection_mode"] == "browser_response"
     assert report["selected_method"] == "POST"
+
+
+def test_browser_json_profile_replays_bilibili_post_body_pagination() -> None:
+    listing_url = "https://jobs.bilibili.com/social/positions"
+    api_url = "https://jobs.bilibili.com/api/srs/position/positionList"
+
+    def payload(page_no: int) -> bytes:
+        return json.dumps(
+            {
+                "data": {
+                    "list": [
+                        {
+                            "id": page_no * 100 + index,
+                            "positionName": f"Engineer {page_no}-{index}",
+                            "positionDescription": "Build reliable systems. " * 6,
+                            "workLocation": "上海",
+                            "pushTime": "2026-08-24",
+                        }
+                        for index in (1, 2)
+                    ]
+                }
+            }
+        ).encode()
+
+    request_json = {
+        "deptCodeList": [],
+        "pageNum": 1,
+        "pageSize": 10,
+        "positionName": "",
+        "positionTypeList": ["3"],
+        "workLocationList": [],
+    }
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_bilibili",
+        entry_url=listing_url,
+        content=payload(1),
+        allowed_domains=("jobs.bilibili.com",),
+        fetch_mode="browser",
+        resource_url=api_url,
+        browser_response_url=api_url,
+        browser_response_method="POST",
+        browser_request_json=request_json,
+    )
+
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.browser_response_method == "POST"
+    assert profile.pagination.type == "page_number"
+    assert profile.pagination.page_param is None
+    assert profile.pagination.page_body_path == "$.pageNum"
+    assert profile.pagination.start_page == 1
+
+    class _BilibiliWebSearch(_FakeWebSearch):
+        async def crawl_page(self, request, **_kwargs):
+            self.crawl_calls.append(request.url)
+            rewrite = request.browser_json_page_rewrite
+            page_no = rewrite.page_number if rewrite is not None else 1
+            observed = ObservedJsonResponse(
+                url=api_url,
+                request_method="POST",
+                status_code=200,
+                content_type="application/json",
+                content=payload(page_no),
+                content_digest=f"sha256:page-{page_no}",
+                request_json={**request_json, "pageNum": page_no},
+            )
+            return replace(
+                _response(request.url, body=b"<main>Rendered positions</main>"),
+                observed_json_responses=(observed,),
+            )
+
+    web_search = _BilibiliWebSearch()
+    executor = CrawlExecutor(web_search)
+    first = asyncio.run(
+        executor.fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("jobs.bilibili.com",),
+        )
+    )
+    assert [item.external_job_id for item in first.items] == ["101", "102"]
+    assert first.next_state is not None
+    assert first.next_state.url == listing_url
+    assert first.next_state.page_no == 2
+
+    second = asyncio.run(
+        executor.fetch(
+            profile,
+            first.next_state,
+            allowed_domains=("jobs.bilibili.com",),
+        )
+    )
+    assert [item.external_job_id for item in second.items] == ["201", "202"]
+    assert web_search.crawl_calls == [listing_url, listing_url]
 
 
 def test_browser_json_profile_replays_signed_hash_spa_without_credentials() -> None:
@@ -1445,7 +1541,7 @@ def test_source_profiler_falls_back_when_ai_selector_misses_sample() -> None:
     assert report["sample_items"] == 2
 
 
-def test_repository_packages_discovered_candidates_in_batches_of_fifty() -> None:
+def test_repository_packages_all_candidates_from_one_run_in_one_task() -> None:
     now = datetime.now(UTC)
     candidates = [
         SimpleNamespace(
@@ -1465,6 +1561,13 @@ def test_repository_packages_discovered_candidates_in_batches_of_fifty() -> None
         for index in range(51)
     ]
     session = MagicMock()
+    session.scalar = AsyncMock(
+        return_value=SimpleNamespace(
+            run_id="crawl_1",
+            workspace_id="ws_1",
+            source_id="source_1",
+        )
+    )
     scalar_result = MagicMock()
     scalar_result.all.return_value = candidates
     session.scalars = AsyncMock(return_value=scalar_result)
@@ -1474,16 +1577,15 @@ def test_repository_packages_discovered_candidates_in_batches_of_fifty() -> None
         SourceDiscoveryRepository(session).package_discovered_candidates(now=now)
     )
 
-    assert len(task_ids) == 2
+    assert len(task_ids) == 1
     tasks = [call.args[0] for call in session.add.call_args_list]
     assert all(isinstance(task, ImportTask) for task in tasks)
     assert [task.review_status for task in tasks] == [
         ImportReviewStatus.PENDING.value,
-        ImportReviewStatus.PENDING.value,
     ]
-    assert [task.accepted_count for task in tasks] == [0, 0]
+    assert [task.accepted_count for task in tasks] == [0]
     item_batches = [call.args[0] for call in session.add_all.call_args_list]
-    assert [len(batch) for batch in item_batches] == [50, 1]
+    assert [len(batch) for batch in item_batches] == [51]
     assert all(
         item.status == ImportItemStatus.PENDING_REVIEW.value
         for batch in item_batches

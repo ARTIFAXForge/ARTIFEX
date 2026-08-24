@@ -7,6 +7,15 @@ from typing_extensions import Annotated
 
 
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+JsonObjectPath = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=3,
+        max_length=500,
+        pattern=r"^\$\.[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$",
+    ),
+]
 
 
 class _StrictModel(BaseModel):
@@ -54,6 +63,7 @@ class JsonDiscoveryProfile(_StrictModel):
     items_path: NonEmpty
     fields: JsonFieldMapping
     browser_response_path: NonEmpty | None = None
+    browser_response_method: Literal["GET", "POST"] | None = None
     browser_response_query: dict[str, str] = Field(
         default_factory=dict,
         max_length=20,
@@ -69,6 +79,8 @@ class JsonDiscoveryProfile(_StrictModel):
             raise ValueError("JSON Profile 必须提供岗位编号、详情 URL 或 API 资源键")
         if self.browser_response_query and self.browser_response_path is None:
             raise ValueError("browser_response_query 必须配合 browser_response_path")
+        if self.browser_response_method is not None and self.browser_response_path is None:
+            raise ValueError("browser_response_method 必须配合 browser_response_path")
         if self.browser_response_path is not None:
             path = self.browser_response_path
             if not path.startswith("/") or "?" in path or "#" in path:
@@ -90,6 +102,7 @@ class SitemapDiscoveryProfile(_StrictModel):
 class PaginationProfile(_StrictModel):
     type: Literal["none", "page_number", "next_link", "cursor"] = "none"
     page_param: NonEmpty | None = None
+    page_body_path: JsonObjectPath | None = None
     start_page: int = Field(default=1, ge=0)
     page_size_param: NonEmpty | None = None
     page_size: int | None = Field(default=None, ge=1, le=500)
@@ -99,8 +112,12 @@ class PaginationProfile(_StrictModel):
 
     @model_validator(mode="after")
     def validate_strategy(self) -> Self:
-        if self.type == "page_number" and self.page_param is None:
-            raise ValueError("page_number 分页必须提供 page_param")
+        if self.type == "page_number" and (
+            self.page_param is None and self.page_body_path is None
+        ):
+            raise ValueError("page_number 分页必须提供 page_param 或 page_body_path")
+        if self.type != "page_number" and self.page_body_path is not None:
+            raise ValueError("page_body_path 只适用于 page_number 分页")
         if self.type == "next_link" and self.next_selector is None:
             raise ValueError("next_link 分页必须提供 next_selector")
         if self.type == "cursor" and (
@@ -177,6 +194,13 @@ class EndpointProfile(_StrictModel):
             and self.fetch_mode != "browser"
         ):
             raise ValueError("浏览器 JSON 响应 Profile 必须使用 browser fetch_mode")
+        if self.pagination.page_body_path is not None and (
+            self.json_api is None
+            or self.fetch_mode != "browser"
+            or self.json_api.browser_response_path is None
+            or self.json_api.browser_response_method != "POST"
+        ):
+            raise ValueError("请求体页码分页必须绑定浏览器 JSON POST 响应")
         return self
 
 

@@ -5,7 +5,10 @@ import {
   clearExtractionRuns,
   getExtractionRuns,
 } from '../features/extraction-runs/api.ts'
-import { getDiscoveryRecords } from '../features/discovery-records/api.ts'
+import {
+  getDiscoveryRecords,
+  getDiscoveryRunRecords,
+} from '../features/discovery-records/api.ts'
 import {
   archiveDataSource,
   createDataSource,
@@ -176,6 +179,17 @@ describe('feature API read routes', () => {
           keyword: '智能体 岗位',
         }),
         url: '/api/v1/discovery-records?page=2&page_size=10&status=pending_review&source_id=source+%2F+1&keyword=%E6%99%BA%E8%83%BD%E4%BD%93+%E5%B2%97%E4%BD%8D',
+      },
+      {
+        name: 'discovery run records',
+        action: () => getDiscoveryRunRecords({
+          page: 2,
+          pageSize: 10,
+          status: 'succeeded',
+          sourceId: 'source / 1',
+          keyword: '招聘 官网',
+        }),
+        url: '/api/v1/discovery-runs?page=2&page_size=10&status=succeeded&source_id=source+%2F+1&keyword=%E6%8B%9B%E8%81%98+%E5%AE%98%E7%BD%91',
       },
       {
         name: 'extraction runs',

@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAllDataSources } from '../data-sources/api.ts'
 import { DiscoveryRecordsPage } from './DiscoveryRecordsPage.tsx'
 import {
-  getDiscoveryRecords,
-  type DiscoveryRecordPage,
+  getDiscoveryRunRecords,
+  type DiscoveryRunRecordPage,
 } from './api.ts'
 
 vi.mock('../data-sources/api.ts', async () => {
@@ -18,24 +18,38 @@ vi.mock('../data-sources/api.ts', async () => {
 
 vi.mock('./api.ts', async () => {
   const actual = await vi.importActual<typeof import('./api.ts')>('./api.ts')
-  return { ...actual, getDiscoveryRecords: vi.fn() }
+  return { ...actual, getDiscoveryRunRecords: vi.fn() }
 })
 
-const page: DiscoveryRecordPage = {
+const page: DiscoveryRunRecordPage = {
   items: [
     {
-      candidate_id: 'candidate_internal_001',
-      job_id: 'job_internal_001',
-      job_number: 'JOB-2026-021',
-      job_title: '智能体应用工程师',
       source_name: '示例招聘官网',
-      location: '上海',
-      source_url: 'https://jobs.example.com/21',
-      status: 'ingested',
-      date_posted: '2026-08-23T08:00:00Z',
-      first_discovered_at: '2026-08-24T08:00:00Z',
-      updated_at: '2026-08-24T08:05:00Z',
-      error_message: null,
+      run_type: 'incremental',
+      trigger_type: 'manual',
+      status: 'succeeded',
+      reason: 'manual',
+      pages_fetched: 2,
+      items_discovered: 8,
+      known_items: 3,
+      new_jobs: 5,
+      imported_jobs: 3,
+      locator_updates: 1,
+      failed_items: 0,
+      error_summary: null,
+      duration_ms: 1540,
+      input_tokens: 120,
+      output_tokens: 80,
+      total_tokens: 200,
+      token_usage_available: true,
+      new_job_previews: [
+        { title: '智能体应用工程师', location: '上海' },
+        { title: '数据治理工程师', location: '北京' },
+      ],
+      started_at: '2026-08-24T08:00:00Z',
+      finished_at: '2026-08-24T08:00:01.540Z',
+      created_at: '2026-08-24T08:00:00Z',
+      updated_at: '2026-08-24T08:00:01.540Z',
     },
   ],
   page: 1,
@@ -59,27 +73,31 @@ describe('DiscoveryRecordsPage', () => {
         status: 'active',
       },
     ])
-    vi.mocked(getDiscoveryRecords).mockResolvedValue(page)
+    vi.mocked(getDiscoveryRunRecords).mockResolvedValue(page)
   })
 
-  it('shows discovered jobs without exposing internal identifiers', async () => {
-    const user = userEvent.setup()
-    const onOpenJob = vi.fn()
-    render(<DiscoveryRecordsPage onOpenJob={onOpenJob} />)
+  it('shows one record per discovery run with operational metrics and no identifiers', async () => {
+    render(<DiscoveryRecordsPage />)
 
     expect(await screen.findByText('智能体应用工程师')).toBeVisible()
-    expect(screen.getByText('JOB-2026-021')).toBeVisible()
     expect(screen.getAllByText('示例招聘官网')).toHaveLength(2)
-    expect(screen.getAllByText('已导入')).toHaveLength(2)
+    expect(screen.getAllByText('已完成')[1]).toBeVisible()
+    expect(screen.getByText(/增量发现/)).toBeVisible()
+    expect(screen.getByText('1.5 秒')).toBeVisible()
+    expect(screen.getByText('200 tokens')).toBeVisible()
+    expect(screen.getByText('输入 120 · 输出 80')).toBeVisible()
+    expect(screen.getByText('本次新发现')).toBeVisible()
+    expect(screen.getByRole('region', { name: '发现变化' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '运行详情' })).toBeVisible()
+    expect(screen.getByText('数据治理工程师')).toBeVisible()
+    expect(screen.queryByText('数据源与运行')).not.toBeInTheDocument()
+    expect(screen.queryByText('source_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('candidate_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('job_internal_001')).not.toBeInTheDocument()
-    expect(screen.queryByText('source_internal_001')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '打开岗位' }))
-    expect(onOpenJob).toHaveBeenCalledWith('job_internal_001')
+    expect(screen.queryByText('岗位编号')).not.toBeInTheDocument()
   })
 
-  it('filters by visible source name and discovery status', async () => {
+  it('filters runs by visible source name and run status', async () => {
     const user = userEvent.setup()
     render(<DiscoveryRecordsPage />)
     await screen.findByText('智能体应用工程师')
@@ -88,18 +106,21 @@ describe('DiscoveryRecordsPage', () => {
     expect(within(sourceSelect).getByRole('option', { name: '示例招聘官网' })).toBeVisible()
     await user.selectOptions(sourceSelect, 'source_internal_001')
     await user.selectOptions(
-      screen.getByRole('combobox', { name: '发现状态' }),
-      'pending_review',
+      screen.getByRole('combobox', { name: '运行状态' }),
+      'succeeded',
     )
-    await user.type(screen.getByRole('textbox', { name: '岗位名称' }), '智能体')
+    await user.type(
+      screen.getByRole('textbox', { name: '数据源或执行说明' }),
+      '官网',
+    )
     await user.click(screen.getByRole('button', { name: '应用' }))
 
     await waitFor(() => {
-      expect(getDiscoveryRecords).toHaveBeenLastCalledWith(
+      expect(getDiscoveryRunRecords).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          keyword: '智能体',
+          keyword: '官网',
           sourceId: 'source_internal_001',
-          status: 'pending_review',
+          status: 'succeeded',
         }),
       )
     })

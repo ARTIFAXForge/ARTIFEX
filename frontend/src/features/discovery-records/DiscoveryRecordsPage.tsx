@@ -4,8 +4,6 @@ import {
   type FormEvent,
 } from 'react'
 import {
-  ArrowUpRight,
-  ExternalLink,
   Radar,
   RefreshCw,
   Search,
@@ -22,19 +20,16 @@ import {
   type DataSource,
 } from '../data-sources/api.ts'
 import {
-  getDiscoveryRecords,
-  type DiscoveryRecordPage,
-  type DiscoveryRecordStatus,
+  getDiscoveryRunRecords,
+  type DiscoveryRunRecord,
+  type DiscoveryRunRecordPage,
+  type DiscoveryRunStatus,
 } from './api.ts'
 import './DiscoveryRecordsPage.css'
 
-type DiscoveryRecordsPageProps = {
-  onOpenJob?: (jobId: string) => void
-}
-
 type RecordsState =
   | { status: 'loading' }
-  | { status: 'success'; data: DiscoveryRecordPage }
+  | { status: 'success'; data: DiscoveryRunRecordPage }
   | { status: 'error'; message: string }
 
 type SourcesState =
@@ -45,37 +40,40 @@ type SourcesState =
 type AppliedFilters = {
   keyword: string
   sourceId: string
-  status: DiscoveryRecordStatus | ''
+  status: DiscoveryRunStatus | ''
 }
 
-const discoveryStatusLabels: Record<DiscoveryRecordStatus, string> = {
-  discovered: '已发现',
-  pending_review: '待人工确认',
-  approved: '已选择导入',
-  queued: '等待抽取',
-  fetching: '抽取中',
-  ingested: '已导入',
-  known: '已存在',
-  dismissed: '已放弃',
-  retryable_failed: '等待重试',
-  permanent_failed: '处理失败',
+const runStatusLabels: Record<DiscoveryRunStatus, string> = {
+  pending: '排队中',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
 }
 
-const discoveryStatusTones: Record<DiscoveryRecordStatus, string> = {
-  discovered: 'pending',
-  pending_review: 'warning',
-  approved: 'approved',
-  queued: 'info',
-  fetching: 'running',
-  ingested: 'success',
-  known: 'info',
-  dismissed: 'archived',
-  retryable_failed: 'warning',
-  permanent_failed: 'failed',
+const runStatusTones: Record<DiscoveryRunStatus, string> = {
+  pending: 'pending',
+  running: 'running',
+  succeeded: 'success',
+  failed: 'failed',
+  cancelled: 'archived',
+}
+
+const runTypeLabels: Record<DiscoveryRunRecord['run_type'], string> = {
+  incremental: '增量发现',
+  extended: '扩展发现',
+  full: '全量发现',
+}
+
+const triggerLabels: Record<DiscoveryRunRecord['trigger_type'], string> = {
+  manual: '手动触发',
+  scheduled: '按计划触发',
+  locator_repair: '入口修复触发',
+  system: '系统触发',
 }
 
 function formatDateTime(value: string | null): string {
-  if (!value) return '未记录'
+  if (!value) return '未开始'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('zh-CN', {
@@ -84,8 +82,40 @@ function formatDateTime(value: string | null): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hour12: false,
   }).format(date)
+}
+
+function formatClockTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function formatDuration(durationMs: number | null): string {
+  if (durationMs === null) return '尚未结束'
+  if (durationMs < 1000) return `${durationMs} 毫秒`
+  if (durationMs < 60_000) return `${(durationMs / 1000).toFixed(1)} 秒`
+  const minutes = Math.floor(durationMs / 60_000)
+  const seconds = Math.round((durationMs % 60_000) / 1000)
+  return seconds === 60
+    ? `${minutes + 1} 分钟`
+    : `${minutes} 分 ${seconds} 秒`
+}
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat('zh-CN').format(value)
+}
+
+function formatTokens(record: DiscoveryRunRecord): string {
+  if (!record.token_usage_available) return '0 tokens'
+  return `${formatNumber(record.total_tokens)} tokens`
 }
 
 function getErrorMessage(error: unknown): string {
@@ -93,15 +123,128 @@ function getErrorMessage(error: unknown): string {
     return `${error.message}（${error.code}）`
   }
   if (error instanceof Error) return error.message
-  return '加载发现岗位记录时发生未知错误'
+  return '加载岗位发现运行记录时发生未知错误'
 }
 
-export function DiscoveryRecordsPage({
-  onOpenJob,
-}: DiscoveryRecordsPageProps) {
+function RunMetric({
+  label,
+  value,
+  detail,
+  tone = '',
+}: {
+  label: string
+  value: string | number
+  detail?: string
+  tone?: string
+}) {
+  return (
+    <div className={`discovery-run-metric ${tone ? `discovery-run-metric--${tone}` : ''}`}>
+      <dt>{label}</dt>
+      <dd>{typeof value === 'number' ? formatNumber(value) : value}</dd>
+      {detail && <small>{detail}</small>}
+    </div>
+  )
+}
+
+function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
+  const displayedPreviews = record.new_job_previews.slice(0, 3)
+  const hiddenPreviewCount = Math.max(
+    0,
+    record.new_jobs - displayedPreviews.length,
+  )
+  const startedAt = record.started_at ?? record.created_at
+
+  return (
+    <article className="discovery-run-row">
+      <header className="discovery-run-row__heading">
+        <div className="discovery-run-row__identity">
+          <div className="discovery-run-row__title-line">
+            <strong>{record.source_name}</strong>
+            <span className={`rw-pill rw-pill--${runStatusTones[record.status]}`}>
+              {runStatusLabels[record.status]}
+            </span>
+          </div>
+          <p>
+            {runTypeLabels[record.run_type]}
+            <span aria-hidden="true"> · </span>
+            {triggerLabels[record.trigger_type]}
+          </p>
+        </div>
+        <div className="discovery-run-row__time">
+          <time dateTime={startedAt}>
+            开始 {formatDateTime(startedAt)}
+          </time>
+          {record.finished_at && (
+            <small>结束 {formatClockTime(record.finished_at)}</small>
+          )}
+        </div>
+      </header>
+
+      <section className="discovery-run-row__changes" aria-label="发现变化">
+        <div className="discovery-run-row__outcome">
+          <span>本次新发现</span>
+          <p>
+            <strong>{formatNumber(record.new_jobs)}</strong>
+            <span>个岗位</span>
+          </p>
+          <small>
+            扫描到 {formatNumber(record.items_discovered)} 个岗位项
+            <br/>
+            已存在 {formatNumber(record.known_items)} 个
+          </small>
+        </div>
+        <div className="discovery-run-row__previews">
+          <div className="discovery-run-row__previews-heading">
+            <strong>{displayedPreviews.length > 0 ? '岗位预览' : '发现变化'}</strong>
+            {hiddenPreviewCount > 0 && (
+              <small>另有 {formatNumber(hiddenPreviewCount)} 个未展开</small>
+            )}
+          </div>
+          {displayedPreviews.length > 0 ? (
+            <ul>
+              {displayedPreviews.map((preview, index) => (
+                <li key={`${preview.title}-${preview.location ?? 'unknown'}-${index}`}>
+                  <span>{preview.title}</span>
+                  {preview.location && <small>{preview.location}</small>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>本次没有首次出现的岗位</p>
+          )}
+        </div>
+      </section>
+
+      <section className="discovery-run-row__diagnostics" aria-label="运行详情">
+        <dl className="discovery-run-row__resource-metrics">
+          <RunMetric label="运行耗时" value={formatDuration(record.duration_ms)} />
+        </dl>
+        <dl className="discovery-run-row__run-metrics">
+          <RunMetric label="已入库" value={record.imported_jobs} />
+          <RunMetric
+            label="失败项"
+            value={record.failed_items}
+            tone={record.failed_items > 0 ? 'danger' : ''}
+          />
+          <RunMetric label="抓取页" value={record.pages_fetched} />
+          <RunMetric label="入口更新" value={record.locator_updates} />
+        </dl>
+      </section>
+
+      {record.error_summary && (
+        <div className="discovery-run-row__error" role="status">
+          <strong>异常摘要</strong>
+          <span>{record.error_summary}</span>
+        </div>
+      )}
+    </article>
+  )
+}
+
+export function DiscoveryRecordsPage() {
   const [keywordInput, setKeywordInput] = useState('')
   const [sourceInput, setSourceInput] = useState('')
-  const [statusInput, setStatusInput] = useState<DiscoveryRecordStatus | ''>('')
+  const [statusInput, setStatusInput] = useState<DiscoveryRunStatus | ''>('')
   const [filters, setFilters] = useState<AppliedFilters>({
     keyword: '',
     sourceId: '',
@@ -125,7 +268,7 @@ export function DiscoveryRecordsPage({
 
   useEffect(() => {
     const controller = new AbortController()
-    void getDiscoveryRecords({
+    void getDiscoveryRunRecords({
       page,
       pageSize: 20,
       keyword: filters.keyword || undefined,
@@ -181,23 +324,12 @@ export function DiscoveryRecordsPage({
             <RefreshCw size={15} aria-hidden="true" />刷新
           </button>
         )}
-        context="查看数据源发现的岗位，以及人工确认、抽取和导入进度。"
       />
 
       <form className="rw-commandbar discovery-records-commandbar" role="search" onSubmit={applyFilters}>
         <div className="rw-commandbar__lead">
-          <strong>岗位发现记录</strong>
-          <small>仅展示业务信息；岗位编号用于区分同名岗位。</small>
+          <strong>发现岗位索引</strong>
         </div>
-
-        <label className="rw-control rw-control--wide">
-          <span>岗位名称</span>
-          <input
-            value={keywordInput}
-            onChange={(event) => setKeywordInput(event.target.value)}
-            placeholder="输入岗位名称或岗位编号"
-          />
-        </label>
 
         <label className="rw-control">
           <span>数据源名称</span>
@@ -220,13 +352,13 @@ export function DiscoveryRecordsPage({
         </label>
 
         <label className="rw-control">
-          <span>发现状态</span>
+          <span>运行状态</span>
           <select
             value={statusInput}
-            onChange={(event) => setStatusInput(event.target.value as DiscoveryRecordStatus | '')}
+            onChange={(event) => setStatusInput(event.target.value as DiscoveryRunStatus | '')}
           >
             <option value="">全部状态</option>
-            {Object.entries(discoveryStatusLabels).map(([status, label]) => (
+            {Object.entries(runStatusLabels).map(([status, label]) => (
               <option key={status} value={status}>{label}</option>
             ))}
           </select>
@@ -245,13 +377,13 @@ export function DiscoveryRecordsPage({
       </form>
 
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取发现岗位记录……</ResourceFeedback>
+        <ResourceFeedback tone="loading">正在读取岗位发现运行记录……</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="发现岗位记录不可用"
+          title="岗位发现运行记录不可用"
           action={<button className="rw-button" type="button" onClick={reload}>重新加载</button>}
         >
           {state.message}
@@ -260,74 +392,19 @@ export function DiscoveryRecordsPage({
 
       {state.status === 'success' && state.data.items.length === 0 && (
         <ResourceEmpty
-          title={hasActiveFilters ? '没有匹配的发现岗位记录' : '暂无发现岗位记录'}
-          description={hasActiveFilters ? '调整或清除筛选条件后重试。' : '数据源完成岗位发现后，候选岗位会显示在这里。'}
+          title={hasActiveFilters ? '没有匹配的岗位发现运行' : '暂无岗位发现运行'}
+          description={hasActiveFilters ? '调整或清除筛选条件后重试。' : '数据源完成一次岗位发现后，运行记录会显示在这里。'}
           action={hasActiveFilters ? <button className="rw-button" type="button" onClick={clearFilters}>清除筛选</button> : undefined}
         />
       )}
 
       {state.status === 'success' && state.data.items.length > 0 && (
         <div className="rw-collection discovery-records-list" aria-live="polite">
-          <div className="rw-collection__titlebar">
-            <div>
-              <h2>发现岗位</h2>
-              <p>共 {state.data.total} 条记录</p>
-            </div>
-          </div>
-
-          <div className="discovery-records-list__head" aria-hidden="true">
-            <span>岗位</span>
-            <span>数据源</span>
-            <span>状态</span>
-            <span>时间</span>
-          </div>
-
-          {state.data.items.map((record) => (
-            <article className="discovery-record-row" key={record.candidate_id}>
-              <div className="discovery-record-row__job">
-                <span className="discovery-record-row__mobile-label">岗位</span>
-                <strong>{record.job_title}</strong>
-                {record.job_number && <code>{record.job_number}</code>}
-                <small>{record.location || '地点未记录'}</small>
-                {record.job_id && onOpenJob && (
-                  <button
-                    className="discovery-record-row__link"
-                    type="button"
-                    onClick={() => onOpenJob(record.job_id as string)}
-                  >
-                    打开岗位<ArrowUpRight size={14} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              <div className="discovery-record-row__source">
-                <span className="discovery-record-row__mobile-label">数据源</span>
-                <strong>{record.source_name}</strong>
-                {record.source_url && (
-                  <a href={record.source_url} target="_blank" rel="noreferrer">
-                    查看来源<ExternalLink size={13} aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-
-              <div className="discovery-record-row__status">
-                <span className="discovery-record-row__mobile-label">状态</span>
-                <span className={`rw-pill rw-pill--${discoveryStatusTones[record.status]}`}>
-                  {discoveryStatusLabels[record.status]}
-                </span>
-                {record.error_message && <small role="status">{record.error_message}</small>}
-              </div>
-
-              <div className="discovery-record-row__time">
-                <span className="discovery-record-row__mobile-label">时间</span>
-                <time dateTime={record.first_discovered_at}>
-                  发现 {formatDateTime(record.first_discovered_at)}
-                </time>
-                <time dateTime={record.date_posted ?? undefined}>
-                  发布 {formatDateTime(record.date_posted)}
-                </time>
-              </div>
-            </article>
+          {state.data.items.map((record, index) => (
+            <DiscoveryRunRow
+              key={`${record.source_name}-${record.created_at}-${index}`}
+              record={record}
+            />
           ))}
         </div>
       )}
@@ -338,7 +415,7 @@ export function DiscoveryRecordsPage({
           total={state.data.total}
           rangeLabel={`当前显示 ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`}
           hasNext={state.data.has_next}
-          label="发现岗位记录分页"
+          label="岗位发现运行记录分页"
           onPrevious={() => {
             setState({ status: 'loading' })
             setPage((current) => Math.max(1, current - 1))

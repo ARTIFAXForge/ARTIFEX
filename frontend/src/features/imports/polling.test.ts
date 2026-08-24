@@ -23,6 +23,7 @@ function createTask(status: TaskStatus): ImportTaskSummary {
     reviewed_by_actor_id: null,
     reviewed_at: null,
     accepted_count: 1,
+    pending_count: 1,
     rejected_count: 0,
     processed_count: 0,
     failed_count: 0,

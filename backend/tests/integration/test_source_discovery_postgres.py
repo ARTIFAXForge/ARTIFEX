@@ -47,7 +47,7 @@ def _postgres_test_settings() -> Settings:
     return settings
 
 
-def test_discovered_candidates_wait_for_review_and_batch_at_fifty() -> None:
+def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
     async def exercise() -> None:
         engine = create_postgres_engine(_postgres_test_settings())
         suffix = uuid4().hex
@@ -233,7 +233,7 @@ def test_discovered_candidates_wait_for_review_and_batch_at_fifty() -> None:
                         now=now + timedelta(seconds=4)
                     )
                     await session.flush()
-                    assert len(task_ids) == 2
+                    assert len(task_ids) == 1
                     task_item_counts = [
                         int(
                             await session.scalar(
@@ -245,7 +245,7 @@ def test_discovered_candidates_wait_for_review_and_batch_at_fifty() -> None:
                         )
                         for task_id in task_ids
                     ]
-                    assert task_item_counts == [50, 1]
+                    assert task_item_counts == [51]
                     tasks = list(
                         (
                             await session.scalars(
@@ -291,7 +291,7 @@ def test_discovered_candidates_wait_for_review_and_batch_at_fifty() -> None:
                     )
                     assert review is not None
                     assert review.selected_count == 2
-                    assert review.rejected_count == 48
+                    assert review.rejected_count == 49
                     candidate_claim = await repository.claim_next_candidate(
                         worker_id="source-candidate-integration",
                         now=now + timedelta(seconds=6),

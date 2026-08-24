@@ -233,6 +233,64 @@ describe('ImportTaskDetail discovery review', () => {
     expect(onTaskUpdated).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps selections while paging through a batch larger than one page', async () => {
+    const user = userEvent.setup()
+    const secondPage = {
+      items: [
+        {
+          ...reviewItems.items[0],
+          item_id: 101,
+          candidate_id: 'candidate_101',
+          external_id: 'source:external:101',
+          title: '平台架构师',
+        },
+      ],
+      page: 2,
+      page_size: 100,
+      total: 101,
+      has_next: false,
+    }
+    vi.mocked(getImportTaskItems).mockImplementation((_taskId, options) => {
+      if (options.status === 'failed') return Promise.resolve(emptyFailedItems)
+      if (options.page === 2) return Promise.resolve(secondPage)
+      return Promise.resolve({
+        ...reviewItems,
+        total: 101,
+        has_next: true,
+      })
+    })
+
+    render(
+      <ImportTaskDetail
+        taskId={task.task_id}
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+      />,
+    )
+
+    const firstPageCheckboxes = await screen.findAllByRole('checkbox', {
+      name: '选择导入',
+    })
+    await user.click(firstPageCheckboxes[0])
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+    expect(await screen.findByText('平台架构师')).toBeVisible()
+    await user.click(screen.getByRole('checkbox', { name: '选择导入' }))
+    expect(screen.getByText('已选择 2 条')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '导入已选岗位' }))
+    await user.click(
+      screen.getByRole('button', { name: '确认导入已选岗位' }),
+    )
+
+    await waitFor(() => {
+      expect(reviewDiscoveryImportTask).toHaveBeenCalledWith(
+        task.task_id,
+        { decision: 'approve', selected_item_ids: [1, 101] },
+        expect.any(AbortSignal),
+      )
+    })
+  })
+
   it('can explicitly reject the complete batch without selecting an item', async () => {
     const user = userEvent.setup()
 

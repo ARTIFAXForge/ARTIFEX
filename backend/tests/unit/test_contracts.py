@@ -1237,6 +1237,7 @@ OPENAPI_EXAMPLE_CASES = [
     ("MergeSkillsResponse", "skill-merge-response.json"),
     ("AuditLogListResponse", "audit-logs.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
+    ("DiscoveryRunRecordListResponse", "discovery-run-record-page.json"),
     ("ResumeListResponse", "resume-list.json"),
     ("MatchListResponse", "match-list.json"),
     ("MatchResponse", "match-detail.json"),
@@ -1286,6 +1287,14 @@ def test_job_detail_example_matches_runtime_response_model() -> None:
     from artifex.api.schemas.job import JobDetailResponse
 
     JobDetailResponse.model_validate(load_json(API_EXAMPLES / "job-detail.json"))
+
+
+def test_discovery_run_record_example_matches_runtime_response_model() -> None:
+    from artifex.api.schemas.source_discovery import DiscoveryRunRecordListResponse
+
+    DiscoveryRunRecordListResponse.model_validate(
+        load_json(API_EXAMPLES / "discovery-run-record-page.json")
+    )
 
 
 def test_required_field_examples_match_runtime_models() -> None:

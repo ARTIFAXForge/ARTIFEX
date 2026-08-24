@@ -12,9 +12,13 @@ from artifex.api.schemas.source_discovery import (
     CrawlRunAcceptedResponse,
     CrawlRunRead,
     CrawlRunResponse,
+    DiscoveredJobPreviewRead,
     DiscoveryRecordListResponse,
     DiscoveryRecordPage,
     DiscoveryRecordRead,
+    DiscoveryRunRecordListResponse,
+    DiscoveryRunRecordPage,
+    DiscoveryRunRecordRead,
     JobLocatorList,
     JobLocatorListResponse,
     JobLocatorRead,
@@ -24,7 +28,7 @@ from artifex.api.schemas.source_discovery import (
     StartDiscoveryRunRequest,
 )
 from artifex.identity.permissions import Permission
-from artifex.models.source_discovery import CandidateStatus
+from artifex.models.source_discovery import CandidateStatus, CrawlRunStatus
 from artifex.ingestion.source_discovery.locator import (
     JobBindingNotFoundError,
     JobLocatorService,
@@ -136,6 +140,70 @@ async def reprofile_data_source(
     except (DiscoverySourceNotFoundError, DiscoverySourceNotReadyError) as error:
         return _source_error(error)
     return _accepted(result)
+
+
+@router.get(
+    "/discovery-runs",
+    operation_id="listSourceDiscoveryRuns",
+    response_model=DiscoveryRunRecordListResponse,
+)
+@require_workspace(Permission.DATA_READ)
+async def list_source_discovery_runs(
+    service: FromDishka[SourceDiscoveryService],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    run_status: CrawlRunStatus | None = Query(default=None, alias="status"),
+    source_id: str | None = Query(default=None, min_length=1, max_length=200),
+    keyword: str | None = Query(default=None, min_length=1, max_length=200),
+) -> dict[str, object]:
+    result = await service.list_discovery_runs(
+        page=page,
+        page_size=page_size,
+        status=run_status.value if run_status is not None else None,
+        source_id=source_id,
+        keyword=keyword,
+    )
+    data = DiscoveryRunRecordPage(
+        items=[
+            DiscoveryRunRecordRead(
+                source_name=item.source_name,
+                run_type=item.run_type,
+                trigger_type=item.trigger_type,
+                status=item.status,
+                reason=item.reason,
+                pages_fetched=item.pages_fetched,
+                items_discovered=item.items_discovered,
+                known_items=item.known_items,
+                new_jobs=item.new_jobs,
+                imported_jobs=item.imported_jobs,
+                locator_updates=item.locator_updates,
+                failed_items=item.failed_items,
+                error_summary=item.error_summary,
+                duration_ms=item.duration_ms,
+                input_tokens=item.input_tokens,
+                output_tokens=item.output_tokens,
+                total_tokens=item.total_tokens,
+                token_usage_available=item.token_usage_available,
+                new_job_previews=[
+                    DiscoveredJobPreviewRead(
+                        title=preview.title,
+                        location=preview.location,
+                    )
+                    for preview in item.new_job_previews
+                ],
+                started_at=item.started_at,
+                finished_at=item.finished_at,
+                created_at=item.created_at,
+                updated_at=item.updated_at,
+            )
+            for item in result.items
+        ],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.has_next,
+    )
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.get(

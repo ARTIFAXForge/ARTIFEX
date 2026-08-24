@@ -207,7 +207,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'discovery-records',
         label: '发现岗位记录',
-        description: '查看数据源发现岗位的确认、抽取与导入状态',
+        description: '查看每次岗位发现的变化、耗时与资源消耗',
         icon: 'insights',
         status: 'available',
         section: 'discovery-records',

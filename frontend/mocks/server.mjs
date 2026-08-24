@@ -11,7 +11,7 @@ async function loadExample(name) {
   return JSON.parse(await readFile(url, 'utf8'))
 }
 
-const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample] = await Promise.all([
+const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample, discoveryRunRecordExample] = await Promise.all([
   loadExample('data-source-list.json'),
   loadExample('import-task-list.json'),
   loadExample('import-task-items.json'),
@@ -22,6 +22,7 @@ const [sourceExample, importExample, importItemExample, jobExample, jobDetailExa
   loadExample('audit-logs.json'),
   loadExample('resume-parse.json'),
   loadExample('resume-skill-candidate-list.json'),
+  loadExample('discovery-run-record-page.json'),
 ])
 
 const now = () => new Date().toISOString()
@@ -60,6 +61,11 @@ const dataSources = [...sourceExample.data.items].map((source, index) => ({
   probe_run_id: null,
 }))
 const discoveryRuns = new Map()
+const discoveryRunRecordSeeds = discoveryRunRecordExample.data.items.map((item) => ({
+  ...item,
+  source_name: dataSources[0]?.name ?? item.source_name,
+  new_job_previews: item.new_job_previews.map((preview) => ({ ...preview })),
+}))
 const fields = [
   { code: 'artificial_intelligence', display_name: '人工智能', description: '面向智能系统与大模型应用的岗位领域。', status: 'published' },
   { code: 'software_engineering', display_name: '软件工程', description: '覆盖后端、平台与工程效率岗位。', status: 'published' },
@@ -598,6 +604,12 @@ const importItemsByTask = new Map(
       : [],
   ]),
 )
+const importTaskSummaryView = (task) => ({
+  ...task,
+  pending_count: (importItemsByTask.get(task.task_id) ?? []).filter(
+    (item) => item.status === 'pending_review' || item.status === 'accepted',
+  ).length,
+})
 const discoveryPreviewTask = {
   task_id: 'task_import_discovery_review_preview',
   source_id: importExample.data.items[0]?.source_id ?? 'src_job_board_001',
@@ -1455,6 +1467,47 @@ function readPreviewDiscoveryRun(runId) {
   }
   discoveryRuns.set(runId, record)
   return record.run
+}
+
+function discoveryRunRecordView(run) {
+  const source = dataSources.find((item) => item.source_id === run.source_id)
+  const start = run.started_at ? new Date(run.started_at).getTime() : null
+  const end = run.finished_at ? new Date(run.finished_at).getTime() : null
+  const durationMs = start !== null && end !== null
+    ? Math.max(0, end - start)
+    : null
+  const previews = run.new_candidates > 0
+    ? discoveryRecords
+      .filter((item) => item.source_id === run.source_id)
+      .slice(0, Math.min(3, run.new_candidates))
+      .map((item) => ({ title: item.job_title, location: item.location }))
+    : []
+
+  return {
+    source_name: source?.name ?? '未命名数据源',
+    run_type: run.run_type,
+    trigger_type: run.trigger_type,
+    status: run.status,
+    reason: run.reason,
+    pages_fetched: run.pages_fetched,
+    items_discovered: run.items_discovered,
+    known_items: run.known_items,
+    new_jobs: run.new_candidates,
+    imported_jobs: run.new_jobs_created,
+    locator_updates: run.locator_updates,
+    failed_items: run.failed_items,
+    error_summary: run.error_summary,
+    duration_ms: durationMs,
+    input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    token_usage_available: false,
+    new_job_previews: previews,
+    started_at: run.started_at,
+    finished_at: run.finished_at,
+    created_at: run.created_at,
+    updated_at: run.updated_at,
+  }
 }
 
 async function readRequestBody(request) {
@@ -2993,6 +3046,37 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
   }
 
+  if (parts[0] === 'discovery-runs' && method === 'GET' && parts.length === 1) {
+    const status = requestUrl.searchParams.get('status')
+    const sourceId = requestUrl.searchParams.get('source_id')
+    const keyword = requestUrl.searchParams.get('keyword')?.trim().toLocaleLowerCase('zh-CN')
+    let filtered = [
+      ...discoveryRunRecordSeeds,
+      ...Array.from(discoveryRuns.values())
+        .map((record) => record.run)
+        .filter((run) => ['incremental', 'extended', 'full'].includes(run.run_type))
+        .map(discoveryRunRecordView),
+    ].sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)))
+    if (status) filtered = filtered.filter((run) => run.status === status)
+    if (sourceId) {
+      const sourceName = dataSources.find((source) => source.source_id === sourceId)?.name
+      filtered = sourceName
+        ? filtered.filter((run) => run.source_name === sourceName)
+        : []
+    }
+    if (keyword) {
+      filtered = filtered.filter((run) => {
+        return [run.source_name, run.reason].some((value) => (
+          value?.toLocaleLowerCase('zh-CN').includes(keyword)
+        ))
+      })
+    }
+    return {
+      status: 200,
+      body: ok(pageData(filtered, requestUrl), 'req_preview_discovery_runs'),
+    }
+  }
+
   if (parts[0] === 'discovery-runs' && method === 'GET' && parts.length === 2) {
     const run = readPreviewDiscoveryRun(parts[1])
     if (!run) return fail(404, 'DISCOVERY_RUN_NOT_FOUND', '指定的运行不存在')
@@ -3006,7 +3090,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const sourceId = requestUrl.searchParams.get('source_id')
       if (status) filtered = filtered.filter((item) => item.status === status)
       if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
-      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_imports') }
+      return {
+        status: 200,
+        body: ok(
+          pageData(filtered.map(importTaskSummaryView), requestUrl),
+          'req_preview_imports',
+        ),
+      }
     }
     if (method === 'DELETE' && parts.length === 1) {
       const timestamp = now()

@@ -127,7 +127,7 @@
 | UI-002 | Claude 的输入优先；OpenCode 的诚实运行状态 | Agent 尚未有正式 Session / Run API，入口必须保留但不能伪造执行 | `TaskComposer`、发送按钮、真实上下文按钮 | Agent 接口未实现；按钮保持不可执行状态 | 空闲时只显示标题和任务输入，不显示假步骤 | 同样保持简洁输入与明确禁用态 | 同上 |
 | UI-003 | 冻结主界面；ARTIFEX 真实业务资源 | 数据源、导入、简历、领域、岗位、技能、图谱、匹配、审核和审计才是业务事实来源 | `navigationConfig`、统一资源 Rail | 10 类资源页面均已接真实运行时接口 | 全部真实模块正常跳转 | 从抽屉进入，遵循相同可用状态 | `JobsPage-current-1440x900.png`；简历解析与匹配 Playwright 闭环 |
 | UI-004 | 冻结检查器规则；ARTIFEX 证据链要求 | 将上下文、证据、运行和成果从任务输入中分离 | 后续 `TaskInspector` | 当前无选中真实对象 | 检查器按钮禁用且不渲染空标签；选中真实对象后才实现 | 后续检查器占满屏幕 | 待真实对象检查器接入 |
-| UI-005 | ARTIFEX 后端任务流 | 导入失败、重试、岗位发现人工选择和条目核验不应挤占 AI 首屏 | `ImportsPage`、`ImportTaskDetailPanel` | `GET /imports`、`GET /imports/{task_id}`、条目、`POST /imports/{task_id}/review`、重跑与失败重试 | `/app/runs/imports` 独立列表；发现结果最多 50 条一批且默认导入 0 条，详情内逐条选择并二次确认 | 单列列表与详情层，选择动作保持原生复选框和可见文字状态 | 聚焦组件、契约与构建验证；浏览器烟测待运行时迁移后补 |
+| UI-005 | ARTIFEX 后端任务流 | 导入失败、重试、岗位发现人工选择和条目核验不应挤占 AI 首屏 | `ImportsPage`、`ImportTaskDetailPanel` | `GET /imports`、`GET /imports/{task_id}`、条目、`POST /imports/{task_id}/review`、重跑与失败重试 | `/app/runs/imports` 独立列表；同一次发现运行的全部候选进入一个待确认任务且默认导入 0 条，列表展示待处理数量，详情内支持跨页选择并二次确认 | 单列列表与详情层，选择动作保持原生复选框和可见文字状态 | 聚焦组件、契约与构建验证；浏览器烟测待运行时迁移后补 |
 | UI-006 | 两张黑色后端流程图 | 这是客户完成岗位研究的真实顺序，AI 应编排这条链路而不是替代它 | `TaskComposer`、资源页、后续 `TaskTimeline` | 数据源、导入、岗位、图谱均已前端接入；通用 Agent Run 未实现 | 输入保持首位，真实操作留在资源页 | 单列时间线，检查器改为全屏临时层 | 空闲态本轮重截；执行态待 Agent 契约 |
 | UI-007 | ARTIFEX 运行时路由命名 | `/fields` 是领域字典，`/jobs` 才是岗位库 | `navigationConfig` | 两类页面均已接入 | 使用“岗位库”“领域字典”准确术语 | 同桌面语义 | 本轮重截 |
 | UI-008 | 冻结基线；ARTIFEX ImportTask | Session 未实现时不能显示假会话，但可展示真实导入运行 | 主界面 Recent imports | `GET /imports?page=1&page_size=3` | 左栏显示最多 3 条真实导入；失败时诚实降级 | 同左栏抽屉 | 本轮重截 |

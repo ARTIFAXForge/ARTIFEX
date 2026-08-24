@@ -2,6 +2,7 @@
 
 from artifex.websearch.fetcher import DnsOverHttpsResolver, WebPageFetcher
 from artifex.websearch.models import (
+    BrowserJsonPageRewrite,
     CleanedWebPage,
     InvalidWebUrlError,
     ObservedJsonResponse,
@@ -38,6 +39,7 @@ from artifex.websearch.service import (
 )
 
 __all__ = [
+    "BrowserJsonPageRewrite",
     "CleanedWebPage",
     "DEFAULT_FAKE_IP_CIDRS",
     "DnsOverHttpsResolver",

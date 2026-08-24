@@ -59,6 +59,7 @@ const taskPage: ImportTaskPage = {
       reviewed_by_actor_id: null,
       reviewed_at: null,
       accepted_count: 2,
+      pending_count: 0,
       rejected_count: 0,
       processed_count: 2,
       failed_count: 0,
@@ -142,6 +143,7 @@ describe('ImportsPage', () => {
     expect(screen.queryByText('打开来源目录')).not.toBeInTheDocument()
     expect(screen.queryByText('按状态与来源编号精确定位')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '应用' })).toBeVisible()
+    expect(screen.getByText('待处理')).toBeVisible()
 
     const sourceSelect = screen.getByRole('combobox', { name: '数据源名称' })
     expect(within(sourceSelect).getByRole('option', { name: '示例招聘官网' })).toBeVisible()

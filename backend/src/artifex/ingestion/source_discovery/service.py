@@ -17,6 +17,7 @@ from artifex.storage.postgres.source_discovery import (
     DiscoveryImportReviewConflictError,
     DiscoveryImportReviewOutcome,
     DiscoveryRecord,
+    DiscoveryRunRecord,
     DiscoveryImportSelectionError,
     LocatorRecord,
     SourceDiscoveryRepository,
@@ -72,6 +73,15 @@ class DiscoveryRunAccepted:
 @dataclass(frozen=True, slots=True)
 class DiscoveryRecordPageResult:
     items: tuple[DiscoveryRecord, ...]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryRunRecordPageResult:
+    items: tuple[DiscoveryRunRecord, ...]
     page: int
     page_size: int
     total: int
@@ -150,6 +160,33 @@ class SourceDiscoveryService:
         if run is None:
             raise DiscoveryRunNotFoundError(run_id)
         return run
+
+    async def list_discovery_runs(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: str | None,
+        source_id: str | None,
+        keyword: str | None,
+    ) -> DiscoveryRunRecordPageResult:
+        normalized_keyword = keyword.strip() if keyword is not None else None
+        if normalized_keyword == "":
+            normalized_keyword = None
+        items, total = await self._repository.list_discovery_runs(
+            page=page,
+            page_size=page_size,
+            status=status,
+            source_id=source_id,
+            keyword=normalized_keyword,
+        )
+        return DiscoveryRunRecordPageResult(
+            items=tuple(items),
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
 
     async def list_discovery_records(
         self,
@@ -275,6 +312,7 @@ __all__ = [
     "DiscoveryImportTaskNotFoundError",
     "DiscoveryImportTaskNotReviewableError",
     "DiscoveryRunAccepted",
+    "DiscoveryRunRecordPageResult",
     "DiscoveryRecordPageResult",
     "DiscoveryRunNotFoundError",
     "DiscoverySourceNotFoundError",

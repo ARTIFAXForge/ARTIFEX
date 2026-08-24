@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
 
 from artifex.websearch import (
+    BrowserJsonPageRewrite,
     DEFAULT_FAKE_IP_CIDRS,
     DuckDuckGoSearchProvider,
     OfflineSearchProvider,
@@ -505,7 +508,13 @@ def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
     )
 
     async def run() -> None:
-        def response(url: str, *, method: str, body: bytes):
+        def response(
+            url: str,
+            *,
+            method: str,
+            body: bytes,
+            request_json: dict[str, object] | None = None,
+        ):
             async def read_body() -> bytes:
                 return body
 
@@ -513,7 +522,15 @@ def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
                 url=url,
                 status=200,
                 headers={"content-type": "application/json"},
-                request=SimpleNamespace(method=method),
+                request=SimpleNamespace(
+                    method=method,
+                    post_data=(
+                        json.dumps(request_json, ensure_ascii=False)
+                        if request_json is not None
+                        else None
+                    ),
+                    post_data_json=request_json,
+                ),
                 body=read_body,
             )
 
@@ -541,6 +558,12 @@ def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
                 "https://jobs.example.com/api/search",
                 method="POST",
                 body=b'{"positions":[{"id":"P-1"}]}',
+                request_json={
+                    "pageNum": 1,
+                    "filters": {"department": "engineering"},
+                    "sessionToken": "do-not-retain",
+                    "ajSessionId": "also-do-not-retain",
+                },
             )
         )
         observed, captured = await crawler._remove_request_guard()
@@ -551,7 +574,104 @@ def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
             "https://jobs.example.com/api/search",
         ]
         assert captured[0].content == b'{"jobs":[{"id":"J-1"}]}'
+        assert captured[1].request_json == {
+            "pageNum": 1,
+            "filters": {"department": "engineering"},
+        }
         assert page.listeners == {}
+
+    asyncio.run(run())
+
+
+def test_crawl4ai_rewrites_only_matching_json_post_page_number() -> None:
+    class _Context:
+        async def route(self, _pattern, handler) -> None:
+            self.handler = handler
+
+        async def unroute(self, _pattern, _handler) -> None:
+            return None
+
+    class _Page:
+        async def add_init_script(self, _script) -> None:
+            return None
+
+    class _Request:
+        resource_type = "fetch"
+
+        def __init__(self, *, url: str, payload: dict[str, object]) -> None:
+            self.url = url
+            self.method = "POST"
+            self.post_data_json = payload
+            self.post_data = json.dumps(payload, ensure_ascii=False)
+
+        def is_navigation_request(self) -> bool:
+            return False
+
+    class _Route:
+        def __init__(self, request: _Request) -> None:
+            self.request = request
+            self.aborted = False
+            self.post_data: str | None = None
+
+        async def abort(self) -> None:
+            self.aborted = True
+
+        async def continue_(self, *, post_data: str | None = None) -> None:
+            self.post_data = post_data
+
+    crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=1,
+        default_max_response_bytes=1024,
+    )
+    crawler._validate_public_destination = AsyncMock()
+    page = _Page()
+    context = _Context()
+    config = SimpleNamespace(
+        shared_data={
+            "allowed_domains": ("jobs.example.com",),
+            "blocked_domains": (),
+            "allowed_ports": (80, 443),
+            "browser_json_page_rewrite": BrowserJsonPageRewrite(
+                request_path="/api/positions",
+                request_query=(("recruitType", "campus"),),
+                body_page_path="$.pageNum",
+                page_number=2,
+            ),
+        }
+    )
+
+    async def run() -> None:
+        await crawler._install_request_guard(page, context=context, config=config)
+        matching = _Route(
+            _Request(
+                url=(
+                    "https://jobs.example.com/api/positions?recruitType=campus"
+                ),
+                payload={
+                    "pageNum": 1,
+                    "pageSize": 10,
+                    "filters": {"department": "engineering"},
+                },
+            )
+        )
+        await context.handler(matching)
+        assert matching.aborted is False
+        assert json.loads(matching.post_data or "{}") == {
+            "pageNum": 2,
+            "pageSize": 10,
+            "filters": {"department": "engineering"},
+        }
+
+        unrelated = _Route(
+            _Request(
+                url="https://jobs.example.com/api/filters",
+                payload={"pageNum": 1},
+            )
+        )
+        await context.handler(unrelated)
+        assert unrelated.aborted is False
+        assert unrelated.post_data is None
+        await crawler._remove_request_guard()
 
     asyncio.run(run())
 
