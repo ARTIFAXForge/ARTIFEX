@@ -273,18 +273,19 @@ async def collect_web_evidence(
     total_hits = 0
     available = True
     note: str | None = None
+    exception_count = 0
     for idx, name in enumerate(names):
         query = f"{name}{query_suffix}".strip()
         try:
             hits = await seek(query, max_results)
         except WebEvidenceUnavailable as exc:
+            # 全局离线信号（provider 是 offline）：直接中性化整个证据层
             available = False
             note = str(exc) if str(exc) else "web 检索不可用（离线 provider）"
             break
-        except Exception:  # noqa: BLE001 - 证据层兜底：异常即中性，不扩散到门槛
-            available = False
-            note = "web 检索异常中断"
-            break
+        except Exception:  # noqa: BLE001 - 单个候选异常：只跳过，不影响其他候选
+            exception_count += 1
+            continue
         selected = tuple(hits)[: max_results if max_results > 0 else 3]
         total_hits += len(selected)
         by_candidate.append(
@@ -295,6 +296,17 @@ async def collect_web_evidence(
                 hits=selected,
             )
         )
+    # 所有候选均异常：视为全局中断
+    if exception_count > 0 and not by_candidate:
+        available = False
+        note = "web 检索异常中断"
+    # 部分候选异常：给出提示，但保留已有证据
+    elif exception_count > 0 and by_candidate:
+        note = note or "部分候选 web 检索异常（非全局故障）"
+    # 兜底：在线 provider 但没有任何候选产出结果时，也算不可用避免误报
+    if available and not by_candidate:
+        available = False
+        note = note or "web 在线检索无有效结果"
     return WebEvidenceReport(
         provider=provider,
         available=available,
