@@ -17,6 +17,7 @@ from artifex.cleaning import JobPostingCleaner
 from artifex.core.settings import Settings
 from artifex.extraction import (
     EXTRACTOR_VERSION,
+    NORMALIZER_VERSION,
     JobExtractionError,
     JobExtractionOutcome,
     JobExtractionResult,
@@ -112,15 +113,11 @@ def make_extraction_quality_assessment(
     result: JobExtractionResult,
 ) -> dict[str, object]:
     responsibility_claims = tuple(
-        f"responsibility:{index:03d}"
-        for index in range(len(result.responsibilities))
+        f"responsibility:{index:03d}" for index in range(len(result.responsibilities))
     )
-    skill_claims = tuple(
-        f"skill:{index:03d}" for index in range(len(result.skills))
-    )
+    skill_claims = tuple(f"skill:{index:03d}" for index in range(len(result.skills)))
     scenario_claims = tuple(
-        f"scenario:{index:03d}"
-        for index in range(len(result.application_scenarios))
+        f"scenario:{index:03d}" for index in range(len(result.application_scenarios))
     )
     normalization_claims = {
         "normalized_title",
@@ -139,9 +136,7 @@ def make_extraction_quality_assessment(
     )
     return {
         "semantic_support": {claim_id: "supported" for claim_id in claim_ids},
-        "relation_strength": {
-            claim_id: "correct" for claim_id in skill_claims
-        },
+        "relation_strength": {claim_id: "correct" for claim_id in skill_claims},
         "entity_normalization": {
             claim_id: "correct" for claim_id in normalization_claims
         },
@@ -1282,6 +1277,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert fields == (FieldCatalogEntry("artificial_intelligence", "人工智能", None),)
     run = extraction_repository.add_run.call_args.args[0]
     assert run.status == ExtractionStatus.SUCCEEDED.value
+    assert run.normalizer_version == NORMALIZER_VERSION
     assert run.parsed_result == result.model_dump(mode="json")
     assert extraction_repository.flush.await_count == 2
     assert [call[0] for call in extraction_repository.method_calls] == [
@@ -1298,9 +1294,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert {evidence.segment_id for evidence in evidences} == expected_segment_ids
     assert len(evidences) == len(expected_segment_ids)
     assert max(float(evidence.confidence) for evidence in evidences) == 0.99
-    quality_repository = worker._quality_evaluation_repository_factory(
-        session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
     quality = quality_repository.add.call_args.args[0]
     assert isinstance(quality, JobQualityEvaluation)
     assert quality.extraction_id == run.extraction_id
@@ -1310,9 +1304,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert float(quality.jd_snapshot_quality_score) > 0
     assert quality.score_status == "partial"
     assert quality.jd_overall_score is None
-    assert quality.evaluation_result["missing_dimensions"] == [
-        "content_independence"
-    ]
+    assert quality.evaluation_result["missing_dimensions"] == ["content_independence"]
     assert "static_evaluation_id" not in quality.evaluation_result
     assert quality.model_name == "agent-quality-model"
     comprehensive_repository = worker._comprehensive_quality_repository_factory(
@@ -1328,9 +1320,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert len(corpus.records) == 1
     status_repository = worker._status_repository_factory(session_factory)
     status_repository.upsert_refresh_state.assert_awaited_once()
-    enrollment = status_repository.upsert_refresh_state.await_args.kwargs[
-        "enrollment"
-    ]
+    enrollment = status_repository.upsert_refresh_state.await_args.kwargs["enrollment"]
     assert enrollment.refreshability == "eligible"
     assert enrollment.normalized_source_url == "https://jobs.example.com/001"
     job_service = worker._job_service_factory(session_factory)
@@ -1408,11 +1398,13 @@ def test_import_worker_degrades_embedding_failure_after_closing_read_session() -
 
     quality_repository = worker._quality_evaluation_repository_factory(session_factory)
     quality = quality_repository.add.call_args.args[0]
-    assert quality.evaluation_result["content_provenance"][
-        "candidate_recall_mode"
-    ] == "lexical_only"
-    assert "Embedding 或 Qdrant 不可用，本次已降级为 lexical_only" in (
-        quality.evaluation_result["limitations"]
+    assert (
+        quality.evaluation_result["content_provenance"]["candidate_recall_mode"]
+        == "lexical_only"
+    )
+    assert (
+        "Embedding 或 Qdrant 不可用，本次已降级为 lexical_only"
+        in (quality.evaluation_result["limitations"])
     )
 
 
@@ -1443,9 +1435,7 @@ def test_import_worker_repeated_execution_reuses_one_successful_result() -> None
     extraction_repository.find_succeeded_by_fingerprint.side_effect = (
         find_after_first_save
     )
-    quality_repository = worker._quality_evaluation_repository_factory(
-        _session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(_session_factory)
 
     async def find_quality_after_first_save(
         **_kwargs: object,
@@ -1498,9 +1488,7 @@ def test_import_worker_reuses_extraction_when_quality_version_changes() -> None:
     extraction_repository.find_succeeded_by_fingerprint.side_effect = (
         find_extraction_after_first_save
     )
-    quality_repository = worker._quality_evaluation_repository_factory(
-        session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
 
     async def find_matching_quality(
         **versions: object,
@@ -1553,9 +1541,7 @@ def test_import_worker_skips_duplicate_quality_created_during_llm_call() -> None
         None,
         competing_run,
     ]
-    quality_repository = worker._quality_evaluation_repository_factory(
-        session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
     quality_repository.find_evaluation.return_value = JobQualityEvaluation(
         evaluation_id="jdeval_competing",
         evaluation_result={},
@@ -1613,7 +1599,9 @@ def test_import_worker_does_not_save_after_item_lease_is_lost() -> None:
     extractor.extract.assert_awaited_once()
     extraction_repository.add_run.assert_not_called()
     extraction_repository.add_evidences.assert_not_called()
-    worker._job_service_factory(_session_factory).create_extracted_job_version.assert_not_awaited()
+    worker._job_service_factory(
+        _session_factory
+    ).create_extracted_job_version.assert_not_awaited()
     import_repository.record_item_outcome.assert_not_awaited()
 
 
@@ -1948,11 +1936,11 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
                 worker_id="test-worker",
                 attempt_count=1,
                 reclaimed=False,
-                ),
-                None,
-                False,
-                0.0,
-                1.0,
+            ),
+            None,
+            False,
+            0.0,
+            1.0,
         )
 
     async def fake_extract(
@@ -2218,9 +2206,7 @@ def test_import_worker_records_post_extraction_quality_failure() -> None:
     recorded = import_repository.record_item_outcome.await_args.kwargs
     assert recorded["error_code"] == "JD_QUALITY_SCORING_FAILED"
     assert recorded["succeeded"] is False
-    quality_repository = worker._quality_evaluation_repository_factory(
-        _session_factory
-    )
+    quality_repository = worker._quality_evaluation_repository_factory(_session_factory)
     quality_repository.add.assert_not_called()
 
 
