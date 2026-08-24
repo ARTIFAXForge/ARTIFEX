@@ -689,6 +689,7 @@ class JobQualityScoringWorker:
                         finished_at=datetime.now(UTC),
                     )
                 )
+                await session.flush()
                 session.add_all(
                     Evidence(
                         workspace_id=workspace_id,

@@ -369,6 +369,63 @@ def test_job_quality_evaluator_computes_extraction_scores_from_claim_verdicts() 
     }
 
 
+def test_job_quality_evaluator_marks_generated_findings_without_evidence() -> None:
+    cleaning_result, extraction, context = _inputs()
+    title_segment_id = str(cleaning_result["segments"][0]["segment_id"])
+    first_skill = extraction.result.skills[0].model_copy(
+        update={"evidence_segment_ids": []}
+    )
+    extraction = replace(
+        extraction,
+        result=extraction.result.model_copy(
+            update={"skills": [first_skill, *extraction.result.skills[1:]]}
+        ),
+    )
+    extraction_assessment = _extraction_assessment()
+    semantic_support = extraction_assessment["semantic_support"]
+    relation_strength = extraction_assessment["relation_strength"]
+    entity_normalization = extraction_assessment["entity_normalization"]
+    assert isinstance(semantic_support, dict)
+    assert isinstance(relation_strength, dict)
+    assert isinstance(entity_normalization, dict)
+    semantic_support["skill:000"] = "insufficient_evidence"
+    relation_strength["skill:000"] = "incorrect"
+    entity_normalization["skill:000"] = "incorrect"
+    evaluator = JobQualityEvaluator(
+        FakeStructuredLLMRuntime(
+            responses=[
+                _content_assessment(finding_segment_id=title_segment_id),
+                extraction_assessment,
+            ]
+        ),
+        _settings(),
+    )
+
+    outcome = asyncio.run(
+        evaluator.evaluate(
+            context,
+            extraction,
+            extraction_model_name="job-model",
+            extraction_prompt_version="1.3.2",
+            extractor_version="llm-job-extractor/1.4.0",
+        )
+    )
+
+    generated = [
+        finding
+        for finding in outcome.llm_assessment.findings
+        if finding.machine_reason_code
+        in {
+            "INSUFFICIENT_EXTRACTION_EVIDENCE",
+            "REQUIREMENT_STRENGTH_MISMATCH",
+            "ENTITY_NORMALIZATION_RISK",
+        }
+    ]
+    assert len(generated) == 3
+    assert all(finding.evidence_segment_ids == [] for finding in generated)
+    assert all(finding.evidence_not_available for finding in generated)
+
+
 def test_job_quality_evaluator_requires_every_extraction_claim() -> None:
     cleaning_result, extraction, context = _inputs()
     title_segment_id = str(cleaning_result["segments"][0]["segment_id"])
