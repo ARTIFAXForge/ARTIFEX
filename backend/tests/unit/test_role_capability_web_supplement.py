@@ -2,12 +2,19 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
-from artifex.evolution.supplement_worker import _retryable_import_error
+from artifex.evolution.supplement_worker import (
+    _post_import_reasons,
+    _retryable_import_error,
+)
 from artifex.evolution.web_supplement import (
     SupplementWindow,
     build_supplement_queries,
     parse_job_page,
     role_title_match_confidence,
+)
+from artifex.storage.postgres.role_capability_supplement import (
+    ImportOutcome,
+    SupplementClaim,
 )
 
 
@@ -166,3 +173,48 @@ def test_import_retry_is_limited_to_transient_provider_failures() -> None:
     assert _retryable_import_error("LLM_UNAVAILABLE")
     assert not _retryable_import_error("JD_QUALITY_SCORING_FAILED")
     assert not _retryable_import_error(None)
+
+
+def test_post_import_gate_accepts_only_exact_leaf_role() -> None:
+    claim = SupplementClaim(
+        supplement_run_id="capsup_test",
+        workspace_id="ws_default",
+        source_evolution_id="evol_source",
+        job_id="job_target",
+        job_name="java开发工程师",
+        role_field="software_development",
+        role_level="intermediate",
+        baseline_start=datetime(2024, 1, 1, tzinfo=UTC),
+        baseline_end=datetime(2024, 12, 31, 23, 59, 59, tzinfo=UTC),
+        current_start=datetime(2026, 1, 1, tzinfo=UTC),
+        current_end=datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC),
+        min_confidence=0.75,
+        worker_id="worker-test",
+        attempt_count=1,
+        previous_status="waiting_imports",
+    )
+
+    accepted = ImportOutcome(
+        status="succeeded",
+        normalized_name="Java开发工程师",
+        role_field="software_development",
+        role_level="intermediate",
+        role_confidence=0.93,
+    )
+    assert _post_import_reasons(claim, accepted) == []
+
+    rejected = ImportOutcome(
+        status="succeeded",
+        normalized_name="Java测试工程师",
+        role_field="quality_assurance",
+        role_level="junior",
+        role_confidence=0.70,
+        duplicate_content=True,
+    )
+    assert _post_import_reasons(claim, rejected) == [
+        "duplicate_content_reused",
+        "extracted_role_name_mismatch",
+        "extracted_role_field_mismatch",
+        "extracted_role_level_mismatch",
+        "extracted_role_confidence_low",
+    ]

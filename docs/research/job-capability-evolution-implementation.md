@@ -283,7 +283,7 @@ HTTP 抓取后的审计规则拒绝，4 条经 Crawl4AI 后仍不满足审计，
 
 在 rebase 到 `origin/main@75bd453` 后重新验证：本次变更文件的 Ruff、`git diff --check` 和定向契约测试
 均通过；排除仓库中既有且未被本分支修改的 `tests/unit/test_agent_runtime.py` 后，后端单元测试为
-1,852 passed。该文件单独运行仍为 6 failed、19 passed，失败均为测试假数据返回 tuple，而运行时代码读取
+1,853 passed。该文件单独运行仍为 6 failed、19 passed，失败均为测试假数据返回 tuple，而运行时代码读取
 `message_type` 属性；本分支相对 `origin/main` 未修改该运行时文件或对应测试。
 
 ## 八、主要入口
