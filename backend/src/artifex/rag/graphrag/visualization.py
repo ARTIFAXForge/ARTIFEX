@@ -95,11 +95,27 @@ class GraphRAGVisualizationService:
     @staticmethod
     def _meta_for(label: str, metadata: list[dict[str, Any]]) -> dict[str, list[str]]:
         normalized = label.casefold()
-        matches = [row for row in metadata if normalized and normalized in _text(row.get("text")).casefold()]
+        matches = []
+        for row in metadata:
+            nested = row.get("metadata")
+            values = dict(nested) if isinstance(nested, dict) else row
+            searchable = " ".join(_text(value) for value in (row.get("text"), values.get("text"), values.get("title")))
+            if normalized and normalized in searchable.casefold():
+                matches.append(values)
+
+        def values_for(plural: str, singular: str) -> set[str]:
+            found: set[str] = set()
+            for row in matches:
+                value = row.get(plural, row.get(singular))
+                if isinstance(value, (list, tuple, set)):
+                    found.update(_text(item) for item in value if _text(item))
+                elif value:
+                    found.add(_text(value))
+            return found
         return {
-            "knowledge_ids": sorted({_text(row.get("knowledge_id")) for row in matches if row.get("knowledge_id")}),
-            "evidence_ids": sorted({_text(row.get("evidence_id")) for row in matches if row.get("evidence_id")}),
-            "source_ids": sorted({_text(row.get("source_id")) for row in matches if row.get("source_id")}),
+            "knowledge_ids": sorted(values_for("knowledge_ids", "knowledge_id")),
+            "evidence_ids": sorted(values_for("evidence_ids", "evidence_id")),
+            "source_ids": sorted(values_for("source_ids", "source_id")),
             "knowledge_class": sorted({_text(row.get("knowledge_class")) for row in matches if row.get("knowledge_class")}),
         }
 

@@ -43,6 +43,18 @@ class DynamicKnowledgeProjectionProvider:
             evidence_text = "\n".join(str(item["evidence_text"])[:self._max_chars] for item in evidence)
             text = (f"Knowledge Class: dynamic\nSubject: {subject}\nRelation: {relation}\nObject: {target}\n"
                     f"Evidence:\n{evidence_text}").strip()
+            evidence_payload = [
+                {"id": item["evidence_id"], "content": item["evidence_text"], "source_url": item.get("source_url"), "source_id": item.get("source_id")}
+                for item in evidence
+            ]
+            source_payload = [
+                {"source_id": item["source_id"], "url": item.get("source_url")}
+                for item in evidence if item.get("source_id")
+            ]
+            provenance_metadata = {
+                "knowledge_ids": [row["document_id"]], "evidence_ids": list(evidence_ids),
+                "source_ids": list(source_ids), "evidence": evidence_payload, "sources": source_payload,
+            }
             document = GraphRAGDocument(
                 id=f"graphrag:dynamic:{row['relation_id']}:{row['version_id']}",
                 title=f"{subject} {relation} {target}", text=text,
@@ -55,7 +67,8 @@ class DynamicKnowledgeProjectionProvider:
                           "knowledge_id": row["document_id"], "version_id": row["version_id"],
                           "entity_ids": sorted((row["source_entity_id"], row["target_entity_id"])),
                           "relation_ids": [row["relation_id"]], "evidence_ids": list(evidence_ids),
-                          "source_ids": list(source_ids), "confidence": float(row["confidence"])},
+                          "source_ids": list(source_ids), "confidence": float(row["confidence"]),
+                          **provenance_metadata},
             )
             documents.append(replace(document, metadata={**document.metadata, "projection_hash": projection_hash(document)}))
         logger.info("graphrag_projection_completed", extra={"workspace_id": workspace_id, "document_count": len(documents)})

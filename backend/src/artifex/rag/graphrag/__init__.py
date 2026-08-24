@@ -16,6 +16,7 @@ from artifex.rag.graphrag.exceptions import (
     GraphRAGError, GraphRAGIndexError, GraphRAGQueryError,
 )
 from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
+from artifex.rag.graphrag.provenance import GraphRAGProvenanceService
 
 __all__ = [
     "DynamicKnowledgeProjectionProvider", "GraphRAGDocument", "GraphRAGExporter",
@@ -24,5 +25,5 @@ __all__ = [
     "GRAPH_RAG_VERSION", "GraphRAGArtifacts", "MicrosoftGraphRAGAdapter", "MicrosoftGraphRAGQueryResult",
     "validate_index_artifacts", "GraphRAGArtifactValidationError", "GraphRAGConfigurationError",
     "GraphRAGError", "GraphRAGIndexError", "GraphRAGQueryError",
-    "GraphRAGVisualizationService",
+    "GraphRAGVisualizationService", "GraphRAGProvenanceService",
 ]
