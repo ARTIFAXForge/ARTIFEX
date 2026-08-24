@@ -12,6 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -123,6 +124,16 @@ class EmergingRoleCandidate(WorkspaceScoped, Base):
         default=0,
     )
     member_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 动态能力信号：核心技能需求上升占比、评估技能数、是否有时间趋势数据
+    growing_share: Mapped[Decimal] = mapped_column(
+        Numeric(5, 4), nullable=False, default=0
+    )
+    dynamic_evaluated_skills: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    dynamic_sample_available: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,

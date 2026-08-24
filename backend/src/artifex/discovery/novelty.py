@@ -30,13 +30,19 @@ def build_field_profiles(
 
 
 def _signature_min_count(field_size: int, signature_share: float) -> int:
-    """技能入领域画像的最小出现次数：占比门槛 + 绝对下限 4。
+    """技能入领域画像的最小出现次数：占比门槛 + 下限 2。
 
-    绝对下限防止小语料（如工作区早期只有十几条岗位）时占比门槛退化到 2-3：
-    那会让"2-3 条成员的新兴主题"自身的高频技能被吸进画像，新兴主题反而被
-    画像覆盖而系统性漏检。常规成熟主题的核心技能通常出现 5+ 次，不受影响。
+    下限是"语料内部"的保守下界，防止出现 1 次（单岗位独有）的技能被视为领域
+    典型；但它随领域规模的权衡如下：
+
+    - 固定下限 4 在小语料（如 50 条真实 JD 里软件开发仅 15 条）下过严：
+      常规技术栈（Java 出现 4-6 次、Spring/MyBatis 1 次）因不达标不进画像，
+      导致常规岗位被误判为新颖；
+    - 下限 2 让开发语言这类跨岗位稳定出现的技能能入画像，显著压低误报；
+      仍不足以把"2-3 条成员的新兴主题"的核心技能整体吸入（其核心组合以
+      低频新技能为主，与画像仍不重叠）。
     """
-    return max(4, math.ceil(signature_share * field_size))
+    return max(2, math.ceil(signature_share * field_size))
 
 
 def build_field_signatures(
@@ -60,6 +66,21 @@ def build_field_signatures(
     return frozenset(signatures)
 
 
+def _pair_prior_min_count(field_size: int) -> int:
+    """技能视为"领域内已确立组合成员"的最小出现次数。
+
+    对级先验（``signature_map`` 判定"领域内常规组合"）的价值是覆盖共现密度在小
+    语料下的抽样噪声；但它若复用手门槛的覆盖画像（``_signature_min_count``），
+    会在小语料里把"2-3 条成员的新兴主题自身的高频技能"也吸成"领域典型"，从而把
+    真新兴的新组合误判为已确立，pair novelty 归零、被 ``min_pair_novelty`` 误杀。
+
+    因此这里的门槛必须比覆盖画像更高，且**以领域规模的约 30%、下限 3 计**——只把
+    真正占主流的领域常备技能视为可确立组合的成员。边缘频次（如仅 2 条出现、恰好在
+    小语料里摸到覆盖下限）的新兴技能不在其列，从而保住新兴组合的组合新颖度。
+    """
+    return max(3, math.ceil(0.3 * field_size))
+
+
 def build_field_signature_map(
     listings: tuple[JobListing, ...],
     *,
@@ -70,6 +91,11 @@ def build_field_signature_map(
     用于"领域画像对"先验：若技能对的双方同属某一领域的典型画像，则该组合是
     该领域内的**常规组合**（如"REST+微服务"之于软件开发），无需依赖共现密度
     即可视为已确立；跨领域对才需要外部共现证据。
+
+    注意：这里"典型画像"用**比覆盖画像更严的门槛**
+    （:func:`_pair_prior_min_count`）——只把真正占多数的领域常备技能算作"可确立
+    组合的成员"。若与覆盖画像共用宽松门槛，小语料下 2-3 出现的新兴技能会被吸收，
+    把真新颖组合误判为领域常规，压低组合新颖度。
     """
     counter_by_field = build_field_profiles(listings)
     size_by_field: Counter[str] = Counter()
@@ -81,7 +107,7 @@ def build_field_signature_map(
         field_size = size_by_field[field]
         if field_size <= 0:
             continue
-        min_count = _signature_min_count(field_size, signature_share)
+        min_count = _pair_prior_min_count(field_size)
         for skill, count in counter.items():
             if count >= min_count:
                 skill_fields.setdefault(skill, set()).add(field)

@@ -71,6 +71,9 @@ class CandidateListView:
     coherence: float
     member_count: int
     status: str
+    growing_share: float = 0.0
+    dynamic_evaluated_skills: int = 0
+    dynamic_sample_available: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +115,9 @@ def build_run_record(
                 member_count=len(candidate.members),
                 status=EmergingRoleStatus.NEEDS_REVIEW.value,
                 created_at=None,
+                growing_share=float(candidate.growing_share or 0),
+                dynamic_evaluated_skills=int(candidate.dynamic_evaluated_skills or 0),
+                dynamic_sample_available=bool(candidate.dynamic_sample_available),
                 members=tuple(
                     MemberRecord(
                         job_id=member.job_id,
@@ -167,6 +173,8 @@ class EmergingRoleService:
     ) -> RunView:
         workspace_id = get_workspace_scope(self._session)
         listings = await self._repository.list_listings()
+        # 动态能力信号：语料级技能需求趋势（可选；无时间数据时为 None，动态中性）
+        skill_trends = await self._repository.list_skill_demand_trends()
         # 聚类为 O(n^2) CPU 密集计算（含 n^2/2 对的相似度与标题编辑距离），
         # 放线程池执行避免阻塞事件循环（千级 listing 时可达数十秒）
         result = await asyncio.to_thread(
@@ -180,6 +188,7 @@ class EmergingRoleService:
                 if min_cluster_members is not None
                 else DEFAULT_MIN_CLUSTER_MEMBERS
             ),
+            skill_trends=skill_trends,
         )
         record = build_run_record(workspace_id, result)
         await self._repository.add_run(record)
@@ -216,6 +225,9 @@ class EmergingRoleService:
                 coherence=record.coherence,
                 member_count=record.member_count,
                 status=record.status,
+                growing_share=float(record.growing_share or 0),
+                dynamic_evaluated_skills=int(record.dynamic_evaluated_skills or 0),
+                dynamic_sample_available=bool(record.dynamic_sample_available),
             )
             for record in records
         )
@@ -236,6 +248,28 @@ class EmergingRoleService:
         )
         if record is None:
             return None
+        return self._candidate_detail(record)
+
+    async def update_candidate(
+        self,
+        candidate_id: str,
+        *,
+        name: str | None = None,
+        summary: str | None = None,
+        status: str | None = None,
+    ) -> CandidateDetailView | None:
+        """编辑既有候选（名称/摘要/状态），返回更新后的完整候选；不存在返回 None。"""
+        record = await self._repository.update_candidate(
+            candidate_id,
+            name=name,
+            summary=summary,
+            status=status,
+        )
+        if record is None:
+            return None
+        return self._candidate_detail(record)
+
+    def _candidate_detail(self, record) -> CandidateDetailView:
         return CandidateDetailView(
             candidate_id=record.candidate_id,
             discovery_run_id=record.discovery_run_id,
@@ -246,6 +280,9 @@ class EmergingRoleService:
             coherence=record.coherence,
             member_count=record.member_count,
             status=record.status,
+            growing_share=float(record.growing_share or 0),
+            dynamic_evaluated_skills=int(record.dynamic_evaluated_skills or 0),
+            dynamic_sample_available=bool(record.dynamic_sample_available),
             members=tuple(
                 MemberView(
                     job_id=member.job_id,

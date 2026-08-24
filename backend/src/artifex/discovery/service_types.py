@@ -45,6 +45,9 @@ class CandidateRecord:
     member_count: int
     status: str
     created_at: datetime | None
+    growing_share: float = 0.0
+    dynamic_evaluated_skills: int = 0
+    dynamic_sample_available: bool = False
     members: tuple[MemberRecord, ...] = ()
     skills: tuple[SkillRecord, ...] = ()
 

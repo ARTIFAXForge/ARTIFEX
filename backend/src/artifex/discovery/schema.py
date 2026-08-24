@@ -73,7 +73,12 @@ class CandidateSkill:
 
 @dataclass(frozen=True, slots=True)
 class EmergingRoleCandidateResult:
-    """一个新兴岗位候选（算法输出，尚未落库）。"""
+    """一个新兴岗位候选（算法输出，尚未落库）。
+
+    ``growing_share``/``dynamic_sample_available`` 承载"动态能力"信号：核心技能中
+    需求随时间上升的占比（0~1）与是否有时间趋势数据。无时间数据时 sample 为 False
+    且 growing_share=0，信号中性，不破坏既有静态判定。
+    """
 
     name: str
     field_hint: str | None
@@ -82,6 +87,9 @@ class EmergingRoleCandidateResult:
     coherence: float
     members: tuple[MemberEvidence, ...] = ()
     skills: tuple[CandidateSkill, ...] = ()
+    growing_share: float = 0.0
+    dynamic_evaluated_skills: int = 0
+    dynamic_sample_available: bool = False
 
 
 @dataclass(frozen=True, slots=True)

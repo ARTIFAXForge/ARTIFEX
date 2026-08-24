@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from math import sqrt
 
-from artifex.evolution.schema import SkillChange, SkillChangeType
+from artifex.evolution.schema import SkillChange, SkillChangeType, SkillShare
 
 
 def two_proportion_z(
