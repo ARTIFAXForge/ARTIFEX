@@ -1,24 +1,29 @@
-"""岗位能力动态更新 API 的请求/响应模型。
-
-``analyze`` 是同步、确定性的数据库分析；数据就绪度不足会返回显式错误，而不是伪造任务。
-"""
+"""API contracts for deterministic role-capability evolution."""
 
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.models.enums import ReviewStatus
+from artifex.models.import_task import TaskStatus
 
 
 SourceId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
 ]
-EvolutionChangeId = Annotated[
+EvolutionCandidateId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
 ]
@@ -33,8 +38,6 @@ ReviewNote = Annotated[
 
 
 class TimeWindow(BaseModel):
-    """一个以自然日为单位的时间窗口（契约 ``TimeWindow``）。"""
-
     start: date
     end: date
 
@@ -46,132 +49,92 @@ class TimeWindow(BaseModel):
 
 
 class AnalyzeEvolutionRequest(StrictRequestModel):
-    """触发一轮既有岗位能力演化分析。"""
-
     baseline_window: TimeWindow
     current_window: TimeWindow
     source_ids: list[SourceId] = Field(max_length=100)
     min_confidence: float = Field(default=0.75, ge=0, le=1)
 
     @model_validator(mode="after")
-    def _valid_comparison(self) -> AnalyzeEvolutionRequest:
+    def _non_overlapping(self) -> AnalyzeEvolutionRequest:
         if self.baseline_window.end >= self.current_window.start:
             raise ValueError("基准窗口必须早于且不得重叠当前窗口")
-        if len(self.source_ids) != len(set(self.source_ids)):
+        if len(set(self.source_ids)) != len(self.source_ids):
             raise ValueError("source_ids 不得重复")
         return self
 
 
 class ApproveEvolutionRequest(StrictRequestModel):
-    """人工确认演化结果：分别给定通过/拒绝的变化 id。"""
-
     reviewer: ReviewerName
-    approved_change_ids: list[EvolutionChangeId] = Field(max_length=1_000)
-    rejected_change_ids: list[EvolutionChangeId] = Field(max_length=1_000)
+    approved_candidate_ids: list[EvolutionCandidateId] = Field(
+        validation_alias=AliasChoices("approved_candidate_ids", "approved_change_ids"),
+        max_length=1_000,
+    )
+    rejected_candidate_ids: list[EvolutionCandidateId] = Field(
+        validation_alias=AliasChoices("rejected_candidate_ids", "rejected_change_ids"),
+        max_length=1_000,
+    )
     review_note: ReviewNote | None = None
 
     @model_validator(mode="after")
-    def _valid_partition(self) -> ApproveEvolutionRequest:
-        if len(self.approved_change_ids) != len(set(self.approved_change_ids)):
-            raise ValueError("approved_change_ids 不得重复")
-        if len(self.rejected_change_ids) != len(set(self.rejected_change_ids)):
-            raise ValueError("rejected_change_ids 不得重复")
-        if set(self.approved_change_ids) & set(self.rejected_change_ids):
-            raise ValueError("同一变化不能同时通过和拒绝")
+    def _disjoint(self) -> ApproveEvolutionRequest:
+        approved = set(self.approved_candidate_ids)
+        rejected = set(self.rejected_candidate_ids)
+        if len(approved) != len(self.approved_candidate_ids):
+            raise ValueError("approved_candidate_ids 不得重复")
+        if len(rejected) != len(self.rejected_candidate_ids):
+            raise ValueError("rejected_candidate_ids 不得重复")
+        if approved & rejected:
+            raise ValueError("同一 candidate 不得同时通过和拒绝")
         return self
 
 
-class ExtractionCohortData(BaseModel):
-    model_name: str
-    prompt_version: str
-    schema_version: str
-    normalizer_version: str | None
-
-
-class CohortCountData(BaseModel):
-    cohort: ExtractionCohortData
-    posting_count: int = Field(ge=0)
-
-
-class SourceCountData(BaseModel):
-    source_id: str
-    posting_count: int = Field(ge=0)
-
-
-class EvolutionWindowDiagnostics(BaseModel):
-    raw_posting_count: int = Field(ge=0)
-    deduplicated_posting_count: int = Field(ge=0)
-    selected_posting_count: int = Field(ge=0)
-    duplicate_posting_count: int = Field(ge=0)
-    missing_extraction_count: int = Field(ge=0)
-    grounded_posting_count: int = Field(ge=0)
-    selected_cohort_coverage: float = Field(ge=0, le=1)
-    grounded_posting_share: float = Field(ge=0, le=1)
-    cohort_counts: list[CohortCountData]
-    source_counts: list[SourceCountData]
-
-
-class EvolutionReadinessData(BaseModel):
-    ready: bool
-    reason_codes: list[str]
-    selected_cohort: ExtractionCohortData | None
-    linked_posting_count: int = Field(ge=0)
-    missing_published_at_count: int = Field(ge=0)
-    published_at_coverage: float = Field(ge=0, le=1)
-    source_mix_overlap: float = Field(ge=0, le=1)
-    baseline: EvolutionWindowDiagnostics
-    current: EvolutionWindowDiagnostics
-
-
-class EvolutionChange(BaseModel):
-    """单条技能需求变化（契约 ``EvolutionChange``）。"""
-
-    change_id: str
-    change_type: Literal[
-        "added",
-        "removed",
-        "strengthened",
-        "weakened",
-        "renamed",
-        "merged",
-        "split",
+class CapabilityCandidate(BaseModel):
+    candidate_id: str
+    item_type: Literal["skill", "derived_capability"]
+    item_id: str
+    name: str
+    requirement_level: Literal["core", "common", "optional", "excluded"]
+    trend_state: Literal["emerging", "stable", "declining"]
+    scope: Literal[
+        "exact_role",
+        "child_specialization",
+        "context_only",
+        "parent_generalized",
     ]
-    skill_id: str
-    skill_name: str
     confidence: float = Field(ge=0, le=1)
-    summary: str
-    evidence_ids: list[str]
-    source_posting_ids: list[str]
-    early_count: int = Field(ge=0)
-    recent_count: int = Field(ge=0)
-    early_share: float = Field(ge=0, le=1)
-    recent_share: float = Field(ge=0, le=1)
-    z_score: float
+    publishable: bool
     decision: Literal["pending", "approved", "rejected"]
+    details: dict[str, Any]
+
+
+class EvolutionEventData(BaseModel):
+    event_type: str
+    item_type: str
+    item_id: str
+    name: str
+    before_requirement_level: str
+    after_requirement_level: str
+    before_trend_state: str
+    after_trend_state: str
+    scope: str
+    confidence: float = Field(ge=0, le=1)
+    reason_codes: list[str]
 
 
 class EvolutionData(BaseModel):
-    """最新演化结果的业务数据。"""
-
-    evolution_id: str
+    evolution_id: str | None = None
     job_id: str
     job_name: str
-    base_job_version: int = Field(ge=1)
-    analysis_version: str
-    baseline_window: TimeWindow
-    current_window: TimeWindow
-    baseline_posting_count: int = Field(ge=0)
-    current_posting_count: int = Field(ge=0)
-    skills_evaluated: int = Field(ge=0)
-    change_count: int = Field(ge=0)
-    readiness: EvolutionReadinessData
-    changes: list[EvolutionChange] = Field(default_factory=list)
-    status: Literal["no_change", "needs_review", "approved", "rejected"]
-    applied_job_version: int | None
-    reviewer: str | None
-    review_note: str | None
-    created_at: datetime | None
-    approved_at: datetime | None
+    baseline_window: TimeWindow | None = None
+    current_window: TimeWindow | None = None
+    analysis_version: str | None = None
+    profile_hash: str | None = None
+    ready: bool = False
+    diagnostics: dict[str, Any] = Field(default_factory=dict)
+    events: list[EvolutionEventData] = Field(default_factory=list)
+    candidates: list[CapabilityCandidate] = Field(default_factory=list)
+    applied_profile_version_id: str | None = None
+    status: str = ReviewStatus.DRAFT.value
 
 
 class EvolutionResponse(BaseModel):
@@ -181,11 +144,110 @@ class EvolutionResponse(BaseModel):
     meta: ApiMeta
 
 
+class TaskAcceptedData(BaseModel):
+    task_id: str
+    status: TaskStatus
+
+
+class TaskAcceptedResponse(BaseModel):
+    success: Literal[True]
+    data: TaskAcceptedData
+    error: None
+    meta: ApiMeta
+
+
+class ExtractionCohortData(BaseModel):
+    model_name: str
+    prompt_version: str
+    schema_version: str
+    normalizer_version: str | None
+
+
+class CapabilityWebRetrievalData(BaseModel):
+    retrieval_id: str
+    target_window: Literal["baseline", "current"]
+    observed_window: Literal["baseline", "current"] | None
+    origin: Literal["websearch", "corpus_replay"]
+    query: str
+    provider: str
+    search_rank: int
+    result_title: str
+    result_snippet: str
+    result_source: str
+    requested_url: str
+    final_url: str | None
+    source_domain: str
+    status: str
+    http_status_code: int | None
+    content_type: str | None
+    content_digest: str | None
+    content_bytes: int | None
+    observed_title: str | None
+    observed_company: str | None
+    observed_location: str | None
+    observed_published_at: datetime | None
+    source_id: str | None
+    import_task_id: str | None
+    import_retry_count: int
+    import_attempts: list[dict[str, Any]]
+    next_import_retry_at: datetime | None
+    raw_posting_id: str | None
+    extraction_id: str | None
+    matched_job_id: str | None
+    job_version_id: str | None
+    fetch_mode: str | None
+    crawl4ai_used: bool
+    duplicate_content: bool
+    role_match_confidence: float | None
+    extraction_cohort: ExtractionCohortData | None
+    decision_reason_codes: list[str]
+    error_code: str | None
+    error_message: str | None
+    searched_at: datetime
+    fetched_at: datetime | None
+
+
+class CapabilitySupplementData(BaseModel):
+    supplement_run_id: str
+    source_evolution_id: str
+    result_evolution_id: str | None
+    job_id: str
+    job_name: str
+    role_field: str
+    role_level: str
+    baseline_window: TimeWindow
+    current_window: TimeWindow
+    min_confidence: float
+    target_cohort: ExtractionCohortData
+    status: str
+    trigger_reason_codes: list[str]
+    trigger_diagnostics: dict[str, Any]
+    search_log: list[dict[str, Any]]
+    result_ready: bool
+    error_code: str | None
+    error_message: str | None
+    attempt_count: int
+    failure_count: int
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    retrievals: list[CapabilityWebRetrievalData]
+
+
+class CapabilitySupplementResponse(BaseModel):
+    success: Literal[True]
+    data: CapabilitySupplementData
+    error: None
+    meta: ApiMeta
+
+
 class ApproveEvolutionData(BaseModel):
     evolution_id: str
-    status: Literal["approved", "rejected"]
-    applied_job_version: int | None
-    idempotent_replay: bool
+    status: str
+    profile_version_id: str | None
+    profile_version: int | None
+    profile_hash: str | None
 
 
 class ApproveEvolutionResponse(BaseModel):
@@ -195,18 +257,55 @@ class ApproveEvolutionResponse(BaseModel):
     meta: ApiMeta
 
 
+class CapabilityProfileItem(BaseModel):
+    item_type: Literal["skill", "derived_capability"]
+    item_id: str
+    name: str
+    requirement_level: Literal["core", "common", "optional"]
+    trend_state: Literal["emerging", "stable", "declining"]
+    scope: Literal["exact_role", "parent_generalized"]
+    confidence: float = Field(ge=0, le=1)
+    details: dict[str, Any]
+
+
+class CapabilityProfileData(BaseModel):
+    job_id: str
+    profile_version_id: str | None = None
+    version: int | None = None
+    profile_hash: str | None = None
+    algorithm_version: str | None = None
+    source_evolution_id: str | None = None
+    previous_profile_version_id: str | None = None
+    published_by: str | None = None
+    publish_note: str | None = None
+    published_at: datetime | None = None
+    items: list[CapabilityProfileItem] = Field(default_factory=list)
+
+
+class CapabilityProfileResponse(BaseModel):
+    success: Literal[True]
+    data: CapabilityProfileData
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
     "AnalyzeEvolutionRequest",
     "ApproveEvolutionData",
     "ApproveEvolutionRequest",
     "ApproveEvolutionResponse",
-    "CohortCountData",
-    "EvolutionChange",
+    "CapabilityCandidate",
+    "CapabilityProfileData",
+    "CapabilityProfileItem",
+    "CapabilityProfileResponse",
+    "CapabilitySupplementData",
+    "CapabilitySupplementResponse",
+    "CapabilityWebRetrievalData",
     "EvolutionData",
-    "EvolutionReadinessData",
+    "EvolutionEventData",
     "EvolutionResponse",
-    "EvolutionWindowDiagnostics",
     "ExtractionCohortData",
-    "SourceCountData",
+    "TaskAcceptedData",
+    "TaskAcceptedResponse",
     "TimeWindow",
 ]

@@ -9,6 +9,12 @@ from hashlib import sha256
 import json
 from typing import Any
 
+from artifex.evolution.capability_schema import (
+    PostingObservation,
+    PreviousProfileItem,
+    SkillProfilePolicy,
+)
+
 
 @dataclass(frozen=True, slots=True, order=True)
 class ExtractionCohort:
@@ -266,7 +272,165 @@ class JobSkillWindowRecord:
         return sha256(encoded).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class CapabilityAnalysisInput:
+    job_id: str
+    job_name: str
+    observations: tuple[PostingObservation, ...]
+    base_job_version: int = 1
+    role_field: str = ""
+    role_level: str = ""
+    is_leaf_role: bool = True
+    policies: tuple[SkillProfilePolicy, ...] = ()
+    previous_items: tuple[PreviousProfileItem, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityCandidateRecord:
+    candidate_id: str
+    item_type: str
+    item_id: str
+    name: str
+    requirement_level: str
+    trend_state: str
+    scope: str
+    confidence: float
+    publishable: bool
+    decision: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityRunRecord:
+    evolution_id: str
+    job_id: str
+    job_name: str
+    baseline_start: date
+    baseline_end: date
+    current_start: date
+    current_end: date
+    status: str
+    ready: bool
+    analysis_version: str
+    profile_hash: str | None
+    diagnostics: dict[str, Any]
+    events: tuple[dict[str, Any], ...]
+    candidates: tuple[CapabilityCandidateRecord, ...]
+    applied_profile_version_id: str | None = None
+    created_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProfileItemRecord:
+    item_type: str
+    item_id: str
+    name: str
+    requirement_level: str
+    trend_state: str
+    scope: str
+    confidence: float
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProfileRecord:
+    profile_version_id: str
+    job_id: str
+    version: int
+    profile_hash: str
+    algorithm_version: str
+    source_evolution_id: str
+    previous_profile_version_id: str | None
+    published_by: str
+    publish_note: str | None
+    published_at: datetime
+    items: tuple[CapabilityProfileItemRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityWebRetrievalRecord:
+    retrieval_id: str
+    target_window: str
+    observed_window: str | None
+    origin: str
+    query: str
+    provider: str
+    search_rank: int
+    result_title: str
+    result_snippet: str
+    result_source: str
+    requested_url: str
+    final_url: str | None
+    source_domain: str
+    status: str
+    http_status_code: int | None
+    content_type: str | None
+    content_digest: str | None
+    content_bytes: int | None
+    observed_title: str | None
+    observed_company: str | None
+    observed_location: str | None
+    observed_published_at: datetime | None
+    source_id: str | None
+    import_task_id: str | None
+    import_retry_count: int
+    import_attempts: tuple[dict[str, Any], ...]
+    next_import_retry_at: datetime | None
+    raw_posting_id: str | None
+    extraction_id: str | None
+    matched_job_id: str | None
+    job_version_id: str | None
+    fetch_mode: str | None
+    crawl4ai_used: bool
+    duplicate_content: bool
+    role_match_confidence: float | None
+    extraction_cohort: dict[str, Any] | None
+    decision_reason_codes: tuple[str, ...]
+    error_code: str | None
+    error_message: str | None
+    searched_at: datetime
+    fetched_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilitySupplementRecord:
+    supplement_run_id: str
+    source_evolution_id: str
+    result_evolution_id: str | None
+    job_id: str
+    job_name: str
+    role_field: str
+    role_level: str
+    baseline_start: date
+    baseline_end: date
+    current_start: date
+    current_end: date
+    min_confidence: float
+    target_cohort: dict[str, Any]
+    status: str
+    trigger_reason_codes: tuple[str, ...]
+    trigger_diagnostics: dict[str, Any]
+    search_log: tuple[dict[str, Any], ...]
+    result_ready: bool
+    error_code: str | None
+    error_message: str | None
+    attempt_count: int
+    failure_count: int
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    retrievals: tuple[CapabilityWebRetrievalRecord, ...] = ()
+
+
 __all__ = [
+    "CapabilityAnalysisInput",
+    "CapabilityCandidateRecord",
+    "CapabilityProfileItemRecord",
+    "CapabilityProfileRecord",
+    "CapabilityRunRecord",
+    "CapabilitySupplementRecord",
+    "CapabilityWebRetrievalRecord",
     "CohortCount",
     "EvolutionApprovalResult",
     "EvolutionChangeRecord",

@@ -157,9 +157,18 @@ from artifex.models.emerging_role import (
     EmergingRoleStatus,
 )
 from artifex.models.evolution import (
+    CapabilityRetrievalStatus,
+    CapabilitySupplementStatus,
     EvolutionDecision,
     JobEvolutionChange,
     JobEvolutionRun,
+    RoleCapabilityCandidate,
+    RoleCapabilityProfileItem,
+    RoleCapabilityProfileVersion,
+    RoleCapabilitySupplementRun,
+    RoleTaxonomyRelation,
+    RoleCapabilityWebRetrieval,
+    SkillProfilePolicy,
     SkillChangeType,
 )
 
@@ -301,8 +310,17 @@ __all__ = [
     "EmergingRoleMember",
     "EmergingRoleSkill",
     "EmergingRoleStatus",
+    "CapabilityRetrievalStatus",
+    "CapabilitySupplementStatus",
     "EvolutionDecision",
     "JobEvolutionChange",
     "JobEvolutionRun",
+    "RoleCapabilityCandidate",
+    "RoleCapabilityProfileItem",
+    "RoleCapabilityProfileVersion",
+    "RoleCapabilitySupplementRun",
+    "RoleTaxonomyRelation",
+    "RoleCapabilityWebRetrieval",
+    "SkillProfilePolicy",
     "SkillChangeType",
 ]

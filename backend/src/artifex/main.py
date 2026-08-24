@@ -6,9 +6,7 @@ from contextlib import asynccontextmanager
 from contextlib import suppress
 
 if sys.platform == "win32":
-    asyncio.set_event_loop_policy(
-        asyncio.WindowsSelectorEventLoopPolicy()
-    )
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka
@@ -43,6 +41,7 @@ from artifex.core.middleware import (
 from artifex.core.settings import Settings
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
+from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.identity import (
     BootstrapCredentialsLogHandler,
     OwnerBootstrapService,
@@ -59,9 +58,7 @@ from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 async def lifespan(
     app: FastAPI,
 ) -> AsyncIterator[None]:
-    container: AsyncContainer = (
-        app.state.dishka_container
-    )
+    container: AsyncContainer = app.state.dishka_container
 
     import_worker: ImportWorker | None = None
     skill_resolution_worker: SkillResolutionWorker | None = None
@@ -70,29 +67,22 @@ async def lifespan(
     resume_worker: ResumeWorker | None = None
     status_refresh_worker: StatusRefreshWorker | None = None
     source_discovery_worker: SourceDiscoveryWorker | None = None
+    role_capability_supplement_worker: RoleCapabilitySupplementWorker | None = None
     agent_worker: AgentWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
     bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
     worker_tasks: list[asyncio.Task[None]] = []
 
     try:
-        logger.info(
-            "Checking application dependencies..."
-        )
+        logger.info("Checking application dependencies...")
 
-        health_service = await container.get(
-            HealthCheckService
-        )
+        health_service = await container.get(HealthCheckService)
 
-        report = (
-            await health_service.check_dependencies()
-        )
+        report = await health_service.check_dependencies()
 
         app.state.startup_health = report
 
-        formatted_report = format_health_report(
-            report
-        )
+        formatted_report = format_health_report(report)
 
         if report["status"] == "ok":
             logger.success(
@@ -105,14 +95,10 @@ async def lifespan(
                 formatted_report,
             )
 
-        postgres_status = report[
-            "dependencies"
-        ]["postgres"]
+        postgres_status = report["dependencies"]["postgres"]
 
         if postgres_status["status"] != "ok":
-            raise RuntimeError(
-                "PostgreSQL is unavailable"
-            )
+            raise RuntimeError("PostgreSQL is unavailable")
 
         owner_bootstrap = await container.get(OwnerBootstrapService)
         bootstrap_credentials = await owner_bootstrap.ensure_initial_owner()
@@ -125,19 +111,12 @@ async def lifespan(
             )
             logging.getLogger().addHandler(bootstrap_credentials_handler)
 
-        neo4j_status = report[
-            "dependencies"
-        ]["neo4j"]
+        neo4j_status = report["dependencies"]["neo4j"]
 
         if neo4j_status["status"] != "ok":
-            logger.warning(
-                "Neo4j is unavailable; "
-                "graph features will be disabled"
-            )
+            logger.warning("Neo4j is unavailable; graph features will be disabled")
 
-        qdrant_status = report[
-            "dependencies"
-        ]["vector_store"]
+        qdrant_status = report["dependencies"]["vector_store"]
 
         if qdrant_status["status"] != "ok":
             logger.warning(
@@ -145,24 +124,18 @@ async def lifespan(
                 "vector search features will be disabled"
             )
 
-        llm_status = report[
-            "dependencies"
-        ]["llm"]
+        llm_status = report["dependencies"]["llm"]
 
         if llm_status["status"] != "ok":
             logger.warning(
-                "LLM is unavailable; "
-                "application will start "
-                "in degraded mode"
+                "LLM is unavailable; application will start in degraded mode"
             )
 
         settings = await container.get(Settings)
         agent_readiness = await container.get(AgentRuntimeReadiness)
         agent_readiness.mark_not_ready()
         if settings.agent_worker_enabled:
-            checkpoint_resource = await container.get(
-                AgentCheckpointSaverResource
-            )
+            checkpoint_resource = await container.get(AgentCheckpointSaverResource)
             # This is a read-only readiness probe. The schema is installed only
             # by tools/setup_agent_checkpoints.py in a controlled deployment step.
             await checkpoint_resource.start()
@@ -202,6 +175,14 @@ async def lifespan(
             resume_worker = await container.get(ResumeWorker)
             status_refresh_worker = await container.get(StatusRefreshWorker)
             source_discovery_worker = await container.get(SourceDiscoveryWorker)
+            if getattr(
+                settings,
+                "role_capability_web_supplement_enabled",
+                False,
+            ):
+                role_capability_supplement_worker = await container.get(
+                    RoleCapabilitySupplementWorker
+                )
             worker_tasks.extend(
                 (
                     asyncio.create_task(
@@ -234,6 +215,13 @@ async def lifespan(
                     ),
                 )
             )
+            if role_capability_supplement_worker is not None:
+                worker_tasks.append(
+                    asyncio.create_task(
+                        role_capability_supplement_worker.run(),
+                        name="artifex-role-capability-supplement-worker",
+                    )
+                )
         else:
             logger.info("Embedded background workers are disabled for this process")
         yield
@@ -261,6 +249,8 @@ async def lifespan(
                 status_refresh_worker.stop()
             if source_discovery_worker is not None:
                 source_discovery_worker.stop()
+            if role_capability_supplement_worker is not None:
+                role_capability_supplement_worker.stop()
             for worker_task in worker_tasks:
                 await _await_worker_shutdown(worker_task)
         finally:
@@ -383,8 +373,7 @@ def create_app() -> FastAPI:
                 "field": ".".join(
                     str(part)
                     for part in error["loc"]
-                    if part
-                    not in {"body", "query", "path", "header", "cookie"}
+                    if part not in {"body", "query", "path", "header", "cookie"}
                 ),
                 "reason": error["msg"],
             }
@@ -405,14 +394,8 @@ def create_app() -> FastAPI:
         exception: Exception,
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
-        logger.opt(exception=exception).error(
-            "Unhandled server error"
-        )
-        headers = (
-            {"X-Request-ID": request_id}
-            if request_id
-            else None
-        )
+        logger.opt(exception=exception).error("Unhandled server error")
+        headers = {"X-Request-ID": request_id} if request_id else None
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=api_error(
@@ -469,9 +452,7 @@ def create_app() -> FastAPI:
         websocket_definitions = websocket_schema_bundle.get("$defs", {})
         for model in websocket_models:
             schemas[model.__name__] = websocket_definitions[model.__name__]
-        agent_events_path = schema.get("paths", {}).get(
-            "/api/v1/agent/events"
-        )
+        agent_events_path = schema.get("paths", {}).get("/api/v1/agent/events")
         if isinstance(agent_events_path, dict):
             agent_events_path["x-websocket"] = _agent_events_websocket_contract()
         schemas.pop("HTTPValidationError", None)

@@ -87,6 +87,13 @@ class ImportRerunItem:
     external_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class ImportReprocessablePosting:
+    raw_posting_id: str
+    source_id: str
+    external_id: str
+
+
 ImportTaskItemQualityScoresRecord = JobQualityScoreSummary
 
 
@@ -214,6 +221,33 @@ class ImportTaskRepository:
             )
             for row in rows.all()
         ]
+
+    async def get_reprocessable_posting(
+        self,
+        raw_posting_id: str,
+    ) -> ImportReprocessablePosting | None:
+        row = (
+            await self._session.execute(
+                select(
+                    RawJobPosting.raw_posting_id,
+                    RawJobPosting.source_id,
+                    RawJobPosting.external_id,
+                )
+                .join(
+                    CleanedJobPosting,
+                    CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                )
+                .where(RawJobPosting.raw_posting_id == raw_posting_id)
+                .limit(1)
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return ImportReprocessablePosting(
+            raw_posting_id=str(row.raw_posting_id),
+            source_id=str(row.source_id),
+            external_id=str(row.external_id),
+        )
 
     async def list_items(
         self,
