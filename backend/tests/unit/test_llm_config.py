@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from artifex.core.llm_config import LLMConfigurationError, load_llm_catalog
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 
 
@@ -15,7 +16,9 @@ def _write(path: Path, value: object) -> Path:
     return path
 
 
-def _provider(*, api_key: str = "literal-key", models: object | None = None) -> dict[str, object]:
+def _provider(
+    *, api_key: str = "literal-key", models: object | None = None
+) -> dict[str, object]:
     return {
         "baseUrl": "https://llm.example.test/v1",
         "apiKey": api_key,
@@ -158,7 +161,79 @@ def test_open_code_options_and_direct_variant_options_are_supported(
     assert resolved.temperature == 0.2
     assert resolved.reasoning_effort is not None
     assert resolved.reasoning_effort.value == "low"
+    assert resolved.supported_reasoning_efforts == (ReasoningEffort.LOW,)
     assert resolved.body == {"textVerbosity": "low"}
+
+
+def test_model_variants_declare_exact_reasoning_efforts(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "llm.json",
+        {
+            "providers": {
+                "gateway": {
+                    **_provider(
+                        models={
+                            "reasoner": {
+                                "settings": {"reasoningEffort": "max"},
+                                "variants": [
+                                    {
+                                        "id": "low",
+                                        "settings": {"reasoningEffort": "low"},
+                                    },
+                                    {
+                                        "id": "max",
+                                        "settings": {"reasoningEffort": "max"},
+                                    },
+                                ],
+                            }
+                        }
+                    )
+                }
+            },
+            "profiles": {"scene": "gateway/reasoner"},
+        },
+    )
+
+    resolved = load_llm_catalog(path).resolve("scene")
+
+    assert resolved.reasoning_effort is ReasoningEffort.MAX
+    assert resolved.supported_reasoning_efforts == (
+        ReasoningEffort.LOW,
+        ReasoningEffort.MAX,
+    )
+
+
+def test_rejects_reasoning_effort_not_declared_by_variants(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "llm.json",
+        {
+            "providers": {
+                "gateway": {
+                    **_provider(
+                        models={
+                            "reasoner": {
+                                "variants": [
+                                    {
+                                        "id": "low",
+                                        "settings": {"reasoningEffort": "low"},
+                                    }
+                                ]
+                            }
+                        }
+                    )
+                }
+            },
+            "profiles": {
+                "scene": {
+                    "model": "gateway/reasoner",
+                    "settings": {"reasoningEffort": "off"},
+                }
+            },
+        },
+    )
+
+    with pytest.raises(LLMConfigurationError, match="未由模型 variants 声明"):
+        load_llm_catalog(path)
 
 
 def test_open_code_top_level_model_becomes_default_profile(tmp_path: Path) -> None:

@@ -7,7 +7,7 @@ carry LLM credentials or model identifiers.
 
 The accepted provider/model portion follows OpenCode conventions closely:
 
-* current OpenCode ``provider`` and ARTIFEX-compatible ``providers`` maps;
+* current OpenCode ``providers`` and legacy-compatible ``provider`` maps;
 * ``baseUrl``/``baseURL``, ``settings.baseURL`` and OpenCode
   ``options.baseURL``;
 * model maps with ``modelID`` aliases, or Pi-style ``models`` arrays;
@@ -112,7 +112,9 @@ class LLMTokenCost:
                 currency="CNY",
             )
         except KeyError as error:
-            raise LLMConfigurationError(f"{location} 缺少价格字段: {error.args[0]}") from error
+            raise LLMConfigurationError(
+                f"{location} 缺少价格字段: {error.args[0]}"
+            ) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +134,7 @@ class LLMResolvedProfile:
     temperature: float
     thinking_enabled: bool | None
     reasoning_effort: ReasoningEffort | None
+    supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None
     headers: dict[str, str]
     body: dict[str, Any]
     cost: LLMTokenCost | None
@@ -158,6 +161,7 @@ class _Model:
     headers: Mapping[str, str] = field(default_factory=dict)
     body: Mapping[str, Any] = field(default_factory=dict)
     variants: Mapping[str, _Variant] = field(default_factory=dict)
+    supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
     cost: LLMTokenCost | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None
@@ -259,6 +263,23 @@ class LLMCatalog:
             headers.update(item.headers)
             body = _deep_merge(body, item.body)
 
+        reasoning_effort = _optional_reasoning_effort(
+            _first_value(settings, "reasoningEffort", "reasoning_effort"),
+            f"profile {profile.identifier!r} reasoningEffort",
+        )
+        if (
+            reasoning_effort is not None
+            and model.supported_reasoning_efforts is not None
+            and reasoning_effort not in model.supported_reasoning_efforts
+        ):
+            supported = ", ".join(
+                item.value for item in model.supported_reasoning_efforts
+            )
+            raise LLMConfigurationError(
+                f"profile {profile.identifier!r} 的 reasoningEffort "
+                f"{reasoning_effort.value!r} 未由模型 variants 声明；支持: {supported}"
+            )
+
         return LLMResolvedProfile(
             profile_id=profile.identifier,
             provider_id=provider.identifier,
@@ -295,10 +316,8 @@ class LLMCatalog:
                 _first_value(settings, "thinkingEnabled", "thinking_enabled"),
                 f"profile {profile.identifier!r} thinkingEnabled",
             ),
-            reasoning_effort=_optional_reasoning_effort(
-                _first_value(settings, "reasoningEffort", "reasoning_effort"),
-                f"profile {profile.identifier!r} reasoningEffort",
-            ),
+            reasoning_effort=reasoning_effort,
+            supported_reasoning_efforts=model.supported_reasoning_efforts,
             headers=headers,
             body=body,
             cost=model.cost,
@@ -353,9 +372,7 @@ def load_llm_catalog(config_file: Path | str) -> LLMCatalog:
         # OpenCode's top-level ``model`` is a provider/model reference.  It
         # becomes ARTIFEX's conventional ``default`` profile when no explicit
         # route profiles were supplied.
-        profiles_raw = (
-            {"default": raw["model"]} if raw.get("model") is not None else {}
-        )
+        profiles_raw = {"default": raw["model"]} if raw.get("model") is not None else {}
     profiles_mapping = _mapping(profiles_raw, "profiles")
     profiles: dict[str, _Profile] = {}
     for identifier, profile_raw in profiles_mapping.items():
@@ -464,7 +481,9 @@ def _parse_models(raw: Any, location: str) -> Mapping[str, _Model]:
         iterable = []
         for index, item in enumerate(raw):
             descriptor = _mapping(item, f"{location}.models[{index}]")
-            identifier = _nonempty_text(descriptor.get("id"), f"{location}.models[{index}].id")
+            identifier = _nonempty_text(
+                descriptor.get("id"), f"{location}.models[{index}].id"
+            )
             iterable.append((identifier, descriptor))
     else:
         raise LLMConfigurationError(f"{location}.models 必须是对象或数组")
@@ -480,21 +499,29 @@ def _parse_models(raw: Any, location: str) -> Mapping[str, _Model]:
     return models
 
 
-def _parse_model(identifier: str, raw: Mapping[str, Any], provider_location: str) -> _Model:
+def _parse_model(
+    identifier: str, raw: Mapping[str, Any], provider_location: str
+) -> _Model:
     location = f"{provider_location}.models.{identifier}"
     limit = _mapping(raw.get("limit", raw.get("limits", {})), f"{location}.limit")
     variants = _parse_variants(raw.get("variants", {}), location)
     settings, headers, body = _request_overlays(raw, location)
     upstream_model_id = _nonempty_text(
-        _first_value(raw, "modelID", "modelId", "upstreamModelID", "id", default=identifier),
+        _first_value(
+            raw, "modelID", "modelId", "upstreamModelID", "id", default=identifier
+        ),
         f"{location}.modelID",
     )
     context_window = _optional_positive_int(
-        _first_value(raw, "contextWindow", "context_window", default=limit.get("context")),
+        _first_value(
+            raw, "contextWindow", "context_window", default=limit.get("context")
+        ),
         f"{location}.contextWindow",
     )
     max_output_tokens = _optional_positive_int(
-        _first_value(raw, "maxOutputTokens", "max_output_tokens", default=limit.get("output")),
+        _first_value(
+            raw, "maxOutputTokens", "max_output_tokens", default=limit.get("output")
+        ),
         f"{location}.maxOutputTokens",
     )
     cost_raw = raw.get("cost")
@@ -508,11 +535,48 @@ def _parse_model(identifier: str, raw: Mapping[str, Any], provider_location: str
         headers=headers,
         body=body,
         variants=variants,
-        cost=(LLMTokenCost.from_mapping(cost_raw, location=f"{location}.cost") if cost_raw is not None else None),
+        supported_reasoning_efforts=_variant_reasoning_efforts(variants),
+        cost=(
+            LLMTokenCost.from_mapping(cost_raw, location=f"{location}.cost")
+            if cost_raw is not None
+            else None
+        ),
         context_window=context_window,
         max_output_tokens=max_output_tokens,
         disabled=bool(raw.get("disabled", False)),
     )
+
+
+def _variant_reasoning_efforts(
+    variants: Mapping[str, _Variant],
+) -> tuple[ReasoningEffort, ...] | None:
+    """Derive a model's selectable efforts from its OpenCode-style variants.
+
+    Variants are catalog metadata, not model-name heuristics.  When at least
+    one enabled variant declares ``reasoningEffort``, the declared values form
+    the exact allowlist; otherwise callers may use the provider compatibility
+    fallback already maintained by the runtime.
+    """
+    declared: set[ReasoningEffort] = set()
+    for variant in variants.values():
+        if variant.disabled:
+            continue
+        value = _first_value(
+            variant.settings,
+            "reasoningEffort",
+            "reasoning_effort",
+        )
+        if value is None:
+            continue
+        effort = _optional_reasoning_effort(
+            value,
+            f"variant {variant.identifier!r} reasoningEffort",
+        )
+        assert effort is not None
+        declared.add(effort)
+    if not declared:
+        return None
+    return tuple(effort for effort in ReasoningEffort if effort in declared)
 
 
 def _parse_variants(raw: Any, model_location: str) -> Mapping[str, _Variant]:
@@ -525,14 +589,18 @@ def _parse_variants(raw: Any, model_location: str) -> Mapping[str, _Variant]:
         iterable = []
         for index, item in enumerate(raw):
             descriptor = _mapping(item, f"{model_location}.variants[{index}]")
-            identifier = _nonempty_text(descriptor.get("id"), f"{model_location}.variants[{index}].id")
+            identifier = _nonempty_text(
+                descriptor.get("id"), f"{model_location}.variants[{index}].id"
+            )
             iterable.append((identifier, descriptor))
     else:
         raise LLMConfigurationError(f"{model_location}.variants 必须是对象或数组")
     for identifier_raw, descriptor_raw in iterable:
         identifier = _nonempty_text(identifier_raw, f"{model_location}.variant id")
         if identifier in variants:
-            raise LLMConfigurationError(f"{model_location}.variants 存在重复 variant: {identifier}")
+            raise LLMConfigurationError(
+                f"{model_location}.variants 存在重复 variant: {identifier}"
+            )
         descriptor = _mapping(descriptor_raw, f"{model_location}.variants.{identifier}")
         settings, headers, body = _request_overlays(
             descriptor,
@@ -584,9 +652,7 @@ def _request_overlays(
     explicit_headers = _headers(raw.get("headers", {}), f"{location}.headers")
     explicit_body = _mapping(raw.get("body", {}), f"{location}.body")
     options = _mapping(raw.get("options", {}), f"{location}.options")
-    direct_options = {
-        key: raw[key] for key in direct_option_keys if key in raw
-    }
+    direct_options = {key: raw[key] for key in direct_option_keys if key in raw}
     option_settings, option_body = _split_opencode_options(
         {**options, **direct_options},
     )
@@ -676,9 +742,7 @@ def _nonempty_text(value: Any, location: str) -> str:
 def _http_url(value: str, location: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise LLMConfigurationError(
-            f"{location} 必须是包含主机名的 http(s) URL"
-        )
+        raise LLMConfigurationError(f"{location} 必须是包含主机名的 http(s) URL")
     if parsed.query or parsed.fragment:
         raise LLMConfigurationError(f"{location} 不能包含 query 或 fragment")
     return value.rstrip("/")

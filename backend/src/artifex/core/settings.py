@@ -95,6 +95,7 @@ class LLMProfileSettings(BaseModel):
     temperature: float
     thinking_enabled: bool | None = None
     reasoning_effort: ReasoningEffort | None = None
+    supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
     headers: dict[str, str] = Field(default_factory=dict)
     body: dict[str, object] = Field(default_factory=dict)
     cost: LLMTokenCost | None = None
@@ -621,6 +622,7 @@ class Settings(BaseSettings):
             temperature=resolved.temperature,
             thinking_enabled=resolved.thinking_enabled,
             reasoning_effort=resolved.reasoning_effort,
+            supported_reasoning_efforts=resolved.supported_reasoning_efforts,
             headers=resolved.headers,
             body=resolved.body,
             cost=resolved.cost,

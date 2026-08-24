@@ -366,7 +366,7 @@ def test_llm_health_check_is_cached_between_dependency_probes() -> None:
                 "prompt": "Reply with exactly: OK",
                 "model_settings": {
                     "temperature": 0.0,
-                    "max_tokens": 16,
+                    "max_tokens": 128,
                     "timeout": 10.0,
                 },
             }
@@ -386,7 +386,7 @@ def test_llm_health_check_reports_each_configured_profile() -> None:
         ) = _mock_health_service_dependencies()
         profiles = {
             scenario: LLMProfileSettings(
-                base_url="https://llm.example.com/v1",
+                base_url=f"https://{scenario.replace('_', '-')}.example.com/v1",
                 api_key="secret-key",
                 model=f"{scenario}-model",
                 timeout_seconds=60.0,
@@ -397,9 +397,7 @@ def test_llm_health_check_reports_each_configured_profile() -> None:
         }
         settings = _health_settings(profiles=profiles)
         runtimes = {
-            scenario: FakeStructuredLLMRuntime(
-                model_name=f"{scenario}-model"
-            )
+            scenario: FakeStructuredLLMRuntime(model_name=f"{scenario}-model")
             for scenario in LLM_HEALTH_PROFILES
         }
         service = HealthCheckService(
@@ -418,10 +416,7 @@ def test_llm_health_check_reports_each_configured_profile() -> None:
         assert {
             profile: llm["profiles"][profile]["model"]
             for profile in LLM_HEALTH_PROFILES
-        } == {
-            scenario: f"{scenario}-model"
-            for scenario in LLM_HEALTH_PROFILES
-        }
+        } == {scenario: f"{scenario}-model" for scenario in LLM_HEALTH_PROFILES}
         formatted = format_health_report(report)
         assert "llm.agent_planner" in formatted
         assert "llm.job_extraction" in formatted
@@ -431,6 +426,50 @@ def test_llm_health_check_reports_each_configured_profile() -> None:
         second_report = await service.check_dependencies()
         assert second_report["dependencies"]["llm"] == llm
         assert all(len(runtime.calls) == 1 for runtime in runtimes.values())
+
+    asyncio.run(run())
+
+
+def test_llm_health_check_probes_shared_route_once() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            _llm_runtime,
+            _settings,
+        ) = _mock_health_service_dependencies()
+        profiles = {
+            scenario: LLMProfileSettings(
+                base_url="https://llm.example.com/v1/",
+                api_key="shared-secret",
+                model=f"{scenario}-model",
+                timeout_seconds=30.0 + index,
+                max_retries=index,
+                temperature=index / 10,
+                body={"profile": scenario},
+            )
+            for index, scenario in enumerate(LLM_HEALTH_PROFILES)
+        }
+        runtimes = {
+            scenario: FakeStructuredLLMRuntime(model_name=f"{scenario}-model")
+            for scenario in LLM_HEALTH_PROFILES
+        }
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtimes=runtimes,
+            settings=_health_settings(profiles=profiles),  # type: ignore[arg-type]
+        )
+
+        report = await service.check_dependencies()
+        profiles = report["dependencies"]["llm"]["profiles"]
+
+        assert report["status"] == "ok"
+        assert all(status["status"] == "ok" for status in profiles.values())
+        assert sum(len(runtime.calls) for runtime in runtimes.values()) == 1
+        assert len(runtimes["job_extraction"].calls) == 1
 
     asyncio.run(run())
 
@@ -453,12 +492,23 @@ def test_llm_health_check_marks_only_failed_profile_and_aggregate() -> None:
             for scenario in LLM_HEALTH_PROFILES
         }
         runtimes["job_extraction"] = failed_runtime
+        profiles = {
+            scenario: LLMProfileSettings(
+                base_url="https://llm.example.com/v1",
+                api_key=f"{scenario}-secret",
+                model=f"{scenario}-model",
+                timeout_seconds=60.0,
+                max_retries=0,
+                temperature=0.0,
+            )
+            for scenario in LLM_HEALTH_PROFILES
+        }
         service = HealthCheckService(
             session_factory=session_factory,
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,
             llm_runtimes=runtimes,
-            settings=_health_settings(),  # type: ignore[arg-type]
+            settings=_health_settings(profiles=profiles),  # type: ignore[arg-type]
         )
 
         report = await service.check_dependencies()
@@ -508,7 +558,7 @@ def test_llm_health_check_disables_siliconflow_thinking() -> None:
                 "model_settings": {
                     "temperature": 0.0,
                     "extra_body": {"enable_thinking": False},
-                    "max_tokens": 16,
+                    "max_tokens": 128,
                     "timeout": 10.0,
                 },
             }
@@ -517,7 +567,48 @@ def test_llm_health_check_disables_siliconflow_thinking() -> None:
     asyncio.run(run())
 
 
-def test_llm_health_check_does_not_inherit_agent_reasoning_strength() -> None:
+def test_llm_health_check_preserves_configured_mandatory_reasoning() -> None:
+    async def run() -> None:
+        (
+            session_factory,
+            neo4j_driver,
+            qdrant_manager,
+            llm_runtime,
+            _settings,
+        ) = _mock_health_service_dependencies()
+        settings = _health_settings(
+            base_url="https://openrouter.ai/api/v1",
+            model="vendor/custom-reasoner",
+            reasoning_effort="max",
+            supported_reasoning_efforts=("low", "high", "max"),
+        )
+        service = HealthCheckService(
+            session_factory=session_factory,
+            neo4j_driver=neo4j_driver,
+            qdrant_manager=qdrant_manager,
+            llm_runtime=llm_runtime,
+            settings=settings,  # type: ignore[arg-type]
+        )
+
+        result = await service.check_llm()
+
+        assert result["status"] == "ok"
+        assert llm_runtime.calls == [
+            {
+                "prompt": "Reply with exactly: OK",
+                "model_settings": {
+                    "temperature": 0.0,
+                    "extra_body": {"reasoning": {"effort": "max"}},
+                    "max_tokens": 128,
+                    "timeout": 10.0,
+                },
+            }
+        ]
+
+    asyncio.run(run())
+
+
+def test_llm_health_check_preserves_configured_reasoning_strength() -> None:
     async def run() -> None:
         (
             session_factory,
@@ -548,8 +639,9 @@ def test_llm_health_check_does_not_inherit_agent_reasoning_strength() -> None:
                 "prompt": "Reply with exactly: OK",
                 "model_settings": {
                     "temperature": 0.0,
-                    "extra_body": {"thinking": {"type": "disabled"}},
-                    "max_tokens": 16,
+                    "reasoning_effort": "max",
+                    "extra_body": {"thinking": {"type": "enabled"}},
+                    "max_tokens": 128,
                     "timeout": 10.0,
                 },
             }

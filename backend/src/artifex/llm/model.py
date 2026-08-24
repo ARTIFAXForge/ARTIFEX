@@ -303,9 +303,9 @@ def model_reasoning_profile(
 
     config = resolve_llm_profile(settings, scenario)
     backend = detect_llm_backend(config.base_url)
-    supported_efforts = _supported_reasoning_efforts(
-        backend,
-        config.model,
+    supported_efforts = _resolved_reasoning_efforts(
+        config,
+        backend=backend,
         endpoint_hostname=_endpoint_hostname(config.base_url),
     )
     resolved = ModelReasoningProfile(
@@ -414,6 +414,30 @@ def _supported_reasoning_efforts(
     return ()
 
 
+def _resolved_reasoning_efforts(
+    config: LLMProfileSettings,
+    *,
+    backend: LLMBackend,
+    endpoint_hostname: str,
+) -> tuple[ReasoningEffort, ...]:
+    """Prefer catalog-declared variants over provider/model heuristics."""
+    if config.supported_reasoning_efforts is not None:
+        return config.supported_reasoning_efforts
+
+    inferred = _supported_reasoning_efforts(
+        backend,
+        config.model,
+        endpoint_hostname=endpoint_hostname,
+    )
+    if inferred or config.reasoning_effort is None:
+        return inferred
+
+    # An explicit model setting is authoritative for an otherwise unknown
+    # custom model.  Additional selectable strengths must be declared as
+    # variants instead of being guessed from its name.
+    return (config.reasoning_effort,)
+
+
 def _is_known_reasoning_model(model_name: str) -> bool:
     """Recognize only model families with a documented reasoning surface."""
     normalized = model_name.lower()
@@ -441,7 +465,6 @@ def _is_known_reasoning_model(model_name: str) -> bool:
             "o1",
             "o3",
             "o4",
-            "ox-alpha",
             "qwen3",
             "qwq",
         )
@@ -526,13 +549,8 @@ def _reasoning_effort_model_settings(
     model_name: str,
     effort: ReasoningEffort,
     *,
-    endpoint_hostname: str,
+    supported_efforts: tuple[ReasoningEffort, ...],
 ) -> dict[str, Any]:
-    supported_efforts = _supported_reasoning_efforts(
-        backend,
-        model_name,
-        endpoint_hostname=endpoint_hostname,
-    )
     if effort not in supported_efforts:
         raise UnsupportedReasoningEffortError(
             backend=backend,
@@ -608,6 +626,11 @@ def build_llm_model_settings(
     config = resolve_llm_profile(settings, scenario)
     backend = detect_llm_backend(config.base_url)
     endpoint_hostname = _endpoint_hostname(config.base_url)
+    supported_reasoning_efforts = _resolved_reasoning_efforts(
+        config,
+        backend=backend,
+        endpoint_hostname=endpoint_hostname,
+    )
     resolved_temperature = config.temperature if temperature is None else temperature
     model_settings: dict[str, Any] = (
         {"extra_body": deepcopy(config.body)} if config.body else {}
@@ -632,8 +655,8 @@ def build_llm_model_settings(
                 backend,
                 config.model,
                 effective_reasoning_effort,
-                endpoint_hostname=endpoint_hostname,
-            )
+                supported_efforts=supported_reasoning_efforts,
+            ),
         )
     elif (
         reasoning_effort is _REASONING_OVERRIDE_UNSET
@@ -648,7 +671,7 @@ def build_llm_model_settings(
                     backend,
                     config.model,
                     config.thinking_enabled,
-                )
+                ),
             )
 
     return model_settings

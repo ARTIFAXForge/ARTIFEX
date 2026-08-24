@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from hashlib import sha256
 from time import perf_counter
 from typing import Any, TypedDict
 
@@ -12,11 +13,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from artifex.core.settings import LLMProfileSettings, LLMScenarioName, Settings
-from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
     StructuredLLMRuntime,
     build_llm_model_settings,
-    model_reasoning_profile,
 )
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.qdrant import QdrantClientManager
@@ -33,6 +32,7 @@ LLM_HEALTH_PROFILES: tuple[LLMHealthProfileName, ...] = (
     "job_status",
     "evolution_context",
 )
+_LLM_HEALTH_MAX_TOKENS = 128
 
 
 class DependencyStatus(TypedDict, total=False):
@@ -59,8 +59,7 @@ class HealthCheckService:
         llm_runtime: StructuredLLMRuntime | None = None,
         settings: Settings | None = None,
         *,
-        llm_runtimes: Mapping[LLMHealthProfileName, StructuredLLMRuntime]
-        | None = None,
+        llm_runtimes: Mapping[LLMHealthProfileName, StructuredLLMRuntime] | None = None,
     ) -> None:
         if settings is None:
             raise ValueError("健康检查必须提供 Settings")
@@ -73,9 +72,7 @@ class HealthCheckService:
         if resolved_llm_runtimes is None:
             raise ValueError("健康检查必须提供 LLM runtime")
         health_profiles = (
-            ("agent_planner",)
-            if legacy_single_runtime
-            else LLM_HEALTH_PROFILES
+            ("agent_planner",) if legacy_single_runtime else LLM_HEALTH_PROFILES
         )
         missing_profiles = set(health_profiles) - set(resolved_llm_runtimes)
         if missing_profiles:
@@ -87,9 +84,12 @@ class HealthCheckService:
         self._qdrant_manager = qdrant_manager
         self._llm_runtimes = dict(resolved_llm_runtimes)
         self._llm_health_profiles = health_profiles
+        self._llm_health_configs = {
+            profile: settings.llm_profile(profile) for profile in health_profiles
+        }
         self._llm_health_model_settings = {
             profile: self._build_llm_health_model_settings(
-                settings.llm_profile(profile)
+                self._llm_health_configs[profile]
             )
             for profile in health_profiles
         }
@@ -110,18 +110,13 @@ class HealthCheckService:
     def _build_llm_health_model_settings(
         llm_config: LLMProfileSettings,
     ) -> dict[str, Any]:
-        """Build a minimal, provider-compatible probe for one LLM profile."""
-        reasoning_profile = model_reasoning_profile(llm_config)
-        health_reasoning_effort = (
-            ReasoningEffort.OFF
-            if ReasoningEffort.OFF in reasoning_profile.supported_efforts
-            else None
-        )
-        return build_llm_model_settings(
-            llm_config,
-            temperature=0.0,
-            reasoning_effort=health_reasoning_effort,
-        )
+        """Build a minimal probe without changing the configured reasoning mode.
+
+        A probe must prove the configured route works.  Forcing ``off`` here
+        made mandatory-reasoning models fail their health check even though
+        the application would otherwise send a valid request.
+        """
+        return build_llm_model_settings(llm_config, temperature=0.0)
 
     @staticmethod
     def _calculate_latency_ms(
@@ -348,7 +343,7 @@ class HealthCheckService:
                     "Reply with exactly: OK",
                     model_settings={
                         **self._llm_health_model_settings[profile],
-                        "max_tokens": 16,
+                        "max_tokens": _LLM_HEALTH_MAX_TOKENS,
                         "timeout": 10.0,
                     },
                 )
@@ -386,11 +381,43 @@ class HealthCheckService:
     async def check_llm_profiles(
         self,
     ) -> dict[str, DependencyStatus]:
-        """并发检查每个业务 LLM profile，并保留 profile 到结果的映射。"""
+        """Probe each distinct authenticated endpoint once.
+
+        A startup probe establishes endpoint/authentication availability.  The
+        same result is fanned out to every business profile on that endpoint,
+        avoiding a burst of identical requests to a shared provider pool.
+        Credentials remain part of the identity so one valid key cannot hide
+        another profile's invalid key.
+        """
+        groups: dict[tuple[str, bytes], list[LLMHealthProfileName]] = {}
+        for profile in self._llm_health_profiles:
+            groups.setdefault(self._llm_health_endpoint_key(profile), []).append(
+                profile
+            )
+
+        grouped_profiles = tuple(groups.values())
         statuses = await asyncio.gather(
-            *(self.check_llm(profile) for profile in self._llm_health_profiles)
+            *(self.check_llm(profiles[0]) for profiles in grouped_profiles)
         )
-        return dict(zip(self._llm_health_profiles, statuses, strict=True))
+
+        results: dict[str, DependencyStatus] = {}
+        cached_at = perf_counter()
+        for profiles, status in zip(grouped_profiles, statuses, strict=True):
+            for profile in profiles:
+                self._llm_health_cache[profile] = (cached_at, status)
+                results[profile] = dict(status)
+        return results
+
+    def _llm_health_endpoint_key(
+        self,
+        profile: LLMHealthProfileName,
+    ) -> tuple[str, bytes]:
+        """Return a normalized, secret-safe authenticated endpoint identity."""
+        config = self._llm_health_configs[profile]
+        return (
+            config.base_url.rstrip("/"),
+            sha256(config.api_key.get_secret_value().encode("utf-8")).digest(),
+        )
 
     @staticmethod
     def _aggregate_llm_status(

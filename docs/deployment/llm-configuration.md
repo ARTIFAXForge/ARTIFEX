@@ -17,13 +17,19 @@ cp backend/.env.example backend/.env
 解析器兼容下列 OpenCode 结构，以及任务中给出的单 provider `baseUrl` /
 `apiKey` / `api` / `models` 数组格式：
 
-- OpenCode 根节点 `provider`；ARTIFEX 也接受 `providers`。
+- 当前 OpenCode 根节点 `providers`；ARTIFEX 也兼容旧版 `provider`。
 - OpenCode 的 `options.baseURL`、模型 `options` 和 `variants`；ARTIFEX 不接受
   OpenCode 的 `npm`/`package` adapter 字段，必须用显式 `api` 选择 HTTP 协议。
 - `models` 对象或数组、模型 `id`/`modelID`、以及 `variants`。
 - provider/model 的 `options` 和 variant 直接 option（例如
   `reasoningEffort`）。ARTIFEX 的 `settings`、`headers`、`body` 可在
   provider、model、variant、profile 四层覆盖，后者优先。
+
+推理能力也由目录声明，不在 Python 中按模型名写特例。与 OpenCode 一样，模型
+`settings.reasoningEffort` 表示默认强度，`variants` 是模型可选请求覆盖层。只要至少
+一个启用的 variant 声明了 `reasoningEffort`，这些值就构成该模型的精确允许列表；
+`off` 没有被声明时，应用会在发请求前拒绝关闭推理。模型或 profile 的默认强度若不在
+该列表中，也会在启动时失败。
 
 ARTIFEX 运行时只实现 OpenAI Chat Completions 兼容接口，因此 `api` 必须是
 `openai-completions` 或 `openai-chat-completions`；其他 OpenCode provider
@@ -44,7 +50,7 @@ ARTIFEX 不动态安装或执行 JSON 中声明的 Node 包：这样会使启动
 
 ```json
 {
-  "provider": {
+  "providers": {
     "gateway": {
       "api": "openai-completions",
       "apiKey": "literal-local-key",
@@ -53,7 +59,11 @@ ARTIFEX 不动态安装或执行 JSON 中声明的 Node 包：这样会使启动
         "code": {
           "id": "upstream-code",
           "cost": { "input": 1, "output": 4, "currency": "CNY" },
-          "variants": { "fast": { "reasoningEffort": "low" } }
+          "settings": { "reasoningEffort": "max" },
+          "variants": [
+            { "id": "fast", "settings": { "reasoningEffort": "low" } },
+            { "id": "deep", "settings": { "reasoningEffort": "max" } }
+          ]
         }
       }
     }
@@ -105,6 +115,10 @@ PYTHONPATH=src uv run python tools/migrate_llm_configuration.py \
 应用创建 `Settings` 时立即读取 JSON 并解析全部场景，因此缺文件、空/环境引用
 密钥、重复 JSON 键或模型 ID、已禁用模型/variant、以及 profile 指向不存在模型
 都会使进程启动失败。
+
+启动健康检查按规范化后的 `baseURL + apiKey` 去重：同一认证地址只发送一次真实
+completion，再把结果映射给使用该地址的所有业务 profile。不同密钥仍分别检查，避免
+一把有效密钥掩盖另一把失效密钥。
 
 ## Web Search
 

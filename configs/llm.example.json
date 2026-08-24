@@ -1,6 +1,6 @@
 {
   "schemaVersion": "artifex-llm/1.0",
-  "provider": {
+  "providers": {
     "kimi": {
       "name": "Moonshot AI",
       "api": "openai-completions",
@@ -19,8 +19,15 @@
             "currency": "CNY"
           },
           "contextWindow": 262144,
-          "variants": {
-            "thinking": {
+          "settings": {
+            "reasoningEffort": "high"
+          },
+          "variants": [
+            {
+              "id": "thinking",
+              "settings": {
+                "reasoningEffort": "high"
+              },
               "body": {
                 "thinking": {
                   "type": "enabled",
@@ -28,7 +35,7 @@
                 }
               }
             }
-          }
+          ]
         },
         "kimi-k3": {
           "modelID": "kimi-k3",
@@ -53,8 +60,7 @@
       "settings": {
         "timeoutSeconds": 60,
         "maxRetries": 2,
-        "temperature": 0,
-        "reasoningEffort": "high"
+        "temperature": 0
       }
     },
     "job-field-relabel": {

@@ -670,11 +670,46 @@ def test_model_reasoning_profile_rejects_unsupported_level_without_clamping() ->
         llm_reasoning_effort=ReasoningEffort.LOW,
     )
 
-    with pytest.raises(UnsupportedReasoningEffortError, match="supported: off, high, max"):
+    with pytest.raises(
+        UnsupportedReasoningEffortError, match="supported: off, high, max"
+    ):
         model_reasoning_profile(settings)
 
 
-def test_unknown_openai_compatible_gateway_does_not_guess_reasoning_capability() -> None:
+def test_declarative_variants_define_mandatory_reasoning_without_model_hardcoding() -> (
+    None
+):
+    settings = make_settings(
+        "https://openrouter.ai/api/v1",
+        "vendor/custom-reasoner",
+        llm_reasoning_effort=ReasoningEffort.MAX,
+        supported_reasoning_efforts=(
+            ReasoningEffort.LOW,
+            ReasoningEffort.HIGH,
+            ReasoningEffort.MAX,
+        ),
+    )
+
+    profile = model_reasoning_profile(settings)
+
+    assert profile.supported_efforts == (
+        ReasoningEffort.LOW,
+        ReasoningEffort.HIGH,
+        ReasoningEffort.MAX,
+    )
+    assert build_llm_model_settings(settings) == {
+        "temperature": 0.0,
+        "extra_body": {"reasoning": {"effort": "max"}},
+    }
+    with pytest.raises(
+        UnsupportedReasoningEffortError, match="supported: low, high, max"
+    ):
+        build_llm_model_settings(settings, reasoning_effort=ReasoningEffort.OFF)
+
+
+def test_unknown_openai_compatible_gateway_does_not_guess_reasoning_capability() -> (
+    None
+):
     settings = make_settings(
         "https://llm.example.com/v1",
         "deepseek-v4-flash",
