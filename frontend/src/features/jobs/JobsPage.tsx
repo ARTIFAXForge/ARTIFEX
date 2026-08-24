@@ -6,8 +6,12 @@ import {
 } from 'react'
 import {
   BriefcaseBusiness,
+  ChevronDown,
+  ChevronUp,
+  History,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
 } from 'lucide-react'
@@ -58,6 +62,7 @@ import type {
   ExtractionRevisionData,
   ExtractionRevisionMetadata,
   ExtractionRevisionPage,
+  ExtractionPayload,
 } from './extractionApi'
 import { getJobErrorMessage, isJobConflict } from './jobErrors'
 import './JobsPage.css'
@@ -92,9 +97,9 @@ type VersionHistoryState =
   | { status: 'error'; jobId: string; message: string }
 
 type RevisionPreviewState =
-  | { status: 'loading'; revisionNo: number }
-  | { status: 'success'; data: ExtractionRevisionData }
-  | { status: 'error'; revisionNo: number; message: string }
+  | { status: 'loading'; jobId: string; revisionNo: number }
+  | { status: 'success'; jobId: string; data: ExtractionRevisionData }
+  | { status: 'error'; jobId: string; revisionNo: number; message: string }
 
 type RestoreTarget = {
   revisionNo: number
@@ -235,6 +240,82 @@ function formatDateTime(value: string | null): string {
       }).format(date)
 }
 
+function revisionEvidenceCount(payload: ExtractionPayload): number {
+  return new Set([
+    ...payload.definition.evidence_ids,
+    ...payload.responsibilities.flatMap((item) => item.evidence_ids),
+    ...payload.application_scenarios.flatMap((item) => item.evidence_ids),
+    ...payload.skills.flatMap((item) => item.evidence_ids),
+  ]).size
+}
+
+function RevisionContent({
+  revision,
+  fieldName,
+  panelId,
+}: {
+  revision: ExtractionRevisionData
+  fieldName: string
+  panelId: string
+}) {
+  const requiredSkills = revision.payload.skills.filter((skill) => skill.required)
+  const preferredSkills = revision.payload.skills.filter((skill) => !skill.required)
+  const evidenceCount = revisionEvidenceCount(revision.payload)
+
+  return (
+    <div
+      id={panelId}
+      className="jobs-page__version-preview"
+      role="region"
+      aria-label={`抽取修订 r${revision.revision_no} 内容`}
+    >
+      <div className="jobs-page__version-preview-heading">
+        <div>
+          <strong>修订内容 r{revision.revision_no}</strong>
+          <span>{revisionSourceLabels[revision.source]}</span>
+        </div>
+        <time dateTime={revision.created_at}>{formatDateTime(revision.created_at)}</time>
+      </div>
+      <dl className="jobs-page__version-preview-facts">
+        <div><dt>岗位名称</dt><dd>{revision.payload.title}</dd></div>
+        <div><dt>领域 / 层级</dt><dd>{fieldName} / {levelLabels[revision.payload.level]}</dd></div>
+        <div><dt>整体置信度</dt><dd>{percent(revision.payload.overall_confidence)}</dd></div>
+        <div><dt>技能</dt><dd>必备 {requiredSkills.length} · 加分 {preferredSkills.length}</dd></div>
+        <div><dt>证据引用</dt><dd>{evidenceCount} 条</dd></div>
+      </dl>
+      <div className="jobs-page__version-preview-block">
+        <strong>岗位定义</strong>
+        <p>{revision.payload.definition.text}</p>
+      </div>
+      {revision.payload.responsibilities.length > 0 && (
+        <div className="jobs-page__version-preview-block">
+          <strong>核心职责</strong>
+          <ul>
+            {revision.payload.responsibilities.map((item, index) => (
+              <li key={`${item.text}-${index}`}>{item.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {revision.payload.skills.length > 0 && (
+        <div className="jobs-page__version-preview-block">
+          <strong>技能构成</strong>
+          <ul className="jobs-page__version-preview-skills">
+            {revision.payload.skills.map((skill) => (
+              <li key={skill.skill_id}>
+                <span>{skill.required ? '必备' : '加分'}</span>{skill.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="jobs-page__version-preview-reason">
+        <strong>变更原因</strong>{revision.change_reason ?? '未填写'}
+      </p>
+    </div>
+  )
+}
+
 function JobDialog({
   className = '',
   labelledBy,
@@ -330,6 +411,12 @@ export function JobsPage({
   const activeVersionHistoryState = versionHistoryState?.jobId === selectedJobId
     ? versionHistoryState
     : null
+  const activeRevisionPreviewState = revisionPreviewState?.jobId === selectedJobId
+    ? revisionPreviewState
+    : null
+  const activeRevisionPreviewNo = activeRevisionPreviewState?.status === 'success'
+    ? activeRevisionPreviewState.data.revision_no
+    : activeRevisionPreviewState?.revisionNo ?? null
   const publishedFields = fields.filter((field) => field.status === 'published')
   const fieldNamesByCode = new Map(fields.map((field) => [field.code, field.display_name]))
 
@@ -620,18 +707,28 @@ export function JobsPage({
 
   function openRevisionPreview(revisionNo: number) {
     if (!selectedJobId) return
+    if (activeRevisionPreviewNo === revisionNo) {
+      revisionControllerRef.current?.abort()
+      revisionControllerRef.current = null
+      setRevisionPreviewState(null)
+      return
+    }
     revisionControllerRef.current?.abort()
     const controller = new AbortController()
+    const requestedJobId = selectedJobId
     revisionControllerRef.current = controller
-    setRevisionPreviewState({ status: 'loading', revisionNo })
-    void getExtractionRevision(selectedJobId, revisionNo, controller.signal)
+    setRevisionPreviewState({ status: 'loading', jobId: requestedJobId, revisionNo })
+    void getExtractionRevision(requestedJobId, revisionNo, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setRevisionPreviewState({ status: 'success', data })
+        if (!controller.signal.aborted) {
+          setRevisionPreviewState({ status: 'success', jobId: requestedJobId, data })
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setRevisionPreviewState({
             status: 'error',
+            jobId: requestedJobId,
             revisionNo,
             message: getJobErrorMessage(error),
           })
@@ -1081,22 +1178,25 @@ export function JobsPage({
                   </div>
                   <section className="jobs-page__version-section" aria-labelledby="job-version-management-heading">
                     <div className="jobs-page__version-heading">
-                      <div>
-                        <h4 id="job-version-management-heading">版本管理</h4>
-                        <p>岗位版本是已发布的业务快照；抽取修订保留每次结构化内容变化，可查看并恢复为新的岗位版本。</p>
+                      <div className="jobs-page__version-title">
+                        <span aria-hidden="true"><History size={18} /></span>
+                        <div>
+                          <h4 id="job-version-management-heading">版本管理</h4>
+                          <p>岗位版本是已发布快照；抽取修订记录每次内容变化，可展开核对或恢复发布。</p>
+                        </div>
                       </div>
-                      <div className="jobs-page__version-summary">
-                        <span>岗位版本 <strong>v{displayedDetailState.data.version}</strong></span>
-                        <span>当前抽取修订 <strong>{currentRevisionNo ? `r${currentRevisionNo}` : '—'}</strong></span>
-                        <span>
-                          评分{' '}
-                          <strong>
+                      <dl className="jobs-page__version-summary">
+                        <div><dt>岗位版本</dt><dd>v{displayedDetailState.data.version}</dd></div>
+                        <div><dt>当前修订</dt><dd>{currentRevisionNo ? `r${currentRevisionNo}` : '—'}</dd></div>
+                        <div>
+                          <dt>评分</dt>
+                          <dd>
                             {displayedDetailState.data.quality_scores
                               ? qualityStatusLabels[displayedDetailState.data.quality_scores.score_status]
                               : '等待后台任务'}
-                          </strong>
-                        </span>
-                      </div>
+                          </dd>
+                        </div>
+                      </dl>
                     </div>
                     {(!activeVersionHistoryState || activeVersionHistoryState.status === 'loading') && (
                       <p className="jobs-page__version-muted" role="status">正在读取抽取修订历史……</p>
@@ -1113,53 +1213,74 @@ export function JobsPage({
                       <ol className="jobs-page__version-list">
                         {activeVersionHistoryState.data.items.map((revision) => {
                           const isCurrent = revision.revision_no === currentRevisionNo
+                          const isExpanded = activeRevisionPreviewNo === revision.revision_no
+                          const previewState = isExpanded ? activeRevisionPreviewState : null
+                          const panelId = `job-revision-${revision.revision_no}-content`
                           return (
-                            <li key={revision.revision_id} className={isCurrent ? 'is-current' : undefined}>
+                            <li
+                              key={revision.revision_id}
+                              className={[
+                                isCurrent ? 'is-current' : '',
+                                isExpanded ? 'is-expanded' : '',
+                              ].filter(Boolean).join(' ') || undefined}
+                            >
                               <div className="jobs-page__version-item-head">
-                                <strong>抽取修订 r{revision.revision_no}</strong>
-                                {isCurrent && <span className="rw-pill rw-pill--published">当前</span>}
-                                <span>{revisionSourceLabels[revision.source]}</span>
+                                <div>
+                                  <strong>抽取修订 r{revision.revision_no}</strong>
+                                  {isCurrent && <span className="rw-pill rw-pill--published">当前</span>}
+                                  <span>{revisionSourceLabels[revision.source]}</span>
+                                </div>
                                 <time dateTime={revision.created_at}>{formatDateTime(revision.created_at)}</time>
                               </div>
-                              <p>{revision.diff_summary || '没有记录字段差异摘要。'}</p>
+                              <p className="jobs-page__version-change">
+                                {revision.diff_summary || '没有记录字段差异摘要。'}
+                              </p>
                               <div className="jobs-page__version-item-actions">
-                                <button className="rw-button rw-button--quiet" type="button" onClick={() => openRevisionPreview(revision.revision_no)}>
-                                  查看内容
+                                <button
+                                  className="rw-button rw-button--quiet"
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  aria-controls={panelId}
+                                  onClick={() => openRevisionPreview(revision.revision_no)}
+                                >
+                                  {previewState?.status === 'loading'
+                                    ? '正在读取'
+                                    : isExpanded
+                                      ? '收起内容'
+                                      : '查看内容'}
+                                  {isExpanded
+                                    ? <ChevronUp size={15} aria-hidden="true" />
+                                    : <ChevronDown size={15} aria-hidden="true" />}
                                 </button>
                                 {canEdit && !isCurrent && (
                                   <button className="rw-button rw-button--quiet" type="button" onClick={() => requestRestore(revision)}>
-                                    恢复并发布
+                                    <RotateCcw size={15} aria-hidden="true" />恢复并发布
                                   </button>
                                 )}
                               </div>
+                              {previewState?.status === 'loading' && (
+                                <div id={panelId} className="jobs-page__version-preview-state" role="status">
+                                  正在读取抽取修订 r{revision.revision_no}……
+                                </div>
+                              )}
+                              {previewState?.status === 'error' && (
+                                <div id={panelId} className="jobs-page__version-preview-state">
+                                  <ResourceFeedback tone="error" title={`抽取修订 r${previewState.revisionNo} 不可用`}>
+                                    {previewState.message}
+                                  </ResourceFeedback>
+                                </div>
+                              )}
+                              {previewState?.status === 'success' && (
+                                <RevisionContent
+                                  revision={previewState.data}
+                                  fieldName={resolveFieldName(previewState.data.payload.field)}
+                                  panelId={panelId}
+                                />
+                              )}
                             </li>
                           )
                         })}
                       </ol>
-                    )}
-                    {revisionPreviewState?.status === 'loading' && (
-                      <p className="jobs-page__version-muted" role="status">正在读取抽取修订内容……</p>
-                    )}
-                    {revisionPreviewState?.status === 'error' && (
-                      <ResourceFeedback tone="error" title={`抽取修订 r${revisionPreviewState.revisionNo} 不可用`}>
-                        {revisionPreviewState.message}
-                      </ResourceFeedback>
-                    )}
-                    {revisionPreviewState?.status === 'success' && (
-                      <div className="jobs-page__version-preview">
-                        <div className="jobs-page__version-item-head">
-                          <strong>修订内容 r{revisionPreviewState.data.revision_no}</strong>
-                          <span>{revisionSourceLabels[revisionPreviewState.data.source]}</span>
-                          <time dateTime={revisionPreviewState.data.created_at}>{formatDateTime(revisionPreviewState.data.created_at)}</time>
-                        </div>
-                        <dl>
-                          <div><dt>岗位名称</dt><dd>{revisionPreviewState.data.payload.title}</dd></div>
-                          <div><dt>领域 / 层级</dt><dd>{resolveFieldName(revisionPreviewState.data.payload.field)} / {levelLabels[revisionPreviewState.data.payload.level]}</dd></div>
-                          <div><dt>技能数量</dt><dd>{revisionPreviewState.data.payload.skills.length}</dd></div>
-                        </dl>
-                        <p><strong>岗位定义：</strong>{revisionPreviewState.data.payload.definition.text}</p>
-                        <p><strong>变更原因：</strong>{revisionPreviewState.data.change_reason ?? '—'}</p>
-                      </div>
                     )}
                   </section>
                   <dl>

@@ -64,12 +64,14 @@ function ConfidenceInput({
 function EvidenceEditor({
   label,
   items,
+  linkedItems = [],
   onChange,
   onAdd,
   onRemove,
 }: {
   label: string
   items: string[]
+  linkedItems?: string[]
   onChange: (index: number, value: string) => void
   onAdd: () => void
   onRemove: (index: number) => void
@@ -85,6 +87,17 @@ function EvidenceEditor({
           <Plus size={15} aria-hidden="true" />添加证据原文
         </button>
       </div>
+      {linkedItems.length > 0 && (
+        <details className="jobs-form__linked-evidence">
+          <summary>已关联证据 {linkedItems.length} 条（只读）</summary>
+          <p>这些原文来自现有 evidence ID，仅供核对，保存时不会复制为人工证据。</p>
+          <ul>
+            {linkedItems.map((text, index) => (
+              <li key={`${label}-linked-${index}`}>{text}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {items.map((text, index) => (
         <div className="jobs-form__evidence-row" key={`${label}-${index}`}>
           <textarea
@@ -169,6 +182,7 @@ function TextListEditor({
             <EvidenceEditor
               label={`${label}${index + 1}`}
               items={item.evidence_texts}
+              linkedItems={item.linked_evidence_texts}
               onChange={(evidenceIndex, text) => {
                 onEvidenceChange(index, item.evidence_texts.map((value, index) => (
                   index === evidenceIndex ? text : value
@@ -289,6 +303,7 @@ function SkillListEditor({
               <EvidenceEditor
                 label={`${title}${index + 1}`}
                 items={item.evidence_texts}
+                linkedItems={item.linked_evidence_texts}
                 onChange={(evidenceIndex, text) => onChange(index, {
                   evidence_texts: item.evidence_texts.map((value, index) => (
                     index === evidenceIndex ? text : value
@@ -385,6 +400,7 @@ export function JobInformationForm({
           weight: 1,
           confidence: 1,
           evidence_ids: [],
+          linked_evidence_texts: [],
           evidence_texts: [],
           category: null,
         },
@@ -546,6 +562,7 @@ export function JobInformationForm({
         <EvidenceEditor
           label="岗位定义"
           items={draft.definition.evidence_texts}
+          linkedItems={draft.definition.linked_evidence_texts}
           onChange={(index, text) => updateDefinition({
             evidence_texts: draft.definition.evidence_texts.map((value, itemIndex) => (
               itemIndex === index ? text : value

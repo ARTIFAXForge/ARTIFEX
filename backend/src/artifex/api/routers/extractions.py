@@ -25,6 +25,7 @@ from artifex.api.schemas.extraction import (
     VisibleEvidenceResponse,
 )
 from artifex.core.middleware import request_id_var
+from artifex.extraction.revisions import diff_summary as summarize_extraction_diff
 from artifex.identity.permissions import Permission
 from artifex.ontology.extraction_revision import (
     ExtractionNotFoundError,
@@ -304,6 +305,12 @@ def _parse_if_match(value: str | None) -> int | None:
 
 
 def _revision_metadata(revision: Any) -> ExtractionRevisionMetadata:
+    revision_diff = revision.diff_from_parent
+    summary = revision.diff_summary
+    if isinstance(revision_diff, dict) and (
+        "changes" in revision_diff or "skills" in revision_diff
+    ):
+        summary = summarize_extraction_diff(revision_diff)
     return ExtractionRevisionMetadata(
         job_id=revision.job_id,
         revision_id=revision.revision_id,
@@ -321,8 +328,8 @@ def _revision_metadata(revision: Any) -> ExtractionRevisionMetadata:
         payload_digest=revision.payload_digest,
         source_revision_id=revision.source_revision_id,
         source_content_digest=revision.source_content_digest,
-        diff_from_previous=revision.diff_from_parent,
-        diff_summary=revision.diff_summary,
+        diff_from_previous=revision_diff,
+        diff_summary=summary,
     )
 
 

@@ -237,6 +237,45 @@
   line-height: 1.5;
 }
 
+.jobs-form__linked-evidence {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--n-100);
+  color: var(--n-700);
+  font-size: var(--text-xs);
+}
+
+.jobs-form__linked-evidence summary {
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--n-800);
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.jobs-form__linked-evidence summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.jobs-form__linked-evidence p {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--n-600);
+  line-height: 1.5;
+}
+
+.jobs-form__linked-evidence ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.jobs-form__linked-evidence li {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
 .jobs-form__evidence-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

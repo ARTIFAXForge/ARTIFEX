@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -200,6 +201,34 @@ def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
     assert diff["skills"]["added"][0]["skill_id"] == "skill_docker"  # type: ignore[index]
     assert diff_summary(diff).startswith("岗位名称由")
     assert diff_summary(diff) == diff_summary(build_diff(before, after))
+
+
+def test_diff_summary_compacts_resolved_evidence_without_dumping_payloads() -> None:
+    before = payload(title="电商大数据开发工程师")
+    before["responsibilities"] = [
+        {
+            "text": "参与电商数据工程的设计和研发",
+            "confidence": 0.95,
+            "evidence_ids": ["ev_1"],
+            "evidence_texts": [],
+        }
+    ]
+    after = deepcopy(before)
+    after["title"] = "电商大数据开发工程师2"
+    evidence_text = "工作职责与工作要求的完整原始岗位文本，不应出现在修订摘要中。"
+    after["definition"]["evidence_texts"] = [evidence_text]  # type: ignore[index]
+    after["responsibilities"][0]["evidence_texts"] = [evidence_text]  # type: ignore[index]
+    after["skills"][0]["evidence_texts"] = [evidence_text]  # type: ignore[index]
+
+    summary = diff_summary(build_diff(before, after))
+
+    assert summary == (
+        "更新岗位定义的证据；更新 1 项岗位职责的证据；"
+        "岗位名称由“电商大数据开发工程师”修改为“电商大数据开发工程师2”；"
+        "更新 1 项技能的证据。"
+    )
+    assert "evidence_texts" not in summary
+    assert evidence_text not in summary
 
 
 def test_upgrade_payload_does_not_mutate_legacy_shape() -> None:
