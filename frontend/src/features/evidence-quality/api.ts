@@ -3,10 +3,52 @@ import {
   getCurrentExtraction,
   getCurrentExtractionEvidence,
 } from '../jobs/extractionApi.ts'
-import { getJob } from '../jobs/api.ts'
+import { getJob, type JobDetail } from '../jobs/api.ts'
 import { buildVisibleEvidenceReport } from './fallback.ts'
-import type { EvidenceQualityReport } from './types'
+import type {
+  EvidenceQualityReport,
+  EvidenceQualityJobContext,
+  JobQualityReasonDimensionKey,
+  JobQualityReasons,
+} from './types'
 import type { JobGraphData } from '../graphs/types.ts'
+
+export type GetJobQualityReasonsOptions = {
+  dimension?: JobQualityReasonDimensionKey
+  limit?: number
+  offset?: number
+  includeEvidence?: boolean
+  signal?: AbortSignal
+}
+
+function toJobContext(job: JobDetail): EvidenceQualityJobContext {
+  return {
+    field: job.field,
+    field_name: job.field_name,
+    level: job.level,
+    status: job.status,
+    published_at: job.published_at,
+    updated_at: job.updated_at,
+  }
+}
+
+export function getJobQualityReasons(
+  jobId: string,
+  options: GetJobQualityReasonsOptions = {},
+): Promise<JobQualityReasons> {
+  const params = new URLSearchParams()
+  if (options.dimension) params.set('dimension', options.dimension)
+  if (options.limit !== undefined) params.set('limit', String(options.limit))
+  if (options.offset !== undefined) params.set('offset', String(options.offset))
+  if (options.includeEvidence !== undefined) {
+    params.set('include_evidence', String(options.includeEvidence))
+  }
+  const query = params.toString()
+  return apiRequest<JobQualityReasons>(
+    `/jobs/${encodeURIComponent(jobId)}/quality-reasons${query ? `?${query}` : ''}`,
+    { signal: options.signal },
+  )
+}
 
 export async function getJobEvidenceQuality(
   jobId: string,
@@ -49,14 +91,15 @@ export async function getJobEvidenceQuality(
     )
   }
 
-  if (report.jd_quality !== undefined) {
+  if (report.job_context) {
     return { ...report, report_mode: report.report_mode ?? 'server_audit' }
   }
 
   const job = await getJob(jobId, signal)
   return {
     ...report,
-    jd_quality: job.quality_scores,
+    job_context: toJobContext(job),
+    jd_quality: report.jd_quality === undefined ? job.quality_scores : report.jd_quality,
     report_mode: report.report_mode ?? 'server_audit',
   }
 }

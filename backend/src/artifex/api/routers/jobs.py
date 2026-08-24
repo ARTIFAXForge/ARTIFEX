@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
@@ -27,6 +28,11 @@ from artifex.api.schemas.job import (
     JobSkill,
     JobSummary,
     UpdateJobRequest,
+)
+from artifex.api.schemas.job_quality import (
+    JobQualityDimensionKey,
+    JobQualityReasons,
+    JobQualityReasonsResponse,
 )
 from artifex.models.enums import JobLevel, ReviewStatus
 from artifex.identity.permissions import Permission
@@ -101,6 +107,7 @@ async def list_jobs(
                 level=item.level,
                 status=item.status,
                 confidence=item.confidence,
+                published_at=item.published_at,
                 updated_at=item.updated_at,
             )
             for item in result.items
@@ -358,6 +365,7 @@ async def get_job(
             for s in result.preferred_skills
         ],
         created_at=result.created_at,
+        published_at=result.published_at,
         updated_at=result.updated_at,
         quality_scores=(
             ImportTaskItemQualityScores.model_validate(
@@ -368,6 +376,51 @@ async def get_job(
             else None
         ),
     )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/{job_id}/quality-reasons",
+    operation_id="getJobQualityReasons",
+    response_model=JobQualityReasonsResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "岗位不存在",
+        },
+    },
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_job_quality_reasons(
+    job_id: str,
+    service: FromDishka[JobService],
+    dimension: JobQualityDimensionKey | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=20),
+    offset: int = Query(default=0, ge=0, le=1000),
+    include_evidence: bool = Query(default=False),
+) -> Any:
+    """按需读取 JD 质量评分原因；证据原文只在显式请求时返回。"""
+    try:
+        result = await service.get_quality_reasons(
+            job_id,
+            dimension=dimension,
+            limit=limit,
+            offset=offset,
+            include_evidence=include_evidence,
+        )
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except ValueError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("QUALITY_REASON_INVALID", str(error)),
+        )
+
+    data = JobQualityReasons.model_validate(asdict(result))
     return api_success(data.model_dump(mode="json"))
 
 
@@ -422,6 +475,7 @@ __all__ = [
     "archive_job",
     "create_job",
     "get_job",
+    "get_job_quality_reasons",
     "list_jobs",
     "router",
     "unarchive_job",

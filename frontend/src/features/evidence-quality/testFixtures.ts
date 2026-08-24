@@ -4,6 +4,14 @@ export const evidenceQualityReportFixture: EvidenceQualityReport = {
   job_id: 'job_ai_application_engineer',
   job_version_id: 'jv_ai_application_engineer_v3',
   job_name: 'AI 应用工程师',
+  job_context: {
+    field: 'artificial_intelligence',
+    field_name: '人工智能',
+    level: 'junior',
+    status: 'published',
+    published_at: '2026-07-09T09:00:00+08:00',
+    updated_at: '2026-07-09T10:30:00+08:00',
+  },
   jd_quality: {
     snapshot_evaluation_id: 'jdeval_preview_001',
     rubric_version: 'jd_comprehensive_rubric_v3.0',

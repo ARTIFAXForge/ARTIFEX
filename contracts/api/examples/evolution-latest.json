@@ -4,6 +4,8 @@
     "evolution_id": "evo_java_001",
     "job_id": "job_java_backend_engineer",
     "job_name": "Java 后端开发工程师",
+    "base_job_version": 6,
+    "analysis_version": "job-evolution/1.2",
     "baseline_window": {
       "start": "2026-03-01",
       "end": "2026-04-30"
@@ -11,6 +13,74 @@
     "current_window": {
       "start": "2026-05-01",
       "end": "2026-07-09"
+    },
+    "baseline_posting_count": 120,
+    "current_posting_count": 140,
+    "skills_evaluated": 18,
+    "change_count": 2,
+    "readiness": {
+      "ready": true,
+      "reason_codes": [],
+      "selected_cohort": {
+        "model_name": "Qwen/Qwen3.5-35B-A3B",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0",
+        "normalizer_version": "extraction-normalizer/1.1"
+      },
+      "linked_posting_count": 275,
+      "missing_published_at_count": 0,
+      "published_at_coverage": 1.0,
+      "source_mix_overlap": 1.0,
+      "baseline": {
+        "raw_posting_count": 124,
+        "deduplicated_posting_count": 120,
+        "selected_posting_count": 120,
+        "duplicate_posting_count": 4,
+        "missing_extraction_count": 0,
+        "grounded_posting_count": 118,
+        "selected_cohort_coverage": 1.0,
+        "grounded_posting_share": 0.9833,
+        "cohort_counts": [
+          {
+            "cohort": {
+              "model_name": "Qwen/Qwen3.5-35B-A3B",
+              "prompt_version": "1.3.2",
+              "schema_version": "1.3.0",
+              "normalizer_version": "extraction-normalizer/1.1"
+            },
+            "posting_count": 120
+          }
+        ],
+        "source_counts": [
+          {"source_id": "source_public", "posting_count": 90},
+          {"source_id": "source_partner", "posting_count": 30}
+        ]
+      },
+      "current": {
+        "raw_posting_count": 142,
+        "deduplicated_posting_count": 140,
+        "selected_posting_count": 140,
+        "duplicate_posting_count": 2,
+        "missing_extraction_count": 0,
+        "grounded_posting_count": 139,
+        "selected_cohort_coverage": 1.0,
+        "grounded_posting_share": 0.9929,
+        "cohort_counts": [
+          {
+            "cohort": {
+              "model_name": "Qwen/Qwen3.5-35B-A3B",
+              "prompt_version": "1.3.2",
+              "schema_version": "1.3.0",
+              "normalizer_version": "extraction-normalizer/1.1"
+            },
+            "posting_count": 140
+          }
+        ],
+        "source_counts": [
+          {"source_id": "source_public", "posting_count": 105},
+          {"source_id": "source_partner", "posting_count": 35}
+        ]
+      }
     },
     "changes": [
       {
@@ -20,7 +90,14 @@
         "skill_name": "AI 应用集成",
         "confidence": 0.82,
         "summary": "近期 JD 中显著增加大模型接口接入和智能应用集成要求。",
-        "evidence_ids": ["ev_201", "ev_202"]
+        "evidence_ids": ["ev_201", "ev_202"],
+        "source_posting_ids": ["raw_201", "raw_202"],
+        "early_count": 4,
+        "recent_count": 31,
+        "early_share": 0.0333,
+        "recent_share": 0.2214,
+        "z_score": 4.4281,
+        "decision": "pending"
       },
       {
         "change_id": "change_002",
@@ -29,10 +106,22 @@
         "skill_name": "云原生",
         "confidence": 0.79,
         "summary": "微服务、容器部署和可观测性要求出现频率上升。",
-        "evidence_ids": ["ev_203"]
+        "evidence_ids": ["ev_203", "ev_204"],
+        "source_posting_ids": ["raw_203", "raw_204"],
+        "early_count": 27,
+        "recent_count": 52,
+        "early_share": 0.225,
+        "recent_share": 0.3714,
+        "z_score": 2.5491,
+        "decision": "pending"
       }
     ],
-    "status": "needs_review"
+    "status": "needs_review",
+    "applied_job_version": null,
+    "reviewer": null,
+    "review_note": null,
+    "created_at": "2026-07-09T10:30:00+08:00",
+    "approved_at": null
   },
   "error": null,
   "meta": {

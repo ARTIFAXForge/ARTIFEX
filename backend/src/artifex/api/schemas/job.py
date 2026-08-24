@@ -28,6 +28,7 @@ class JobSummary(BaseModel):
     level: JobLevel
     status: ReviewStatus
     confidence: float = Field(ge=0, le=1)
+    published_at: datetime | None = None
     updated_at: datetime | None = None
 
 
@@ -82,6 +83,7 @@ class JobDetail(BaseModel):
     preferred_skills: list[JobSkill]
     created_at: datetime
     updated_at: datetime
+    published_at: datetime | None = None
     quality_scores: ImportTaskItemQualityScores | None
 
 

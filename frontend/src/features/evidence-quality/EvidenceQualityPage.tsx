@@ -14,8 +14,8 @@ import {
   ResourceFeedback,
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
-import type { JobQualityScores } from '../jobs/api.ts'
-import { getJobEvidenceQuality } from './api'
+import type { JobQualityScores, ReviewStatus } from '../jobs/api.ts'
+import { getJobEvidenceQuality, getJobQualityReasons } from './api'
 import {
   citationStatusLabels,
   claimTypeLabels,
@@ -46,7 +46,11 @@ import {
 } from './presentation'
 import type {
   EvidenceAssessmentStatus,
+  EvidenceQualityJobContext,
   EvidenceQualityReport,
+  JobQualityReasonDimensionDetail,
+  JobQualityReasonDimensionKey,
+  JobQualityReasons,
 } from './types'
 import './EvidenceQualityPage.css'
 
@@ -103,13 +107,124 @@ const observedStatusLabels: Record<JobQualityScores['observed_status'], string> 
   unknown: '未知',
 }
 
+const jobStatusLabels: Record<ReviewStatus, string> = {
+  draft: '草稿',
+  needs_review: '待审核',
+  approved: '已批准',
+  rejected: '已驳回',
+  published: '已发布',
+  archived: '已归档',
+}
+
+function formatScoreField(
+  field: string | null | undefined,
+  fieldName: string | null | undefined,
+): string {
+  const normalizedField = field?.trim() ?? ''
+  const normalizedName = fieldName?.trim() ?? ''
+  const candidate = normalizedName && normalizedName !== normalizedField
+    ? normalizedName
+    : normalizedField
+  if (!candidate) return '未提供'
+
+  const formatted = formatEvidenceField(candidate)
+  return formatted !== candidate || /[\u3400-\u9fff]/u.test(candidate)
+    ? formatted
+    : '未提供'
+}
+
+function formatScoreLevel(value: string | null | undefined): string {
+  if (!value) return '未提供'
+  const formatted = formatEvidenceLevel(value)
+  return formatted === value ? '未提供' : formatted
+}
+
+function formatScoreStatus(value: string | null | undefined): string {
+  return value ? jobStatusLabels[value as ReviewStatus] ?? '未提供' : '未提供'
+}
+
+const jdReasonSeverityLabels = {
+  info: '提示',
+  minor: '轻微问题',
+  major: '主要问题',
+  critical: '严重问题',
+} as const
+
+const jdReasonSourceLabels = {
+  rule: '规则',
+  llm: '模型评估',
+  status_classifier: '状态判断',
+  human: '人工复核',
+} as const
+
+type JdReasonDetailCacheEntry = {
+  cacheKey: string
+  detail: JobQualityReasonDimensionDetail
+}
+
+type JdReasonPanelState = {
+  requestKey: string
+  summary: JobQualityReasons | null
+  error: string | null
+}
+
 function JdScorePanel({
+  jobId,
+  report,
   scores,
   compact = false,
 }: {
+  jobId: string
+  report: EvidenceQualityReport
   scores: JobQualityScores | null | undefined
   compact?: boolean
 }) {
+  const scoreEvaluationId = scores?.snapshot_evaluation_id ?? null
+  const reasonRequestKey = `${jobId}:${scoreEvaluationId ?? 'none'}`
+  const [reasonState, setReasonState] = useState<JdReasonPanelState>(() => ({
+    requestKey: reasonRequestKey,
+    summary: null,
+    error: null,
+  }))
+  const [expandedDimension, setExpandedDimension] = useState<JobQualityReasonDimensionKey | null>(null)
+  const [detailsByDimension, setDetailsByDimension] = useState<
+    Partial<Record<JobQualityReasonDimensionKey, JdReasonDetailCacheEntry>>
+  >({})
+  const [loadingDimension, setLoadingDimension] = useState<JobQualityReasonDimensionKey | null>(null)
+  const detailRequestRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    detailRequestRef.current?.abort()
+    detailRequestRef.current = null
+
+    void getJobQualityReasons(jobId, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setReasonState({ requestKey: reasonRequestKey, summary: data, error: null })
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setReasonState({
+            requestKey: reasonRequestKey,
+            summary: null,
+            error: error instanceof Error ? error.message : '评分原因暂时无法读取。',
+          })
+        }
+      })
+
+    return () => {
+      controller.abort()
+      detailRequestRef.current?.abort()
+    }
+  }, [jobId, reasonRequestKey])
+
+  const isCurrentJobState = reasonState.requestKey === reasonRequestKey
+  const reasonSummary = isCurrentJobState ? reasonState.summary : null
+  const reasonError = isCurrentJobState ? reasonState.error : null
+  const visibleExpandedDimension = isCurrentJobState ? expandedDimension : null
+  const visibleLoadingDimension = isCurrentJobState ? loadingDimension : null
   const dimensions = presentJdQualityDimensions(scores)
   const overallScore = scores?.jd_overall_score ?? null
   const snapshotScore = scores?.jd_snapshot_quality_score ?? null
@@ -118,6 +233,59 @@ function JdScorePanel({
     ? 'JD 快照分'
     : 'JD 综合分'
   const scoreStatus = scores?.score_status ?? 'not_assessed'
+  const context: EvidenceQualityJobContext | undefined = report.job_context
+  const reasonCacheBase = reasonSummary
+    ? `${reasonSummary.job_version_id}:${reasonSummary.evaluation_id ?? 'none'}`
+    : null
+
+  const loadDimensionDetail = (dimension: JobQualityReasonDimensionKey) => {
+    if (isCurrentJobState && expandedDimension === dimension) {
+      detailRequestRef.current?.abort()
+      setExpandedDimension(null)
+      setLoadingDimension(null)
+      return
+    }
+
+    setExpandedDimension(dimension)
+    const cached = detailsByDimension[dimension]
+    if (cached && reasonCacheBase && cached.cacheKey === reasonCacheBase) return
+
+    detailRequestRef.current?.abort()
+    const controller = new AbortController()
+    detailRequestRef.current = controller
+    setLoadingDimension(dimension)
+
+    void getJobQualityReasons(jobId, {
+      dimension,
+      limit: 10,
+      offset: 0,
+      includeEvidence: true,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted) return
+        if (data.detail) {
+          setDetailsByDimension((current) => ({
+            ...current,
+            [dimension]: {
+              cacheKey: `${data.job_version_id}:${data.evaluation_id ?? 'none'}`,
+              detail: data.detail,
+            },
+          }))
+        }
+        setLoadingDimension(null)
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoadingDimension(null)
+          setReasonState({
+            requestKey: reasonRequestKey,
+            summary: reasonSummary,
+            error: error instanceof Error ? error.message : '评分原因暂时无法读取。',
+          })
+        }
+      })
+  }
 
   return (
     <section className="jd-score-panel" aria-labelledby="jd-score-heading">
@@ -151,6 +319,34 @@ function JdScorePanel({
         </p>
 
         <dl className="jd-score-panel__meta">
+          <div>
+            <dt>领域</dt>
+            <dd>{formatScoreField(context?.field ?? report.scope.field, context?.field_name)}</dd>
+          </div>
+          <div>
+            <dt>层级</dt>
+            <dd>{formatScoreLevel(context?.level ?? report.scope.level)}</dd>
+          </div>
+          <div>
+            <dt>状态</dt>
+            <dd>{formatScoreStatus(context?.status)}</dd>
+          </div>
+          <div>
+            <dt>发布时间</dt>
+            <dd>
+              <time dateTime={context?.published_at ?? undefined}>
+                {formatEvidenceDateTime(context?.published_at ?? null)}
+              </time>
+            </dd>
+          </div>
+          <div>
+            <dt>更新时间</dt>
+            <dd>
+              <time dateTime={context?.updated_at ?? undefined}>
+                {formatEvidenceDateTime(context?.updated_at ?? null)}
+              </time>
+            </dd>
+          </div>
           <div>
             <dt>静态快照分</dt>
             <dd>{formatJdScore(scores?.jd_snapshot_quality_score)}</dd>
@@ -188,15 +384,37 @@ function JdScorePanel({
           {!compact && <p>综合分权重固定为 20% / 30% / 20% / 15% / 15%。</p>}
         </div>
         <div className="jd-score-panel__dimensions" role="list">
-          {dimensions.map((dimension) => (
-            <div className="jd-score-panel__dimension" key={dimension.key} role="listitem">
-              <div>
-                <strong>{dimension.label}</strong>
-                <span>{dimension.weight}</span>
-              </div>
-              <strong className="jd-score-panel__dimension-value">
-                {formatJdScore(dimension.value)}
-              </strong>
+          {dimensions.map((dimension) => {
+            const summary = reasonSummary?.dimensions.find(
+              (item) => item.key === dimension.reasonKey,
+            )
+            const isExpanded = visibleExpandedDimension === dimension.reasonKey
+            const cached = detailsByDimension[dimension.reasonKey]
+            const detail = cached && reasonCacheBase && cached.cacheKey === reasonCacheBase
+              ? cached.detail
+              : null
+            const detailId = `jd-quality-reason-${dimension.reasonKey}`
+
+            return (
+              <div className="jd-score-panel__dimension" key={dimension.key} role="listitem">
+                <button
+                  className="jd-score-panel__dimension-toggle"
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={detailId}
+                  onClick={() => loadDimensionDetail(dimension.reasonKey)}
+                >
+                  <span className="jd-score-panel__dimension-name">
+                    <strong>{dimension.label}</strong>
+                    <span>{dimension.weight}</span>
+                  </span>
+                  <strong className="jd-score-panel__dimension-value">
+                    {formatJdScore(dimension.value)}
+                  </strong>
+                  <span className="jd-score-panel__dimension-action">
+                    {isExpanded ? '收起评分原因' : '查看评分原因'}
+                  </span>
+                </button>
               <div className="jd-score-panel__meter-wrap">
                 <div
                   className="jd-score-panel__meter"
@@ -210,11 +428,79 @@ function JdScorePanel({
                 >
                   <span style={{ inlineSize: `${dimension.value ?? 0}%` }} />
                 </div>
-                {!compact && <small>{dimension.description}</small>}
+                <small>{summary?.summary ?? dimension.description}</small>
               </div>
+                {isExpanded && (
+                  <div
+                    className="jd-score-panel__reason-detail"
+                    id={detailId}
+                    role="region"
+                    aria-label={`${dimension.label}评分原因`}
+                  >
+                    {visibleLoadingDimension === dimension.reasonKey && (
+                      <p className="jd-score-panel__reason-muted">正在加载评分原因与证据原文…</p>
+                    )}
+                    {visibleLoadingDimension !== dimension.reasonKey && detail && (
+                      <>
+                        <p className="jd-score-panel__reason-summary">{detail.summary}</p>
+                        <div className="jd-score-panel__subscores" aria-label={`${dimension.label}子项评分`}>
+                          {detail.subscores.map((subscore) => (
+                            <div key={subscore.key}>
+                              <span>{subscore.label}</span>
+                              <strong>{formatJdScore(subscore.score)}</strong>
+                              <small>{subscore.weight}%</small>
+                            </div>
+                          ))}
+                        </div>
+                        {detail.findings.length === 0 ? (
+                          <p className="jd-score-panel__reason-muted">该维度没有需要单独说明的问题项。</p>
+                        ) : (
+                          <div className="jd-score-panel__findings">
+                            {detail.findings.map((finding) => (
+                              <article key={finding.finding_id}>
+                                <div className="jd-score-panel__finding-heading">
+                                  <strong>{jdReasonSeverityLabels[finding.severity]}</strong>
+                                  <span>{jdReasonSourceLabels[finding.source]}</span>
+                                </div>
+                                <p>{finding.detail}</p>
+                                {finding.remediation && (
+                                  <small>建议：{finding.remediation}</small>
+                                )}
+                                {finding.evidence.length > 0 ? (
+                                  <div className="jd-score-panel__finding-evidence">
+                                    <span>证据原文</span>
+                                    {finding.evidence.map((evidence, index) => (
+                                      <blockquote key={`${finding.finding_id}-${index}`}>
+                                        {evidence.text}
+                                      </blockquote>
+                                    ))}
+                                  </div>
+                                ) : finding.evidence_available ? (
+                                  <small className="jd-score-panel__reason-muted">该原因有证据引用，但暂未返回可展示原文。</small>
+                                ) : null}
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                        {detail.has_more && (
+                          <p className="jd-score-panel__reason-muted">还有更多原因项，可继续展开查看。</p>
+                        )}
+                      </>
+                    )}
+                    {visibleLoadingDimension !== dimension.reasonKey && !detail && (
+                      <p className="jd-score-panel__reason-muted">
+                        {reasonError ?? '当前没有可展示的评分原因。'}
+                      </p>
+                    )}
+                  </div>
+                )}
             </div>
-          ))}
+            )
+          })}
         </div>
+        {reasonError && !visibleExpandedDimension && (
+          <p className="jd-score-panel__reason-muted">评分原因暂时无法读取。</p>
+        )}
       </div>
     </section>
   )
@@ -337,7 +623,12 @@ export function EvidenceQualityPage({
 
       {report && (
         <>
-          <JdScorePanel scores={report.jd_quality} compact={isFallbackReport} />
+          <JdScorePanel
+            jobId={jobId}
+            report={report}
+            scores={report.jd_quality}
+            compact={isFallbackReport}
+          />
 
           {isFallbackReport ? (
             <section className="evidence-quality-section" aria-labelledby="evidence-originals-heading">

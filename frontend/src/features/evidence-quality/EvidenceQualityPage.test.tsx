@@ -3,16 +3,30 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '../../api/client.ts'
-import { getJobEvidenceQuality } from './api.ts'
+import { getJobEvidenceQuality, getJobQualityReasons } from './api.ts'
 import { EvidenceQualityPage } from './EvidenceQualityPage.tsx'
 import { evidenceQualityReportFixture } from './testFixtures.ts'
-import type { EvidenceQualityReport } from './types.ts'
+import type { EvidenceQualityReport, JobQualityReasons } from './types.ts'
 
 vi.mock('./api.ts', () => ({
   getJobEvidenceQuality: vi.fn(),
+  getJobQualityReasons: vi.fn(),
 }))
 
 const mockedGetJobEvidenceQuality = vi.mocked(getJobEvidenceQuality)
+const mockedGetJobQualityReasons = vi.mocked(getJobQualityReasons)
+
+const unavailableQualityReasons: JobQualityReasons = {
+  available: false,
+  evaluation_id: null,
+  job_version_id: evidenceQualityReportFixture.job_version_id,
+  rubric_version: null,
+  score_as_of: null,
+  score_status: 'not_assessed',
+  dimensions: [],
+  selected_dimension: null,
+  detail: null,
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -27,6 +41,7 @@ function deferred<T>() {
 beforeEach(() => {
   vi.clearAllMocks()
   mockedGetJobEvidenceQuality.mockResolvedValue(evidenceQualityReportFixture)
+  mockedGetJobQualityReasons.mockResolvedValue(unavailableQualityReasons)
 })
 
 describe('EvidenceQualityPage', () => {
@@ -40,7 +55,17 @@ describe('EvidenceQualityPage', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'AI 应用工程师的 JD 评分' })).toBeVisible()
-    expect(screen.getByRole('heading', { name: 'JD 综合评分' })).toBeVisible()
+    const scorePanel = screen.getByRole('heading', { name: 'JD 综合评分' }).closest('section')
+    expect(scorePanel).not.toBeNull()
+    expect(within(scorePanel as HTMLElement).getByText('人工智能')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('初级')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('已发布')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('领域')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('层级')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('状态')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('发布时间')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getByText('更新时间')).toBeVisible()
+    expect(within(scorePanel as HTMLElement).getAllByText(/2026年7月9日/)).toHaveLength(2)
     expect(screen.getByText('91 分')).toBeVisible()
     expect(screen.getByText('数据记录')).toBeVisible()
     expect(screen.getByText('内容独立性')).toBeVisible()
@@ -145,6 +170,89 @@ describe('EvidenceQualityPage', () => {
     expect(screen.queryByText('来源台账')).toBeNull()
     expect(screen.queryByText('问题与行动建议')).toBeNull()
     expect(screen.queryByText('策略说明')).toBeNull()
+  })
+
+  it('loads one dimension reason on demand and caches the detail without exposing segment ids', async () => {
+    const user = userEvent.setup()
+    const summary: JobQualityReasons = {
+      available: true,
+      evaluation_id: 'jdeval_preview_001',
+      job_version_id: evidenceQualityReportFixture.job_version_id,
+      rubric_version: 'jd_comprehensive_rubric_v3.0',
+      score_as_of: '2026-08-11T08:00:00Z',
+      score_status: 'scored',
+      dimensions: [{
+        key: 'content_quality',
+        label: '内容质量',
+        score: 88.5,
+        weight: 30,
+        summary: '职责描述存在笼统表述。',
+        finding_count: 1,
+        highest_severity: 'minor',
+      }],
+      selected_dimension: null,
+      detail: null,
+    }
+    const detail: JobQualityReasons = {
+      ...summary,
+      selected_dimension: 'content_quality',
+      detail: {
+        key: 'content_quality',
+        label: '内容质量',
+        score: 88.5,
+        weight: 30,
+        summary: '职责描述存在笼统表述。',
+        subscores: [{
+          key: 'b2_responsibility_specificity',
+          label: '职责具体性',
+          score: 72,
+          weight: 15,
+        }],
+        findings: [{
+          finding_id: 'finding-1',
+          severity: 'minor',
+          detail: '职责描述过于笼统。',
+          remediation: '补充可验证的职责边界。',
+          source: 'rule',
+          evidence_count: 1,
+          evidence_available: true,
+          evidence: [{ text: '负责平台建设' }],
+        }],
+        offset: 0,
+        limit: 10,
+        has_more: false,
+      },
+    }
+    mockedGetJobQualityReasons
+      .mockResolvedValueOnce(summary)
+      .mockResolvedValueOnce(detail)
+
+    render(
+      <EvidenceQualityPage
+        jobId={evidenceQualityReportFixture.job_id}
+        onBack={() => undefined}
+      />,
+    )
+
+    const contentQualityButton = await screen.findByRole('button', { name: /内容质量/ })
+    await user.click(contentQualityButton)
+
+    expect(await screen.findByText('职责描述过于笼统。')).toBeVisible()
+    expect(screen.getByText('建议：补充可验证的职责边界。')).toBeVisible()
+    expect(screen.getByText('负责平台建设')).toBeVisible()
+    const reasonRegion = screen.getByRole('region', { name: '内容质量评分原因' })
+    expect(within(reasonRegion).queryByText(/seg_/)).toBeNull()
+    expect(mockedGetJobQualityReasons).toHaveBeenCalledTimes(2)
+    expect(mockedGetJobQualityReasons.mock.calls[1]?.[1]).toMatchObject({
+      dimension: 'content_quality',
+      limit: 10,
+      offset: 0,
+      includeEvidence: true,
+    })
+
+    await user.click(contentQualityButton)
+    await user.click(screen.getByRole('button', { name: /内容质量/ }))
+    expect(mockedGetJobQualityReasons).toHaveBeenCalledTimes(2)
   })
 
   it('keeps no-source, no-claim and unassessed states explicit', async () => {

@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.models.extraction import Evidence
 from artifex.models.job_quality import JobQualityEvaluation
 
 
@@ -58,6 +59,25 @@ class JobQualityEvaluationRepository:
             )
             .limit(1)
         )
+
+    async def get_evidence_by_segment_ids(
+        self,
+        *,
+        extraction_id: str,
+        segment_ids: list[str],
+    ) -> list[Evidence]:
+        """Load only the evidence excerpts requested by a score-reason page."""
+        if not segment_ids:
+            return []
+        result = await self._session.scalars(
+            select(Evidence)
+            .where(
+                Evidence.extraction_id == extraction_id,
+                Evidence.segment_id.in_(segment_ids),
+            )
+            .order_by(Evidence.source_order.asc(), Evidence.segment_id.asc())
+        )
+        return list(result.all())
 
 
 __all__ = ["JobQualityEvaluationRepository"]

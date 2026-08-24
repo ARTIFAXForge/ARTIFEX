@@ -1889,6 +1889,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /jobs/{job_id}/quality-reasons:
+    get:
+      tags: [jobs]
+      summary: 查询岗位 JD 质量评分原因
+      description: 按需读取 JD 质量评分原因；证据原文只在显式请求时返回。
+      operationId: getJobQualityReasons
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: dimension
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+              - type: "null"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 10
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000
+            default: 0
+        - name: include_evidence
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 岗位 JD 质量评分原因
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobQualityReasonsResponse"
+              examples:
+                default:
+                  externalValue: ./examples/job-quality-reasons.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /jobs/{job_id}/archive:
     post:
       tags: [jobs]
@@ -2218,12 +2271,22 @@ paths:
             schema:
               $ref: "#/components/schemas/AnalyzeEvolutionRequest"
       responses:
-        "202":
-          description: 演化分析任务已创建
+        "200":
+          description: 演化分析已同步完成
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TaskAcceptedResponse"
+                $ref: "#/components/schemas/EvolutionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /jobs/{job_id}/evolution/latest:
     get:
@@ -2242,6 +2305,14 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/evolution-latest.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /jobs/{job_id}/evolution/{evolution_id}/approve:
     post:
@@ -2264,6 +2335,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApproveEvolutionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /panorama/overview:
     get:
@@ -5471,6 +5552,181 @@ components:
         embedding_model_version:
           type: [string, "null"]
 
+    JobQualityReasonEvidence:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+
+    JobQualityReasonFinding:
+      type: object
+      additionalProperties: false
+      required: [finding_id, severity, detail, remediation, source, evidence_count, evidence_available]
+      properties:
+        finding_id:
+          type: string
+          minLength: 1
+        severity:
+          type: string
+          enum: [info, minor, major, critical]
+        detail:
+          type: string
+          minLength: 1
+        remediation:
+          type: [string, "null"]
+        source:
+          type: string
+          enum: [rule, llm, status_classifier, human]
+        evidence_count:
+          type: integer
+          minimum: 0
+        evidence_available:
+          type: boolean
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonEvidence"
+
+    JobQualityReasonSubscore:
+      type: object
+      additionalProperties: false
+      required: [key, label, score, weight]
+      properties:
+        key:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    JobQualityReasonDimensionSummary:
+      type: object
+      additionalProperties: false
+      required: [key, label, score, weight, summary, finding_count, highest_severity]
+      properties:
+        key:
+          type: string
+          enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+        label:
+          type: string
+          minLength: 1
+        score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          minimum: 0
+          maximum: 100
+        summary:
+          type: string
+          minLength: 1
+        finding_count:
+          type: integer
+          minimum: 0
+        highest_severity:
+          type: [string, "null"]
+          enum: [info, minor, major, critical, null]
+
+    JobQualityReasonDimensionDetail:
+      type: object
+      additionalProperties: false
+      required: [key, label, score, weight, summary, subscores, findings, offset, limit, has_more]
+      properties:
+        key:
+          type: string
+          enum: [data_record, content_quality, extraction_evidence, temporal, content_independence]
+        label:
+          type: string
+          minLength: 1
+        score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          minimum: 0
+          maximum: 100
+        summary:
+          type: string
+          minLength: 1
+        subscores:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonSubscore"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonFinding"
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+        has_more:
+          type: boolean
+
+    JobQualityReasons:
+      type: object
+      additionalProperties: false
+      required: [available, evaluation_id, job_version_id, rubric_version, score_as_of, score_status, dimensions, selected_dimension, detail]
+      properties:
+        available:
+          type: boolean
+        evaluation_id:
+          type: [string, "null"]
+        job_version_id:
+          type: string
+        rubric_version:
+          anyOf:
+            - type: string
+              const: jd_comprehensive_rubric_v3.0
+            - type: "null"
+        score_as_of:
+          type: [string, "null"]
+          format: date-time
+        score_status:
+          type: string
+          enum: [scored, partial, not_assessed, expired]
+        dimensions:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonDimensionSummary"
+        selected_dimension:
+          type: [string, "null"]
+          enum: [data_record, content_quality, extraction_evidence, temporal, content_independence, null]
+        detail:
+          anyOf:
+            - $ref: "#/components/schemas/JobQualityReasonDimensionDetail"
+            - type: "null"
+
+    JobQualityReasonsResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/JobQualityReasons"
+        error:
+          type: "null"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
     ImportTaskItemDetail:
       type: object
       additionalProperties: false
@@ -5934,6 +6190,7 @@ components:
         published_at:
           type: string
           format: date-time
+          description: 来源 JD 的发布时间；未知时不传
 
     ImportJobPostingsRequest:
       type: object
@@ -5976,6 +6233,10 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        published_at:
+          type: [string, "null"]
+          format: date-time
+          description: 优先取关联源 JD 的发布时间（同一岗位版本取最新源日期）；没有关联源 JD 时回退到岗位版本发布时间；源日期未知时为 null
         updated_at:
           type: string
           format: date-time
@@ -6521,6 +6782,7 @@ components:
 
     AnalyzeEvolutionRequest:
       type: object
+      additionalProperties: false
       required: [baseline_window, current_window, source_ids]
       properties:
         baseline_window:
@@ -6529,15 +6791,35 @@ components:
           $ref: "#/components/schemas/TimeWindow"
         source_ids:
           type: array
+          uniqueItems: true
+          maxItems: 100
           items:
             type: string
+            minLength: 1
+            maxLength: 200
         min_confidence:
           type: number
           default: 0.75
+          minimum: 0
+          maximum: 1
 
     EvolutionChange:
       type: object
-      required: [change_type, skill_id, skill_name, confidence, summary, evidence_ids]
+      required:
+        - change_id
+        - change_type
+        - skill_id
+        - skill_name
+        - confidence
+        - summary
+        - evidence_ids
+        - source_posting_ids
+        - early_count
+        - recent_count
+        - early_share
+        - recent_share
+        - z_score
+        - decision
       properties:
         change_id:
           type: string
@@ -6550,29 +6832,197 @@ components:
           type: string
         confidence:
           type: number
+          minimum: 0
+          maximum: 1
         summary:
           type: string
         evidence_ids:
           type: array
+          uniqueItems: true
           items:
             type: string
+          description: PostgreSQL evidences.evidence_id，可直接复核文本证据
+        source_posting_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+          description: 支撑变化的去重 raw_job_postings.raw_posting_id
+        early_count:
+          type: integer
+          minimum: 0
+        recent_count:
+          type: integer
+          minimum: 0
+        early_share:
+          type: number
+          minimum: 0
+          maximum: 1
+        recent_share:
+          type: number
+          minimum: 0
+          maximum: 1
+        z_score:
+          type: number
+        decision:
+          type: string
+          enum: [pending, approved, rejected]
+
+    ExtractionCohort:
+      type: object
+      required: [model_name, prompt_version, schema_version, normalizer_version]
+      properties:
+        model_name:
+          type: string
+        prompt_version:
+          type: string
+        schema_version:
+          type: string
+        normalizer_version:
+          type: [string, "null"]
+
+    EvolutionCohortCount:
+      type: object
+      required: [cohort, posting_count]
+      properties:
+        cohort:
+          $ref: "#/components/schemas/ExtractionCohort"
+        posting_count:
+          type: integer
+          minimum: 0
+
+    EvolutionSourceCount:
+      type: object
+      required: [source_id, posting_count]
+      properties:
+        source_id:
+          type: string
+        posting_count:
+          type: integer
+          minimum: 0
+
+    EvolutionWindowDiagnostics:
+      type: object
+      required:
+        - raw_posting_count
+        - deduplicated_posting_count
+        - selected_posting_count
+        - duplicate_posting_count
+        - missing_extraction_count
+        - grounded_posting_count
+        - selected_cohort_coverage
+        - grounded_posting_share
+        - cohort_counts
+        - source_counts
+      properties:
+        raw_posting_count:
+          type: integer
+          minimum: 0
+        deduplicated_posting_count:
+          type: integer
+          minimum: 0
+        selected_posting_count:
+          type: integer
+          minimum: 0
+        duplicate_posting_count:
+          type: integer
+          minimum: 0
+        missing_extraction_count:
+          type: integer
+          minimum: 0
+        grounded_posting_count:
+          type: integer
+          minimum: 0
+        selected_cohort_coverage:
+          type: number
+          minimum: 0
+          maximum: 1
+        grounded_posting_share:
+          type: number
+          minimum: 0
+          maximum: 1
+        cohort_counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvolutionCohortCount"
+        source_counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvolutionSourceCount"
+
+    EvolutionReadiness:
+      type: object
+      required:
+        - ready
+        - reason_codes
+        - selected_cohort
+        - linked_posting_count
+        - missing_published_at_count
+        - published_at_coverage
+        - source_mix_overlap
+        - baseline
+        - current
+      properties:
+        ready:
+          type: boolean
+        reason_codes:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        selected_cohort:
+          anyOf:
+            - $ref: "#/components/schemas/ExtractionCohort"
+            - type: "null"
+        linked_posting_count:
+          type: integer
+          minimum: 0
+        missing_published_at_count:
+          type: integer
+          minimum: 0
+        published_at_coverage:
+          type: number
+          minimum: 0
+          maximum: 1
+        source_mix_overlap:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 两窗口来源占比分布的直方图交集，1 表示完全一致
+        baseline:
+          $ref: "#/components/schemas/EvolutionWindowDiagnostics"
+        current:
+          $ref: "#/components/schemas/EvolutionWindowDiagnostics"
 
     ApproveEvolutionRequest:
       type: object
+      additionalProperties: false
       required: [reviewer, approved_change_ids, rejected_change_ids]
       properties:
         reviewer:
           type: string
+          minLength: 1
+          maxLength: 200
         approved_change_ids:
           type: array
+          uniqueItems: true
+          maxItems: 1000
           items:
             type: string
+            minLength: 1
+            maxLength: 64
         rejected_change_ids:
           type: array
+          uniqueItems: true
+          maxItems: 1000
           items:
             type: string
+            minLength: 1
+            maxLength: 64
         review_note:
-          type: string
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 10000
 
     Skill:
       type: object
@@ -7784,7 +8234,26 @@ components:
           properties:
             data:
               type: object
-              required: [job_id, job_name, baseline_window, current_window, changes, status]
+              required:
+                - evolution_id
+                - job_id
+                - job_name
+                - base_job_version
+                - analysis_version
+                - baseline_window
+                - current_window
+                - baseline_posting_count
+                - current_posting_count
+                - skills_evaluated
+                - change_count
+                - readiness
+                - changes
+                - status
+                - applied_job_version
+                - reviewer
+                - review_note
+                - created_at
+                - approved_at
               properties:
                 evolution_id:
                   type: string
@@ -7792,16 +8261,49 @@ components:
                   type: string
                 job_name:
                   type: string
+                base_job_version:
+                  type: integer
+                  minimum: 1
+                analysis_version:
+                  type: string
                 baseline_window:
                   $ref: "#/components/schemas/TimeWindow"
                 current_window:
                   $ref: "#/components/schemas/TimeWindow"
+                baseline_posting_count:
+                  type: integer
+                  minimum: 0
+                current_posting_count:
+                  type: integer
+                  minimum: 0
+                skills_evaluated:
+                  type: integer
+                  minimum: 0
+                change_count:
+                  type: integer
+                  minimum: 0
+                readiness:
+                  $ref: "#/components/schemas/EvolutionReadiness"
                 changes:
                   type: array
                   items:
                     $ref: "#/components/schemas/EvolutionChange"
                 status:
-                  $ref: "#/components/schemas/ReviewStatus"
+                  type: string
+                  enum: [no_change, needs_review, approved, rejected]
+                applied_job_version:
+                  type: [integer, "null"]
+                  minimum: 1
+                reviewer:
+                  type: [string, "null"]
+                review_note:
+                  type: [string, "null"]
+                created_at:
+                  type: [string, "null"]
+                  format: date-time
+                approved_at:
+                  type: [string, "null"]
+                  format: date-time
 
     ApproveEvolutionResponse:
       allOf:
@@ -7810,14 +8312,22 @@ components:
           properties:
             data:
               type: object
-              required: [evolution_id, status, applied_job_version]
+              required:
+                - evolution_id
+                - status
+                - applied_job_version
+                - idempotent_replay
               properties:
                 evolution_id:
                   type: string
                 status:
-                  $ref: "#/components/schemas/ReviewStatus"
+                  type: string
+                  enum: [approved, rejected]
                 applied_job_version:
-                  type: integer
+                  type: [integer, "null"]
+                  minimum: 1
+                idempotent_replay:
+                  type: boolean
 
     PanoramaOverviewResponse:
       allOf:

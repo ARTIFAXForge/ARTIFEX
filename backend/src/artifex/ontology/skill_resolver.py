@@ -102,6 +102,17 @@ _ABILITY_TRAIT_SUFFIXES = (
     "执行",
     "抗压",
 )
+_CONTEXTUAL_ABILITY_SUFFIXES = (
+    "分析",
+    "建模",
+    "服务",
+    "调试",
+    "关注",
+    "开拓",
+    "排查",
+    "设计",
+    "推广",
+)
 _SAFE_ALIAS_RULES = {
     "compact_exact",
     "alias_exact",
@@ -115,6 +126,7 @@ _STRONG_CANDIDATE_RULES = _SAFE_ALIAS_RULES | {
     "conjunction_exact",
     "acronym_exact",
     "function_word_exact",
+    "contextual_wrapper_exact",
 }
 _STATUS_PRIORITY = {
     "published": 4,
@@ -719,6 +731,31 @@ def _strip_ability(value: str) -> str:
     return compact[:-2] if compact.endswith("能力") and len(compact) > 2 else compact
 
 
+def _strip_contextual_wrapper(value: str) -> str:
+    """Return a narrow wrapper-free key that still requires JD context.
+
+    These forms are not unconditional aliases.  They only create a strong
+    candidate; ``_decide_pair`` still requires matching category, field and
+    sense evidence before allowing an automatic merge.
+    """
+    compact = _compact_name(value)
+    if compact.endswith("能力") and len(compact) > 2:
+        base = compact[:-2]
+        if base.endswith(_CONTEXTUAL_ABILITY_SUFFIXES):
+            return base
+    for suffix, replacement in (
+        ("问题解决法", ""),
+        ("仿真分析", "仿真"),
+        ("文件处理", "文件"),
+    ):
+        if not compact.endswith(suffix):
+            continue
+        base = compact[: -len(suffix)] + replacement
+        if len(base) >= 2:
+            return base
+    return compact
+
+
 def _outer_parenthetical(value: str) -> str:
     return _compact_name(_PAREN_BLOCK.sub("", normalize_ontology_name(value)))
 
@@ -883,6 +920,12 @@ def _name_rules(
         and left_compact != right_compact
     ):
         rules.add("ability_exact")
+    if (
+        _strip_contextual_wrapper(left)
+        and _strip_contextual_wrapper(left) == _strip_contextual_wrapper(right)
+        and left_compact != right_compact
+    ):
+        rules.add("contextual_wrapper_exact")
 
     left_inner = _parenthetical_values(left)
     right_inner = _parenthetical_values(right)
@@ -954,6 +997,7 @@ def _candidate_keys(profile: SkillProfile) -> dict[str, str]:
         "reverse": compact[::-1],
         "vendor": _strip_vendor(value),
         "ability": _strip_ability(value),
+        "contextual_wrapper": _strip_contextual_wrapper(value),
         "outer": _outer_parenthetical(value),
         "parenthetical_inner": parenthetical_inner,
         "acronym": _acronym(value) or compact,
@@ -1026,6 +1070,7 @@ def _generate_candidates(
             "compact",
             "vendor",
             "ability",
+            "contextual_wrapper",
             "outer",
             "parenthetical_inner",
             "acronym",
@@ -1282,6 +1327,7 @@ def _build_features(
         ("acronym_exact", 0.92),
         ("function_word_exact", 0.90),
         ("ability_exact", 0.88),
+        ("contextual_wrapper_exact", 0.93),
     ):
         if rule in rules:
             prior = max(prior, value)
@@ -1387,6 +1433,40 @@ def _decide_pair(
             max(features.score, 0.96),
             "explicit_alias_form",
         )
+    elif "contextual_wrapper_exact" in rules:
+        if features.category_score == 0.0:
+            relation, confidence, reason = (
+                SkillRelation.DIFFERENT,
+                0.95,
+                "typed_contextual_wrapper_conflict",
+            )
+        elif (
+            features.field_score >= 0.99
+            and features.context_score >= 0.90
+            and features.sense_score >= 0.85
+            and min(
+                features.left_sense_coverage,
+                features.right_sense_coverage,
+            )
+            >= 0.80
+        ):
+            relation, confidence, reason = (
+                SkillRelation.EXACT,
+                max(features.score, 0.93),
+                "contextual_wrapper_with_aligned_sense",
+            )
+        elif any(value.startswith("scope:") for value in blockers):
+            relation, confidence, reason = (
+                SkillRelation.RELATED,
+                0.92,
+                "contextual_wrapper_without_aligned_sense",
+            )
+        else:
+            relation, confidence, reason = (
+                SkillRelation.ABSTAIN,
+                0.84,
+                "contextual_wrapper_without_aligned_sense",
+            )
     elif any(value.startswith("scope:") for value in blockers):
         relation, confidence, reason = SkillRelation.RELATED, 0.95, "scope_modifier"
     elif "vendor_ambiguous" in rules:

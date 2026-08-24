@@ -729,6 +729,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/jobs/{job_id}/extraction/revisions",
         "/api/v1/jobs/{job_id}/extraction/revisions/{revision_no}",
         "/api/v1/jobs/{job_id}/extraction/revisions/{revision_no}/restore",
+        "/api/v1/jobs/{job_id}/quality-reasons",
         "/api/v1/jobs/{job_id}/unarchive",
         "/api/v1/learning-paths",
         "/api/v1/learning-paths/{learning_path_id}",

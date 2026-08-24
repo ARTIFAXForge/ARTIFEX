@@ -1,0 +1,93 @@
+{
+  "configuration": {
+    "repeats": 7,
+    "skills_per_posting": 8,
+    "warmups": 2
+  },
+  "detector": [
+    {
+      "maximum_ms": 0.211,
+      "operations_per_second": 506649.8,
+      "p50_ms": 0.197,
+      "p95_ms": 0.208,
+      "peak_mib": 0.042,
+      "postings_per_window": 10000,
+      "skill_count": 100
+    },
+    {
+      "maximum_ms": 2.049,
+      "operations_per_second": 506639.0,
+      "p50_ms": 1.974,
+      "p95_ms": 2.032,
+      "peak_mib": 0.384,
+      "postings_per_window": 10000,
+      "skill_count": 1000
+    },
+    {
+      "maximum_ms": 21.088,
+      "operations_per_second": 477254.8,
+      "p50_ms": 20.953,
+      "p95_ms": 21.083,
+      "peak_mib": 5.032,
+      "postings_per_window": 10000,
+      "skill_count": 10000
+    }
+  ],
+  "environment": {
+    "machine": "arm64",
+    "platform": "macOS-27.0-arm64-arm-64bit",
+    "python": "3.12.13"
+  },
+  "gates": {
+    "detector_10000_p95_ms": {
+      "actual": 21.083,
+      "limit": 500.0,
+      "passed": true
+    },
+    "window_10000_p95_ms": {
+      "actual": 85.79,
+      "limit": 1500.0,
+      "passed": true
+    },
+    "window_10000_peak_mib": {
+      "actual": 12.396,
+      "limit": 256.0,
+      "passed": true
+    }
+  },
+  "passed": true,
+  "report_version": "job-evolution-performance/1.0",
+  "scope": "pure in-memory window policy and detector; excludes SQL/network",
+  "window_pipeline": [
+    {
+      "evidence_rows": 480,
+      "maximum_ms": 0.22,
+      "operations_per_second": 2288886.0,
+      "p50_ms": 0.21,
+      "p95_ms": 0.218,
+      "peak_mib": 0.092,
+      "postings_per_window": 30,
+      "unique_skills": 80
+    },
+    {
+      "evidence_rows": 16000,
+      "maximum_ms": 7.503,
+      "operations_per_second": 2176439.0,
+      "p50_ms": 7.351,
+      "p95_ms": 7.467,
+      "peak_mib": 2.344,
+      "postings_per_window": 1000,
+      "unique_skills": 80
+    },
+    {
+      "evidence_rows": 160000,
+      "maximum_ms": 85.839,
+      "operations_per_second": 1880189.8,
+      "p50_ms": 85.098,
+      "p95_ms": 85.79,
+      "peak_mib": 12.396,
+      "postings_per_window": 10000,
+      "unique_skills": 80
+    }
+  ]
+}

@@ -1,15 +1,172 @@
-"""岗位能力演化分析的数据传输记录（ORM 与 API 之间的一层薄封装）。
-
-算法输出（:mod:`artifex.evolution.schema`）不含持久化所需的 id/状态字段；这里的
-记录携带 ``evolution_id`` / ``change_id`` 等持久化标识与审批状态，由仓储
-(``storage.postgres.evolution``) 落库并读回。
-"""
+"""岗位能力演化服务与 PostgreSQL 仓储之间的稳定数据结构。"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from hashlib import sha256
+import json
+from typing import Any
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class ExtractionCohort:
+    """会影响抽取语义的版本集合；内容指纹不属于 cohort。"""
+
+    model_name: str
+    prompt_version: str
+    schema_version: str
+    normalizer_version: str | None
+
+    @property
+    def key(self) -> str:
+        return "\x1f".join(
+            (
+                self.model_name,
+                self.prompt_version,
+                self.schema_version,
+                self.normalizer_version or "",
+            )
+        )
+
+    def to_dict(self) -> dict[str, str | None]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowPosting:
+    """某时间窗口内、由一个岗位版本引用的一条原始 JD。"""
+
+    raw_posting_id: str
+    job_version_id: str
+    content_hash: str
+    source_id: str
+    published_at: datetime
+    collected_at: datetime
+    cohort: ExtractionCohort | None
+
+
+@dataclass(frozen=True, slots=True)
+class CohortCount:
+    cohort: ExtractionCohort
+    posting_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "cohort": self.cohort.to_dict(),
+            "posting_count": self.posting_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SourceCount:
+    source_id: str
+    posting_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowDiagnostics:
+    """单个窗口从关联原始 JD 到最终统计样本的逐层计数。"""
+
+    raw_posting_count: int = 0
+    deduplicated_posting_count: int = 0
+    selected_posting_count: int = 0
+    duplicate_posting_count: int = 0
+    missing_extraction_count: int = 0
+    grounded_posting_count: int = 0
+    cohort_counts: tuple[CohortCount, ...] = ()
+    source_counts: tuple[SourceCount, ...] = ()
+
+    @property
+    def selected_cohort_coverage(self) -> float:
+        if self.deduplicated_posting_count == 0:
+            return 0.0
+        return self.selected_posting_count / self.deduplicated_posting_count
+
+    @property
+    def grounded_posting_share(self) -> float:
+        if self.selected_posting_count == 0:
+            return 0.0
+        return self.grounded_posting_count / self.selected_posting_count
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "raw_posting_count": self.raw_posting_count,
+            "deduplicated_posting_count": self.deduplicated_posting_count,
+            "selected_posting_count": self.selected_posting_count,
+            "duplicate_posting_count": self.duplicate_posting_count,
+            "missing_extraction_count": self.missing_extraction_count,
+            "grounded_posting_count": self.grounded_posting_count,
+            "selected_cohort_coverage": round(
+                self.selected_cohort_coverage,
+                4,
+            ),
+            "grounded_posting_share": round(self.grounded_posting_share, 4),
+            "cohort_counts": [item.to_dict() for item in self.cohort_counts],
+            "source_counts": [item.to_dict() for item in self.source_counts],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class EvolutionReadiness:
+    """一次分析是否足以形成可供人工复核的岗位变化结论。"""
+
+    ready: bool
+    reason_codes: tuple[str, ...]
+    selected_cohort: ExtractionCohort | None
+    baseline: WindowDiagnostics
+    current: WindowDiagnostics
+    linked_posting_count: int
+    missing_published_at_count: int
+
+    @property
+    def source_mix_overlap(self) -> float:
+        """两个窗口来源占比分布的直方图交集，1 表示完全一致。"""
+        baseline_total = self.baseline.selected_posting_count
+        current_total = self.current.selected_posting_count
+        if baseline_total == 0 or current_total == 0:
+            return 0.0
+        baseline = {
+            item.source_id: item.posting_count / baseline_total
+            for item in self.baseline.source_counts
+        }
+        current = {
+            item.source_id: item.posting_count / current_total
+            for item in self.current.source_counts
+        }
+        return sum(
+            min(baseline.get(source_id, 0.0), current.get(source_id, 0.0))
+            for source_id in baseline.keys() | current.keys()
+        )
+
+    @property
+    def published_at_coverage(self) -> float:
+        if self.linked_posting_count == 0:
+            return 0.0
+        return (
+            self.linked_posting_count - self.missing_published_at_count
+        ) / self.linked_posting_count
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ready": self.ready,
+            "reason_codes": list(self.reason_codes),
+            "selected_cohort": (
+                self.selected_cohort.to_dict()
+                if self.selected_cohort is not None
+                else None
+            ),
+            "linked_posting_count": self.linked_posting_count,
+            "missing_published_at_count": self.missing_published_at_count,
+            "published_at_coverage": round(self.published_at_coverage, 4),
+            "source_mix_overlap": round(self.source_mix_overlap, 4),
+            "baseline": self.baseline.to_dict(),
+            "current": self.current.to_dict(),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +178,7 @@ class EvolutionChangeRecord:
     confidence: Decimal
     summary: str
     evidence_ids: tuple[str, ...]
+    source_posting_ids: tuple[str, ...]
     early_count: int
     recent_count: int
     early_share: Decimal
@@ -35,6 +193,7 @@ class EvolutionRunRecord:
     workspace_id: str
     job_id: str
     job_name: str
+    base_job_version: int
     source_ids: tuple[str, ...]
     baseline_start: date
     baseline_end: date
@@ -42,6 +201,9 @@ class EvolutionRunRecord:
     current_end: date
     confidence_min: Decimal
     status: str
+    analysis_version: str
+    input_digest: str
+    readiness: dict[str, Any]
     baseline_posting_count: int
     current_posting_count: int
     skills_evaluated: int
@@ -51,12 +213,20 @@ class EvolutionRunRecord:
     review_note: str | None
     created_at: datetime | None
     approved_at: datetime | None = None
+    approval_digest: str | None = None
     changes: tuple[EvolutionChangeRecord, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True, slots=True)
+class EvolutionApprovalResult:
+    status: str
+    applied_job_version: int | None
+    idempotent_replay: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class JobSkillWindowRecord:
-    """一个既有岗位在"基准 vs 当前"两个时间窗口内的技能需求时序原始数据。"""
+    """既有岗位在基准/当前窗口内，经质量守卫后的技能统计。"""
 
     job_id: str
     name: str
@@ -66,12 +236,45 @@ class JobSkillWindowRecord:
     current_counts: dict[str, int]
     current_total: int
     skill_names: dict[str, str]
-    baseline_evidence: dict[str, list[str]] = field(default_factory=dict)
-    current_evidence: dict[str, list[str]] = field(default_factory=dict)
+    baseline_evidence_ids: dict[str, list[str]] = field(default_factory=dict)
+    current_evidence_ids: dict[str, list[str]] = field(default_factory=dict)
+    baseline_source_posting_ids: dict[str, list[str]] = field(default_factory=dict)
+    current_source_posting_ids: dict[str, list[str]] = field(default_factory=dict)
+    readiness: EvolutionReadiness | None = None
+    selected_content_hashes: tuple[str, ...] = ()
+
+    def snapshot_digest(self) -> str:
+        """返回决定算法输出的、顺序稳定的输入摘要。"""
+        payload = {
+            "job_id": self.job_id,
+            "baseline_counts": self.baseline_counts,
+            "baseline_total": self.baseline_total,
+            "current_counts": self.current_counts,
+            "current_total": self.current_total,
+            "skill_names": self.skill_names,
+            "baseline_evidence_ids": self.baseline_evidence_ids,
+            "current_evidence_ids": self.current_evidence_ids,
+            "readiness": self.readiness.to_dict() if self.readiness else None,
+            "selected_content_hashes": self.selected_content_hashes,
+        }
+        encoded = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return sha256(encoded).hexdigest()
 
 
 __all__ = [
+    "CohortCount",
+    "EvolutionApprovalResult",
     "EvolutionChangeRecord",
+    "EvolutionReadiness",
     "EvolutionRunRecord",
+    "ExtractionCohort",
     "JobSkillWindowRecord",
+    "SourceCount",
+    "WindowDiagnostics",
+    "WindowPosting",
 ]

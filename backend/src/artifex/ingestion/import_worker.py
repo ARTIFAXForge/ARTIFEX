@@ -26,6 +26,7 @@ from artifex.extraction import (
     JobExtractionOutcome,
     JobExtractionResult,
     JobPostingExtractor,
+    NORMALIZER_VERSION,
     build_extraction_fingerprint,
 )
 from artifex.extraction.revisions import payload_from_job_extraction
@@ -923,7 +924,7 @@ class ImportWorker:
             base_revision_id=item.base_revision_id,
             source_revision_id=item.cleaned_posting_id,
             source_content_digest=item.content_hash,
-            normalizer_version="extraction-normalizer/1.0",
+            normalizer_version=NORMALIZER_VERSION,
             status=ExtractionStatus.SUCCEEDED.value,
             parsed_result=extraction.result.model_dump(mode="json"),
             raw_response=extraction.raw_response,

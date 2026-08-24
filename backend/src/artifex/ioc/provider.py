@@ -678,8 +678,9 @@ class AppProvider(Provider):
     def provide_job_evolution_repository(
         self,
         session: AsyncSession,
+        outbox_repository: OutboxRepository,
     ) -> JobEvolutionRepository:
-        return JobEvolutionRepository(session)
+        return JobEvolutionRepository(session, outbox_repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_job_evolution_service(

@@ -1,4 +1,9 @@
-import type { JobQualityScores } from '../jobs/api.ts'
+import type {
+  JobLevel,
+  JobQualityScoreStatus,
+  JobQualityScores,
+  ReviewStatus,
+} from '../jobs/api.ts'
 
 export type EvidenceQualityStatus =
   | 'reliable'
@@ -203,9 +208,19 @@ export type EvidenceQualityPolicy = {
   threshold_interpretation: string
 }
 
+export type EvidenceQualityJobContext = {
+  field: string
+  field_name: string | null
+  level: JobLevel
+  status: ReviewStatus
+  published_at: string | null
+  updated_at: string | null
+}
+
 export type EvidenceQualityReport = {
   report_mode?: 'server_audit' | 'job_detail_fallback'
   jd_quality?: JobQualityScores | null
+  job_context?: EvidenceQualityJobContext
   job_id: string
   job_version_id: string
   job_name: string
@@ -220,4 +235,71 @@ export type EvidenceQualityReport = {
   sources: EvidenceQualitySource[]
   findings: EvidenceQualityFinding[]
   policy: EvidenceQualityPolicy
+}
+
+export type JobQualityReasonDimensionKey =
+  | 'data_record'
+  | 'content_quality'
+  | 'extraction_evidence'
+  | 'temporal'
+  | 'content_independence'
+
+export type JobQualityReasonSeverity = 'info' | 'minor' | 'major' | 'critical'
+export type JobQualityReasonSource = 'rule' | 'llm' | 'status_classifier' | 'human'
+
+export type JobQualityReasonEvidence = {
+  text: string
+}
+
+export type JobQualityReasonFinding = {
+  finding_id: string
+  severity: JobQualityReasonSeverity
+  detail: string
+  remediation: string | null
+  source: JobQualityReasonSource
+  evidence_count: number
+  evidence_available: boolean
+  evidence: JobQualityReasonEvidence[]
+}
+
+export type JobQualityReasonSubscore = {
+  key: string
+  label: string
+  score: number | null
+  weight: number
+}
+
+export type JobQualityReasonDimensionSummary = {
+  key: JobQualityReasonDimensionKey
+  label: string
+  score: number | null
+  weight: number
+  summary: string
+  finding_count: number
+  highest_severity: JobQualityReasonSeverity | null
+}
+
+export type JobQualityReasonDimensionDetail = {
+  key: JobQualityReasonDimensionKey
+  label: string
+  score: number | null
+  weight: number
+  summary: string
+  subscores: JobQualityReasonSubscore[]
+  findings: JobQualityReasonFinding[]
+  offset: number
+  limit: number
+  has_more: boolean
+}
+
+export type JobQualityReasons = {
+  available: boolean
+  evaluation_id: string | null
+  job_version_id: string
+  rubric_version: 'jd_comprehensive_rubric_v3.0' | null
+  score_as_of: string | null
+  score_status: JobQualityScoreStatus
+  dimensions: JobQualityReasonDimensionSummary[]
+  selected_dimension: JobQualityReasonDimensionKey | null
+  detail: JobQualityReasonDimensionDetail | null
 }

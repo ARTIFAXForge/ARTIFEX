@@ -9,6 +9,7 @@ import type {
   EvidenceQualityReport,
   EvidenceRequirementType,
   EvidenceTrustLevel,
+  JobQualityReasonDimensionKey,
 } from './types'
 import type { JobQualityMissingDimension, JobQualityScores } from '../jobs/api.ts'
 
@@ -121,6 +122,7 @@ export type JdQualityDimensionKey =
 
 export type JdQualityDimensionPresentation = {
   key: JdQualityDimensionKey
+  reasonKey: JobQualityReasonDimensionKey
   label: string
   weight: string
   description: string
@@ -160,36 +162,42 @@ export const jdQualityMissingDimensionLabels: Record<
 
 const jdQualityDimensions: Array<{
   key: JdQualityDimensionKey
+  reasonKey: JobQualityReasonDimensionKey
   label: string
   weight: string
   description: string
 }> = [
   {
     key: 'data_record_score',
+    reasonKey: 'data_record',
     label: '数据记录',
     weight: '20%',
     description: '来源元数据、时间版本、可复现性与谱系完整度。',
   },
   {
     key: 'content_quality_score',
+    reasonKey: 'content_quality',
     label: '内容质量',
     weight: '30%',
     description: 'JD 内容完整性、具体性、一致性与可抽取性。',
   },
   {
     key: 'extraction_evidence_score',
+    reasonKey: 'extraction_evidence',
     label: '抽取与证据',
     weight: '20%',
     description: '结构化抽取结果、证据引用与业务约束的一致性。',
   },
   {
     key: 'temporal_score',
+    reasonKey: 'temporal',
     label: '时效性',
     weight: '15%',
     description: '采集时滞、发布时间衰减与岗位状态观察。',
   },
   {
     key: 'content_independence_score',
+    reasonKey: 'content_independence',
     label: '内容独立性',
     weight: '15%',
     description: '跨语料比较后的来源独立性与内容派生风险。',

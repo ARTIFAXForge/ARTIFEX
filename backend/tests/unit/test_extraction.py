@@ -257,7 +257,7 @@ def test_extractor_version_invalidates_existing_fingerprint() -> None:
         "schema_version": "1.3.0",
     }
 
-    assert EXTRACTOR_VERSION == "llm-job-extractor/1.4.0"
+    assert EXTRACTOR_VERSION == "llm-job-extractor/1.5.0"
     assert build_extraction_fingerprint(
         **inputs,
         extractor_version=EXTRACTOR_VERSION,
@@ -711,6 +711,15 @@ def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
         ("增强", "增强"),
         ("能力强", "能力强"),
         ("有氧能力", "有氧能力"),
+        ("Python编程", "Python"),
+        ("C/C++编程", "C/C++"),
+        ("PMP认证", "PMP"),
+        ("5Why分析", "5Why"),
+        ("机械工程专业知识", "机械工程"),
+        ("人工智能知识", "人工智能"),
+        ("Machine Learning知识", "Machine Learning"),
+        ("面向对象编程", "面向对象编程"),
+        ("行业知识", "行业知识"),
     ],
 )
 def test_canonicalize_extracted_skill_name(

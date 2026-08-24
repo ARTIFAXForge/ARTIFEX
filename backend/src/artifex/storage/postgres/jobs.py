@@ -21,12 +21,14 @@ from artifex.models.job import (
     JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
+    JobVersionSource,
 )
 from artifex.models.graph_projection import (
     GraphProjectionState,
     GraphProjectionStatus,
 )
 from artifex.models.occupation_field import OccupationField
+from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
@@ -34,6 +36,37 @@ from artifex.storage.postgres.workspace_scope import get_workspace_scope
 _LOCK_JOB_ID = text(
     "SELECT pg_advisory_xact_lock(hashtextextended('job-id:' || :job_id, 0))"
 )
+
+
+def _display_published_at_expression():
+    """Return the JD publication date exposed by the jobs read model.
+
+    Imported jobs have a source publication date on ``raw_job_postings``.
+    ``job_versions.published_at`` is the internal version-publication time, so
+    it must remain separate from the date shown to users.
+    """
+
+    source_published_at = (
+        select(func.max(RawJobPosting.published_at))
+        .select_from(JobVersionSource)
+        .join(
+            RawJobPosting,
+            RawJobPosting.raw_posting_id == JobVersionSource.raw_posting_id,
+        )
+        .where(JobVersionSource.job_version_id == JobVersion.job_version_id)
+        .correlate(JobVersion)
+        .scalar_subquery()
+    )
+    source_exists = (
+        select(JobVersionSource.raw_posting_id)
+        .where(JobVersionSource.job_version_id == JobVersion.job_version_id)
+        .correlate(JobVersion)
+        .exists()
+    )
+    return case(
+        (source_exists, source_published_at),
+        else_=JobVersion.published_at,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,12 +81,14 @@ class JobSummaryRow:
     updated_at: object | None
     job_number: str = ""
     note: str | None = None
+    published_at: object | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class JobDetailRow:
     job: Job
     version: JobVersion
+    published_at: object | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +168,11 @@ class JobRepository:
         version_filter = JobVersion.version == Job.current_version
 
         stmt_base = (
-            select(Job, JobVersion)
+            select(
+                Job,
+                JobVersion,
+                _display_published_at_expression().label("published_at"),
+            )
             .join(JobVersion, version_join)
             .where(version_filter, *filters)
         )
@@ -150,7 +189,7 @@ class JobRepository:
         )
 
         rows: list[JobSummaryRow] = []
-        for job, version in result.all():
+        for job, version, published_at in result.all():
             rows.append(
                 JobSummaryRow(
                     job_id=job.job_id,
@@ -163,6 +202,7 @@ class JobRepository:
                     status=job.status,
                     confidence=float(version.confidence),
                     updated_at=job.updated_at,
+                    published_at=published_at,
                 )
             )
 
@@ -560,8 +600,12 @@ class JobRepository:
         row = result.first()
         if row is None:
             return None
-        job, version = row
-        return JobDetailRow(job=job, version=version)
+        job, version, *values = row
+        return JobDetailRow(
+            job=job,
+            version=version,
+            published_at=values[0] if values else None,
+        )
 
     async def get_published_version_detail(
         self,
@@ -582,8 +626,12 @@ class JobRepository:
         row = (await self._session.execute(statement)).first()
         if row is None:
             return None
-        job, version = row
-        return JobDetailRow(job=job, version=version)
+        job, version, *values = row
+        return JobDetailRow(
+            job=job,
+            version=version,
+            published_at=values[0] if values else None,
+        )
 
     async def get_exact_version_detail(
         self,
@@ -604,8 +652,12 @@ class JobRepository:
         row = (await self._session.execute(statement)).first()
         if row is None:
             return None
-        job, version = row
-        return JobDetailRow(job=job, version=version)
+        job, version, *values = row
+        return JobDetailRow(
+            job=job,
+            version=version,
+            published_at=values[0] if values else None,
+        )
 
     @staticmethod
     def _version_detail_statement(*, include_context: bool):
@@ -622,7 +674,11 @@ class JobRepository:
                 )
             )
         return (
-            select(Job, JobVersion)
+            select(
+                Job,
+                JobVersion,
+                _display_published_at_expression().label("published_at"),
+            )
             .join(JobVersion, JobVersion.job_id == Job.job_id)
             .options(*options)
         )

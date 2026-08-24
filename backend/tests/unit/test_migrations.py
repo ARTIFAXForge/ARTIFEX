@@ -24,7 +24,7 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260823_0058"]
+    assert script.get_heads() == ["5cc2f6fc2da3"]
     assert set(script.get_revision("20260822_0056").down_revision) == {
         "20260822_0052",
         "20260822_0055",
@@ -639,6 +639,28 @@ def test_workspace_scope_downgrade_guard_runs_before_schema_changes() -> None:
         'op.drop_index("uq_jobs_concept_normalized_name"'
     )
     assert "不能降级 20260807_0023" in downgrade
+
+
+def test_job_evolution_hardening_backfills_safe_legacy_state() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260823_0057_harden_job_evolution.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert '"base_job_version"' in upgrade
+    assert "job.current_version" in upgrade
+    assert "legacy_run_missing_readiness" in upgrade
+    assert 'op.alter_column("job_evolution_runs", "readiness", nullable=False)' in upgrade
+    assert downgrade.index('"base_job_version"') > downgrade.index(
+        '"analysis_version"'
+    )
 
 
 def test_sso_identity_and_state_uniqueness_are_database_enforced() -> None:

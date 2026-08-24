@@ -10,6 +10,9 @@
 from artifex.evolution.pipeline import (
     ANALYSIS_VERSION,
     DEFAULT_EMERGENCE_SHARE,
+    DEFAULT_FALSE_DISCOVERY_RATE,
+    DEFAULT_MIN_SHARE_CHANGE,
+    DEFAULT_MIN_WINDOW_POSTINGS,
     DEFAULT_PRESENCE_SHARE,
     DEFAULT_Z_CRITICAL,
     diff_skill_profile,
@@ -20,15 +23,16 @@ from artifex.evolution.schema import (
     SkillChange,
     SkillShare,
 )
-from artifex.evolution.service import JobEvolutionService
 
 __all__ = [
     "ANALYSIS_VERSION",
     "DEFAULT_EMERGENCE_SHARE",
+    "DEFAULT_FALSE_DISCOVERY_RATE",
+    "DEFAULT_MIN_SHARE_CHANGE",
+    "DEFAULT_MIN_WINDOW_POSTINGS",
     "DEFAULT_PRESENCE_SHARE",
     "DEFAULT_Z_CRITICAL",
     "EvolutionAnalysisResult",
-    "JobEvolutionService",
     "JobSkillTimeline",
     "SkillChange",
     "SkillShare",

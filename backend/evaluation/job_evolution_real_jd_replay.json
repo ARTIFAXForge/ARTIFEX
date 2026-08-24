@@ -1,0 +1,2250 @@
+{
+  "aggregate": {
+    "added_skill_occurrences": 63,
+    "after_evidence_coverage": 1.0,
+    "after_skill_occurrences": 140,
+    "before_evidence_coverage": 1.0,
+    "before_skill_occurrences": 143,
+    "exact_skill_set_agreement_count": 0,
+    "example_count": 10,
+    "field_drift_count": 1,
+    "guarded_detector_change_count": 0,
+    "job_name_drift_count": 6,
+    "level_drift_count": 2,
+    "mean_skill_jaccard": 0.3957,
+    "median_skill_jaccard": 0.2732,
+    "removed_skill_occurrences": 66,
+    "shared_skill_occurrences": 77
+  },
+  "corpus_aggregate": {
+    "added_skill_occurrences": 163,
+    "after_evidence_coverage": 1.0,
+    "after_skill_occurrences": 305,
+    "before_evidence_coverage": 1.0,
+    "before_skill_occurrences": 348,
+    "exact_skill_set_agreement_count": 0,
+    "example_count": 29,
+    "field_drift_count": 3,
+    "guarded_detector_change_count": 0,
+    "job_name_drift_count": 12,
+    "level_drift_count": 5,
+    "mean_skill_jaccard": 0.2493,
+    "median_skill_jaccard": 0.2105,
+    "removed_skill_occurrences": 206,
+    "shared_skill_occurrences": 142
+  },
+  "corpus_selection": {
+    "content_hash_digest": "812d77511a7466d3729ad7080bdd3ccba68e751297acf5cde4d02a37550cf9bb",
+    "example_count": 29,
+    "method": "all exact-content cross-model pairs with curated outputs and matching prompt/schema/normalizer"
+  },
+  "database_snapshot": {
+    "job_version_sources": 169,
+    "job_versions": 169,
+    "maximum_sources_per_version": 1,
+    "minimum_sources_per_version": 1,
+    "missing_published_at": 181,
+    "raw_postings": 181,
+    "succeeded_extractions": 169,
+    "unique_content_hashes": 91
+  },
+  "detector": {
+    "analysis_version": "job-evolution/1.2",
+    "minimum_window_postings": 30
+  },
+  "evaluation_kind": "identical-content extraction stability replay",
+  "examples": [
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "d1ae0425a8e018ba8a4b88f8861497c3ee192952a08f013aa9886b86f465e503",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "artificial_intelligence",
+        "before": "artificial_intelligence"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "ai coding agent 技术研究与应用实习生",
+        "before": "ai coding agent 技术研究与应用实习生"
+      },
+      "level": {
+        "after": "intern",
+        "before": "intern"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "AI 应用开发",
+          "大模型应用",
+          "学习能力",
+          "开源贡献",
+          "技术写作",
+          "数据结构与算法",
+          "编程语言",
+          "计算机网络",
+          "软件工程实践"
+        ],
+        "added_count": 9,
+        "after_count": 14,
+        "after_evidence_coverage": {
+          "total": 14,
+          "with_evidence": 14
+        },
+        "before_count": 16,
+        "before_evidence_coverage": {
+          "total": 16,
+          "with_evidence": 16
+        },
+        "jaccard": 0.2,
+        "removed": [
+          "C++",
+          "Go",
+          "Java",
+          "Python",
+          "Rust",
+          "大语言模型",
+          "工程实践能力",
+          "快速学习能力",
+          "数据结构",
+          "算法",
+          "网络"
+        ],
+        "removed_count": 11,
+        "requirement_changes": [],
+        "shared_count": 5
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "【Ace顶尖实习生】AI coding agent技术研究与应用"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "5706e59239e60a9db52ff3309b36b84e9c7ba6407b127f4053c53cb52fddd006",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "hardware_electronics",
+        "before": "hardware_electronics"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "pcb layout主任工程师 (pcb layout staff engineer)",
+        "before": "pcb layout 主任工程师"
+      },
+      "level": {
+        "after": "expert",
+        "before": "senior"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "Gerber文件处理",
+          "IRDrop仿真分析",
+          "PCB堆叠设计",
+          "PCB布局设计",
+          "PCB生产工艺知识",
+          "存储器模组设计经验",
+          "服务器主板设计经验",
+          "电气工程",
+          "设计评审组织能力",
+          "跨团队沟通协作",
+          "问题解决能力",
+          "阻抗控制",
+          "高速接口设计"
+        ],
+        "added_count": 13,
+        "after_count": 21,
+        "after_evidence_coverage": {
+          "total": 21,
+          "with_evidence": 21
+        },
+        "before_count": 14,
+        "before_evidence_coverage": {
+          "total": 14,
+          "with_evidence": 14
+        },
+        "jaccard": 0.2963,
+        "removed": [
+          "Gerber文件",
+          "IRDrop仿真",
+          "PCB设计",
+          "工程变更管理",
+          "跨团队协作",
+          "问题分析能力"
+        ],
+        "removed_count": 6,
+        "requirement_changes": [],
+        "shared_count": 8
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "PCB Layout主任工程师-PCB Layout Staff Engineer(J17739)"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "35bb08676da89b7ad39894567e9184425ab5a1426fb0f9bac7348764fe3ba8fb",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "quality_management",
+        "before": "quality_management"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "供应商质量开发工程师(sqd engineer)",
+        "before": "供应商质量开发工程师"
+      },
+      "level": {
+        "after": "junior",
+        "before": "intermediate"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "8D问题解决法",
+          "有害物质风险评估",
+          "英语听说读写能力",
+          "跨部门沟通协调能力"
+        ],
+        "added_count": 4,
+        "after_count": 11,
+        "after_evidence_coverage": {
+          "total": 11,
+          "with_evidence": 11
+        },
+        "before_count": 15,
+        "before_evidence_coverage": {
+          "total": 15,
+          "with_evidence": 15
+        },
+        "jaccard": 0.3684,
+        "removed": [
+          "8D",
+          "化学",
+          "协调能力",
+          "微电子",
+          "材料",
+          "物理",
+          "英语",
+          "跨部门沟通"
+        ],
+        "removed_count": 8,
+        "requirement_changes": [],
+        "shared_count": 7
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "供应商质量开发工程师-SQD Engineer(J19573)"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "2e57d9d7f24e1c60580294190a0f4b529a76b160aeec10faee4072de8e5b16ba",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "content_operations",
+        "before": "content_operations"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "内容运营实习生(组织人事部文化组)",
+        "before": "内容运营实习生"
+      },
+      "level": {
+        "after": "intern",
+        "before": "intern"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "中文专业知识",
+          "图像设计",
+          "市场营销",
+          "排版设计",
+          "文案写作",
+          "新媒体账号运营",
+          "新闻传播专业知识",
+          "沟通协调能力",
+          "活动策划与执行",
+          "自媒体博主经验"
+        ],
+        "added_count": 10,
+        "after_count": 13,
+        "after_evidence_coverage": {
+          "total": 13,
+          "with_evidence": 13
+        },
+        "before_count": 10,
+        "before_evidence_coverage": {
+          "total": 10,
+          "with_evidence": 10
+        },
+        "jaccard": 0.15,
+        "removed": [
+          "内容运营",
+          "图片制作",
+          "审美",
+          "排版",
+          "文字功底",
+          "沟通能力",
+          "活动策划"
+        ],
+        "removed_count": 7,
+        "requirement_changes": [],
+        "shared_count": 3
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "内容运营实习生-组织人事部文化组"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "e93da8db479979696808b5c7f1e78bacbace8138e9e779c3c0060fb846717a8d",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "product_management",
+        "before": "product_management"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "商业产品经理",
+        "before": "商业产品经理"
+      },
+      "level": {
+        "after": "intern",
+        "before": "intern"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "客户需求洞察",
+          "市场调研分析"
+        ],
+        "added_count": 2,
+        "after_count": 15,
+        "after_evidence_coverage": {
+          "total": 15,
+          "with_evidence": 15
+        },
+        "before_count": 18,
+        "before_evidence_coverage": {
+          "total": 18,
+          "with_evidence": 18
+        },
+        "jaccard": 0.65,
+        "removed": [
+          "产品规划",
+          "建模",
+          "求知欲",
+          "洞察力",
+          "需求分析"
+        ],
+        "removed_count": 5,
+        "requirement_changes": [],
+        "shared_count": 13
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "北京-商业产品经理(J86221)"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "a456ddf27b78812b91eeb53e955425a03bcfc7aa8e526cc43ac2c09c33ff262e",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "mechanical_electrical_engineering",
+        "before": "manufacturing_production"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "厂务机械经理 (fo mech manager)",
+        "before": "厂务机械经理"
+      },
+      "level": {
+        "after": "senior",
+        "before": "senior"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "ESH制度管理",
+          "办公软件使用",
+          "厂务机械系统运维管理",
+          "暖通动力设施建厂与运维",
+          "芯片制造行业经验",
+          "英语沟通能力",
+          "跨部门沟通协作",
+          "预算编制"
+        ],
+        "added_count": 8,
+        "after_count": 13,
+        "after_evidence_coverage": {
+          "total": 13,
+          "with_evidence": 13
+        },
+        "before_count": 13,
+        "before_evidence_coverage": {
+          "total": 13,
+          "with_evidence": 13
+        },
+        "jaccard": 0.2381,
+        "removed": [
+          "Excel",
+          "PowerPoint",
+          "Word",
+          "合规管理",
+          "品质管理",
+          "暖通动力设施运维",
+          "机械系统运维",
+          "英文沟通"
+        ],
+        "removed_count": 8,
+        "requirement_changes": [],
+        "shared_count": 5
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "厂务机械经理-FO MECH Manager(J19275)"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "6d39a2aa6fa15accb66b31ad901913b882e001bc70b8c5fcd39ba1d2ab277bd0",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "procurement_supply_chain",
+        "before": "procurement_supply_chain"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "后道原材料采购经理",
+        "before": "后道原材料采购经理"
+      },
+      "level": {
+        "after": "senior",
+        "before": "senior"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "供应商管理",
+          "供应链风险管理",
+          "合同管理",
+          "团队管理",
+          "存储行业知识",
+          "电子行业采购经验",
+          "英语沟通能力",
+          "跨部门沟通协调",
+          "采购法律法规知识"
+        ],
+        "added_count": 9,
+        "after_count": 13,
+        "after_evidence_coverage": {
+          "total": 13,
+          "with_evidence": 13
+        },
+        "before_count": 8,
+        "before_evidence_coverage": {
+          "total": 8,
+          "with_evidence": 8
+        },
+        "jaccard": 0.2353,
+        "removed": [
+          "供应商开发",
+          "供应链管理",
+          "英语",
+          "跨部门沟通"
+        ],
+        "removed_count": 4,
+        "requirement_changes": [],
+        "shared_count": 4
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "后道原材料采购经理-Material Procurement Manager(J18653)"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "85c22c02ed652b85bf9f6477b5ef1c7ee417c96d72f6daa2b09cf67636a9dfcb",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "data_analytics",
+        "before": "data_analytics"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "商业分析实习生",
+        "before": "商业分析"
+      },
+      "level": {
+        "after": "intern",
+        "before": "intern"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "问题拆解与解决"
+        ],
+        "added_count": 1,
+        "after_count": 11,
+        "after_evidence_coverage": {
+          "total": 11,
+          "with_evidence": 11
+        },
+        "before_count": 12,
+        "before_evidence_coverage": {
+          "total": 12,
+          "with_evidence": 12
+        },
+        "jaccard": 0.7692,
+        "removed": [
+          "人际交往",
+          "问题解决"
+        ],
+        "removed_count": 2,
+        "requirement_changes": [],
+        "shared_count": 10
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "商业分析"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "0700f72aae85a22a07959ff74a71281e83192c25e0d8ca3d6628cf7da0142717",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "design_creative",
+        "before": "design_creative"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "技术美术",
+        "before": "技术美术"
+      },
+      "level": {
+        "after": "intern",
+        "before": "intern"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "DCC工具使用",
+          "沟通理解能力"
+        ],
+        "added_count": 2,
+        "after_count": 18,
+        "after_evidence_coverage": {
+          "total": 18,
+          "with_evidence": 18
+        },
+        "before_count": 18,
+        "before_evidence_coverage": {
+          "total": 18,
+          "with_evidence": 18
+        },
+        "jaccard": 0.8,
+        "removed": [
+          "沟通能力",
+          "美术工作流程设计"
+        ],
+        "removed_count": 2,
+        "requirement_changes": [
+          {
+            "after": "preferred",
+            "before": "required",
+            "skill": "3dsMax"
+          },
+          {
+            "after": "preferred",
+            "before": "required",
+            "skill": "Houdini"
+          },
+          {
+            "after": "preferred",
+            "before": "required",
+            "skill": "Maya"
+          }
+        ],
+        "shared_count": 16
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "技术美术"
+    },
+    {
+      "collected_at": {
+        "after": "2026-08-22T04:15:31.621400+00:00",
+        "before": "2026-08-22T03:57:01.094818+00:00"
+      },
+      "content_hash": "6c42987a6dbc81c1fca25ca70918313dbd7d1dcbed9d6bbaa65f354f3cf522cb",
+      "extraction": {
+        "after_model": "stealth/ox-alpha",
+        "before_model": "Qwen/Qwen3.5-35B-A3B",
+        "normalizer_version": "extraction-normalizer/1.0",
+        "prompt_version": "1.3.2",
+        "schema_version": "1.3.0"
+      },
+      "field": {
+        "after": "project_management",
+        "before": "project_management"
+      },
+      "guarded_detector_change_count": 0,
+      "job_name": {
+        "after": "项目管理专员(工厂建设)",
+        "before": "项目管理专员 (工厂建设)"
+      },
+      "level": {
+        "after": "intermediate",
+        "before": "intermediate"
+      },
+      "published_at": {
+        "after": null,
+        "before": null
+      },
+      "same_content": true,
+      "skills": {
+        "added": [
+          "业务建模能力",
+          "六西格玛黑带",
+          "半导体工厂建设业务流程知识",
+          "向上汇报",
+          "进度管控"
+        ],
+        "added_count": 5,
+        "after_count": 11,
+        "after_evidence_coverage": {
+          "total": 11,
+          "with_evidence": 11
+        },
+        "before_count": 19,
+        "before_evidence_coverage": {
+          "total": 19,
+          "with_evidence": 19
+        },
+        "jaccard": 0.25,
+        "removed": [
+          "Six Sigma黑带",
+          "业务建模",
+          "全生命周期管理",
+          "半导体制造",
+          "基建投资",
+          "工厂建设",
+          "时程管控",
+          "机械工程",
+          "汇报",
+          "流程优化",
+          "设备布局",
+          "试生产",
+          "资源配置"
+        ],
+        "removed_count": 13,
+        "requirement_changes": [
+          {
+            "after": "preferred",
+            "before": "required",
+            "skill": "工业工程"
+          }
+        ],
+        "shared_count": 6
+      },
+      "source": {
+        "after": "OfferIO JD XLSX sample 40 company 20260822",
+        "before": "OfferIO JD XLSX sample 40 20260822",
+        "license": null,
+        "source_type": "public_dataset",
+        "trust_level": "medium"
+      },
+      "title": "项目管理专员(工厂建设)-Project Management Specialist(Factory Construction)(J19898)"
+    }
+  ],
+  "limitations": [
+    "All selected raw postings have null published_at, so this replay does not measure labor-market change over time.",
+    "Each side contains one identical JD; skill-set differences measure extraction and normalization instability, not genuine requirement changes.",
+    "Exact canonical skill IDs remain sensitive to unresolved near-synonyms that have not been merged or aliased.",
+    "The database source is marked public_dataset with medium trust, while its license field is unset."
+  ],
+  "market_evolution_claim": false,
+  "normalization_ablation": {
+    "after": {
+      "added_skill_occurrences": 163,
+      "after_evidence_coverage": 1.0,
+      "after_skill_occurrences": 305,
+      "before_evidence_coverage": 1.0,
+      "before_skill_occurrences": 348,
+      "exact_skill_set_agreement_count": 0,
+      "example_count": 29,
+      "field_drift_count": 3,
+      "guarded_detector_change_count": 0,
+      "job_name_drift_count": 12,
+      "level_drift_count": 5,
+      "mean_skill_jaccard": 0.2493,
+      "median_skill_jaccard": 0.2105,
+      "removed_skill_occurrences": 206,
+      "shared_skill_occurrences": 142
+    },
+    "before": {
+      "added_skill_occurrences": 180,
+      "after_evidence_coverage": 1.0,
+      "after_skill_occurrences": 305,
+      "before_evidence_coverage": 1.0,
+      "before_skill_occurrences": 348,
+      "exact_skill_set_agreement_count": 0,
+      "example_count": 29,
+      "field_drift_count": 3,
+      "guarded_detector_change_count": 0,
+      "job_name_drift_count": 12,
+      "level_drift_count": 5,
+      "mean_skill_jaccard": 0.2178,
+      "median_skill_jaccard": 0.1667,
+      "removed_skill_occurrences": 223,
+      "shared_skill_occurrences": 125
+    },
+    "policy": "reviewed merge/alias plus deterministic concept wrappers when the unwrapped catalog concept already exists",
+    "robustness_split": {
+      "even_rank": {
+        "after": {
+          "added_skill_occurrences": 84,
+          "after_evidence_coverage": 1.0,
+          "after_skill_occurrences": 151,
+          "before_evidence_coverage": 1.0,
+          "before_skill_occurrences": 173,
+          "exact_skill_set_agreement_count": 0,
+          "example_count": 15,
+          "field_drift_count": 2,
+          "guarded_detector_change_count": 0,
+          "job_name_drift_count": 6,
+          "level_drift_count": 3,
+          "mean_skill_jaccard": 0.2213,
+          "median_skill_jaccard": 0.2143,
+          "removed_skill_occurrences": 106,
+          "shared_skill_occurrences": 67
+        },
+        "before": {
+          "added_skill_occurrences": 94,
+          "after_evidence_coverage": 1.0,
+          "after_skill_occurrences": 151,
+          "before_evidence_coverage": 1.0,
+          "before_skill_occurrences": 173,
+          "exact_skill_set_agreement_count": 0,
+          "example_count": 15,
+          "field_drift_count": 2,
+          "guarded_detector_change_count": 0,
+          "job_name_drift_count": 6,
+          "level_drift_count": 3,
+          "mean_skill_jaccard": 0.1837,
+          "median_skill_jaccard": 0.16,
+          "removed_skill_occurrences": 116,
+          "shared_skill_occurrences": 57
+        }
+      },
+      "note": "deterministic alternating-rank robustness split; not a blinded semantic gold set",
+      "odd_rank": {
+        "after": {
+          "added_skill_occurrences": 79,
+          "after_evidence_coverage": 1.0,
+          "after_skill_occurrences": 154,
+          "before_evidence_coverage": 1.0,
+          "before_skill_occurrences": 175,
+          "exact_skill_set_agreement_count": 0,
+          "example_count": 14,
+          "field_drift_count": 1,
+          "guarded_detector_change_count": 0,
+          "job_name_drift_count": 6,
+          "level_drift_count": 2,
+          "mean_skill_jaccard": 0.2794,
+          "median_skill_jaccard": 0.1935,
+          "removed_skill_occurrences": 100,
+          "shared_skill_occurrences": 75
+        },
+        "before": {
+          "added_skill_occurrences": 86,
+          "after_evidence_coverage": 1.0,
+          "after_skill_occurrences": 154,
+          "before_evidence_coverage": 1.0,
+          "before_skill_occurrences": 175,
+          "exact_skill_set_agreement_count": 0,
+          "example_count": 14,
+          "field_drift_count": 1,
+          "guarded_detector_change_count": 0,
+          "job_name_drift_count": 6,
+          "level_drift_count": 2,
+          "mean_skill_jaccard": 0.2542,
+          "median_skill_jaccard": 0.1716,
+          "removed_skill_occurrences": 107,
+          "shared_skill_occurrences": 68
+        }
+      }
+    }
+  },
+  "normalization_catalog_audit": {
+    "active_skill_count": 1054,
+    "affected_skill_count": 68,
+    "collision_group_count": 34,
+    "groups": [
+      {
+        "canonical_key": "5why",
+        "names": [
+          "5Why",
+          "5Why分析"
+        ]
+      },
+      {
+        "canonical_key": "ai工具",
+        "names": [
+          "AI工具",
+          "AI工具知识"
+        ]
+      },
+      {
+        "canonical_key": "c++",
+        "names": [
+          "C++",
+          "C++编程"
+        ]
+      },
+      {
+        "canonical_key": "c/c++",
+        "names": [
+          "C/C++",
+          "C/C++编程"
+        ]
+      },
+      {
+        "canonical_key": "go",
+        "names": [
+          "Go",
+          "Go编程"
+        ]
+      },
+      {
+        "canonical_key": "java",
+        "names": [
+          "Java",
+          "Java编程"
+        ]
+      },
+      {
+        "canonical_key": "pmp",
+        "names": [
+          "PMP",
+          "PMP认证"
+        ]
+      },
+      {
+        "canonical_key": "python",
+        "names": [
+          "Python",
+          "Python编程"
+        ]
+      },
+      {
+        "canonical_key": "smt贴片工艺",
+        "names": [
+          "SMT贴片工艺",
+          "SMT贴片工艺知识"
+        ]
+      },
+      {
+        "canonical_key": "人工智能",
+        "names": [
+          "人工智能",
+          "人工智能知识"
+        ]
+      },
+      {
+        "canonical_key": "供应链管理",
+        "names": [
+          "供应链管理",
+          "供应链管理知识"
+        ]
+      },
+      {
+        "canonical_key": "信息技术",
+        "names": [
+          "信息技术",
+          "信息技术知识"
+        ]
+      },
+      {
+        "canonical_key": "内容安全",
+        "names": [
+          "内容安全",
+          "内容安全知识"
+        ]
+      },
+      {
+        "canonical_key": "土木工程",
+        "names": [
+          "土木工程",
+          "土木工程专业知识"
+        ]
+      },
+      {
+        "canonical_key": "市场营销",
+        "names": [
+          "市场营销",
+          "市场营销专业知识"
+        ]
+      },
+      {
+        "canonical_key": "微电子",
+        "names": [
+          "微电子",
+          "微电子专业知识"
+        ]
+      },
+      {
+        "canonical_key": "搜索引擎规则",
+        "names": [
+          "搜索引擎规则",
+          "搜索引擎规则知识"
+        ]
+      },
+      {
+        "canonical_key": "操作系统",
+        "names": [
+          "操作系统",
+          "操作系统知识"
+        ]
+      },
+      {
+        "canonical_key": "机械工程",
+        "names": [
+          "机械工程",
+          "机械工程专业知识"
+        ]
+      },
+      {
+        "canonical_key": "生产管理",
+        "names": [
+          "生产管理",
+          "生产管理知识"
+        ]
+      },
+      {
+        "canonical_key": "生物化工",
+        "names": [
+          "生物化工",
+          "生物化工知识"
+        ]
+      },
+      {
+        "canonical_key": "生物技术",
+        "names": [
+          "生物技术",
+          "生物技术知识"
+        ]
+      },
+      {
+        "canonical_key": "电子商务",
+        "names": [
+          "电子商务",
+          "电子商务专业知识"
+        ]
+      },
+      {
+        "canonical_key": "电气及其自动化",
+        "names": [
+          "电气及其自动化",
+          "电气及其自动化专业知识"
+        ]
+      },
+      {
+        "canonical_key": "电气工程",
+        "names": [
+          "电气工程",
+          "电气工程专业知识"
+        ]
+      },
+      {
+        "canonical_key": "电气标准",
+        "names": [
+          "电气标准",
+          "电气标准知识"
+        ]
+      },
+      {
+        "canonical_key": "组织管理",
+        "names": [
+          "组织管理",
+          "组织管理知识"
+        ]
+      },
+      {
+        "canonical_key": "给排水",
+        "names": [
+          "给排水",
+          "给排水专业知识"
+        ]
+      },
+      {
+        "canonical_key": "统计学",
+        "names": [
+          "统计学",
+          "统计学知识"
+        ]
+      },
+      {
+        "canonical_key": "网络安全",
+        "names": [
+          "网络安全",
+          "网络安全知识"
+        ]
+      },
+      {
+        "canonical_key": "营销管理",
+        "names": [
+          "营销管理",
+          "营销管理知识"
+        ]
+      },
+      {
+        "canonical_key": "计算机网络",
+        "names": [
+          "计算机网络",
+          "计算机网络知识"
+        ]
+      },
+      {
+        "canonical_key": "设计理论",
+        "names": [
+          "设计理论",
+          "设计理论知识"
+        ]
+      },
+      {
+        "canonical_key": "资本市场政策法规",
+        "names": [
+          "资本市场政策法规",
+          "资本市场政策法规知识"
+        ]
+      }
+    ]
+  },
+  "report_version": "real-jd-replay/1.3",
+  "selection": {
+    "example_count": 10,
+    "hash_prefixes": [
+      "d1ae0425a8e0",
+      "5706e59239e6",
+      "35bb08676da8",
+      "2e57d9d7f24e",
+      "e93da8db4799",
+      "a456ddf27b78",
+      "6d39a2aa6fa1",
+      "85c22c02ed65",
+      "0700f72aae85",
+      "6c42987a6dbc"
+    ],
+    "method": "fixed field-stratified sample",
+    "random_seed": null
+  },
+  "skill_resolution_ablation": {
+    "corpus": {
+      "after": {
+        "added_skill_occurrences": 157,
+        "after_evidence_coverage": 1.0,
+        "after_skill_occurrences": 305,
+        "before_evidence_coverage": 1.0,
+        "before_skill_occurrences": 348,
+        "exact_skill_set_agreement_count": 0,
+        "example_count": 29,
+        "field_drift_count": 3,
+        "guarded_detector_change_count": 0,
+        "job_name_drift_count": 12,
+        "level_drift_count": 5,
+        "mean_skill_jaccard": 0.264,
+        "median_skill_jaccard": 0.2143,
+        "removed_skill_occurrences": 200,
+        "shared_skill_occurrences": 148
+      },
+      "before": {
+        "added_skill_occurrences": 163,
+        "after_evidence_coverage": 1.0,
+        "after_skill_occurrences": 305,
+        "before_evidence_coverage": 1.0,
+        "before_skill_occurrences": 348,
+        "exact_skill_set_agreement_count": 0,
+        "example_count": 29,
+        "field_drift_count": 3,
+        "guarded_detector_change_count": 0,
+        "job_name_drift_count": 12,
+        "level_drift_count": 5,
+        "mean_skill_jaccard": 0.2493,
+        "median_skill_jaccard": 0.2105,
+        "removed_skill_occurrences": 206,
+        "shared_skill_occurrences": 142
+      }
+    },
+    "examples": [
+      {
+        "after": {
+          "added": [
+            "AI 应用开发",
+            "大模型应用",
+            "学习能力",
+            "开源贡献",
+            "技术写作",
+            "数据结构与算法",
+            "编程语言",
+            "计算机网络",
+            "软件工程实践"
+          ],
+          "added_count": 9,
+          "after_count": 14,
+          "after_evidence_coverage": {
+            "total": 14,
+            "with_evidence": 14
+          },
+          "before_count": 16,
+          "before_evidence_coverage": {
+            "total": 16,
+            "with_evidence": 16
+          },
+          "jaccard": 0.2,
+          "removed": [
+            "C++",
+            "Go",
+            "Java",
+            "Python",
+            "Rust",
+            "大语言模型",
+            "工程实践能力",
+            "快速学习能力",
+            "数据结构",
+            "算法",
+            "网络"
+          ],
+          "removed_count": 11,
+          "requirement_changes": [],
+          "shared_count": 5
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "AI 应用开发",
+            "大模型应用",
+            "学习能力",
+            "开源贡献",
+            "技术写作",
+            "数据结构与算法",
+            "编程语言",
+            "计算机网络",
+            "软件工程实践"
+          ],
+          "added_count": 9,
+          "after_count": 14,
+          "after_evidence_coverage": {
+            "total": 14,
+            "with_evidence": 14
+          },
+          "before_count": 16,
+          "before_evidence_coverage": {
+            "total": 16,
+            "with_evidence": 16
+          },
+          "jaccard": 0.2,
+          "removed": [
+            "C++",
+            "Go",
+            "Java",
+            "Python",
+            "Rust",
+            "大语言模型",
+            "工程实践能力",
+            "快速学习能力",
+            "数据结构",
+            "算法",
+            "网络"
+          ],
+          "removed_count": 11,
+          "requirement_changes": [],
+          "shared_count": 5
+        },
+        "content_hash": "d1ae0425a8e018ba8a4b88f8861497c3ee192952a08f013aa9886b86f465e503",
+        "title": "【Ace顶尖实习生】AI coding agent技术研究与应用"
+      },
+      {
+        "after": {
+          "added": [
+            "PCB堆叠设计",
+            "PCB布局设计",
+            "PCB生产工艺知识",
+            "存储器模组设计经验",
+            "服务器主板设计经验",
+            "电气工程",
+            "设计评审组织能力",
+            "跨团队沟通协作",
+            "问题解决能力",
+            "阻抗控制",
+            "高速接口设计"
+          ],
+          "added_count": 11,
+          "after_count": 21,
+          "after_evidence_coverage": {
+            "total": 21,
+            "with_evidence": 21
+          },
+          "before_count": 14,
+          "before_evidence_coverage": {
+            "total": 14,
+            "with_evidence": 14
+          },
+          "jaccard": 0.4,
+          "removed": [
+            "PCB设计",
+            "工程变更管理",
+            "跨团队协作",
+            "问题分析能力"
+          ],
+          "removed_count": 4,
+          "requirement_changes": [],
+          "shared_count": 10
+        },
+        "aligned_aliases": [
+          {
+            "after": "IRDrop仿真分析",
+            "before": "IRDrop仿真",
+            "canonical": "IRDrop仿真"
+          },
+          {
+            "after": "Gerber文件处理",
+            "before": "Gerber文件",
+            "canonical": "Gerber文件"
+          }
+        ],
+        "before": {
+          "added": [
+            "Gerber文件处理",
+            "IRDrop仿真分析",
+            "PCB堆叠设计",
+            "PCB布局设计",
+            "PCB生产工艺知识",
+            "存储器模组设计经验",
+            "服务器主板设计经验",
+            "电气工程",
+            "设计评审组织能力",
+            "跨团队沟通协作",
+            "问题解决能力",
+            "阻抗控制",
+            "高速接口设计"
+          ],
+          "added_count": 13,
+          "after_count": 21,
+          "after_evidence_coverage": {
+            "total": 21,
+            "with_evidence": 21
+          },
+          "before_count": 14,
+          "before_evidence_coverage": {
+            "total": 14,
+            "with_evidence": 14
+          },
+          "jaccard": 0.2963,
+          "removed": [
+            "Gerber文件",
+            "IRDrop仿真",
+            "PCB设计",
+            "工程变更管理",
+            "跨团队协作",
+            "问题分析能力"
+          ],
+          "removed_count": 6,
+          "requirement_changes": [],
+          "shared_count": 8
+        },
+        "content_hash": "5706e59239e60a9db52ff3309b36b84e9c7ba6407b127f4053c53cb52fddd006",
+        "title": "PCB Layout主任工程师-PCB Layout Staff Engineer(J17739)"
+      },
+      {
+        "after": {
+          "added": [
+            "有害物质风险评估",
+            "英语听说读写能力",
+            "跨部门沟通协调能力"
+          ],
+          "added_count": 3,
+          "after_count": 11,
+          "after_evidence_coverage": {
+            "total": 11,
+            "with_evidence": 11
+          },
+          "before_count": 15,
+          "before_evidence_coverage": {
+            "total": 15,
+            "with_evidence": 15
+          },
+          "jaccard": 0.4444,
+          "removed": [
+            "化学",
+            "协调能力",
+            "微电子",
+            "材料",
+            "物理",
+            "英语",
+            "跨部门沟通"
+          ],
+          "removed_count": 7,
+          "requirement_changes": [],
+          "shared_count": 8
+        },
+        "aligned_aliases": [
+          {
+            "after": "8D问题解决法",
+            "before": "8D",
+            "canonical": "8D"
+          }
+        ],
+        "before": {
+          "added": [
+            "8D问题解决法",
+            "有害物质风险评估",
+            "英语听说读写能力",
+            "跨部门沟通协调能力"
+          ],
+          "added_count": 4,
+          "after_count": 11,
+          "after_evidence_coverage": {
+            "total": 11,
+            "with_evidence": 11
+          },
+          "before_count": 15,
+          "before_evidence_coverage": {
+            "total": 15,
+            "with_evidence": 15
+          },
+          "jaccard": 0.3684,
+          "removed": [
+            "8D",
+            "化学",
+            "协调能力",
+            "微电子",
+            "材料",
+            "物理",
+            "英语",
+            "跨部门沟通"
+          ],
+          "removed_count": 8,
+          "requirement_changes": [],
+          "shared_count": 7
+        },
+        "content_hash": "35bb08676da89b7ad39894567e9184425ab5a1426fb0f9bac7348764fe3ba8fb",
+        "title": "供应商质量开发工程师-SQD Engineer(J19573)"
+      },
+      {
+        "after": {
+          "added": [
+            "中文专业知识",
+            "图像设计",
+            "市场营销",
+            "排版设计",
+            "文案写作",
+            "新媒体账号运营",
+            "新闻传播专业知识",
+            "沟通协调能力",
+            "活动策划与执行",
+            "自媒体博主经验"
+          ],
+          "added_count": 10,
+          "after_count": 13,
+          "after_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "before_count": 10,
+          "before_evidence_coverage": {
+            "total": 10,
+            "with_evidence": 10
+          },
+          "jaccard": 0.15,
+          "removed": [
+            "内容运营",
+            "图片制作",
+            "审美",
+            "排版",
+            "文字功底",
+            "沟通能力",
+            "活动策划"
+          ],
+          "removed_count": 7,
+          "requirement_changes": [],
+          "shared_count": 3
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "中文专业知识",
+            "图像设计",
+            "市场营销",
+            "排版设计",
+            "文案写作",
+            "新媒体账号运营",
+            "新闻传播专业知识",
+            "沟通协调能力",
+            "活动策划与执行",
+            "自媒体博主经验"
+          ],
+          "added_count": 10,
+          "after_count": 13,
+          "after_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "before_count": 10,
+          "before_evidence_coverage": {
+            "total": 10,
+            "with_evidence": 10
+          },
+          "jaccard": 0.15,
+          "removed": [
+            "内容运营",
+            "图片制作",
+            "审美",
+            "排版",
+            "文字功底",
+            "沟通能力",
+            "活动策划"
+          ],
+          "removed_count": 7,
+          "requirement_changes": [],
+          "shared_count": 3
+        },
+        "content_hash": "2e57d9d7f24e1c60580294190a0f4b529a76b160aeec10faee4072de8e5b16ba",
+        "title": "内容运营实习生-组织人事部文化组"
+      },
+      {
+        "after": {
+          "added": [
+            "客户需求洞察",
+            "市场调研分析"
+          ],
+          "added_count": 2,
+          "after_count": 15,
+          "after_evidence_coverage": {
+            "total": 15,
+            "with_evidence": 15
+          },
+          "before_count": 18,
+          "before_evidence_coverage": {
+            "total": 18,
+            "with_evidence": 18
+          },
+          "jaccard": 0.65,
+          "removed": [
+            "产品规划",
+            "建模",
+            "求知欲",
+            "洞察力",
+            "需求分析"
+          ],
+          "removed_count": 5,
+          "requirement_changes": [],
+          "shared_count": 13
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "客户需求洞察",
+            "市场调研分析"
+          ],
+          "added_count": 2,
+          "after_count": 15,
+          "after_evidence_coverage": {
+            "total": 15,
+            "with_evidence": 15
+          },
+          "before_count": 18,
+          "before_evidence_coverage": {
+            "total": 18,
+            "with_evidence": 18
+          },
+          "jaccard": 0.65,
+          "removed": [
+            "产品规划",
+            "建模",
+            "求知欲",
+            "洞察力",
+            "需求分析"
+          ],
+          "removed_count": 5,
+          "requirement_changes": [],
+          "shared_count": 13
+        },
+        "content_hash": "e93da8db479979696808b5c7f1e78bacbace8138e9e779c3c0060fb846717a8d",
+        "title": "北京-商业产品经理(J86221)"
+      },
+      {
+        "after": {
+          "added": [
+            "ESH制度管理",
+            "办公软件使用",
+            "厂务机械系统运维管理",
+            "暖通动力设施建厂与运维",
+            "芯片制造行业经验",
+            "英语沟通能力",
+            "跨部门沟通协作",
+            "预算编制"
+          ],
+          "added_count": 8,
+          "after_count": 13,
+          "after_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "before_count": 13,
+          "before_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "jaccard": 0.2381,
+          "removed": [
+            "Excel",
+            "PowerPoint",
+            "Word",
+            "合规管理",
+            "品质管理",
+            "暖通动力设施运维",
+            "机械系统运维",
+            "英文沟通"
+          ],
+          "removed_count": 8,
+          "requirement_changes": [],
+          "shared_count": 5
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "ESH制度管理",
+            "办公软件使用",
+            "厂务机械系统运维管理",
+            "暖通动力设施建厂与运维",
+            "芯片制造行业经验",
+            "英语沟通能力",
+            "跨部门沟通协作",
+            "预算编制"
+          ],
+          "added_count": 8,
+          "after_count": 13,
+          "after_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "before_count": 13,
+          "before_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "jaccard": 0.2381,
+          "removed": [
+            "Excel",
+            "PowerPoint",
+            "Word",
+            "合规管理",
+            "品质管理",
+            "暖通动力设施运维",
+            "机械系统运维",
+            "英文沟通"
+          ],
+          "removed_count": 8,
+          "requirement_changes": [],
+          "shared_count": 5
+        },
+        "content_hash": "a456ddf27b78812b91eeb53e955425a03bcfc7aa8e526cc43ac2c09c33ff262e",
+        "title": "厂务机械经理-FO MECH Manager(J19275)"
+      },
+      {
+        "after": {
+          "added": [
+            "供应商管理",
+            "供应链风险管理",
+            "合同管理",
+            "团队管理",
+            "存储行业知识",
+            "电子行业采购经验",
+            "英语沟通能力",
+            "跨部门沟通协调",
+            "采购法律法规知识"
+          ],
+          "added_count": 9,
+          "after_count": 13,
+          "after_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "before_count": 8,
+          "before_evidence_coverage": {
+            "total": 8,
+            "with_evidence": 8
+          },
+          "jaccard": 0.2353,
+          "removed": [
+            "供应商开发",
+            "供应链管理",
+            "英语",
+            "跨部门沟通"
+          ],
+          "removed_count": 4,
+          "requirement_changes": [],
+          "shared_count": 4
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "供应商管理",
+            "供应链风险管理",
+            "合同管理",
+            "团队管理",
+            "存储行业知识",
+            "电子行业采购经验",
+            "英语沟通能力",
+            "跨部门沟通协调",
+            "采购法律法规知识"
+          ],
+          "added_count": 9,
+          "after_count": 13,
+          "after_evidence_coverage": {
+            "total": 13,
+            "with_evidence": 13
+          },
+          "before_count": 8,
+          "before_evidence_coverage": {
+            "total": 8,
+            "with_evidence": 8
+          },
+          "jaccard": 0.2353,
+          "removed": [
+            "供应商开发",
+            "供应链管理",
+            "英语",
+            "跨部门沟通"
+          ],
+          "removed_count": 4,
+          "requirement_changes": [],
+          "shared_count": 4
+        },
+        "content_hash": "6d39a2aa6fa15accb66b31ad901913b882e001bc70b8c5fcd39ba1d2ab277bd0",
+        "title": "后道原材料采购经理-Material Procurement Manager(J18653)"
+      },
+      {
+        "after": {
+          "added": [
+            "问题拆解与解决"
+          ],
+          "added_count": 1,
+          "after_count": 11,
+          "after_evidence_coverage": {
+            "total": 11,
+            "with_evidence": 11
+          },
+          "before_count": 12,
+          "before_evidence_coverage": {
+            "total": 12,
+            "with_evidence": 12
+          },
+          "jaccard": 0.7692,
+          "removed": [
+            "人际交往",
+            "问题解决"
+          ],
+          "removed_count": 2,
+          "requirement_changes": [],
+          "shared_count": 10
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "问题拆解与解决"
+          ],
+          "added_count": 1,
+          "after_count": 11,
+          "after_evidence_coverage": {
+            "total": 11,
+            "with_evidence": 11
+          },
+          "before_count": 12,
+          "before_evidence_coverage": {
+            "total": 12,
+            "with_evidence": 12
+          },
+          "jaccard": 0.7692,
+          "removed": [
+            "人际交往",
+            "问题解决"
+          ],
+          "removed_count": 2,
+          "requirement_changes": [],
+          "shared_count": 10
+        },
+        "content_hash": "85c22c02ed652b85bf9f6477b5ef1c7ee417c96d72f6daa2b09cf67636a9dfcb",
+        "title": "商业分析"
+      },
+      {
+        "after": {
+          "added": [
+            "DCC工具使用",
+            "沟通理解能力"
+          ],
+          "added_count": 2,
+          "after_count": 18,
+          "after_evidence_coverage": {
+            "total": 18,
+            "with_evidence": 18
+          },
+          "before_count": 18,
+          "before_evidence_coverage": {
+            "total": 18,
+            "with_evidence": 18
+          },
+          "jaccard": 0.8,
+          "removed": [
+            "沟通能力",
+            "美术工作流程设计"
+          ],
+          "removed_count": 2,
+          "requirement_changes": [
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "3dsMax"
+            },
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "Houdini"
+            },
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "Maya"
+            }
+          ],
+          "shared_count": 16
+        },
+        "aligned_aliases": [],
+        "before": {
+          "added": [
+            "DCC工具使用",
+            "沟通理解能力"
+          ],
+          "added_count": 2,
+          "after_count": 18,
+          "after_evidence_coverage": {
+            "total": 18,
+            "with_evidence": 18
+          },
+          "before_count": 18,
+          "before_evidence_coverage": {
+            "total": 18,
+            "with_evidence": 18
+          },
+          "jaccard": 0.8,
+          "removed": [
+            "沟通能力",
+            "美术工作流程设计"
+          ],
+          "removed_count": 2,
+          "requirement_changes": [
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "3dsMax"
+            },
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "Houdini"
+            },
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "Maya"
+            }
+          ],
+          "shared_count": 16
+        },
+        "content_hash": "0700f72aae85a22a07959ff74a71281e83192c25e0d8ca3d6628cf7da0142717",
+        "title": "技术美术"
+      },
+      {
+        "after": {
+          "added": [
+            "六西格玛黑带",
+            "半导体工厂建设业务流程知识",
+            "向上汇报",
+            "进度管控"
+          ],
+          "added_count": 4,
+          "after_count": 11,
+          "after_evidence_coverage": {
+            "total": 11,
+            "with_evidence": 11
+          },
+          "before_count": 19,
+          "before_evidence_coverage": {
+            "total": 19,
+            "with_evidence": 19
+          },
+          "jaccard": 0.3043,
+          "removed": [
+            "Six Sigma黑带",
+            "全生命周期管理",
+            "半导体制造",
+            "基建投资",
+            "工厂建设",
+            "时程管控",
+            "机械工程",
+            "汇报",
+            "流程优化",
+            "设备布局",
+            "试生产",
+            "资源配置"
+          ],
+          "removed_count": 12,
+          "requirement_changes": [
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "工业工程"
+            }
+          ],
+          "shared_count": 7
+        },
+        "aligned_aliases": [
+          {
+            "after": "业务建模能力",
+            "before": "业务建模",
+            "canonical": "业务建模"
+          }
+        ],
+        "before": {
+          "added": [
+            "业务建模能力",
+            "六西格玛黑带",
+            "半导体工厂建设业务流程知识",
+            "向上汇报",
+            "进度管控"
+          ],
+          "added_count": 5,
+          "after_count": 11,
+          "after_evidence_coverage": {
+            "total": 11,
+            "with_evidence": 11
+          },
+          "before_count": 19,
+          "before_evidence_coverage": {
+            "total": 19,
+            "with_evidence": 19
+          },
+          "jaccard": 0.25,
+          "removed": [
+            "Six Sigma黑带",
+            "业务建模",
+            "全生命周期管理",
+            "半导体制造",
+            "基建投资",
+            "工厂建设",
+            "时程管控",
+            "机械工程",
+            "汇报",
+            "流程优化",
+            "设备布局",
+            "试生产",
+            "资源配置"
+          ],
+          "removed_count": 13,
+          "requirement_changes": [
+            {
+              "after": "preferred",
+              "before": "required",
+              "skill": "工业工程"
+            }
+          ],
+          "shared_count": 6
+        },
+        "content_hash": "6c42987a6dbc81c1fca25ca70918313dbd7d1dcbed9d6bbaa65f354f3cf522cb",
+        "title": "项目管理专员(工厂建设)-Project Management Specialist(Factory Construction)(J19898)"
+      }
+    ],
+    "fixed_sample": {
+      "after": {
+        "added_skill_occurrences": 59,
+        "after_evidence_coverage": 1.0,
+        "after_skill_occurrences": 140,
+        "before_evidence_coverage": 1.0,
+        "before_skill_occurrences": 143,
+        "exact_skill_set_agreement_count": 0,
+        "example_count": 10,
+        "field_drift_count": 1,
+        "guarded_detector_change_count": 0,
+        "job_name_drift_count": 6,
+        "level_drift_count": 2,
+        "mean_skill_jaccard": 0.4191,
+        "median_skill_jaccard": 0.3522,
+        "removed_skill_occurrences": 62,
+        "shared_skill_occurrences": 81
+      },
+      "before": {
+        "added_skill_occurrences": 63,
+        "after_evidence_coverage": 1.0,
+        "after_skill_occurrences": 140,
+        "before_evidence_coverage": 1.0,
+        "before_skill_occurrences": 143,
+        "exact_skill_set_agreement_count": 0,
+        "example_count": 10,
+        "field_drift_count": 1,
+        "guarded_detector_change_count": 0,
+        "job_name_drift_count": 6,
+        "level_drift_count": 2,
+        "mean_skill_jaccard": 0.3957,
+        "median_skill_jaccard": 0.2732,
+        "removed_skill_occurrences": 66,
+        "shared_skill_occurrences": 77
+      }
+    },
+    "plan": {
+      "clusters": [
+        {
+          "confidence": 0.93,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "8D问题解决法"
+          ],
+          "source_skill_ids": [
+            "skill_e620f18d51ec3c993774001b0f507bf0"
+          ],
+          "target_name": "8D",
+          "target_skill_id": "skill_63625abb1e47a4843aef6b667e346e08"
+        },
+        {
+          "confidence": 0.93,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "Gerber文件处理"
+          ],
+          "source_skill_ids": [
+            "skill_42286fdafc419c2a3ce42e17d616f0d8"
+          ],
+          "target_name": "Gerber文件",
+          "target_skill_id": "skill_b0e3662e7b667514607dac3d0477171c"
+        },
+        {
+          "confidence": 0.93,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "IRDrop仿真分析"
+          ],
+          "source_skill_ids": [
+            "skill_6eef8d53c9e4cb5c400e0efaac4fcb90"
+          ],
+          "target_name": "IRDrop仿真",
+          "target_skill_id": "skill_5ebf0626b938edb4c373fd1f43190df0"
+        },
+        {
+          "confidence": 0.9594,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "业务建模能力"
+          ],
+          "source_skill_ids": [
+            "skill_55f000beede70202ec674517455efdb7"
+          ],
+          "target_name": "业务建模",
+          "target_skill_id": "skill_49f800cc7050577491b99b257b88c876"
+        },
+        {
+          "confidence": 0.9594,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "客户开拓"
+          ],
+          "source_skill_ids": [
+            "skill_871a689b3b95dafcf639e40afef2fe6c"
+          ],
+          "target_name": "客户开拓能力",
+          "target_skill_id": "skill_3ae7401ac466722dc9afea4eb5b093d0"
+        },
+        {
+          "confidence": 0.9594,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "客户服务能力"
+          ],
+          "source_skill_ids": [
+            "skill_e1528d19a1adf2f95d93d71024599e07"
+          ],
+          "target_name": "客户服务",
+          "target_skill_id": "skill_54d9984d285a17e11b18b2a5e4aa27b5"
+        },
+        {
+          "confidence": 0.9398568858688029,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "系统设计"
+          ],
+          "source_skill_ids": [
+            "skill_a7e43c55c0f5a29bbbc050775757948f"
+          ],
+          "target_name": "系统设计能力",
+          "target_skill_id": "skill_e0a9426d43d444e104baa038caed03de"
+        },
+        {
+          "confidence": 0.9539347712423798,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "细节关注"
+          ],
+          "source_skill_ids": [
+            "skill_7c03b0e8251ec49ffb269c1363f84924"
+          ],
+          "target_name": "细节关注能力",
+          "target_skill_id": "skill_de46497417f83aa0c11db6fadd5603aa"
+        },
+        {
+          "confidence": 0.9594,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "营销推广能力"
+          ],
+          "source_skill_ids": [
+            "skill_9e1ae1a4bdbb02da20c38b3c3236f9bb"
+          ],
+          "target_name": "营销推广",
+          "target_skill_id": "skill_a686f1bc21e136b6a367d148da14c4dc"
+        },
+        {
+          "confidence": 0.9594,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "转化分析"
+          ],
+          "source_skill_ids": [
+            "skill_45b201236026f2dc8f4a28531defa684"
+          ],
+          "target_name": "转化分析能力",
+          "target_skill_id": "skill_5c9ad0f24214c49d3aed2e8b657a3fe6"
+        },
+        {
+          "confidence": 0.9398568858688029,
+          "reasons": [
+            "contextual_wrapper_with_aligned_sense"
+          ],
+          "source_names": [
+            "问题调试"
+          ],
+          "source_skill_ids": [
+            "skill_24ca82c43a8a03600cb3809477e396c3"
+          ],
+          "target_name": "问题调试能力",
+          "target_skill_id": "skill_8959223c606a7a51e040ac22b4293966"
+        }
+      ],
+      "metrics": {
+        "applied_edge_count": 11,
+        "candidate_pair_count": 1331,
+        "declared_complexity": "O(P*N*logN + P*N*(W+B) + M*D + N*D*C^2), D<=K+P*(W+B); optional LLM A<=L and context are hard-bounded",
+        "evaluated_pair_count": 554931,
+        "exact_pair_count": 11,
+        "focus_skill_count": null,
+        "full_pair_count": 554931,
+        "llm_batch_count": 0,
+        "llm_budget_skipped_pair_count": 0,
+        "llm_cached_pair_count": 0,
+        "llm_calls": 0,
+        "llm_eligible_pair_count": 0,
+        "llm_failed_batch_count": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "llm_promoted_exact_pair_count": 0,
+        "llm_reviewed_pair_count": 0,
+        "llm_selected_pair_count": 0,
+        "merged_cluster_count": 11,
+        "merged_skill_count": 11,
+        "rejected_as_bridge": 0,
+        "rejected_by_constraint": 0,
+        "skill_count": 1054
+      },
+      "mode": "read_only_plan",
+      "path": "/private/tmp/artifex-skill-resolution-optimized-readonly.json",
+      "sha256": "19cf034a2a0927a2a9b1f155b610f99dc557f05e659d0227c6fc1efa6e59d4da"
+    }
+  }
+}

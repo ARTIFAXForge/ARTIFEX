@@ -3,8 +3,9 @@ import { afterEach, describe, it } from 'node:test'
 
 import { setApiRequestContext, type ApiResponse } from '../../api/client.ts'
 import type { JobDetail } from '../jobs/api.ts'
-import { getJobEvidenceQuality } from './api.ts'
+import { getJobEvidenceQuality, getJobQualityReasons } from './api.ts'
 import { evidenceQualityReportFixture } from './testFixtures.ts'
+import type { JobQualityReasons } from './types.ts'
 
 const originalFetch = globalThis.fetch
 
@@ -14,6 +15,42 @@ afterEach(() => {
 })
 
 describe('evidence quality API', () => {
+  it('requests score reasons with bounded dimension details and evidence opt-in', async () => {
+    const requestedUrls: string[] = []
+    let requestedInit: RequestInit | undefined
+    const reasons: JobQualityReasons = {
+      available: true,
+      evaluation_id: 'jdeval_preview_001',
+      job_version_id: 'jv_preview_001',
+      rubric_version: 'jd_comprehensive_rubric_v3.0',
+      score_as_of: '2026-08-11T08:00:00Z',
+      score_status: 'scored',
+      dimensions: [],
+      selected_dimension: 'content_quality',
+      detail: null,
+    }
+    globalThis.fetch = (async (input, init) => {
+      requestedUrls.push(String(input))
+      requestedInit = init
+      return responseEnvelope(reasons)
+    }) as typeof fetch
+    const controller = new AbortController()
+
+    const result = await getJobQualityReasons('岗位/01', {
+      dimension: 'content_quality',
+      limit: 10,
+      offset: 0,
+      includeEvidence: true,
+      signal: controller.signal,
+    })
+
+    assert.deepEqual(requestedUrls, [
+      '/api/v1/jobs/%E5%B2%97%E4%BD%8D%2F01/quality-reasons?dimension=content_quality&limit=10&offset=0&include_evidence=true',
+    ])
+    assert.equal(requestedInit?.signal, controller.signal)
+    assert.equal(result.selected_dimension, 'content_quality')
+  })
+
   it('encodes the job id, forwards the abort signal and workspace context', async () => {
     const requestedUrls: string[] = []
     let requestedInit: RequestInit | undefined
@@ -79,7 +116,11 @@ describe('evidence quality API', () => {
       const url = String(input)
       requestedUrls.push(url)
       return requestedUrls.length === 1
-        ? responseEnvelope({ ...evidenceQualityReportFixture, jd_quality: undefined })
+        ? responseEnvelope({
+          ...evidenceQualityReportFixture,
+          jd_quality: undefined,
+          job_context: undefined,
+        })
         : responseEnvelope(job)
     }) as typeof fetch
 

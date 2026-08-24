@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -13,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.evaluation.job_comprehensive_quality import (
     JobComprehensiveEvaluationResult,
     JobQualityScoreSummary,
+    evaluate_temporal_quality,
+    recompose_comprehensive_evaluation,
     summarize_current_job_quality,
 )
 from artifex.models.enums import (
@@ -21,6 +24,7 @@ from artifex.models.enums import (
     ReviewStatus,
     get_skill_category_display_name,
 )
+from artifex.models.extraction import Evidence
 from artifex.models.job import (
     Job,
     JobResponsibility,
@@ -54,6 +58,7 @@ class JobSummaryResult:
     updated_at: object | None
     job_number: str = ""
     note: str | None = None
+    published_at: object | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +82,173 @@ class JobSkillResult:
 
 
 JobQualityScoreResult = JobQualityScoreSummary
+
+QualityReasonDimensionKey = Literal[
+    "data_record",
+    "content_quality",
+    "extraction_evidence",
+    "temporal",
+    "content_independence",
+]
+QualityReasonFindingSeverity = Literal["info", "minor", "major", "critical"]
+QualityReasonFindingSource = Literal["rule", "llm", "status_classifier", "human"]
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityReasonEvidenceResult:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityReasonFindingResult:
+    finding_id: str
+    severity: QualityReasonFindingSeverity
+    detail: str
+    remediation: str | None
+    source: QualityReasonFindingSource
+    evidence_count: int
+    evidence_available: bool
+    evidence: list[JobQualityReasonEvidenceResult]
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityReasonSubscoreResult:
+    key: str
+    label: str
+    score: float | None
+    weight: float
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityReasonDimensionSummaryResult:
+    key: QualityReasonDimensionKey
+    label: str
+    score: float | None
+    weight: float
+    summary: str
+    finding_count: int
+    highest_severity: QualityReasonFindingSeverity | None
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityReasonDimensionDetailResult:
+    key: QualityReasonDimensionKey
+    label: str
+    score: float | None
+    weight: float
+    summary: str
+    subscores: list[JobQualityReasonSubscoreResult]
+    findings: list[JobQualityReasonFindingResult]
+    offset: int
+    limit: int
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityReasonsResult:
+    available: bool
+    evaluation_id: str | None
+    job_version_id: str
+    rubric_version: str | None
+    score_as_of: object | None
+    score_status: str
+    dimensions: list[JobQualityReasonDimensionSummaryResult]
+    selected_dimension: QualityReasonDimensionKey | None
+    detail: JobQualityReasonDimensionDetailResult | None
+
+
+@dataclass(frozen=True, slots=True)
+class _QualityReasonSubscoreSpec:
+    key: str
+    label: str
+    weight: float
+
+
+@dataclass(frozen=True, slots=True)
+class _QualityReasonDimensionSpec:
+    key: QualityReasonDimensionKey
+    label: str
+    score_field: str
+    weight: float
+    subscores: tuple[_QualityReasonSubscoreSpec, ...]
+
+
+_QUALITY_REASON_DIMENSIONS: tuple[_QualityReasonDimensionSpec, ...] = (
+    _QualityReasonDimensionSpec(
+        key="data_record",
+        label="数据记录",
+        score_field="data_record_score",
+        weight=20.0,
+        subscores=(
+            _QualityReasonSubscoreSpec("a1_raw_content_integrity", "内容完整性", 25.0),
+            _QualityReasonSubscoreSpec("a2_source_metadata", "来源元数据", 20.0),
+            _QualityReasonSubscoreSpec("a3_time_and_version", "时间与版本", 20.0),
+            _QualityReasonSubscoreSpec("a4_reproducibility", "可复现性", 15.0),
+            _QualityReasonSubscoreSpec("a5_deduplication_and_lineage", "去重与谱系", 20.0),
+        ),
+    ),
+    _QualityReasonDimensionSpec(
+        key="content_quality",
+        label="内容质量",
+        score_field="content_quality_score",
+        weight=30.0,
+        subscores=(
+            _QualityReasonSubscoreSpec("b1_core_content_completeness", "核心内容完整性", 20.0),
+            _QualityReasonSubscoreSpec("b2_responsibility_specificity", "职责具体性", 15.0),
+            _QualityReasonSubscoreSpec("b3_requirement_specificity", "任职要求具体性", 15.0),
+            _QualityReasonSubscoreSpec("b4_internal_consistency", "内部一致性", 15.0),
+            _QualityReasonSubscoreSpec("b5_information_density", "信息密度", 10.0),
+            _QualityReasonSubscoreSpec("b6_extractability", "可抽取性", 10.0),
+            _QualityReasonSubscoreSpec("b7_evidence_friendliness", "证据友好度", 15.0),
+        ),
+    ),
+    _QualityReasonDimensionSpec(
+        key="extraction_evidence",
+        label="抽取与证据",
+        score_field="extraction_evidence_score",
+        weight=20.0,
+        subscores=(
+            _QualityReasonSubscoreSpec("c1_evidence_reference_validity", "证据引用有效性", 30.0),
+            _QualityReasonSubscoreSpec("c2_semantic_support", "语义支持", 25.0),
+            _QualityReasonSubscoreSpec("c3_relation_strength", "关系强度", 15.0),
+            _QualityReasonSubscoreSpec("c4_entity_normalization", "实体归一化", 15.0),
+            _QualityReasonSubscoreSpec("c5_schema_and_business_constraints", "模式与业务约束", 10.0),
+            _QualityReasonSubscoreSpec("c6_reproducibility", "可复现性", 5.0),
+        ),
+    ),
+    _QualityReasonDimensionSpec(
+        key="temporal",
+        label="时效性",
+        score_field="temporal_score",
+        weight=15.0,
+        subscores=(
+            _QualityReasonSubscoreSpec("d1_capture_latency", "采集时滞", 50.0),
+            _QualityReasonSubscoreSpec("d2_market_freshness", "市场时效", 50.0),
+        ),
+    ),
+    _QualityReasonDimensionSpec(
+        key="content_independence",
+        label="内容独立性",
+        score_field="content_independence_score",
+        weight=15.0,
+        subscores=(
+            _QualityReasonSubscoreSpec("e_content_independence", "内容独立性", 100.0),
+        ),
+    ),
+)
+_QUALITY_REASON_DIMENSION_BY_KEY = {
+    dimension.key: dimension for dimension in _QUALITY_REASON_DIMENSIONS
+}
+_QUALITY_REASON_FINDING_GROUPS = {
+    **{f"A{index}_": "data_record" for index in range(1, 6)},
+    **{f"B{index}_": "content_quality" for index in range(1, 8)},
+    **{f"C{index}_": "extraction_evidence" for index in range(1, 7)},
+    "D1_": "temporal",
+    "D2_": "temporal",
+    "E_": "content_independence",
+}
+_QUALITY_REASON_SEVERITY_RANK = {"info": 0, "minor": 1, "major": 2, "critical": 3}
+_QUALITY_REASON_ID_RE = re.compile(r"\bseg_[A-Za-z0-9_-]+\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +274,7 @@ class JobDetailResult:
     updated_at: object
     job_number: str = ""
     note: str | None = None
+    published_at: object | None = None
     quality_scores: JobQualityScoreResult | None = None
 
 
@@ -229,6 +402,7 @@ class JobService:
             updated_at=row.updated_at,
             job_number=row.job_number,
             note=row.note,
+            published_at=row.published_at,
         )
 
     @staticmethod
@@ -381,7 +555,179 @@ class JobService:
             updated_at=job.updated_at,
             job_number=job.job_number,
             note=job.note,
+            published_at=detail_row.published_at,
             quality_scores=quality_scores,
+        )
+
+    async def get_quality_reasons(
+        self,
+        job_id: str,
+        *,
+        dimension: QualityReasonDimensionKey | None = None,
+        limit: int = 10,
+        offset: int = 0,
+        include_evidence: bool = False,
+    ) -> JobQualityReasonsResult:
+        """Return bounded score reasons without expanding the job detail payload."""
+        if dimension is not None and dimension not in _QUALITY_REASON_DIMENSION_BY_KEY:
+            raise ValueError(f"未知的 JD 质量评分维度: {dimension}")
+
+        version = await self._repository.get_current_version(job_id)
+        if version is None:
+            raise JobNotFoundError(job_id)
+
+        empty_result = JobQualityReasonsResult(
+            available=False,
+            evaluation_id=None,
+            job_version_id=version.job_version_id,
+            rubric_version=None,
+            score_as_of=None,
+            score_status="not_assessed",
+            dimensions=[],
+            selected_dimension=dimension,
+            detail=None,
+        )
+        if self._quality_evaluation_repository is None:
+            return empty_result
+
+        evaluation = (
+            await self._quality_evaluation_repository.get_latest_for_job_version(
+                version.job_version_id
+            )
+        )
+        if evaluation is None:
+            return empty_result
+
+        snapshot = JobComprehensiveEvaluationResult.model_validate(
+            evaluation.evaluation_result
+        )
+        current = await self._current_quality_evaluation(evaluation, snapshot)
+
+        findings_by_dimension: dict[str, list[tuple[int, object]]] = {
+            spec.key: [] for spec in _QUALITY_REASON_DIMENSIONS
+        }
+        for finding_index, finding in enumerate(current.findings):
+            group = _quality_reason_dimension_for_finding(finding.dimension)
+            if group is not None:
+                findings_by_dimension[group].append((finding_index, finding))
+
+        dimensions = [
+            _quality_reason_dimension_summary(
+                spec,
+                current,
+                findings_by_dimension[spec.key],
+            )
+            for spec in _QUALITY_REASON_DIMENSIONS
+        ]
+        detail = None
+        if dimension is not None:
+            spec = _QUALITY_REASON_DIMENSION_BY_KEY[dimension]
+            grouped_findings = findings_by_dimension[dimension]
+            paged_findings = grouped_findings[offset : offset + limit]
+            evidence_by_segment: dict[str, str] = {}
+            extraction_id = getattr(evaluation, "extraction_id", None)
+            if include_evidence and extraction_id:
+                segment_ids = list(
+                    dict.fromkeys(
+                        segment_id
+                        for _, finding in paged_findings
+                        for segment_id in list(finding.evidence_segment_ids)[:3]
+                    )
+                )[:60]
+                evidence_rows: list[Evidence] = (
+                    await self._quality_evaluation_repository.get_evidence_by_segment_ids(
+                        extraction_id=extraction_id,
+                        segment_ids=segment_ids,
+                    )
+                )
+                for evidence in evidence_rows:
+                    text = (
+                        getattr(evidence, "source_text", None)
+                        or getattr(evidence, "text_span", None)
+                        or ""
+                    ).strip()
+                    if text:
+                        evidence_by_segment[evidence.segment_id] = text
+
+            detail = JobQualityReasonDimensionDetailResult(
+                key=spec.key,
+                label=spec.label,
+                score=getattr(current.scores, spec.score_field),
+                weight=spec.weight,
+                summary=_quality_reason_summary(
+                    getattr(current.scores, spec.score_field),
+                    grouped_findings,
+                ),
+                subscores=[
+                    JobQualityReasonSubscoreResult(
+                        key=subscore.key,
+                        label=subscore.label,
+                        score=getattr(
+                            getattr(current.dimension_scores, spec.key),
+                            subscore.key,
+                            None,
+                        ),
+                        weight=subscore.weight,
+                    )
+                    for subscore in spec.subscores
+                ],
+                findings=[
+                    _quality_reason_finding(
+                        evaluation_id=evaluation.evaluation_id,
+                        finding_index=finding_index,
+                        finding=finding,
+                        evidence_by_segment=evidence_by_segment,
+                    )
+                    for finding_index, finding in paged_findings
+                ],
+                offset=offset,
+                limit=limit,
+                has_more=offset + len(paged_findings) < len(grouped_findings),
+            )
+
+        return JobQualityReasonsResult(
+            available=True,
+            evaluation_id=evaluation.evaluation_id,
+            job_version_id=version.job_version_id,
+            rubric_version=current.rubric_version,
+            score_as_of=current.score_as_of,
+            score_status=current.score_status,
+            dimensions=dimensions,
+            selected_dimension=dimension,
+            detail=detail,
+        )
+
+    async def _current_quality_evaluation(
+        self,
+        evaluation: object,
+        snapshot: JobComprehensiveEvaluationResult,
+    ) -> JobComprehensiveEvaluationResult:
+        query_as_of = datetime.now(UTC)
+        current = snapshot.as_of(query_as_of)
+        raw_posting_id = getattr(evaluation, "raw_posting_id", None)
+        if not raw_posting_id:
+            return current
+
+        temporal_context = await self._status_repository.get_temporal_context(
+            raw_posting_id,
+            query_as_of=query_as_of,
+        )
+        if temporal_context is None:
+            return current
+
+        temporal = evaluate_temporal_quality(
+            published_at=temporal_context.published_at,
+            collected_at=temporal_context.collected_at,
+            source_type=temporal_context.source_type,
+            latest_observation=status_observation_input(
+                temporal_context.latest_observation
+            ),
+            score_as_of=query_as_of,
+        )
+        return recompose_comprehensive_evaluation(
+            snapshot=snapshot,
+            temporal=temporal,
+            score_as_of=query_as_of,
         )
 
     async def create_draft(
@@ -756,6 +1102,88 @@ class JobService:
             await self._repository.flush()
 
 
+def _quality_reason_dimension_for_finding(dimension: str) -> str | None:
+    for prefix, group in _QUALITY_REASON_FINDING_GROUPS.items():
+        if dimension.startswith(prefix):
+            return group
+    return None
+
+
+def _safe_quality_reason_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return _QUALITY_REASON_ID_RE.sub("证据片段", value).strip() or None
+
+
+def _quality_reason_summary(
+    score: float | None,
+    grouped_findings: list[tuple[int, object]],
+) -> str:
+    if grouped_findings:
+        messages = [
+            _safe_quality_reason_text(getattr(finding, "message", ""))
+            for _, finding in grouped_findings[:2]
+        ]
+        summary = "；".join(message for message in messages if message)
+        if len(summary) > 300:
+            summary = f"{summary[:297]}..."
+        return f"主要原因：{summary}"
+    if score is None:
+        return "该维度缺少可计算数据，暂未形成评分。"
+    return "当前评估未生成需要单独提示的问题项，分数由该维度子项按既定权重计算。"
+
+
+def _quality_reason_dimension_summary(
+    spec: _QualityReasonDimensionSpec,
+    current: JobComprehensiveEvaluationResult,
+    grouped_findings: list[tuple[int, object]],
+) -> JobQualityReasonDimensionSummaryResult:
+    score = getattr(current.scores, spec.score_field)
+    severities = [
+        str(getattr(finding, "severity")) for _, finding in grouped_findings
+    ]
+    highest_severity = (
+        max(severities, key=lambda value: _QUALITY_REASON_SEVERITY_RANK[value])
+        if severities
+        else None
+    )
+    return JobQualityReasonDimensionSummaryResult(
+        key=spec.key,
+        label=spec.label,
+        score=score,
+        weight=spec.weight,
+        summary=_quality_reason_summary(score, grouped_findings),
+        finding_count=len(grouped_findings),
+        highest_severity=highest_severity,
+    )
+
+
+def _quality_reason_finding(
+    *,
+    evaluation_id: str,
+    finding_index: int,
+    finding: object,
+    evidence_by_segment: dict[str, str],
+) -> JobQualityReasonFindingResult:
+    segment_ids = list(getattr(finding, "evidence_segment_ids", ()))
+    return JobQualityReasonFindingResult(
+        finding_id=f"{evaluation_id}:finding:{finding_index}",
+        severity=str(getattr(finding, "severity")),
+        detail=_safe_quality_reason_text(getattr(finding, "message", "")) or "评分规则未提供说明。",
+        remediation=_safe_quality_reason_text(
+            getattr(finding, "remediation", None)
+        ),
+        source=str(getattr(finding, "source")),
+        evidence_count=len(segment_ids),
+        evidence_available=bool(segment_ids),
+        evidence=[
+            JobQualityReasonEvidenceResult(text=evidence_by_segment[segment_id])
+            for segment_id in segment_ids[:3]
+            if segment_id in evidence_by_segment
+        ],
+    )
+
+
 __all__ = [
     "CreateJobCommand",
     "JobConflictError",
@@ -767,6 +1195,12 @@ __all__ = [
     "JobNumberGenerator",
     "JobNotFoundError",
     "JobPageResult",
+    "JobQualityReasonDimensionDetailResult",
+    "JobQualityReasonDimensionSummaryResult",
+    "JobQualityReasonEvidenceResult",
+    "JobQualityReasonFindingResult",
+    "JobQualityReasonSubscoreResult",
+    "JobQualityReasonsResult",
     "JobService",
     "JobSkillInput",
     "JobSkillResult",

@@ -142,28 +142,45 @@
 }
 
 .jd-score-panel__dimension {
-  display: grid;
-  grid-template-columns: minmax(132px, 0.7fr) 88px minmax(180px, 1.3fr);
-  align-items: center;
-  gap: 16px;
+  display: block;
   padding: 14px 0;
   border-bottom: 1px solid var(--rw-line);
 }
 
-.jd-score-panel__dimension > div:first-child {
+.jd-score-panel__dimension-toggle {
+  display: grid;
+  grid-template-columns: minmax(132px, 0.7fr) 88px minmax(140px, 1.3fr);
+  align-items: center;
+  width: 100%;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jd-score-panel__dimension-toggle:focus-visible {
+  outline: 2px solid var(--rw-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.jd-score-panel__dimension-name {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.jd-score-panel__dimension > div:first-child strong {
+.jd-score-panel__dimension-name strong {
   color: var(--rw-ink);
   font-size: 13px;
   font-weight: 650;
 }
 
-.jd-score-panel__dimension > div:first-child span {
+.jd-score-panel__dimension-name span {
   color: var(--rw-ink-faint);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -177,8 +194,17 @@
   white-space: nowrap;
 }
 
+.jd-score-panel__dimension-action {
+  justify-self: end;
+  color: var(--rw-accent-hover);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .jd-score-panel__meter-wrap {
   min-width: 0;
+  margin-top: 9px;
 }
 
 .jd-score-panel__meter {
@@ -201,6 +227,112 @@
   color: var(--rw-ink-faint);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.jd-score-panel__reason-detail {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  background: color-mix(in srgb, var(--rw-surface) 72%, var(--rw-surface-muted));
+}
+
+.jd-score-panel__reason-summary,
+.jd-score-panel__reason-muted {
+  margin: 0;
+  color: var(--rw-ink-soft);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.jd-score-panel__subscores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.jd-score-panel__subscores div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.jd-score-panel__subscores span,
+.jd-score-panel__subscores small {
+  overflow: hidden;
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-score-panel__subscores strong {
+  color: var(--rw-ink);
+  font-family: var(--artifex-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.jd-score-panel__findings {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.jd-score-panel__findings article {
+  padding-top: 10px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.jd-score-panel__finding-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.jd-score-panel__finding-heading strong {
+  color: var(--rw-ink);
+  font-size: 12px;
+}
+
+.jd-score-panel__finding-heading span,
+.jd-score-panel__findings article > small,
+.jd-score-panel__finding-evidence > span {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.jd-score-panel__findings article > p {
+  margin: 5px 0 0;
+  color: var(--rw-ink-soft);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.jd-score-panel__findings article > small {
+  display: block;
+  margin-top: 5px;
+}
+
+.jd-score-panel__finding-evidence {
+  margin-top: 8px;
+}
+
+.jd-score-panel__finding-evidence blockquote {
+  margin: 5px 0 0;
+  padding: 7px 9px;
+  border-left: 2px solid var(--rw-accent);
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .evidence-quality-comparison-intro {
@@ -811,12 +943,21 @@
   }
 
   .jd-score-panel__dimension {
+    padding: 13px 0;
+  }
+
+  .jd-score-panel__dimension-toggle {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px 14px;
   }
 
-  .jd-score-panel__meter-wrap {
+  .jd-score-panel__dimension-action {
     grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .jd-score-panel__subscores {
+    grid-template-columns: 1fr;
   }
 
   .evidence-quality-comparison-intro {

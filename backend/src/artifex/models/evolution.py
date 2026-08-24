@@ -23,12 +23,14 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import mapped_column, relationship
 from sqlalchemy.sql import func
 
 from artifex.models.base import WorkspaceScoped
+from artifex.models.data_source import Base
 
 
 @unique
@@ -53,15 +55,26 @@ class EvolutionDecision(StrEnum):
     REJECTED = "rejected"
 
 
+@unique
+class EvolutionRunStatus(StrEnum):
+    """演化运行状态，不复用岗位审核状态。"""
+
+    NO_CHANGE = "no_change"
+    NEEDS_REVIEW = "needs_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
 def _skill_change_type_values() -> str:
     values = ", ".join(f"'{item.value}'" for item in SkillChangeType)
     return f"({values})"
 
 
-class JobEvolutionRun(WorkspaceScoped):
+class JobEvolutionRun(WorkspaceScoped, Base):
     """一次既有岗位能力演化分析运行（可多次分析，latest 取最新一条）。
 
-    人工确认后 ``status`` 由 ``needs_review`` 流转为 ``approved``，并生成新岗位版本。
+    人工确认后 ``status`` 由 ``needs_review`` 流转为 ``approved`` 或 ``rejected``；
+    至少通过一条变化时才生成新岗位版本。
     """
 
     __tablename__ = "job_evolution_runs"
@@ -78,6 +91,16 @@ class JobEvolutionRun(WorkspaceScoped):
             "confidence_min >= 0 AND confidence_min <= 1",
             name="ck_job_evolution_runs_confidence_min",
         ),
+        CheckConstraint(
+            "status IN ('no_change', 'needs_review', 'approved', 'rejected')",
+            name="ck_job_evolution_runs_status",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "input_digest",
+            name="uq_job_evolution_runs_workspace_job_input",
+        ),
         Index("ix_job_evolution_runs_job_created", "job_id", "created_at"),
         Index(
             "ix_job_evolution_runs_workspace_created",
@@ -93,9 +116,8 @@ class JobEvolutionRun(WorkspaceScoped):
         index=True,
     )
     job_name: Mapped[str] = mapped_column(String(300), nullable=False)
-    source_ids: Mapped[list[str]] = mapped_column(
-        JSON, nullable=False, default=list
-    )
+    base_job_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     baseline_start: Mapped[date] = mapped_column(Date, nullable=False)
     baseline_end: Mapped[date] = mapped_column(Date, nullable=False)
     current_start: Mapped[date] = mapped_column(Date, nullable=False)
@@ -104,7 +126,15 @@ class JobEvolutionRun(WorkspaceScoped):
         Numeric(5, 4), nullable=False, default=0.75
     )
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="needs_review"
+        String(20),
+        nullable=False,
+        default=EvolutionRunStatus.NEEDS_REVIEW.value,
+    )
+    analysis_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    input_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    readiness: Mapped[dict[str, Any]] = mapped_column(
+        JSON,
+        nullable=False,
     )
     baseline_posting_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
@@ -112,15 +142,15 @@ class JobEvolutionRun(WorkspaceScoped):
     current_posting_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )
-    skills_evaluated: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
-    )
+    skills_evaluated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     change_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    applied_job_version: Mapped[int | None] = mapped_column(
-        Integer, nullable=True
-    )
+    applied_job_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reviewer: Mapped[str | None] = mapped_column(String(200), nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approval_digest: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -134,7 +164,7 @@ class JobEvolutionRun(WorkspaceScoped):
     )
 
 
-class JobEvolutionChange(WorkspaceScoped):
+class JobEvolutionChange(WorkspaceScoped, Base):
     """演化分析中单条技能需求变化（契约 ``EvolutionChange`` 的落库形态）。"""
 
     __tablename__ = "job_evolution_changes"
@@ -188,24 +218,19 @@ class JobEvolutionChange(WorkspaceScoped):
     )
     skill_name: Mapped[str] = mapped_column(String(200), nullable=False)
     change_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    confidence: Mapped[float] = mapped_column(
-        Numeric(5, 4), nullable=False, default=0
-    )
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    evidence_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     evidence_raw_posting_ids: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
     early_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     recent_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    early_share: Mapped[float] = mapped_column(
-        Numeric(5, 4), nullable=False, default=0
-    )
+    early_share: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     recent_share: Mapped[float] = mapped_column(
         Numeric(5, 4), nullable=False, default=0
     )
-    z_score: Mapped[float] = mapped_column(
-        Numeric(8, 4), nullable=False, default=0
-    )
+    z_score: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False, default=0)
     decision: Mapped[str] = mapped_column(
         String(20), nullable=False, default=EvolutionDecision.PENDING.value
     )
@@ -216,7 +241,7 @@ class JobEvolutionChange(WorkspaceScoped):
     run: Mapped[JobEvolutionRun] = relationship(back_populates="changes")
 
     @property
-    def evidence_ids(self) -> list[str]:
+    def source_posting_ids(self) -> list[str]:
         return list(self.evidence_raw_posting_ids)
 
     @property
@@ -228,12 +253,14 @@ class JobEvolutionChange(WorkspaceScoped):
             "skill_name": self.skill_name,
             "confidence": float(self.confidence),
             "summary": self.summary,
-            "evidence_ids": self.evidence_ids,
+            "evidence_ids": list(self.evidence_ids),
+            "source_posting_ids": self.source_posting_ids,
         }
 
 
 __all__ = [
     "EvolutionDecision",
+    "EvolutionRunStatus",
     "JobEvolutionChange",
     "JobEvolutionRun",
     "SkillChangeType",

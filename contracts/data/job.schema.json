@@ -114,6 +114,14 @@
       "type": "string",
       "format": "date-time"
     },
+    "published_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "优先取关联源 JD 的发布时间（同一岗位版本取最新源日期）；没有关联源 JD 时回退到岗位版本发布时间；源日期未知时为 null"
+    },
     "definition": {
       "type": "string"
     },

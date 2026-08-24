@@ -8,17 +8,25 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from decimal import Decimal
+from hashlib import sha256
+import json
+import logging
 from math import erfc, sqrt
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.schemas.evolution import TimeWindow
-from artifex.evolution.pipeline import diff_skill_profile
+from artifex.evolution.errors import (
+    JobEvolutionJobNotFoundError,
+    JobEvolutionNotReadyError,
+    JobEvolutionRunNotFoundError,
+)
+from artifex.evolution.pipeline import ANALYSIS_VERSION, diff_skill_profile
 from artifex.evolution.schema import SkillChange
 from artifex.evolution.service_types import (
+    EvolutionApprovalResult,
     EvolutionChangeRecord,
     EvolutionRunRecord,
     JobSkillWindowRecord,
@@ -32,11 +40,7 @@ _CHANGE_LABEL = {
     "strengthened": "强化技能",
     "weakened": "弱化技能",
 }
-
-
-@dataclass(frozen=True, slots=True)
-class AnalyzeTask:
-    evolution_id: str
+logger = logging.getLogger(__name__)
 
 
 def _to_decimal(value: float) -> Decimal:
@@ -53,12 +57,66 @@ def _evidence_for(
     change: SkillChange,
     window: JobSkillWindowRecord,
 ) -> tuple[str, ...]:
-    """按变化方向选取得分窗口内支撑该变化的原始招聘帖 id 作为数据来源。"""
-    if change.change_type in {"added", "strengthened"}:
-        return tuple(window.current_evidence.get(change.skill_id, ()))
-    if change.change_type in {"removed", "weakened"}:
-        return tuple(window.baseline_evidence.get(change.skill_id, ()))
-    return ()
+    """返回能复核变化的 Evidence 主键，而不是把 raw posting ID 伪装成证据。"""
+    if change.change_type == "added":
+        values = window.current_evidence_ids.get(change.skill_id, ())
+    elif change.change_type == "removed":
+        values = window.baseline_evidence_ids.get(change.skill_id, ())
+    elif change.change_type in {"strengthened", "weakened"}:
+        values = (
+            *window.baseline_evidence_ids.get(change.skill_id, ()),
+            *window.current_evidence_ids.get(change.skill_id, ()),
+        )
+    else:
+        return ()
+    return tuple(sorted(set(values)))
+
+
+def _source_postings_for(
+    change: SkillChange,
+    window: JobSkillWindowRecord,
+) -> tuple[str, ...]:
+    if change.change_type == "added":
+        values = window.current_source_posting_ids.get(change.skill_id, ())
+    elif change.change_type == "removed":
+        values = window.baseline_source_posting_ids.get(change.skill_id, ())
+    elif change.change_type in {"strengthened", "weakened"}:
+        values = (
+            *window.baseline_source_posting_ids.get(change.skill_id, ()),
+            *window.current_source_posting_ids.get(change.skill_id, ()),
+        )
+    else:
+        return ()
+    return tuple(sorted(set(values)))
+
+
+def _analysis_input_digest(
+    *,
+    job_id: str,
+    base_job_version: int,
+    baseline_window: TimeWindow,
+    current_window: TimeWindow,
+    source_ids: list[str],
+    min_confidence: float,
+    window: JobSkillWindowRecord,
+) -> str:
+    payload = {
+        "analysis_version": ANALYSIS_VERSION,
+        "job_id": job_id,
+        "base_job_version": base_job_version,
+        "baseline_window": baseline_window.model_dump(mode="json"),
+        "current_window": current_window.model_dump(mode="json"),
+        "source_ids": sorted(set(source_ids)),
+        "min_confidence": round(min_confidence, 4),
+        "snapshot_digest": window.snapshot_digest(),
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
 
 
 def _summary(
@@ -66,13 +124,13 @@ def _summary(
     window: JobSkillWindowRecord,
 ) -> str:
     label = _CHANGE_LABEL.get(change.change_type, "技能变化")
-    evidence = _evidence_for(change, window)
+    source_postings = _source_postings_for(change, window)
     return (
         f"{label}「{change.name}」：需求占比由 "
         f"{change.early_share:.0%} 变化至 {change.recent_share:.0%}"
         f"（基准 {change.early_count} 条、近期 {change.recent_count} 条命中），"
         f"置信度 {_confidence(change.z_score):.2f}，"
-        f"数据来源 {len(evidence)} 条招聘帖。"
+        f"数据来源 {len(source_postings)} 条去重招聘帖。"
     )
 
 
@@ -93,9 +151,12 @@ class JobEvolutionService:
         current_window: TimeWindow,
         source_ids: list[str],
         min_confidence: float,
-    ) -> AnalyzeTask | None:
-        """触发一轮演化分析并立即落库。岗位不存在时返回 None。"""
+    ) -> EvolutionRunRecord:
+        """同步分析并落库；数据未就绪时不制造空的成功运行。"""
         workspace_id = get_workspace_scope(self._session)
+        base_job_version = await self._repository.lock_job(job_id)
+        if base_job_version is None:
+            raise JobEvolutionJobNotFoundError(job_id)
         window = await self._repository.read_windows(
             job_id=job_id,
             baseline_start=baseline_window.start,
@@ -105,7 +166,37 @@ class JobEvolutionService:
             source_ids=source_ids or None,
         )
         if window is None:
-            return None
+            raise JobEvolutionJobNotFoundError(job_id)
+        if window.readiness is None or not window.readiness.ready:
+            readiness = window.readiness
+            if readiness is None:
+                raise RuntimeError("仓储未返回岗位演化就绪度")
+            logger.warning(
+                "job evolution rejected by readiness gate",
+                extra={
+                    "job_id": job_id,
+                    "reason_codes": readiness.reason_codes,
+                    "baseline_postings": readiness.baseline.selected_posting_count,
+                    "current_postings": readiness.current.selected_posting_count,
+                },
+            )
+            raise JobEvolutionNotReadyError(readiness)
+
+        input_digest = _analysis_input_digest(
+            job_id=job_id,
+            base_job_version=base_job_version,
+            baseline_window=baseline_window,
+            current_window=current_window,
+            source_ids=source_ids,
+            min_confidence=min_confidence,
+            window=window,
+        )
+        existing = await self._repository.get_run_by_input_digest(
+            job_id=job_id,
+            input_digest=input_digest,
+        )
+        if existing is not None:
+            return existing
 
         timeline = self._repository.to_timeline(window)
         result = diff_skill_profile(timeline)
@@ -127,6 +218,7 @@ class JobEvolutionService:
                     confidence=_to_decimal(confidence),
                     summary=_summary(change, window),
                     evidence_ids=_evidence_for(change, window),
+                    source_posting_ids=_source_postings_for(change, window),
                     early_count=change.early_count,
                     recent_count=change.recent_count,
                     early_share=_to_decimal(change.early_share),
@@ -141,13 +233,17 @@ class JobEvolutionService:
             workspace_id=workspace_id,
             job_id=result.job_id,
             job_name=result.job_name,
+            base_job_version=base_job_version,
             source_ids=tuple(source_ids),
             baseline_start=baseline_window.start,
             baseline_end=baseline_window.end,
             current_start=current_window.start,
             current_end=current_window.end,
             confidence_min=_to_decimal(min_confidence),
-            status="needs_review",
+            status="needs_review" if changes else "no_change",
+            analysis_version=result.analysis_version,
+            input_digest=input_digest,
+            readiness=window.readiness.to_dict(),
             baseline_posting_count=result.early_posting_count,
             current_posting_count=result.recent_posting_count,
             skills_evaluated=result.skills_evaluated,
@@ -160,14 +256,30 @@ class JobEvolutionService:
         )
         await self._repository.add_run(record)
         await self._repository.flush()
-        return AnalyzeTask(evolution_id=run_id)
+        logger.info(
+            "job evolution analysis completed",
+            extra={
+                "job_id": job_id,
+                "evolution_id": run_id,
+                "analysis_version": result.analysis_version,
+                "baseline_postings": result.early_posting_count,
+                "current_postings": result.recent_posting_count,
+                "change_count": len(changes),
+            },
+        )
+        return record
 
     async def get_latest(
         self,
         *,
         job_id: str,
-    ) -> EvolutionRunRecord | None:
-        return await self._repository.get_latest_run(job_id)
+    ) -> EvolutionRunRecord:
+        run = await self._repository.get_latest_run(job_id)
+        if run is not None:
+            return run
+        if await self._repository.get_job_info(job_id) is None:
+            raise JobEvolutionJobNotFoundError(job_id)
+        raise JobEvolutionRunNotFoundError(job_id)
 
     async def approve(
         self,
@@ -178,8 +290,8 @@ class JobEvolutionService:
         approved_change_ids: list[str],
         rejected_change_ids: list[str],
         review_note: str | None,
-    ) -> int | None:
-        """确认演化结果并应用为新的岗位版本；返回新版本号（无匹配则 None）。"""
+    ) -> EvolutionApprovalResult:
+        """确认演化结果并原子应用新岗位版本。"""
         return await self._repository.approve(
             job_id=job_id,
             evolution_id=evolution_id,
@@ -190,7 +302,4 @@ class JobEvolutionService:
         )
 
 
-__all__ = [
-    "AnalyzeTask",
-    "JobEvolutionService",
-]
+__all__ = ["JobEvolutionService"]
