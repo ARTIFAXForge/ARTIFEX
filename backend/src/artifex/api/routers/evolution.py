@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, status
+from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
-from artifex.api.responses import api_success
+from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.evolution import (
     AnalyzeEvolutionRequest,
     ApproveEvolutionData,
@@ -20,6 +22,9 @@ from artifex.api.schemas.evolution import (
     CapabilityProfileData,
     CapabilityProfileItem,
     CapabilityProfileResponse,
+    CapabilitySupplementData,
+    CapabilitySupplementResponse,
+    CapabilityWebRetrievalData,
     EvolutionData,
     EvolutionEventData,
     EvolutionResponse,
@@ -31,6 +36,7 @@ from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.service_types import (
     CapabilityProfileRecord,
     CapabilityRunRecord,
+    CapabilitySupplementRecord,
 )
 from artifex.identity.permissions import Permission
 
@@ -112,6 +118,46 @@ def _profile_data(
     )
 
 
+def _supplement_data(
+    supplement: CapabilitySupplementRecord,
+) -> CapabilitySupplementData:
+    return CapabilitySupplementData(
+        supplement_run_id=supplement.supplement_run_id,
+        source_evolution_id=supplement.source_evolution_id,
+        result_evolution_id=supplement.result_evolution_id,
+        job_id=supplement.job_id,
+        job_name=supplement.job_name,
+        role_field=supplement.role_field,
+        role_level=supplement.role_level,
+        baseline_window=TimeWindow(
+            start=supplement.baseline_start,
+            end=supplement.baseline_end,
+        ),
+        current_window=TimeWindow(
+            start=supplement.current_start,
+            end=supplement.current_end,
+        ),
+        min_confidence=supplement.min_confidence,
+        status=supplement.status,
+        trigger_reason_codes=list(supplement.trigger_reason_codes),
+        trigger_diagnostics=supplement.trigger_diagnostics,
+        search_log=list(supplement.search_log),
+        result_ready=supplement.result_ready,
+        error_code=supplement.error_code,
+        error_message=supplement.error_message,
+        attempt_count=supplement.attempt_count,
+        failure_count=supplement.failure_count,
+        started_at=supplement.started_at,
+        finished_at=supplement.finished_at,
+        created_at=supplement.created_at,
+        updated_at=supplement.updated_at,
+        retrievals=[
+            CapabilityWebRetrievalData.model_validate(item, from_attributes=True)
+            for item in supplement.retrievals
+        ],
+    )
+
+
 @router.post(
     "/analyze",
     operation_id="analyzeJobEvolution",
@@ -133,7 +179,34 @@ async def analyze_job_evolution(
     )
     if task is None:
         return _task_response(f"evol_missing_{job_id}", "failed")
-    return _task_response(task.evolution_id, "succeeded")
+    return _task_response(task.task_id, task.status)
+
+
+@router.get(
+    "/supplements/{supplement_run_id}",
+    operation_id="getJobEvolutionSupplement",
+    response_model=CapabilitySupplementResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_job_evolution_supplement(
+    job_id: str,
+    supplement_run_id: str,
+    service: FromDishka[JobEvolutionService],
+) -> dict[str, object] | JSONResponse:
+    supplement = await service.get_supplement(
+        job_id=job_id,
+        supplement_run_id=supplement_run_id,
+    )
+    if supplement is None:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error(
+                "CAPABILITY_SUPPLEMENT_NOT_FOUND",
+                "岗位能力 WebSearch 补齐任务不存在",
+            ),
+        )
+    return api_success(_supplement_data(supplement).model_dump(mode="json"))
 
 
 @router.get(

@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+from artifex.evolution.supplement_worker import _retryable_import_error
+from artifex.evolution.web_supplement import (
+    SupplementWindow,
+    build_supplement_queries,
+    parse_job_page,
+    role_title_match_confidence,
+)
+
+
+def test_query_plan_is_bounded_and_records_window_year() -> None:
+    queries = build_supplement_queries(
+        job_name="平台工程师",
+        role_field="engineering",
+        role_level="senior",
+        windows=(
+            SupplementWindow("baseline", date(2024, 1, 1), date(2024, 12, 31)),
+            SupplementWindow("current", date(2025, 1, 1), date(2025, 12, 31)),
+        ),
+        maximum_per_window=2,
+    )
+
+    assert len(queries) == 4
+    assert [item.target_window for item in queries] == [
+        "baseline",
+        "current",
+        "baseline",
+        "current",
+    ]
+    assert all(len(item.query) <= 200 for item in queries)
+    assert all("2024" in queries[index].query for index in (0, 2))
+    assert all("2025" in queries[index].query for index in (1, 3))
+    assert "高级 5年以上" in queries[2].query
+    assert "校招" not in " ".join(item.query for item in queries)
+
+
+def test_parser_accepts_auditable_schema_org_job_posting() -> None:
+    description = "负责平台稳定性建设、自动化交付和可观测性治理。" * 30
+    html = f"""
+    <html><head><script type="application/ld+json">
+    {{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      "title": "高级平台工程师",
+      "datePosted": "2025-06-15",
+      "hiringOrganization": {{"@type": "Organization", "name": "示例科技"}},
+      "jobLocation": {{"address": {{"addressLocality": "上海", "addressCountry": "CN"}}}},
+      "description": {description!r}
+    }}
+    </script></head></html>
+    """.replace("'", '"')
+
+    parsed = parse_job_page(
+        html.encode(),
+        content_type="text/html; charset=utf-8",
+        minimum_text_chars=300,
+    )
+
+    assert parsed is not None
+    assert parsed.title == "高级平台工程师"
+    assert parsed.company == "示例科技"
+    assert parsed.location == "上海, CN"
+    assert parsed.published_at == datetime(2025, 6, 15, tzinfo=UTC)
+    assert len(parsed.raw_text) >= 300
+
+
+def test_parser_rejects_page_without_company_or_publication_date() -> None:
+    html = "<html><main><h1>平台工程师</h1><p>岗位职责</p></main></html>"
+
+    assert (
+        parse_job_page(
+            html.encode(),
+            content_type="text/html",
+            minimum_text_chars=10,
+        )
+        is None
+    )
+
+
+def test_parser_supports_nonstandard_embedded_job_state() -> None:
+    description = "负责Java服务开发、性能优化、单元测试与技术文档。" * 25
+    html = f"""
+    <html><head><title>java开发工程师招聘_示例科技招聘 - 招聘站</title>
+    <script type="application/ld+json">
+    {{"title":"java开发工程师招聘_示例科技招聘", "pubDate":"2026-08-21T10:10:08",
+      "description":"职位摘要"}}
+    </script>
+    <script>window.__INITIAL_STATE__={{"companyName":"示例科技有限公司"}};</script>
+    </head><body><div class="describtion-card__detail-content">{description}</div>
+    </body></html>
+    """
+
+    parsed = parse_job_page(
+        html.encode(),
+        content_type="text/html",
+        minimum_text_chars=300,
+        expected_role="java开发工程师",
+    )
+
+    assert parsed is not None
+    assert parsed.title == "java开发工程师"
+    assert parsed.company == "示例科技有限公司"
+    assert parsed.published_at == datetime(2026, 8, 21, 10, 10, 8, tzinfo=UTC)
+
+
+def test_parser_uses_explicit_delivery_start_as_job_date() -> None:
+    description = "岗位职责：完成模块编码与测试。任职要求：熟悉Java和Spring。" * 20
+    html = f"""
+    <html><head><title>Java开发工程师_浪潮集团校招_招聘站</title>
+    <script>window.state={{"companyName":"浪潮集团","jobName":"Java开发工程师"}};</script>
+    </head><body><div class="job-detail-infos">
+      <p>投递时间：2024年6月28日-2025年6月30日</p>{description}
+    </div></body></html>
+    """
+
+    parsed = parse_job_page(
+        html.encode(),
+        content_type="text/html",
+        minimum_text_chars=300,
+        expected_role="java开发工程师",
+    )
+
+    assert parsed is not None
+    assert parsed.published_at == datetime(2024, 6, 28, tzinfo=UTC)
+    assert parsed.company == "浪潮集团"
+
+
+def test_parser_bounds_company_metadata_blob() -> None:
+    description = "负责Java服务开发、性能优化、单元测试与技术文档。" * 25
+    html = f"""
+    <html><head><title>Java开发工程师_招聘站</title></head>
+    <body><main>
+      <p>公司名称： 小红书(xiaohongshu) 行业：互联网 官网：https://example.com/
+      公司简介：不应进入公司名</p>
+      <p>发布时间：2026-08-08</p><p>{description}</p>
+    </main></body></html>
+    """
+
+    parsed = parse_job_page(
+        html.encode(),
+        content_type="text/html",
+        minimum_text_chars=300,
+        expected_role="java开发工程师",
+    )
+
+    assert parsed is not None
+    assert parsed.company == "小红书(xiaohongshu)"
+
+
+def test_role_title_match_is_deterministic() -> None:
+    assert role_title_match_confidence("平台工程师", "平台工程师") == 1.0
+    assert role_title_match_confidence("平台工程师", "高级平台工程师") > 0.5
+    assert role_title_match_confidence("平台工程师", "销售经理") < 0.5
+    assert (
+        role_title_match_confidence("java开发工程师", "Java开发工程师（2026届春招）")
+        == 0.9
+    )
+
+
+def test_import_retry_is_limited_to_transient_provider_failures() -> None:
+    assert _retryable_import_error("JD_QUALITY_SCORING_RATE_LIMITED")
+    assert _retryable_import_error("LLM_TIMEOUT")
+    assert _retryable_import_error("LLM_UNAVAILABLE")
+    assert not _retryable_import_error("JD_QUALITY_SCORING_FAILED")
+    assert not _retryable_import_error(None)

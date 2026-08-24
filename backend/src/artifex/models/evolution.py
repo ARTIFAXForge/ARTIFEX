@@ -69,6 +69,31 @@ class EvolutionRunStatus(StrEnum):
     BLOCKED = "blocked"
 
 
+@unique
+class CapabilitySupplementStatus(StrEnum):
+    """Lifecycle of one bounded WebSearch supplement attempt."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    WAITING_IMPORTS = "waiting_imports"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@unique
+class CapabilityRetrievalStatus(StrEnum):
+    """Per-result audit state; only ``included`` can affect analysis."""
+
+    DISCOVERED = "discovered"
+    FETCH_FAILED = "fetch_failed"
+    REJECTED = "rejected"
+    IMPORT_QUEUED = "import_queued"
+    IMPORT_FAILED = "import_failed"
+    IMPORT_SUCCEEDED = "import_succeeded"
+    INCLUDED = "included"
+
+
 def _skill_change_type_values() -> str:
     values = ", ".join(f"'{item.value}'" for item in SkillChangeType)
     return f"({values})"
@@ -164,9 +189,7 @@ class JobEvolutionRun(WorkspaceScoped, Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
-    analysis_profile_hash: Mapped[str | None] = mapped_column(
-        String(64), nullable=True
-    )
+    analysis_profile_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ready: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -380,6 +403,265 @@ class RoleCapabilityCandidate(WorkspaceScoped, Base):
     run: Mapped[JobEvolutionRun] = relationship(back_populates="candidates")
 
 
+class RoleCapabilitySupplementRun(WorkspaceScoped, Base):
+    """A fail-closed attempt to add real JD observations for one leaf role."""
+
+    __tablename__ = "role_capability_supplement_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "dedupe_key",
+            name="uq_role_capability_supplement_runs_dedupe",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'waiting_imports', 'succeeded', "
+            "'failed', 'cancelled')",
+            name="ck_role_capability_supplement_runs_status",
+        ),
+        CheckConstraint(
+            "baseline_start <= baseline_end AND current_start <= current_end "
+            "AND baseline_end < current_start",
+            name="ck_role_capability_supplement_runs_windows",
+        ),
+        CheckConstraint(
+            "min_confidence >= 0 AND min_confidence <= 1",
+            name="ck_role_capability_supplement_runs_confidence",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_role_capability_supplement_runs_attempt_count",
+        ),
+        CheckConstraint(
+            "failure_count >= 0",
+            name="ck_role_capability_supplement_runs_failure_count",
+        ),
+        CheckConstraint(
+            "(locked_by IS NULL) = (locked_until IS NULL)",
+            name="ck_role_capability_supplement_runs_lease_pair",
+        ),
+        Index(
+            "ix_role_capability_supplement_runs_claim",
+            "status",
+            "next_check_at",
+            "locked_until",
+            "created_at",
+        ),
+        Index(
+            "ix_role_capability_supplement_runs_job_created",
+            "workspace_id",
+            "job_id",
+            "created_at",
+        ),
+    )
+
+    supplement_run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_evolution_id: Mapped[str] = mapped_column(
+        ForeignKey("job_evolution_runs.evolution_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    result_evolution_id: Mapped[str | None] = mapped_column(
+        ForeignKey("job_evolution_runs.evolution_id", ondelete="SET NULL")
+    )
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("jobs.job_id", ondelete="CASCADE"), nullable=False
+    )
+    job_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    role_field: Mapped[str] = mapped_column(String(64), nullable=False)
+    role_level: Mapped[str] = mapped_column(String(30), nullable=False)
+    baseline_start: Mapped[date] = mapped_column(Date, nullable=False)
+    baseline_end: Mapped[date] = mapped_column(Date, nullable=False)
+    current_start: Mapped[date] = mapped_column(Date, nullable=False)
+    current_end: Mapped[date] = mapped_column(Date, nullable=False)
+    min_confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=CapabilitySupplementStatus.PENDING.value,
+        server_default=CapabilitySupplementStatus.PENDING.value,
+    )
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    trigger_reason_codes: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    trigger_diagnostics: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    search_log: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    result_ready: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_by: Mapped[str | None] = mapped_column(String(200))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    failure_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class RoleCapabilityWebRetrieval(WorkspaceScoped, Base):
+    """Search hit, crawl outcome, import identity, and inclusion decision."""
+
+    __tablename__ = "role_capability_web_retrievals"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "supplement_run_id",
+            "target_window",
+            "query",
+            "requested_url",
+            name="uq_role_capability_web_retrievals_run_query_url",
+        ),
+        CheckConstraint(
+            "target_window IN ('baseline', 'current')",
+            name="ck_role_capability_web_retrievals_window",
+        ),
+        CheckConstraint(
+            "observed_window IS NULL OR observed_window IN ('baseline', 'current')",
+            name="ck_role_capability_web_retrievals_observed_window",
+        ),
+        CheckConstraint(
+            "status IN ('discovered', 'fetch_failed', 'rejected', "
+            "'import_queued', 'import_failed', 'import_succeeded', 'included')",
+            name="ck_role_capability_web_retrievals_status",
+        ),
+        CheckConstraint(
+            "search_rank > 0",
+            name="ck_role_capability_web_retrievals_rank",
+        ),
+        CheckConstraint(
+            "content_bytes IS NULL OR content_bytes >= 0",
+            name="ck_role_capability_web_retrievals_content_bytes",
+        ),
+        CheckConstraint(
+            "import_retry_count >= 0",
+            name="ck_role_capability_web_retrievals_import_retry_count",
+        ),
+        CheckConstraint(
+            "role_match_confidence IS NULL OR "
+            "(role_match_confidence >= 0 AND role_match_confidence <= 1)",
+            name="ck_role_capability_web_retrievals_role_confidence",
+        ),
+        Index(
+            "ix_role_capability_web_retrievals_run_status",
+            "workspace_id",
+            "supplement_run_id",
+            "status",
+        ),
+        Index(
+            "ix_role_capability_web_retrievals_extraction",
+            "workspace_id",
+            "extraction_id",
+        ),
+    )
+
+    retrieval_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    supplement_run_id: Mapped[str] = mapped_column(
+        ForeignKey(
+            "role_capability_supplement_runs.supplement_run_id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    target_window: Mapped[str] = mapped_column(String(20), nullable=False)
+    observed_window: Mapped[str | None] = mapped_column(String(20))
+    query: Mapped[str] = mapped_column(String(300), nullable=False)
+    provider: Mapped[str] = mapped_column(String(100), nullable=False)
+    search_rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    result_title: Mapped[str] = mapped_column(String(300), nullable=False)
+    result_snippet: Mapped[str] = mapped_column(String(500), nullable=False)
+    result_source: Mapped[str] = mapped_column(String(100), nullable=False)
+    requested_url: Mapped[str] = mapped_column(Text, nullable=False)
+    final_url: Mapped[str | None] = mapped_column(Text)
+    source_domain: Mapped[str] = mapped_column(String(253), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=CapabilityRetrievalStatus.DISCOVERED.value,
+        server_default=CapabilityRetrievalStatus.DISCOVERED.value,
+    )
+    http_status_code: Mapped[int | None] = mapped_column(Integer)
+    content_type: Mapped[str | None] = mapped_column(String(200))
+    content_digest: Mapped[str | None] = mapped_column(String(80))
+    content_bytes: Mapped[int | None] = mapped_column(Integer)
+    observed_title: Mapped[str | None] = mapped_column(String(300))
+    observed_company: Mapped[str | None] = mapped_column(String(300))
+    observed_location: Mapped[str | None] = mapped_column(String(300))
+    observed_published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    source_id: Mapped[str | None] = mapped_column(
+        ForeignKey("data_sources.source_id", ondelete="SET NULL")
+    )
+    import_task_id: Mapped[str | None] = mapped_column(
+        ForeignKey("import_tasks.task_id", ondelete="SET NULL")
+    )
+    import_retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    import_attempts: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    next_import_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    raw_posting_id: Mapped[str | None] = mapped_column(
+        ForeignKey("raw_job_postings.raw_posting_id", ondelete="SET NULL")
+    )
+    extraction_id: Mapped[str | None] = mapped_column(
+        ForeignKey("extraction_runs.extraction_id", ondelete="SET NULL")
+    )
+    matched_job_id: Mapped[str | None] = mapped_column(
+        ForeignKey("jobs.job_id", ondelete="SET NULL")
+    )
+    job_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="SET NULL")
+    )
+    fetch_mode: Mapped[str | None] = mapped_column(String(20))
+    crawl4ai_used: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    duplicate_content: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    role_match_confidence: Mapped[float | None] = mapped_column(Numeric(7, 6))
+    decision_reason_codes: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    searched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class RoleCapabilityProfileVersion(WorkspaceScoped, Base):
     """Immutable published capability profile for one role concept."""
 
@@ -396,9 +678,7 @@ class RoleCapabilityProfileVersion(WorkspaceScoped, Base):
             "source_evolution_id",
             name="uq_role_capability_profiles_workspace_evolution",
         ),
-        CheckConstraint(
-            "version > 0", name="ck_role_capability_profiles_version"
-        ),
+        CheckConstraint("version > 0", name="ck_role_capability_profiles_version"),
         CheckConstraint(
             "status = 'published'", name="ck_role_capability_profiles_status"
         ),
@@ -509,9 +789,7 @@ class RoleCapabilityProfileItem(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    profile: Mapped[RoleCapabilityProfileVersion] = relationship(
-        back_populates="items"
-    )
+    profile: Mapped[RoleCapabilityProfileVersion] = relationship(back_populates="items")
 
 
 class SkillProfilePolicy(WorkspaceScoped, Base):
@@ -595,15 +873,15 @@ class RoleTaxonomyRelation(WorkspaceScoped, Base):
         default="specialization",
         server_default="specialization",
     )
-    confidence: Mapped[float] = mapped_column(
-        Numeric(5, 4), nullable=False, default=1
-    )
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
 __all__ = [
+    "CapabilityRetrievalStatus",
+    "CapabilitySupplementStatus",
     "EvolutionDecision",
     "EvolutionRunStatus",
     "JobEvolutionChange",
@@ -611,7 +889,9 @@ __all__ = [
     "RoleCapabilityCandidate",
     "RoleCapabilityProfileItem",
     "RoleCapabilityProfileVersion",
+    "RoleCapabilitySupplementRun",
     "RoleTaxonomyRelation",
+    "RoleCapabilityWebRetrieval",
     "SkillProfilePolicy",
     "SkillChangeType",
 ]

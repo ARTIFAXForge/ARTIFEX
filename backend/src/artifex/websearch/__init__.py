@@ -18,7 +18,11 @@ from artifex.websearch.models import (
     WebSearchProvider,
     WebSearchUnavailableError,
 )
-from artifex.websearch.providers import DuckDuckGoSearchProvider, OfflineSearchProvider
+from artifex.websearch.providers import (
+    DuckDuckGoSearchProvider,
+    OfflineSearchProvider,
+    OpenRouterWebSearchProvider,
+)
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
     normalize_http_url,
@@ -39,6 +43,7 @@ __all__ = [
     "DuckDuckGoSearchProvider",
     "InvalidWebUrlError",
     "OfflineSearchProvider",
+    "OpenRouterWebSearchProvider",
     "ProviderSearchOutput",
     "SSRFBlockedError",
     "SearchHit",

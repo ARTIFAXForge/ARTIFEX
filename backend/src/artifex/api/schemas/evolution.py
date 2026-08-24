@@ -40,14 +40,10 @@ class AnalyzeEvolutionRequest(StrictRequestModel):
 class ApproveEvolutionRequest(StrictRequestModel):
     reviewer: str = Field(min_length=1, max_length=200)
     approved_candidate_ids: list[str] = Field(
-        validation_alias=AliasChoices(
-            "approved_candidate_ids", "approved_change_ids"
-        )
+        validation_alias=AliasChoices("approved_candidate_ids", "approved_change_ids")
     )
     rejected_candidate_ids: list[str] = Field(
-        validation_alias=AliasChoices(
-            "rejected_candidate_ids", "rejected_change_ids"
-        )
+        validation_alias=AliasChoices("rejected_candidate_ids", "rejected_change_ids")
     )
     review_note: str | None = None
 
@@ -132,6 +128,82 @@ class TaskAcceptedResponse(BaseModel):
     meta: ApiMeta
 
 
+class CapabilityWebRetrievalData(BaseModel):
+    retrieval_id: str
+    target_window: Literal["baseline", "current"]
+    observed_window: Literal["baseline", "current"] | None
+    query: str
+    provider: str
+    search_rank: int
+    result_title: str
+    result_snippet: str
+    result_source: str
+    requested_url: str
+    final_url: str | None
+    source_domain: str
+    status: str
+    http_status_code: int | None
+    content_type: str | None
+    content_digest: str | None
+    content_bytes: int | None
+    observed_title: str | None
+    observed_company: str | None
+    observed_location: str | None
+    observed_published_at: datetime | None
+    source_id: str | None
+    import_task_id: str | None
+    import_retry_count: int
+    import_attempts: list[dict[str, Any]]
+    next_import_retry_at: datetime | None
+    raw_posting_id: str | None
+    extraction_id: str | None
+    matched_job_id: str | None
+    job_version_id: str | None
+    fetch_mode: str | None
+    crawl4ai_used: bool
+    duplicate_content: bool
+    role_match_confidence: float | None
+    decision_reason_codes: list[str]
+    error_code: str | None
+    error_message: str | None
+    searched_at: datetime
+    fetched_at: datetime | None
+
+
+class CapabilitySupplementData(BaseModel):
+    supplement_run_id: str
+    source_evolution_id: str
+    result_evolution_id: str | None
+    job_id: str
+    job_name: str
+    role_field: str
+    role_level: str
+    baseline_window: TimeWindow
+    current_window: TimeWindow
+    min_confidence: float
+    status: str
+    trigger_reason_codes: list[str]
+    trigger_diagnostics: dict[str, Any]
+    search_log: list[dict[str, Any]]
+    result_ready: bool
+    error_code: str | None
+    error_message: str | None
+    attempt_count: int
+    failure_count: int
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    retrievals: list[CapabilityWebRetrievalData]
+
+
+class CapabilitySupplementResponse(BaseModel):
+    success: Literal[True]
+    data: CapabilitySupplementData
+    error: None
+    meta: ApiMeta
+
+
 class ApproveEvolutionData(BaseModel):
     evolution_id: str
     status: str
@@ -188,6 +260,9 @@ __all__ = [
     "CapabilityProfileData",
     "CapabilityProfileItem",
     "CapabilityProfileResponse",
+    "CapabilitySupplementData",
+    "CapabilitySupplementResponse",
+    "CapabilityWebRetrievalData",
     "EvolutionData",
     "EvolutionEventData",
     "EvolutionResponse",

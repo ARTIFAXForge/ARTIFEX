@@ -4,16 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time
+from hashlib import sha256
+import json
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.schemas.evolution import TimeWindow
+from artifex.core.settings import Settings
 from artifex.evolution.capability_engine import analyze_role_capabilities
 from artifex.evolution.capability_schema import CapabilityEvolutionConfig
 from artifex.evolution.service_types import (
+    CapabilityAnalysisInput,
     CapabilityProfileRecord,
     CapabilityRunRecord,
+    CapabilitySupplementRecord,
 )
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
@@ -23,6 +28,9 @@ from artifex.storage.postgres.workspace_scope import get_workspace_scope
 class AnalyzeTask:
     evolution_id: str
     ready: bool
+    task_id: str
+    status: str
+    supplement_run_id: str | None = None
 
 
 class JobEvolutionService:
@@ -32,9 +40,11 @@ class JobEvolutionService:
         self,
         repository: RoleCapabilityRepository,
         session: AsyncSession,
+        settings: Settings | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
+        self._settings = settings
 
     async def analyze(
         self,
@@ -44,6 +54,7 @@ class JobEvolutionService:
         current_window: TimeWindow,
         source_ids: list[str],
         min_confidence: float,
+        allow_web_supplement: bool = True,
     ) -> AnalyzeTask | None:
         baseline_start, baseline_end = _datetime_window(baseline_window)
         current_start, current_end = _datetime_window(current_window)
@@ -85,13 +96,88 @@ class JobEvolutionService:
             analysis=analysis,
             config=config,
         )
-        return AnalyzeTask(
+        task = AnalyzeTask(
             evolution_id=evolution_id,
             ready=analysis.diagnostics.ready,
+            task_id=evolution_id,
+            status="succeeded",
+        )
+        if not self._should_supplement(
+            source=source,
+            source_ids=source_ids,
+            ready=analysis.diagnostics.ready,
+            allow_web_supplement=allow_web_supplement,
+        ):
+            return task
+        workspace_id = get_workspace_scope(self._session)
+        dedupe_key = _supplement_dedupe_key(
+            workspace_id=workspace_id,
+            job_id=job_id,
+            profile_hash=analysis.profile_hash,
+            baseline_start=baseline_start,
+            baseline_end=baseline_end,
+            current_start=current_start,
+            current_end=current_end,
+            min_confidence=min_confidence,
+        )
+        supplement = await self._repository.enqueue_supplement(
+            workspace_id=workspace_id,
+            source_evolution_id=evolution_id,
+            job_id=source.job_id,
+            job_name=source.job_name,
+            role_field=source.role_field,
+            role_level=source.role_level,
+            baseline_start=baseline_start,
+            baseline_end=baseline_end,
+            current_start=current_start,
+            current_end=current_end,
+            min_confidence=min_confidence,
+            dedupe_key=dedupe_key,
+            trigger_reason_codes=analysis.diagnostics.reason_codes,
+            trigger_diagnostics=analysis.diagnostics.to_dict(),
+            now=datetime.now(UTC),
+        )
+        return AnalyzeTask(
+            evolution_id=evolution_id,
+            ready=False,
+            task_id=supplement.supplement_run_id,
+            status=_task_status(supplement.status),
+            supplement_run_id=supplement.supplement_run_id,
+        )
+
+    def _should_supplement(
+        self,
+        *,
+        source: CapabilityAnalysisInput,
+        source_ids: list[str],
+        ready: bool,
+        allow_web_supplement: bool,
+    ) -> bool:
+        settings = self._settings
+        return bool(
+            allow_web_supplement
+            and not ready
+            and source.is_leaf_role
+            and not source_ids
+            and settings is not None
+            and settings.role_capability_web_supplement_enabled
+            and settings.agent_websearch_enabled
+            and settings.agent_websearch_provider != "offline"
         )
 
     async def get_latest(self, *, job_id: str) -> CapabilityRunRecord | None:
         return await self._repository.get_latest_run(job_id)
+
+    async def get_supplement(
+        self,
+        *,
+        job_id: str,
+        supplement_run_id: str,
+    ) -> CapabilitySupplementRecord | None:
+        return await self._repository.get_supplement(
+            job_id=job_id,
+            supplement_run_id=supplement_run_id,
+        )
 
     async def approve(
         self,
@@ -123,6 +209,25 @@ def _datetime_window(value: TimeWindow) -> tuple[datetime, datetime]:
         datetime.combine(value.start, time.min, tzinfo=UTC),
         datetime.combine(value.end, time.max, tzinfo=UTC),
     )
+
+
+def _supplement_dedupe_key(**values: object) -> str:
+    encoded = json.dumps(
+        {"policy": "role-capability-web-supplement/1.2", **values},
+        default=str,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+def _task_status(value: str) -> str:
+    if value in {"pending", "running", "waiting_imports"}:
+        return "pending"
+    if value == "succeeded":
+        return "succeeded"
+    return "failed"
 
 
 __all__ = ["AnalyzeTask", "JobEvolutionService"]

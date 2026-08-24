@@ -201,7 +201,7 @@ def test_expected_migration_head_is_defined() -> None:
     heads = tool.expected_migration_heads()
     assert isinstance(heads, frozenset)
     assert heads, "Alembic 必须至少有一个 migration head"
-    assert heads == frozenset({"5cc2f6fc2da3"})
+    assert heads == frozenset({"20260824_0060"})
 
 
 def test_assert_existing_database_ready_accepts_head() -> None:
@@ -304,8 +304,9 @@ def test_run_http_e2e_validates_candidate_details(
             raise AssertionError(f"未预期调用: {method} {path}")
 
     client = FakeClient()
-    with patch.object(tool, "TestClient", return_value=client), patch(
-        "artifex.main.create_app", return_value=object()
+    with (
+        patch.object(tool, "TestClient", return_value=client),
+        patch("artifex.main.create_app", return_value=object()),
     ):
         settings = type("Settings", (), {"auth_dev_workspace_id": "ws_default"})()
         result = tool.run_http_e2e(

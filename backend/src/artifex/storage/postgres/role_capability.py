@@ -16,6 +16,7 @@ import json
 from typing import Any, Iterable
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -34,16 +35,21 @@ from artifex.evolution.service_types import (
     CapabilityProfileItemRecord,
     CapabilityProfileRecord,
     CapabilityRunRecord,
+    CapabilitySupplementRecord,
+    CapabilityWebRetrievalRecord,
 )
 from artifex.models.data_source import DataSource
 from artifex.models.enums import ReviewStatus
 from artifex.models.evolution import (
+    CapabilitySupplementStatus,
     EvolutionDecision,
     JobEvolutionRun,
     RoleCapabilityCandidate,
     RoleCapabilityProfileItem,
     RoleCapabilityProfileVersion,
+    RoleCapabilitySupplementRun,
     RoleTaxonomyRelation,
+    RoleCapabilityWebRetrieval,
     SkillProfilePolicy,
 )
 from artifex.models.extraction import Evidence, ExtractionRun, ExtractionStatus
@@ -90,6 +96,7 @@ class RoleCapabilityRepository:
             )
         ).scalars()
         child_ids = tuple(sorted(set(child_rows)))
+        is_leaf_role = not child_ids
         role_ids = (job_id, *child_ids)
         earliest = min(baseline_start, current_end - timedelta(days=365))
         eligible = self._eligible_runs_subquery(
@@ -97,6 +104,10 @@ class RoleCapabilityRepository:
             earliest=earliest,
             current_end=current_end,
             source_ids=source_ids,
+            target_job_name=job.normalized_name,
+            target_field=job.field,
+            target_level=job.level,
+            include_logical_leaf=is_leaf_role,
         )
         posting_rows = (await self._session.execute(select(eligible))).mappings().all()
 
@@ -140,7 +151,15 @@ class RoleCapabilityRepository:
         observations = tuple(
             _posting_observation(
                 row,
-                parent_job_id=(job_id if row["job_id"] != job_id else None),
+                role_id=(
+                    str(row["job_id"]) if str(row["job_id"]) in child_ids else job_id
+                ),
+                role_name=(
+                    str(row["job_name"])
+                    if str(row["job_id"]) in child_ids
+                    else job.normalized_name
+                ),
+                parent_job_id=(job_id if str(row["job_id"]) in child_ids else None),
                 skills=skills_by_run.get(str(row["extraction_id"]), ()),
             )
             for row in posting_rows
@@ -153,6 +172,9 @@ class RoleCapabilityRepository:
             job_name=job.normalized_name,
             base_job_version=job.current_version,
             observations=observations,
+            role_field=job.field,
+            role_level=job.level,
+            is_leaf_role=is_leaf_role,
             policies=policies,
             previous_items=previous_items,
         )
@@ -164,7 +186,21 @@ class RoleCapabilityRepository:
         earliest: datetime,
         current_end: datetime,
         source_ids: Iterable[str] | None,
+        target_job_name: str,
+        target_field: str,
+        target_level: str,
+        include_logical_leaf: bool,
     ):
+        role_filters = [JobVersion.job_id.in_(role_ids)]
+        if include_logical_leaf:
+            role_filters.append(
+                and_(
+                    Job.identity_type == "source_posting",
+                    Job.normalized_name == target_job_name,
+                    Job.field == target_field,
+                    Job.level == target_level,
+                )
+            )
         statement = (
             select(
                 ExtractionRun.extraction_id.label("extraction_id"),
@@ -199,7 +235,7 @@ class RoleCapabilityRepository:
             .where(
                 ExtractionRun.status == ExtractionStatus.SUCCEEDED.value,
                 JobVersion.review_status.in_(_CURATED_STATUSES),
-                JobVersion.job_id.in_(role_ids),
+                or_(*role_filters),
                 or_(
                     RawJobPosting.published_at.is_(None),
                     and_(
@@ -334,6 +370,102 @@ class RoleCapabilityRepository:
             )
         self._session.add(run)
         await self._session.flush()
+
+    async def enqueue_supplement(
+        self,
+        *,
+        workspace_id: str,
+        source_evolution_id: str,
+        job_id: str,
+        job_name: str,
+        role_field: str,
+        role_level: str,
+        baseline_start: datetime,
+        baseline_end: datetime,
+        current_start: datetime,
+        current_end: datetime,
+        min_confidence: float,
+        dedupe_key: str,
+        trigger_reason_codes: Iterable[str],
+        trigger_diagnostics: dict[str, Any],
+        now: datetime,
+    ) -> CapabilitySupplementRecord:
+        supplement_run_id = _stable_id("capsup", workspace_id, dedupe_key)
+        await self._session.execute(
+            postgres_insert(RoleCapabilitySupplementRun)
+            .values(
+                supplement_run_id=supplement_run_id,
+                workspace_id=workspace_id,
+                source_evolution_id=source_evolution_id,
+                job_id=job_id,
+                job_name=job_name,
+                role_field=role_field,
+                role_level=role_level,
+                baseline_start=baseline_start.date(),
+                baseline_end=baseline_end.date(),
+                current_start=current_start.date(),
+                current_end=current_end.date(),
+                min_confidence=min_confidence,
+                status=CapabilitySupplementStatus.PENDING.value,
+                dedupe_key=dedupe_key,
+                trigger_reason_codes=sorted(set(trigger_reason_codes)),
+                trigger_diagnostics=trigger_diagnostics,
+                search_log=[],
+                result_ready=False,
+                next_check_at=now,
+                attempt_count=0,
+                created_at=now,
+                updated_at=now,
+            )
+            .on_conflict_do_nothing(
+                constraint="uq_role_capability_supplement_runs_dedupe"
+            )
+        )
+        run = await self._session.scalar(
+            select(RoleCapabilitySupplementRun).where(
+                RoleCapabilitySupplementRun.dedupe_key == dedupe_key
+            )
+        )
+        if run is None:
+            raise RuntimeError("岗位能力 WebSearch 补齐任务创建失败")
+        return await self._supplement_record(run)
+
+    async def get_supplement(
+        self,
+        *,
+        job_id: str,
+        supplement_run_id: str,
+    ) -> CapabilitySupplementRecord | None:
+        run = await self._session.scalar(
+            select(RoleCapabilitySupplementRun).where(
+                RoleCapabilitySupplementRun.supplement_run_id == supplement_run_id,
+                RoleCapabilitySupplementRun.job_id == job_id,
+            )
+        )
+        return await self._supplement_record(run) if run is not None else None
+
+    async def _supplement_record(
+        self,
+        run: RoleCapabilitySupplementRun,
+    ) -> CapabilitySupplementRecord:
+        retrievals = list(
+            (
+                await self._session.scalars(
+                    select(RoleCapabilityWebRetrieval)
+                    .where(
+                        RoleCapabilityWebRetrieval.supplement_run_id
+                        == run.supplement_run_id
+                    )
+                    .order_by(
+                        RoleCapabilityWebRetrieval.target_window.asc(),
+                        RoleCapabilityWebRetrieval.query.asc(),
+                        RoleCapabilityWebRetrieval.search_rank.asc(),
+                        RoleCapabilityWebRetrieval.retrieval_id.asc(),
+                    )
+                )
+            ).all()
+        )
+        return _supplement_record(run, retrievals)
 
     async def get_latest_run(self, job_id: str) -> CapabilityRunRecord | None:
         run = await self._session.scalar(
@@ -517,13 +649,15 @@ def _group_skills(rows) -> dict[str, tuple[SkillObservation, ...]]:
 def _posting_observation(
     row,
     *,
+    role_id: str,
+    role_name: str,
     parent_job_id: str | None,
     skills: tuple[SkillObservation, ...],
 ) -> PostingObservation:
     return PostingObservation(
         posting_id=str(row["raw_posting_id"]),
-        role_id=str(row["job_id"]),
-        role_name=str(row["job_name"]),
+        role_id=role_id,
+        role_name=role_name,
         parent_role_id=parent_job_id,
         published_at=row["published_at"],
         collected_at=row["collected_at"],
@@ -609,6 +743,87 @@ def _profile_record(
                 payload=dict(item.payload),
             )
             for item in profile.items
+        ),
+    )
+
+
+def _supplement_record(
+    run: RoleCapabilitySupplementRun,
+    retrievals: Iterable[RoleCapabilityWebRetrieval],
+) -> CapabilitySupplementRecord:
+    return CapabilitySupplementRecord(
+        supplement_run_id=run.supplement_run_id,
+        source_evolution_id=run.source_evolution_id,
+        result_evolution_id=run.result_evolution_id,
+        job_id=run.job_id,
+        job_name=run.job_name,
+        role_field=run.role_field,
+        role_level=run.role_level,
+        baseline_start=run.baseline_start,
+        baseline_end=run.baseline_end,
+        current_start=run.current_start,
+        current_end=run.current_end,
+        min_confidence=float(run.min_confidence),
+        status=run.status,
+        trigger_reason_codes=tuple(run.trigger_reason_codes),
+        trigger_diagnostics=dict(run.trigger_diagnostics),
+        search_log=tuple(dict(item) for item in run.search_log),
+        result_ready=run.result_ready,
+        error_code=run.error_code,
+        error_message=run.error_message,
+        attempt_count=run.attempt_count,
+        failure_count=run.failure_count,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+        retrievals=tuple(
+            CapabilityWebRetrievalRecord(
+                retrieval_id=item.retrieval_id,
+                target_window=item.target_window,
+                observed_window=item.observed_window,
+                query=item.query,
+                provider=item.provider,
+                search_rank=item.search_rank,
+                result_title=item.result_title,
+                result_snippet=item.result_snippet,
+                result_source=item.result_source,
+                requested_url=item.requested_url,
+                final_url=item.final_url,
+                source_domain=item.source_domain,
+                status=item.status,
+                http_status_code=item.http_status_code,
+                content_type=item.content_type,
+                content_digest=item.content_digest,
+                content_bytes=item.content_bytes,
+                observed_title=item.observed_title,
+                observed_company=item.observed_company,
+                observed_location=item.observed_location,
+                observed_published_at=item.observed_published_at,
+                source_id=item.source_id,
+                import_task_id=item.import_task_id,
+                import_retry_count=item.import_retry_count,
+                import_attempts=tuple(dict(value) for value in item.import_attempts),
+                next_import_retry_at=item.next_import_retry_at,
+                raw_posting_id=item.raw_posting_id,
+                extraction_id=item.extraction_id,
+                matched_job_id=item.matched_job_id,
+                job_version_id=item.job_version_id,
+                fetch_mode=item.fetch_mode,
+                crawl4ai_used=item.crawl4ai_used,
+                duplicate_content=item.duplicate_content,
+                role_match_confidence=(
+                    float(item.role_match_confidence)
+                    if item.role_match_confidence is not None
+                    else None
+                ),
+                decision_reason_codes=tuple(item.decision_reason_codes),
+                error_code=item.error_code,
+                error_message=item.error_message,
+                searched_at=item.searched_at,
+                fetched_at=item.fetched_at,
+            )
+            for item in retrievals
         ),
     )
 

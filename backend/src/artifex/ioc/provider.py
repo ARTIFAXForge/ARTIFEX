@@ -25,6 +25,7 @@ from artifex.cleaning import (
 from artifex.discovery.service import EmergingRoleService
 from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.service import JobEvolutionService
+from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.panorama.service import PanoramaService
 from artifex.agent.control import (
     AgentRuntimeReadiness,
@@ -704,8 +705,9 @@ class AppProvider(Provider):
         self,
         repository: RoleCapabilityRepository,
         session: AsyncSession,
+        settings: Settings,
     ) -> JobEvolutionService:
-        return JobEvolutionService(repository, session)
+        return JobEvolutionService(repository, session, settings)
 
     @provide(scope=Scope.REQUEST)
     def provide_panorama_repository(
@@ -838,7 +840,9 @@ class AppProvider(Provider):
         resume_repository: ResumeRepository,
         session: AsyncSession,
     ) -> MatchingService:
-        return MatchingService(matching_repository, job_repository, resume_repository, session)
+        return MatchingService(
+            matching_repository, job_repository, resume_repository, session
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_recommendation_service(
@@ -1025,6 +1029,21 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
+    def provide_role_capability_supplement_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        cleaner: JobPostingCleaner,
+        settings: Settings,
+    ) -> RoleCapabilitySupplementWorker:
+        return RoleCapabilitySupplementWorker(
+            session_factory,
+            web_search,
+            cleaner,
+            settings,
+        )
+
+    @provide(scope=Scope.APP)
     def provide_resume_worker(
         self,
         session_factory: AsyncSessionFactory,
@@ -1146,12 +1165,8 @@ class AppProvider(Provider):
             graph_runner,
             poll_interval=settings.agent_worker_poll_interval_seconds,
             recovery_interval=settings.agent_recovery_sweep_interval_seconds,
-            run_lease_duration=timedelta(
-                seconds=settings.agent_run_lease_seconds
-            ),
-            heartbeat_interval=(
-                settings.agent_run_lease_renew_interval_seconds
-            ),
+            run_lease_duration=timedelta(seconds=settings.agent_run_lease_seconds),
+            heartbeat_interval=(settings.agent_run_lease_renew_interval_seconds),
             max_recoveries=settings.agent_run_max_recoveries,
             retry_base_seconds=settings.agent_retry_base_seconds,
             retry_max_seconds=settings.agent_retry_max_seconds,

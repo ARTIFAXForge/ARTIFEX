@@ -697,6 +697,7 @@ def test_agent_websearch_defaults_to_offline_and_bounded(
     assert settings.agent_websearch_provider == "offline"
     assert settings.agent_websearch_timeout_seconds > 0
     assert settings.agent_websearch_duckduckgo_base_url.startswith("https://")
+    assert settings.agent_websearch_openrouter_engine == "exa"
     assert settings.agent_websearch_fetch_timeout_seconds > 0
     assert settings.agent_websearch_max_response_bytes > 0
     assert settings.agent_websearch_max_redirects >= 0

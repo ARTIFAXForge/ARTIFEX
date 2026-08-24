@@ -21,6 +21,7 @@ class _FakeRepository:
         self.source = source
         self.saved: dict | None = None
         self.publish_kwargs: dict | None = None
+        self.supplement_kwargs: dict | None = None
 
     async def load_analysis_input(self, **kwargs) -> CapabilityAnalysisInput:
         return self.source
@@ -50,9 +51,23 @@ class _FakeRepository:
     async def get_latest_profile(self, job_id: str):
         return None
 
+    async def enqueue_supplement(self, **kwargs):
+        self.supplement_kwargs = kwargs
+        return type(
+            "Supplement",
+            (),
+            {"supplement_run_id": "capsup_1", "status": "pending"},
+        )()
+
 
 class _FakeSession:
     info = {"artifex_workspace_id": "ws_1"}
+
+
+class _SupplementSettings:
+    role_capability_web_supplement_enabled = True
+    agent_websearch_enabled = True
+    agent_websearch_provider = "duckduckgo"
 
 
 def _source() -> CapabilityAnalysisInput:
@@ -139,3 +154,69 @@ def test_service_approval_publishes_profile_not_job_version() -> None:
     assert profile is not None and profile.profile_version_id == "capprof_1"
     assert repository.publish_kwargs is not None
     assert repository.publish_kwargs["approved_candidate_ids"] == ["candidate_1"]
+
+
+def test_service_queues_websearch_only_for_insufficient_leaf_role() -> None:
+    source = CapabilityAnalysisInput(
+        job_id="role_leaf",
+        job_name="平台工程师",
+        observations=(),
+        role_field="engineering",
+        role_level="senior",
+        is_leaf_role=True,
+    )
+    repository = _FakeRepository(source)
+    service = JobEvolutionService(
+        repository,
+        _FakeSession(),
+        _SupplementSettings(),  # type: ignore[arg-type]
+    )
+
+    result = asyncio.run(
+        service.analyze(
+            job_id="role_leaf",
+            baseline_window=TimeWindow(start=date(2025, 1, 1), end=date(2025, 6, 30)),
+            current_window=TimeWindow(start=date(2025, 7, 1), end=date(2025, 12, 31)),
+            source_ids=[],
+            min_confidence=0.75,
+        )
+    )
+
+    assert result is not None
+    assert result.ready is False
+    assert result.task_id == "capsup_1"
+    assert result.status == "pending"
+    assert repository.supplement_kwargs is not None
+    assert repository.supplement_kwargs["source_evolution_id"] == result.evolution_id
+    assert (
+        "baseline_effective_sample_too_small"
+        in repository.supplement_kwargs["trigger_reason_codes"]
+    )
+
+
+def test_service_does_not_websearch_parent_or_explicit_source_scope() -> None:
+    source = CapabilityAnalysisInput(
+        job_id="role_parent",
+        job_name="工程师",
+        observations=(),
+        is_leaf_role=False,
+    )
+    repository = _FakeRepository(source)
+    service = JobEvolutionService(
+        repository,
+        _FakeSession(),
+        _SupplementSettings(),  # type: ignore[arg-type]
+    )
+
+    result = asyncio.run(
+        service.analyze(
+            job_id="role_parent",
+            baseline_window=TimeWindow(start=date(2025, 1, 1), end=date(2025, 6, 30)),
+            current_window=TimeWindow(start=date(2025, 7, 1), end=date(2025, 12, 31)),
+            source_ids=["source_explicit"],
+            min_confidence=0.75,
+        )
+    )
+
+    assert result is not None and result.task_id == result.evolution_id
+    assert repository.supplement_kwargs is None

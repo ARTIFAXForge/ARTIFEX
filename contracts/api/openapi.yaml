@@ -2329,6 +2329,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/CapabilityProfileResponse"
 
+  /jobs/{job_id}/evolution/supplements/{supplement_run_id}:
+    get:
+      tags: [evolution]
+      summary: 查询叶子岗位 WebSearch 补齐任务及逐条检索审计
+      operationId: getJobEvolutionSupplement
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: supplement_run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 补齐状态、每次搜索元数据与每个 URL 的抓取/导入/纳入结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilitySupplementResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /jobs/{job_id}/evolution/{evolution_id}/approve:
     post:
       tags: [evolution]
@@ -6821,6 +6843,176 @@ components:
           minimum: 0
           maximum: 1
           description: 已抽取 Skill 进入画像统计的最低证据置信度；不会重新执行 Skill 抽取
+
+    CapabilityWebRetrieval:
+      type: object
+      additionalProperties: false
+      required:
+        - retrieval_id
+        - target_window
+        - observed_window
+        - query
+        - provider
+        - search_rank
+        - result_title
+        - result_snippet
+        - result_source
+        - requested_url
+        - final_url
+        - source_domain
+        - status
+        - http_status_code
+        - content_type
+        - content_digest
+        - content_bytes
+        - observed_title
+        - observed_company
+        - observed_location
+        - observed_published_at
+        - source_id
+        - import_task_id
+        - import_retry_count
+        - import_attempts
+        - next_import_retry_at
+        - raw_posting_id
+        - extraction_id
+        - matched_job_id
+        - job_version_id
+        - fetch_mode
+        - crawl4ai_used
+        - duplicate_content
+        - role_match_confidence
+        - decision_reason_codes
+        - error_code
+        - error_message
+        - searched_at
+        - fetched_at
+      properties:
+        retrieval_id: {type: string}
+        target_window:
+          type: string
+          enum: [baseline, current]
+        observed_window:
+          type: [string, "null"]
+          enum: [baseline, current, null]
+        query: {type: string}
+        provider: {type: string}
+        search_rank: {type: integer, minimum: 1}
+        result_title: {type: string}
+        result_snippet: {type: string}
+        result_source: {type: string}
+        requested_url: {type: string, format: uri}
+        final_url: {type: [string, "null"], format: uri}
+        source_domain: {type: string}
+        status: {type: string}
+        http_status_code: {type: [integer, "null"]}
+        content_type: {type: [string, "null"]}
+        content_digest: {type: [string, "null"]}
+        content_bytes: {type: [integer, "null"], minimum: 0}
+        observed_title: {type: [string, "null"]}
+        observed_company: {type: [string, "null"]}
+        observed_location: {type: [string, "null"]}
+        observed_published_at: {type: [string, "null"], format: date-time}
+        source_id: {type: [string, "null"]}
+        import_task_id: {type: [string, "null"]}
+        import_retry_count: {type: integer, minimum: 0}
+        import_attempts:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        next_import_retry_at: {type: [string, "null"], format: date-time}
+        raw_posting_id: {type: [string, "null"]}
+        extraction_id: {type: [string, "null"]}
+        matched_job_id: {type: [string, "null"]}
+        job_version_id: {type: [string, "null"]}
+        fetch_mode: {type: [string, "null"]}
+        crawl4ai_used: {type: boolean}
+        duplicate_content: {type: boolean}
+        role_match_confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        decision_reason_codes:
+          type: array
+          items: {type: string}
+        error_code: {type: [string, "null"]}
+        error_message: {type: [string, "null"]}
+        searched_at: {type: string, format: date-time}
+        fetched_at: {type: [string, "null"], format: date-time}
+
+    CapabilitySupplementData:
+      type: object
+      additionalProperties: false
+      required:
+        - supplement_run_id
+        - source_evolution_id
+        - result_evolution_id
+        - job_id
+        - job_name
+        - role_field
+        - role_level
+        - baseline_window
+        - current_window
+        - min_confidence
+        - status
+        - trigger_reason_codes
+        - trigger_diagnostics
+        - search_log
+        - result_ready
+        - error_code
+        - error_message
+        - attempt_count
+        - failure_count
+        - started_at
+        - finished_at
+        - created_at
+        - updated_at
+        - retrievals
+      properties:
+        supplement_run_id: {type: string}
+        source_evolution_id: {type: string}
+        result_evolution_id: {type: [string, "null"]}
+        job_id: {type: string}
+        job_name: {type: string}
+        role_field: {type: string}
+        role_level: {type: string}
+        baseline_window: {$ref: "#/components/schemas/TimeWindow"}
+        current_window: {$ref: "#/components/schemas/TimeWindow"}
+        min_confidence: {type: number, minimum: 0, maximum: 1}
+        status: {type: string}
+        trigger_reason_codes:
+          type: array
+          items: {type: string}
+        trigger_diagnostics:
+          type: object
+          additionalProperties: true
+        search_log:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        result_ready: {type: boolean}
+        error_code: {type: [string, "null"]}
+        error_message: {type: [string, "null"]}
+        attempt_count: {type: integer, minimum: 0}
+        failure_count: {type: integer, minimum: 0}
+        started_at: {type: [string, "null"], format: date-time}
+        finished_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        retrievals:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityWebRetrieval"
+
+    CapabilitySupplementResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CapabilitySupplementData"
 
     CapabilityCandidate:
       type: object
