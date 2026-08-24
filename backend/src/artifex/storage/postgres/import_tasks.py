@@ -17,6 +17,7 @@ from artifex.models.data_source import DataSource
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
     RawJobPosting,
@@ -25,6 +26,7 @@ from artifex.models.import_task import (
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.models.source_discovery import JobCandidate
 
 
 _TERMINAL_TASK_STATUSES = {
@@ -102,6 +104,10 @@ class ImportTaskItemRecord:
     created_at: datetime
     updated_at: datetime
     quality_scores: ImportTaskItemQualityScoresRecord | None = None
+    candidate_id: str | None = None
+    location: str | None = None
+    source_url: str | None = None
+    published_at: datetime | None = None
 
 
 class ImportTaskRepository:
@@ -181,6 +187,30 @@ class ImportTaskRepository:
 
     async def get(self, task_id: str) -> ImportTask | None:
         return await self._session.get(ImportTask, task_id)
+
+    async def get_discovery_item_for_update(
+        self,
+        *,
+        task_id: str,
+        candidate_id: str,
+    ) -> tuple[ImportTask, ImportTaskItem] | None:
+        row = (
+            await self._session.execute(
+                select(ImportTask, ImportTaskItem)
+                .join(
+                    ImportTaskItem,
+                    ImportTaskItem.task_id == ImportTask.task_id,
+                )
+                .where(
+                    ImportTask.task_id == task_id,
+                    ImportTaskItem.candidate_id == candidate_id,
+                )
+                .with_for_update(of=(ImportTask, ImportTaskItem))
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return row[0], row[1]
 
     async def list_rerunnable_items(
         self,
@@ -276,8 +306,20 @@ class ImportTaskRepository:
             select(
                 ImportTaskItem.item_id,
                 ImportTaskItem.raw_posting_id,
+                ImportTaskItem.candidate_id,
                 ImportTaskItem.external_id,
-                RawJobPosting.title,
+                func.coalesce(
+                    RawJobPosting.title,
+                    JobCandidate.observed_title,
+                ).label("title"),
+                func.coalesce(
+                    RawJobPosting.location,
+                    JobCandidate.observed_location,
+                ).label("location"),
+                func.coalesce(
+                    RawJobPosting.source_url,
+                    JobCandidate.observed_detail_url,
+                ).label("source_url"),
                 ImportTaskItem.status,
                 ImportTaskItem.error_code,
                 ImportTaskItem.error_message,
@@ -285,7 +327,10 @@ class ImportTaskRepository:
                 ImportTaskItem.updated_at,
                 latest_quality.c.evaluation_id,
                 latest_quality.c.evaluation_result,
-                RawJobPosting.published_at,
+                func.coalesce(
+                    RawJobPosting.published_at,
+                    JobCandidate.observed_date_posted,
+                ).label("published_at"),
                 RawJobPosting.collected_at,
                 DataSource.source_type,
                 latest_status.c.observation_id.label("status_observation_id"),
@@ -296,6 +341,10 @@ class ImportTaskRepository:
             .outerjoin(
                 RawJobPosting,
                 RawJobPosting.raw_posting_id == ImportTaskItem.raw_posting_id,
+            )
+            .outerjoin(
+                JobCandidate,
+                JobCandidate.candidate_id == ImportTaskItem.candidate_id,
             )
             .outerjoin(DataSource, DataSource.source_id == RawJobPosting.source_id)
             .outerjoin(latest_quality, true())
@@ -310,8 +359,12 @@ class ImportTaskRepository:
                 ImportTaskItemRecord(
                     item_id=row.item_id,
                     raw_posting_id=row.raw_posting_id,
+                    candidate_id=row.candidate_id,
                     external_id=row.external_id,
                     title=row.title,
+                    location=row.location,
+                    source_url=row.source_url,
+                    published_at=row.published_at,
                     status=row.status,
                     error_code=row.error_code,
                     error_message=row.error_message,
@@ -338,9 +391,23 @@ class ImportTaskRepository:
             select(ImportTask)
             .where(
                 or_(
-                    ImportTask.status == TaskStatus.PENDING.value,
+                    and_(
+                        ImportTask.status == TaskStatus.PENDING.value,
+                        ImportTask.review_status.in_(
+                            (
+                                ImportReviewStatus.NOT_REQUIRED.value,
+                                ImportReviewStatus.APPROVED.value,
+                            )
+                        ),
+                    ),
                     and_(
                         ImportTask.status == TaskStatus.RUNNING.value,
+                        ImportTask.review_status.in_(
+                            (
+                                ImportReviewStatus.NOT_REQUIRED.value,
+                                ImportReviewStatus.APPROVED.value,
+                            )
+                        ),
                         or_(
                             ImportTask.locked_until.is_(None),
                             ImportTask.locked_until <= now,

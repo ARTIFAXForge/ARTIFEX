@@ -49,6 +49,7 @@ class DataSourceStatus(StrEnum):
     UNSUPPORTED = "unsupported"
     # Kept for API/database compatibility with existing non-crawl sources.
     INACTIVE = "inactive"
+    ARCHIVED = "archived"
 
 
 class DataSource(WorkspaceScoped, Base):
@@ -71,8 +72,14 @@ class DataSource(WorkspaceScoped, Base):
         ),
         CheckConstraint(
             "status IN ('pending_probe', 'active', 'degraded', 'paused', "
-            "'authorization_required', 'unsupported', 'inactive')",
+            "'authorization_required', 'unsupported', 'inactive', 'archived')",
             name="ck_data_sources_status",
+        ),
+        CheckConstraint(
+            "status_before_archive IS NULL OR status_before_archive IN "
+            "('pending_probe', 'active', 'degraded', 'paused', "
+            "'authorization_required', 'unsupported', 'inactive')",
+            name="ck_data_sources_status_before_archive",
         ),
         CheckConstraint(
             "crawl_interval_seconds >= 300 AND crawl_interval_seconds <= 604800",
@@ -132,8 +139,10 @@ class DataSource(WorkspaceScoped, Base):
     trust_level: Mapped[str] = mapped_column(String(20), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default=DataSourceStatus.ACTIVE.value
+        String(30), nullable=False, default=DataSourceStatus.ACTIVE.value
     )
+    status_before_archive: Mapped[str | None] = mapped_column(String(30))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     health_score: Mapped[Decimal] = mapped_column(
         Numeric(5, 4),
         nullable=False,
@@ -159,3 +168,55 @@ class DataSource(WorkspaceScoped, Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class DataSourceJobArchiveState(WorkspaceScoped, Base):
+    """Original job state captured by a data-source archive operation."""
+
+    __tablename__ = "data_source_job_archive_states"
+    __table_args__ = (
+        CheckConstraint(
+            "job_status IN ('draft', 'needs_review', 'published', "
+            "'archived', 'approved', 'rejected')",
+            name="ck_data_source_job_archive_states_job_status",
+        ),
+        CheckConstraint(
+            "version_review_status IN ('draft', 'needs_review', 'published', "
+            "'archived', 'approved', 'rejected')",
+            name="ck_data_source_job_archive_states_version_status",
+        ),
+        Index(
+            "ix_data_source_job_archive_states_source",
+            "workspace_id",
+            "source_id",
+        ),
+    )
+
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("data_sources.source_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("jobs.job_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_status: Mapped[str] = mapped_column(String(30), nullable=False)
+    published_version: Mapped[int | None] = mapped_column(Integer)
+    version_review_status: Mapped[str] = mapped_column(String(30), nullable=False)
+    archived_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = [
+    "Base",
+    "DataSource",
+    "DataSourceJobArchiveState",
+    "DataSourceStatus",
+    "SourceType",
+    "TrustLevel",
+]

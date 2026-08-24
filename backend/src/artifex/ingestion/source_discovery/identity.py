@@ -25,8 +25,8 @@ class SourceJobIdentity:
     stable: bool
 
 
-def normalize_candidate_url(value: str) -> str:
-    normalized = normalize_http_url(value)
+def normalize_candidate_url(value: str, *, preserve_fragment: bool = False) -> str:
+    normalized = normalize_http_url(value, preserve_fragment=preserve_fragment)
     parsed = urlsplit(normalized)
     query = sorted(
         (name, item)
@@ -43,7 +43,7 @@ def normalize_candidate_url(value: str) -> str:
             parsed.netloc.casefold(),
             path,
             urlencode(query, doseq=True),
-            "",
+            parsed.fragment if preserve_fragment else "",
         )
     )
 
@@ -61,8 +61,15 @@ def normalize_allowed_domains(values: list[str] | tuple[str, ...]) -> tuple[str,
     return tuple(domains)
 
 
-def validate_allowed_url(value: str, allowed_domains: tuple[str, ...]) -> str:
-    normalized = normalize_candidate_url(value)
+def validate_allowed_url(
+    value: str,
+    allowed_domains: tuple[str, ...],
+    *,
+    preserve_fragment: bool = False,
+) -> str:
+    # Keep a hash route on endpoint URLs. HTTP clients ignore fragments, but
+    # browser-rendered hash-router applications use them to select the page.
+    normalized = normalize_candidate_url(value, preserve_fragment=preserve_fragment)
     hostname = (urlsplit(normalized).hostname or "").casefold().rstrip(".")
     if not any(
         hostname == domain or hostname.endswith(f".{domain}")

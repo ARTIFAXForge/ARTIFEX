@@ -1,11 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DataSourcesPage } from './DataSourcesPage'
 import {
+  archiveDataSource,
   getDataSources,
   getDiscoveryRun,
   startDataSourceDiscovery,
+  updateDataSource,
   type CrawlRun,
   type DataSource,
 } from './api'
@@ -14,11 +25,15 @@ vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api')
   return {
     ...actual,
+    archiveDataSource: vi.fn(),
+    deleteDataSource: vi.fn(),
     getDataSources: vi.fn(),
     getDiscoveryRun: vi.fn(),
     probeDataSource: vi.fn(),
     reprofileDataSource: vi.fn(),
     startDataSourceDiscovery: vi.fn(),
+    unarchiveDataSource: vi.fn(),
+    updateDataSource: vi.fn(),
   }
 })
 
@@ -74,6 +89,51 @@ const completedRun: CrawlRun = {
   updated_at: '2026-08-24T02:00:03Z',
 }
 
+const showModalDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'showModal',
+)
+const closeDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'close',
+)
+
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    },
+  })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.removeAttribute('open')
+    },
+  })
+})
+
+afterAll(() => {
+  if (showModalDescriptor) {
+    Object.defineProperty(
+      HTMLDialogElement.prototype,
+      'showModal',
+      showModalDescriptor,
+    )
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  }
+  if (closeDescriptor) {
+    Object.defineProperty(
+      HTMLDialogElement.prototype,
+      'close',
+      closeDescriptor,
+    )
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  }
+})
+
 afterEach(() => {
   vi.clearAllMocks()
 })
@@ -89,6 +149,21 @@ beforeEach(() => {
 })
 
 describe('DataSourcesPage discovery controls', () => {
+  it('keeps source type and state aligned without repeating state in details', async () => {
+    render(<DataSourcesPage onManageImports={() => undefined} />)
+
+    await screen.findByText('腾讯招聘')
+
+    expect(screen.getByText('类型')).toBeVisible()
+    expect(screen.getByText('状态与可信度')).toBeVisible()
+    expect(
+      screen.getByText('企业官网', { selector: '.rw-source-row__type' }),
+    ).toBeVisible()
+    expect(screen.getByText('可采集')).toBeVisible()
+    expect(screen.getByText('高可信')).toBeVisible()
+    expect(screen.queryByText('采集配置已激活')).not.toBeInTheDocument()
+  })
+
   it('starts an incremental discovery and reports the completed counters', async () => {
     vi.mocked(startDataSourceDiscovery).mockResolvedValue({
       run_id: completedRun.run_id,
@@ -111,6 +186,88 @@ describe('DataSourcesPage discovery controls', () => {
         },
       )
     })
-    expect(await screen.findByText(/已落库 3 个岗位/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/人工确认并落库 3 个岗位/),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps manual import available regardless of source status', async () => {
+    vi.mocked(getDataSources).mockResolvedValue({
+      items: [{ ...source, status: 'unsupported', crawl_enabled: false }],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      has_next: false,
+    })
+    const onManageImports = vi.fn()
+    const user = userEvent.setup()
+    render(<DataSourcesPage onManageImports={onManageImports} />)
+
+    await screen.findByText('腾讯招聘')
+    expect(screen.queryByText('暂不可导入')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '进入导入' }))
+
+    expect(onManageImports).toHaveBeenCalledWith(
+      expect.objectContaining({ source_id: source.source_id }),
+    )
+  })
+
+  it('enables crawl by editing the existing source and endpoint', async () => {
+    const crawlDisabledSource = { ...source, crawl_enabled: false }
+    vi.mocked(getDataSources).mockResolvedValue({
+      items: [crawlDisabledSource],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      has_next: false,
+    })
+    vi.mocked(updateDataSource).mockResolvedValue(source)
+    const user = userEvent.setup()
+    render(<DataSourcesPage onManageImports={() => undefined} />)
+
+    await screen.findByText('腾讯招聘')
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    await user.click(
+      screen.getByRole('checkbox', { name: /启用自动岗位发现/ }),
+    )
+    await user.click(screen.getByRole('button', { name: '保存数据源' }))
+
+    await waitFor(() => {
+      expect(updateDataSource).toHaveBeenCalledWith(
+        source.source_id,
+        expect.objectContaining({
+          crawl_enabled: true,
+          endpoints: [
+            expect.objectContaining({
+              endpoint_id: 'endpoint_tencent',
+              enabled: true,
+            }),
+          ],
+        }),
+      )
+    })
+  })
+
+  it('warns that archiving cascades to source-owned jobs', async () => {
+    vi.mocked(archiveDataSource).mockResolvedValue({
+      source_id: source.source_id,
+      status: 'archived',
+      affected_job_count: 3,
+      shared_job_count: 1,
+    })
+    const user = userEvent.setup()
+    render(<DataSourcesPage onManageImports={() => undefined} />)
+
+    await screen.findByText('腾讯招聘')
+    await user.click(screen.getByRole('button', { name: '归档' }))
+    expect(
+      screen.getByText(/归档会一并归档该数据源的独占岗位/),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '确认归档' }))
+
+    await waitFor(() => {
+      expect(archiveDataSource).toHaveBeenCalledWith(source.source_id)
+    })
+    expect(await screen.findByText(/归档 3 个独占岗位/)).toBeVisible()
   })
 })

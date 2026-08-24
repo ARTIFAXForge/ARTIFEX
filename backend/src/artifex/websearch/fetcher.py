@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
 import ipaddress
+import json
 from time import monotonic
 from typing import Any
 from urllib.parse import SplitResult, urljoin, urlsplit
@@ -30,6 +31,8 @@ from artifex.websearch.security import (
 
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _HTML_MEDIA_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+_JSON_MEDIA_TYPES = frozenset({"application/json", "text/json"})
+_XML_MEDIA_TYPES = frozenset({"application/xml", "text/xml"})
 _DOH_URL = "https://cloudflare-dns.com/dns-query"
 _DOH_RECORD_TYPES = ("A", "AAAA")
 _DOH_ADDRESS_TYPES = frozenset({1, 28})
@@ -222,7 +225,7 @@ class WebPageFetcher:
         current_url = requested_url
         redirect_chain: list[str] = []
         headers = {
-            "Accept": "text/html,application/xhtml+xml",
+            "Accept": _accept_header(request.accepted_content_kinds),
             "Accept-Encoding": "identity",
             "User-Agent": "ARTIFEX-WebSearch/1.0",
         }
@@ -268,6 +271,7 @@ class WebPageFetcher:
                             headers=headers,
                             redirect_chain=tuple(redirect_chain),
                             max_response_bytes=max_response_bytes,
+                            accepted_content_kinds=request.accepted_content_kinds,
                         )
                     # Resolve again after the response so a changed private answer
                     # cannot silently become accepted for the next redirect/request.
@@ -347,6 +351,7 @@ class WebPageFetcher:
         headers: dict[str, str],
         redirect_chain: tuple[str, ...],
         max_response_bytes: int,
+        accepted_content_kinds: frozenset[str],
     ) -> WebFetchResponse:
         outbound = self._client.build_request(
             "GET",
@@ -393,11 +398,15 @@ class WebPageFetcher:
                     max_bytes=max_response_bytes,
                 )
             content_type = _media_type(selected_headers.get("content-type"))
-            if content and content_type not in _HTML_MEDIA_TYPES:
+            if content:
                 sample = _decode_content(content, selected_headers.get("content-type"))
-                if not _looks_like_html(sample):
+                if not _matches_content_kind(
+                    content_type,
+                    sample,
+                    accepted_content_kinds=accepted_content_kinds,
+                ):
                     raise WebFetchError(
-                        "web response content is not HTML",
+                        "web response content type is not accepted",
                         code="CONTENT_TYPE_NOT_ALLOWED",
                         status_code=status,
                     )
@@ -584,6 +593,57 @@ def _decode_content(content: bytes, content_type: str | None) -> str:
 def _looks_like_html(value: str) -> bool:
     sample = value[:8_192].casefold()
     return any(marker in sample for marker in ("<html", "<!doctype html", "<body"))
+
+
+def _accept_header(accepted_content_kinds: frozenset[str]) -> str:
+    values: list[str] = []
+    if "html" in accepted_content_kinds:
+        values.extend(("text/html", "application/xhtml+xml"))
+    if "json" in accepted_content_kinds:
+        values.extend(("application/json", "text/json;q=0.9"))
+    if "xml" in accepted_content_kinds:
+        values.extend(("application/xml", "text/xml;q=0.9"))
+    if "text" in accepted_content_kinds:
+        values.append("text/plain;q=0.8")
+    return ",".join(values)
+
+
+def _matches_content_kind(
+    content_type: str,
+    value: str,
+    *,
+    accepted_content_kinds: frozenset[str],
+) -> bool:
+    if "html" in accepted_content_kinds and (
+        content_type in _HTML_MEDIA_TYPES or _looks_like_html(value)
+    ):
+        return True
+    if "json" in accepted_content_kinds and (
+        content_type in _JSON_MEDIA_TYPES
+        or content_type.endswith("+json")
+        or _looks_like_json(value)
+    ):
+        return True
+    if "xml" in accepted_content_kinds and (
+        content_type in _XML_MEDIA_TYPES
+        or content_type.endswith("+xml")
+        or _looks_like_xml(value)
+    ):
+        return True
+    return "text" in accepted_content_kinds and content_type == "text/plain"
+
+
+def _looks_like_json(value: str) -> bool:
+    try:
+        json.loads(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _looks_like_xml(value: str) -> bool:
+    sample = value.lstrip()[:8_192].casefold()
+    return sample.startswith(("<?xml", "<urlset", "<sitemapindex"))
 
 
 def _bounded_header(value: str | None, *, limit: int = 512) -> str | None:

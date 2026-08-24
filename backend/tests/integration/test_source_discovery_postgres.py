@@ -7,12 +7,13 @@ import os
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
 from artifex.models.data_source import DataSource
 from artifex.models.identity import Organization, Workspace
+from artifex.models.import_task import ImportReviewStatus, ImportTask, ImportTaskItem
 from artifex.models.source_discovery import (
     CandidateStatus,
     CrawlProfile,
@@ -45,7 +46,7 @@ def _postgres_test_settings() -> Settings:
     return settings
 
 
-def test_page_commit_and_queued_candidate_claim_are_durable_and_idempotent() -> None:
+def test_discovered_candidates_wait_for_review_and_batch_at_fifty() -> None:
     async def exercise() -> None:
         engine = create_postgres_engine(_postgres_test_settings())
         suffix = uuid4().hex
@@ -142,33 +143,42 @@ def test_page_commit_and_queued_candidate_claim_are_durable_and_idempotent() -> 
                     )
                     assert claim is not None
                     endpoint_record = (await repository.list_endpoints(source_id))[0]
-                    observation = ObservedCandidate(
-                        source_job_key=f"{source_id}:external_id:REQ-42",
-                        identity_kind="external_id",
-                        external_job_id="REQ-42",
-                        detail_url="https://jobs.example.com/jobs/42",
-                        canonical_url=None,
-                        api_resource_url=None,
-                        title="AI Engineer",
-                        location="Shanghai",
-                        date_posted=now,
-                        description=None,
-                        listing_url="https://jobs.example.com/openings?page=1",
-                        page_no=1,
-                        cursor_token=None,
-                        item_index=0,
-                        scope_json={},
-                        page_param="page",
+                    observations = tuple(
+                        ObservedCandidate(
+                            source_job_key=(
+                                f"{source_id}:external_id:REQ-{index:03d}"
+                            ),
+                            identity_kind="external_id",
+                            external_job_id=f"REQ-{index:03d}",
+                            detail_url=(
+                                f"https://jobs.example.com/jobs/{index:03d}"
+                            ),
+                            canonical_url=None,
+                            api_resource_url=None,
+                            title=f"AI Engineer {index:03d}",
+                            location="Shanghai",
+                            date_posted=now,
+                            description=None,
+                            listing_url=(
+                                "https://jobs.example.com/openings?page=1"
+                            ),
+                            page_no=1,
+                            cursor_token=None,
+                            item_index=index,
+                            scope_json={},
+                            page_param="page",
+                        )
+                        for index in range(51)
                     )
                     persist_args = {
                         "claim": claim,
                         "endpoint": endpoint_record,
                         "profile_id": profile_id,
-                        "observations": (observation,),
+                        "observations": observations,
                         "fetched_at": now + timedelta(seconds=1),
                         "checkpoint_type": "page",
                         "checkpoint_json": {
-                            "url": observation.listing_url,
+                            "url": observations[0].listing_url,
                             "page_no": 1,
                             "last_scanned_page": 1,
                         },
@@ -177,7 +187,7 @@ def test_page_commit_and_queued_candidate_claim_are_durable_and_idempotent() -> 
                     }
                     first = await repository.persist_discovery_page(**persist_args)
                     second = await repository.persist_discovery_page(**persist_args)
-                    assert len(first.new_candidate_ids) == 1
+                    assert len(first.new_candidate_ids) == 51
                     assert second.new_candidate_ids == ()
 
                     later_run = await repository.create_run(
@@ -205,49 +215,110 @@ def test_page_commit_and_queued_candidate_claim_are_durable_and_idempotent() -> 
                         }
                     )
                     assert repeated.new_candidate_ids == ()
-                    assert repeated.known_count == 1
+                    assert repeated.known_count == 51
                     original_run_id = await session.scalar(
                         select(JobCandidate.crawl_run_id).where(
                             JobCandidate.candidate_id == first.new_candidate_ids[0]
                         )
                     )
                     assert original_run_id == run.run_id
-
-                    await session.execute(
-                        update(JobCandidate)
-                        .where(JobCandidate.candidate_id == first.new_candidate_ids[0])
-                        .values(
-                            candidate_status=CandidateStatus.QUEUED.value,
-                            attempt_count=5,
-                            next_retry_at=now,
-                        )
+                    assert await repository.complete_run(
+                        claim,
+                        now=now + timedelta(seconds=3),
+                        stats_json={"integration": True},
                     )
+
+                    task_ids = await repository.package_discovered_candidates(
+                        now=now + timedelta(seconds=4)
+                    )
+                    await session.flush()
+                    assert len(task_ids) == 2
+                    task_item_counts = [
+                        int(
+                            await session.scalar(
+                                select(func.count())
+                                .select_from(ImportTaskItem)
+                                .where(ImportTaskItem.task_id == task_id)
+                            )
+                            or 0
+                        )
+                        for task_id in task_ids
+                    ]
+                    assert task_item_counts == [50, 1]
+                    tasks = list(
+                        (
+                            await session.scalars(
+                                select(ImportTask)
+                                .where(ImportTask.task_id.in_(task_ids))
+                                .order_by(ImportTask.created_at, ImportTask.task_id)
+                            )
+                        ).all()
+                    )
+                    assert all(
+                        task.review_status == ImportReviewStatus.PENDING.value
+                        and task.accepted_count == 0
+                        for task in tasks
+                    )
+
+                    assert (
+                        await repository.claim_next_candidate(
+                            worker_id="source-candidate-before-review",
+                            now=now + timedelta(seconds=4),
+                            locked_until=now + timedelta(minutes=5),
+                            max_attempts=5,
+                        )
+                        is None
+                    )
+                    first_task_items = list(
+                        (
+                            await session.scalars(
+                                select(ImportTaskItem)
+                                .where(ImportTaskItem.task_id == task_ids[0])
+                                .order_by(ImportTaskItem.item_id)
+                            )
+                        ).all()
+                    )
+                    review = await repository.review_candidate_import_task(
+                        task_id=task_ids[0],
+                        approve=True,
+                        selected_item_ids=(
+                            first_task_items[0].item_id,
+                            first_task_items[1].item_id,
+                        ),
+                        actor_id="actor_integration_admin",
+                        now=now + timedelta(seconds=5),
+                    )
+                    assert review is not None
+                    assert review.selected_count == 2
+                    assert review.rejected_count == 48
                     candidate_claim = await repository.claim_next_candidate(
                         worker_id="source-candidate-integration",
-                        now=now + timedelta(seconds=2),
+                        now=now + timedelta(seconds=6),
                         locked_until=now + timedelta(minutes=5),
                         max_attempts=5,
                     )
                     assert candidate_claim is not None
                     assert (
-                        candidate_claim.previous_status == CandidateStatus.QUEUED.value
+                        candidate_claim.previous_status
+                        == CandidateStatus.APPROVED.value
                     )
-                    assert candidate_claim.attempt_count == 5
+                    assert candidate_claim.attempt_count == 1
                     assert await repository.release_candidate_claim(
                         candidate_claim,
-                        now=now + timedelta(seconds=3),
-                    )
-                    assert await repository.complete_run(
-                        claim,
-                        now=now + timedelta(seconds=4),
-                        stats_json={"integration": True},
+                        now=now + timedelta(seconds=7),
                     )
                     record = await repository.get_run(run.run_id)
                     assert record is not None
                     assert record.pages_fetched == 1
-                    assert record.new_candidates == 1
+                    assert record.new_candidates == 51
                     assert (
-                        record.candidate_status_counts[CandidateStatus.QUEUED.value]
+                        record.candidate_status_counts[CandidateStatus.APPROVED.value]
+                        == 2
+                    )
+                    assert (
+                        record.candidate_status_counts[
+                            CandidateStatus.PENDING_REVIEW.value
+                        ]
                         == 1
                     )
                     assert record.candidate_processing_complete is False

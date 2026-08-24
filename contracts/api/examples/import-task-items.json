@@ -5,8 +5,12 @@
       {
         "item_id": 31,
         "raw_posting_id": "raw_job_031",
+        "candidate_id": null,
         "external_id": "job_pdk_manager_031",
         "title": "PDK 经理",
+        "location": null,
+        "source_url": null,
+        "published_at": null,
         "status": "failed",
         "error_code": "LLM_EXTRACTION_FAILED",
         "error_message": "LLM 岗位抽取失败：模型输出超过最大重试次数",

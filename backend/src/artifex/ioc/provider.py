@@ -709,9 +709,15 @@ class AppProvider(Provider):
         self,
         repository: DataSourceRepository,
         discovery_repository: SourceDiscoveryRepository,
+        outbox_repository: OutboxRepository,
         session: AsyncSession,
     ) -> DataSourceService:
-        return DataSourceService(repository, session, discovery_repository)
+        return DataSourceService(
+            repository,
+            session,
+            discovery_repository,
+            outbox_repository,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_source_discovery_service(

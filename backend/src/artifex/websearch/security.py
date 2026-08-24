@@ -21,11 +21,18 @@ DEFAULT_FAKE_IP_CIDRS = (
 )
 
 
-def normalize_http_url(value: str, *, max_length: int = 2_048) -> str:
+def normalize_http_url(
+    value: str,
+    *,
+    max_length: int = 2_048,
+    preserve_fragment: bool = False,
+) -> str:
     """Validate and canonicalize a caller-provided HTTP(S) URL.
 
-    Fragments are client-side only and are removed before caching/fetching. The
-    hostname is still resolved separately immediately before each request.
+    Fragments are client-side only and are removed by default before
+    caching/fetching. Browser crawls may preserve a fragment because hash-based
+    SPAs use it as their route; the hostname is still resolved separately
+    immediately before each request.
     """
 
     if not isinstance(value, str):
@@ -57,7 +64,7 @@ def normalize_http_url(value: str, *, max_length: int = 2_048) -> str:
             netloc,
             parsed.path or "/",
             parsed.query,
-            "",
+            parsed.fragment if preserve_fragment else "",
         )
     )
 

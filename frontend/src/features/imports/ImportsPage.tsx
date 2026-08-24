@@ -33,6 +33,7 @@ import { ImportJobPostingsForm } from './ImportJobPostingsForm'
 import { ImportTaskDetail } from './ImportTaskDetail'
 import {
   getImportTasks,
+  type ImportReviewStatus,
   type ImportTaskPage,
   type TaskStatus,
 } from './api'
@@ -57,6 +58,14 @@ const taskStatusOrder: TaskStatus[] = [
   'failed',
   'cancelled',
 ]
+
+const reviewStatusLabels: Record<ImportReviewStatus, string> = {
+  not_required: '无需确认',
+  pending: '待人工确认',
+  preparing: '正在准备导入',
+  approved: '已确认导入',
+  rejected: '已人工放弃',
+}
 
 type ImportTasksState =
   | { status: 'loading' }
@@ -272,6 +281,16 @@ export function ImportsPage({
     () =>
       state.status === 'success' &&
       hasActiveImportTasks(state.data.items),
+    [state],
+  )
+  const pendingReviewCount = useMemo(
+    () =>
+      state.status === 'success'
+        ? state.data.items.filter(
+            (task) =>
+              task.origin === 'discovery' && task.review_status === 'pending',
+          ).length
+        : 0,
     [state],
   )
 
@@ -518,6 +537,14 @@ export function ImportsPage({
 
       {state.status === 'success' && (
         <>
+          {pendingReviewCount > 0 && (
+            <ResourceFeedback
+              tone="notice"
+              title={`${pendingReviewCount} 个岗位发现批次等待人工确认`}
+            >
+              发现结果默认不会导入。打开批次后勾选需要的岗位，或明确放弃整批。
+            </ResourceFeedback>
+          )}
           {hasActiveTasks && (
             <ResourceFeedback
               tone="notice"
@@ -550,6 +577,9 @@ export function ImportsPage({
             <div className="rw-run-list" aria-label="导入运行列表">
               {state.data.items.map((task) => {
                 const progressPercent = getProgressPercent(task.progress)
+                const isDiscoveryTask = task.origin === 'discovery'
+                const isAwaitingReview =
+                  isDiscoveryTask && task.review_status === 'pending'
                 const sourceName = resolveDataSourceName(dataSourceNames, task.source_id)
                 const resolvedSourceName = sourceName ?? (
                   dataSourceCatalog.status === 'loading'
@@ -562,25 +592,38 @@ export function ImportsPage({
                 return (
                   <article className="rw-run-card" key={task.task_id}>
                     <div className="rw-run-card__identity">
-                      <strong>岗位 JD 导入</strong>
+                      <strong>
+                        {isDiscoveryTask ? '岗位发现导入批次' : '岗位 JD 导入'}
+                      </strong>
                       <code title={task.task_id}>{task.task_id}</code>
                       <small>{resolvedSourceName} · {formatDateTime(task.updated_at)}</small>
+                      {task.message && <small>{task.message}</small>}
                     </div>
                     <div className="rw-run-card__state">
-                      <span className={`rw-pill rw-pill--${task.status}`}>{taskStatusLabels[task.status]}</span>
-                      <div className="rw-run-card__progress">
-                        <progress value={progressPercent} max={100}>{progressPercent}%</progress>
-                        <strong>{progressPercent}%</strong>
-                      </div>
+                      <span className={`rw-pill rw-pill--${task.status}`}>
+                        {isDiscoveryTask
+                          ? task.review_status === 'approved'
+                            ? taskStatusLabels[task.status]
+                            : reviewStatusLabels[task.review_status]
+                          : taskStatusLabels[task.status]}
+                      </span>
+                      {isAwaitingReview ? (
+                        <strong>默认导入 0 条</strong>
+                      ) : (
+                        <div className="rw-run-card__progress">
+                          <progress value={progressPercent} max={100}>{progressPercent}%</progress>
+                          <strong>{progressPercent}%</strong>
+                        </div>
+                      )}
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
-                      <div><dt>接收</dt><dd>{task.accepted_count}</dd></div>
+                      <div><dt>{isDiscoveryTask ? '已选' : '接收'}</dt><dd>{task.accepted_count}</dd></div>
                       <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
-                      <div><dt>拒绝</dt><dd>{task.rejected_count}</dd></div>
+                      <div><dt>{isDiscoveryTask ? '未选' : '拒绝'}</dt><dd>{task.rejected_count}</dd></div>
                       <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
                     </dl>
                     <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
-                      查看运行
+                      {isAwaitingReview ? '选择岗位' : '查看运行'}
                     </button>
                   </article>
                 )
@@ -633,6 +676,7 @@ export function ImportsPage({
             reloadFirstPage()
             openTaskDetail(task.task_id)
           }}
+          onTaskUpdated={reloadFirstPage}
         />
       )}
     </section>

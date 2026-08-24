@@ -201,7 +201,7 @@ def test_expected_migration_head_is_defined() -> None:
     heads = tool.expected_migration_heads()
     assert isinstance(heads, frozenset)
     assert heads, "Alembic 必须至少有一个 migration head"
-    assert heads == frozenset({"5cc2f6fc2da3"})
+    assert heads == frozenset({"20260824_0060"})
 
 
 def test_assert_existing_database_ready_accepts_head() -> None:

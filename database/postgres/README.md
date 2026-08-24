@@ -203,6 +203,11 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 | `task_id` | `text` PK | 例如 `task_import_*` |
 | `source_id` | `text` FK | 本次导入的数据源 |
 | `status` | `varchar(20)` | 任务状态 |
+| `origin` | `varchar(20)` | `manual` 或 `discovery` |
+| `review_status` | `varchar(20)` | `not_required/pending/preparing/approved/rejected` |
+| `discovery_run_id` | `text` FK | 岗位发现运行，可空；仅 `discovery` 任务必填 |
+| `reviewed_by_actor_id` | `varchar(200)` | 提交人工决定的 Actor，可空 |
+| `reviewed_at` | `timestamptz` | 提交人工决定的时间，可空 |
 | `accepted_count` | `integer` | 已接收数量 |
 | `rejected_count` | `integer` | 请求校验时拒绝的数量 |
 | `processed_count` | `integer` | 已处理数量 |
@@ -225,6 +230,13 @@ pending → running → succeeded
 pending/running → cancelled
 ```
 
+岗位发现完成后，`SourceDiscoveryWorker` 不再为每个候选自动创建并启动导入。它按同一
+Workspace、数据源和发现运行分组，每批最多 50 条，创建
+`origin=discovery, review_status=pending` 的待确认任务。此时 `accepted_count=0`，
+`ImportWorker` 只领取 `review_status IN ('not_required', 'approved')` 的任务，因此没有
+人工决定就不会导入。人工可以放弃整批，或只选择任务内部分条目；选择后任务先进入
+`preparing`，详情抓取和清洗全部完成后才进入 `approved` 并交给正常导入 Worker。
+
 重新运行只接受 `succeeded`、`failed` 或 `cancelled` 终态任务。系统生成新的
 `task_import_*`，并为原任务中具有完整原始与清洗数据的岗位创建新的
 `import_task_items`；原任务、原任务明细和既有 `extraction_runs` 均保持不变。
@@ -238,6 +250,7 @@ pending/running → cancelled
 | `item_id` | `bigserial` PK | 内部 ID |
 | `task_id` | `text` FK | 关联导入任务 |
 | `raw_posting_id` | `text` FK | 成功入库的原始岗位，可空 |
+| `candidate_id` | `text` FK | 岗位发现候选，可空；发现批次内唯一 |
 | `external_id` | `text` | 来源系统中的岗位 ID |
 | `status` | `varchar(20)` | 单条处理状态 |
 | `error_code` | `varchar(100)` | 错误代码，可空 |
@@ -254,6 +267,7 @@ pending/running → cancelled
 
 ```sql
 UNIQUE (task_id, external_id)
+UNIQUE (candidate_id)
 CREATE INDEX ix_import_task_items_task_status_locked_until
     ON import_task_items (task_id, status, locked_until, item_id);
 ```
@@ -264,6 +278,8 @@ Worker 使用 `FOR UPDATE SKIP LOCKED` 在短事务内领取父任务和明细�
 后，其他实例只能重新领取租约已过期的 `processing` 明细，未过期租约不会被接管。
 保存成功或失败时必须同时匹配 `locked_by` 和 `attempt_count`，避免旧 Worker 覆盖
 新租约的结果。`updated_at` 只保留一般更新时间语义，不再充当隐式租约。
+发现批次的条目初始为 `pending_review`；人工未选择的条目变为 `rejected`，只有被选择
+且成功准备出 `raw_posting_id` 的条目才变为 `accepted`。
 
 ## LLM 抽取和证据
 

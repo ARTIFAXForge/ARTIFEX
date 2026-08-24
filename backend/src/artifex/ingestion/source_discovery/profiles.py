@@ -53,6 +53,11 @@ class JsonFieldMapping(_StrictModel):
 class JsonDiscoveryProfile(_StrictModel):
     items_path: NonEmpty
     fields: JsonFieldMapping
+    browser_response_path: NonEmpty | None = None
+    browser_response_query: dict[str, str] = Field(
+        default_factory=dict,
+        max_length=20,
+    )
 
     @model_validator(mode="after")
     def require_stable_identity_hint(self) -> Self:
@@ -62,6 +67,19 @@ class JsonDiscoveryProfile(_StrictModel):
             and self.fields.api_resource_url_path is None
         ):
             raise ValueError("JSON Profile 必须提供岗位编号、详情 URL 或 API 资源键")
+        if self.browser_response_query and self.browser_response_path is None:
+            raise ValueError("browser_response_query 必须配合 browser_response_path")
+        if self.browser_response_path is not None:
+            path = self.browser_response_path
+            if not path.startswith("/") or "?" in path or "#" in path:
+                raise ValueError("browser_response_path 必须是无查询参数的绝对路径")
+            if any(
+                not key.strip()
+                or len(key) > 100
+                or len(value) > 500
+                for key, value in self.browser_response_query.items()
+            ):
+                raise ValueError("browser_response_query 包含非法键值")
         return self
 
 
@@ -153,6 +171,12 @@ class EndpointProfile(_StrictModel):
             raise ValueError("每个 Endpoint Profile 只能配置一种发现方法")
         if self.method == "sitemap" and self.pagination.type != "none":
             raise ValueError("Sitemap 不支持额外分页")
+        if (
+            self.json_api is not None
+            and self.json_api.browser_response_path is not None
+            and self.fetch_mode != "browser"
+        ):
+            raise ValueError("浏览器 JSON 响应 Profile 必须使用 browser fetch_mode")
         return self
 
 

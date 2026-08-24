@@ -13,8 +13,10 @@ from artifex.evaluation import JobQualityScoreSummary
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
+    ImportTaskOrigin,
     RawJobPosting,
     TaskStatus,
 )
@@ -35,6 +37,12 @@ class ImportTaskNotFoundError(Exception):
 
 class ImportTaskNotRerunnableError(Exception):
     pass
+
+
+class DiscoveryImportPreparationError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +80,11 @@ class ImportTaskResult:
     result: dict[str, int]
     created_at: datetime
     updated_at: datetime
+    origin: str = ImportTaskOrigin.MANUAL.value
+    review_status: str = ImportReviewStatus.NOT_REQUIRED.value
+    discovery_run_id: str | None = None
+    reviewed_by_actor_id: str | None = None
+    reviewed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +101,11 @@ class ImportTaskSummaryResult:
     message: str | None
     created_at: datetime
     updated_at: datetime
+    origin: str = ImportTaskOrigin.MANUAL.value
+    review_status: str = ImportReviewStatus.NOT_REQUIRED.value
+    discovery_run_id: str | None = None
+    reviewed_by_actor_id: str | None = None
+    reviewed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +132,10 @@ class ImportTaskItemResult:
     created_at: datetime
     updated_at: datetime
     quality_scores: ImportTaskItemQualityScoresResult | None = None
+    candidate_id: str | None = None
+    location: str | None = None
+    source_url: str | None = None
+    published_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +301,8 @@ class ImportService:
             task_id=task_id,
             source_id=command.source_id,
             status=TaskStatus.PENDING.value,
+            origin=ImportTaskOrigin.MANUAL.value,
+            review_status=ImportReviewStatus.NOT_REQUIRED.value,
             accepted_count=sum(
                 item.status == ImportItemStatus.ACCEPTED.value for item in task_items
             ),
@@ -303,6 +327,110 @@ class ImportService:
             rejected_count=task.rejected_count,
         )
 
+    async def stage_discovered_candidate_in_transaction(
+        self,
+        *,
+        task_id: str,
+        candidate_id: str,
+        command: RawJobPostingCommand,
+    ) -> str:
+        """Attach one human-selected discovery candidate to its existing task."""
+
+        context = await self._repository.get_discovery_item_for_update(
+            task_id=task_id,
+            candidate_id=candidate_id,
+        )
+        if context is None:
+            raise DiscoveryImportPreparationError(
+                "DISCOVERY_IMPORT_ITEM_MISSING",
+                "岗位发现任务中不存在该候选条目",
+            )
+        task, task_item = context
+        if (
+            task.origin != ImportTaskOrigin.DISCOVERY.value
+            or task.review_status != ImportReviewStatus.PREPARING.value
+            or task.status != TaskStatus.PENDING.value
+            or task_item.status != ImportItemStatus.PENDING_REVIEW.value
+            or task_item.external_id != command.external_id
+        ):
+            raise DiscoveryImportPreparationError(
+                "DISCOVERY_IMPORT_ITEM_NOT_READY",
+                "岗位发现任务或候选条目当前不能准备导入",
+            )
+        duplicates = await self._repository.existing_external_ids(
+            task.source_id,
+            [command.external_id],
+        )
+        if command.external_id in duplicates:
+            raise DiscoveryImportPreparationError(
+                "DUPLICATE_EXTERNAL_ID",
+                "该来源岗位已由其他导入任务接收",
+            )
+        try:
+            cleaning_result = self._cleaner.clean(
+                title=command.title,
+                raw_text=command.raw_text,
+            )
+        except EmptyJobPostingError as error:
+            raise DiscoveryImportPreparationError(
+                "CLEANING_EMPTY_CONTENT",
+                str(error),
+            ) from error
+
+        await self._repository.lock_content_hashes([cleaning_result.content_hash])
+        persisted_canonicals = (
+            await self._repository.canonical_raw_posting_ids_by_content_hashes(
+                [cleaning_result.content_hash]
+            )
+        )
+        canonical_raw_posting_id = persisted_canonicals.get(
+            cleaning_result.content_hash
+        )
+        raw_posting_id = f"raw_job_{uuid4().hex}"
+        raw_posting = RawJobPosting(
+            raw_posting_id=raw_posting_id,
+            source_id=task.source_id,
+            external_id=command.external_id,
+            title=cleaning_result.normalized_title,
+            company=command.company,
+            location=command.location,
+            raw_text=command.raw_text,
+            source_url=command.url,
+            content_hash=sha256(command.raw_text.encode("utf-8")).hexdigest(),
+            published_at=command.published_at,
+            processing_status=TaskStatus.PENDING.value,
+        )
+        cleaned_posting = CleanedJobPosting(
+            cleaned_posting_id=f"cleaned_job_{uuid4().hex}",
+            raw_posting_id=raw_posting_id,
+            content_hash=cleaning_result.content_hash,
+            canonical_raw_posting_id=canonical_raw_posting_id,
+            dedup_status=(
+                "duplicate_content"
+                if canonical_raw_posting_id is not None
+                else "canonical"
+            ),
+            cleaning_result=cleaning_result.to_dict(),
+        )
+        self._repository.add_raw_postings([raw_posting])
+        await self._repository.flush()
+        self._repository.add_cleaned_postings([cleaned_posting])
+        await self._repository.flush()
+        task_item.raw_posting_id = raw_posting_id
+        task_item.status = ImportItemStatus.ACCEPTED.value
+        task_item.error_code = (
+            "DUPLICATE_CONTENT_REUSED"
+            if canonical_raw_posting_id is not None
+            else None
+        )
+        task_item.error_message = (
+            "清洗后的岗位内容已存在，将复用既有抽取结果并追加来源溯源"
+            if canonical_raw_posting_id is not None
+            else None
+        )
+        await self._repository.flush()
+        return raw_posting_id
+
     async def get_task(self, task_id: str) -> ImportTaskResult | None:
         task = await self._repository.get(task_id)
         if task is None:
@@ -321,6 +449,13 @@ class ImportService:
             },
             created_at=task.created_at,
             updated_at=task.updated_at,
+            origin=task.origin or ImportTaskOrigin.MANUAL.value,
+            review_status=(
+                task.review_status or ImportReviewStatus.NOT_REQUIRED.value
+            ),
+            discovery_run_id=task.discovery_run_id,
+            reviewed_by_actor_id=task.reviewed_by_actor_id,
+            reviewed_at=task.reviewed_at,
         )
 
     async def rerun_task(self, task_id: str) -> ImportAcceptedResult:
@@ -367,6 +502,8 @@ class ImportService:
             task_id=new_task_id,
             source_id=source_task.source_id,
             status=TaskStatus.PENDING.value,
+            origin=ImportTaskOrigin.MANUAL.value,
+            review_status=ImportReviewStatus.NOT_REQUIRED.value,
             accepted_count=len(source_items),
             rejected_count=0,
             processed_count=0,
@@ -433,6 +570,10 @@ class ImportService:
                     created_at=item.created_at,
                     updated_at=item.updated_at,
                     quality_scores=item.quality_scores,
+                    candidate_id=item.candidate_id,
+                    location=item.location,
+                    source_url=item.source_url,
+                    published_at=item.published_at,
                 )
                 for item in items
             ],
@@ -471,6 +612,13 @@ class ImportService:
                     message=task.message,
                     created_at=task.created_at,
                     updated_at=task.updated_at,
+                    origin=task.origin or ImportTaskOrigin.MANUAL.value,
+                    review_status=(
+                        task.review_status or ImportReviewStatus.NOT_REQUIRED.value
+                    ),
+                    discovery_run_id=task.discovery_run_id,
+                    reviewed_by_actor_id=task.reviewed_by_actor_id,
+                    reviewed_at=task.reviewed_at,
                 )
                 for task in tasks
             ],

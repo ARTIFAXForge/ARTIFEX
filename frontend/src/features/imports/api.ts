@@ -7,6 +7,15 @@ export type TaskStatus =
   | 'failed'
   | 'cancelled'
 
+export type ImportTaskOrigin = 'manual' | 'discovery'
+
+export type ImportReviewStatus =
+  | 'not_required'
+  | 'pending'
+  | 'preparing'
+  | 'approved'
+  | 'rejected'
+
 export type RawJobPostingInput = {
   external_id: string
   raw_jd: string
@@ -32,6 +41,11 @@ export type ImportTaskSummary = {
   task_type: 'import_job_postings'
   status: TaskStatus
   progress: number
+  origin: ImportTaskOrigin
+  review_status: ImportReviewStatus
+  discovery_run_id: string | null
+  reviewed_by_actor_id: string | null
+  reviewed_at: string | null
   accepted_count: number
   rejected_count: number
   processed_count: number
@@ -54,6 +68,11 @@ export type ImportTaskDetail = {
   task_type: 'import_job_postings'
   status: TaskStatus
   progress: number
+  origin: ImportTaskOrigin
+  review_status: ImportReviewStatus
+  discovery_run_id?: string | null
+  reviewed_by_actor_id?: string | null
+  reviewed_at?: string | null
   message?: string | null
   result_id?: string | null
   result?: Record<string, unknown> | null
@@ -62,6 +81,7 @@ export type ImportTaskDetail = {
 }
 
 export type ImportItemStatus =
+  | 'pending_review'
   | 'accepted'
   | 'rejected'
   | 'processing'
@@ -71,8 +91,12 @@ export type ImportItemStatus =
 export type ImportTaskItem = {
   item_id: number
   raw_posting_id: string | null
+  candidate_id: string | null
   external_id: string
   title: string | null
+  location: string | null
+  source_url: string | null
+  published_at: string | null
   status: ImportItemStatus
   error_code: string | null
   error_message: string | null
@@ -86,6 +110,26 @@ export type ImportTaskItemPage = {
   page_size: number
   total: number
   has_next: boolean
+}
+
+export type ReviewDiscoveryImportTaskInput =
+  | {
+      decision: 'approve'
+      selected_item_ids: number[]
+    }
+  | {
+      decision: 'reject'
+      selected_item_ids?: []
+    }
+
+export type ImportTaskReviewResult = {
+  task_id: string
+  status: TaskStatus
+  review_status: ImportReviewStatus
+  selected_count: number
+  rejected_count: number
+  reviewed_at: string
+  reviewed_by_actor_id: string
 }
 
 export type GetImportTasksOptions = {
@@ -189,5 +233,20 @@ export function retryFailedImportTask(
   return apiRequest<ImportTaskAccepted>(
     `/imports/${encodeURIComponent(taskId)}/retry-failed`,
     { method: 'POST', signal },
+  )
+}
+
+export function reviewDiscoveryImportTask(
+  taskId: string,
+  input: ReviewDiscoveryImportTaskInput,
+  signal?: AbortSignal,
+): Promise<ImportTaskReviewResult> {
+  return apiRequest<ImportTaskReviewResult>(
+    `/imports/${encodeURIComponent(taskId)}/review`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal,
+    },
   )
 }

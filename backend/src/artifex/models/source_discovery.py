@@ -83,10 +83,13 @@ class CrawlRunStatus(StrEnum):
 
 class CandidateStatus(StrEnum):
     DISCOVERED = "discovered"
+    PENDING_REVIEW = "pending_review"
+    APPROVED = "approved"
     QUEUED = "queued"
     FETCHING = "fetching"
     INGESTED = "ingested"
     KNOWN = "known"
+    DISMISSED = "dismissed"
     RETRYABLE_FAILED = "retryable_failed"
     PERMANENT_FAILED = "permanent_failed"
 
@@ -372,8 +375,9 @@ class JobCandidate(WorkspaceScoped, Base):
             name="uq_job_candidates_source_key",
         ),
         CheckConstraint(
-            "candidate_status IN ('discovered', 'queued', 'fetching', 'ingested', "
-            "'known', 'retryable_failed', 'permanent_failed')",
+            "candidate_status IN ('discovered', 'pending_review', 'approved', "
+            "'queued', 'fetching', 'ingested', 'known', 'dismissed', "
+            "'retryable_failed', 'permanent_failed')",
             name="ck_job_candidates_status",
         ),
         CheckConstraint("attempt_count >= 0", name="ck_job_candidates_attempt_count"),

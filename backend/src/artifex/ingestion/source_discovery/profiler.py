@@ -35,8 +35,10 @@ from artifex.storage.postgres.source_discovery import (
     EndpointRecord,
 )
 from artifex.websearch import (
+    ObservedJsonResponse,
     WebCrawlRequest,
     WebFetchError,
+    WebFetchRequest,
     WebFetchResponse,
     WebSearchService,
 )
@@ -126,12 +128,87 @@ _DESCRIPTION_PREFERENCES = (
     "duties",
     "requirements",
 )
-_PAGE_PARAMETER_PREFERENCES = ("page", "pageindex", "pageno", "pagenumber")
+_PAGE_PARAMETER_PREFERENCES = (
+    "page",
+    "pageindex",
+    "pageno",
+    "pagenum",
+    "pagenumber",
+)
 _PAGE_SIZE_PARAMETER_PREFERENCES = ("pagesize", "limit", "perpage")
 _SECRET_FIELD_RE = re.compile(
     r"cookie|authorization|token|secret|password|api[_-]?key|"
     r"signature|credential|jwt|session",
     re.IGNORECASE,
+)
+_SAFE_CLASS_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,100}")
+_SEMANTIC_ITEM_CLASS_SIGNALS = (
+    "job",
+    "post",
+    "position",
+    "posting",
+    "opening",
+    "vacancy",
+    "requisition",
+    "role",
+    "listitem",
+)
+_SEMANTIC_ITEM_CLASS_EXCLUDES = (
+    "content",
+    "title",
+    "location",
+    "label",
+    "time",
+    "detail",
+    "footer",
+    "header",
+    "section",
+    "icon",
+)
+_SEMANTIC_TITLE_SELECTORS = (
+    '[class*="JobTitle"]',
+    '[class*="PositionTitle"]',
+    '[class*="PostingTitle"]',
+    '[class*="post-title" i]',
+    '[class*="RoleTitle"]',
+    '[class*="role-title" i]',
+    '[class*="vacancy-title" i]',
+    '[class*="requisition-title" i]',
+    '[class*="job-title" i]',
+    '[class*="position-title" i]',
+    "h1, h2, h3, h4",
+)
+_SEMANTIC_LOCATION_SELECTORS = (
+    '[class*="JobLocation"]',
+    '[class*="PositionLocation"]',
+    '[class*="WorkLocation"]',
+    '[class*="job-location" i]',
+    '[class*="location" i]',
+)
+_SEMANTIC_DATE_SELECTORS = (
+    '[class*="JobTime"]',
+    '[class*="post-time" i]',
+    '[class*="post-date" i]',
+    '[class*="Posted"]',
+    '[class*="Publish"]',
+    '[class*="Date"]',
+    "time[datetime]",
+)
+_SEMANTIC_DESCRIPTION_SELECTORS = (
+    '[class*="DetailPanel"]',
+    '[class*="JobDescription"]',
+    '[class*="post-content" i]',
+    '[class*="post-description" i]',
+    '[class*="Description"]',
+    '[class*="JobContent"]',
+    '[class*="DetailDesc"]',
+)
+_TEXT_IDENTITY_PATTERNS = (
+    r"（([A-Za-z][A-Za-z0-9_-]{2,})）",
+    r"【([A-Za-z][A-Za-z0-9_-]{2,})】",
+    r"\(([A-Za-z][A-Za-z0-9_-]{2,})\)",
+    r"\[([A-Za-z][A-Za-z0-9_-]{2,})\]",
+    r"(?<![A-Za-z0-9])([A-Z][A-Za-z0-9_-]{2,})(?![A-Za-z0-9])",
 )
 
 
@@ -249,7 +326,11 @@ class SourceProfiler:
         *,
         allowed_domains: tuple[str, ...],
     ) -> tuple[EndpointProfile, float, dict[str, Any]]:
-        entry_url = validate_allowed_url(endpoint.url, allowed_domains)
+        entry_url = validate_allowed_url(
+            endpoint.url,
+            allowed_domains,
+            preserve_fragment=endpoint.fetch_mode != "http",
+        )
         try:
             await self._executor.ensure_robots_allowed(
                 entry_url,
@@ -257,30 +338,44 @@ class SourceProfiler:
             )
         except Exception as error:
             raise SourceProfileError("ROBOTS_DISALLOWED", str(error)) from error
-        source_response = await self._web_search.crawl_page(
-            WebCrawlRequest(
-                url=entry_url,
-                allowed_ports=frozenset({80, 443}),
-                max_response_bytes=2 * 1024 * 1024,
-                total_timeout_seconds=20,
-                render_javascript=endpoint.fetch_mode != "http",
-                wait_for_min_text_chars=(
-                    500 if endpoint.fetch_mode != "http" else None
+        try:
+            (
+                source_response,
+                source_fetch_mode,
+                source_fetch_report,
+            ) = await self._fetch_profile_source(
+                endpoint,
+                entry_url=entry_url,
+                allowed_domains=allowed_domains,
+            )
+        except WebFetchError as error:
+            raise SourceProfileError(
+                (
+                    "SOURCE_TEMPORARILY_UNAVAILABLE"
+                    if error.retryable
+                    else "SOURCE_HTTP_UNSUPPORTED"
                 ),
-                discover_json_endpoints=endpoint.endpoint_type
-                in {"auto", "listing", "search"},
-            ),
-            allowed_domains=allowed_domains,
-        )
-        response, api_probe_report = await self._select_profile_response(
+                f"招聘入口抓取失败：{error.code}",
+                source_status=("degraded" if error.retryable else "unsupported"),
+            ) from error
+        (
+            response,
+            api_probe_report,
+            browser_response_url,
+        ) = await self._select_profile_response(
             source_response,
             endpoint=endpoint,
             allowed_domains=allowed_domains,
         )
-        profile_fetch_mode = _effective_profile_fetch_mode(
-            endpoint_fetch_mode=endpoint.fetch_mode,
-            source_response=source_response,
-            selected_response=response,
+        profile_fetch_mode = (
+            "browser"
+            if browser_response_url is not None
+            else _effective_profile_fetch_mode(
+                endpoint_fetch_mode=endpoint.fetch_mode,
+                source_fetch_mode=source_fetch_mode,
+                source_response=source_response,
+                selected_response=response,
+            )
         )
         if response.status_code in {401, 403, 407}:
             raise SourceProfileError(
@@ -299,7 +394,11 @@ class SourceProfiler:
                 f"招聘入口返回 HTTP {response.status_code}",
                 source_status="unsupported",
             )
-        final_url = validate_allowed_url(response.final_url, allowed_domains)
+        final_url = validate_allowed_url(
+            (entry_url if browser_response_url is not None else response.final_url),
+            allowed_domains,
+            preserve_fragment=profile_fetch_mode == "browser",
+        )
         content_type = response.content_type or response.headers.get("content-type")
         sample = _sanitize_sample(response.content, content_type)
 
@@ -310,6 +409,7 @@ class SourceProfiler:
             normalized_profile_url = validate_allowed_url(
                 profile.entry_url,
                 allowed_domains,
+                preserve_fragment=profile.fetch_mode == "browser",
             )
             if normalized_profile_url != final_url:
                 raise ValueError("模型不得修改已验证的 entry_url")
@@ -331,30 +431,44 @@ class SourceProfiler:
                 validate_allowed_url(template_probe, allowed_domains)
             return output
 
+        deterministic_profile = _infer_deterministic_profile(
+            endpoint_id=endpoint.endpoint_id,
+            entry_url=final_url,
+            content=response.content,
+            allowed_domains=allowed_domains,
+            fetch_mode=profile_fetch_mode,
+            resource_url=response.final_url,
+            browser_response_url=browser_response_url,
+        )
         generator = "ai"
         generation_error: Exception | None = None
-        try:
-            async with asyncio.timeout(self._generation_timeout_seconds):
-                generated = await self._runtime.run(
-                    output_type=LLMEndpointProfile,
-                    instructions=SOURCE_CRAWL_PROFILE_INSTRUCTIONS,
-                    prompt=render_source_crawl_profile_prompt(
-                        endpoint_id=endpoint.endpoint_id,
-                        entry_url=final_url,
-                        endpoint_type=endpoint.endpoint_type,
-                        fetch_mode=profile_fetch_mode,
-                        allowed_domains=allowed_domains,
-                        content_type=content_type,
-                        sample=sample,
-                    ),
-                    output_validator=validate_output,
-                    retries=self._retries,
-                    model_settings=self._model_settings,
-                )
-        except TimeoutError as error:
-            generation_error = error
-        except Exception as error:
-            generation_error = error
+        llm_skipped_reason: str | None = None
+        if browser_response_url is not None:
+            generation_error = ValueError("浏览器 JSON 响应使用确定性 Profile")
+            llm_skipped_reason = "browser_json_response"
+        else:
+            try:
+                async with asyncio.timeout(self._generation_timeout_seconds):
+                    generated = await self._runtime.run(
+                        output_type=LLMEndpointProfile,
+                        instructions=SOURCE_CRAWL_PROFILE_INSTRUCTIONS,
+                        prompt=render_source_crawl_profile_prompt(
+                            endpoint_id=endpoint.endpoint_id,
+                            entry_url=final_url,
+                            endpoint_type=endpoint.endpoint_type,
+                            fetch_mode=profile_fetch_mode,
+                            allowed_domains=allowed_domains,
+                            content_type=content_type,
+                            sample=sample,
+                        ),
+                        output_validator=validate_output,
+                        retries=self._retries,
+                        model_settings=self._model_settings,
+                    )
+            except TimeoutError as error:
+                generation_error = error
+            except Exception as error:
+                generation_error = error
         if generation_error is None:
             profile = generated.output.profile
             confidence = generated.output.confidence
@@ -365,21 +479,12 @@ class SourceProfiler:
                 "output_tokens": generated.usage.output_tokens,
                 "complete": True,
             }
-        else:
-            profile = _infer_json_endpoint_profile(
-                endpoint_id=endpoint.endpoint_id,
-                entry_url=final_url,
-                content=response.content,
-                allowed_domains=allowed_domains,
-                fetch_mode=profile_fetch_mode,
-            )
-            if profile is None:
-                profile = _infer_html_endpoint_profile(
-                    endpoint_id=endpoint.endpoint_id,
-                    entry_url=final_url,
-                    content=response.content,
-                    fetch_mode=profile_fetch_mode,
+            if not _profile_matches_sample(profile, response.content):
+                generation_error = ValueError(
+                    "AI Profile 选择器无法匹配已抓取的页面样例"
                 )
+        if generation_error is not None:
+            profile = deterministic_profile
             if profile is None:
                 if isinstance(generation_error, TimeoutError):
                     raise SourceProfileError(
@@ -390,60 +495,125 @@ class SourceProfiler:
                     "SOURCE_PROFILE_GENERATION_FAILED",
                     f"AI Profile 生成失败：{type(generation_error).__name__}",
                 ) from generation_error
-            fallback_kind = "json" if profile.method == "json_api" else "html"
-            generator = f"deterministic_{fallback_kind}_fallback"
-            confidence = 0.8 if profile.method == "json_api" else 0.75
-            rationale = (
-                "AI Profile 未在预算内通过校验；根据已验证页面中的稳定岗位身份提示"
-                "生成声明式回退 Profile，并继续执行真实回放。"
-            )
-            failed_usage = getattr(generation_error, "usage", None)
-            llm_usage = {
-                "requests": getattr(failed_usage, "requests", None),
-                "input_tokens": getattr(failed_usage, "input_tokens", 0),
-                "output_tokens": getattr(failed_usage, "output_tokens", 0),
-                "complete": False,
-            }
-        try:
-            replay = await self._executor.fetch(
-                profile,
-                initial_page_state(profile),
+            if llm_skipped_reason is not None:
+                generator = "deterministic_browser_json"
+                confidence = 0.85
+                rationale = (
+                    "岗位数据来自页面自身发起的有界浏览器 JSON 响应；使用确定性字段"
+                    "映射和响应选择规则，避免持久化 Cookie、签名或临时请求头。"
+                )
+                llm_usage = {
+                    "requests": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "complete": True,
+                }
+            else:
+                fallback_kind = "json" if profile.method == "json_api" else "html"
+                generator = f"deterministic_{fallback_kind}_fallback"
+                confidence = 0.8 if profile.method == "json_api" else 0.75
+                rationale = (
+                    "AI Profile 未通过页面样例校验；根据已验证页面中的稳定岗位身份提示"
+                    "生成声明式回退 Profile，并继续执行真实回放。"
+                )
+                failed_usage = getattr(generation_error, "usage", None)
+                llm_usage = {
+                    "requests": getattr(failed_usage, "requests", None),
+                    "input_tokens": getattr(failed_usage, "input_tokens", 0),
+                    "output_tokens": getattr(failed_usage, "output_tokens", 0),
+                    "complete": False,
+                }
+
+        async def replay_and_validate(
+            candidate: EndpointProfile,
+        ) -> tuple[Any, list[Any], list[Any], dict[str, Any]]:
+            try:
+                candidate_replay = await self._executor.fetch(
+                    candidate,
+                    initial_page_state(candidate),
+                    allowed_domains=allowed_domains,
+                    check_robots=False,
+                )
+            except Exception as error:
+                raise SourceProfileError(
+                    "SOURCE_PROFILE_REPLAY_FAILED",
+                    f"Profile 回放失败：{type(error).__name__}",
+                ) from error
+            candidate_usable = [
+                item
+                for item in candidate_replay.items
+                if item.external_job_id or item.detail_url or item.api_resource_url
+            ]
+            if not candidate_usable:
+                raise SourceProfileError(
+                    "SOURCE_PROFILE_REPLAY_EMPTY",
+                    "Profile 回放没有提取出带稳定身份提示的岗位",
+                )
+            candidate_importable = [
+                item
+                for item in candidate_usable
+                if (
+                    item.description is not None
+                    and len(item.description.strip()) >= 100
+                )
+                or item.detail_url
+                or item.api_resource_url
+            ]
+            minimum_importable = max(1, (len(candidate_usable) * 4 + 4) // 5)
+            if len(candidate_importable) < minimum_importable:
+                raise SourceProfileError(
+                    "SOURCE_PROFILE_IMPORT_PATH_MISSING",
+                    "Profile 回放岗位缺少可导入正文或详情定位",
+                )
+            candidate_detail_validation = await self._validate_import_path(
+                candidate,
+                candidate_importable,
                 allowed_domains=allowed_domains,
-                check_robots=False,
             )
-        except Exception as error:
+            return (
+                candidate_replay,
+                candidate_usable,
+                candidate_importable,
+                candidate_detail_validation,
+            )
+
+        replay_fallback_error: Exception | None = None
+        candidates = [(profile, False)]
+        if deterministic_profile is not None and deterministic_profile.model_dump(
+            mode="json"
+        ) != profile.model_dump(mode="json"):
+            candidates.append((deterministic_profile, True))
+        last_replay_error: SourceProfileError | None = None
+        for candidate, used_replay_fallback in candidates:
+            try:
+                (
+                    replay,
+                    usable,
+                    importable,
+                    detail_validation,
+                ) = await replay_and_validate(candidate)
+            except SourceProfileError as error:
+                last_replay_error = error
+                if not used_replay_fallback:
+                    replay_fallback_error = error
+                continue
+            profile = candidate
+            if used_replay_fallback:
+                fallback_kind = "json" if profile.method == "json_api" else "html"
+                generator = f"deterministic_{fallback_kind}_replay_fallback"
+                confidence = 0.8 if profile.method == "json_api" else 0.75
+                rationale = (
+                    "AI Profile 回放未通过；根据已验证页面中的稳定岗位身份提示"
+                    "切换到声明式回退 Profile，并完成真实回放。"
+                )
+            break
+        else:
+            if last_replay_error is not None:
+                raise last_replay_error
             raise SourceProfileError(
                 "SOURCE_PROFILE_REPLAY_FAILED",
-                f"Profile 回放失败：{type(error).__name__}",
-            ) from error
-        usable = [
-            item
-            for item in replay.items
-            if item.external_job_id or item.detail_url or item.api_resource_url
-        ]
-        if not usable:
-            raise SourceProfileError(
-                "SOURCE_PROFILE_REPLAY_EMPTY",
-                "Profile 回放没有提取出带稳定身份提示的岗位",
+                "Profile 回放没有可用候选",
             )
-        importable = [
-            item
-            for item in usable
-            if (item.description is not None and len(item.description.strip()) >= 100)
-            or item.detail_url
-            or item.api_resource_url
-        ]
-        minimum_importable = max(1, (len(usable) * 4 + 4) // 5)
-        if len(importable) < minimum_importable:
-            raise SourceProfileError(
-                "SOURCE_PROFILE_IMPORT_PATH_MISSING",
-                "Profile 回放岗位缺少可导入正文或详情定位",
-            )
-        detail_validation = await self._validate_import_path(
-            profile,
-            importable,
-            allowed_domains=allowed_domains,
-        )
         return (
             profile,
             confidence,
@@ -456,18 +626,107 @@ class SourceProfiler:
                 "importable_items": len(importable),
                 "detail_validation": detail_validation,
                 "final_url": final_url,
-                "source_url": source_response.final_url,
+                "source_url": entry_url,
                 "content_digest": response.content_digest,
                 "api_probe": api_probe_report,
+                "source_fetch": source_fetch_report,
                 "generator": generator,
                 "llm_error": (
                     type(generation_error).__name__
-                    if generation_error is not None
+                    if generation_error is not None and llm_skipped_reason is None
+                    else None
+                ),
+                "llm_skipped_reason": llm_skipped_reason,
+                "profile_replay_fallback": (
+                    type(replay_fallback_error).__name__
+                    if replay_fallback_error is not None
                     else None
                 ),
                 "llm_usage": llm_usage,
                 "rationale": rationale,
             },
+        )
+
+    async def _fetch_profile_source(
+        self,
+        endpoint: EndpointRecord,
+        *,
+        entry_url: str,
+        allowed_domains: tuple[str, ...],
+    ) -> tuple[WebFetchResponse, str, dict[str, Any]]:
+        """Use cheap public HTTP first and upgrade auto endpoints to a browser."""
+
+        if endpoint.fetch_mode != "browser":
+            try:
+                response = await self._web_search.fetch_page(
+                    WebFetchRequest(
+                        url=entry_url,
+                        allowed_ports=frozenset({80, 443}),
+                        max_redirects=3,
+                        max_response_bytes=2 * 1024 * 1024,
+                        total_timeout_seconds=12,
+                        accepted_content_kinds=frozenset(
+                            {
+                                "json"
+                                if endpoint.endpoint_type == "api"
+                                else "xml"
+                                if endpoint.endpoint_type == "sitemap"
+                                else "html"
+                            }
+                        ),
+                    ),
+                    allowed_domains=allowed_domains,
+                )
+            except WebFetchError as error:
+                if endpoint.fetch_mode == "http":
+                    raise
+                http_report: dict[str, Any] = {
+                    "http_status": "failed",
+                    "http_error": error.code,
+                }
+            else:
+                http_report = {
+                    "http_status": "passed",
+                    "http_status_code": response.status_code,
+                }
+                if endpoint.fetch_mode == "http" or _http_sample_is_replayable(
+                    endpoint,
+                    response,
+                    allowed_domains=allowed_domains,
+                ):
+                    return (
+                        response,
+                        "http",
+                        {**http_report, "selected_mode": "http"},
+                    )
+                if not 200 <= response.status_code < 300:
+                    return (
+                        response,
+                        "http",
+                        {**http_report, "selected_mode": "http"},
+                    )
+        else:
+            http_report = {"http_status": "skipped_explicit_browser"}
+
+        response = await self._web_search.crawl_page(
+            WebCrawlRequest(
+                url=entry_url,
+                allowed_ports=frozenset({80, 443}),
+                max_response_bytes=2 * 1024 * 1024,
+                total_timeout_seconds=20,
+                render_javascript=True,
+                wait_for_min_text_chars=500,
+                discover_json_endpoints=endpoint.endpoint_type
+                in {"auto", "listing", "search"},
+                capture_json_responses=endpoint.endpoint_type
+                in {"auto", "listing", "search"},
+            ),
+            allowed_domains=allowed_domains,
+        )
+        return (
+            response,
+            "browser",
+            {**http_report, "selected_mode": "browser"},
         )
 
     async def _validate_import_path(
@@ -578,7 +837,7 @@ class SourceProfiler:
         *,
         endpoint: EndpointRecord,
         allowed_domains: tuple[str, ...],
-    ) -> tuple[WebFetchResponse, dict[str, Any]]:
+    ) -> tuple[WebFetchResponse, dict[str, Any], str | None]:
         observed = tuple(
             dict.fromkeys(
                 _remove_volatile_query(candidate)
@@ -587,24 +846,31 @@ class SourceProfiler:
         )
         report: dict[str, Any] = {
             "observed_json_endpoints": len(observed),
+            "captured_json_responses": len(source_response.observed_json_responses),
             "probed_json_endpoints": 0,
             "selected": False,
         }
         if endpoint.endpoint_type not in {"auto", "listing", "search"}:
-            return source_response, report
+            return source_response, report, None
+        captured = _best_captured_job_response(source_response.observed_json_responses)
         html_profile = _infer_html_endpoint_profile(
             endpoint_id=endpoint.endpoint_id,
             entry_url=source_response.final_url,
             content=source_response.content,
             fetch_mode=endpoint.fetch_mode,
-        )
-        if html_profile is not None and _html_profile_has_import_path(
-            html_profile,
-            source_response.content,
             allowed_domains=allowed_domains,
+        )
+        if (
+            captured is None
+            and html_profile is not None
+            and _html_profile_has_import_path(
+                html_profile,
+                source_response.content,
+                allowed_domains=allowed_domains,
+            )
         ):
             report["skipped_reason"] = "complete_html_import_path"
-            return source_response, report
+            return source_response, report, None
         ranked = sorted(observed, key=_api_url_priority, reverse=True)[
             :_MAX_DISCOVERED_API_CANDIDATES
         ]
@@ -618,14 +884,14 @@ class SourceProfiler:
                     candidate_url,
                     allowed_domains=allowed_domains,
                 )
-                candidate_response = await self._web_search.crawl_page(
-                    WebCrawlRequest(
+                candidate_response = await self._web_search.fetch_page(
+                    WebFetchRequest(
                         url=candidate_url,
                         allowed_ports=frozenset({80, 443}),
+                        max_redirects=3,
                         max_response_bytes=2 * 1024 * 1024,
                         total_timeout_seconds=12,
-                        render_javascript=False,
-                        check_robots_txt=False,
+                        accepted_content_kinds=frozenset({"json"}),
                     ),
                     allowed_domains=allowed_domains,
                 )
@@ -639,17 +905,66 @@ class SourceProfiler:
                 continue
             if best is None or score > best[0]:
                 best = (score, candidate_response)
+        if captured is not None and (best is None or captured[0] > best[0]):
+            score, observed_response = captured
+            selected = _captured_json_fetch_response(
+                source_response,
+                observed_response,
+            )
+            report.update(
+                {
+                    "selected": True,
+                    "selection_mode": "browser_response",
+                    "selected_url": observed_response.url,
+                    "selected_method": observed_response.request_method,
+                    "job_shape_score": score,
+                }
+            )
+            return selected, report, observed_response.url
         if best is None:
-            return source_response, report
+            return source_response, report, None
         score, selected = best
         report.update(
             {
                 "selected": True,
+                "selection_mode": "credential_free_http",
                 "selected_url": selected.final_url,
                 "job_shape_score": score,
             }
         )
-        return selected, report
+        return selected, report, None
+
+
+def _best_captured_job_response(
+    responses: tuple[ObservedJsonResponse, ...],
+) -> tuple[int, ObservedJsonResponse] | None:
+    candidates = [
+        (_job_json_score(response.content), response) for response in responses
+    ]
+    candidates = [candidate for candidate in candidates if candidate[0] >= 9]
+    return max(candidates, key=lambda item: item[0]) if candidates else None
+
+
+def _captured_json_fetch_response(
+    source_response: WebFetchResponse,
+    response: ObservedJsonResponse,
+) -> WebFetchResponse:
+    """Project a browser response body without retaining request credentials."""
+
+    return WebFetchResponse(
+        requested_url=response.url,
+        final_url=response.url,
+        fetched_at=source_response.fetched_at,
+        status_code=response.status_code,
+        content_type=response.content_type,
+        headers={"content-type": response.content_type},
+        content=response.content,
+        content_digest=response.content_digest,
+        etag=None,
+        last_modified=None,
+        redirect_chain=(),
+        outcome="success",
+    )
 
 
 def _remove_volatile_query(url: str) -> str:
@@ -752,6 +1067,7 @@ def _detail_identity_evidence(
 def _effective_profile_fetch_mode(
     *,
     endpoint_fetch_mode: str,
+    source_fetch_mode: str | None = None,
     source_response: WebFetchResponse,
     selected_response: WebFetchResponse,
 ) -> str:
@@ -765,7 +1081,102 @@ def _effective_profile_fetch_mode(
         and "json" in (content_type or "").casefold()
     ):
         return "http"
-    return endpoint_fetch_mode
+    if source_fetch_mode is not None:
+        return source_fetch_mode
+    return "browser" if endpoint_fetch_mode == "browser" else "http"
+
+
+def _http_sample_is_replayable(
+    endpoint: EndpointRecord,
+    response: WebFetchResponse,
+    *,
+    allowed_domains: tuple[str, ...],
+) -> bool:
+    if not 200 <= response.status_code < 300:
+        return False
+    if endpoint.endpoint_type in {"api", "sitemap"}:
+        return True
+    if _job_json_score(response.content) >= 9:
+        return True
+    profile = _infer_html_endpoint_profile(
+        endpoint_id=endpoint.endpoint_id,
+        entry_url=response.final_url,
+        content=response.content,
+        fetch_mode="http",
+        allowed_domains=allowed_domains,
+    )
+    return profile is not None and _html_profile_has_import_path(
+        profile,
+        response.content,
+        allowed_domains=allowed_domains,
+    )
+
+
+def _infer_deterministic_profile(
+    *,
+    endpoint_id: str,
+    entry_url: str,
+    content: bytes,
+    allowed_domains: tuple[str, ...],
+    fetch_mode: str,
+    resource_url: str | None = None,
+    browser_response_url: str | None = None,
+) -> EndpointProfile | None:
+    profile = _infer_json_endpoint_profile(
+        endpoint_id=endpoint_id,
+        entry_url=entry_url,
+        content=content,
+        allowed_domains=allowed_domains,
+        fetch_mode=fetch_mode,
+        resource_url=resource_url,
+        browser_response_url=browser_response_url,
+    )
+    if profile is not None:
+        return profile
+    return _infer_html_endpoint_profile(
+        endpoint_id=endpoint_id,
+        entry_url=entry_url,
+        content=content,
+        fetch_mode=fetch_mode,
+        allowed_domains=allowed_domains,
+    )
+
+
+def _profile_matches_sample(profile: EndpointProfile, content: bytes) -> bool:
+    """Reject an AI selector that cannot see the already fetched sample."""
+
+    if profile.method != "html" or profile.html is None:
+        return True
+    soup = BeautifulSoup(content.decode("utf-8", errors="replace"), "html.parser")
+    try:
+        roots = [
+            node
+            for node in soup.select(profile.html.item_selector)
+            if isinstance(node, Tag)
+        ]
+    except Exception:
+        return False
+    if len(roots) < 2:
+        return False
+    fields = profile.html.fields
+    identity_configs = (
+        fields.external_id,
+        fields.detail_url,
+        fields.api_resource_url,
+    )
+    required = max(2, (len(roots) * 4 + 4) // 5)
+    try:
+        identified = sum(
+            any(
+                config is not None
+                and _profile_html_value(root, config.model_dump(exclude_none=True))
+                for config in identity_configs
+            )
+            for root in roots
+        )
+    except Exception:
+        return False
+    return identified >= required
 
 
 def _api_url_priority(url: str) -> tuple[int, int]:
@@ -783,7 +1194,13 @@ def _infer_html_endpoint_profile(
     entry_url: str,
     content: bytes,
     fetch_mode: str,
+    allowed_domains: tuple[str, ...] | None = None,
 ) -> EndpointProfile | None:
+    if allowed_domains is None:
+        entry_host = (urlsplit(entry_url).hostname or "").casefold().rstrip(".")
+        if not entry_host:
+            return None
+        allowed_domains = (entry_host,)
     soup = BeautifulSoup(content.decode("utf-8", errors="replace"), "html.parser")
     strategies: list[dict[str, Any]] = [
         *_generic_html_strategies(soup, entry_url=entry_url),
@@ -813,12 +1230,27 @@ def _infer_html_endpoint_profile(
             if detail_config is not None
             else []
         )
+        required = max(2, (len(roots) * 4 + 4) // 5)
+        if detail_config is not None:
+            detail_values = [
+                value
+                if value is not None
+                and _is_allowed_profile_url(
+                    entry_url=entry_url,
+                    value=value,
+                    allowed_domains=allowed_domains,
+                )
+                else None
+                for value in detail_values
+            ]
+            if sum(bool(value) for value in detail_values) < required:
+                detail_config = None
+                detail_values = []
         identity_values = max(
             (external_values, detail_values),
             key=lambda values: sum(bool(value) for value in values),
         )
         identified = sum(bool(value) for value in identity_values)
-        required = max(2, (len(roots) * 4 + 4) // 5)
         unique_identities = {
             value.strip().casefold() for value in identity_values if value
         }
@@ -873,6 +1305,19 @@ def _infer_html_endpoint_profile(
         if best is None or candidate[:2] > best[:2]:
             best = candidate
     return best[2] if best is not None else None
+
+
+def _is_allowed_profile_url(
+    *,
+    entry_url: str,
+    value: str,
+    allowed_domains: tuple[str, ...],
+) -> bool:
+    try:
+        validate_allowed_url(urljoin(entry_url, value), allowed_domains)
+    except ValueError:
+        return False
+    return True
 
 
 def _generic_html_strategies(
@@ -1012,6 +1457,7 @@ def _generic_html_strategies(
         key=lambda item: (-item[1], item[0]),
     )[:20]
     strategies.extend(_anchor_strategy(selector) for selector, _ in ranked_selectors)
+    strategies.extend(_semantic_class_strategies(soup))
     return tuple(strategies)
 
 
@@ -1027,6 +1473,109 @@ def _anchor_strategy(selector: str) -> dict[str, Any]:
         "location": None,
         "detail_url_suffix": None,
     }
+
+
+def _semantic_class_strategies(soup: BeautifulSoup) -> tuple[dict[str, Any], ...]:
+    """Infer job cards whose identity is embedded in visible title text.
+
+    Some recruitment portals render each posting as a ``div`` with generated
+    CSS classes and expose neither ``data-*`` identity attributes nor detail
+    anchors.  A repeated semantic class plus a repeated identifier in the
+    title is still a bounded, replayable identity signal.
+    """
+
+    selectors = {
+        selector
+        for node in soup.select("[class]")
+        if isinstance(node, Tag)
+        for token in node.get("class") or ()
+        if (selector := _semantic_item_class_selector(str(token))) is not None
+    }
+    strategies: list[dict[str, Any]] = []
+    for selector in sorted(selectors):
+        roots = [node for node in soup.select(selector) if isinstance(node, Tag)]
+        if not 2 <= len(roots) <= 500:
+            continue
+        title = _best_profile_selector(roots, _SEMANTIC_TITLE_SELECTORS)
+        if title is None:
+            continue
+        identity_regex = _infer_text_identity_regex(roots, title)
+        if identity_regex is None:
+            continue
+        external_id = {
+            **title,
+            "regex": identity_regex,
+        }
+        detail_url = (
+            {"selector": "a[href]", "attribute": "href"}
+            if _selector_coverage(roots, "a[href]", attribute="href") >= 0.8
+            else None
+        )
+        fields = {
+            "external_id": external_id,
+            "detail_url": detail_url,
+            "title": title,
+            "location": _best_profile_selector(roots, _SEMANTIC_LOCATION_SELECTORS),
+            "date_posted": _best_profile_selector(roots, _SEMANTIC_DATE_SELECTORS),
+            "description": _best_profile_selector(
+                roots, _SEMANTIC_DESCRIPTION_SELECTORS
+            ),
+        }
+        strategies.append(
+            {
+                "item_selector": selector,
+                "external_id": external_id,
+                "detail_url": detail_url,
+                "title": title,
+                "location": fields["location"],
+                "date_posted": fields["date_posted"],
+                "description": fields["description"],
+                "detail_url_suffix": None,
+            }
+        )
+    return tuple(strategies)
+
+
+def _semantic_item_class_selector(token: str) -> str | None:
+    normalized = re.sub(r"[^a-z0-9]", "", token.casefold())
+    if (
+        _SAFE_CLASS_TOKEN_RE.fullmatch(token) is None
+        or "item" not in normalized
+        or not any(signal in normalized for signal in _SEMANTIC_ITEM_CLASS_SIGNALS)
+        or any(excluded in normalized for excluded in _SEMANTIC_ITEM_CLASS_EXCLUDES)
+    ):
+        return None
+    for fragment in token.split("__"):
+        fragment_normalized = re.sub(r"[^a-z0-9]", "", fragment.casefold())
+        if (
+            _SAFE_CLASS_TOKEN_RE.fullmatch(fragment) is not None
+            and fragment.casefold().endswith("-editor")
+            and "item" in fragment_normalized
+        ):
+            return f'[class*="{fragment}"]'
+    return f".{token}"
+
+
+def _infer_text_identity_regex(
+    roots: list[Tag], title_config: dict[str, Any]
+) -> str | None:
+    required = max(2, (len(roots) * 4 + 4) // 5)
+    title_values = [_profile_html_value(root, title_config) for root in roots]
+    for pattern in _TEXT_IDENTITY_PATTERNS:
+        identities: list[str] = []
+        for value in title_values:
+            if value is None:
+                continue
+            match = re.search(pattern, value)
+            if match is None:
+                continue
+            candidate = match.group(1).strip()
+            if len(candidate) < 4 or not re.search(r"\d", candidate):
+                continue
+            identities.append(candidate)
+        if len(identities) >= required and len(set(identities)) >= required:
+            return pattern
+    return None
 
 
 def _best_profile_selector(
@@ -1170,6 +1719,8 @@ def _infer_json_endpoint_profile(
     content: bytes,
     allowed_domains: tuple[str, ...],
     fetch_mode: str,
+    resource_url: str | None = None,
+    browser_response_url: str | None = None,
 ) -> EndpointProfile | None:
     shape = _find_job_json_shape(content)
     if shape is None or shape.score < 9:
@@ -1177,23 +1728,24 @@ def _infer_json_endpoint_profile(
     external_id_key = _preferred_key(
         shape.key_map, _EXTERNAL_ID_PREFERENCES
     ) or _generic_identity_key(shape.records, shape.key_map)
+    json_resource_url = resource_url or entry_url
     detail_url_key = _safe_url_key(
         shape,
         _DETAIL_URL_PREFERENCES,
-        entry_url=entry_url,
+        entry_url=json_resource_url,
         allowed_domains=allowed_domains,
     )
     if detail_url_key is None:
         detail_url_key = _safe_url_key(
             shape,
             _generic_url_preferences(shape.key_map),
-            entry_url=entry_url,
+            entry_url=json_resource_url,
             allowed_domains=allowed_domains,
         )
     api_url_key = _safe_url_key(
         shape,
         _API_URL_PREFERENCES,
-        entry_url=entry_url,
+        entry_url=json_resource_url,
         allowed_domains=allowed_domains,
     )
     if external_id_key is None and detail_url_key is None and api_url_key is None:
@@ -1207,7 +1759,10 @@ def _infer_json_endpoint_profile(
             or _generic_title_key(
                 shape.records,
                 shape.key_map,
-                allow_generic_name=_path_has_job_collection_context(shape.items_path),
+                allow_generic_name=(
+                    _path_has_job_collection_context(shape.items_path)
+                    or _has_job_record_context(set(shape.key_map))
+                ),
             )
         ),
         "location_path": _field_path(
@@ -1244,22 +1799,54 @@ def _infer_json_endpoint_profile(
             )
         ),
     }
-    pagination = _page_number_pagination(entry_url)
+    pagination = _page_number_pagination(json_resource_url)
+    browser_response = (
+        _browser_response_selector(browser_response_url, pagination=pagination)
+        if browser_response_url is not None
+        else None
+    )
 
     return EndpointProfile.model_validate(
         {
             "endpoint_id": endpoint_id,
             "method": "json_api",
-            "fetch_mode": "browser" if fetch_mode == "browser" else "http",
+            "fetch_mode": (
+                "browser"
+                if browser_response is not None or fetch_mode == "browser"
+                else "http"
+            ),
             "ordering": "unstable",
             "entry_url": entry_url,
             "json_api": {
                 "items_path": shape.items_path,
                 "fields": fields,
+                "browser_response_path": (
+                    browser_response["path"] if browser_response is not None else None
+                ),
+                "browser_response_query": (
+                    browser_response["query"] if browser_response is not None else {}
+                ),
             },
             "pagination": pagination,
         }
     )
+
+
+def _browser_response_selector(
+    url: str,
+    *,
+    pagination: dict[str, Any],
+) -> dict[str, Any]:
+    parsed = urlsplit(url)
+    page_param = str(pagination.get("page_param") or "")
+    query = {
+        key: value
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key != page_param
+        and key.casefold() not in _VOLATILE_QUERY_KEYS
+        and not _is_sensitive_query_key(key)
+    }
+    return {"path": parsed.path or "/", "query": query}
 
 
 def _page_number_pagination(entry_url: str) -> dict[str, Any]:
@@ -1340,10 +1927,11 @@ def _find_job_json_shape(content: bytes) -> _JsonJobShape | None:
         if keys & _JOB_IDENTITY_KEYS or _generic_identity_key(records, key_map):
             score += 5
         collection_context = _path_has_job_collection_context(path)
+        record_context = _has_job_record_context(keys)
         if keys & _JOB_TITLE_KEYS or _generic_title_key(
             records,
             key_map,
-            allow_generic_name=collection_context,
+            allow_generic_name=collection_context or record_context,
         ):
             score += 4
         if keys & _JOB_URL_KEYS or _generic_url_preferences(key_map):
@@ -1354,7 +1942,7 @@ def _find_job_json_shape(content: bytes) -> _JsonJobShape | None:
             score += 1
         if len(records) >= 2:
             score += 1
-        if not _has_job_record_context(keys) and not collection_context:
+        if not record_context and not collection_context:
             score = min(score, 8)
         candidate = _JsonJobShape(
             score=score,
@@ -1559,9 +2147,6 @@ def _has_job_record_context(keys: set[str]) -> bool:
         "requirement",
         "salary",
         "workyear",
-        "location",
-        "workplace",
-        "department",
     )
     return any(signal in key for key in keys for signal in signals)
 

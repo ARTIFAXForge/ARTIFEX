@@ -104,6 +104,9 @@ class WebFetchRequest:
     max_redirects: int | None = None
     max_response_bytes: int | None = None
     total_timeout_seconds: float | None = None
+    accepted_content_kinds: frozenset[Literal["html", "json", "xml", "text"]] = (
+        frozenset({"html"})
+    )
 
     def __post_init__(self) -> None:
         if self.max_redirects is not None and self.max_redirects < 0:
@@ -114,6 +117,10 @@ class WebFetchRequest:
             raise ValueError("total_timeout_seconds must be positive")
         if self.allowed_ports is not None and not self.allowed_ports:
             raise ValueError("allowed_ports must not be empty")
+        if not self.accepted_content_kinds:
+            raise ValueError("accepted_content_kinds must not be empty")
+        if not self.accepted_content_kinds <= {"html", "json", "xml", "text"}:
+            raise ValueError("accepted_content_kinds contains an unsupported kind")
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +137,7 @@ class WebCrawlRequest:
     wait_for_selector: str | None = None
     wait_for_min_text_chars: int | None = None
     discover_json_endpoints: bool = False
+    capture_json_responses: bool = False
     check_robots_txt: bool = True
     allowed_ports: frozenset[int] = frozenset({80, 443})
     max_response_bytes: int | None = None
@@ -167,6 +175,24 @@ class WebFetchResponse:
     redirect_chain: tuple[str, ...]
     outcome: Literal["success", "not_modified", "http_state"]
     observed_json_endpoints: tuple[str, ...] = ()
+    observed_json_responses: tuple[ObservedJsonResponse, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedJsonResponse:
+    """Bounded public JSON captured while a browser renders a page.
+
+    Request headers, cookies, and signed query parameters are deliberately not
+    retained. The body exists only on the in-memory fetch result so a caller can
+    inspect an API that the public page itself invoked.
+    """
+
+    url: str
+    request_method: Literal["GET", "POST"]
+    status_code: int
+    content_type: str
+    content: bytes
+    content_digest: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +257,7 @@ def _validate_result_url(value: str) -> None:
 __all__ = [
     "CleanedWebPage",
     "InvalidWebUrlError",
+    "ObservedJsonResponse",
     "ProviderSearchOutput",
     "SSRFBlockedError",
     "SearchHit",

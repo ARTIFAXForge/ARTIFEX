@@ -2,13 +2,17 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import {
+  archiveDataSource,
   createDataSource,
+  deleteDataSource,
   getAllDataSources,
   getDataSources,
   getDiscoveryRun,
   probeDataSource,
   reprofileDataSource,
   startDataSourceDiscovery,
+  unarchiveDataSource,
+  updateDataSource,
 } from '../features/data-sources/api.ts'
 import {
   createOccupationField,
@@ -25,6 +29,7 @@ import {
   getImportTaskItems,
   getImportTasks,
   importJobPostings,
+  reviewDiscoveryImportTask,
   rerunImportTask,
   retryFailedImportTask,
 } from '../features/imports/api.ts'
@@ -236,6 +241,27 @@ describe('feature API mutation routes', () => {
       source_type: 'manual' as const,
       trust_level: 'medium' as const,
     }
+    const dataSourceUpdateInput = {
+      name: 'Example Jobs',
+      source_type: 'company_site' as const,
+      base_url: 'https://example.com',
+      license: null,
+      trust_level: 'high' as const,
+      description: null,
+      allowed_domains: ['example.com'],
+      crawl_enabled: true,
+      crawl_interval_seconds: 3600,
+      endpoints: [{
+        endpoint_id: 'endpoint_1',
+        name: '岗位入口',
+        url: 'https://example.com/jobs',
+        endpoint_type: 'listing' as const,
+        fetch_mode: 'http' as const,
+        scope: {},
+        priority: 100,
+        enabled: true,
+      }],
+    }
     const fieldCreateInput = {
       code: 'K01',
       display_name: 'AI',
@@ -264,6 +290,31 @@ describe('feature API mutation routes', () => {
         method: 'POST',
         url: '/api/v1/data-sources',
         body: dataSourceInput,
+      },
+      {
+        name: 'update data source',
+        action: () => updateDataSource('source /1', dataSourceUpdateInput),
+        method: 'PUT',
+        url: '/api/v1/data-sources/source%20%2F1',
+        body: dataSourceUpdateInput,
+      },
+      {
+        name: 'archive data source',
+        action: () => archiveDataSource('source /1'),
+        method: 'POST',
+        url: '/api/v1/data-sources/source%20%2F1/archive',
+      },
+      {
+        name: 'unarchive data source',
+        action: () => unarchiveDataSource('source /1'),
+        method: 'POST',
+        url: '/api/v1/data-sources/source%20%2F1/unarchive',
+      },
+      {
+        name: 'delete data source',
+        action: () => deleteDataSource('source /1'),
+        method: 'DELETE',
+        url: '/api/v1/data-sources/source%20%2F1',
       },
       {
         name: 'create occupation field',
@@ -297,6 +348,19 @@ describe('feature API mutation routes', () => {
         action: () => retryFailedImportTask('task /1'),
         method: 'POST',
         url: '/api/v1/imports/task%20%2F1/retry-failed',
+      },
+      {
+        name: 'review discovered import items',
+        action: () => reviewDiscoveryImportTask('task /1', {
+          decision: 'approve',
+          selected_item_ids: [2, 5],
+        }),
+        method: 'POST',
+        url: '/api/v1/imports/task%20%2F1/review',
+        body: {
+          decision: 'approve',
+          selected_item_ids: [2, 5],
+        },
       },
       {
         name: 'probe data source',
