@@ -10,13 +10,16 @@ from artifex.evaluation.emerging_contract import (
     EmergingEvalGate,
     EmergingMetricReport,
     GoldenFormatError,
+    ReviewRow,
     WebEvidenceUnavailable,
     WebHit,
+    build_review_rows,
     check_gate,
     collect_web_evidence,
     golden_fingerprint,
     parse_golden,
     render_markdown,
+    render_review_datasheet,
     render_web_evidence,
 )
 
@@ -242,3 +245,58 @@ def test_render_web_evidence_offline_is_neutral() -> None:
     md = render_web_evidence(report)
     assert "**neutral**" in md
     assert "available=`False`" in md
+
+
+# ---------- 人工评判数据单（独立于 golden 指标） ----------
+
+
+def test_build_review_rows_normalizes_fields() -> None:
+    rows = build_review_rows(
+        [
+            {
+                "name": "模仿学习算法工程师",
+                "field_hint": "artificial_intelligence",
+                "novelty": 0.83,
+                "coherence": 0.41,
+                "member_names": ["规控算法工程师", "模仿学习算法工程师", "强化学习工程师"],
+                "core_skills": ["强化学习", "模仿学习"],
+            },
+            {"name": "算法工程师", "novelty": 0.2, "coherence": 0.1},  # 缺省字段兜底
+        ]
+    )
+    assert len(rows) == 2
+    first: ReviewRow = rows[0]
+    assert first.seq == 1
+    assert first.candidate_name == "模仿学习算法工程师"
+    assert first.member_count == 3
+    assert "规控算法工程师" in first.member_names
+    assert first.core_skills == "强化学习、模仿学习"
+    assert first.usable == "" and first.note == ""  # 待人工填写
+    # 缺省兜底
+    assert rows[1].member_count == 0
+    assert rows[1].core_skills == ""
+
+
+def test_render_review_datasheet_has_empty_usable_columns() -> None:
+    rows = build_review_rows(
+        [
+            {
+                "name": "模仿学习算法工程师",
+                "field_hint": "artificial_intelligence",
+                "novelty": 0.83,
+                "coherence": 0.41,
+                "member_names": ["规控", "模仿学习", "强化学习"],
+                "core_skills": ["强化学习", "模仿学习"],
+            }
+        ]
+    )
+    md = render_review_datasheet(
+        rows,
+        contract_version="emerging-eval/1",
+        corpus_fingerprint="abc123",
+    )
+    assert "人工评判数据单" in md
+    assert "独立于 golden 指标" in md
+    assert "模仿学习算法工程师" in md
+    assert "___" in md  # 可用性留空待填
+    assert "| 可用 | 理由 |" in md  # 表头含人工列

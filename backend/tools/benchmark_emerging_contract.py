@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from dataclasses import asdict
 import hashlib
 import importlib.util
 import json
@@ -42,13 +43,16 @@ from artifex.evaluation.emerging_contract import (  # noqa: E402
     EVAL_CONTRACT_VERSION,
     EmergingMetricReport,
     GoldenLabelSet,
+    ReviewRow,
     WebEvidenceReport,
     WebEvidenceUnavailable,
     WebHit,
+    build_review_rows,
     check_gate,
     collect_web_evidence,
     parse_golden,
     render_markdown,
+    render_review_datasheet,
     render_web_evidence,
 )
 from artifex.llm import create_llm_runtime  # noqa: E402
@@ -224,6 +228,47 @@ def _web_evidence_to_dict(evidence: WebEvidenceReport | None) -> dict[str, objec
     }
 
 
+def _write_review_batch(listings, out_dir: Path, corpus_fp: str) -> tuple[ReviewRow, ...]:
+    """用当前算法在真实数据上生成候选，输出「人工评判数据单」供人抽检。
+
+    这是独立于 golden 指标的**真实可用性抽检**：把算法产出（名称/成员/核心技能）
+    交给人工逐条打"可用/不可用+理由"，对抗"对着测试集调参"的指标过拟合。
+    """
+    cleaned = clean_listings(listings)
+    result = run_discovery(cleaned, clean_soft_skills=False)
+    projections = [
+        {
+            "name": cand.name,
+            "field_hint": cand.field_hint,
+            "novelty": cand.novelty,
+            "coherence": cand.coherence,
+            "member_count": len(cand.members),
+            "member_names": [member.name for member in cand.members],
+            "core_skills": [
+                skill.name for skill in cand.skills if skill.requirement_type == "required"
+            ],
+        }
+        for cand in result.candidates
+    ]
+    rows = build_review_rows(projections)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"review_batch_{corpus_fp}.json").write_text(
+        json.dumps([asdict(row) for row in rows], ensure_ascii=False, indent=2)
+        + "\n",
+        encoding="utf-8",
+    )
+    (out_dir / f"review_batch_{corpus_fp}.md").write_text(
+        render_review_datasheet(
+            rows,
+            contract_version=EVAL_CONTRACT_VERSION,
+            corpus_fingerprint=corpus_fp,
+            note="由当前规则线在真实 JD 语料上生成，供人工评判是否可作为真实新兴岗位发布。",
+        ),
+        encoding="utf-8",
+    )
+    return rows
+
+
 async def _run(
     settings: Settings,
     out_dir: Path,
@@ -236,6 +281,7 @@ async def _run(
     web_provider: str | None = None,
     web_max_candidates: int = 5,
     web_max_results: int = 5,
+    review_batch: bool = False,
 ) -> int:
     listings = fetch_listings(settings)
     golden = parse_golden(json.loads(GOLDEN_FILE.read_text(encoding="utf-8")))
@@ -244,6 +290,11 @@ async def _run(
     if golden.true_count == 0:
         raise SystemExit("golden 中没有新兴标注，无法计算准确度")
     corpus_fp = corpus_fingerprint(listings)
+
+    if review_batch:
+        rows = _write_review_batch(listings, out_dir, corpus_fp)
+        print(f"\n已生成人工评判数据单：{len(rows)} 条候选 "
+              f"-> {out_dir / f'review_batch_{corpus_fp}.md'}（供人工填 可用/理由）")
 
     metrics, candidate_count = await _run_rule_metrics(listings, golden, seed, draws)
     if with_llm:
@@ -364,6 +415,11 @@ def main() -> int:
     )
     parser.add_argument("--web-max-candidates", type=int, default=5)
     parser.add_argument("--web-max-results", type=int, default=5)
+    parser.add_argument(
+        "--review-batch",
+        action="store_true",
+        help="用当前算法生成候选并输出人工评判数据单（独立于 golden 指标）",
+    )
     parser.add_argument("--check", action="store_true", help="门槛不达标以退出码 1 结束")
     args = parser.parse_args()
     if args.web_provider is not None:
@@ -383,6 +439,7 @@ def main() -> int:
             web_provider=args.web_provider or settings.agent_websearch_provider,
             web_max_candidates=args.web_max_candidates,
             web_max_results=args.web_max_results,
+            review_batch=args.review_batch,
         )
     )
 

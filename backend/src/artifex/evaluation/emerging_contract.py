@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -341,6 +341,83 @@ def render_web_evidence(evidence: WebEvidenceReport) -> str:
     return "\n".join(lines)
 
 
+@dataclass(frozen=True, slots=True)
+class ReviewRow:
+    """一行「人工评判」记录：算法生成的候选 + 待人工填写的可用性。
+
+    `usable`/`note` 默认留空，由人据实评判（true/false）+ 理由——这是独立于
+    golden 指标的**真实可用性抽检**，用于对抗"对着测试集调参"带来的指标过拟合。
+    """
+
+    seq: int
+    candidate_name: str
+    field_hint: str | None
+    novelty: float
+    coherence: float
+    member_count: int
+    member_names: str
+    core_skills: str
+    usable: str = ""  # 人工评判：true / false
+    note: str = ""  # 人工理由
+
+
+def build_review_rows(
+    candidates: Sequence[Mapping[str, Any]],
+) -> tuple[ReviewRow, ...]:
+    """把算法候选摘要（纯 dict 投影）规整为评审行，便于人工逐条打标。
+
+    不依赖 discovery 领域对象，仅消费少量字段，越界/缺省值一律兜底，便于离线单测。
+    """
+    rows: list[ReviewRow] = []
+    for index, cand in enumerate(candidates, start=1):
+        names = cand.get("member_names") or []
+        skills = cand.get("core_skills") or []
+        rows.append(
+            ReviewRow(
+                seq=index,
+                candidate_name=str(cand.get("name") or ""),
+                field_hint=cand.get("field_hint"),
+                novelty=float(cand.get("novelty", 0.0)),
+                coherence=float(cand.get("coherence", 0.0)),
+                member_count=int(cand.get("member_count", len(names))),
+                member_names="、".join(str(item) for item in names),
+                core_skills="、".join(str(item) for item in skills),
+            )
+        )
+    return tuple(rows)
+
+
+def render_review_datasheet(
+    rows: Sequence[ReviewRow],
+    *,
+    contract_version: str,
+    corpus_fingerprint: str,
+    note: str | None = None,
+) -> str:
+    """渲染「人工评判数据单」md 模板：列出候选，附留空的 可用/备注 列供人填写。"""
+    lines = ["# 新兴岗位发现 · 人工评判数据单", ""]
+    lines.append(
+        f"> 契约版本 `{contract_version}`；语料指纹 `{corpus_fingerprint}`；条数 {len(rows)}"
+    )
+    if note:
+        lines.append(f"> 说明：{note}")
+    lines.append("")
+    lines.append("> 请对每条候选评判其是否为**真实可用的新兴岗位**：可用填 `true`，不可用填 `false`，并写理由。")
+    lines.append("> 本数据单**独立于 golden 指标**，用于周期性人工抽检验证算法产出是否名副其实。")
+    lines.append("")
+    lines.append("| # | 候选 | 领域 | 新颖度 | 内聚度 | 成员数 | 核心技能 | 可用 | 理由 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for row in rows:
+        skills = (row.core_skills[:60] + "…") if len(row.core_skills) > 60 else row.core_skills
+        lines.append(
+            f"| {row.seq} | {row.candidate_name} | {row.field_hint or '-'} | "
+            f"{row.novelty:.2f} | {row.coherence:.2f} | {row.member_count} | "
+            f"{skills or '-'} | {row.usable or '___'} | {row.note or ''} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_markdown(
     *,
     contract_version: str,
@@ -400,14 +477,17 @@ __all__ = [
     "GateOutcome",
     "GoldenFormatError",
     "GoldenLabelSet",
+    "ReviewRow",
     "WebEvidenceReport",
     "WebEvidenceUnavailable",
     "WebHit",
+    "build_review_rows",
     "check_gate",
     "collect_web_evidence",
     "golden_fingerprint",
     "parse_golden",
     "read_golden",
     "render_markdown",
+    "render_review_datasheet",
     "render_web_evidence",
 ]
