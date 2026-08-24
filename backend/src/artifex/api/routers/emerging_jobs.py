@@ -18,6 +18,8 @@ from artifex.api.schemas.emerging_job import (
     EmergingRoleAnalyzeRequest,
     EmergingRoleAnalyzeResponse,
     EmergingRoleCandidateDetail,
+    EmergingRoleCandidateEditRequest,
+    EmergingRoleCandidateEditResponse,
     EmergingRoleCandidateSummary,
     EmergingRoleDetailResponse,
     EmergingRoleListResponse,
@@ -107,6 +109,9 @@ async def list_emerging_role_candidates(
                 coherence=item.coherence,
                 member_count=item.member_count,
                 status=item.status,
+                growing_share=item.growing_share,
+                dynamic_evaluated_skills=item.dynamic_evaluated_skills,
+                dynamic_sample_available=item.dynamic_sample_available,
             )
             for item in result.items
         ],
@@ -142,7 +147,45 @@ async def get_emerging_role_candidate(
                 "新兴岗位候选不存在",
             ),
         )
-    data = EmergingRoleCandidateDetail(
+    return api_success(_candidate_detail_schema(item).model_dump(mode="json"))
+
+
+@router.patch(
+    "/candidates/{candidate_id}",
+    operation_id="updateEmergingRoleCandidate",
+    response_model=EmergingRoleCandidateEditResponse,
+    responses={
+        **validation_error_response,
+        **not_found_error_response,
+    },
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def update_emerging_role_candidate(
+    candidate_id: str,
+    body: EmergingRoleCandidateEditRequest,
+    service: FromDishka[EmergingRoleService],
+) -> dict[str, object] | JSONResponse:
+    """编辑既有新兴岗位候选的名称、摘要或状态（部分更新）。"""
+    item: CandidateDetailView | None = await service.update_candidate(
+        candidate_id,
+        name=body.name,
+        summary=body.summary,
+        status=body.status,
+    )
+    if item is None:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error(
+                "EMERGING_ROLE_NOT_FOUND",
+                "新兴岗位候选不存在",
+            ),
+        )
+    return api_success(_candidate_detail_schema(item).model_dump(mode="json"))
+
+
+def _candidate_detail_schema(item: CandidateDetailView) -> EmergingRoleCandidateDetail:
+    """把服务层候选明细映射为响应模型（供 GET 与 PATCH 复用）。"""
+    return EmergingRoleCandidateDetail(
         candidate_id=item.candidate_id,
         discovery_run_id=item.discovery_run_id,
         name=item.name,
@@ -152,6 +195,9 @@ async def get_emerging_role_candidate(
         coherence=item.coherence,
         member_count=item.member_count,
         status=item.status,
+        growing_share=item.growing_share,
+        dynamic_evaluated_skills=item.dynamic_evaluated_skills,
+        dynamic_sample_available=item.dynamic_sample_available,
         members=[
             EmergingRoleMember(
                 job_id=member.job_id,
@@ -173,7 +219,6 @@ async def get_emerging_role_candidate(
             for skill in item.skills
         ],
     )
-    return api_success(data.model_dump(mode="json"))
 
 
 __all__ = ["router"]

@@ -187,7 +187,7 @@
     },
     "99": {
       "M-ARTIFEX 领域多数派画像(现实现)": {
-        "PR_AUC": 0.2242,
+        "PR_AUC": 0.1946,
         "precision_at_k": 0.0,
         "recall_at_k": 0.0
       },
@@ -207,9 +207,9 @@
         "recall_at_k": 0.3333
       },
       "M-画像×时间加权": {
-        "PR_AUC": 0.8667,
-        "precision_at_k": 0.6667,
-        "recall_at_k": 0.6667
+        "PR_AUC": 0.7,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
       },
       "M-簇自洽+体量(HDBSCAN/EDI方向)": {
         "PR_AUC": 0.8095,
@@ -472,9 +472,9 @@
     },
     "5": {
       "M-ARTIFEX 领域多数派画像(现实现)": {
-        "PR_AUC": 0.7576,
-        "precision_at_k": 0.6667,
-        "recall_at_k": 0.6667
+        "PR_AUC": 0.5909,
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.3333
       },
       "M-新鲜技能占比(Lightcast/IMF方向)": {
         "PR_AUC": 0.4778,
@@ -587,9 +587,9 @@
   },
   "mean_summary": {
     "M-ARTIFEX 领域多数派画像(现实现)": {
-      "PR_AUC": 0.5814,
-      "precision_at_k": 0.5,
-      "recall_at_k": 0.5
+      "PR_AUC": 0.5617,
+      "precision_at_k": 0.4667,
+      "recall_at_k": 0.4667
     },
     "M-新鲜技能占比(Lightcast/IMF方向)": {
       "PR_AUC": 0.5861,
@@ -607,9 +607,9 @@
       "recall_at_k": 0.6333
     },
     "M-画像×时间加权": {
-      "PR_AUC": 0.8927,
-      "precision_at_k": 0.8,
-      "recall_at_k": 0.8
+      "PR_AUC": 0.876,
+      "precision_at_k": 0.7667,
+      "recall_at_k": 0.7667
     },
     "M-簇自洽+体量(HDBSCAN/EDI方向)": {
       "PR_AUC": 0.7129,
@@ -646,7 +646,7 @@
     "M-ARTIFEX 领域多数派画像(现实现)": {
       "normal_common": 0.213,
       "stable_trap": 0.0,
-      "deep_emerging": 0.273,
+      "deep_emerging": 0.253,
       "deep_minus_max_fp": 0.196
     },
     "M-新鲜技能占比(Lightcast/IMF方向)": {
@@ -656,9 +656,9 @@
       "deep_minus_max_fp": -0.277
     },
     "M-低频新颖(密度/LOF方向)": {
-      "normal_common": 0.066,
-      "stable_trap": 0.078,
-      "deep_emerging": 0.395,
+      "normal_common": 0.074,
+      "stable_trap": 0.088,
+      "deep_emerging": 0.402,
       "deep_minus_max_fp": 0.284
     },
     "M-时间新鲜(技能首见批次)": {
@@ -670,7 +670,7 @@
     "M-画像×时间加权": {
       "normal_common": 0.125,
       "stable_trap": 0.214,
-      "deep_emerging": 0.392,
+      "deep_emerging": 0.382,
       "deep_minus_max_fp": 0.256
     },
     "M-簇自洽+体量(HDBSCAN/EDI方向)": {
@@ -706,7 +706,7 @@
     "M-融合EN(画像+时间+自洽+组合+激增)": {
       "normal_common": 0.245,
       "stable_trap": 0.223,
-      "deep_emerging": 0.605,
+      "deep_emerging": 0.601,
       "deep_minus_max_fp": 0.363
     }
   },

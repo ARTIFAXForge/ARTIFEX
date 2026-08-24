@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from artifex.discovery.schema import JobListing, ListingSkill
+from artifex.discovery.dynamic import SkillTrend
 from artifex.discovery.service_types import (
     CandidateRecord,
     DiscoveryRunRecord,
@@ -25,7 +26,8 @@ from artifex.models.emerging_role import (
     EmergingRoleSkill,
 )
 from artifex.models.enums import ReviewStatus
-from artifex.models.job import Job, JobVersion, JobVersionSkill
+from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
+from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
 
 CURATED_JOB_STATUSES = (
@@ -100,6 +102,71 @@ class EmergingRoleDiscoveryRepository:
             )
         return tuple(listings)
 
+    async def list_skill_demand_trends(
+        self,
+    ) -> dict[str, SkillTrend] | None:
+        """语料级"动态能力"信号：按帖子发布时间的中位数切分早/晚窗口，统计每个技能
+        的需求占比变化，返回 ``skill_id -> SkillTrend``。
+
+        与 evolution 同口径（两比例 z 检验），但作用于**整个语料**（不限单岗位）。基于
+        ``raw_job_postings.published_at``（真正的市场时序）；无任何带时间的技能帖子时
+        返回 None（动态信号中性）。工作区作用域由会话自动施加。
+        """
+        from artifex.discovery.dynamic import build_growth_map
+
+        rows = (
+            await self._session.execute(
+                select(
+                    RawJobPosting.raw_posting_id,
+                    RawJobPosting.published_at,
+                    Skill.skill_id,
+                )
+                .select_from(RawJobPosting)
+                .join(
+                    JobVersionSource,
+                    JobVersionSource.raw_posting_id == RawJobPosting.raw_posting_id,
+                )
+                .join(
+                    JobVersion,
+                    JobVersion.job_version_id == JobVersionSource.job_version_id,
+                )
+                .join(
+                    JobVersionSkill,
+                    JobVersionSkill.job_version_id == JobVersion.job_version_id,
+                )
+                .join(Skill, Skill.skill_id == JobVersionSkill.skill_id)
+                .where(RawJobPosting.published_at.is_not(None))
+                .order_by(RawJobPosting.published_at)
+            )
+        ).all()
+        if not rows:
+            return None
+        dates = sorted({row.published_at for row in rows})
+        mid = dates[len(dates) // 2]
+
+        early_posts: set[str] = set()
+        recent_posts: set[str] = set()
+        early_by_skill: dict[str, set[str]] = {}
+        recent_by_skill: dict[str, set[str]] = {}
+        for posting_id, published_at, skill_id in rows:
+            target = (
+                (early_posts, early_by_skill)
+                if published_at <= mid
+                else (recent_posts, recent_by_skill)
+            )
+            target[0].add(posting_id)
+            bucket = target[1]
+            bucket.setdefault(skill_id, set()).add(posting_id)
+        if not early_posts or not recent_posts:
+            return None
+        growth = build_growth_map(
+            {sid: len(v) for sid, v in early_by_skill.items()},
+            {sid: len(v) for sid, v in recent_by_skill.items()},
+            early_total=len(early_posts),
+            recent_total=len(recent_posts),
+        )
+        return growth or None
+
     async def add_run(
         self,
         record: DiscoveryRunRecord,
@@ -126,6 +193,9 @@ class EmergingRoleDiscoveryRepository:
                 novelty_score=candidate.novelty,
                 coherence_score=candidate.coherence,
                 member_count=candidate.member_count,
+                growing_share=candidate.growing_share if candidate.growing_share is not None else 0.0,
+                dynamic_evaluated_skills=candidate.dynamic_evaluated_skills,
+                dynamic_sample_available=candidate.dynamic_sample_available,
                 status=candidate.status,
             )
             for member in candidate.members:
@@ -177,6 +247,9 @@ class EmergingRoleDiscoveryRepository:
             .where(*filters)
             .order_by(
                 EmergingRoleCandidate.novelty_score.desc(),
+                # 动态能力优先：有动态成长证据（需求随时间上升）的新兴角色排在同类
+                # 新颖度之前；动态退化/无样本时该列为 0，退化为按新颖度排序（无副作用）。
+                EmergingRoleCandidate.growing_share.desc(),
                 EmergingRoleCandidate.created_at.desc(),
             )
             .offset((page - 1) * page_size)
@@ -199,6 +272,34 @@ class EmergingRoleDiscoveryRepository:
         )
         if item is None:
             return None
+        return _candidate_record(item)
+
+    async def update_candidate(
+        self,
+        candidate_id: str,
+        *,
+        name: str | None = None,
+        summary: str | None = None,
+        status: str | None = None,
+    ) -> CandidateRecord | None:
+        """编辑既有候选（可部分更新名称/摘要/状态；返回更新后的完整候选）。"""
+        item = await self._session.scalar(
+            select(EmergingRoleCandidate)
+            .where(EmergingRoleCandidate.candidate_id == candidate_id)
+            .options(
+                selectinload(EmergingRoleCandidate.members),
+                selectinload(EmergingRoleCandidate.skills),
+            )
+        )
+        if item is None:
+            return None
+        if name is not None:
+            item.name = name
+        if summary is not None:
+            item.summary = summary
+        if status is not None:
+            item.status = status
+        await self._session.flush()
         return _candidate_record(item)
 
 
@@ -245,6 +346,9 @@ def _candidate_record(
         member_count=candidate.member_count,
         status=candidate.status,
         created_at=candidate.created_at,
+        growing_share=float(candidate.growing_share or 0),
+        dynamic_evaluated_skills=int(candidate.dynamic_evaluated_skills or 0),
+        dynamic_sample_available=bool(candidate.dynamic_sample_available),
         members=members,
         skills=skills,
     )

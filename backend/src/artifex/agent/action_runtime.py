@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -362,7 +363,9 @@ class PostgresToolActionPort:
         ) and isinstance(value, EmergingAnalyzeToolInput):
             repository = EmergingRoleDiscoveryRepository(session)
             listings = await repository.list_listings()
-            result = run_discovery(
+            # O(n^2) CPU 密集计算，放线程池避免阻塞事件循环
+            result = await asyncio.to_thread(
+                run_discovery,
                 listings,
                 novelty_threshold=(
                     value.novelty_threshold
@@ -852,7 +855,8 @@ class PostgresToolActionPort:
                     != resources.listed_content_hash
                 ):
                     raise _EmergingInputChangedError
-                result = run_discovery(
+                result = await asyncio.to_thread(
+                    run_discovery,
                     listings,
                     novelty_threshold=resources.novelty_threshold,
                     min_cluster_members=resources.min_cluster_members,

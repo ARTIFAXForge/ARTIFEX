@@ -42,6 +42,9 @@ class EmergingRoleCandidateSummary(BaseModel):
     coherence: float = Field(ge=0, le=1)
     member_count: int = Field(ge=1)
     status: str
+    growing_share: float = Field(default=0, ge=0, le=1)
+    dynamic_evaluated_skills: int = Field(default=0, ge=0)
+    dynamic_sample_available: bool = False
 
 
 class EmergingRolePage(BaseModel):
@@ -103,11 +106,30 @@ class EmergingRoleAnalyzeRequest(StrictRequestModel):
         return round(value, 4)
 
 
+class EmergingRoleCandidateEditRequest(StrictRequestModel):
+    """编辑既有新兴岗位候选（可只更新部分字段；状态用枚举流转）。"""
+
+    name: str | None = Field(default=None, min_length=1, max_length=300)
+    summary: str | None = Field(default=None, min_length=1, max_length=4000)
+    status: Literal[
+        "draft", "needs_review", "approved", "rejected", "published"
+    ] | None = None
+
+
+class EmergingRoleCandidateEditResponse(BaseModel):
+    success: Literal[True]
+    data: EmergingRoleCandidateDetail
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
     "EmergingRoleAnalyzeData",
     "EmergingRoleAnalyzeRequest",
     "EmergingRoleAnalyzeResponse",
     "EmergingRoleCandidateDetail",
+    "EmergingRoleCandidateEditRequest",
+    "EmergingRoleCandidateEditResponse",
     "EmergingRoleCandidateSummary",
     "EmergingRoleListResponse",
     "EmergingRoleMember",

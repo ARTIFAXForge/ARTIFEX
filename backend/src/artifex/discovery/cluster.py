@@ -1,7 +1,14 @@
 """把新颖岗位聚类成新兴岗位候选主题。
 
-采用确定性的连通分量（union-find）对技能画像 / 标题相似度超过阈值的岗位建立
-连接，保证离线结果可复现；不依赖任何非确定性聚类库或随机种子。
+采用确定性的**完全连接（complete-linkage）贪心聚类**：
+
+- 连接条件为乘法门控 ``skill_similarity × (1 + title_ratio × title_similarity)``：
+  标题相似只能在技能本身就相似时**增强**置信度，不能在技能毫不相干时单独把两个
+  岗位连起来（旧实现 ``max()`` 的 OR 语义会让"前端/后端工程师"这类仅标题相近的
+  常规岗位连边，是过度合并的主要来源之一）。
+- 合并两个簇要求**跨簇任意两成员**的相似度都达到阈值（完全连接），从根上阻断
+  "A~B、B~C 相似但 A~C 不相似"的单连接（single-linkage）链式合并。
+- 全流程确定性（同分边按索引序处理），离线结果可复现，不依赖随机聚类库。
 """
 
 from __future__ import annotations
@@ -41,37 +48,18 @@ def title_similarity(a: JobListing, b: JobListing) -> float:
 
 
 def cluster_similarity(a: JobListing, b: JobListing, *, title_ratio: float) -> float:
-    """综合相似度：技能相似度为主，标题相似度加权。"""
-    return max(
-        skill_similarity(a, b),
-        title_ratio * title_similarity(a, b),
-    )
+    """综合相似度：技能相似度为主，标题相似度做乘法增强（门控）。
 
+    旧实现 ``max(skill, title_ratio * title)`` 的 OR 语义等价于"任一路过线即连边"，
+    门槛被实质降低且标题路可完全豁免技能证据；改为乘法门控后标题只能放大已有的
+    技能相似度：技能毫不相干时综合相似度恒为 0，绝不会连边。
 
-class _UnionFind:
-    """路径压缩 + 按秩合并的最小并查集。"""
-
-    def __init__(self, size: int) -> None:
-        self._parent = list(range(size))
-        self._rank = [0] * size
-
-    def find(self, x: int) -> int:
-        while self._parent[x] != x:
-            self._parent[x] = self._parent[self._parent[x]]
-            x = self._parent[x]
-        return x
-
-    def union(self, x: int, y: int) -> None:
-        root_x, root_y = self.find(x), self.find(y)
-        if root_x == root_y:
-            return
-        if self._rank[root_x] < self._rank[root_y]:
-            self._parent[root_x] = root_y
-        elif self._rank[root_x] > self._rank[root_y]:
-            self._parent[root_y] = root_x
-        else:
-            self._parent[root_y] = root_x
-            self._rank[root_x] += 1
+    性能：技能无交集的对直接返回 0.0（跳过标题编辑距离计算）——语料中大多数
+    岗位对技能不相交，标题 SequenceMatcher 是全对计算的主要开销。
+    """
+    if not (a.required_skill_ids() & b.required_skill_ids()):
+        return 0.0
+    return skill_similarity(a, b) * (1.0 + title_ratio * title_similarity(a, b))
 
 
 def cluster_listings(
@@ -80,26 +68,54 @@ def cluster_listings(
     min_pair_similarity: float,
     title_ratio: float,
 ) -> tuple[tuple[JobListing, ...], ...]:
-    """按综合相似度连通分量，把全部岗位聚成主题。
+    """完全连接贪心聚类：把全部岗位聚成"两两相似度都达阈值"的主题。
+
+    算法（确定性）：
+    1. 预计算全部岗位对的相似度，筛出达到 ``min_pair_similarity`` 的边，按
+       (相似度降序, 索引升序) 排序；
+    2. 依次处理每条边：若两端点分属不同簇，且**跨簇任意两成员**相似度都达到
+       阈值（完全连接），才合并两簇；否则放弃该边；
+    3. 最终每个簇内任意两成员的相似度都 >= 阈值，链式合并被结构性阻断。
 
     不过滤成员数（是否保留由新颖度筛选决定），保证每个主题都可被后续打分。
     """
     items = list(listings)
     if not items:
         return ()
-    union_find = _UnionFind(len(items))
-    for i in range(len(items)):
-        for j in range(i + 1, len(items)):
-            if (
-                cluster_similarity(items[i], items[j], title_ratio=title_ratio)
-                >= min_pair_similarity
-            ):
-                union_find.union(i, j)
+    n = len(items)
 
-    groups: dict[int, list[JobListing]] = {}
-    for index, item in enumerate(items):
-        groups.setdefault(union_find.find(index), []).append(item)
-    clusters = [tuple(group) for group in groups.values()]
+    sim = [[0.0] * n for _ in range(n)]
+    edges: list[tuple[float, int, int]] = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            value = cluster_similarity(items[i], items[j], title_ratio=title_ratio)
+            sim[i][j] = value
+            sim[j][i] = value
+            if value >= min_pair_similarity:
+                edges.append((value, i, j))
+    edges.sort(key=lambda edge: (-edge[0], edge[1], edge[2]))
+
+    cluster_of = list(range(n))  # 成员 -> 簇代表（代表 = 簇内最小索引）
+    members: dict[int, list[int]] = {i: [i] for i in range(n)}
+
+    for _value, i, j in edges:
+        a, b = cluster_of[i], cluster_of[j]
+        if a == b:
+            continue
+        # 完全连接检查：跨簇任意两成员都必须达到阈值
+        if any(sim[x][y] < min_pair_similarity for x in members[a] for y in members[b]):
+            continue
+        if a > b:
+            a, b = b, a
+        for x in members[b]:
+            cluster_of[x] = a
+        members[a].extend(members[b])
+        del members[b]
+
+    clusters = [
+        tuple(items[x] for x in sorted(rep_members))
+        for rep_members in members.values()
+    ]
     return tuple(
         sorted(
             clusters,

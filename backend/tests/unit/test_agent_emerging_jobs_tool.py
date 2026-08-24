@@ -107,7 +107,7 @@ class _CapturingActionPort:
             input_digest=pending.input_digest,
             output={
                 "discovery_run_id": "run_1",
-                "analysis_version": "emerging-role-discovery/1.2",
+                "analysis_version": "emerging-role-discovery/1.4",
                 "novelty_threshold": 0.5,
                 "min_cluster_members": 1,
                 "listed_count": 3,
@@ -303,8 +303,8 @@ def test_emerging_analyze_binds_exact_listed_input_snapshot() -> None:
     )
     assert resources.analysis_version == result.analysis_version
     assert resources.listed_content_hash == binding.content_hash
-    assert resources.novelty_threshold == 0.5
-    assert resources.min_cluster_members == 1
+    assert resources.novelty_threshold == result.novelty_threshold
+    assert resources.min_cluster_members == result.min_cluster_members
     assert resources.listed_count == result.listed_count
     assert resources.novel_count == result.novel_count
     assert resources.cluster_count == result.cluster_count
@@ -321,7 +321,7 @@ def test_emerging_analyze_safe_summary_is_bounded_and_deterministic() -> None:
     summary = emerging_analyze_safe_summary(result)
 
     assert summary["candidate_count"] == 1
-    assert summary["analysis_version"] == "emerging-role-discovery/1.2"
+    assert summary["analysis_version"] == "emerging-role-discovery/1.4"
     preview = summary["candidates"][0]
     assert preview["name"] == "新兴 AI 岗位"
     assert preview["summary"] == ("S" * 600)
@@ -330,7 +330,7 @@ def test_emerging_analyze_safe_summary_is_bounded_and_deterministic() -> None:
     record = DiscoveryRunRecord(
         discovery_run_id="run_x",
         workspace_id="workspace_1",
-        analysis_version="emerging-role-discovery/1.2",
+        analysis_version="emerging-role-discovery/1.4",
         novelty_threshold=0.5,
         min_cluster_members=1,
         listed_count=3,
@@ -435,7 +435,7 @@ def test_execute_emerging_analyze_fails_closed_when_result_diverges(
         action_runtime_module,
         "run_discovery",
         lambda _listings, **kwargs: SimpleNamespace(
-            analysis_version="emerging-role-discovery/1.2",
+            analysis_version="emerging-role-discovery/1.4",
             listed_count=3,
             novel_count=2,
             cluster_count=1,
@@ -493,7 +493,7 @@ def test_execute_emerging_analyze_persists_and_succeeds(
         action_runtime_module,
         "run_discovery",
         lambda _listings, **kwargs: SimpleNamespace(
-            analysis_version="emerging-role-discovery/1.2",
+            analysis_version="emerging-role-discovery/1.4",
             listed_count=3,
             novel_count=2,
             cluster_count=1,
@@ -503,7 +503,7 @@ def test_execute_emerging_analyze_persists_and_succeeds(
     record = DiscoveryRunRecord(
         discovery_run_id="run_zz",
         workspace_id="workspace_1",
-        analysis_version="emerging-role-discovery/1.2",
+        analysis_version="emerging-role-discovery/1.4",
         novelty_threshold=0.5,
         min_cluster_members=1,
         listed_count=3,
@@ -519,7 +519,7 @@ def test_execute_emerging_analyze_persists_and_succeeds(
         "emerging_analyze_output",
         lambda _record: EmergingAnalyzeToolOutput(
             discovery_run_id="run_zz",
-            analysis_version="emerging-role-discovery/1.2",
+            analysis_version="emerging-role-discovery/1.4",
             novelty_threshold=0.5,
             min_cluster_members=1,
             listed_count=3,
@@ -594,7 +594,7 @@ def _set_analyze_validate(
 
 def _resources(**overrides) -> EmergingAnalyzeActionResources:
     base = dict(
-        analysis_version="emerging-role-discovery/1.2",
+        analysis_version="emerging-role-discovery/1.4",
         listed_content_hash=_DIGEST,
         novelty_threshold=0.5,
         min_cluster_members=1,
@@ -681,7 +681,7 @@ def _listings() -> tuple[JobListing, ...]:
 
 def _fabricated_result() -> DiscoveryAnalysisResult:
     return DiscoveryAnalysisResult(
-        analysis_version="emerging-role-discovery/1.2",
+        analysis_version="emerging-role-discovery/1.4",
         novelty_threshold=0.5,
         min_cluster_members=1,
         listed_count=3,

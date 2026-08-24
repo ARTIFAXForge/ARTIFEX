@@ -90,14 +90,23 @@ def define_candidates(
     *,
     signatures: frozenset[str],
     min_skill_members: int,
+    fused_novelties: tuple[float, ...] | None = None,
 ) -> tuple[EmergingRoleCandidateResult, ...]:
-    """为每个新颖分簇生成一个可人工复核的新兴岗位候选。"""
+    """为每个新颖分簇生成一个可人工复核的新兴岗位候选。
+
+    ``fused_novelties`` 是筛选阶段计算的融合新颖度（与判新兴的口径一致），
+    用于候选排序与展示；不传时退回覆盖先验口径（兼容旧调用方）。
+    """
     candidates: list[EmergingRoleCandidateResult] = []
-    for cluster in clusters:
+    for index, cluster in enumerate(clusters):
         members = tuple(sorted(cluster, key=lambda item: item.job_id))
         name = _top_member_name(members)
         skills = _aggregate_skills(members, min_members=min_skill_members)
-        novelty = cluster_novelty(cluster_required_skills(members), signatures)
+        novelty = (
+            fused_novelties[index]
+            if fused_novelties is not None and index < len(fused_novelties)
+            else cluster_novelty(cluster_required_skills(members), signatures)
+        )
         if len(members) > 1:
             pairs = [
                 skill_similarity(a, b)

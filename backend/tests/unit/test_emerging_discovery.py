@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-from artifex.discovery.cluster import cluster_listings, skill_similarity
+from artifex.discovery.cluster import (
+    cluster_listings,
+    cluster_similarity,
+    skill_similarity,
+)
 from artifex.discovery.evaluate import coverage, member_precision, stability
 from artifex.discovery.novelty import (
+    build_field_signature_map,
     build_field_signatures,
     build_pairwise_cooccurrence,
     cluster_novelty,
@@ -19,20 +24,26 @@ from artifex.discovery.schema import JobListing, ListingSkill
 FIELD = "IT"
 
 
-def _listing(job_id: str, skill_names: list[str], *, field: str = FIELD) -> JobListing:
+def _listing(
+    job_id: str,
+    skill_names: list[str],
+    *,
+    field: str = FIELD,
+    name: str | None = None,
+) -> JobListing:
     return JobListing(
         job_id=job_id,
         job_version_id=f"v_{job_id}",
-        name=job_id,
+        name=name if name is not None else job_id,
         field=field,
         skills=tuple(
             ListingSkill(
-                skill_id=name,
-                name=name,
+                skill_id=skill,
+                name=skill,
                 weight=1.0,
                 requirement_type="required",
             )
-            for name in skill_names
+            for skill in skill_names
         ),
     )
 
@@ -70,7 +81,9 @@ def test_cluster_novelty_measures_coverage_of_signatures() -> None:
     signatures = frozenset({"Python", "PostgreSQL"})
     assert cluster_novelty(frozenset({"RAG", "向量检索"}), signatures) == 1.0
     assert cluster_novelty(frozenset({"Python", "RAG"}), signatures) == 0.5
-    assert cluster_novelty(frozenset(), signatures) == 1.0
+    # 空技能画像：无证据 != 新颖（旧行为返回 1.0 会让空画像岗位必过新颖阈值，
+    # 是系统性误报源，已改为 0.0）
+    assert cluster_novelty(frozenset(), signatures) == 0.0
 
 
 def test_similar_listings_cluster_together() -> None:
@@ -90,8 +103,14 @@ def test_screen_novel_clusters_drops_small_and_covered_themes() -> None:
     a1 = _listing("a1", ["Python", "PostgreSQL"])  # covered, cluster of 2
     a2 = _listing("a2", ["Python", "PostgreSQL"])
     b = _listing("b", ["RAG", "向量检索"])  # novel singleton
-    listings = (a1, a2, b)
+    # 补足常规岗位让领域画像可建立（技能需出现 >= 4 次才入画像）：
+    # 否则画像为空（冷启动），一切主题按"无参照系不报"处理
+    filler = tuple(
+        _listing(f"f{i}", ["Python", "PostgreSQL"]) for i in range(1, 3)
+    )
+    listings = (a1, a2, b, *filler)
     signatures = build_field_signatures(listings, signature_share=0.4)
+    assert "Python" in signatures  # 画像已建立
     clusters = cluster_listings(
         listings,
         min_pair_similarity=0.12,
@@ -210,36 +229,53 @@ def test_build_pairwise_cooccurrence_counts_required_skill_pairs() -> None:
 
 
 def test_cluster_pair_novelty_marks_never_cooccurred_combinations() -> None:
-    # 语料里 Python/PostgreSQL/Redis/Docker 两两都已确立，但 "RAG<->Python" 从不同现
+    # 语料里 Python/PostgreSQL/Redis/Docker 两两都已确立，但 "RAG<->Python" 从不同现。
+    # 注意：cooccurrence 的调用契约是与待评主题同批语料构建（生产 pipeline 即如此），
+    # leave-one-out 扣除"主题成员自身的共现贡献"才有正确语义。
     listings = tuple(
         _listing(f"o{i}", ["Python", "PostgreSQL", "Redis", "Docker"])
         for i in range(1, 4)
-    ) + (_listing("r1", ["RAG", "向量检索"]),)
+    ) + (
+        _listing("c1", ["Python", "PostgreSQL", "Docker"]),
+        _listing("c2", ["Python", "PostgreSQL", "Docker"]),
+        _listing("r1", ["RAG", "向量检索"]),
+    )
     cooc = build_pairwise_cooccurrence(listings)
 
-    # 主题只含常见技能：技能对内都能在语料中对应的共现记录里找到 → 组合新颖为 0（保守）
+    # 常见技能组合的簇：对在主题外有充分共现（o 系列）→ 已确立 → 组合新颖为 0
     common_cluster = (
         _listing("c1", ["Python", "PostgreSQL", "Docker"]),
         _listing("c2", ["Python", "PostgreSQL", "Docker"]),
     )
     assert cluster_pair_novelty(common_cluster, cooc) == 0.0
 
-    # 深藏新兴主题用常见词的新组合（如 "Python+RAG"）→ 该技能对从未共现 → 组合新颖高
+    # 深藏新兴主题：成员共享"常见词的新组合"（RAG+向量检索），该对从未在语料
+    # 共现 → 组合新颖高。注意判定单元是"被多数成员真实共现的技能对"——若成员
+    # 间无共享技能对（仅共享单个技能），则无组合共识，返回 0（不报）。
     deep_cluster = (
-        _listing("d1", ["Python", "RAG"]),
-        _listing("d2", ["RAG", "向量检索"]),
+        _listing("d1", ["Python", "RAG", "向量检索"]),
+        _listing("d2", ["RAG", "向量检索", "评估基准"]),
     )
     deep = cluster_pair_novelty(deep_cluster, cooc)
     assert deep > 0.0
-    # 至少存在一对从未共现的组合（Python+RAG / PostgreSQL+RAG / …）
+    # 至少存在一对从未共现的组合（RAG+向量检索 / 向量检索+Python / …）
     assert deep >= 0.5
+
+    # 成员间无共享技能对（仅共享单个技能 RAG）→ 无组合共识 → 保守返回 0
+    incoherent = (
+        _listing("d1", ["Python", "RAG"]),
+        _listing("d2", ["RAG", "向量检索"]),
+    )
+    assert cluster_pair_novelty(incoherent, cooc) == 0.0
 
 
 def test_combined_novelty_fuses_signals_and_degrades_to_coverage_at_zero_weight() -> None:
-    assert combined_novelty(0.2, 1.0, weight=0.5) == 0.6
+    # max 融合：两类新兴的判别信号互补（跨领域组合型只有组合信号、新技能型主要
+    # 靠覆盖信号），线性加权会让弱信号稀释强信号导致系统性漏检，故取强信号。
+    assert combined_novelty(0.2, 1.0, weight=0.5) == 1.0
     # weight=0 退化为纯覆盖先验
     assert combined_novelty(0.2, 1.0, weight=0.0) == 0.2
-    assert combined_novelty(0.9, 0.1, weight=0.5) == 0.5
+    assert combined_novelty(0.9, 0.1, weight=0.5) == 0.9
     # weight<=0 一律退化；weight>=1 退化为纯组合新颖
     assert combined_novelty(0.7, 0.0, weight=-1.0) == 0.7
     assert combined_novelty(0.2, 0.9, weight=1.0) == 0.9
@@ -280,3 +316,139 @@ def test_fused_pipeline_recovers_emerging_theme_and_rejects_established() -> Non
     # 新兴主题被识别，常规主题未被误判为候选
     assert "e1" in fused_names
     assert all(not n.startswith("o") for n in fused_names)
+
+
+# ---------------------------------------------------------------------------
+# 1.3 版算法机制的回归锁定（防止回归到单连接/线性融合等旧行为）
+# ---------------------------------------------------------------------------
+
+
+def test_complete_linkage_blocks_chained_merges() -> None:
+    # 链式陷阱：A~B、B~C 相似度达阈值，A~C 无技能交集（相似度 0）。
+    # 单连接（连通分量）会链式合并成 {A,B,C}；完全连接必须保持 {A,B} 与 {C} 分离。
+    a = _listing("a", ["Python", "PostgreSQL"])
+    b = _listing("b", ["Python", "PostgreSQL", "Redis", "Docker"])
+    c = _listing("c", ["Redis", "Docker"])
+    clusters = cluster_listings(
+        (a, b, c),
+        min_pair_similarity=0.35,
+        title_ratio=0.35,
+    )
+    member_sets = [frozenset(m.job_id for m in cluster) for cluster in clusters]
+    assert len(clusters) == 2
+    assert frozenset({"a", "b"}) in member_sets
+    assert frozenset({"c"}) in member_sets
+
+
+def test_title_similarity_alone_never_connects_disjoint_skills() -> None:
+    # 乘法门控：标题完全相同但技能无交集 -> 综合相似度恒为 0，绝不连边。
+    a = _listing("a", ["Python", "PostgreSQL"], name="数据平台工程师")
+    b = _listing("b", ["威胁建模", "安全审计"], name="数据平台工程师")
+    assert cluster_similarity(a, b, title_ratio=0.35) == 0.0
+    # 极端标题权重下同样为 0（结构性阻断，不是数值巧合）
+    assert cluster_similarity(a, b, title_ratio=100.0) == 0.0
+    # 技能有交集时标题做乘法增强（增强后严格大于纯技能相似度）
+    c = _listing("c", ["Python", "PostgreSQL"], name="数据平台工程师")
+    d = _listing("d", ["Python", "PostgreSQL", "Redis"], name="数据平台工程狮")
+    assert cluster_similarity(c, d, title_ratio=0.35) > skill_similarity(c, d)
+
+
+def test_leave_one_out_external_cooccurrence_distinguishes_internal_pairs() -> None:
+    # LOO 判别场景：主题核心对的语料共现全部/主要来自主题成员自身。
+    # 不扣除内部贡献时 cooc>=2 会被判"已确立"（真新兴被自抵消漏检）；
+    # 扣除后看外部证据：outside >= established_threshold 才算确立。
+    members = (_listing("e1", ["X", "Y"]), _listing("e2", ["X", "Y"]))
+    # 语料中仅这 2 条岗位共现 X-Y（零外部证据）-> 新颖
+    cooc_internal_only = build_pairwise_cooccurrence(members)
+    assert cluster_pair_novelty(members, cooc_internal_only) == 1.0
+    # 补 1 条外部共现仍不足 threshold=2 -> 仍新颖
+    cooc_ext1 = build_pairwise_cooccurrence(
+        (*members, _listing("x1", ["X", "Y"]))
+    )
+    assert cluster_pair_novelty(members, cooc_ext1) == 1.0
+    # 补 2 条外部共现 -> outside=2 达标 -> 已确立，组合新颖归零
+    cooc_ext2 = build_pairwise_cooccurrence(
+        (*members, _listing("x1", ["X", "Y"]), _listing("x2", ["X", "Y"]))
+    )
+    assert cluster_pair_novelty(members, cooc_ext2) == 0.0
+
+
+def test_signature_pair_prior_treats_same_field_pairs_as_established() -> None:
+    # 领域画像对先验：对双方同属某领域典型画像 -> 领域内常规组合直接判已确立，
+    # 不依赖共现密度抽样；跨领域画像对/无画像对仍需外部共现证据。
+    members = (
+        _listing("m1", ["监控告警", "Kubernetes"]),
+        _listing("m2", ["监控告警", "Kubernetes"]),
+    )
+    cooc = build_pairwise_cooccurrence(members)  # 无外部共现
+    same_field_map = {
+        "监控告警": frozenset({"运维"}),
+        "Kubernetes": frozenset({"运维"}),
+    }
+    assert (
+        cluster_pair_novelty(members, cooc, signature_map=same_field_map) == 0.0
+    )
+    # 无画像归属时同一主题只能靠外部共现判定 -> 新颖
+    assert cluster_pair_novelty(members, cooc) == 1.0
+    # 双方分属不同领域画像：不适用先验（跨领域组合正是新兴判别特征）
+    cross_field_map = {
+        "监控告警": frozenset({"运维"}),
+        "Kubernetes": frozenset({"软件开发"}),
+    }
+    assert (
+        cluster_pair_novelty(members, cooc, signature_map=cross_field_map) == 1.0
+    )
+
+
+def test_build_field_signature_map_assigns_fields_by_share_threshold() -> None:
+    listings = tuple(
+        _listing(f"o{i}", ["Python", "PostgreSQL"]) for i in range(1, 6)
+    ) + (_listing("s1", ["威胁建模"]),)
+    sig_map = build_field_signature_map(listings, signature_share=0.15)
+    # IT 领域共 6 条 -> min_count = max(4, ceil(0.15*6)) = 4：
+    # Python/PostgreSQL 各出现 5 次 -> 入画像；仅 1 次的技能不入任何画像
+    assert sig_map["Python"] == frozenset({"IT"})
+    assert sig_map["PostgreSQL"] == frozenset({"IT"})
+    assert "威胁建模" not in sig_map
+
+
+def test_cluster_novelty_with_empty_signatures_returns_zero() -> None:
+    # 冷启动（领域画像为空）：没有参照系时不报（缺证据 != 新颖）。
+    # 旧行为返回 1.0 会让小语料下全部主题被判新兴（系统性误报）。
+    assert cluster_novelty(frozenset({"RAG", "向量检索"}), frozenset()) == 0.0
+
+
+def test_conditional_refine_rescues_emerging_subcluster_from_diluted_mother() -> None:
+    # 条件粗细分层的正向救回路径：常规与新兴混聚成一个母簇（5 条，规模达标），
+    # 母簇新颖度被常规成员稀释（0.6 < 0.65）不过线 -> 高门槛细化把二者分开：
+    # 新兴子簇独立评分过线被救回；常规子簇仍被拒。
+    normal = tuple(
+        _listing(f"n{i}", ["Python", "PostgreSQL"], name=f"报表开发员{i}")
+        for i in range(1, 4)
+    )
+    emerging = (
+        _listing("e1", ["Python", "PostgreSQL", "X1", "X2", "X3"], name="量子纠缠师"),
+        _listing("e2", ["Python", "PostgreSQL", "X1", "X2", "X3"], name="量子干涉师"),
+    )
+    result = run_discovery((*normal, *emerging))
+
+    assert result.candidate_count == 1
+    member_ids = {m.job_id for m in result.candidates[0].members}
+    assert member_ids == {"e1", "e2"}
+
+
+def test_mature_sized_cluster_is_capped_by_max_cluster_members() -> None:
+    # 成熟规模上限：6 条互相高度相似的新技能岗位聚成大簇，即使融合新颖度
+    # 高也不属"新兴发现"范畴（应由领域字典收录），必须被规模上限拒绝。
+    mature = tuple(_listing(f"m{i}", ["X1", "X2", "X3"]) for i in range(1, 7))
+    normal = tuple(
+        _listing(f"n{i}", ["Python", "PostgreSQL"]) for i in range(1, 11)
+    )
+    # signature_share=0.5：画像门槛提到 8 次，确保新技能 X* 不入画像
+    # （否则 X* 出现 6 次会自证常规，测不到规模上限这条拒绝路径）
+    result = run_discovery((*mature, *normal), signature_share=0.5)
+
+    member_ids = {
+        m.job_id for c in result.candidates for m in c.members
+    }
+    assert member_ids == set()

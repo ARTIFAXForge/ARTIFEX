@@ -618,7 +618,7 @@ def test_strict_request_model_has_one_backend_definition() -> None:
     for path in source_root.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         definitions.extend(
-            str(path.relative_to(source_root))
+            path.relative_to(source_root).as_posix()
             for node in tree.body
             if isinstance(node, ast.ClassDef)
             and node.name == "StrictRequestModel"

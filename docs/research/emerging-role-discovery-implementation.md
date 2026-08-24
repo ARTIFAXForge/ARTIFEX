@@ -45,11 +45,15 @@
 - **数据自给**：只依赖已发布/已批准岗位，不需要外部行业知识库；
 - **可复现**：频次统计是确定性的，同一份数据总是得到同一份画像。
 
-### 1.3 保守原则
+### 1.3 保守原则（1.3 版修订）
 
-当某主题**没有必需技能**、或领域**没有画像先验**时，算法按新颖度 `1.0`（潜在新兴）
-报出，而不是漏报。因为生成候选的默认状态是 `needs_review`（待人工复核），
-"多报"可以通过人工筛选纠正，而"漏报"无法自动找回。
+**缺证据 ≠ 新颖**：当某主题**没有必需技能**、或领域**没有画像先验**（冷启动小语料）
+时，新颖度按 `0.0` 处理，不报出。
+
+早期版本（≤1.2）此处返回 `1.0`（"潜在新兴"优先报出），实际运行暴露出系统性误报：
+无技能画像的岗位、冷启动语料下的全部主题都会被判新兴，人工复核队列被噪声淹没。
+由于候选默认状态是 `needs_review`，"多报"仍消耗人工复核成本；改为保守口径后，
+端到端误报率（FPR）从不可用降至 0.02 量级（见 §12 评测）。
 
 ---
 
@@ -59,17 +63,19 @@
 已发布/已批准岗位技能画像
         │
         ▼
- ① 聚类主题(聚类)          ── 必需技能加权Jaccard + 岗位名编辑相似度，连通分量
+ ① 粗聚类                  ── 乘法门控相似度(技能Jaccard×标题增强)，完全连接贪心聚类(阈值0.35)
         │
         ▼
- ② 领域多数派画像(signature) ── 某领域频次占比≥阈值的必需技能并集
+ ② 领域多数派画像(signature) ── 某领域频次占比≥阈值(且绝对次数≥4)的必需技能并集
         │
         ▼
- ③ 新颖度打分               ── 1 − 主题必需技能被领域画像覆盖的比例
-        │
+ ③ 融合新颖度打分           ── max(覆盖新颖度, 组合新颖度)
+        │       ├─ 覆盖新颖度：1 − 主题必需技能被领域画像覆盖的比例
+        │       └─ 组合新颖度：核心技能对中未被"确立"的比例
+        │           (对级多数派 + leave-one-out 外部共现 + 领域画像对先验)
         ▼
- ④ 阈值筛选                 ── 新颖度≥0.5 且 成员数≥1 才保留
-        │
+ ④ 条件粗细分层筛选         ── 母簇过线直接保留；不过线则高门槛(0.65)细化救回新兴子簇；
+        │                    成员数 ∈ [2,5] 编码"市场萌芽规模"先验
         ▼
  ⑤ 候选定义                 ── 聚合名称/领域/摘要/技能画像/内聚度，状态=needs_review
         │
@@ -84,10 +90,10 @@
 | 模块 | 职责 | 是否含 I/O |
 | --- | --- | --- |
 | `discovery/schema.py` | 不可变领域对象（`JobListing`/`MemberEvidence`/`CandidateSkill`/结果等） | 否 |
-| `discovery/cluster.py` | 岗位聚类（技能相似度、标题相似度、连通分量） | 否 |
-| `discovery/novelty.py` | 领域画像构建、新颖度计算、新颖主题筛选 | 否 |
+| `discovery/cluster.py` | 岗位聚类（技能相似度、标题门控相似度、完全连接贪心聚类） | 否 |
+| `discovery/novelty.py` | 领域画像构建、覆盖/组合新颖度计算、融合与筛选 | 否 |
 | `discovery/define.py` | 候选岗位定义生成（名称/摘要/技能/内聚度） | 否 |
-| `discovery/pipeline.py` | 纯编排（聚类→画像→筛选→候选），暴露 `run_discovery()` | 否 |
+| `discovery/pipeline.py` | 纯编排（聚类→画像→融合筛选→候选），暴露 `run_discovery()` | 否 |
 | `discovery/evaluate.py` | 离线评测指标（精确率/覆盖率/内聚度/稳定性） | 否 |
 | `discovery/service.py` | 面向 API 的服务编排（读已发布岗位、调算法、持久化、查询） | 是 |
 | `discovery/service_types.py` | ORM 与 API 之间的数据传输记录 | 否 |
@@ -119,7 +125,8 @@ class JobListing:
 
 ### 4.2 岗位聚类（`cluster.py`）
 
-把相似岗位聚成主题，采用**确定性连通分量（union-find）**，不引入随机聚类库，保证可复现。
+把相似岗位聚成主题，采用**确定性完全连接（complete-linkage）贪心聚类**，
+不引入随机聚类库，保证可复现。
 
 - **技能相似度**：必需技能集合的**加权 Jaccard**：
 
@@ -131,13 +138,24 @@ class JobListing:
 
 - **标题相似度**：岗位名（去空格、小写）的 `SequenceMatcher` 编辑相似度。
 
-- **综合相似度**：取两者较大值，避免"技能近似但标题不像"或相反情况被漏连：
+- **综合相似度（乘法门控，1.3 版修订）**：
 
   ```python
-  cluster_similarity(a, b) = max(skill_similarity(a, b), title_ratio * title_similarity(a, b))
+  cluster_similarity(a, b) = skill_similarity(a, b) * (1.0 + title_ratio * title_similarity(a, b))
   ```
 
-- **聚类**：相似度 ≥ `min_pair_similarity`（默认 0.2）即连边，再做连通分量，按簇内最小 `job_id` 排序保证确定性。**不在此处过滤成员数**（是否保留由新颖度筛选决定）。
+  标题相似度只能**放大**已有的技能相似度，不能在技能毫不相干时单独把两个岗位连起来。
+  旧实现 `max(skill, title_ratio * title)` 的 OR 语义会让"前端/后端工程师"这类仅标题
+  相近的常规岗位连边（过度合并的主要来源之一）；技能无交集时综合相似度恒为 0。
+  （性能上无交集对直接短路返回 0，跳过标题编辑距离计算。）
+
+- **聚类（完全连接，1.3 版修订）**：预计算全部岗位对的相似度，筛出达到
+  `min_pair_similarity`（默认 0.35）的边，按（相似度降序, 索引升序）依次处理；
+  合并两个簇要求**跨簇任意两成员**相似度都达到阈值，否则放弃该边。
+  旧实现为单连接（连通分量），"A~B、B~C 相似但 A~C 不相似"的链式合并会把
+  不相关的主题串成一个大簇（过度合并的另一主要来源）。终态簇内任意两成员
+  相似度 ≥ 阈值，按簇内最小 `job_id` 排序保证确定性。**不在此处过滤成员数**
+  （是否保留由新颖度筛选决定）。
 
 ### 4.3 领域多数派画像（`novelty.py::build_field_signatures`）
 
@@ -147,33 +165,82 @@ class JobListing:
 def build_field_signatures(listings, *, signature_share):
     # 每个领域统计必需技能出现计数
     # 某技能成为典型技能的条件：
-    #   count >= max(2, ceil(signature_share * field_size))
+    #   count >= max(4, ceil(signature_share * field_size))
 ```
 
-- `signature_share` 默认 `0.4`：某技能在领域内出现频次占比达到 40% 才视为"典型"；
-- 用 `max(2, …)` 兜底，避免某技能仅出现 1 次就被误当"常见"；
+- `signature_share` 默认 `0.15`：主题核心技能在真实语料中通常只占领域 20-30%，
+  0.4 的旧门槛会让画像过小、常规主题的覆盖新颖度虚高；
+- 绝对下限 `4`（1.3 版加入）防止小语料时占比门槛退化到 2-3，把"2-3 条成员的
+  新兴主题"自身的高频技能吸进画像，造成新兴主题被画像覆盖而系统性漏检；
 - 各领域画像取**并集**，作为全语料的"已知技能先验"。
 
-### 4.4 新颖度计算（`novelty.py::cluster_novelty`）
+配套的 `build_field_signature_map` 返回"技能 → 其入画像的领域集合"，供组合新颖
+的"领域画像对先验"使用（§4.5）。
+
+### 4.4 覆盖新颖度（`novelty.py::cluster_novelty`）
 
 ```python
 def cluster_novelty(required_skills, signatures) -> float:
-    if not required_skills:
-        return 1.0                       # 无必需技能 → 保守报告潜在新兴
+    if not required_skills or not signatures:
+        return 0.0                       # 缺证据 ≠ 新颖（1.3 版修订）
     covered = len(required_skills & signatures) / len(required_skills)
     return 1.0 - covered
 ```
 
-即：主题必需的技能**被已知领域画像覆盖的比例越低，越新颖**。
+即：主题必需的技能**被已知领域画像覆盖的比例越低，越新颖**。两种"缺证据"情形
+（主题无必需技能 / 领域画像为空）都返回 `0.0`，理由见 §1.3。
 
-### 4.5 新颖主题筛选（`novelty.py::screen_novel_clusters`）
+### 4.5 组合新颖度与融合（`novelty.py::cluster_pair_novelty` / `combined_novelty`）
 
-仅保留同时满足以下条件的分簇：
+覆盖先验的盲区是"**用常见技能重新组合**"的新兴岗位（每个技能都常见、但组合本身
+新）。组合新颖度补上这一信号：
 
-- `成员数 >= min_cluster_members`（默认 1）；
-- `新颖度 >= novelty_threshold`（默认 0.5）。
+```python
+def cluster_pair_novelty(members, cooccurrence, *, established_threshold=2, signature_map=None):
+    """主题组合新颖度 = 核心技能对中，未被"确立"的比例。"""
+```
 
-### 4.6 候选定义（`define.py::define_candidates`）
+三个关键口径（均为 1.3 版为修复误报/漏报引入）：
+
+1. **对级多数派**：判定单元是"被超过半数成员**真实共现**的技能对"。旧实现先取
+   成员技能并集再全组合，会把"成员 X 的技能 a"与"成员 Y 的技能 c"这类从未在
+   任何单条岗位内共现的**虚构对**计入——簇越大越异质，虚构对越多，直接制造误报；
+2. **leave-one-out 外部证据**：一个对是否"已确立"看它在**本主题之外**的语料共现
+   条数（全语料共现 − 本主题成员自身贡献）。不排除内部共现时，2-3 条成员的新兴
+   主题其核心新组合自身就贡献 2-3 次共现，直接撞上 `established_threshold=2` 被
+   判"已确立"——真新兴被自抵消而漏检；
+3. **领域画像对先验**：若对的双方技能同属某一领域的典型画像，则该组合是该领域
+   内的常规组合，直接视为已确立（不依赖语料共现密度的抽样运气）；跨领域对才需要
+   外部共现证据——这正是"跨领域新组合"型新兴的判别特征。
+
+无多数派共现对（技能组合无共识）返回 `0.0`（组合证据不足不报）。
+
+**融合（`combined_novelty`）**：两类信号天然互补——跨领域组合型只有组合信号、
+新技能型主要靠覆盖信号——线性加权会让弱信号稀释强信号（combo 型新兴在线性融合
+下最多 0.5×pair 被阈值卡死，系统性漏检），故取 **max**：
+
+```python
+combined_novelty = max(coverage_novelty, pair_novelty)
+```
+
+`pair_novelty_weight` 仅作退化开关：`<=0` 纯覆盖先验，`>=1` 纯组合信号。
+
+### 4.6 新颖主题筛选（`pipeline.py::_screen_novel_clusters_fused`）
+
+筛选采用**条件粗细分层**（1.3 版引入）：
+
+- **母簇自身过线**（规模与融合新颖度都达标）→ 直接作为候选，**不做细化**：
+  渐进演化的新兴主题成员相似度天然低于 1.0，强制细化会把它们拆散而漏检；
+- **母簇不过线**（或规模超出 `[min_cluster_members, max_cluster_members]` 区间）→
+  在簇内用更高门槛（`refine_similarity`，默认 0.65）细化，把被常规簇吞并、分数被
+  稀释的新兴子簇重新分离出来单独评分。
+
+保留条件：融合新颖度 ≥ `novelty_threshold`（默认 0.65）**且** 成员数 ∈
+`[min_cluster_members, max_cluster_members]`（默认 `[2, 5]`）。成员数区间编码
+"市场萌芽规模"先验：至少 2 家相似岗位同时在招才构成市场证据（单条岗位只是噪声），
+超过 5 条的簇是已成熟常规主题（应由领域字典收录，不属于"新兴发现"范畴）。
+
+### 4.7 候选定义（`define.py::define_candidates`）
 
 为每个新颖主题生成一个候选岗位：
 
@@ -188,9 +255,13 @@ def cluster_novelty(required_skills, signatures) -> float:
 
 最终按新颖度降序排序。
 
-### 4.7 编排（`pipeline.py::run_discovery`）
+### 4.8 编排（`pipeline.py::run_discovery`）
 
-组装以上步骤，返回 `DiscoveryAnalysisResult`（含 `analysis_version`、各项阈值/计数指标与候选集）。`ANALYSIS_VERSION = "emerging-role-discovery/1.1"`。
+组装以上步骤，返回 `DiscoveryAnalysisResult`（含 `analysis_version`、各项阈值/计数指标与候选集）。`ANALYSIS_VERSION = "emerging-role-discovery/1.3"`。
+
+调用方注意事项：聚类为 O(n²) CPU 密集计算，服务层（`discovery/service.py`）与
+Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread` 在线程池
+中执行 `run_discovery`，避免阻塞事件循环。
 
 ---
 
@@ -283,6 +354,8 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 
 ## 10. 独立代码审核
 
+### 10.1 初版（1.0/1.1）审核
+
 合并前调用独立子 agent 对全部改动做了只读审查，并修复了以下发现的问题：
 
 | 级别 | 问题 | 修复 |
@@ -293,6 +366,22 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 | 建议 | candidates/skills 缺工作区索引 | 补 `workspace_id` / `(workspace_id,candidate_id)` 索引 |
 | 建议 | E2E 工具硬编码工作区、缺表报错含糊 | 工作区改从 `settings.auth_dev_workspace_id` 读取；缺表给出明确提示 |
 
+### 10.2 优化版（1.3）审核
+
+针对"误报严重、聚类过度合并"的 18 轮迭代优化（详见 §12），再次调用独立子 agent
+做只读审查。算法实现、评测指标数值复现、测试断言强度均通过核验；发现并修复：
+
+| 级别 | 问题 | 修复 |
+| --- | --- | --- |
+| 高 | 本文档整体停留在 1.1 版描述（连通分量、OR 融合、缺证据报 1.0 等） | 全文按 1.3 行为重写 |
+| 高 | 对比评测报告残留"线性 0.5/0.5 加权融合"旧描述、数值与重生成 JSON 不一致 | 同步更新 |
+| 中 | 评测脚本自定义 seed 时标签仍记录默认 SEEDS 常量（留出验证标签错位） | 改用局部 seeds 变量 |
+| 中 | `run_discovery` 同步执行阻塞事件循环 | 服务层与 Agent 执行层改 `asyncio.to_thread` |
+| 中 | `action_runtime.py` 缺 `asyncio` 导入（NameError） | 补导入 |
+| 中 | 评测 TP 判据 `max(1, n//2)` 对奇数簇宽于严格多数 | 改 `n//2 + 1` |
+| 中 | 链式合并阻断、标题门控、LOO、画像对先验、细化救回等新机制无单测锁定 | 补 7 个机制回归测试 |
+| 低 | 评测 docstring 声称未实现的 trap_bridge；控制台硬编码 emerging=6；死代码；测试文件 BOM | 逐一修复 |
+
 后端单元测试全套通过（除两个与本次无关的 Windows 环境预存失败：路径分隔符、文件权限位）。
 
 ---
@@ -301,11 +390,73 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
-| `DEFAULT_NOVELTY_THRESHOLD` | `0.5` | 新颖度门槛 |
-| `DEFAULT_SIGNATURE_SHARE` | `0.4` | 领域多数派画像的频次占比阈值 |
-| `DEFAULT_MIN_PAIR_SIMILARITY` | `0.2` | 聚类最小综合相似度 |
-| `DEFAULT_TITLE_RATIO` | `0.35` | 标题相似度在综合相似度中的权重 |
-| `DEFAULT_MIN_CLUSTER_MEMBERS` | `1` | 保留主题所需最小成员数 |
+| `DEFAULT_NOVELTY_THRESHOLD` | `0.65` | 融合新颖度门槛（max 融合后取强信号） |
+| `DEFAULT_SIGNATURE_SHARE` | `0.15` | 领域多数派画像的频次占比阈值（另有绝对下限 4 次） |
+| `DEFAULT_MIN_PAIR_SIMILARITY` | `0.35` | 粗聚类最小综合相似度（完全连接） |
+| `DEFAULT_TITLE_RATIO` | `0.35` | 标题相似度的乘法门控系数 |
+| `DEFAULT_REFINE_SIMILARITY` | `0.65` | 母簇不过线时的簇内细化门槛 |
+| `DEFAULT_MIN_CLUSTER_MEMBERS` | `2` | 保留主题所需最小成员数（市场萌芽证据） |
+| `DEFAULT_MAX_CLUSTER_MEMBERS` | `5` | 成熟规模上限（超过视为常规主题） |
 | `DEFAULT_MIN_SKILL_MEMBERS` | `1` | 技能计入候选所需最小出现次数 |
+| `DEFAULT_PAIR_NOVELTY_WEIGHT` | `0.5` | 组合新颖参与开关（<=0 纯覆盖 / >=1 纯组合 / 其间 max 融合） |
 
 这些参数在 `run_discovery()` 中可覆盖，便于按需调节并对稳定性做敏感性分析。
+
+---
+
+## 12. 优化迭代记录与端到端评测（1.2 → 1.3）
+
+### 12.1 问题与根因
+
+初版上线后实际运行效果不佳：**误报严重**（人工复核队列大量噪声，判断不出哪些是
+真正正在出现的新岗位）且**聚类过度合并**（204 条岗位聚成单一 200 成员大簇）。
+根因定位为五处：
+
+1. 单连接聚类的链式合并（A~B、B~C 相似即并簇，A~C 可以毫不相关）；
+2. 标题相似度的 OR 融合让仅标题相近的常规岗位连边；
+3. 技能并集全组合产生大量"虚构技能对"，组合新颖度虚高；
+4. 空技能/冷启动情形按 1.0 报出，"缺证据"被当成"新颖"；
+5. 线性融合把强信号稀释到阈值之下（combo 型新兴最多 0.5×pair）。
+
+### 12.2 迭代过程（共 18 轮，每轮跑评测）
+
+| 轮次 | 关键改动 | 端到端 F1 |
+| --- | --- | --- |
+| r1（基线） | 1.2 版行为复测 | 0.000（P=0.08，全误报） |
+| r3 | 单连接 → 完全连接贪心聚类 | 0.31 |
+| r4-r5 | LOO 外部共现 + 成员门控 | 0.45 |
+| r7 | 线性融合 → max 融合 + 画像对先验 | 0.62 |
+| r10-r11 | 条件粗细分层 + 参数扫描定门槛（0.65/0.35/0.65） | 0.89 |
+| r13 | 评测数据注入通用技能（Git/Linux/Docker），消除评测过乐观 | 0.89（更难语料） |
+| r15 | 画像占比 0.4 → 0.15 + 绝对下限 4 | 0.93 |
+| r16-r18 | 默认参数冻结 + 复验 | 0.964 |
+
+聚类质量同步改善：over_merge_rate 1.0 → 0.51，purity 0.04 → 0.65
+（完全连接的剩余 0.51 来自"渐进演化主题与常规主题天然相邻"的设计权衡，
+由条件细化在筛选层补偿，不再向候选层传导）。
+
+### 12.3 最终评测（`tools/benchmark_emerging_e2e.py`）
+
+端到端评测从 `JobListing` 语料直接调用生产 `run_discovery` 全链路，合成数据含
+8 类主题（5 类陷阱 + 2 类新兴 + 常规），并注入通用技能（Git/Linux/Docker）
+模拟真实语料的公共技能噪声：
+
+| 指标 | 训练 seeds ×10 | 留出 seeds ×6（未参与调参） |
+| --- | --- | --- |
+| 精确率 P | 0.933 | 0.917 |
+| 召回率 R | 1.000 | 1.000 |
+| F1 | **0.964** | **0.955** |
+| 误报率 FPR（主题污染率口径） | 0.019 | 0.026 |
+| TP / FP（每 seed 平均） | 5.0 / 0.4 | 5.0 / 0.5 |
+
+误报来源（平均每 seed）：established 型 0.5（成熟主题边界案例）、个别
+trap_longtail / trap_title 残留；漏报为 0。评测明细与全部历史轮次见
+`backend/evaluation/emerging_e2e_benchmark.json`。
+
+### 12.4 版本演进
+
+| 版本 | 关键行为 | 状态 |
+| --- | --- | --- |
+| 1.1 | 单连接聚类、OR 融合、缺证据报 1.0、线性融合引入组合新颖 | 已被 1.3 替代 |
+| 1.2 | 参数微调 | 已被 1.3 替代 |
+| 1.3 | 完全连接 + 乘法门控 + 对级多数派/LOO/画像对先验 + max 融合 + 条件粗细分层 + 规模区间 [2,5] | 当前 |
