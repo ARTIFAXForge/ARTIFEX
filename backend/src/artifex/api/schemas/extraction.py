@@ -10,6 +10,7 @@ from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import JobLevel
 from artifex.models.extraction import ExtractionRevisionSource
+from artifex.models.extraction import ExtractionStatus
 
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
@@ -169,6 +170,55 @@ class ExtractionRevisionListResponse(BaseModel):
     meta: ApiMeta
 
 
+class ExtractionRunListItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    extraction_id: str
+    job_id: str | None
+    job_number: str | None
+    job_name: str
+    source_name: str
+    status: ExtractionStatus
+    model_name: str
+    prompt_version: str
+    schema_version: str
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: int | None
+    error_message: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class ExtractionRunPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ExtractionRunListItem]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
+class ExtractionRunListResponse(BaseModel):
+    success: Literal[True]
+    data: ExtractionRunPage
+    error: None
+    meta: ApiMeta
+
+
+class ExtractionRunClearResult(BaseModel):
+    deleted_count: int = Field(ge=0)
+    deleted_at: datetime
+
+
+class ExtractionRunClearResponse(BaseModel):
+    success: Literal[True]
+    data: ExtractionRunClearResult
+    error: None
+    meta: ApiMeta
+
+
 class ExtractionMutationRequest(StrictRequestModel):
     payload: ExtractionPayload
     reason: NonEmptyString
@@ -198,6 +248,11 @@ __all__ = [
     "ExtractionMutationResponse",
     "ExtractionPayload",
     "ExtractionRestoreRequest",
+    "ExtractionRunListItem",
+    "ExtractionRunListResponse",
+    "ExtractionRunPage",
+    "ExtractionRunClearResponse",
+    "ExtractionRunClearResult",
     "ExtractionRevisionData",
     "ExtractionRevisionListResponse",
     "ExtractionRevisionMetadata",

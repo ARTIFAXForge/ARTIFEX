@@ -33,7 +33,6 @@ type AcceptedResult = {
 
 const BATCH_TEMPLATE = `[
   {
-    "external_id": "source-job-001",
     "raw_jd": "岗位名称：AI 应用工程师\n岗位职责和任职要求",
     "url": "https://example.com/jobs/1",
     "published_at": "2026-07-20T09:00:00+08:00"
@@ -616,7 +615,7 @@ export function ImportJobPostingsForm({
         >
           <span>当前数据源</span>
           <strong>{source.name}</strong>
-          <small>提交任务后自动关联</small>
+          <small>提交后直接开始抽取</small>
         </div>
 
         {mode === 'single' ? (
@@ -626,30 +625,6 @@ export function ImportJobPostingsForm({
             role="tabpanel"
             aria-labelledby="single-import-tab"
           >
-            <div className="import-job-form__field">
-              <div className="import-job-form__label-row">
-                <label htmlFor="import-job-external-id">
-                  外部编号 <span>自动生成</span>
-                </label>
-                <button
-                  className="import-job-form__regenerate-id"
-                  type="button"
-                  disabled={isFormDisabled}
-                  onClick={() => {
-                    setExternalId(createExternalId())
-                  }}
-                >
-                  重新生成
-                </button>
-              </div>
-              <input
-                id="import-job-external-id"
-                value={externalId}
-                disabled={isFormDisabled}
-                readOnly
-              />
-            </div>
-
             <div className="import-job-form__field">
               <label htmlFor="import-job-url">
                 来源 URL <span>选填</span>
@@ -704,7 +679,7 @@ export function ImportJobPostingsForm({
               <div>
                 <strong>批量 JSON</strong>
                 <p>
-                  每条数据必须包含 raw_jd；未填写 external_id 时前端会自动生成，来源 URL 和发布时间可选。
+                  每条数据必须包含 raw_jd；来源 URL 和发布时间可选，导入标识由系统自动生成。
                 </p>
               </div>
               <label
@@ -799,10 +774,9 @@ export function ImportJobPostingsForm({
                 </div>
                 <ul>
                   {previewItems.map((item) => (
-                    <li key={item.external_id}>
+                    <li key={`${item.external_id}:${item.raw_jd.slice(0, 40)}`}>
                       <div>
                         <strong>岗位原始 JD</strong>
-                        <code>{item.external_id}</code>
                       </div>
                       <span title={item.raw_jd}>
                         {item.raw_jd.slice(0, 80)}
@@ -843,9 +817,6 @@ export function ImportJobPostingsForm({
               ? '批量导入任务已创建'
               : '导入任务已创建'}
           </h4>
-          <p>
-            任务编号：<code>{acceptedResult.task.task_id}</code>
-          </p>
           <p>
             本次提交 {acceptedResult.submittedCount} 条，服务已接收{' '}
             {acceptedResult.task.accepted_count} 条，已拒绝{' '}

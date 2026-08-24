@@ -1500,6 +1500,38 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /discovery-records:
+    get:
+      tags: [source-discovery]
+      summary: 查询岗位发现记录
+      operationId: listDiscoveryRecords
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CandidateStatus"
+        - name: source_id
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 岗位发现记录分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoveryRecordListResponse"
+
   /job-source-bindings/{binding_id}/locators:
     get:
       tags: [source-discovery]
@@ -1568,6 +1600,58 @@ paths:
                   externalValue: ./examples/import-task-list.json
         "400":
           $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [data-sources]
+      summary: 清空当前工作区的导入运行记录
+      description: 仅在数据库中标记删除；不物理删除任务及关联记录，也不取消正在执行的任务。
+      operationId: clearImportTasks
+      responses:
+        "200":
+          description: 导入运行记录已标记删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskClearResponse"
+
+  /extraction-runs:
+    get:
+      tags: [extraction]
+      summary: 查询岗位抽取运行记录
+      operationId: listExtractionRuns
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ExtractionStatus"
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 抽取运行分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionRunListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [extraction]
+      summary: 清空当前工作区的抽取运行记录
+      description: 仅在数据库中标记删除；不物理删除运行及关联记录，也不取消正在执行的抽取。
+      operationId: clearExtractionRuns
+      responses:
+        "200":
+          description: 抽取运行记录已标记删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionRunClearResponse"
 
   /fields:
     get:
@@ -5426,6 +5510,14 @@ components:
       type: string
       enum: [pending, running, succeeded, failed, cancelled]
 
+    ExtractionStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    CandidateStatus:
+      type: string
+      enum: [discovered, pending_review, approved, queued, fetching, ingested, known, dismissed, retryable_failed, permanent_failed]
+
     ImportItemStatus:
       type: string
       enum: [pending_review, accepted, rejected, processing, succeeded, failed]
@@ -5584,6 +5676,18 @@ components:
           type: string
           format: date-time
         updated_at:
+          type: string
+          format: date-time
+
+    ImportTaskClearResult:
+      type: object
+      additionalProperties: false
+      required: [deleted_count, deleted_at]
+      properties:
+        deleted_count:
+          type: integer
+          minimum: 0
+        deleted_at:
           type: string
           format: date-time
 
@@ -6377,6 +6481,61 @@ components:
           type: string
           format: date-time
 
+    DiscoveryRecord:
+      type: object
+      additionalProperties: false
+      required: [candidate_id, job_id, job_number, job_title, source_name, location, source_url, status, date_posted, first_discovered_at, updated_at, error_message]
+      properties:
+        candidate_id:
+          type: string
+        job_id:
+          type: [string, "null"]
+        job_number:
+          type: [string, "null"]
+        job_title:
+          type: string
+        source_name:
+          type: string
+        location:
+          type: [string, "null"]
+        source_url:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/CandidateStatus"
+        date_posted:
+          type: [string, "null"]
+          format: date-time
+        first_discovered_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        error_message:
+          type: [string, "null"]
+
+    DiscoveryRecordPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoveryRecord"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
     JobLocator:
       type: object
       additionalProperties: false
@@ -6927,6 +7086,93 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ExtractionRevisionMetadata"
+
+    ExtractionRunListItem:
+      type: object
+      additionalProperties: false
+      required:
+        - extraction_id
+        - job_id
+        - job_number
+        - job_name
+        - source_name
+        - status
+        - model_name
+        - prompt_version
+        - schema_version
+        - input_tokens
+        - output_tokens
+        - latency_ms
+        - error_message
+        - created_at
+        - finished_at
+      properties:
+        extraction_id:
+          type: string
+        job_id:
+          type: [string, "null"]
+        job_number:
+          type: [string, "null"]
+        job_name:
+          type: string
+        source_name:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExtractionStatus"
+        model_name:
+          type: string
+        prompt_version:
+          type: string
+        schema_version:
+          type: string
+        input_tokens:
+          type: [integer, "null"]
+        output_tokens:
+          type: [integer, "null"]
+        latency_ms:
+          type: [integer, "null"]
+        error_message:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+
+    ExtractionRunPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractionRunListItem"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+
+    ExtractionRunClearResult:
+      type: object
+      additionalProperties: false
+      required: [deleted_count, deleted_at]
+      properties:
+        deleted_count:
+          type: integer
+          minimum: 0
+        deleted_at:
+          type: string
+          format: date-time
 
     ExtractionMutationRequest:
       type: object
@@ -8599,6 +8845,14 @@ components:
             data:
               $ref: "#/components/schemas/CrawlRun"
 
+    DiscoveryRecordListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DiscoveryRecordPage"
+
     JobLocatorListResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -8685,6 +8939,14 @@ components:
                       items:
                         $ref: "#/components/schemas/ImportTaskSummary"
 
+    ImportTaskClearResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ImportTaskClearResult"
+
     ImportTaskItemListResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -8707,6 +8969,22 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/ImportTaskReviewResult"
+
+    ExtractionRunListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRunPage"
+
+    ExtractionRunClearResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ExtractionRunClearResult"
 
     TaskResponse:
       allOf:

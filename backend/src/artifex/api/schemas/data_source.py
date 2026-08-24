@@ -290,6 +290,18 @@ class ImportTaskListResponse(BaseModel):
     meta: ApiMeta
 
 
+class ImportTaskClearResult(BaseModel):
+    deleted_count: int = Field(ge=0)
+    deleted_at: datetime
+
+
+class ImportTaskClearResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskClearResult
+    error: None
+    meta: ApiMeta
+
+
 class ImportTaskItemQualityScores(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

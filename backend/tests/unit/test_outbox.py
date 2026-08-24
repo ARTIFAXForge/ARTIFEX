@@ -74,6 +74,28 @@ def test_repository_enqueues_job_event_without_committing() -> None:
     session.commit.assert_not_called()
 
 
+def test_repository_enqueues_job_quality_scoring_request_without_committing() -> None:
+    session = MagicMock()
+    repository = OutboxRepository(session)
+
+    event = repository.enqueue_job_quality_scoring_requested(
+        job_id="job_001",
+        job_version_id="jobv_002",
+        revision_id="exrev_002",
+    )
+
+    assert event.event_type == "job.quality.scoring.requested"
+    assert event.aggregate_type == "job"
+    assert event.aggregate_id == "job_001"
+    assert event.payload == {
+        "job_id": "job_001",
+        "job_version_id": "jobv_002",
+        "revision_id": "exrev_002",
+    }
+    session.add.assert_called_once_with(event)
+    session.commit.assert_not_called()
+
+
 def test_repository_enqueues_skill_publication_without_committing() -> None:
     session = MagicMock()
     repository = OutboxRepository(session)

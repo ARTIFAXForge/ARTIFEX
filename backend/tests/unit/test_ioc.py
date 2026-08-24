@@ -16,6 +16,7 @@ from artifex.evaluation import JobQualityEvaluator
 from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ioc.container import create_container
 from artifex.llm import (
@@ -239,6 +240,7 @@ def test_container_provides_workers_and_extractor(
 
     async def resolve_components() -> tuple[
         ImportWorker,
+        JobQualityScoringWorker,
         SkillResolutionWorker,
         GraphSyncWorker,
         JobPostingExtractor,
@@ -256,6 +258,7 @@ def test_container_provides_workers_and_extractor(
             async with container() as request_container:
                 return (
                     await container.get(ImportWorker),
+                    await container.get(JobQualityScoringWorker),
                     await container.get(SkillResolutionWorker),
                     await container.get(GraphSyncWorker),
                     await container.get(JobPostingExtractor),
@@ -273,6 +276,7 @@ def test_container_provides_workers_and_extractor(
 
     (
         import_worker,
+        job_quality_scoring_worker,
         skill_resolution_worker,
         graph_sync_worker,
         extractor,
@@ -287,6 +291,7 @@ def test_container_provides_workers_and_extractor(
     ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
+    assert isinstance(job_quality_scoring_worker, JobQualityScoringWorker)
     assert isinstance(skill_resolution_worker, SkillResolutionWorker)
     assert import_worker._skill_resolution_notifier == skill_resolution_worker.notify
     assert isinstance(graph_sync_worker, GraphSyncWorker)

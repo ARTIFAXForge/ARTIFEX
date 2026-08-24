@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import {
+  clearExtractionRuns,
+  getExtractionRuns,
+} from '../features/extraction-runs/api.ts'
+import { getDiscoveryRecords } from '../features/discovery-records/api.ts'
+import {
   archiveDataSource,
   createDataSource,
   deleteDataSource,
@@ -25,6 +30,7 @@ import {
   getHealth,
 } from '../features/health/api.ts'
 import {
+  clearImportTasks,
   getImportTask,
   getImportTaskItems,
   getImportTasks,
@@ -159,6 +165,27 @@ describe('feature API read routes', () => {
           pageSize: 40,
         }),
         url: '/api/v1/panorama/skills?category=cloud_native&min_demand=4&page=3&page_size=40',
+      },
+      {
+        name: 'discovery records',
+        action: () => getDiscoveryRecords({
+          page: 2,
+          pageSize: 10,
+          status: 'pending_review',
+          sourceId: 'source / 1',
+          keyword: '智能体 岗位',
+        }),
+        url: '/api/v1/discovery-records?page=2&page_size=10&status=pending_review&source_id=source+%2F+1&keyword=%E6%99%BA%E8%83%BD%E4%BD%93+%E5%B2%97%E4%BD%8D',
+      },
+      {
+        name: 'extraction runs',
+        action: () => getExtractionRuns({
+          page: 2,
+          pageSize: 10,
+          status: 'failed',
+          keyword: '招聘 官网',
+        }),
+        url: '/api/v1/extraction-runs?page=2&page_size=10&status=failed&keyword=%E6%8B%9B%E8%81%98+%E5%AE%98%E7%BD%91',
       },
       {
         name: 'import tasks',
@@ -329,6 +356,18 @@ describe('feature API mutation routes', () => {
         method: 'PATCH',
         url: '/api/v1/fields/K%20%2FAI',
         body: fieldUpdateInput,
+      },
+      {
+        name: 'clear extraction run history',
+        action: () => clearExtractionRuns(),
+        method: 'DELETE',
+        url: '/api/v1/extraction-runs',
+      },
+      {
+        name: 'clear import task history',
+        action: () => clearImportTasks(),
+        method: 'DELETE',
+        url: '/api/v1/imports',
       },
       {
         name: 'import job postings',

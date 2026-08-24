@@ -18,7 +18,7 @@
 
 这五个问题都进入 v3 综合分，但不能只保留一个笼统总分。一个 JD 可能正文写得很好，却已经长期没有活跃证据；也可能来源记录完整，但正文大量复制自其他岗位；还可能整体质量很高，但某一条技能关系被模型错误抽取。因此，系统必须同时保留五个子分数、计算基准时间、语料范围、证据、风险原因和使用限制。
 
-本文直接修订原有三维方案，新增时效性和内容独立性两个一级维度，并定义五维综合分。当前代码已在原 `ImportWorker` 中接入 `jd_comprehensive_rubric_v3.0`：岗位抽取完成后复用 Agent LLM 配置计算 A/B/C，再以确定性规则计算 D/E；同一条 `job_quality_evaluations` 记录保存不可变 v3 快照。状态刷新通用基础设施、单一明确证据分类器和查询时动态重算已实现，详见第 14 节和 `jd-status-refresh-design.md`。
+本文直接修订原有三维方案，新增时效性和内容独立性两个一级维度，并定义五维综合分。当前代码已在原 `ImportWorker` 中接入 `jd_comprehensive_rubric_v3.0`：岗位抽取完成后复用 Agent LLM 配置计算 A/B/C，再以确定性规则计算 D/E；同一条 `job_quality_evaluations` 记录保存不可变 v3 快照。人工发布新的岗位版本时，由独立的 `JobQualityScoringWorker` 消费评分 Outbox 请求，使用同一套评分器把结果绑定到新版本。状态刷新通用基础设施、单一明确证据分类器和查询时动态重算已实现，详见第 14 节和 `jd-status-refresh-design.md`。
 
 ## 2. 核心原则
 
@@ -137,7 +137,7 @@ Schema、evidence segment 与业务约束校验
 人工复核、当前在招门禁和图谱发布门禁
 ~~~
 
-当前 v3 直接沿用原 `ImportWorker`，顺序为“岗位解析 → A/B/C LLM 评测 → D/E 规则评测 → 保存岗位与评分”。实现没有新增评分专用 Worker，也没有为评分再建一套 claim、lease 或 Outbox。Embedding/Qdrant 不可用时降级为 `lexical_only` 并记录 limitation；A/B/C 评分失败仍按现有导入语义使该条目失败，不保存伪造的零分或不完整岗位版本。
+导入路径仍由 `ImportWorker` 在抽取事务边界内完成“岗位解析 → A/B/C LLM 评测 → D/E 规则评测 → 保存岗位与评分”。人工修订或恢复并发布新 `JobVersion` 时，事务同时写入独立的评分 Outbox 请求；`JobQualityScoringWorker` 在租约下读取不可变岗位版本、来源和抽取快照，关闭会话后执行评分，再在新的短事务中以确定性 ID 追加 `ExtractionRun`、`Evidence` 和 `JobQualityEvaluation`。评分请求与图谱发布事件分离，避免多个消费者争抢同一事件。Embedding/Qdrant 不可用时降级为 `lexical_only` 并记录 limitation；A/B/C 评分失败不会保存伪造的零分或不完整评分结果。
 
 所有 Worker 必须遵守短事务边界：短事务认领并读取不可变 DTO，关闭会话后访问招聘来源、Embedding、Qdrant 或 LLM，最后在新的短事务中校验认领权并追加结果。不得在任何外部等待期间持有 `AsyncSession` 或数据库事务。
 
@@ -1162,7 +1162,7 @@ assessed_at
 - 若运行规模或故障恢复要求提高，可把这一步迁移到 Outbox，但不能把 Qdrant 当成评分权威；
 - Detector 或语料升级产生新关系版本，不原地改写旧审计结果。
 
-### 9.9 ImportWorker 内的内容来源评测和降级策略
+### 9.9 ImportWorker 与已发布岗位版本的内容来源评测和降级策略
 
 ~~~text
 ImportWorker 完成 JD 抽取和 A/B/C 评分
@@ -1182,6 +1182,22 @@ ImportWorker 完成 JD 抽取和 A/B/C 评分
 计算指定 score_as_of 的 D/E 与综合分
     ↓
 原 ImportWorker 在保存事务中复核 claim，保存岗位、证据和一条 v3 评分
+
+人工发布新岗位版本时，流程改为：
+
+~~~text
+ExtractionRevisionService 发布新的 JobVersion
+    ↓
+同一事务追加 job.quality.scoring.requested Outbox 事件
+    ↓
+JobQualityScoringWorker 租约认领并读取版本、来源、清洗结果和基线抽取
+    ↓
+关闭数据库会话，执行 A/B/C 与 D/E 评分
+    ↓
+以 revision_id + raw_posting_id 生成确定性 ExtractionRun/Evaluation ID
+    ↓
+在新短事务中保存评分、证据和语料投影；事件成功后标记 processed
+~~~
 ~~~
 
 降级规则：
@@ -1600,7 +1616,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 | 评分持久化 | backend/src/artifex/models/job_quality.py | 原 `job_quality_evaluations` 直接承载 v3 结果、完整 JSON、LLM 原始响应和用量；完整版本身份允许追加重评 |
 | 证据持久化 | backend/src/artifex/models/job_comprehensive_quality.py | 状态观察、语料快照/成员、成对内容关系和 Embedding 投影状态 |
 | 数据库迁移 | database/postgres/migrations/versions/20260822_0053_upgrade_job_quality_to_v3.py、20260822_0056_merge_main_and_job_quality.py | 从共同祖先保留 main 与 JD v3 两条历史分支后合并为单一 head；升级原表且不创建第二张综合评分表 |
-| Worker 接入 | backend/src/artifex/ingestion/import_worker.py | 只沿用原 `ImportWorker`；解析后完成 v3 评分并在保存事务中写入一条权威评分记录 |
+| Worker 接入 | backend/src/artifex/ingestion/import_worker.py、backend/src/artifex/ingestion/job_quality_worker.py | 导入由 `ImportWorker` 完成 v3 评分；人工发布的新岗位版本由独立评分 Worker 消费 Outbox 请求并追加绑定到该版本的权威评分记录 |
 | LLM 配置 | backend/src/artifex/ioc/provider.py | 评分器直接注入 LLM_AGENT_COMPONENT，复用 ARTIFEX_AGENT_LLM_* profile |
 | JD Embedding | backend/src/artifex/storage/qdrant/job_content.py | 版本化 collection、Workspace/语料过滤、确定性 point ID 和 Top-K 召回；关闭或失败时词法降级 |
 | 查询摘要 | GET /api/v1/imports/{task_id}/items、GET /api/v1/jobs/{job_id} | 沿用现有 URL，`quality_scores` 破坏性升级为同一份 v3 摘要 |
@@ -1614,7 +1630,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 
 数据记录规则、证据引用、结构约束、D/E 和两个加权总分由服务端决定。B1–B7 由只看到正文与清洗片段的结构化 LLM 调用评测；C 调用只看到原子化声明及其引用证据，并只返回逐声明语义支持、关系强度和实体归一化判定，C2-C4 由服务端按固定公式计算。LLM 不能提交综合分、改写抽取结果或直接写数据库。全局 `ARTIFEX_LLM_CONCURRENCY` 同时约束解析、评分和状态语义 fallback；状态分类复用 Agent profile，但使用独立低 Token Prompt、最多 3,200 字符的相关页面文本、512 completion token 上限和零语义修复重试。模型名、Prompt 版本、用量和延迟进入 observation 证据。评分器同样复用 Agent 的 base URL、API key、model、timeout、retries、temperature、thinking 和 reasoning 配置，但保留独立 Prompt、输出模型和审计版本。进程内对完全相同的评分结构化请求执行有界缓存和并发 singleflight；缓存命中不重复计入 Token，数据库缓存则按岗位快照、抽取、Rubric、模型、Prompt、评测器和综合分策略的完整身份判断。
 
-`ImportWorker` 先用短只读会话取得 Workspace 语料和最近状态观察，关闭会话后再访问 Embedding/Qdrant；保存前重新校验原导入 claim。`embedding_enabled=false` 或调用失败时仍运行词法关系检测，并把 `candidate_recall_mode` 和 limitation 写入结果。A/B/C LLM 失败时，条目沿用 `JD_QUALITY_SCORING_*` 错误码失败；D/E 缺少可评测证据时生成合法 partial，而不是使解析结果伪装成零分。
+`ImportWorker` 先用短只读会话取得 Workspace 语料和最近状态观察，关闭会话后再访问 Embedding/Qdrant；保存前重新校验原导入 claim。人工发布版本的 `JobQualityScoringWorker` 使用同样的短会话、租约和确定性持久化边界。`embedding_enabled=false` 或调用失败时仍运行词法关系检测，并把 `candidate_recall_mode` 和 limitation 写入结果。A/B/C LLM 失败时，导入条目或版本评分任务按各自的失败/重试语义处理；D/E 缺少可评测证据时生成合法 partial，而不是使解析结果伪装成零分。
 
 ### 14.3 仍未实现或仍是近似值的能力
 
@@ -1632,7 +1648,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 - 字符级证据范围 start/end；
 - 使用 Gold 标注集校准的语义支持率、实体归一化准确率和声明置信度；
 - 依据 `allow_formal_graph_publish` 实际阻断 Outbox/Neo4j 投影的发布门禁；
-- 完整评分结果的专用 HTTP 详情接口和人工修订工作流。
+- 完整评分结果的专用 HTTP 详情接口。
 
 尤其要注意：
 
@@ -1644,7 +1660,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 
 ## 15. v3 已落地结构与后续顺序
 
-### 15.1 基线：沿用原 ImportWorker 的 v3 评分，已完成
+### 15.1 基线：导入路径沿用原 ImportWorker 的 v3 评分，已完成
 
 当前已完成：
 
@@ -1654,7 +1670,8 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 4. 保存完整 v3 JSON、原始模型响应、Token、延迟、语料快照和算法版本；
 5. 沿用导入条目和岗位详情 URL，`quality_scores` 直接返回 v3 摘要；
 6. 正式 Schema 为 `contracts/data/jd-quality-evaluation.schema.json` v2.0.0；
-7. 不新增评分 Worker，不维护静态/综合两张结果表，不双写同一评测。
+7. 导入路径不新增第二张评分表，不双写同一评测；已发布岗位版本使用独立评分 Outbox/Worker 复用同一结果表和评分契约。
+8. 人工修订或恢复会创建新的岗位版本，并把评分请求与图谱发布事件分开投递；评分结果按岗位版本绑定，失败可由 Outbox 重试。
 
 历史 v2 JSON 保留在数据库中，但现有接口只读取 `score_scope=as_of_comprehensive`，不提供兼容回退。
 

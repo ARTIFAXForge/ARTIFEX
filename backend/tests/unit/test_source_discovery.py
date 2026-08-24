@@ -1566,6 +1566,67 @@ def test_repository_review_approves_only_selected_candidates() -> None:
     assert items[1].error_code == "MANUAL_NOT_SELECTED"
 
 
+def test_repository_review_recovers_prematurely_completed_discovery_task() -> None:
+    now = datetime.now(UTC)
+    task = SimpleNamespace(
+        task_id="task_discovery_recoverable",
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        status=TaskStatus.SUCCEEDED.value,
+        accepted_count=0,
+        rejected_count=0,
+        processed_count=0,
+        failed_count=0,
+        reviewed_by_actor_id=None,
+        reviewed_at=None,
+        updated_at=now,
+        progress=1,
+        finished_at=now,
+        locked_by="stale-worker",
+        locked_until=now,
+        message="岗位数据导入完成",
+    )
+    item = SimpleNamespace(
+        item_id=1,
+        status=ImportItemStatus.PENDING_REVIEW.value,
+        error_code=None,
+        error_message=None,
+        updated_at=now,
+    )
+    candidate = SimpleNamespace(
+        candidate_status=CandidateStatus.PENDING_REVIEW.value,
+        attempt_count=1,
+        next_retry_at=now,
+        last_error="old error",
+        updated_at=now,
+    )
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=task)
+    row_result = MagicMock()
+    row_result.all.return_value = [(item, candidate)]
+    session.execute = AsyncMock(return_value=row_result)
+
+    outcome = asyncio.run(
+        SourceDiscoveryRepository(session).review_candidate_import_task(
+            task_id=task.task_id,
+            approve=True,
+            selected_item_ids=(1,),
+            actor_id="actor_admin",
+            now=now,
+        )
+    )
+
+    assert outcome is not None
+    assert outcome.selected_count == 1
+    assert task.status == TaskStatus.PENDING.value
+    assert task.review_status == ImportReviewStatus.PREPARING.value
+    assert task.progress == 0
+    assert task.finished_at is None
+    assert task.locked_by is None
+    assert task.locked_until is None
+    assert candidate.candidate_status == CandidateStatus.APPROVED.value
+
+
 def test_candidate_claim_requires_a_human_preparing_discovery_task() -> None:
     session = MagicMock()
     query_result = MagicMock()

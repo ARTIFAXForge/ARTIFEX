@@ -70,6 +70,13 @@ class ExtractionRun(WorkspaceScoped, Base):
             "status",
         ),
         Index(
+            "ix_extraction_runs_visible_created_at",
+            "workspace_id",
+            "created_at",
+            "extraction_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
             "uq_extraction_runs_succeeded_fingerprint",
             "workspace_id",
             "extraction_fingerprint",
@@ -113,6 +120,7 @@ class ExtractionRun(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ExtractionRevision(WorkspaceScoped, Base):

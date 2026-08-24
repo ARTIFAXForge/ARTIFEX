@@ -219,6 +219,7 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 | `attempt_count` | `integer` | 任务被领取次数，从 0 开始 |
 | `started_at` | `timestamptz` | 开始时间，可空 |
 | `finished_at` | `timestamptz` | 结束时间，可空 |
+| `deleted_at` | `timestamptz` | 运行记录被清空的时间，可空；非空时从用户查询中隐藏 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
@@ -233,9 +234,13 @@ pending/running → cancelled
 岗位发现完成后，`SourceDiscoveryWorker` 不再为每个候选自动创建并启动导入。它按同一
 Workspace、数据源和发现运行分组，每批最多 50 条，创建
 `origin=discovery, review_status=pending` 的待确认任务。此时 `accepted_count=0`，
-`ImportWorker` 只领取 `review_status IN ('not_required', 'approved')` 的任务，因此没有
-人工决定就不会导入。人工可以放弃整批，或只选择任务内部分条目；选择后任务先进入
+`ImportWorker` 直接领取 `origin = 'manual' AND review_status = 'not_required'` 的人工
+导入；岗位发现任务只有在 `origin = 'discovery' AND review_status = 'approved'` 后才会
+被领取。人工可以放弃整批，或只选择任务内部分条目；选择后任务先进入
 `preparing`，详情抓取和清洗全部完成后才进入 `approved` 并交给正常导入 Worker。
+清空运行记录只写入 `deleted_at`，不会删除任务、明细、原始岗位或抽取结果，也不会
+取消已经开始的后台处理；列表、详情、重跑和人工确认入口只读取 `deleted_at IS NULL`
+的记录。
 
 重新运行只接受 `succeeded`、`failed` 或 `cancelled` 终态任务。系统生成新的
 `task_import_*`，并为原任务中具有完整原始与清洗数据的岗位创建新的
@@ -307,12 +312,15 @@ Worker 使用 `FOR UPDATE SKIP LOCKED` 在短事务内领取父任务和明细�
 | `error_message` | `text` | 失败原因，可空 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `finished_at` | `timestamptz` | 完成时间，可空 |
+| `deleted_at` | `timestamptz` | 抽取记录被清空的时间，可空；非空时只从记录页隐藏 |
 
 相同 `extraction_fingerprint` 的成功运行在同一 Workspace 只能有一条。Worker 在领取阶段先查询
 可复用的成功运行，但不会持锁调用 LLM。LLM 返回后，新的短保存事务才获取 fingerprint
 的事务级 advisory lock，并再次查询成功运行：命中时复用已有岗位版本并仅追加来源
 关联，未命中时在同一短事务内写入抽取结果。部分唯一索引继续防止异常恢复或其他写入
 路径创建第二条成功运行；迁移前遗留的 `legacy` 行不参与这一去重约束。
+抽取记录页执行清空时只写入 `deleted_at`；Worker 的复用、落库和证据链查询仍保留并
+继续使用原运行数据。
 
 ### `evidences`
 

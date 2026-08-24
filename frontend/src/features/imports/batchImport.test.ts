@@ -55,7 +55,7 @@ describe('parseJobPostingsBatch', () => {
     )
 
     assert.equal(result.items.length, 1)
-    assert.match(result.issues[0] ?? '', /external_id.*重复/)
+    assert.match(result.issues[0] ?? '', /导入标识.*重复/)
   })
 
   it('reports invalid JSON and invalid row fields without submitting partial rows', () => {

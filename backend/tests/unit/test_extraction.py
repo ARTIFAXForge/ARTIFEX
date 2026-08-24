@@ -37,8 +37,10 @@ from artifex.models.occupation_field import OccupationField
 from artifex.ontology import FieldCatalogEntry
 from artifex.models.import_task import (
     CleanedJobPosting,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
+    ImportTaskOrigin,
     RawJobPosting,
     TaskStatus,
 )
@@ -2498,6 +2500,8 @@ def make_import_task(**overrides: object) -> ImportTask:
         "task_id": "task_import_001",
         "source_id": "src_test_001",
         "status": TaskStatus.RUNNING.value,
+        "origin": ImportTaskOrigin.MANUAL.value,
+        "review_status": ImportReviewStatus.NOT_REQUIRED.value,
         "accepted_count": 2,
         "rejected_count": 0,
         "processed_count": 0,
@@ -2822,6 +2826,30 @@ def test_repository_completes_partially_successful_task() -> None:
     assert task.message == "岗位数据导入完成，1 条抽取或评分失败"
     task_query = session.scalar.await_args_list[0].args[0]
     assert task_query._for_update_arg is not None
+
+
+def test_repository_does_not_refresh_task_waiting_for_human_review() -> None:
+    session = MagicMock()
+    task = make_import_task(
+        status=TaskStatus.PENDING.value,
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        accepted_count=0,
+        started_at=None,
+        locked_by=None,
+        locked_until=None,
+    )
+    session.scalar = AsyncMock(return_value=task)
+
+    became_terminal = asyncio.run(
+        ImportTaskRepository(session).refresh_task_progress(task.task_id)
+    )
+
+    assert became_terminal is False
+    assert task.status == TaskStatus.PENDING.value
+    assert task.review_status == ImportReviewStatus.PENDING.value
+    assert task.finished_at is None
+    assert session.scalar.await_count == 1
 
 
 def test_repository_filters_resolution_requests_to_terminal_tasks() -> None:

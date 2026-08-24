@@ -248,7 +248,6 @@ export function ImportTaskItemsPanel({
                   )}
                   <div>
                     <strong>{item.title ?? '未提取岗位名称'}</strong>
-                    <code>{item.external_id}</code>
                   </div>
                   <span className={`import-item-status import-item-status--${item.status}`}>
                     {itemStatusLabels[item.status]}

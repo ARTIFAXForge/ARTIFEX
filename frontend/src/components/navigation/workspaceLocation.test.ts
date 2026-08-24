@@ -37,8 +37,38 @@ describe('workspace location helpers', () => {
     assert.equal(getWorkspaceHref('jobs'), '/app/resources/jobs')
     assert.equal(getWorkspaceHref('fields'), '/app/resources/fields')
     assert.equal(getWorkspaceHref('skills'), '/app/resources/skills')
+    assert.equal(
+      getWorkspaceHref('extraction-runs'),
+      '/app/governance/extraction-runs',
+    )
+    assert.equal(
+      getWorkspaceHref('discovery-records'),
+      '/app/governance/discovery-records',
+    )
     assert.equal(getWorkspaceHref('graphs'), '/app/graphs')
     assert.equal(getWorkspaceHref('audit'), '/app/audit')
+  })
+
+  it('round-trips the extraction records route', () => {
+    assert.deepEqual(
+      getWorkspaceRoute('/app/governance/extraction-runs'),
+      { section: 'extraction-runs' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'extraction-runs' }),
+      '/app/governance/extraction-runs',
+    )
+  })
+
+  it('round-trips the discovery records route', () => {
+    assert.deepEqual(
+      getWorkspaceRoute('/app/governance/discovery-records'),
+      { section: 'discovery-records' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'discovery-records' }),
+      '/app/governance/discovery-records',
+    )
   })
 
   it('round-trips detail identifiers safely', () => {

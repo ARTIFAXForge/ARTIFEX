@@ -20,6 +20,8 @@ const workspaceSections = new Set<WorkspaceSection>([
   'jobs',
   'fields',
   'skills',
+  'extraction-runs',
+  'discovery-records',
   'graphs',
   'audit',
   'workspace-admin',

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.extraction import (
@@ -13,11 +13,32 @@ from artifex.models.extraction import (
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.data_source import DataSource
 from artifex.models.graph_projection import (
     GraphProjectionState,
     GraphProjectionStatus,
 )
 from artifex.models.job import Job, JobVersion
+from artifex.models.raw_job_posting import RawJobPosting
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionRunRecord:
+    extraction_id: str
+    job_id: str | None
+    job_number: str | None
+    job_name: str
+    source_name: str
+    status: str
+    model_name: str
+    prompt_version: str
+    schema_version: str
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: int | None
+    error_message: str | None
+    created_at: datetime
+    finished_at: datetime | None
 
 
 class ExtractionRepository:
@@ -43,6 +64,113 @@ class ExtractionRepository:
             .order_by(ExtractionRun.created_at.asc())
             .limit(1)
         )
+
+    async def list_runs(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: str | None,
+        keyword: str | None,
+    ) -> tuple[list[ExtractionRunRecord], int]:
+        """List extraction attempts with human-readable source and job context."""
+        filters = []
+        filters.append(ExtractionRun.deleted_at.is_(None))
+        if status is not None:
+            filters.append(ExtractionRun.status == status)
+        if keyword is not None:
+            pattern = f"%{keyword}%"
+            filters.append(
+                or_(
+                    Job.job_number.ilike(pattern),
+                    JobVersion.job_name.ilike(pattern),
+                    RawJobPosting.title.ilike(pattern),
+                    DataSource.name.ilike(pattern),
+                )
+            )
+
+        def joined(statement):
+            return (
+                statement.join(
+                    RawJobPosting,
+                    RawJobPosting.raw_posting_id == ExtractionRun.raw_posting_id,
+                )
+                .join(DataSource, DataSource.source_id == RawJobPosting.source_id)
+                .outerjoin(
+                    JobVersion,
+                    JobVersion.job_version_id == ExtractionRun.job_version_id,
+                )
+                .outerjoin(Job, Job.job_id == JobVersion.job_id)
+            )
+
+        total = await self._session.scalar(
+            joined(select(func.count()).select_from(ExtractionRun)).where(*filters)
+        )
+        rows = (
+            await self._session.execute(
+                joined(
+                    select(
+                        ExtractionRun.extraction_id,
+                        Job.job_id,
+                        Job.job_number,
+                        func.coalesce(
+                            JobVersion.job_name,
+                            RawJobPosting.title,
+                            literal("未命名岗位"),
+                        ).label("job_name"),
+                        DataSource.name.label("source_name"),
+                        ExtractionRun.status,
+                        ExtractionRun.model_name,
+                        ExtractionRun.prompt_version,
+                        ExtractionRun.schema_version,
+                        ExtractionRun.input_tokens,
+                        ExtractionRun.output_tokens,
+                        ExtractionRun.latency_ms,
+                        ExtractionRun.error_message,
+                        ExtractionRun.created_at,
+                        ExtractionRun.finished_at,
+                    )
+                )
+                .where(*filters)
+                .order_by(
+                    ExtractionRun.created_at.desc(),
+                    ExtractionRun.extraction_id.desc(),
+                )
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        ).all()
+        return (
+            [
+                ExtractionRunRecord(
+                    extraction_id=row.extraction_id,
+                    job_id=row.job_id,
+                    job_number=row.job_number,
+                    job_name=row.job_name,
+                    source_name=row.source_name,
+                    status=row.status,
+                    model_name=row.model_name,
+                    prompt_version=row.prompt_version,
+                    schema_version=row.schema_version,
+                    input_tokens=row.input_tokens,
+                    output_tokens=row.output_tokens,
+                    latency_ms=row.latency_ms,
+                    error_message=row.error_message,
+                    created_at=row.created_at,
+                    finished_at=row.finished_at,
+                )
+                for row in rows
+            ],
+            int(total or 0),
+        )
+
+    async def soft_delete_runs(self, *, deleted_at: datetime) -> int:
+        result = await self._session.execute(
+            update(ExtractionRun)
+            .where(ExtractionRun.deleted_at.is_(None))
+            .values(deleted_at=deleted_at)
+        )
+        return int(result.rowcount or 0)
 
     async def get_current_revision(self, job_id: str) -> ExtractionRevision | None:
         return await self._session.scalar(
@@ -445,4 +573,8 @@ class GraphProjectionStateClaim:
     reclaimed: bool
 
 
-__all__ = ["ExtractionRepository", "GraphProjectionStateClaim"]
+__all__ = [
+    "ExtractionRepository",
+    "ExtractionRunRecord",
+    "GraphProjectionStateClaim",
+]

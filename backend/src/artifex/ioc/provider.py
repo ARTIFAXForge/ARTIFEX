@@ -89,6 +89,7 @@ from artifex.llm import (
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.job_status import (
     JobStatusClassifier,
 )
@@ -106,6 +107,7 @@ from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
 from artifex.ontology.extraction_revision import ExtractionRevisionService
+from artifex.ontology.extraction_run_service import ExtractionRunQueryService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
@@ -489,6 +491,13 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> ExtractionRepository:
         return ExtractionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_extraction_run_query_service(
+        self,
+        repository: ExtractionRepository,
+    ) -> ExtractionRunQueryService:
+        return ExtractionRunQueryService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_extraction_revision_service(
@@ -998,6 +1007,23 @@ class AppProvider(Provider):
             llm_capacity_limiter=llm_capacity_limiter,
             skill_resolution_notifier=skill_resolution_worker.notify,
             extraction_revision_service_factory=extraction_revision_service_factory,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_job_quality_scoring_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        quality_evaluator: JobQualityEvaluator,
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+        embedding_index: JobContentEmbeddingIndex,
+    ) -> JobQualityScoringWorker:
+        return JobQualityScoringWorker(
+            session_factory,
+            quality_evaluator,
+            settings,
+            embedding_index=(embedding_index if settings.embedding_enabled else None),
+            llm_capacity_limiter=llm_capacity_limiter,
         )
 
     @provide(scope=Scope.APP)

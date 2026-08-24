@@ -11,6 +11,8 @@ from artifex.api.schemas.data_source import (
     ImportJobPostingsRequest,
     ImportTaskAccepted,
     ImportTaskAcceptedResponse,
+    ImportTaskClearResponse,
+    ImportTaskClearResult,
     ImportTaskItemDetail,
     ImportTaskItemListResponse,
     ImportTaskItemPage,
@@ -92,6 +94,21 @@ async def list_import_tasks(
         total=result.total,
         has_next=result.has_next,
     )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.delete(
+    "",
+    operation_id="clearImportTasks",
+    response_model=ImportTaskClearResponse,
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def clear_import_tasks(
+    service: FromDishka[ImportService],
+) -> dict[str, object]:
+    """Soft-delete visible import history without cancelling active work."""
+    result = await service.clear_task_history()
+    data = ImportTaskClearResult.model_validate(result, from_attributes=True)
     return api_success(data.model_dump(mode="json"))
 
 

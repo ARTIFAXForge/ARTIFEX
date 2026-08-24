@@ -181,7 +181,7 @@ export function parseJobPostingsBatch(
     const suppliedExternalId = readOptionalString(
       row,
       'external_id',
-      'external_id',
+      '导入标识',
       rowNumber,
       issues,
     )
@@ -211,7 +211,7 @@ export function parseJobPostingsBatch(
     const externalId = suppliedExternalId ?? createUniqueExternalId()
 
     if (externalId && externalIds.has(externalId)) {
-      issues.push(`第 ${rowNumber} 条：external_id“${externalId}”在本批次中重复`)
+      issues.push(`第 ${rowNumber} 条：导入标识在本批次中重复`)
     }
 
     if (issues.length !== issueCountBeforeRow || !rawJd) {
