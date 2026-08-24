@@ -9,9 +9,12 @@ import type { JobDetail } from './api'
 import {
   getCurrentExtraction,
   getCurrentExtractionEvidence,
+  getExtractionRevision,
+  getExtractionRevisions,
+  restoreExtractionRevision,
   updateCurrentExtraction,
 } from './extractionApi'
-import type { ExtractionRevisionData } from './extractionApi'
+import type { ExtractionRevisionData, ExtractionRevisionPage } from './extractionApi'
 import { JobsPage } from './JobsPage'
 
 vi.mock('../fields/api', async (importOriginal) => {
@@ -48,6 +51,9 @@ vi.mock('./extractionApi', async (importOriginal) => {
     ...original,
     getCurrentExtraction: vi.fn(),
     getCurrentExtractionEvidence: vi.fn(),
+    getExtractionRevision: vi.fn(),
+    getExtractionRevisions: vi.fn(),
+    restoreExtractionRevision: vi.fn(),
     updateCurrentExtraction: vi.fn(),
   }
 })
@@ -95,6 +101,9 @@ const mockedGetSkills = vi.mocked(getSkills)
 const mockedUpdateJob = vi.mocked(updateJob)
 const mockedGetCurrentExtraction = vi.mocked(getCurrentExtraction)
 const mockedGetCurrentExtractionEvidence = vi.mocked(getCurrentExtractionEvidence)
+const mockedGetExtractionRevision = vi.mocked(getExtractionRevision)
+const mockedGetExtractionRevisions = vi.mocked(getExtractionRevisions)
+const mockedRestoreExtractionRevision = vi.mocked(restoreExtractionRevision)
 const mockedUpdateCurrentExtraction = vi.mocked(updateCurrentExtraction)
 
 const currentExtraction: ExtractionRevisionData = {
@@ -135,6 +144,16 @@ const currentExtraction: ExtractionRevisionData = {
   source_content_digest: null,
   diff_from_previous: null,
   diff_summary: 'current',
+}
+
+const currentMetadata = { ...currentExtraction } as Partial<ExtractionRevisionData>
+delete currentMetadata.payload
+const extractionHistory: ExtractionRevisionPage = {
+  items: [currentMetadata as Omit<ExtractionRevisionData, 'payload'>],
+  page: 1,
+  page_size: 50,
+  total: 1,
+  has_next: false,
 }
 const showModalDescriptor = Object.getOwnPropertyDescriptor(
   HTMLDialogElement.prototype,
@@ -238,6 +257,13 @@ beforeEach(() => {
     has_next: false,
   })
   mockedGetCurrentExtraction.mockResolvedValue(currentExtraction)
+  mockedGetExtractionRevisions.mockResolvedValue(extractionHistory)
+  mockedGetExtractionRevision.mockResolvedValue(currentExtraction)
+  mockedRestoreExtractionRevision.mockResolvedValue({
+    changed: true,
+    current: currentExtraction,
+    revision: currentExtraction,
+  })
   mockedGetCurrentExtractionEvidence.mockResolvedValue({
     claims: [{
       claim_type: 'skill',
@@ -316,6 +342,58 @@ describe('JobsPage detail actions', () => {
           })],
         }),
       }),
+      expect.objectContaining({ revisionNo: 3, idempotencyKey: expect.any(String) }),
+    ))
+  })
+
+  it('审计岗位修订并把旧修订恢复为新的岗位版本', async () => {
+    const user = userEvent.setup()
+    const olderMetadata = {
+      ...currentMetadata,
+      revision_id: 'revision_02',
+      revision_no: 2,
+      created_at: '2026-07-08T02:30:00Z',
+      diff_summary: '补充岗位定义',
+    } as Omit<ExtractionRevisionData, 'payload'>
+    mockedGetExtractionRevisions.mockResolvedValueOnce({
+      ...extractionHistory,
+      items: [currentMetadata as Omit<ExtractionRevisionData, 'payload'>, olderMetadata],
+      total: 2,
+    })
+    mockedGetExtractionRevision.mockResolvedValueOnce({
+      ...currentExtraction,
+      revision_id: 'revision_02',
+      revision_no: 2,
+      diff_summary: '补充岗位定义',
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(await within(detailDialog).findByText('抽取修订 r2')).toBeVisible()
+    const revisionActions = within(detailDialog).getAllByRole('button', { name: '查看内容' })
+    await user.click(revisionActions[1] as HTMLElement)
+    expect(await within(detailDialog).findByText('修订内容 r2')).toBeVisible()
+    expect(mockedGetExtractionRevision).toHaveBeenCalledWith(
+      jobDetail.job_id,
+      2,
+      expect.any(AbortSignal),
+    )
+
+    await user.click(within(detailDialog).getByRole('button', { name: '恢复并发布' }))
+    const restoreDialog = await screen.findByRole('dialog', { name: '恢复并发布抽取修订 r2' })
+    await user.click(within(restoreDialog).getByRole('button', { name: '确认恢复并发布' }))
+
+    await waitFor(() => expect(mockedRestoreExtractionRevision).toHaveBeenCalledWith(
+      jobDetail.job_id,
+      2,
+      { reason: '恢复抽取修订 r2' },
       expect.objectContaining({ revisionNo: 3, idempotencyKey: expect.any(String) }),
     ))
   })

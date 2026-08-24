@@ -48,6 +48,7 @@ from artifex.identity import (
 )
 from artifex.ioc.container import create_container
 from artifex.ingestion.import_worker import ImportWorker
+from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
@@ -61,6 +62,7 @@ async def lifespan(
     container: AsyncContainer = app.state.dishka_container
 
     import_worker: ImportWorker | None = None
+    job_quality_scoring_worker: JobQualityScoringWorker | None = None
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
     graph_projection_worker: GraphProjectionWorker | None = None
@@ -169,6 +171,7 @@ async def lifespan(
             logger.info("Agent worker is disabled; durable Run API remains unavailable")
         if settings.embedded_workers_enabled:
             import_worker = await container.get(ImportWorker)
+            job_quality_scoring_worker = await container.get(JobQualityScoringWorker)
             skill_resolution_worker = await container.get(SkillResolutionWorker)
             graph_sync_worker = await container.get(GraphSyncWorker)
             graph_projection_worker = await container.get(GraphProjectionWorker)
@@ -188,6 +191,10 @@ async def lifespan(
                     asyncio.create_task(
                         import_worker.run(),
                         name="artifex-import-worker",
+                    ),
+                    asyncio.create_task(
+                        job_quality_scoring_worker.run(),
+                        name="artifex-job-quality-scoring-worker",
                     ),
                     asyncio.create_task(
                         skill_resolution_worker.run(),
@@ -237,6 +244,8 @@ async def lifespan(
                 bootstrap_credentials_handler.close()
             if import_worker is not None:
                 import_worker.stop()
+            if job_quality_scoring_worker is not None:
+                job_quality_scoring_worker.stop()
             if skill_resolution_worker is not None:
                 skill_resolution_worker.stop()
             if graph_sync_worker is not None:

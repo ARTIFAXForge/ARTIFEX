@@ -25,6 +25,7 @@ from artifex.models.job import (
     JobScenario,
     JobSkillEvidence,
     JobVersion,
+    JobVersionSource,
     JobVersionSkill,
 )
 from artifex.models.occupation_field import OccupationField
@@ -617,6 +618,14 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     session = MagicMock()
     session.add = MagicMock()
     session.execute = AsyncMock()
+    source_row = JobVersionSource(
+        job_version_id="jobv_1",
+        raw_posting_id="raw_1",
+        contribution_weight=None,
+    )
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[source_row]))
+    )
     skill = Skill(
         skill_id="skill_python",
         name="Python",
@@ -685,7 +694,9 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     )
 
     added = [call.args[0] for call in session.add.call_args_list]
+    added.extend(list(session.add_all.call_args.args[0]))
     version = next(item for item in added if isinstance(item, JobVersion))
+    source = next(item for item in added if isinstance(item, JobVersionSource))
     relation = next(item for item in added if isinstance(item, JobVersionSkill))
     evidences = [item for item in added if isinstance(item, JobSkillEvidence)]
     responsibility = next(
@@ -695,6 +706,8 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     assert job_version_id == version.job_version_id
     assert version.version == 2
     assert version.job_name == "Python 工程师"
+    assert source.job_version_id == version.job_version_id
+    assert source.raw_posting_id == "raw_1"
     assert relation.job_version_id == version.job_version_id
     assert relation.skill_id == "skill_python"
     assert [item.evidence_id for item in evidences] == ["ev_1", "ev_2"]
@@ -900,6 +913,15 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
         job_id="job_1",
         revision_id=revision.revision_id,
         revision_no=2,
+    )
+    outbox.enqueue_job_published.assert_called_once_with(
+        job_id="job_1",
+        job_version_id="jobv_2",
+    )
+    outbox.enqueue_job_quality_scoring_requested.assert_called_once_with(
+        job_id="job_1",
+        job_version_id="jobv_2",
+        revision_id=revision.revision_id,
     )
     idempotency = repository.add_idempotency.call_args.args[0]
     assert idempotency.response["job_version_id"] == "jobv_2"

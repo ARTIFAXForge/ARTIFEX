@@ -53,6 +53,19 @@ export type ExtractionRevisionData = {
   diff_summary: string
 }
 
+export type ExtractionRevisionMetadata = Omit<
+  ExtractionRevisionData,
+  'payload'
+>
+
+export type ExtractionRevisionPage = {
+  items: ExtractionRevisionMetadata[]
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+}
+
 export type ExtractionMutationData = {
   changed: boolean
   current: ExtractionRevisionData
@@ -126,4 +139,53 @@ export function getCurrentExtractionEvidence(
   signal?: AbortSignal,
 ): Promise<VisibleEvidenceData> {
   return apiRequest<VisibleEvidenceData>(`${extractionPath(jobId)}/evidence`, { signal })
+}
+
+export function getExtractionRevisions(
+  jobId: string,
+  options: { page?: number; pageSize?: number; signal?: AbortSignal } = {},
+): Promise<ExtractionRevisionPage> {
+  const params = new URLSearchParams()
+  if (options.page !== undefined) params.set('page', String(options.page))
+  if (options.pageSize !== undefined) params.set('page_size', String(options.pageSize))
+  const query = params.toString()
+  return apiRequest<ExtractionRevisionPage>(
+    `${extractionPath(jobId)}/revisions${query ? `?${query}` : ''}`,
+    { signal: options.signal },
+  )
+}
+
+export function getExtractionRevision(
+  jobId: string,
+  revisionNo: number,
+  signal?: AbortSignal,
+): Promise<ExtractionRevisionData> {
+  return apiRequest<ExtractionRevisionData>(
+    `${extractionPath(jobId)}/revisions/${revisionNo}`,
+    { signal },
+  )
+}
+
+export function restoreExtractionRevision(
+  jobId: string,
+  revisionNo: number,
+  input: { reason?: string | null },
+  options: {
+    revisionNo: number
+    idempotencyKey: string
+    signal?: AbortSignal
+  },
+): Promise<ExtractionMutationData> {
+  return apiRequest<ExtractionMutationData>(
+    `${extractionPath(jobId)}/revisions/${revisionNo}/restore`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      headers: {
+        'If-Match': `"${options.revisionNo}"`,
+        'Idempotency-Key': options.idempotencyKey,
+      },
+      signal: options.signal,
+    },
+  )
 }
