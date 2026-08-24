@@ -18,6 +18,8 @@ from artifex.agent.contracts import (
 )
 from artifex.agent.digest import tool_input_digest
 from artifex.agent.errors import ToolNotFoundError
+from artifex.agent.execution import SafeToolExecutor
+from artifex.agent.security import AgentCapability, DefaultPostConditionValidator, PostConditionFailure, SafetyDecision, SafetyGateway, ToolActionRequest
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.agent.tools.spec import RegisteredTool
 
@@ -72,10 +74,20 @@ class ToolCallPipeline:
         registry: ToolRegistry,
         admission: ToolAdmissionService,
         action_port: ToolActionPort | None = None,
+        *,
+        safety_gateway: SafetyGateway | None = None,
+        safety_capability: AgentCapability | None = None,
+        post_condition_validator=None,
     ) -> None:
         self._registry = registry
         self._admission = admission
         self._action_port = action_port
+        if safety_gateway is not None and safety_capability is None:
+            raise ValueError("safety_capability is required when safety_gateway is configured")
+        self._safety_gateway = safety_gateway
+        self._safety_capability = safety_capability
+        self._post_condition_validator = post_condition_validator or DefaultPostConditionValidator()
+        self._safe_executor = SafeToolExecutor(safety_gateway, {}) if safety_gateway is not None else None
 
     async def execute(
         self,
@@ -100,6 +112,43 @@ class ToolCallPipeline:
                 "Tool input is not canonical JSON",
                 None,
             )
+
+        safety_action = None
+        safety = None
+        if self._safety_gateway is not None and self._safety_capability is not None:
+            safety_action = ToolActionRequest(
+                action_id=call.call_id,
+                run_id=context.run_id,
+                workspace_id=context.workspace_id,
+                tool_name=call.tool_name,
+                arguments=call.arguments,
+                requested_by="planner",
+                user_intent=context.purpose,
+            )
+            safety = await self._safety_gateway.evaluate_action(
+                safety_action,
+                self._safety_capability,
+            )
+            try:
+                await _flush_safety_audit(self._safety_gateway)
+            except Exception:
+                return _error_observation(
+                    call,
+                    ObservationStatus.DENIED,
+                    "AGENT_AUDIT_PERSISTENCE_FAILED",
+                    "Security audit could not be persisted; Tool execution was blocked",
+                    input_digest,
+                )
+            if safety.decision is SafetyDecision.DENY:
+                return _error_observation(
+                    call,
+                    ObservationStatus.DENIED,
+                    safety.reason_code,
+                    safety.message,
+                    input_digest,
+                )
+            # ASK_USER remains a durable Action boundary below. The existing
+            # ToolActionPort owns persistence and exact Decision resumption.
         try:
             tool = self._registry.resolve(call.tool_name, call.tool_version)
         except ToolNotFoundError:
@@ -211,7 +260,14 @@ class ToolCallPipeline:
 
         try:
             async with asyncio.timeout(tool.spec.contract.timeout_seconds):
-                raw_output = await tool.handler.invoke(value, context=context)
+                if self._safe_executor is not None and safety_action is not None and safety is not None:
+                    raw_output = await self._safe_executor.execute_approved(
+                        safety_action,
+                        safety,
+                        lambda _arguments: tool.handler.invoke(value, context=context),
+                    )
+                else:
+                    raw_output = await tool.handler.invoke(value, context=context)
         except asyncio.CancelledError:
             raise
         except TimeoutError:
@@ -246,6 +302,17 @@ class ToolCallPipeline:
                 "Tool output does not match the registered Schema",
                 input_digest,
             )
+        if self._safety_gateway is not None and self._safety_capability is not None:
+            try:
+                await self._post_condition_validator.validate(safety_action, output.model_dump(mode="json"))
+            except PostConditionFailure as error:
+                return _error_observation(
+                    call,
+                    ObservationStatus.FAILED,
+                    error.code,
+                    str(error),
+                    input_digest,
+                )
         try:
             return ToolObservation(
                 call_id=call.call_id,
@@ -330,6 +397,12 @@ def invocation_signature(call: ProposedToolCall) -> str:
             "arguments": call.arguments,
         }
     )
+
+
+async def _flush_safety_audit(gateway: SafetyGateway) -> None:
+    sink = gateway.audit_sink
+    if sink is not None and hasattr(sink, "flush"):
+        await sink.flush()
 
 
 def _error_observation(
