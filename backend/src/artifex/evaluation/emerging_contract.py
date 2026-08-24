@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -204,6 +205,142 @@ def check_gate(
     )
 
 
+class WebEvidenceUnavailable(RuntimeError):
+    """web 检索在当前环境下不可用（如离线 provider / 网络异常）。
+
+    ``collect_web_evidence`` 的 ``seek`` 回调在不可用时应抛出该异常；它会被
+    当作"证据中性"处理，**不改变任何门槛指标**（web 属补充性外部证据）。
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class WebHit:
+    """一条 web 检索命中的最小投影（用于证据展示，不带页面正文）。"""
+
+    rank: int
+    title: str
+    url: str
+    domain: str
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateWebEvidence:
+    """单个新兴候选的 web 外部证据。
+
+    ``query`` 为实际发出的检索词；``hits`` 为按序返回的外部证据。
+    """
+
+    candidate_index: int
+    candidate_name: str
+    query: str
+    hits: tuple[WebHit, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class WebEvidenceReport:
+    """一次 web 证据采集的汇总（可选、非门槛）。
+
+    ``available`` 表示 web 检索是否真实可用（离线/异常时为 False，证据中性）。
+    """
+
+    provider: str = "unknown"
+    available: bool = False
+    candidates_evaluated: int = 0
+    total_hits: int = 0
+    by_candidate: tuple[CandidateWebEvidence, ...] = ()
+    note: str | None = None
+
+
+async def collect_web_evidence(
+    candidate_names: Sequence[str],
+    seek: Any,
+    *,
+    provider: str = "unknown",
+    max_candidates: int = 5,
+    max_results: int = 3,
+    query_suffix: str = "",
+) -> WebEvidenceReport:
+    """对候选名称逐个发起 web 检索，收集外部证据（确定性编排 + 外部回调注入）。
+
+    ``seek(query, max_results)`` 为任意异步回调，返回一个 ``WebHit`` 序列；不可用
+    时应抛 :class:`WebEvidenceUnavailable`。注入式设计让本函数可离线单测（传假的
+    ``seek``），真实实现由 runner 用组员的 ``WebSearchService`` 提供。
+
+    **中性保证**：任何异常都只影响本证据层（``available=False``），绝不触碰门槛指标。
+    """
+    names = tuple(candidate_names)[: max_candidates if max_candidates > 0 else 5]
+    by_candidate: list[CandidateWebEvidence] = []
+    total_hits = 0
+    available = True
+    note: str | None = None
+    for idx, name in enumerate(names):
+        query = f"{name}{query_suffix}".strip()
+        try:
+            hits = await seek(query, max_results)
+        except WebEvidenceUnavailable as exc:
+            available = False
+            note = str(exc) if str(exc) else "web 检索不可用（离线 provider）"
+            break
+        except Exception:  # noqa: BLE001 - 证据层兜底：异常即中性，不扩散到门槛
+            available = False
+            note = "web 检索异常中断"
+            break
+        selected = tuple(hits)[: max_results if max_results > 0 else 3]
+        total_hits += len(selected)
+        by_candidate.append(
+            CandidateWebEvidence(
+                candidate_index=idx,
+                candidate_name=name,
+                query=query,
+                hits=selected,
+            )
+        )
+    return WebEvidenceReport(
+        provider=provider,
+        available=available,
+        candidates_evaluated=len(by_candidate),
+        total_hits=total_hits,
+        by_candidate=tuple(by_candidate),
+        note=note,
+    )
+
+
+def render_web_evidence(evidence: WebEvidenceReport) -> str:
+    """把 web 证据渲染为 md 段（供 runner 报告；缺省或不可用时给出中性说明）。"""
+    lines = ["## 三、Web 证据（可选）", ""]
+    lines.append(
+        f"> provider=`{evidence.provider}`；available=`{evidence.available}`；"
+        f"已评估候选 {evidence.candidates_evaluated}；命中 {evidence.total_hits} 条"
+    )
+    if not evidence.available:
+        lines.append("")
+        lines.append(
+            f"> **neutral**：web 检索不可用（{evidence.note or '未说明'}）。本证据层不参与门槛判定。"
+        )
+        lines.append("")
+        return "\n".join(lines)
+    if not evidence.by_candidate:
+        lines.append("")
+        lines.append("> 未对任何候选发起检索。")
+        lines.append("")
+        return "\n".join(lines)
+    for item in evidence.by_candidate:
+        lines.append("")
+        lines.append(f"### {item.candidate_name}")
+        lines.append("")
+        lines.append(f"- 检索词：`{item.query}`")
+        if not item.hits:
+            lines.append("- 无外部证据")
+            continue
+        for hit in item.hits:
+            lines.append(
+                f"- (**{hit.rank}**) `{hit.domain}` [{(hit.title[:80])}]"
+                f" <{hit.url}>"
+            )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_markdown(
     *,
     contract_version: str,
@@ -256,15 +393,21 @@ def render_markdown(
 
 
 __all__ = [
+    "CandidateWebEvidence",
     "EVAL_CONTRACT_VERSION",
     "EmergingEvalGate",
     "EmergingMetricReport",
     "GateOutcome",
     "GoldenFormatError",
     "GoldenLabelSet",
+    "WebEvidenceReport",
+    "WebEvidenceUnavailable",
+    "WebHit",
     "check_gate",
+    "collect_web_evidence",
     "golden_fingerprint",
     "parse_golden",
     "read_golden",
     "render_markdown",
+    "render_web_evidence",
 ]

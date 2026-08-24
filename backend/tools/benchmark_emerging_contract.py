@@ -12,6 +12,7 @@
 
     uv run python tools/benchmark_emerging_contract.py            # 规则线 + 稳定性
     uv run python tools/benchmark_emerging_contract.py --with-llm # 追加 LLM 语义线
+    uv run python tools/benchmark_emerging_contract.py --web      # 追加 web 外部证据（复用 WebSearchService）
     uv run python tools/benchmark_emerging_contract.py --check    # 门槛不达即退出码 1
 """
 
@@ -27,6 +28,7 @@ import random
 from datetime import datetime
 from pathlib import Path
 from statistics import mean
+from urllib.parse import urlsplit
 
 os.environ.setdefault("ARTIFEX_AUTH_MODE", "dev_auto_login")
 os.environ["ARTIFEX_EMBEDDED_WORKERS_ENABLED"] = "false"
@@ -40,11 +42,17 @@ from artifex.evaluation.emerging_contract import (  # noqa: E402
     EVAL_CONTRACT_VERSION,
     EmergingMetricReport,
     GoldenLabelSet,
+    WebEvidenceReport,
+    WebEvidenceUnavailable,
+    WebHit,
     check_gate,
+    collect_web_evidence,
     parse_golden,
     render_markdown,
+    render_web_evidence,
 )
 from artifex.llm import create_llm_runtime  # noqa: E402
+from artifex.websearch.service import build_web_search_service  # noqa: E402
 
 # `tools/` 不是可导入包，按文件路径加载现有脚本以复用 fetch_listings。
 _REAL_JD_BENCH = Path(__file__).resolve().parent / "benchmark_emerging_real_jd.py"
@@ -143,6 +151,79 @@ async def _run_llm_metrics(settings, base_candidates: list[EmergingRoleCandidate
     return round(llm_p, 4), round(llm_r, 4), _f1(llm_p, llm_r)
 
 
+async def _run_web_evidence(
+    settings: Settings,
+    candidates: tuple[EmergingRoleCandidateResult, ...],
+    provider_label: str,
+    *,
+    max_candidates: int = 5,
+    max_results: int = 5,
+    query_suffix: str = "",
+) -> WebEvidenceReport:
+    """用组员的 WebSearchService 对候选逐个检索外部证据（可选、非门槛）。
+
+    复用 :func:`artifex.websearch.service.build_web_search_service` 构造共享服务；
+    离线 provider（默认）或网络异常时由 ``collect_web_evidence`` 中性化（available=False），
+    不改变任何门槛指标。``provider_label`` 用于报告标注实际使用的 provider。
+    """
+    service = build_web_search_service(settings)
+    try:
+        async def seek(query: str, max_results: int) -> tuple[WebHit, ...]:
+            resp = await service.search(query, max_results=max_results)
+            offline = resp.provider == "offline" or (resp.notice and not resp.results)
+            if offline:
+                raise WebEvidenceUnavailable(resp.notice or "offline provider")
+            return tuple(
+                WebHit(
+                    rank=hit.rank,
+                    title=hit.title,
+                    url=hit.url,
+                    domain=urlsplit(hit.url).hostname or "",
+                )
+                for hit in resp.results
+            )
+
+        return await collect_web_evidence(
+            tuple(candidate.name for candidate in candidates),
+            seek,
+            provider=provider_label,
+            max_candidates=max_candidates,
+            max_results=max_results,
+            query_suffix=query_suffix,
+        )
+    finally:
+        await service.close()
+
+
+def _web_evidence_to_dict(evidence: WebEvidenceReport | None) -> dict[str, object] | None:
+    if evidence is None:
+        return None
+    return {
+        "provider": evidence.provider,
+        "available": evidence.available,
+        "candidates_evaluated": evidence.candidates_evaluated,
+        "total_hits": evidence.total_hits,
+        "note": evidence.note,
+        "by_candidate": [
+            {
+                "candidate_index": item.candidate_index,
+                "candidate_name": item.candidate_name,
+                "query": item.query,
+                "hits": [
+                    {
+                        "rank": hit.rank,
+                        "title": hit.title,
+                        "url": hit.url,
+                        "domain": hit.domain,
+                    }
+                    for hit in item.hits
+                ],
+            }
+            for item in evidence.by_candidate
+        ],
+    }
+
+
 async def _run(
     settings: Settings,
     out_dir: Path,
@@ -151,6 +232,10 @@ async def _run(
     profile: str,
     with_llm: bool,
     check: bool,
+    web: bool = False,
+    web_provider: str | None = None,
+    web_max_candidates: int = 5,
+    web_max_results: int = 5,
 ) -> int:
     listings = fetch_listings(settings)
     golden = parse_golden(json.loads(GOLDEN_FILE.read_text(encoding="utf-8")))
@@ -180,6 +265,21 @@ async def _run(
             candidate_count=candidate_count,
         )
 
+    web_evidence: WebEvidenceReport | None = None
+    if web:
+        cleaned = clean_listings(listings)
+        base_result = run_discovery(cleaned, clean_soft_skills=False)
+        provider_label = web_provider or settings.agent_websearch_provider
+        web_evidence = await _run_web_evidence(
+            settings,
+            tuple(base_result.candidates),
+            provider_label,
+            max_candidates=web_max_candidates,
+            max_results=web_max_results,
+        )
+        print(f"\nWeb 证据：provider={provider_label} available={web_evidence.available} "
+              f"评估候选={web_evidence.candidates_evaluated} 命中={web_evidence.total_hits}")
+
     outcome = check_gate(metrics)
 
     report = {
@@ -191,7 +291,12 @@ async def _run(
             "fingerprint": golden.fingerprint,
             "true_count": golden.true_count,
         },
-        "params": {"seed": seed, "draws": draws, "with_llm": with_llm},
+        "params": {
+            "seed": seed,
+            "draws": draws,
+            "with_llm": with_llm,
+            "with_web": web,
+        },
         "metrics": {
             "rule_precision": metrics.rule_precision,
             "rule_recall": metrics.rule_recall,
@@ -208,22 +313,23 @@ async def _run(
             "decisions": outcome.decisions,
             "margins": outcome.margins,
         },
+        "web_evidence": _web_evidence_to_dict(web_evidence),
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "contract_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    (out_dir / "contract_report.md").write_text(
-        render_markdown(
-            contract_version=EVAL_CONTRACT_VERSION,
-            golden=golden,
-            metrics=metrics,
-            outcome=outcome,
-            params=report["params"],
-        ),
-        encoding="utf-8",
+    md = render_markdown(
+        contract_version=EVAL_CONTRACT_VERSION,
+        golden=golden,
+        metrics=metrics,
+        outcome=outcome,
+        params=report["params"],
     )
+    if web_evidence is not None:
+        md = md.rstrip() + "\n\n" + render_web_evidence(web_evidence).lstrip()
+    (out_dir / "contract_report.md").write_text(md, encoding="utf-8")
 
     print("\n评测契约结果：")
     print(f"  规则线 P={metrics.rule_precision:.3f} / R={metrics.rule_recall:.3f} "
@@ -249,11 +355,35 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--profile", default="default", help="LLM profile（--with-llm 时生效）")
     parser.add_argument("--with-llm", action="store_true", help="追加 LLM 语义线评测")
+    parser.add_argument("--web", action="store_true", help="对候选追加 web 外部证据（非门槛）")
+    parser.add_argument(
+        "--web-provider",
+        choices=("offline", "duckduckgo"),
+        default=None,
+        help="覆盖 web provider（缺省用配置；duckduckgo 需网络可达）",
+    )
+    parser.add_argument("--web-max-candidates", type=int, default=5)
+    parser.add_argument("--web-max-results", type=int, default=5)
     parser.add_argument("--check", action="store_true", help="门槛不达标以退出码 1 结束")
     args = parser.parse_args()
+    if args.web_provider is not None:
+        # 在 Settings() 构造前注入（env_prefix=ARTIFEX_），供 build_web_search_service 读取真实 provider
+        os.environ["ARTIFEX_AGENT_WEBSEARCH_PROVIDER"] = args.web_provider
     settings = Settings()
     return asyncio.run(
-        _run(settings, args.output_dir, args.seed, args.draws, args.profile, args.with_llm, args.check)
+        _run(
+            settings,
+            args.output_dir,
+            args.seed,
+            args.draws,
+            args.profile,
+            args.with_llm,
+            args.check,
+            web=args.web,
+            web_provider=args.web_provider or settings.agent_websearch_provider,
+            web_max_candidates=args.web_max_candidates,
+            web_max_results=args.web_max_results,
+        )
     )
 
 

@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from artifex.evaluation.emerging_contract import (
     EmergingEvalGate,
     EmergingMetricReport,
     GoldenFormatError,
+    WebEvidenceUnavailable,
+    WebHit,
     check_gate,
+    collect_web_evidence,
     golden_fingerprint,
     parse_golden,
     render_markdown,
+    render_web_evidence,
 )
 
 
@@ -147,3 +153,92 @@ def test_render_markdown_contains_version_and_verdict() -> None:
     assert "golden 版本" in md and "g1" in md
     assert "通过" in md
     assert "rule_f1" in md
+
+
+# ---------- Web 证据层（可选、非门槛） ----------
+
+
+def _hit(rank: int, title: str = "外部证据", url: str = "https://example.com/a") -> WebHit:
+    return WebHit(rank=rank, title=title, url=url, domain="example.com")
+
+
+def test_collect_web_evidence_collects_hits() -> None:
+    async def seek(query: str, max_results: int):
+        return [_hit(1), _hit(2), _hit(3)]
+
+    report = asyncio.run(
+        collect_web_evidence(
+            ["模仿学习算法工程师", "算法工程师"],
+            seek,
+            provider="duckduckgo",
+            max_candidates=5,
+            max_results=3,
+        )
+    )
+    assert report.available is True
+    assert report.provider == "duckduckgo"
+    assert report.candidates_evaluated == 2
+    assert report.total_hits == 6
+    assert report.by_candidate[0].query == "模仿学习算法工程师"
+    assert report.by_candidate[0].hits[0].domain == "example.com"
+
+
+def test_collect_web_evidence_honors_max_candidates_and_results() -> None:
+    async def seek(query: str, max_results: int):
+        return [_hit(r) for r in range(1, 6)]
+
+    report = asyncio.run(
+        collect_web_evidence(
+            ["a", "b", "c", "d"],
+            seek,
+            provider="p",
+            max_candidates=2,
+            max_results=2,
+        )
+    )
+    assert report.candidates_evaluated == 2
+    # 每个候选只保留 max_results 2 条
+    assert all(len(item.hits) == 2 for item in report.by_candidate)
+    assert report.total_hits == 4
+
+
+def test_collect_web_evidence_offline_is_neutral() -> None:
+    async def seek(query: str, max_results: int):
+        raise WebEvidenceUnavailable("offline provider")
+
+    report = asyncio.run(collect_web_evidence(["任意候选"], seek, provider="offline"))
+    assert report.available is False
+    assert report.total_hits == 0
+    assert report.candidates_evaluated == 0  # 首个查询即中性，未继续评估
+    assert "offline" in (report.note or "")
+
+
+def test_collect_web_evidence_exception_is_neutral() -> None:
+    async def seek(query: str, max_results: int):
+        raise OSError("network down")
+
+    report = asyncio.run(collect_web_evidence(["x"], seek, provider="p"))
+    assert report.available is False
+    assert report.note == "web 检索异常中断"
+    assert report.total_hits == 0
+
+
+def test_render_web_evidence_available_shows_hits() -> None:
+    async def seek(query: str, max_results: int):
+        return [_hit(1, title="机器人招聘", url="https://hr.example.com/jobs/1")]
+
+    report = asyncio.run(collect_web_evidence(["模仿学习算法工程师"], seek, provider="duckduckgo"))
+    md = render_web_evidence(report)
+    assert "duckduckgo" in md and "available=`True`" in md
+    assert "模仿学习算法工程师" in md
+    assert "hr.example.com" in md
+
+
+def test_render_web_evidence_offline_is_neutral() -> None:
+    async def seek(query: str, max_results: int):
+        raise WebEvidenceUnavailable("offline")
+
+    report = asyncio.run(collect_web_evidence(["x"], seek, provider="offline"))
+    md = render_web_evidence(report)
+    assert "**neutral**" in md
+    assert "available=`False`" in md
