@@ -483,6 +483,7 @@ def build_extraction_fingerprint(
     graph_version: str,
     prompt_version: str,
     schema_version: str,
+    normalizer_version: str,
     extractor_version: str,
 ) -> str:
     """Build the stable cache key shared by production and dataset extraction."""
@@ -497,6 +498,7 @@ def build_extraction_fingerprint(
             graph_version,
             prompt_version,
             schema_version,
+            normalizer_version,
             extractor_version,
         )
     ).encode("utf-8")

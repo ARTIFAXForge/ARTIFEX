@@ -1,7 +1,7 @@
 """add discovery import review batches
 
-Revision ID: 20260824_0060
-Revises: 20260824_0059
+Revision ID: 20260824_0063
+Revises: 20260824_0062
 Create Date: 2026-08-24
 """
 
@@ -10,9 +10,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-
-revision: str = "20260824_0060"
-down_revision: str | None = "20260824_0059"
+revision: str = "20260824_0063"
+down_revision: str | None = "20260824_0062"
 branch_labels: str | None = None
 depends_on: str | None = None
 

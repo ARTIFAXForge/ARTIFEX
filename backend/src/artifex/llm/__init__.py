@@ -7,6 +7,7 @@ from artifex.llm.embeddings import (
 from artifex.llm.model import (
     LLMBackend,
     LLM_AGENT_COMPONENT,
+    LLM_EVOLUTION_COMPONENT,
     LLM_JOB_COMPONENT,
     LLM_RESUME_COMPONENT,
     ModelReasoningProfile,
@@ -37,6 +38,7 @@ from artifex.llm.runtime import (
 __all__ = [
     "LLMCapacityLimiter",
     "LLM_AGENT_COMPONENT",
+    "LLM_EVOLUTION_COMPONENT",
     "LLM_JOB_COMPONENT",
     "LLM_RESUME_COMPONENT",
     "EmbeddingError",

@@ -14,17 +14,13 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
-from artifex.api.schemas.evolution import TimeWindow
 from artifex.core.settings import Settings
-from artifex.evolution.errors import JobEvolutionApprovalConflictError
-from artifex.evolution.service import JobEvolutionService
 from artifex.models import Base
 from artifex.models.base import (
     DEFAULT_ORGANIZATION_ID,
     DEFAULT_WORKSPACE_ID,
 )
 from artifex.models.data_source import DataSource
-from artifex.models.evolution import JobEvolutionRun
 from artifex.models.extraction import Evidence, ExtractionRun
 from artifex.models.identity import Organization, Workspace
 from artifex.models.import_task import CleanedJobPosting
@@ -282,7 +278,7 @@ async def _seed_timeline(engine: AsyncEngine, schema: str) -> None:
         await session.commit()
 
 
-def test_postgres_analysis_and_concurrent_approval_are_idempotent() -> None:
+def test_postgres_legacy_approval_cannot_mutate_job_version() -> None:
     async def _run() -> None:
         async with _isolated_postgres() as (engine, schema):
             await _seed_timeline(engine, schema)
@@ -293,228 +289,17 @@ def test_postgres_analysis_and_concurrent_approval_are_idempotent() -> None:
 
             async with factory() as session:
                 await _set_search_path(session, schema)
-                service = JobEvolutionService(
-                    JobEvolutionRepository(session),
-                    session,
-                )
-                run = await service.analyze(
-                    job_id="job_evolution_test",
-                    baseline_window=TimeWindow(
-                        start=BASELINE_START,
-                        end=BASELINE_END,
-                    ),
-                    current_window=TimeWindow(
-                        start=CURRENT_START,
-                        end=CURRENT_END,
-                    ),
-                    source_ids=["src_evolution_test"],
-                    min_confidence=0.75,
-                )
-                await session.commit()
-
-            assert run.baseline_posting_count == 30
-            assert run.current_posting_count == 30
-            assert run.base_job_version == 60
-            assert run.status == "needs_review"
-            assert run.readiness["ready"] is True
-            assert run.skills_evaluated == 4
-            assert all(
-                change.skill_id != "skill_python_programming" for change in run.changes
-            )
-            added = next(
-                change for change in run.changes if change.skill_id == "skill_new"
-            )
-            assert added.change_type == "added"
-            assert len(added.source_posting_ids) == 20
-            assert len(added.evidence_ids) == 20
-
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                replayed = await JobEvolutionService(
-                    JobEvolutionRepository(session),
-                    session,
-                ).analyze(
-                    job_id="job_evolution_test",
-                    baseline_window=TimeWindow(
-                        start=BASELINE_START,
-                        end=BASELINE_END,
-                    ),
-                    current_window=TimeWindow(
-                        start=CURRENT_START,
-                        end=CURRENT_END,
-                    ),
-                    source_ids=["src_evolution_test"],
-                    min_confidence=0.75,
-                )
-                await session.rollback()
-            assert replayed.evolution_id == run.evolution_id
-
-            approved_ids = [change.change_id for change in run.changes]
-
-            # 同一市场快照上的另一份运行必须被岗位头版本栅栏保护。
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                stale_run = await JobEvolutionService(
-                    JobEvolutionRepository(session),
-                    session,
-                ).analyze(
-                    job_id="job_evolution_test",
-                    baseline_window=TimeWindow(
-                        start=BASELINE_START,
-                        end=BASELINE_END,
-                    ),
-                    current_window=TimeWindow(
-                        start=CURRENT_START,
-                        end=CURRENT_END,
-                    ),
-                    source_ids=["src_evolution_test"],
-                    min_confidence=0.77,
-                )
-                await session.commit()
-            stale_approved_ids = [change.change_id for change in stale_run.changes]
-
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                legacy_like_run = await JobEvolutionService(
-                    JobEvolutionRepository(session),
-                    session,
-                ).analyze(
-                    job_id="job_evolution_test",
-                    baseline_window=TimeWindow(
-                        start=BASELINE_START,
-                        end=BASELINE_END,
-                    ),
-                    current_window=TimeWindow(
-                        start=CURRENT_START,
-                        end=CURRENT_END,
-                    ),
-                    source_ids=["src_evolution_test"],
-                    min_confidence=0.78,
-                )
-                persisted_legacy_like = await session.scalar(
-                    select(JobEvolutionRun).where(
-                        JobEvolutionRun.evolution_id == legacy_like_run.evolution_id
-                    )
-                )
-                assert persisted_legacy_like is not None
-                persisted_legacy_like.analysis_version = "job-evolution/1.0"
-                persisted_legacy_like.readiness = {
-                    **persisted_legacy_like.readiness,
-                    "ready": False,
-                    "reason_codes": ["legacy_run_missing_readiness"],
-                }
-                await session.commit()
-
-            async with factory() as session:
-                await _set_search_path(session, schema)
                 with pytest.raises(
-                    JobEvolutionApprovalConflictError,
-                    match="未通过数据就绪度",
+                    RuntimeError,
+                    match="legacy evolution approval is disabled",
                 ):
-                    await JobEvolutionService(
-                        JobEvolutionRepository(session),
-                        session,
-                    ).approve(
+                    await JobEvolutionRepository(session).approve(
                         job_id="job_evolution_test",
-                        evolution_id=legacy_like_run.evolution_id,
+                        evolution_id="evol_legacy",
                         reviewer="integration-reviewer",
-                        approved_change_ids=[
-                            change.change_id for change in legacy_like_run.changes
-                        ],
+                        approved_change_ids=["change_legacy"],
                         rejected_change_ids=[],
-                        review_note="must not apply legacy run",
-                    )
-                await session.rollback()
-
-            # 全量拒绝必须只完成审计，不得制造一个内容相同的新岗位版本。
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                rejected_run = await JobEvolutionService(
-                    JobEvolutionRepository(session),
-                    session,
-                ).analyze(
-                    job_id="job_evolution_test",
-                    baseline_window=TimeWindow(
-                        start=BASELINE_START,
-                        end=BASELINE_END,
-                    ),
-                    current_window=TimeWindow(
-                        start=CURRENT_START,
-                        end=CURRENT_END,
-                    ),
-                    source_ids=["src_evolution_test"],
-                    min_confidence=0.76,
-                )
-                rejection = await JobEvolutionService(
-                    JobEvolutionRepository(session),
-                    session,
-                ).approve(
-                    job_id="job_evolution_test",
-                    evolution_id=rejected_run.evolution_id,
-                    reviewer="integration-reviewer",
-                    approved_change_ids=[],
-                    rejected_change_ids=[
-                        change.change_id for change in rejected_run.changes
-                    ],
-                    review_note="reject all",
-                )
-                await session.commit()
-            assert rejection.status == "rejected"
-            assert rejection.applied_job_version is None
-
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                version_61_before_approval = await session.scalar(
-                    select(func.count())
-                    .select_from(JobVersion)
-                    .where(
-                        JobVersion.job_id == "job_evolution_test",
-                        JobVersion.version == 61,
-                    )
-                )
-            assert version_61_before_approval == 0
-
-            async def _approve() -> object:
-                async with factory() as session:
-                    await _set_search_path(session, schema)
-                    result = await JobEvolutionService(
-                        JobEvolutionRepository(session),
-                        session,
-                    ).approve(
-                        job_id="job_evolution_test",
-                        evolution_id=run.evolution_id,
-                        reviewer="integration-reviewer",
-                        approved_change_ids=approved_ids,
-                        rejected_change_ids=[],
-                        review_note="approved",
-                    )
-                    await session.commit()
-                    return result
-
-            first, second = await asyncio.gather(_approve(), _approve())
-            results = (first, second)
-            assert {result.applied_job_version for result in results} == {61}
-            assert sorted(result.idempotent_replay for result in results) == [
-                False,
-                True,
-            ]
-
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                with pytest.raises(
-                    JobEvolutionApprovalConflictError,
-                    match="岗位头版本已变化",
-                ):
-                    await JobEvolutionService(
-                        JobEvolutionRepository(session),
-                        session,
-                    ).approve(
-                        job_id="job_evolution_test",
-                        evolution_id=stale_run.evolution_id,
-                        reviewer="integration-reviewer",
-                        approved_change_ids=stale_approved_ids,
-                        rejected_change_ids=[],
-                        review_note="stale approval",
+                        review_note="must not mutate JobVersion",
                     )
                 await session.rollback()
 
@@ -523,10 +308,7 @@ def test_postgres_analysis_and_concurrent_approval_are_idempotent() -> None:
                 job = await session.scalar(
                     select(Job).where(Job.job_id == "job_evolution_test")
                 )
-                assert job is not None
-                assert job.current_version == 61
-                assert job.published_version == 61
-                version_count = await session.scalar(
+                version_61_count = await session.scalar(
                     select(func.count())
                     .select_from(JobVersion)
                     .where(
@@ -534,41 +316,6 @@ def test_postgres_analysis_and_concurrent_approval_are_idempotent() -> None:
                         JobVersion.version == 61,
                     )
                 )
-                assert version_count == 1
-                published_version = await session.scalar(
-                    select(JobVersion).where(
-                        JobVersion.job_id == "job_evolution_test",
-                        JobVersion.version == 61,
-                    )
-                )
-                assert published_version is not None
-                assert published_version.review_status == "published"
-                new_skill_relation = await session.scalar(
-                    select(JobVersionSkill).where(
-                        JobVersionSkill.job_version_id
-                        == published_version.job_version_id,
-                        JobVersionSkill.skill_id == "skill_new",
-                    )
-                )
-                assert new_skill_relation is not None
-                new_skill_evidence_count = await session.scalar(
-                    select(func.count())
-                    .select_from(JobSkillEvidence)
-                    .where(
-                        JobSkillEvidence.job_version_skill_id
-                        == new_skill_relation.job_version_skill_id
-                    )
-                )
-                assert new_skill_evidence_count == 20
-                new_version_source_count = await session.scalar(
-                    select(func.count())
-                    .select_from(JobVersionSource)
-                    .where(
-                        JobVersionSource.job_version_id
-                        == published_version.job_version_id
-                    )
-                )
-                assert new_version_source_count == 21
                 outbox_count = await session.scalar(
                     select(func.count())
                     .select_from(OutboxEvent)
@@ -577,33 +324,11 @@ def test_postgres_analysis_and_concurrent_approval_are_idempotent() -> None:
                         OutboxEvent.aggregate_id == "job_evolution_test",
                     )
                 )
-                assert outbox_count == 1
-                persisted_run = await session.scalar(
-                    select(JobEvolutionRun).where(
-                        JobEvolutionRun.evolution_id == run.evolution_id
-                    )
-                )
-                assert persisted_run is not None
-                assert persisted_run.status == "approved"
-                assert persisted_run.applied_job_version == 61
 
-            async with factory() as session:
-                await _set_search_path(session, schema)
-                with pytest.raises(
-                    JobEvolutionApprovalConflictError,
-                    match="另一份审批请求",
-                ):
-                    await JobEvolutionService(
-                        JobEvolutionRepository(session),
-                        session,
-                    ).approve(
-                        job_id="job_evolution_test",
-                        evolution_id=run.evolution_id,
-                        reviewer="integration-reviewer",
-                        approved_change_ids=[],
-                        rejected_change_ids=approved_ids,
-                        review_note="rejected",
-                    )
-                await session.rollback()
+            assert job is not None
+            assert job.current_version == 60
+            assert job.published_version == 60
+            assert version_61_count == 0
+            assert outbox_count == 0
 
     asyncio.run(_run())

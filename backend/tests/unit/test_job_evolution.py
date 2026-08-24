@@ -277,241 +277,26 @@ def test_note_text_mentions_type_for_changed_skills() -> None:
             assert labels[change.change_type] in change.note
 
 
-# —— 服务编排层：analyze -> latest -> approve（DB-free，用假仓储驱动) ——
-
-from datetime import date  # noqa: E402
-from dataclasses import replace  # noqa: E402
-
-import asyncio  # noqa: E402
-
-from artifex.api.schemas.evolution import TimeWindow  # noqa: E402
-from artifex.evolution.service import JobEvolutionService  # noqa: E402
-from artifex.evolution.errors import JobEvolutionNotReadyError  # noqa: E402
-from artifex.evolution.service_types import (  # noqa: E402
-    EvolutionApprovalResult,
-    EvolutionReadiness,
-    ExtractionCohort,
-    JobSkillWindowRecord,
-    WindowDiagnostics,
-)
+# —— 安全边界：旧审批入口不得改写 JobVersion ——
 
 
-class _FakeEvolutionRepository:
-    def __init__(self, window: JobSkillWindowRecord) -> None:
-        self.window = window
-        self.latest = None
-        self.saved_runs: list = []
-        self.approve_returns = EvolutionApprovalResult(
-            status="approved",
-            applied_job_version=7,
+def test_legacy_approval_cannot_mutate_job_versions() -> None:
+    import asyncio
+
+    import pytest
+
+    from artifex.storage.postgres.evolution import JobEvolutionRepository
+
+    repository = JobEvolutionRepository(object())  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="legacy evolution approval is disabled"):
+        asyncio.run(
+            repository.approve(
+                job_id="job_1",
+                evolution_id="evol_1",
+                reviewer="reviewer",
+                approved_change_ids=["change_1"],
+                rejected_change_ids=[],
+                review_note=None,
+            )
         )
-
-    async def lock_job(self, job_id: str) -> int | None:
-        return 6 if job_id == "j1" else None
-
-    async def read_windows(self, **kwargs) -> JobSkillWindowRecord | None:
-        return self.window
-
-    def to_timeline(self, window: JobSkillWindowRecord) -> JobSkillTimeline:
-        return JobSkillTimeline(
-            job_id=window.job_id,
-            job_version_id=window.job_id,
-            name=window.name,
-            field=window.field,
-            early_skills=tuple(
-                SkillShare(
-                    skill_id=sid,
-                    name=window.skill_names.get(sid, sid),
-                    posting_count=count,
-                    window_total=window.baseline_total,
-                )
-                for sid, count in sorted(window.baseline_counts.items())
-            ),
-            recent_skills=tuple(
-                SkillShare(
-                    skill_id=sid,
-                    name=window.skill_names.get(sid, sid),
-                    posting_count=count,
-                    window_total=window.current_total,
-                )
-                for sid, count in sorted(window.current_counts.items())
-            ),
-        )
-
-    async def add_run(self, record) -> None:
-        self.saved_runs.append(record)
-        self.latest = record
-
-    async def flush(self) -> None:
-        return None
-
-    async def get_latest_run(self, *, job_id: str):
-        return self.latest
-
-    async def get_run_by_input_digest(self, **kwargs):
-        return None
-
-    async def get_job_info(self, job_id: str):
-        return ("Java开发工程师", "IT") if job_id == "j1" else None
-
-    async def approve(self, **kwargs) -> EvolutionApprovalResult:
-        return self.approve_returns
-
-
-def _window(
-    *,
-    baseline_counts: dict[str, int],
-    current_counts: dict[str, int],
-    baseline_total: int,
-    current_total: int,
-) -> JobSkillWindowRecord:
-    skill_names = {sid: sid for sid in set(baseline_counts) | set(current_counts)}
-    cohort = ExtractionCohort("model", "prompt", "schema", "normalizer")
-    baseline_diagnostics = WindowDiagnostics(
-        raw_posting_count=baseline_total,
-        deduplicated_posting_count=baseline_total,
-        selected_posting_count=baseline_total,
-        grounded_posting_count=baseline_total,
-    )
-    current_diagnostics = WindowDiagnostics(
-        raw_posting_count=current_total,
-        deduplicated_posting_count=current_total,
-        selected_posting_count=current_total,
-        grounded_posting_count=current_total,
-    )
-    return JobSkillWindowRecord(
-        job_id="j1",
-        name="Java开发工程师",
-        field="IT",
-        baseline_counts=baseline_counts,
-        baseline_total=baseline_total,
-        current_counts=current_counts,
-        current_total=current_total,
-        skill_names=skill_names,
-        baseline_evidence_ids={sid: [f"e_b_{sid}"] for sid in baseline_counts},
-        current_evidence_ids={sid: [f"e_c_{sid}"] for sid in current_counts},
-        baseline_source_posting_ids={sid: [f"raw_b_{sid}"] for sid in baseline_counts},
-        current_source_posting_ids={sid: [f"raw_c_{sid}"] for sid in current_counts},
-        readiness=EvolutionReadiness(
-            ready=True,
-            reason_codes=(),
-            selected_cohort=cohort,
-            baseline=baseline_diagnostics,
-            current=current_diagnostics,
-            linked_posting_count=baseline_total + current_total,
-            missing_published_at_count=0,
-        ),
-    )
-
-
-class _FakeSession:
-    info = {"artifex_workspace_id": "ws_1"}
-
-
-def _service(
-    window: JobSkillWindowRecord,
-) -> tuple[JobEvolutionService, _FakeEvolutionRepository]:
-    repo = _FakeEvolutionRepository(window)
-    service = JobEvolutionService(repo, _FakeSession())
-    return service, repo
-
-
-def test_service_analyze_maps_contract_change_with_source_and_confidence() -> None:
-    window = _window(
-        baseline_counts={"s_base": 100, "s_new": 0},
-        current_counts={"s_base": 110, "s_new": 160},
-        baseline_total=200,
-        current_total=200,
-    )
-    service, repo = _service(window)
-
-    async def _run():
-        return await service.analyze(
-            job_id="j1",
-            baseline_window=TimeWindow(start=date(2026, 3, 1), end=date(2026, 4, 30)),
-            current_window=TimeWindow(start=date(2026, 5, 1), end=date(2026, 7, 9)),
-            source_ids=[],
-            min_confidence=0.75,
-        )
-
-    result = asyncio.run(_run())
-    assert result is not None
-    assert result.evolution_id.startswith("evol_")
-    assert repo.saved_runs and repo.saved_runs[0].job_id == "j1"
-    run = repo.saved_runs[0]
-    assert run.base_job_version == 6
-    assert run.status == "needs_review"
-    assert run.change_count >= 1
-    by_skill = {c.skill_id: c for c in run.changes}
-    added = by_skill.get("s_new")
-    assert added is not None and added.change_type == "added"
-    assert added.evidence_ids == ("e_c_s_new",)
-    assert added.source_posting_ids == ("raw_c_s_new",)
-    assert 0 <= float(added.confidence) <= 1
-    assert float(added.confidence) > 0.9
-    assert "新增技能" in added.summary or "s_new" in added.summary
-
-
-def test_service_approve_returns_applied_version() -> None:
-    service, _repo = _service(
-        _window(
-            baseline_counts={"s_base": 100},
-            current_counts={"s_base": 110},
-            baseline_total=200,
-            current_total=200,
-        )
-    )
-
-    async def _run():
-        return await service.approve(
-            job_id="j1",
-            evolution_id="evol_x",
-            reviewer="reviewer_a",
-            approved_change_ids=["evc_1"],
-            rejected_change_ids=[],
-            review_note="ok",
-        )
-
-    result = asyncio.run(_run())
-    assert result.applied_job_version == 7
-    assert result.status == "approved"
-
-
-def test_service_rejects_not_ready_window_without_persisting() -> None:
-    window = _window(
-        baseline_counts={"s_base": 1},
-        current_counts={"s_base": 1},
-        baseline_total=1,
-        current_total=1,
-    )
-    assert window.readiness is not None
-    window = replace(
-        window,
-        readiness=EvolutionReadiness(
-            ready=False,
-            reason_codes=("baseline_sample_too_small",),
-            selected_cohort=window.readiness.selected_cohort,
-            baseline=window.readiness.baseline,
-            current=window.readiness.current,
-            linked_posting_count=2,
-            missing_published_at_count=0,
-        ),
-    )
-    service, repo = _service(window)
-
-    async def _run() -> None:
-        await service.analyze(
-            job_id="j1",
-            baseline_window=TimeWindow(start=date(2026, 3, 1), end=date(2026, 3, 31)),
-            current_window=TimeWindow(start=date(2026, 4, 1), end=date(2026, 4, 30)),
-            source_ids=[],
-            min_confidence=0.75,
-        )
-
-    try:
-        asyncio.run(_run())
-    except JobEvolutionNotReadyError as error:
-        assert error.readiness.reason_codes == ("baseline_sample_too_small",)
-    else:
-        raise AssertionError("expected JobEvolutionNotReadyError")
-    assert repo.saved_runs == []

@@ -58,6 +58,7 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.storage.postgres.import_tasks import (
+    ImportReprocessablePosting,
     ImportRerunItem,
     ImportTaskItemRecord,
     ImportTaskRepository,
@@ -332,6 +333,39 @@ def test_service_refuses_to_stage_unapproved_discovery_candidate() -> None:
         )
 
     repository.add_raw_postings.assert_not_called()
+
+
+def test_service_reprocesses_exactly_one_existing_raw_posting() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get_reprocessable_posting = AsyncMock(
+        return_value=ImportReprocessablePosting(
+            raw_posting_id="raw_job_existing",
+            source_id="src_existing",
+            external_id="external_existing",
+        )
+    )
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        ImportService(
+            repository,
+            session,
+            JobPostingCleaner(),
+        ).reprocess_raw_posting_in_transaction(
+            "raw_job_existing",
+            reason="target cohort",
+        )
+    )
+
+    assert result.accepted_count == 1
+    task = repository.add_task.call_args.args[0]
+    item = repository.add_task_items.call_args.args[0][0]
+    assert task.source_id == "src_existing"
+    assert item.raw_posting_id == "raw_job_existing"
+    assert item.external_id == "external_existing"
+    assert item.status == ImportItemStatus.ACCEPTED.value
+    assert repository.flush.await_count == 2
 
 
 def test_service_rejects_duplicate_cleaned_content_without_reprocessing() -> None:

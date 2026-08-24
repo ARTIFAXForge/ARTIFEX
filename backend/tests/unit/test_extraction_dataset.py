@@ -31,6 +31,7 @@ from artifex.evaluation.dataset_builder import DatasetBuilder
 from artifex.evaluation.dataset_io import load_json_records, read_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord, ValidationReport
 from artifex.extraction import (
+    NORMALIZER_VERSION,
     JobExtractionOutcome,
     JobExtractionResult,
     build_extraction_fingerprint,
@@ -282,6 +283,7 @@ def test_builder_uses_full_runtime_identity_for_history_lookup(tmp_path: Path) -
             graph_version=extractor.graph_version,
             prompt_version=extractor.prompt_version,
             schema_version=extractor.schema_version,
+            normalizer_version=NORMALIZER_VERSION,
             extractor_version=extractor.extractor_version,
         )
     ]

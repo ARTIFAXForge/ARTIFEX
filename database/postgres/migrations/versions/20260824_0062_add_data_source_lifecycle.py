@@ -1,7 +1,7 @@
 """add data source update and lifecycle persistence
 
-Revision ID: 20260824_0059
-Revises: 5cc2f6fc2da3
+Revision ID: 20260824_0062
+Revises: 20260824_0061
 Create Date: 2026-08-24
 """
 
@@ -10,9 +10,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-
-revision: str = "20260824_0059"
-down_revision: str | None = "5cc2f6fc2da3"
+revision: str = "20260824_0062"
+down_revision: str | None = "20260824_0061"
 branch_labels: str | None = None
 depends_on: str | None = None
 

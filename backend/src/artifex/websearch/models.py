@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import ipaddress
 from typing import Literal, Protocol
@@ -79,6 +79,7 @@ class ProviderSearchOutput:
     results: tuple[SearchHit, ...]
     truncated: bool = False
     notice: str | None = None
+    metadata: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +91,7 @@ class SearchResponse:
     provider: str
     truncated: bool = False
     notice: str | None = None
+    metadata: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

@@ -727,6 +727,8 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/jobs/{job_id}/archive",
         "/api/v1/jobs/{job_id}/evolution/analyze",
         "/api/v1/jobs/{job_id}/evolution/latest",
+        "/api/v1/jobs/{job_id}/evolution/profile",
+        "/api/v1/jobs/{job_id}/evolution/supplements/{supplement_run_id}",
         "/api/v1/jobs/{job_id}/evolution/{evolution_id}/approve",
         "/api/v1/jobs/{job_id}/extraction",
         "/api/v1/jobs/{job_id}/extraction/evidence",

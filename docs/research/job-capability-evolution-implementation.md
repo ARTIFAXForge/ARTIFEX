@@ -1,256 +1,327 @@
-# 既有岗位能力动态更新：实现、评测与上线边界
+# 既有岗位能力演化 v2 · 实现与验收说明
 
-> 状态：`job-evolution/1.2` 已形成同步分析、显式就绪度、人工审批、岗位版本发布和
-> Outbox 通知的可验证闭环。检测器本身达到离线质量门槛；当前开发库缺少真实发布日期和
-> 同岗位跨期样本，因此**不能**用现有数据宣称市场岗位能力发生了变化，服务会 fail closed。
+> 状态：2026-08-24 已在独立 worktree 实现确定性主链、同 cohort 库内回放和叶子岗 WebSearch 补齐链路。
+> 真实老岗位的历史窗与当前窗已补到同一抽取 cohort；当前仍不宣称达到效果层生产标准，因为
+> 两窗有效样本、企业数和来源数仍未达到画像发布门槛。指定模型曾出现共享上游 429，持久化重试已验证可恢复。
+> 核心边界：复用现有 Skill 抽取结果，但不修改抽取 Prompt、Skill、Evidence、
+> `JobVersion` 或 `JobVersionSkill`。岗位能力画像是独立、可追溯、不可变的发布快照。
 
-## 1. 产品结论
+## 一、最终技术路线
 
-这项能力分成两个问题，必须分别验收：
+主链采用“确定性统计分析 → 候选评审 → 独立画像发布”：
 
-1. 给定可信的两个岗位技能计数窗口，变化检测是否准确；
-2. 数据库中的 JD 是否真的构成可比较的两个市场时间窗口。
+1. 从成功且已审核的 extraction cohort 读取 JD、岗位归类和既有 Skill/Evidence；
+2. 叶子岗按 `normalized_name + field + level` 聚合同一逻辑岗位的全部独立 JD，而不是把
+   `source_posting` 生成的每个 Job ID 当作不同岗位；只有父岗才按显式子岗位关系聚合；
+3. 以原始 JD 为分母，零 Skill JD 也保留；
+4. 按内容哈希去重，叠加来源、岗位置信度、Skill 置信度、时间衰减和企业权重上限；
+5. 同时计算 30/90/180/365 天需求率、企业/来源支持数和有效样本量；
+6. 当叶子岗任一窗口未达到统计门槛时，异步 WebSearch 只负责发现真实 JD URL；页面必须经
+   受限抓取、现有 Import/Extraction、岗位归类复核和内容去重后，才可成为新的统计观测；
+7. 使用迟滞、连续窗口、BH-FDR、多来源和多企业门槛形成候选；
+8. 泛化词只作为 `context_only` 观测，不能直接进入画像；明确技术锚点可形成受限派生能力；
+9. 父岗位只从显式叶子子岗位合成，并做岗位构成分解，子岗位增长默认不得上卷；
+10. 人工审批完整划分候选，发布新的 `RoleCapabilityProfileVersion` 快照；
+11. PostgreSQL 是当前事实源。v2 不生成尚无消费者的 Neo4j Outbox 事件；图谱批量投影留到
+   projector 与幂等测试同时落地时再启用。
 
-第一项已达到门槛：固定种子合成运营 Gold 共 10,250 个技能判断，优化检测器 Precision
-0.9918、Recall 0.9781、F1 0.9849、稳定技能误报率 0.0027。第二项当前不满足：开发库
-181 条原始 JD 全部缺失 `published_at`，只有 91 份唯一内容，每个岗位版本只关联 1 条来源。
-因此当前库可以用于抽取稳定性回放，不能用于真实市场时序结论。
+旧版“审批后创建新 `JobVersion` 并改写岗位技能”的入口已永久抛错。这样能力演化不能反向污染
+Skill 抽取层或传统岗位定义。
 
-可用性判断：
+## 二、正确的数据归因
 
-- **检测与审批代码可用**：质量门槛、迁移、并发审批和性能验收均通过；
-- **当前数据不可直接出市场更新结论**：请求会返回 `409 EVOLUTION_NOT_READY` 及逐层诊断；
-- **补齐数据后可灰度**：每窗至少 30 份去重 JD、统一抽取 cohort、发布日期覆盖、证据覆盖和
-  来源构成同时过门槛，且每条变化仍需人工审批。
+仓储入口：`backend/src/artifex/storage/postgres/role_capability.py`。
 
-## 2. API 闭环
-
-静态契约位于 `contracts/api/openapi.yaml`，运行时模型位于
-`backend/src/artifex/api/schemas/evolution.py`。
-
-| 端点 | 成功语义 | 主要失败语义 |
-| --- | --- | --- |
-| `POST /jobs/{job_id}/evolution/analyze` | `200`，同步、确定性地返回本次分析 | `404 JOB_NOT_FOUND`；`409 EVOLUTION_NOT_READY` |
-| `GET /jobs/{job_id}/evolution/latest` | `200`，返回最新已落库分析 | 岗位不存在或尚无运行均为可区分的 `404` |
-| `POST /jobs/{job_id}/evolution/{evolution_id}/approve` | `200`，返回审批状态、应用版本和是否为幂等重放 | `404`；`409 EVOLUTION_APPROVAL_CONFLICT` |
-
-旧实现把同步数据库代码包装成 `202 task_id`，但没有 Worker 消费该任务；现在删除了虚假异步语义。
-未就绪不会写入一个“空成功”运行，查询不到结果也不会伪造空对象。
-
-状态机为：
+Skill 必须经过以下精确链路归属到同一次抽取：
 
 ```text
-analyze ──无变化──> no_change
-   │
-   └─有变化──> needs_review ──至少通过一条──> approved + 新 published JobVersion
-                              └─全部拒绝────> rejected，不生成新版本
+ExtractionRun
+  -> JobVersion / Job
+  -> RawJobPosting / DataSource
+  -> JobVersionSkill
+  -> JobSkillEvidence
+  -> Evidence(extraction_id + raw_posting_id 均与该 Run 一致)
 ```
 
-## 3. 统计输入口径与就绪度
+不能把一个 `JobVersion` 的全部 Skill 与全部原帖做笛卡尔组合。没有 Skill Evidence 的成功抽取仍会
+生成 `PostingObservation(skills=())`，因此分母不会只剩“抽出了 Skill 的 JD”。
 
-数据库仓储只读取事实行；纯策略集中在
-`backend/src/artifex/evolution/windowing.py`，便于离线回放和性能基准。
+跨窗口只选择同时存在于基准窗与当前窗的同一 cohort：
 
-### 3.1 窗口与归因
+```text
+model_name + prompt_version + schema_version + normalizer_version
+```
 
-- 自然日请求转换为半开 datetime 区间 `[start 00:00, end+1 day 00:00)`，不对索引列做
-  `date()` 强转；
-- 只纳入 `published/approved` 岗位版本；
-- 成功抽取必须同时匹配 `raw_posting_id + job_version_id`，同一组合只取最新完成运行；
-- 两窗只能使用同一个 extraction cohort：`model_name + prompt_version + schema_version +
-  normalizer_version`；
-- cohort 内按 `content_hash` 去重，重复导入不会扩大分母或显著性；
-- 技能分子只由 `JobVersionSkill -> JobSkillEvidence -> Evidence.raw_posting_id` 归因，不能再把
-  一个版本的全部技能笛卡尔积到全部来源；
-- 分母独立来自所选去重 JD，零技能 JD 仍保留在分母；
-- `evidence_ids` 是真实 `Evidence` 主键，`source_posting_ids` 才是原始 JD 主键，两者不混用。
+normalizer 未版本化、cohort 覆盖不足、`published_at` 覆盖不足、来源结构漂移、有效样本/企业/来源不足时，
+分析仍可落库供诊断，但 `ready=false` 且所有候选不可发布。
 
-### 3.2 技能实体归一
+## 三、防污染规则
 
-顺序如下：
+### 3.1 泛化词
 
-1. 跟随已审核 `merged_into_skill_id` 链；
-2. 使用已登记 `SkillAlias`；
-3. 仅当去包装后的基础概念已在当前 Workspace 目录中存在时，应用保守确定性别名。
+`AI / 人工智能 / 大模型 / 大数据 / 云计算 / 数字化 / 智能化` 默认是泛化语境，不是岗位能力。
+即使出现率快速上涨，也固定为：
 
-`extraction-normalizer/1.1` 新增的包装词规则包括 `Python编程 → Python`、`PMP认证 → PMP`、
-`5Why分析 → 5Why`、`机械工程专业知识 → 机械工程`。它不做模糊相似度合并，
-`面向对象编程`、`Python数据分析`、`行业知识`、`学习能力` 等保持不变。抽取器版本同步提升为
-`llm-job-extractor/1.5.0`，Import Worker 不再硬编码旧 normalizer 版本，因此缓存指纹和 cohort
-都能区分新旧语义。
+```text
+requirement_level = excluded
+scope = context_only
+publishable = false
+```
 
-真实目录中 1,054 个未归档技能产生 34 组包装词碰撞、涉及 68 个技能；完整候选组保存在真实
-回放 JSON 中供复核。没有采用通用去后缀或字符串相似度自动合并，因为真实样本存在
-`PCB设计` 同时接近 `PCB布局设计` 和 `PCB堆叠设计` 这类一对多歧义。
+只有运维相关叶子岗位同时出现专属技术锚点（如 vLLM/CUDA）和运维锚点
+（如 Kubernetes/Prometheus），且企业支持、语境得分、分差和动作证据达到门槛时，才可派生受限能力
+`AI模型服务部署与运维`；原始 `AI` Skill 仍不发布。
 
-### 3.3 Fail-closed 门槛
+### 3.2 父岗位
 
-一次分析必须同时满足：
+存在显式 `RoleTaxonomyRelation(parent -> child)` 时，直接映射到粗粒度父岗位的 JD 不参与父岗位画像。
+父岗位按叶子岗位分别统计后执行 shift-share 分解：
 
-| 门槛 | 默认值 | 拒绝原因 |
-| --- | ---: | --- |
-| 基准窗去重且选中 cohort 的 JD | ≥ 30 | `baseline_sample_too_small` |
-| 当前窗去重且选中 cohort 的 JD | ≥ 30 | `current_sample_too_small` |
-| 两窗存在共同 extraction cohort | 必须 | `no_common_extraction_cohort` |
-| normalizer 有版本 | 必须 | `unversioned_normalizer` |
-| 选中 cohort / 窗口唯一内容 | 两窗均 ≥ 80% | `*_cohort_coverage_low` |
-| 至少有一条技能 Evidence 的选中 JD | 两窗均 ≥ 80% | `*_grounded_share_low` |
-| 所有关联 JD 的 `published_at` 覆盖 | ≥ 90% | `published_at_coverage_low` |
-| 两窗来源占比分布直方图交集 | ≥ 80% | `source_mix_shift_high` |
+```text
+总变化 = 岗位内变化 + 岗位构成变化 + 交互项
+```
 
-来源构成重合度定义为 `Σ min(p_baseline(source), p_current(source))`。它拦截“基准窗来自来源 A、
-当前窗换成来源 B”造成的伪趋势。响应会同时给出原始数、内容去重数、选中数、重复数、缺抽取数、
-证据覆盖、cohort 分布、来源分布和发布日期覆盖，便于补数而不是猜原因。
+至少满足子岗位覆盖、单一子岗位贡献上限和构成效应占比上限，才得到
+`scope=parent_generalized`。否则只产生 `child_specialization` 事件，不能发布到父岗位。
 
-## 4. 变化检测算法
+### 3.3 稳定性与显著性
 
-`backend/src/artifex/evolution/{detect,pipeline}.py` 对每个技能比较两个窗口的需求占比：
+- 画像等级进入：连续 2/2/3 个窗口达到 Optional/Common/Core 门槛；
+- 画像等级退出：连续 3 个窗口低于对应退出门槛；
+- 趋势：最小需求率、百分点变化、增长倍数和连续方向共同约束；
+- 多技能变化：使用 Benjamini-Hochberg FDR；未通过校正的波动不得晋升、降级或改变趋势；
+- `confidence` 表示画像项证据强度；`change_confidence/change_p_value/change_significant`
+  单独表示时间变化显著性，稳定但证据充分的画像项不再错误显示为置信度 0。
 
-`z = (p_current - p_baseline) / sqrt(p_pool(1-p_pool)(1/n_baseline + 1/n_current))`
+## 四、LLM 的隔离边界
 
-`job-evolution/1.2` 的检测策略沿用已验证的 guarded-1.1 统计守卫，并加入上述实体归一与输入门禁：
+LLM 不在统计和发布主决策链。`EvolutionContextClassifier` 只处理规则标记的低频歧义事件，输出固定
+JSON Schema，只能：
 
-- `presence_share = 0.15`，`emergence_share = 0.05`；
-- 双尾 `|z| >= 1.96`；
-- 绝对占比变化至少 10 个百分点；
-- `added/removed` 必须跨越 5% 与 15% 的 material presence 边界；
-- 同一岗位的全部技能检验使用 Benjamini-Hochberg，FDR 上限 5%；
-- `confidence = 1 - two-sided p-value`，再应用请求的 `min_confidence`。
+- 在枚举中标注语境；
+- SUPPORT / REFUTE / AMBIGUOUS；
+- 引用输入中真实存在的 Evidence ID；
+- 原样确认系统预先给定的派生能力。
 
-类型分别为 `added`、`removed`、`strengthened`、`weakened`；不满足门槛的技能保持稳定，不落一条
-待审批变化。该方法适合“两个预先定义窗口的需求占比变化”，不能识别窗口内部季节性、短暂尖峰或
-连续趋势形状。
+它不能修改需求等级、趋势、统计值、Skill、画像候选或发布状态。证据文本按不可信数据处理并做长度、
+数量和 Evidence ID 白名单限制。
 
-## 5. 幂等、并发与版本发布
+为避免影响既有 Skill 抽取，新增独立 `EVOLUTION` LLM profile：
 
-### 5.1 分析
+```dotenv
+ARTIFEX_EVOLUTION_LLM_BASE_URL=https://openrouter.ai/api/v1
+ARTIFEX_EVOLUTION_LLM_API_KEY=<仅通过密钥管理或本地环境注入>
+ARTIFEX_EVOLUTION_LLM_MODEL=stealth/ox-alpha
+ARTIFEX_EVOLUTION_LLM_TIMEOUT_SECONDS=90
+ARTIFEX_EVOLUTION_LLM_MAX_RETRIES=2
+ARTIFEX_EVOLUTION_LLM_TEMPERATURE=0
+ARTIFEX_EVOLUTION_LLM_REASONING_EFFORT=low
+```
 
-- `SELECT ... FOR UPDATE` 锁定岗位，同一岗位的分析和版本应用串行化；
-- 输入摘要包含算法版本、窗口、来源、置信度、窗口计数、证据、就绪度和所选内容哈希；
-- 输入摘要和运行记录同时固化 `base_job_version`，用于审批时的岗位头版本栅栏；
-- 数据库唯一约束为 `(workspace_id, job_id, input_digest)`；相同快照重放返回原运行。
+不要把 `/chat/completions` 写入 base URL；运行时会在 `https://openrouter.ai/api/v1` 后追加具体路径。
+密钥不得写入仓库、日志、评测报告或异常文本。
 
-### 5.2 审批
+### 4.1 WebSearch 补齐边界
 
-- 锁定 `JobEvolutionRun`；提交的 approved/rejected 集合必须互斥并完整覆盖本次全部变化；
-- 旧运行或未通过就绪度的运行不可应用；岗位头版本变化、被归档或不再指向分析时的已发布版本时
-  返回 `409`，必须重新分析；
-- 完全相同的已完成审批返回 `idempotent_replay=true`；不同重复请求返回 `409`；
-- 全部拒绝只写审计结果，不生成内容相同的新版本；
-- 至少通过一条时，从岗位当前版本克隆职责、场景、未变技能和原证据，应用新增/删除/强化/弱化；
-- 新版本直接为 `published`，同步更新 `current_version`、`published_version` 和岗位状态；
-- 变化 Evidence 与新增来源一并挂接，并写入 `job.published` Outbox 事件供下游投影。
+生产候选 provider 使用同一 `EVOLUTION` OpenRouter profile 调用
+`openrouter:web_search` server tool，模型固定为 `stealth/ox-alpha`。只读取响应中的
+`url_citation`；模型正文中的 URL 即使看起来有效也丢弃。每次搜索保存 query、目标时间窗、
+provider、响应 ID、模型、token、费用、工具调用次数、结果数和 notice；每条 citation 保存标题、
+摘要、URL、来源域名与排名。
 
-隔离 PostgreSQL 测试同时发起两份相同审批，最终只生成一个版本和一个 Outbox 事件；一份请求执行，
-另一份被识别为幂等重放。测试也覆盖全量拒绝不增版本、真实 Evidence 克隆和包装词跨 ID 归一。
+URL 后续处理复用最新主线的共享 `WebSearchService`：
 
-## 6. 数据库迁移
+1. 先固定当前 Job 抽取的 model、prompt、schema、normalizer 为 `target_cohort`，按历史窗/当前窗逐条回放库内
+   已有真实 JD；抽取指纹包含 normalizer，不能再用旧规范化结果伪装重跑成功；
+2. 库内回放仍不足时，优先使用带 SSRF、端口、重定向、响应大小、超时和域并发限制的直接 HTTP fetch；
+3. 页面不能静态解析时，最多 6 个 URL 进入现有 `Crawl4AIPageCrawler`，仍执行 robots、公开地址和
+   内容上限校验；Crawl4AI 串行浏览器锁不会被错误放大为高并发；
+4. 搜索摘要只作发现元数据。只有页面自身能给出岗位标题、公司、发布日期和至少 300 字正文时，
+   才创建低信任 `WebSearch:{domain}` 数据源并进入现有 `ImportService`；
+5. 导入后必须再次满足规范岗位名、field、level、岗位置信度、目标 cohort 和非重复内容约束；否则逐条拒绝；
+6. 429/timeout 不终止补齐，按 60/120/240 秒持久化退避；所有旧 ImportTask 及错误保存在
+   `import_attempts`，不能覆盖历史。
 
-新迁移：`database/postgres/migrations/versions/20260823_0057_harden_job_evolution.py`，单一 Alembic
-head 为 `20260823_0057`。它增加：
+查询默认每个窗口 3 条、每条最多 10 个结果，搜索并发 3、页面并发 8、每个补齐任务最多回放
+60 条库内 JD、最多处理 60 个 Web URL。
+这些是资源上限，不代表会把 60 条结果加入统计。
 
-- `base_job_version`、`analysis_version`、`input_digest`、`readiness`、`approval_digest`；
-- 运行状态 CheckConstraint 和输入摘要唯一约束；
-- 独立的 `evidence_ids`，保留原 `evidence_raw_posting_ids` 作为来源帖子；
-- `(workspace_id, published_at, source_id, content_hash)` 复合索引。
+## 五、API 与审批语义
 
-旧运行回填为 `job-evolution/1.0` 和结构完整的 `legacy_run_missing_readiness`，可查询但不能审批；
-`base_job_version` 从当时岗位头回填，新运行必须显式写算法版本和就绪度。隔离本地数据库已用真实
-旧行验证 `0056 -> 0057 -> 0056 -> 0057` 往返，`analysis_version` 无误导性 server default。
+| 端点 | 语义 |
+| --- | --- |
+| `POST /jobs/{job_id}/evolution/analyze` | 先完成确定性分析；叶子岗不足时返回 `capsup_*` 补齐任务且状态为 `pending`，否则返回 `evol_*` |
+| `GET /jobs/{job_id}/evolution/supplements/{supplement_run_id}` | 查询每次搜索、每个 URL、HTTP/Crawl4AI、导入重试、抽取归类与最终纳入决定 |
+| `GET /jobs/{job_id}/evolution/latest` | 查询诊断、事件和全部候选 |
+| `POST /jobs/{job_id}/evolution/{evolution_id}/approve` | 完整评审候选并发布独立画像快照，不创建 `JobVersion` |
+| `GET /jobs/{job_id}/evolution/profile` | 查询最新已发布的不可变画像 |
 
-## 7. 评测结果
+审批时 `approved_candidate_ids` 与 `rejected_candidate_ids` 必须无交集并完整覆盖本次运行的全部候选。
+允许全部拒绝并发布空画像，以表达真实移除；同一运行重复审批返回同一个版本，不重复建表行。
 
-### 7.1 固定种子运营 Gold
+## 六、持久化
 
-评测集：`backend/tests/fixtures/job_evolution_golden.json`，SHA-256
-`6e048298c1af3e5353c45b2d0835a33280cda97dbf5cd5857247174e954fe2b4`，9 类场景、380 个
-批次、10,250 个技能判断。
+迁移：`20260824_0059_refactor_role_capability_evolution.py`、
+`20260824_0060_add_role_capability_web_supplement.py` 和
+`20260824_0061_pin_role_capability_target_cohort.py`；迁移链为
+`20260823_0057 + 20260823_0058 -> 5cc2f6fc2da3 -> 20260824_0059 -> 20260824_0060 -> 20260824_0061`，
+保持单 head。其中 `5cc2f6fc2da3` 是最新主线已提供的 Alembic mergepoint。
 
-| Profile | Precision | Recall | F1 | Macro-F1 | 稳定技能误报率 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| legacy-1.0 | 0.5804 | 0.8700 | 0.6963 | 0.7269 | 0.2137 |
-| guarded-1.1 | 0.9918 | 0.9781 | 0.9849 | 0.9816 | 0.0027 |
+新增：
 
-正式门槛为 Precision ≥ 0.98、Recall ≥ 0.95、F1 ≥ 0.97、Macro-F1 ≥ 0.97、稳定技能误报率
-≤ 0.01，当前全部通过。Gold 是对产品运营规则的合成检验，不是外部劳动力市场真值。
+- `role_capability_candidates`：确定性候选与完整统计 payload；
+- `role_capability_profile_versions`：岗位画像版本、算法版本、来源运行和哈希；
+- `role_capability_profile_items`：不可变发布项；
+- `skill_profile_policies`：不修改 canonical Skill 的画像适用策略；
+- `role_taxonomy_relations`：显式父子岗位关系。
+- `role_capability_supplement_runs`：补齐状态、固定的 `target_cohort`、触发诊断、全部搜索调用及失败计数；
+- `role_capability_web_retrievals`：库内回放或 WebSearch 来源、每条 citation 的搜索、抓取、Crawl4AI、
+  页面元数据、ImportTask 历史、指数退避、实际抽取 cohort、归类和纳入/拒绝决定。
 
-### 7.2 真实 JD 同文回放
+扩展 `job_evolution_runs` 保存配置、诊断、事件、分析哈希、ready 状态和已应用画像版本。画像版本号通过
+锁定 `Job` 聚合行分配；画像先 flush，再在同一事务回指运行，解决 FK 顺序并保持原子回滚。
 
-只读查询开发 PostgreSQL，选出全部 29 组满足以下条件的真实样本：同一 `content_hash` 恰好两份、
-跨模型、两侧均已发布、prompt/schema/normalizer 相同。固定其中 10 个岗位逐例展示。
+## 七、可重复验收
 
-| 指标 | 归一前 | `job-evolution/1.2` 归一后 |
-| --- | ---: | ---: |
-| 全量平均 Jaccard | 21.78% | 24.93% |
-| 全量中位 Jaccard | 16.67% | 21.05% |
-| 共有技能出现数 | 125 | 142 |
-| 后侧 / 前侧独有技能 | 180 / 223 | 163 / 206 |
-| 完全一致 | 0 / 29 | 0 / 29 |
-| guarded 检测实际更新 | 0 | 0 |
-
-确定性交替序位稳健性切分的两侧都提升：15 组子集 18.37% → 22.13%，14 组子集
-25.42% → 27.94%。这不是盲测语义 Gold，只用于确认改进不是由单个样本驱动。
-
-固定 10 个岗位归一后平均 / 中位 Jaccard 为 39.57% / 27.32%，仍有岗位名、领域和层级漂移。
-由于每侧只有一份同文 JD，30 条/窗口和内容去重门槛将 29/29 组全部拦截，没有把模型抽取差异
-解释为市场变化。详细 10 例见 `backend/evaluation/job_evolution_real_jd_replay.md`。
-
-### 7.3 性能
-
-Apple arm64、Python 3.12.13 的纯内存基准，不含 SQL/网络：
-
-| 场景 | P50 | P95 | 峰值内存 |
-| --- | ---: | ---: | ---: |
-| 每窗 10,000 JD、共 160,000 Evidence 行 | 85.10 ms | 85.79 ms | 12.40 MiB |
-| 10,000 个技能变化检测 | 20.95 ms | 21.08 ms | 5.03 MiB |
-
-门槛分别为窗口 P95 ≤ 1,500 ms、峰值 ≤ 256 MiB、检测 P95 ≤ 500 ms，全部通过。生产总延迟仍会
-主要受 PostgreSQL 查询和连接池影响，不能把纯计算基准外推为 API 端到端 SLA。
-
-## 8. 复现与验收
-
-从仓库根目录执行：
+### 7.1 确定性效果与压力
 
 ```bash
-uv run --project backend python backend/tools/evaluate_job_evolution.py
-(cd backend && uv run python tools/evaluate_real_jd_replay.py)
-uv run --project backend python backend/tools/benchmark_job_evolution.py
-ARTIFEX_LOG_FILE_ENABLED=false uv run --project backend \
-  pytest -c backend/pyproject.toml backend/tests
-uv run --project backend ruff check backend/src backend/tests \
-  backend/tools/evaluate_job_evolution.py \
-  backend/tools/evaluate_real_jd_replay.py \
-  backend/tools/benchmark_job_evolution.py
+cd backend
+uv run python tools/evaluate_role_capability_engine.py \
+  --sizes 1000,10000,50000 --repeats 3
 ```
 
-真实回放工具把连接设为 read-only，不写 PostgreSQL、不重新调用 LLM、不导出 JD 原文。JSON/Markdown
-连续运行的内容哈希一致；性能报告因机器调度允许波动。
+2026-08-24 固定合成对抗集结果：8/8 场景通过，泛化词误晋升率 0，父岗位污染率 0，顺序打乱后画像哈希
+一致。200 个技能词表、每条 JD 10 个 Skill 的同一数据集上：
 
-最终全量后端测试为 1,831 passed、27 skipped；上述本次相关 Ruff 范围全绿。把整个历史
-`backend/tools` 一并纳入 Ruff 时仍有 3 个既有告警，位于 `benchmark_gsm_skill_blocking.py` 和
-`benchmark_skill_field_merge.py`，与岗位演化调用链无关，本次未扩大范围修改。
+| JD 数 | 平均耗时 | 吞吐 |
+| ---: | ---: | ---: |
+| 1,000 | 31.2 ms | 32,001 JD/s |
+| 10,000 | 228.9 ms | 43,695 JD/s |
+| 50,000 | 1,175.8 ms | 42,523 JD/s |
 
-验收矩阵：
+第一次同数据结构实现为 50,000 JD / 6,935 ms；缓存窗口总权重、有效样本、企业/来源集合并一次构建
+Skill 索引后提升约 5.9 倍。以上是本机纯算法结果，不包含 PostgreSQL 查询时间，也不等于真实市场质量。
 
-| 层 | 标准 | 当前结果 |
-| --- | --- | --- |
-| 检测质量 | 五项固定 Gold 门槛 | 通过 |
-| 真实稳定性 | 同文回放不产生岗位更新 | 29/29 拦截，通过 |
-| 实体归一 | 全量和两个稳健性子集均不退化 | 通过 |
-| 事务 | 并发审批单版本、单 Outbox；全拒不增版本；陈旧/旧运行不可应用 | 通过 |
-| 迁移 | 单 head；真实旧行回填；升级/降级/再升级 | 通过 |
-| 性能 | 三项本地门槛 | 通过 |
-| 当前库市场外部效度 | 有日期且同岗位具备两个充分窗口 | **未满足，服务拒绝分析** |
+### 7.2 指定模型实测
 
-## 9. 上线前数据要求与剩余边界
+```bash
+cd backend
+uv run python tools/evaluate_evolution_context_llm.py
+```
 
-上线数据至少需要：
+最终 Prompt `evolution-context/1.1.0` 在 `stealth/ox-alpha` 上 4/4 对抗场景通过（基础设施动作、模型研发
+反例、业务背景反例、提示注入），共 4 次请求，无 repair；最近一次平均 4.36 秒/事件。LLM 延迟明显高于
+确定性引擎，因此只保留为低频、显式调用的注释能力。
 
-1. 从可信来源补齐原始发布日期，不能用抓取时间冒充发布时间；
-2. 把同一岗位概念的跨企业、跨来源 JD 关联到同一 `job_id`；
-3. 保留 `content_hash`、抽取模型、prompt/schema/normalizer 版本和 Evidence；
-4. 构建人工标注的真实跨期 Gold，复核来源、地区、企业和季节性偏差；
-5. 灰度阶段保留人工审批，监控 `EVOLUTION_NOT_READY` 原因分布、建议接受率和回滚率。
+### 7.3 隔离 PostgreSQL 业务闭环
 
-即使上述条件满足，双窗口比例检验也不能单独证明因果关系。它输出的是“在当前采样口径下，岗位 JD
-中某技能需求占比发生了可复核变化”，不是“市场因某事件导致技能变化”。
+```bash
+cd backend
+uv run python tools/validate_role_capability_postgres.py
+uv run python tools/audit_postgres_migration_state.py --isolated-roundtrip
+```
+
+临时数据库会自动创建并删除。已验证 180 条 JD（含 20 条零 Skill 分母）完成 migration → 读取 → 分析 →
+落候选 → 审批 → 发布 → 幂等重放；`JobVersion` 始终 180 行、`JobVersionSkill` 始终 160 行，画像版本
+1、画像项 1，运行报告读取到的单一迁移 head 为 `20260824_0061`。补齐表加入后，另以空白隔离库执行
+`0060 -> 0061 -> 0060 -> 0061`；目标 cohort、来源类型与实际抽取 cohort 约束均通过，最后删除临时数据库。
+
+### 7.4 库内老岗位与真实 WebSearch
+
+从开发库选择逻辑叶子岗 `java开发工程师 / software_development / intermediate`，实际存在 2 条独立
+JD、2 家企业、1 个来源，发布时间分别为 2024-10-11 与 2026-04-22。只复制这组真实数据及其
+30 个 Skill、22 条 Evidence 到隔离数据库；初始分析正确聚合 2 条 JD，但基准窗和当前窗 ESS 都只有
+1，`ready=false`。
+
+第一轮使用较窄页面解析策略，真实观测如下：
+
+| 指标 | 结果 |
+| --- | ---: |
+| OpenRouter WebSearch 调用 | 6 |
+| URL citations | 60 |
+| WebSearch 费用 | 0.0420 USD |
+| WebSearch token | 27,437 |
+| 进入直接 HTTP 抓取的去重 URL | 50 |
+| Crawl4AI fallback | 6 |
+| 页面级可审计且时间窗内 | 8 |
+| 页面级标题匹配并排队导入 | 1 |
+
+DuckDuckGo 的 6 次旧调用均返回 HTTP 202，已保留在同一任务的 search log；改用 OpenRouter server tool
+后不再把上游退化误判为“没有岗位”。60 条 citation 中 10 条为跨查询重复 URL，35 条页面无法形成
+单一可审计 JD，7 条抓取失败，7 条在页面级岗位标题不匹配。唯一排队页面来自真实公开招聘页，标题为
+`java开发工程师（2026届）`，公司为 `深圳市穗彩科技开发有限公司`，发布时间为 2026-01-31。
+
+在扩大真实招聘页解析覆盖、修正中级岗位查询提示后执行第二轮：6 次 OpenRouter 搜索得到 60 条 citation，
+共 29,047 token、0.0420 USD；其中 9 条页面通过页面级审计并排队导入，10 条为重复 URL，31 条被直接
+HTTP 抓取后的审计规则拒绝，4 条经 Crawl4AI 后仍不满足审计，另有 6 条抓取失败。查询窗口只影响召回，
+页面实际发布日期会重新划分 `observed_window`；第二轮 9 条候选实际都属于 2026 当前窗，没有伪装成
+2024 基准窗。
+
+指定模型第一次导入因本地遗留 `reasoning=off` 返回 400，统一改为 `low` 后越过配置错误；随后一个候选
+在 JD 质量评分阶段遭遇 OpenRouter 上游共享池 429。对账后系统保存原 ImportTask、错误码和错误正文，
+60 秒到期后生成新的 replay ImportTask，证明持久化退避链可恢复且不覆盖历史。
+
+为排除单页面偶发问题，继续处理另一家企业的候选。该任务成功完成正式 Import/Extraction/Quality 链：
+
+| 指标 | 结果 |
+| --- | --- |
+| 抓取页面 | 智联招聘，上海坤德信息科技有限公司 |
+| 页面发布时间 | 2026-08-20 |
+| 最终规范岗位 | `java开发工程师 / software_development / intermediate` |
+| 岗位归类置信度 | 0.93 |
+| 内容独立性 | 非重复，`UNIQUE_WITHIN_CORPUS` |
+| JD 综合质量 | 84.9 |
+| 正式纳入决定 | `included`，原因 `role_validated_after_extraction` |
+| 单条 Import 总耗时 | 98.4 秒 |
+| 其中 LLM 等待/执行 | 90.2 秒 |
+| ExtractionRun LLM 延迟 | 43.1 秒，2,815 input / 2,356 output token |
+
+这证明 WebSearch 命中可以在严格复用既有抽取链后形成一条真实、可审计的新当前窗观测；但仍不能证明
+效果层达到生产标准。基准窗没有新增合格样本，当前窗也只完成一条最终纳入，原始两个窗口 ESS 仍远低于
+画像发布门槛；同时单条约 98 秒和同模型共享池 429 暴露了延迟与可用性风险。
+
+将新观测与原岗位立即重算后，分析器关联到 3 条 JD，但最终仍只选择基准窗 1 条、当前窗 1 条，ESS 为
+`1.0 / 1.0`，`ready=false`。原因不是检索结果被静默丢弃，而是线上新导入曾被错误硬编码为
+`extraction-normalizer/1.0`，原有两条真实 JD 为 `1.1`，跨窗 cohort 门槛因此拒绝混算，当前窗 cohort
+覆盖率为 0.5。已将 ImportWorker 改为写入代码事实源 `NORMALIZER_VERSION`（当前为 `1.2`）并增加持久化
+回归；同时将 normalizer 纳入抽取指纹，避免回放继续命中旧缓存。
+
+随后在同一隔离库按目标 cohort 逐条回放上述 3 个真实 raw posting，不复制或覆盖原文。3 个独立 ImportTask
+均成功，实际 ExtractionRun 四元组全部为
+`stealth/ox-alpha / 1.3.2 / 1.3.0 / extraction-normalizer/1.2`；岗位名、field、level、岗位置信度硬门槛
+全部通过并记为 `included`。固定目标 cohort 重算后，基准窗 1 条、当前窗 2 条，cohort coverage 均为
+1.0，ESS 为 `1.0 / 1.976`。因此“同 cohort 的历史/当前窗补齐”已闭环，但样本量仍未达到发布门槛。
+
+为验证库内回放后仍不足会继续 WebSearch，又创建全新补齐任务。新查询携带精确 `after/before` 与
+`-校招 -应届 -实习`，6 次 OpenRouter 调用得到 60 条 citation、30,501 token、0.0420 USD；页面阶段
+产生基准窗 9 条、当前窗 8 条 ImportTask，6 个页面使用 Crawl4AI。实测发现响应头缺 charset 的
+GB2312 历史招聘页会乱码，增加 HTML meta charset 检测后，国投证券 2024 社招页可直接 HTTP 解析出公司、
+发布日期和 579 字正文。该页完整 Import/Extraction/Quality 成功，但模型归类为
+`互联网应用java开发工程师 / software_development / junior`，最终因岗位名和 level 不一致被拒绝，未进入画像。
+搜索仍会返回显式校招标题，因此又增加页面阶段就业轨道预过滤，减少无意义 LLM 调用；最终抽取硬门槛仍保留。
+
+共享开发库位于最新主线 mergepoint `5cc2f6fc2da3`，本分支 head 为 `20260824_0061`。
+审计工具以只读事务确认该差距且没有未知 revision；全链升级、`0061 -> 0060 -> 0061`
+往返以及画像发布写验证均在临时独立数据库完成，未直接升级共享库。
+
+### 7.5 代码回归
+
+在 rebase 到 `origin/main@d4e69ef` 后重新验证：本次变更文件的 Ruff、静态/运行时 OpenAPI、
+Alembic 单 head 与隔离库往返、`git diff --check` 和定向契约测试
+均通过；排除仓库中既有且未被本分支修改的 `tests/unit/test_agent_runtime.py` 后，后端单元测试为
+1,903 passed。该文件单独运行仍为 6 failed、19 passed，失败均为测试假数据返回 tuple，而运行时代码读取
+`message_type` 属性；本分支相对 `origin/main` 未修改该运行时文件或对应测试。
+
+## 八、主要入口
+
+| 层 | 文件 |
+| --- | --- |
+| 领域契约/算法 | `backend/src/artifex/evolution/capability_schema.py`、`capability_engine.py` |
+| 低频 LLM 注释 | `backend/src/artifex/evolution/context_classifier.py`、`llm/prompts/evolution_context.py` |
+| 服务/传输 | `backend/src/artifex/evolution/service.py`、`service_types.py` |
+| WebSearch 补齐 | `backend/src/artifex/evolution/web_supplement.py`、`supplement_worker.py`、`websearch/providers.py` |
+| PostgreSQL | `backend/src/artifex/storage/postgres/role_capability.py`、`role_capability_supplement.py` |
+| ORM/迁移 | `backend/src/artifex/models/evolution.py`、`database/postgres/migrations/versions/20260824_0059_refactor_role_capability_evolution.py`、`20260824_0060_add_role_capability_web_supplement.py`、`20260824_0061_pin_role_capability_target_cohort.py` |
+| API | `backend/src/artifex/api/routers/evolution.py`、`api/schemas/evolution.py` |
+| 测试 | `backend/tests/unit/test_capability_engine.py`、`test_evolution_context_classifier.py`、`test_role_capability_service.py` |

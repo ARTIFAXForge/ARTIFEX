@@ -40,7 +40,7 @@ LogCompression = Literal[
     "tar.xz",
     "zip",
 ]
-LLMProfileName = Literal["default", "job", "resume", "agent"]
+LLMProfileName = Literal["default", "job", "resume", "agent", "evolution"]
 
 
 class LLMProfileSettings(BaseModel):
@@ -120,6 +120,16 @@ class Settings(BaseSettings):
     agent_llm_temperature: float | None = None
     agent_llm_thinking_enabled: bool | None = None
     agent_llm_reasoning_effort: ReasoningEffort | None = None
+    # Capability evolution uses a dedicated profile so event annotation can
+    # never silently change the existing JD/Skill extraction model.
+    evolution_llm_base_url: str | None = "https://openrouter.ai/api/v1"
+    evolution_llm_api_key: SecretStr | None = None
+    evolution_llm_model: str | None = "stealth/ox-alpha"
+    evolution_llm_timeout_seconds: float | None = Field(default=90.0, gt=0)
+    evolution_llm_max_retries: int | None = Field(default=2, ge=0)
+    evolution_llm_temperature: float | None = 0.0
+    evolution_llm_thinking_enabled: bool | None = None
+    evolution_llm_reasoning_effort: ReasoningEffort | None = ReasoningEffort.LOW
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
     extraction_task_concurrency: int = Field(
@@ -175,6 +185,34 @@ class Settings(BaseSettings):
     source_discovery_retry_base_seconds: float = Field(default=30.0, gt=0)
     source_discovery_import_check_seconds: float = Field(default=5.0, gt=0)
     source_discovery_schedule_batch_size: int = Field(default=20, ge=1, le=200)
+    role_capability_web_supplement_enabled: bool = True
+    role_capability_supplement_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    role_capability_supplement_lease_seconds: float = Field(default=180.0, gt=0)
+    role_capability_supplement_lease_renew_interval_seconds: float = Field(
+        default=30.0, gt=0
+    )
+    role_capability_supplement_import_check_seconds: float = Field(default=5.0, gt=0)
+    role_capability_supplement_import_retry_base_seconds: float = Field(
+        default=60.0, gt=0
+    )
+    role_capability_supplement_import_max_retries: int = Field(default=3, ge=0, le=10)
+    role_capability_supplement_retry_base_seconds: float = Field(default=30.0, gt=0)
+    role_capability_supplement_max_attempts: int = Field(default=3, ge=1, le=10)
+    role_capability_supplement_queries_per_window: int = Field(default=3, ge=1, le=3)
+    role_capability_supplement_results_per_query: int = Field(default=10, ge=1, le=10)
+    role_capability_supplement_search_concurrency: int = Field(default=3, ge=1, le=6)
+    role_capability_supplement_max_crawls_per_run: int = Field(default=60, ge=1, le=60)
+    role_capability_supplement_max_corpus_replays_per_run: int = Field(
+        default=60, ge=0, le=60
+    )
+    role_capability_supplement_max_crawl4ai_fallbacks: int = Field(
+        default=6, ge=0, le=20
+    )
+    role_capability_supplement_fetch_concurrency: int = Field(default=8, ge=1, le=16)
+    role_capability_supplement_minimum_text_chars: int = Field(
+        default=300, ge=100, le=5000
+    )
+    role_capability_supplement_title_match_min: float = Field(default=0.55, ge=0, le=1)
     skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
     skill_resolution_event_batch_size: int = Field(
         default=1000,
@@ -238,14 +276,18 @@ class Settings(BaseSettings):
     agent_checkpoint_probe_timeout_seconds: float = Field(default=5.0, gt=0)
     agent_checkpoint_close_timeout_seconds: float = Field(default=5.0, gt=0)
     # Shared WebSearchService / Agent Tool data-source configuration. Default
-    # offline keeps tests and local runs reproducible; duckduckgo opts into egress.
+    # offline keeps tests and local runs reproducible. OpenRouter reuses the
+    # evolution LLM profile and returns URL citations from its server-side tool.
     agent_websearch_enabled: bool = True
-    agent_websearch_provider: Literal["offline", "duckduckgo"] = "offline"
+    agent_websearch_provider: Literal["offline", "duckduckgo", "openrouter"] = "offline"
     agent_websearch_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
     agent_websearch_duckduckgo_base_url: str = Field(
         default="https://html.duckduckgo.com/",
         min_length=1,
     )
+    agent_websearch_openrouter_engine: Literal[
+        "auto", "exa", "firecrawl", "parallel", "perplexity"
+    ] = "exa"
     agent_websearch_fetch_timeout_seconds: float = Field(
         default=20.0,
         gt=0,
@@ -449,6 +491,14 @@ class Settings(BaseSettings):
                 "source_discovery_lease_renew_interval_seconds 必须小于 "
                 "source_discovery_lease_seconds"
             )
+        if (
+            self.role_capability_supplement_lease_renew_interval_seconds
+            >= self.role_capability_supplement_lease_seconds
+        ):
+            raise ValueError(
+                "role_capability_supplement_lease_renew_interval_seconds 必须小于 "
+                "role_capability_supplement_lease_seconds"
+            )
         if self.status_fetch_total_timeout_seconds < max(
             self.status_fetch_connect_timeout_seconds,
             self.status_fetch_read_timeout_seconds,
@@ -460,18 +510,14 @@ class Settings(BaseSettings):
             _validate_status_fetch_proxy_url(
                 self.status_fetch_proxy_url.get_secret_value()
             )
-        if (
-            self.agent_run_lease_renew_interval_seconds
-            >= self.agent_run_lease_seconds
-        ):
+        if self.agent_run_lease_renew_interval_seconds >= self.agent_run_lease_seconds:
             raise ValueError(
                 "agent_run_lease_renew_interval_seconds 必须小于 "
                 "agent_run_lease_seconds"
             )
         if self.agent_retry_max_seconds < self.agent_retry_base_seconds:
             raise ValueError(
-                "agent_retry_max_seconds 必须大于等于 "
-                "agent_retry_base_seconds"
+                "agent_retry_max_seconds 必须大于等于 agent_retry_base_seconds"
             )
         if self.agent_checkpoint_pool_max_size < self.agent_checkpoint_pool_min_size:
             raise ValueError(
@@ -546,9 +592,7 @@ class Settings(BaseSettings):
             self.auth_mode == "dev_auto_login"
             and self.environment.lower() != "development"
         ):
-            raise ValueError(
-                "auth_mode=dev_auto_login 仅允许在 development 环境启用"
-            )
+            raise ValueError("auth_mode=dev_auto_login 仅允许在 development 环境启用")
         if self.auth_cookie_secure is None:
             self.auth_cookie_secure = production
         elif production and not self.auth_cookie_secure:
@@ -653,9 +697,7 @@ def _validate_status_fetch_proxy_url(value: str) -> None:
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError(
-            "status_fetch_proxy_url 必须是本机回环 HTTP(S) 代理 URL"
-        )
+        raise ValueError("status_fetch_proxy_url 必须是本机回环 HTTP(S) 代理 URL")
     try:
         port = parsed.port
     except ValueError as error:
@@ -668,9 +710,7 @@ def _validate_status_fetch_proxy_url(value: str) -> None:
     try:
         address = ipaddress.ip_address(host)
     except ValueError as error:
-        raise ValueError(
-            "status_fetch_proxy_url 只允许本机回环代理"
-        ) from error
+        raise ValueError("status_fetch_proxy_url 只允许本机回环代理") from error
     if not address.is_loopback:
         raise ValueError("status_fetch_proxy_url 只允许本机回环代理")
 
