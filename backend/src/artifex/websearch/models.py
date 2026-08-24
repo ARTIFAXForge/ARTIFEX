@@ -117,6 +117,40 @@ class WebFetchRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class WebCrawlRequest:
+    """Options for a Crawl4AI-backed, browser-rendered page crawl.
+
+    Callers provide only declarative timing and rendering hints. Arbitrary
+    JavaScript, cookies, credentials, proxies, and persistent browser profiles
+    are intentionally outside this contract.
+    """
+
+    url: str
+    render_javascript: bool = False
+    wait_for_selector: str | None = None
+    wait_for_min_text_chars: int | None = None
+    discover_json_endpoints: bool = False
+    check_robots_txt: bool = True
+    allowed_ports: frozenset[int] = frozenset({80, 443})
+    max_response_bytes: int | None = None
+    total_timeout_seconds: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.wait_for_selector is not None and not self.wait_for_selector.strip():
+            raise ValueError("wait_for_selector must not be blank")
+        if self.wait_for_min_text_chars is not None and not (
+            1 <= self.wait_for_min_text_chars <= 100_000
+        ):
+            raise ValueError("wait_for_min_text_chars must be between 1 and 100000")
+        if not self.allowed_ports:
+            raise ValueError("allowed_ports must not be empty")
+        if self.max_response_bytes is not None and self.max_response_bytes < 1:
+            raise ValueError("max_response_bytes must be positive")
+        if self.total_timeout_seconds is not None and self.total_timeout_seconds <= 0:
+            raise ValueError("total_timeout_seconds must be positive")
+
+
+@dataclass(frozen=True, slots=True)
 class WebFetchResponse:
     """Bounded raw response shared by WebSearch and source-status checks."""
 
@@ -132,6 +166,7 @@ class WebFetchResponse:
     last_modified: str | None
     redirect_chain: tuple[str, ...]
     outcome: Literal["success", "not_modified", "http_state"]
+    observed_json_endpoints: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +238,7 @@ __all__ = [
     "WebFetchRequest",
     "WebFetchResponse",
     "WebFetchError",
+    "WebCrawlRequest",
     "WebPage",
     "WebPageCleaningError",
     "WebSearchError",

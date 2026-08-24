@@ -17,6 +17,7 @@ from artifex.api.schemas.data_source import (
 from artifex.models.data_source import SourceType
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
+    CreateDataSourceEndpointCommand,
     DataSourceAlreadyExistsError,
     DataSourceService,
 )
@@ -95,7 +96,27 @@ async def create_data_source(
                 license=payload.license,
                 trust_level=payload.trust_level,
                 description=payload.description,
+                allowed_domains=tuple(payload.allowed_domains),
+                crawl_enabled=payload.crawl_enabled,
+                crawl_interval_seconds=payload.crawl_interval_seconds,
+                endpoints=tuple(
+                    CreateDataSourceEndpointCommand(
+                        name=endpoint.name,
+                        url=str(endpoint.url),
+                        endpoint_type=endpoint.endpoint_type,
+                        fetch_mode=endpoint.fetch_mode,
+                        scope_json=endpoint.scope,
+                        priority=endpoint.priority,
+                        enabled=endpoint.enabled,
+                    )
+                    for endpoint in payload.endpoints
+                ),
             )
+        )
+    except ValueError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("DATA_SOURCE_CRAWL_CONFIG_INVALID", str(error)),
         )
     except DataSourceAlreadyExistsError:
         return JSONResponse(

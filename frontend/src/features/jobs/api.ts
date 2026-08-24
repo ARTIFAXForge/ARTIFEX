@@ -1,7 +1,7 @@
 import { apiRequest } from '../../api/client.ts'
 import type { SkillCategory } from '../skills/types.ts'
 import { buildJobsPath } from './jobQuery.ts'
-import type { JobSkillInput } from './jobForm.ts'
+import type { ExtractionPayload } from './extractionApi.ts'
 
 const jobsPath = '/jobs'
 
@@ -30,6 +30,7 @@ export type JobSummary = {
   level: JobLevel
   status: ReviewStatus
   confidence: number
+  published_at: string | null
   updated_at: string | null
 }
 
@@ -168,8 +169,19 @@ export type CreateJobInput = {
   note?: string | null
   core_responsibilities?: string[]
   application_scenarios?: string[]
-  required_skills?: JobSkillInput[]
-  preferred_skills?: JobSkillInput[]
+  required_skills?: Array<{
+    skill_id: string
+    weight: number
+    confidence: number
+    evidence_ids?: string[]
+  }>
+  preferred_skills?: Array<{
+    skill_id: string
+    weight: number
+    confidence: number
+    evidence_ids?: string[]
+  }>
+  extraction: ExtractionPayload
 }
 
 export type UpdateJobInput = {

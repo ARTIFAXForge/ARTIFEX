@@ -364,6 +364,7 @@ class ExtractionRevisionService:
         idempotency_key: str,
         change_reason: str,
         actor_id: str,
+        job_version_id: str | None = None,
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
         return await self._create_revision(
@@ -374,6 +375,7 @@ class ExtractionRevisionService:
             idempotency_key=idempotency_key,
             change_reason=change_reason,
             created_by=actor_id,
+            job_version_id=job_version_id,
             request_id=request_id,
         )
 

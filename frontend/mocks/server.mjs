@@ -43,6 +43,109 @@ const jobDetails = new Map([[jobDetailExample.data.job_id, {
   created_at: jobDetailExample.data.updated_at,
   updated_at: jobDetailExample.data.updated_at,
 }]] )
+
+const extractionRevisions = new Map()
+
+function extractionText(text, confidence, evidenceIds = []) {
+  return { text: text || '未填写', confidence, evidence_ids: [...evidenceIds], evidence_texts: [] }
+}
+
+function extractionPayloadFromDetail(detail) {
+  return {
+    title: detail.job_name,
+    field: detail.field,
+    level: detail.level,
+    definition: extractionText(detail.definition, detail.confidence),
+    responsibilities: (detail.core_responsibilities ?? []).map((text) => extractionText(text, detail.confidence)),
+    application_scenarios: (detail.application_scenarios ?? []).map((text) => extractionText(text, detail.confidence)),
+    skills: [
+      ...(detail.required_skills ?? []).map((skill) => ({
+        skill_id: skill.skill_id,
+        name: skill.skill_name,
+        required: true,
+        weight: skill.weight,
+        confidence: skill.confidence,
+        evidence_ids: [...(skill.evidence_ids ?? [])],
+        evidence_texts: [...(skill.evidence_texts ?? [])],
+        category: skill.category ?? null,
+      })),
+      ...(detail.preferred_skills ?? []).map((skill) => ({
+        skill_id: skill.skill_id,
+        name: skill.skill_name,
+        required: false,
+        weight: skill.weight,
+        confidence: skill.confidence,
+        evidence_ids: [...(skill.evidence_ids ?? [])],
+        evidence_texts: [...(skill.evidence_texts ?? [])],
+        category: skill.category ?? null,
+      })),
+    ],
+    overall_confidence: detail.confidence,
+    warnings: [],
+  }
+}
+
+function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', changeReason = null) {
+  const payloadDigest = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
+  return {
+    job_id: detail.job_id,
+    revision_id: `revision_${detail.job_id}_${revisionNo}`,
+    revision_no: revisionNo,
+    source,
+    parent_revision_id: revisionNo > 1 ? `revision_${detail.job_id}_${revisionNo - 1}` : null,
+    restored_from_revision_id: null,
+    run_id: null,
+    created_by: source === 'human' ? 'preview_user' : null,
+    created_at: now(),
+    change_reason: changeReason,
+    payload,
+    schema_version: '1.3.0',
+    normalizer_version: 'extraction-normalizer/1.2',
+    diff_version: 'extraction-diff/1.0',
+    payload_digest: payloadDigest,
+    source_revision_id: null,
+    source_content_digest: null,
+    diff_from_previous: null,
+    diff_summary: source === 'human' ? '本地演示人工修订' : '本地演示当前抽取结果',
+  }
+}
+
+function extractionEvidenceClaims(revision) {
+  const payload = revision?.payload ?? {}
+  const excerpt = (evidenceId) => {
+    const evidence = graphEvidenceCatalog.get(evidenceId)
+    if (!evidence) return null
+    return {
+      evidence_id: evidence.evidence_id,
+      segment_id: evidence.segment_id,
+      text_span: evidence.text_span,
+      source_text: evidence.source_text ?? evidence.text_span,
+    }
+  }
+  const claim = (claimType, item, requirementType = null) => {
+    if (!item?.text) return null
+    return {
+      claim_type: claimType,
+      text: item.text,
+      requirement_type: requirementType,
+      evidence: (item.evidence_ids ?? []).map(excerpt).filter(Boolean),
+    }
+  }
+  return [
+    claim('definition', payload.definition),
+    ...(payload.responsibilities ?? []).map((item) => claim('responsibility', item)),
+    ...(payload.skills ?? []).map((item) => claim('skill', {
+      ...item,
+      text: item.name,
+    }, item.required ? 'required' : 'preferred')),
+    ...(payload.application_scenarios ?? []).map((item) => claim('scenario', item)),
+  ].filter(Boolean)
+}
+
+for (const detail of jobDetails.values()) {
+  const payload = extractionPayloadFromDetail(detail)
+  extractionRevisions.set(detail.job_id, buildExtractionRevision(detail, payload, 1))
+}
 const evidenceQualityReports = new Map([
   ['ws_preview_primary:job_ai_application_engineer', {
     job_id: 'job_ai_application_engineer',
@@ -2544,10 +2647,72 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
     if (method === 'POST' && parts.length === 1) {
       const jobId = nextId('job')
-      const job = { job_id: jobId, job_name: body.job_name ?? '未命名岗位', normalized_name: String(body.job_name ?? 'job').toLowerCase().replace(/\s+/g, '_'), field: body.field ?? fields[0].code, level: body.level ?? 'intermediate', status: 'draft', confidence: 0.5, updated_at: now() }
+      const timestamp = now()
+      const jobNumber = `JOB-PREVIEW-${String(sequence).padStart(4, '0')}`
+      const payload = body.extraction ?? {
+        title: body.job_name ?? '未命名岗位',
+        field: body.field ?? fields[0].code,
+        level: body.level ?? 'intermediate',
+        definition: extractionText(body.definition, 0.5),
+        responsibilities: (body.core_responsibilities ?? []).map((text) => extractionText(text, 0.5)),
+        application_scenarios: (body.application_scenarios ?? []).map((text) => extractionText(text, 0.5)),
+        skills: [
+          ...(body.required_skills ?? []).map((skill) => ({ ...skill, name: skill.skill_id, required: true, evidence_ids: [...(skill.evidence_ids ?? [])], evidence_texts: [] })),
+          ...(body.preferred_skills ?? []).map((skill) => ({ ...skill, name: skill.skill_id, required: false, evidence_ids: [...(skill.evidence_ids ?? [])], evidence_texts: [] })),
+        ],
+        overall_confidence: 0.5,
+        warnings: [],
+      }
+      const job = { job_id: jobId, job_number: jobNumber, note: body.note ?? null, job_name: payload.title, normalized_name: String(payload.title ?? 'job').toLowerCase().replace(/\s+/g, '_'), field: payload.field, level: payload.level, status: 'published', confidence: payload.overall_confidence ?? 0.5, published_at: null, updated_at: timestamp }
       jobs.unshift(job)
-      jobDetails.set(jobId, { ...job, job_version_id: nextId('jv'), version: 1, definition: body.definition ?? '', review_status: 'draft', change_reason: null, core_responsibilities: body.core_responsibilities ?? [], application_scenarios: body.application_scenarios ?? [], required_skills: body.required_skills ?? [], preferred_skills: body.preferred_skills ?? [], created_at: now(), updated_at: now() })
-      return { status: 201, body: ok({ job_id: jobId, status: 'draft', version: 1, change_log_id: nextId('change') }, 'req_preview_job_created') }
+      const detail = {
+        ...job,
+        job_version_id: nextId('jv'),
+        version: 1,
+        definition: payload.definition?.text ?? '',
+        review_status: 'published',
+        change_reason: '初始岗位信息',
+        core_responsibilities: (payload.responsibilities ?? []).map((item) => item.text),
+        application_scenarios: (payload.application_scenarios ?? []).map((item) => item.text),
+        required_skills: (payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...(skill.evidence_ids ?? [])] })),
+        preferred_skills: (payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...(skill.evidence_ids ?? [])] })),
+        quality_scores: null,
+        created_at: timestamp,
+        updated_at: timestamp,
+      }
+      jobDetails.set(jobId, detail)
+      extractionRevisions.set(jobId, buildExtractionRevision(detail, payload, 1, 'human', '初始岗位信息'))
+      return { status: 201, body: ok({ job_id: jobId, job_number: jobNumber, status: 'published', version: 1, change_log_id: nextId('change'), note: job.note }, 'req_preview_job_created') }
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts[3] === 'evidence' && parts.length === 4) {
+      const revision = extractionRevisions.get(parts[1])
+      return revision
+        ? { status: 200, body: ok({ claims: extractionEvidenceClaims(revision) }, 'req_preview_current_extraction_evidence') }
+        : fail(404, 'EXTRACTION_NOT_FOUND', '当前抽取结果不存在')
+    }
+    if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts.length === 3) {
+      const revision = extractionRevisions.get(parts[1])
+      return revision
+        ? { status: 200, body: ok(revision, 'req_preview_current_extraction'), headers: { ETag: `"${revision.revision_no}"` } }
+        : fail(404, 'EXTRACTION_NOT_FOUND', '当前抽取结果不存在')
+    }
+    if (parts[1] && method === 'PUT' && parts[2] === 'extraction' && parts.length === 3) {
+      const detail = jobDetails.get(parts[1])
+      if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
+      const current = extractionRevisions.get(parts[1])
+      const expectedRevision = Number(String(request.headers['if-match'] ?? '').replaceAll('"', ''))
+      if (!Number.isInteger(expectedRevision) || expectedRevision !== (current?.revision_no ?? 0)) {
+        return fail(409, 'EXTRACTION_REVISION_CONFLICT', '岗位当前版本已变化，请刷新后重试')
+      }
+      const payload = body.payload
+      const nextRevision = buildExtractionRevision(detail, payload, (current?.revision_no ?? 0) + 1, 'human', body.reason ?? null)
+      extractionRevisions.set(parts[1], nextRevision)
+      const requiredSkills = (payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      const preferredSkills = (payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
+      Object.assign(detail, { job_name: payload.title, normalized_name: payload.title.toLowerCase().replace(/\s+/g, '_'), field: payload.field, level: payload.level, definition: payload.definition.text, core_responsibilities: payload.responsibilities.map((item) => item.text), application_scenarios: payload.application_scenarios.map((item) => item.text), required_skills: requiredSkills, preferred_skills: preferredSkills, job_version_id: nextId('jv'), version: detail.version + 1, change_reason: body.reason ?? null, updated_at: now() })
+      const summary = jobs.find((item) => item.job_id === parts[1])
+      if (summary) Object.assign(summary, { job_name: detail.job_name, normalized_name: detail.normalized_name, field: detail.field, level: detail.level, confidence: payload.overall_confidence, updated_at: detail.updated_at })
+      return { status: 200, body: ok({ changed: true, current: nextRevision, revision: nextRevision }, 'req_preview_extraction_updated'), headers: { ETag: `"${nextRevision.revision_no}"` } }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'evidence-quality' && parts.length === 3) {
       const report = evidenceQualityReports.get(`${access.workspace.workspace_id}:${parts[1]}`)
@@ -2562,10 +2727,11 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (parts[1] && method === 'PATCH' && parts.length === 2) {
       const detail = jobDetails.get(parts[1])
       if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
-      Object.assign(detail, { definition: body.definition ?? detail.definition, core_responsibilities: body.core_responsibilities ?? detail.core_responsibilities, application_scenarios: body.application_scenarios ?? detail.application_scenarios, required_skills: body.required_skills ?? detail.required_skills, preferred_skills: body.preferred_skills ?? detail.preferred_skills, change_reason: body.change_reason ?? null, version: detail.version + 1, updated_at: now() })
+      const note = Object.hasOwn(body, 'note') ? body.note : detail.note
+      Object.assign(detail, { note, updated_at: now() })
       const summary = jobs.find((item) => item.job_id === parts[1])
-      if (summary) Object.assign(summary, { version: detail.version, updated_at: detail.updated_at })
-      return { status: 200, body: ok({ job_id: detail.job_id, status: detail.status, version: detail.version, change_log_id: nextId('change') }, 'req_preview_job_updated') }
+      if (summary) Object.assign(summary, { note, updated_at: detail.updated_at })
+      return { status: 200, body: ok({ job_id: detail.job_id, job_number: detail.job_number, note }, 'req_preview_job_note_updated') }
     }
   }
 

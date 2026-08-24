@@ -12,7 +12,7 @@ from artifex.models.enums import JobLevel
 
 
 CURRENT_EXTRACTION_SCHEMA_VERSION = "1.3.0"
-NORMALIZER_VERSION = "extraction-normalizer/1.0"
+NORMALIZER_VERSION = "extraction-normalizer/1.2"
 DIFF_VERSION = "extraction-diff/1.0"
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
@@ -27,6 +27,7 @@ class ExtractionTextSnapshot(_StrictModel):
     text: NonEmptyString
     confidence: Confidence = 1.0
     evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
 
 
 class ExtractionSkillSnapshot(_StrictModel):
@@ -35,7 +36,8 @@ class ExtractionSkillSnapshot(_StrictModel):
     required: bool = True
     weight: Confidence = 1.0
     confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(min_length=1)
+    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
+    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
     category: NonEmptyString | None = None
 
     @model_validator(mode="before")
@@ -164,16 +166,34 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     data["definition"]["evidence_ids"] = sorted(
         set(data["definition"].get("evidence_ids", []))
     )
+    data["definition"]["evidence_texts"] = sorted(
+        {
+            _normalize_text(text)
+            for text in data["definition"].get("evidence_texts", [])
+        }
+    )
 
     for key in ("responsibilities", "application_scenarios"):
         for item in data[key]:
             item["text"] = _normalize_text(item["text"])
             item["evidence_ids"] = sorted(set(item.get("evidence_ids", [])))
+            item["evidence_texts"] = sorted(
+                {
+                    _normalize_text(text)
+                    for text in item.get("evidence_texts", [])
+                }
+            )
 
     normalized_skills: list[dict[str, Any]] = []
     for skill in data["skills"]:
         skill["name"] = _normalize_text(skill["name"])
         skill["evidence_ids"] = sorted(set(skill["evidence_ids"]))
+        skill["evidence_texts"] = sorted(
+            {
+                _normalize_text(text)
+                for text in skill.get("evidence_texts", [])
+            }
+        )
         normalized_skills.append(skill)
 
     # A model or a human client can repeat the same skill by ID or by
@@ -205,6 +225,10 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         match["confidence"] = max(match["confidence"], skill["confidence"])
         match["evidence_ids"] = sorted(
             set(match["evidence_ids"]) | set(skill["evidence_ids"])
+        )
+        match["evidence_texts"] = sorted(
+            set(match.get("evidence_texts", []))
+            | set(skill.get("evidence_texts", []))
         )
         categories = [
             category

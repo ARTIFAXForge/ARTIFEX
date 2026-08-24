@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -833,19 +834,24 @@ def test_create_skills_persists_evidence_links() -> None:
     assert repository.flush.await_count == 1
 
 
-@pytest.mark.parametrize(
-    "evidence_ids",
-    [[], ["evidence_001", "evidence_001"]],
-)
-def test_job_skill_request_rejects_empty_or_duplicate_evidence_ids(
-    evidence_ids: list[str],
-) -> None:
+def test_job_skill_request_allows_empty_evidence_for_manual_jobs() -> None:
+    request = JobSkillRequest(
+        skill_id="skill_python",
+        weight=1.0,
+        confidence=0.9,
+        evidence_texts=["熟悉 Python 后端开发"],
+    )
+    assert request.evidence_ids == []
+    assert request.evidence_texts == ["熟悉 Python 后端开发"]
+
+
+def test_job_skill_request_rejects_duplicate_evidence_ids() -> None:
     with pytest.raises(ValueError):
         JobSkillRequest(
             skill_id="skill_python",
             weight=1.0,
             confidence=0.9,
-            evidence_ids=evidence_ids,
+            evidence_ids=["evidence_001", "evidence_001"],
         )
 
 
@@ -965,7 +971,7 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
         )
     )
 
-    result = asyncio.run(create_job(make_create_request(), service))
+    result = asyncio.run(create_job(make_create_request(), service, None, None))
 
     assert result["data"] == {
         "job_id": "job_ai_platform",
@@ -980,6 +986,61 @@ def test_create_job_endpoint_forwards_payload_and_returns_mutation() -> None:
     assert call["level"] is JobLevel.SENIOR
     assert call["required_skills"][0]["skill_id"] == "skill_python"
     assert call["core_responsibilities"] == ["设计平台架构"]
+
+
+def test_create_job_endpoint_persists_initial_structured_revision_without_evidence() -> None:
+    service = MagicMock(spec=JobService)
+    service.create_draft = AsyncMock(
+        return_value=JobMutationResult(
+            job_id="job_ai_platform",
+            job_number="JOB-000001",
+            note=None,
+            status=ReviewStatus.PUBLISHED.value,
+            version=1,
+            change_log_id="cl_create",
+        )
+    )
+    service.get_detail = AsyncMock(
+        return_value=replace(
+            make_detail_result(),
+            job_version_id="jv_ai_platform_1",
+            version=1,
+        )
+    )
+    extraction_service = MagicMock()
+    extraction_service.create_human_revision = AsyncMock()
+    request = MagicMock()
+    request.headers = {"Idempotency-Key": "create-job-1"}
+    request.state.principal = SimpleNamespace(actor_id="user_1")
+    payload = CreateJobRequest(
+        job_name="AI 平台工程师",
+        field=DYNAMIC_FIELD,
+        level=JobLevel.SENIOR,
+        definition="负责 AI 平台建设",
+        extraction={
+            "title": "AI 平台工程师",
+            "field": DYNAMIC_FIELD,
+            "level": JobLevel.SENIOR,
+            "definition": {
+                "text": "负责 AI 平台建设",
+                "confidence": 0.72,
+            },
+            "responsibilities": [],
+            "application_scenarios": [],
+            "skills": [],
+            "overall_confidence": 0.72,
+            "warnings": [],
+        },
+    )
+
+    result = asyncio.run(create_job(payload, service, extraction_service, request))
+
+    assert result["data"]["version"] == 1
+    assert service.create_draft.await_args.kwargs["confidence"] == 0.72
+    extraction_call = extraction_service.create_human_revision.await_args.kwargs
+    assert extraction_call["expected_revision_no"] == 0
+    assert extraction_call["job_version_id"] == "jv_ai_platform_1"
+    assert extraction_call["payload"]["definition"]["evidence_texts"] == []
 
 
 @pytest.mark.parametrize(
@@ -1000,7 +1061,7 @@ def test_create_job_endpoint_maps_domain_errors(
     service = MagicMock(spec=JobService)
     service.create_draft = AsyncMock(side_effect=service_error)
 
-    result = asyncio.run(create_job(make_create_request(), service))
+    result = asyncio.run(create_job(make_create_request(), service, None, None))
 
     assert isinstance(result, JSONResponse)
     assert result.status_code == expected_status
