@@ -27,6 +27,7 @@ from itertools import zip_longest
 from typing import Any
 
 from artifex.core.files import atomic_write_text
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.models.enums import SkillCategory
 
 
@@ -1337,6 +1338,7 @@ async def run_api(
     cache: ClassificationCache | None = None,
     model_name: str | None = None,
     base_url: str | None = None,
+    profile: LLMProfileSettings | None = None,
     request_timeout: float = 180.0,
     client: Any | None = None,
 ) -> RunResult:
@@ -1348,11 +1350,11 @@ async def run_api(
         raise ValueError("max_output_tokens must be at least 256")
     if max_input_tokens_per_batch < 1:
         raise ValueError("max_input_tokens_per_batch must be positive")
-    effective_model = model_name or os.environ["ARTIFEX_LLM_MODEL"]
-    effective_base_url = (base_url or os.environ["ARTIFEX_LLM_BASE_URL"]).rstrip("/")
     estimator = estimator or TokenEstimator()
 
     if client is not None:
+        effective_model = model_name or "test-model"
+        effective_base_url = (base_url or "https://llm.test/v1").rstrip("/")
         return await _run_api_with_client(
             client,
             records,
@@ -1376,9 +1378,10 @@ async def run_api(
             "LLM execution requires openai and httpx; run with `uv run --with openai`."
         ) from error
 
-    api_key = os.environ["ARTIFEX_LLM_API_KEY"]
-    if not api_key:
-        raise RuntimeError("ARTIFEX_LLM_API_KEY is empty")
+    resolved_profile = profile or Settings().llm_profile("offline_training_relabel")
+    effective_model = model_name or resolved_profile.model
+    effective_base_url = (base_url or resolved_profile.base_url).rstrip("/")
+    api_key = resolved_profile.api_key.get_secret_value()
     limits = httpx.Limits(
         max_connections=concurrency + 20,
         max_keepalive_connections=concurrency + 20,
@@ -1390,6 +1393,7 @@ async def run_api(
             base_url=effective_base_url,
             http_client=http_client,
             max_retries=0,
+            default_headers=resolved_profile.headers or None,
         )
         LOGGER.info(
             "starting model=%s base_url=%s batch_size=%d concurrency=%d",
@@ -1701,6 +1705,7 @@ async def async_main(args: argparse.Namespace) -> int:
         args.tokenizer,
         local_files_only=args.tokenizer_local_files_only,
     )
+    llm_profile = Settings().llm_profile("offline_training_relabel")
     records, input_errors = load_records(source)
     report: dict[str, Any] = {
         "source_file": source.name,
@@ -1712,8 +1717,9 @@ async def async_main(args: argparse.Namespace) -> int:
         "retry_base_seconds": args.retry_base_seconds,
         "max_input_tokens_per_batch": args.max_input_tokens_per_batch,
         "max_output_tokens": args.max_output_tokens,
-        "model": os.environ.get("ARTIFEX_LLM_MODEL"),
-        "base_url": os.environ.get("ARTIFEX_LLM_BASE_URL"),
+        "model": llm_profile.model,
+        "provider": llm_profile.provider_id,
+        "base_url": llm_profile.base_url,
         "skill_categories": list(ALLOWED_SKILL_CATEGORIES),
         "input_errors": input_errors,
         "output_files": {
@@ -1740,8 +1746,7 @@ async def async_main(args: argparse.Namespace) -> int:
             max_input_tokens_per_batch=args.max_input_tokens_per_batch,
             estimator=token_estimator,
             cache=cache,
-            model_name=os.environ["ARTIFEX_LLM_MODEL"],
-            base_url=os.environ["ARTIFEX_LLM_BASE_URL"],
+            profile=llm_profile,
             request_timeout=args.request_timeout,
         )
     finally:
@@ -1880,14 +1885,7 @@ def main() -> int:
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("openai").setLevel(logging.WARNING)
-    required_env = (
-        "ARTIFEX_LLM_BASE_URL",
-        "ARTIFEX_LLM_API_KEY",
-        "ARTIFEX_LLM_MODEL",
-    )
-    missing = [name for name in required_env if not os.environ.get(name)]
-    if missing:
-        raise RuntimeError(f"missing required environment variables: {', '.join(missing)}")
+    Settings().llm_profile("offline_training_relabel")
     return asyncio.run(async_main(args))
 
 

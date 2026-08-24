@@ -6,10 +6,14 @@ from artifex.llm.embeddings import (
 )
 from artifex.llm.model import (
     LLMBackend,
-    LLM_AGENT_COMPONENT,
-    LLM_EVOLUTION_COMPONENT,
-    LLM_JOB_COMPONENT,
-    LLM_RESUME_COMPONENT,
+    LLM_AGENT_PLANNER_COMPONENT,
+    LLM_EVOLUTION_CONTEXT_COMPONENT,
+    LLM_JOB_EXTRACTION_COMPONENT,
+    LLM_JOB_QUALITY_COMPONENT,
+    LLM_JOB_STATUS_COMPONENT,
+    LLM_RESUME_EXTRACTION_COMPONENT,
+    LLM_SKILL_PAIR_REVIEW_COMPONENT,
+    LLM_SOURCE_PROFILE_COMPONENT,
     ModelReasoningProfile,
     UnsupportedReasoningEffortError,
     build_llm_model_settings,
@@ -19,6 +23,7 @@ from artifex.llm.model import (
     is_qwen_model,
     model_request_capabilities,
     model_reasoning_profile,
+    resolve_llm_profile,
     structured_output_strategy,
 )
 from artifex.llm.runtime import (
@@ -37,10 +42,14 @@ from artifex.llm.runtime import (
 
 __all__ = [
     "LLMCapacityLimiter",
-    "LLM_AGENT_COMPONENT",
-    "LLM_EVOLUTION_COMPONENT",
-    "LLM_JOB_COMPONENT",
-    "LLM_RESUME_COMPONENT",
+    "LLM_AGENT_PLANNER_COMPONENT",
+    "LLM_EVOLUTION_CONTEXT_COMPONENT",
+    "LLM_JOB_EXTRACTION_COMPONENT",
+    "LLM_JOB_QUALITY_COMPONENT",
+    "LLM_JOB_STATUS_COMPONENT",
+    "LLM_RESUME_EXTRACTION_COMPONENT",
+    "LLM_SKILL_PAIR_REVIEW_COMPONENT",
+    "LLM_SOURCE_PROFILE_COMPONENT",
     "EmbeddingError",
     "EmbeddingProvider",
     "OpenAIEmbeddingProvider",
@@ -65,5 +74,6 @@ __all__ = [
     "is_qwen_model",
     "model_request_capabilities",
     "model_reasoning_profile",
+    "resolve_llm_profile",
     "structured_output_strategy",
 ]

@@ -4,42 +4,10 @@ import tomllib
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLM_SCENARIOS, Settings
 
 
 LLM_ENV_KEYS = (
-    "ARTIFEX_LLM_BASE_URL",
-    "ARTIFEX_LLM_API_KEY",
-    "ARTIFEX_LLM_MODEL",
-    "ARTIFEX_LLM_TIMEOUT_SECONDS",
-    "ARTIFEX_LLM_MAX_RETRIES",
-    "ARTIFEX_LLM_TEMPERATURE",
-    "ARTIFEX_LLM_THINKING_ENABLED",
-    "ARTIFEX_LLM_REASONING_EFFORT",
-    "ARTIFEX_JOB_LLM_BASE_URL",
-    "ARTIFEX_JOB_LLM_API_KEY",
-    "ARTIFEX_JOB_LLM_MODEL",
-    "ARTIFEX_JOB_LLM_TIMEOUT_SECONDS",
-    "ARTIFEX_JOB_LLM_MAX_RETRIES",
-    "ARTIFEX_JOB_LLM_TEMPERATURE",
-    "ARTIFEX_JOB_LLM_THINKING_ENABLED",
-    "ARTIFEX_JOB_LLM_REASONING_EFFORT",
-    "ARTIFEX_RESUME_LLM_BASE_URL",
-    "ARTIFEX_RESUME_LLM_API_KEY",
-    "ARTIFEX_RESUME_LLM_MODEL",
-    "ARTIFEX_RESUME_LLM_TIMEOUT_SECONDS",
-    "ARTIFEX_RESUME_LLM_MAX_RETRIES",
-    "ARTIFEX_RESUME_LLM_TEMPERATURE",
-    "ARTIFEX_RESUME_LLM_THINKING_ENABLED",
-    "ARTIFEX_RESUME_LLM_REASONING_EFFORT",
-    "ARTIFEX_AGENT_LLM_BASE_URL",
-    "ARTIFEX_AGENT_LLM_API_KEY",
-    "ARTIFEX_AGENT_LLM_MODEL",
-    "ARTIFEX_AGENT_LLM_TIMEOUT_SECONDS",
-    "ARTIFEX_AGENT_LLM_MAX_RETRIES",
-    "ARTIFEX_AGENT_LLM_TEMPERATURE",
-    "ARTIFEX_AGENT_LLM_THINKING_ENABLED",
-    "ARTIFEX_AGENT_LLM_REASONING_EFFORT",
     "ARTIFEX_LLM_HEALTH_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_HEALTH_ERROR_CACHE_TTL_SECONDS",
     "ARTIFEX_LLM_CONCURRENCY",
@@ -220,14 +188,6 @@ def test_settings_read_namespaced_llm_environment(
     clear_llm_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
-    monkeypatch.setenv("ARTIFEX_LLM_TIMEOUT_SECONDS", "30")
-    monkeypatch.setenv("ARTIFEX_LLM_MAX_RETRIES", "4")
-    monkeypatch.setenv("ARTIFEX_LLM_TEMPERATURE", "0.2")
-    monkeypatch.setenv("ARTIFEX_LLM_THINKING_ENABLED", "false")
-    monkeypatch.setenv("ARTIFEX_LLM_REASONING_EFFORT", "high")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_ENABLED", "false")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_MAX_PAIRS", "32")
     monkeypatch.setenv("ARTIFEX_SKILL_RESOLUTION_LLM_BATCH_SIZE", "8")
@@ -243,14 +203,15 @@ def test_settings_read_namespaced_llm_environment(
 
     settings = Settings(_env_file=None)
 
-    assert settings.llm_base_url == "https://llm.example.com/v1"
-    assert settings.llm_api_key == SecretStr("secret-key")
-    assert settings.llm_model == "example-model"
-    assert settings.llm_timeout_seconds == 30.0
-    assert settings.llm_max_retries == 4
-    assert settings.llm_temperature == 0.2
-    assert settings.llm_thinking_enabled is False
-    assert settings.llm_reasoning_effort == "high"
+    profile = settings.llm_profile("job_extraction")
+    assert profile.profile_id == "unit"
+    assert profile.provider_id == "test"
+    assert profile.base_url == "http://example.invalid/v1"
+    assert profile.api_key == SecretStr("unit-test")
+    assert profile.model == "unit-test"
+    assert profile.timeout_seconds == 60.0
+    assert profile.max_retries == 2
+    assert profile.temperature == 0.0
     assert settings.skill_resolution_llm_enabled is False
     assert settings.skill_resolution_llm_max_pairs == 32
     assert settings.skill_resolution_llm_batch_size == 8
@@ -271,17 +232,14 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("ARTIFEX_EMBEDDED_WORKERS_ENABLED", raising=False)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
-
     settings = Settings(_env_file=None)
 
-    assert settings.llm_timeout_seconds == 60.0
-    assert settings.llm_max_retries == 2
-    assert settings.llm_temperature == 0.0
-    assert settings.llm_thinking_enabled is None
-    assert settings.llm_reasoning_effort is None
+    profile = settings.llm_profile("job_extraction")
+    assert profile.timeout_seconds == 60.0
+    assert profile.max_retries == 2
+    assert profile.temperature == 0.0
+    assert profile.thinking_enabled is None
+    assert profile.reasoning_effort is None
     assert settings.llm_health_cache_ttl_seconds == 300.0
     assert settings.llm_health_error_cache_ttl_seconds == 30.0
     assert settings.environment == "development"
@@ -333,99 +291,19 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.postgres_pool_recycle_seconds == 1800
 
 
-def test_settings_resolve_four_llm_profiles() -> None:
-    settings = _settings_for_auth(
-        job_llm_base_url="https://job.example/v1",
-        job_llm_api_key="job-key",
-        job_llm_model="job-model",
-        job_llm_timeout_seconds=11,
-        job_llm_max_retries=1,
-        job_llm_temperature=0.1,
-        job_llm_thinking_enabled=False,
-        job_llm_reasoning_effort="low",
-        resume_llm_base_url="https://resume.example/v1",
-        resume_llm_api_key="resume-key",
-        resume_llm_model="resume-model",
-        resume_llm_timeout_seconds=22,
-        resume_llm_max_retries=2,
-        resume_llm_temperature=0.2,
-        resume_llm_thinking_enabled=True,
-        resume_llm_reasoning_effort="medium",
-        agent_llm_base_url="https://agent.example/v1",
-        agent_llm_api_key="agent-key",
-        agent_llm_model="agent-model",
-        agent_llm_timeout_seconds=33,
-        agent_llm_max_retries=3,
-        agent_llm_temperature=0.3,
-        agent_llm_thinking_enabled=None,
-        agent_llm_reasoning_effort="high",
-    )
+def test_settings_resolve_all_explicit_llm_scenes() -> None:
+    settings = _settings_for_auth()
 
-    job = settings.llm_profile("job")
-    resume = settings.llm_profile("resume")
-    agent = settings.llm_profile("agent")
-    evolution = settings.llm_profile("evolution")
-
-    assert (job.base_url, job.model, job.api_key.get_secret_value()) == (
-        "https://job.example/v1",
-        "job-model",
-        "job-key",
-    )
-    assert (resume.base_url, resume.model, resume.max_retries) == (
-        "https://resume.example/v1",
-        "resume-model",
-        2,
-    )
-    assert (agent.base_url, agent.model, agent.timeout_seconds) == (
-        "https://agent.example/v1",
-        "agent-model",
-        33.0,
-    )
-    assert job.reasoning_effort == "low"
-    assert resume.reasoning_effort == "medium"
-    assert agent.reasoning_effort == "high"
-    assert (evolution.base_url, evolution.model) == (
-        "https://openrouter.ai/api/v1",
-        "stealth/ox-alpha",
-    )
-    assert evolution.reasoning_effort == "low"
-    assert settings.llm_profile("default").model == "example-model"
-
-
-def test_settings_accept_role_only_llm_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clear_llm_environment(monkeypatch)
-    set_required_postgres_environment(monkeypatch)
-    set_required_neo4j_environment(monkeypatch)
-    for profile, model in (
-        ("JOB", "job-model"),
-        ("RESUME", "resume-model"),
-        ("AGENT", "agent-model"),
-    ):
-        monkeypatch.setenv(
-            f"ARTIFEX_{profile}_LLM_BASE_URL",
-            f"https://{profile.lower()}.example/v1",
-        )
-        monkeypatch.setenv(f"ARTIFEX_{profile}_LLM_API_KEY", f"{profile.lower()}-key")
-        monkeypatch.setenv(f"ARTIFEX_{profile}_LLM_MODEL", model)
-
-    settings = Settings(_env_file=None)
-
-    assert settings.llm_model == "job-model"
-    assert settings.llm_profile("job").model == "job-model"
-    assert settings.llm_profile("resume").model == "resume-model"
-    assert settings.llm_profile("agent").model == "agent-model"
-    assert settings.llm_profile("evolution").model == "stealth/ox-alpha"
+    for scenario in LLM_SCENARIOS:
+        profile = settings.llm_profile(scenario)
+        assert profile.profile_id == "unit"
+        assert profile.model == "unit-test"
 
 
 def test_settings_read_ocr_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_llm_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     monkeypatch.setenv("ARTIFEX_OCR_MAX_NUM_PAGES", "25")
     monkeypatch.setenv("ARTIFEX_OCR_MAX_PIXELS_PER_PAGE", "12000000")
     monkeypatch.setenv("ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS", "90")
@@ -453,9 +331,6 @@ def test_settings_read_split_extraction_concurrency(
     clear_extraction_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     monkeypatch.setenv("ARTIFEX_EXTRACTION_TASK_CONCURRENCY", "200")
     monkeypatch.setenv("ARTIFEX_LLM_CONCURRENCY", "40")
     monkeypatch.setenv("ARTIFEX_DB_OPERATION_CONCURRENCY", "8")
@@ -481,9 +356,6 @@ def test_settings_accept_legacy_import_worker_limits(
     clear_extraction_environment(monkeypatch)
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     monkeypatch.setenv("ARTIFEX_IMPORT_WORKER_CONCURRENCY", "17")
     monkeypatch.setenv("ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS", "300")
 
@@ -498,9 +370,6 @@ def test_settings_read_status_refresh_safety_limits(
 ) -> None:
     set_required_postgres_environment(monkeypatch)
     set_required_neo4j_environment(monkeypatch)
-    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://llm.example.com/v1")
-    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "secret-key")
-    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "example-model")
     monkeypatch.setenv("ARTIFEX_STATUS_REFRESH_POLL_INTERVAL_SECONDS", "7")
     monkeypatch.setenv("ARTIFEX_STATUS_REFRESH_LEASE_SECONDS", "90")
     monkeypatch.setenv(
@@ -561,9 +430,6 @@ def test_settings_reject_lease_renewal_not_shorter_than_lease() -> None:
     with pytest.raises(ValidationError, match="必须小于"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -579,9 +445,6 @@ def test_settings_reject_graph_sync_renewal_not_shorter_than_lease() -> None:
     with pytest.raises(ValidationError, match="graph_sync_lease"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -597,9 +460,6 @@ def test_settings_reject_database_concurrency_above_pool_capacity() -> None:
     with pytest.raises(ValidationError, match="连接池总容量"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -616,9 +476,6 @@ def test_settings_require_two_connections_for_resolution_run_lock() -> None:
     with pytest.raises(ValidationError, match="总容量至少为 2"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -631,29 +488,35 @@ def test_settings_require_two_connections_for_resolution_run_lock() -> None:
         )
 
 
-def test_settings_require_connection_fields(
+def test_settings_require_llm_routing_and_connection_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
     clear_postgres_environment(monkeypatch)
     clear_neo4j_environment(monkeypatch)
     clear_qdrant_environment(monkeypatch)
+    monkeypatch.delenv("ARTIFEX_LLM_CONFIG_FILE", raising=False)
+    for scenario in LLM_SCENARIOS:
+        monkeypatch.delenv(
+            f"ARTIFEX_LLM_{scenario.upper()}_PROFILE",
+            raising=False,
+        )
 
     with pytest.raises(ValidationError) as error:
         Settings(_env_file=None)
 
     missing_fields = {item["loc"][0] for item in error.value.errors()}
-    assert missing_fields == {
-        "llm_base_url",
-        "llm_api_key",
-        "llm_model",
+    assert {
+        "llm_config_file",
+        "llm_job_extraction_profile",
+        "llm_offline_training_relabel_profile",
         "neo4j_user",
         "neo4j_password",
         "neo4j_db",
         "postgres_user",
         "postgres_password",
         "postgres_db",
-    }
+    } <= missing_fields
 
 
 def test_settings_read_runtime_environment(
@@ -668,9 +531,6 @@ def test_settings_read_runtime_environment(
 
     settings = Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert settings.environment == "production"
@@ -678,7 +538,7 @@ def test_settings_read_runtime_environment(
     assert settings.agent_worker_enabled is False
 
 
-def test_agent_websearch_defaults_to_offline_and_bounded(
+def test_agent_websearch_defaults_to_duckduckgo_and_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_llm_environment(monkeypatch)
@@ -688,16 +548,12 @@ def test_agent_websearch_defaults_to_offline_and_bounded(
 
     settings = Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert settings.agent_websearch_enabled is True
-    assert settings.agent_websearch_provider == "offline"
+    assert settings.agent_websearch_provider == "duckduckgo"
     assert settings.agent_websearch_timeout_seconds > 0
     assert settings.agent_websearch_duckduckgo_base_url.startswith("https://")
-    assert settings.agent_websearch_openrouter_engine == "exa"
     assert settings.agent_websearch_fetch_timeout_seconds > 0
     assert settings.agent_websearch_max_response_bytes > 0
     assert settings.agent_websearch_max_redirects >= 0
@@ -724,9 +580,6 @@ def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
 
     settings = Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert settings.agent_worker_enabled is True
@@ -740,9 +593,6 @@ def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
     with pytest.raises(ValidationError, match="必须小于"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -756,9 +606,6 @@ def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
     with pytest.raises(ValidationError, match="retry_max"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -772,9 +619,6 @@ def test_agent_worker_is_opt_in_and_lease_renewal_is_bounded(
     with pytest.raises(ValidationError, match="pool_max"):
         Settings(
             _env_file=None,
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -797,17 +641,11 @@ def test_settings_disable_embedded_workers_by_default_outside_development(
     production = Settings(
         _env_file=None,
         environment="production",
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
     dedicated_worker = Settings(
         _env_file=None,
         environment="production",
         embedded_workers_enabled=True,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert production.embedded_workers_enabled is False
@@ -823,9 +661,6 @@ def test_settings_reject_dev_auto_login_outside_development(
             _env_file=None,
             environment=environment,
             auth_mode="dev_auto_login",
-            llm_base_url="https://llm.example.com/v1",
-            llm_api_key="secret-key",
-            llm_model="example-model",
             neo4j_user="neo4j",
             neo4j_password="neo4j-secret",
             neo4j_db="neo4j",
@@ -921,9 +756,6 @@ def test_settings_read_namespaced_postgres_environment(
 
     settings = Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert settings.postgres_host == "db.internal"
@@ -942,9 +774,6 @@ def test_settings_use_safe_postgres_defaults(
 
     settings = Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert settings.postgres_host == "localhost"
@@ -966,26 +795,10 @@ def test_llm_environment_example_documents_all_settings() -> None:
     assert 'ARTIFEX_LOG_RETENTION="30 days"' in example
     assert "ARTIFEX_LOG_COMPRESSION=zip" in example
     assert "ARTIFEX_LOG_ENQUEUE=true" in example
-    assert "ARTIFEX_LLM_BASE_URL=" in example
-    assert "ARTIFEX_LLM_API_KEY=" in example
-    assert "ARTIFEX_LLM_MODEL=" in example
-    assert "ARTIFEX_LLM_TIMEOUT_SECONDS=" in example
-    assert "ARTIFEX_LLM_MAX_RETRIES=" in example
-    assert "ARTIFEX_LLM_TEMPERATURE=" in example
-    assert "ARTIFEX_LLM_THINKING_ENABLED=" in example
-    assert "ARTIFEX_LLM_REASONING_EFFORT=" in example
-    for prefix in ("JOB", "RESUME", "AGENT"):
-        for suffix in (
-            "BASE_URL",
-            "API_KEY",
-            "MODEL",
-            "TIMEOUT_SECONDS",
-            "MAX_RETRIES",
-            "TEMPERATURE",
-            "THINKING_ENABLED",
-            "REASONING_EFFORT",
-        ):
-            assert f"ARTIFEX_{prefix}_LLM_{suffix}=" in example
+    assert "ARTIFEX_LLM_CONFIG_FILE=" in example
+    for scenario in LLM_SCENARIOS:
+        env_name = f"ARTIFEX_LLM_{scenario.upper()}_PROFILE="
+        assert env_name in example
     assert "ARTIFEX_EXTRACTION_TASK_CONCURRENCY=" in example
     assert "ARTIFEX_LLM_CONCURRENCY=" in example
     assert "ARTIFEX_DB_OPERATION_CONCURRENCY=" in example
@@ -1045,9 +858,6 @@ def test_settings_read_namespaced_qdrant_environment(
 
     settings = Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key="secret-key",
-        llm_model="example-model",
     )
 
     assert settings.qdrant_host == "qdrant.internal"
@@ -1107,9 +917,6 @@ def test_ocr_lock_uses_onnx_runtime_without_docling_or_pytorch() -> None:
 def _settings_for_auth(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "_env_file": None,
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": "secret-key",
-        "llm_model": "example-model",
         "neo4j_user": "neo4j",
         "neo4j_password": "neo4j-secret",
         "neo4j_db": "neo4j",

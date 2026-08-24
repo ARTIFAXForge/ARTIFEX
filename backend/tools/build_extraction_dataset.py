@@ -101,7 +101,7 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
         engine,
         workspace_id=args.workspace_id,
     )
-    llm_runtime = create_llm_runtime(settings)
+    llm_runtime = create_llm_runtime(settings, scenario="job_extraction")
     try:
         async with session_factory() as session:
             fields = await OccupationFieldRepository(session).list_published()
@@ -147,7 +147,9 @@ async def run(args: argparse.Namespace) -> list[DatasetRecord]:
             extractor,
             fields=field_catalog,
             historical_lookup=lookup,
-            model_provider=model_provider_from_url(settings.llm_base_url),
+            model_provider=model_provider_from_url(
+                settings.llm_profile("job_extraction").base_url
+            ),
             concurrency=args.concurrency,
             requests_per_minute=args.requests_per_minute,
             max_attempts=args.max_attempts,

@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings
 from artifex.ingestion.source_discovery.identity import (
     build_source_job_identity,
     normalize_candidate_url,
@@ -558,16 +558,19 @@ def test_source_profiler_enforces_total_llm_deadline() -> None:
             raise AssertionError("replay must not run after a generation timeout")
 
     web_search = _FakeWebSearch()
-    settings = Settings(
-        _env_file=None,
-        agent_llm_timeout_seconds=0.01,
-        agent_llm_max_retries=0,
+    profile = LLMProfileSettings(
+        base_url="https://llm.example.com/v1",
+        api_key="secret-key",
+        model="test-model",
+        timeout_seconds=0.01,
+        max_retries=0,
+        temperature=0.0,
     )
     profiler = SourceProfiler(
         _NeverReturningRuntime(),
         web_search,
         _Executor(),
-        settings,
+        profile,
     )
     endpoint = EndpointRecord(
         endpoint_id="endpoint_timeout",

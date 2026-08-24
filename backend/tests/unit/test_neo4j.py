@@ -23,9 +23,6 @@ from artifex.storage.neo4j import database as neo4j_database
 def neo4j_settings() -> Settings:
     return Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key=SecretStr("secret-key"),
-        llm_model="example-model",
         neo4j_uri="bolt://graph.internal:7687",
         neo4j_user="user@name",
         neo4j_password=SecretStr("neo4j-secret"),
@@ -41,9 +38,6 @@ def isolated_settings_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     values = {
-        "ARTIFEX_LLM_BASE_URL": "https://llm.example.com/v1",
-        "ARTIFEX_LLM_API_KEY": "secret-key",
-        "ARTIFEX_LLM_MODEL": "example-model",
         "ARTIFEX_NEO4J_URI": "bolt://graph.internal:7687",
         "ARTIFEX_NEO4J_USER": "neo4j",
         "ARTIFEX_NEO4J_PASSWORD": "neo4j-secret",

@@ -12,14 +12,11 @@ import argparse
 import asyncio
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
 
-from pydantic import SecretStr
-
-from artifex.core.settings import LLMProfileSettings
+from artifex.core.settings import Settings
 from artifex.evolution.context_classifier import (
     ContextEvidence,
     EvolutionContextClassifier,
@@ -130,7 +127,7 @@ def _scenarios() -> tuple[Scenario, ...]:
 
 
 async def _run() -> dict[str, object]:
-    profile = _profile_from_environment()
+    profile = Settings().llm_profile("evolution_context")
     runtime = create_llm_runtime(profile)
     classifier = EvolutionContextClassifier(runtime, profile)
     results: list[dict[str, object]] = []
@@ -199,42 +196,6 @@ async def _run() -> dict[str, object]:
         ),
         "results": results,
     }
-
-
-def _profile_from_environment() -> LLMProfileSettings:
-    api_key = (
-        os.getenv("ARTIFEX_EVOLUTION_LLM_API_KEY")
-        or os.getenv("ARTIFEX_JOB_LLM_API_KEY")
-        or os.getenv("ARTIFEX_LLM_API_KEY")
-    )
-    if not api_key:
-        raise RuntimeError(
-            "需要 ARTIFEX_EVOLUTION_LLM_API_KEY（兼容回退 JOB/默认 key）"
-        )
-    return LLMProfileSettings(
-        base_url=os.getenv(
-            "ARTIFEX_EVOLUTION_LLM_BASE_URL",
-            "https://openrouter.ai/api/v1",
-        ).rstrip("/"),
-        api_key=SecretStr(api_key),
-        model=os.getenv(
-            "ARTIFEX_EVOLUTION_LLM_MODEL",
-            "stealth/ox-alpha",
-        ),
-        timeout_seconds=float(
-            os.getenv(
-                "ARTIFEX_EVOLUTION_LLM_TIMEOUT_SECONDS",
-                "90",
-            )
-        ),
-        max_retries=int(
-            os.getenv(
-                "ARTIFEX_EVOLUTION_LLM_MAX_RETRIES",
-                "2",
-            )
-        ),
-        temperature=0,
-    )
 
 
 def main() -> None:

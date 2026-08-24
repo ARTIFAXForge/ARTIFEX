@@ -22,9 +22,9 @@ from artifex.agent.observability import (
     CostCalculator,
     ObservationAggregator,
     PriceTable,
-    PriceTableError,
     UsageRecordReader,
 )
+from artifex.core.settings import Settings
 from artifex.agent.rollout import (
     RolloutPolicyError,
     RolloutStage,
@@ -39,18 +39,22 @@ class AgentOperationQueryService:
     def __init__(
         self,
         observations_dir: Path | None = None,
-        price_table_path: Path | None = None,
         rollout_state_path: Path | None = None,
+        *,
+        settings: Settings | None = None,
+        price_table: PriceTable | None = None,
     ) -> None:
         # 默认路径相对 backend 工作目录，构造时固定注入，不暴露给请求方。
         self._observations_dir = observations_dir or Path(
             "../runtime/agent-observations"
         )
-        self._price_table_path = price_table_path or Path(
-            "../configs/agent_prices.yaml"
-        )
         self._rollout_state_path = rollout_state_path or Path(
             "../runtime/agent-rollout/state.jsonl"
+        )
+        self._price_table = price_table or (
+            PriceTable.from_catalog(settings.llm_catalog)
+            if settings is not None
+            else PriceTable.empty()
         )
 
     async def observation_summary(self) -> dict[str, object]:
@@ -58,7 +62,7 @@ class AgentOperationQueryService:
 
         目录不存在或无 ``*.jsonl`` 文件时返回全零的空摘要，不抛错。
         """
-        calculator = CostCalculator(self._load_price_table())
+        calculator = CostCalculator(self._price_table)
         paths = (
             sorted(self._observations_dir.glob("*.jsonl"))
             if self._observations_dir.exists()
@@ -96,15 +100,5 @@ class AgentOperationQueryService:
             "updated_by": state.updated_by,
             "reason": state.reason,
         }
-
-    def _load_price_table(self) -> PriceTable:
-        """加载价格表；缺失或非法时回退到空表，保证聚合不中断。"""
-        if not self._price_table_path.exists():
-            return PriceTable.empty()
-        try:
-            return PriceTable.from_yaml(self._price_table_path)
-        except PriceTableError:
-            return PriceTable.empty()
-
 
 __all__ = ["AgentOperationQueryService"]

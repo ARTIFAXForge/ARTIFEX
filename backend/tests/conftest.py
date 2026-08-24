@@ -1,13 +1,24 @@
 import os
+from pathlib import Path
 
 import pytest
 
 
 _REQUIRED_TEST_SETTINGS = {
     "ARTIFEX_ENV": "development",
-    "ARTIFEX_LLM_BASE_URL": "http://example.invalid/v1",
-    "ARTIFEX_LLM_API_KEY": "unit-test",
-    "ARTIFEX_LLM_MODEL": "unit-test",
+    "ARTIFEX_LLM_CONFIG_FILE": str(Path(__file__).parent / "fixtures" / "llm.json"),
+    "ARTIFEX_LLM_JOB_EXTRACTION_PROFILE": "unit",
+    "ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE": "unit",
+    "ARTIFEX_LLM_JOB_QUALITY_PROFILE": "unit",
+    "ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE": "unit",
+    "ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE": "unit",
+    "ARTIFEX_LLM_AGENT_PLANNER_PROFILE": "unit",
+    "ARTIFEX_LLM_SOURCE_PROFILE_PROFILE": "unit",
+    "ARTIFEX_LLM_JOB_STATUS_PROFILE": "unit",
+    "ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE": "unit",
+    "ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE": "unit",
+    "ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE": "unit",
+    "ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE": "unit",
     "ARTIFEX_NEO4J_USER": "unit_test",
     "ARTIFEX_NEO4J_PASSWORD": "unit-test",
     "ARTIFEX_NEO4J_DB": "unit_test",
@@ -32,7 +43,6 @@ os.environ["ARTIFEX_LOG_FILE_ENABLED"] = "false"
 def provide_required_test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep tests independent from the developer's git-ignored .env file."""
     for name, value in _REQUIRED_TEST_SETTINGS.items():
-        if name not in os.environ:
-            monkeypatch.setenv(name, value)
+        monkeypatch.setenv(name, value)
     for name, value in _AUTH_TEST_SETTINGS.items():
         monkeypatch.setenv(name, value)

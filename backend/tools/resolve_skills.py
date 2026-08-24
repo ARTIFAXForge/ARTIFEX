@@ -201,7 +201,10 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
     try:
         reviewer = None
         if settings.skill_resolution_llm_enabled and not args.no_llm_review:
-            llm_runtime = create_llm_runtime(settings)
+            llm_runtime = create_llm_runtime(
+                settings,
+                scenario="skill_pair_review",
+            )
             reviewer = SkillAbstainReviewer(
                 llm_runtime,
                 settings,

@@ -30,9 +30,9 @@ class ModelSummary:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     latency_ms: tuple[int | None, int | None, int | None] = (None, None, None)
-    cost_usd: Decimal = Decimal("0")
+    cost_rmb: Decimal = Decimal("0")
     accepted: int = 0
-    cost_per_accepted_usd: Decimal | None = None
+    cost_per_accepted_rmb: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,11 +49,11 @@ class ObservationSummary:
     success_rate: float | None = None
     expert_intervention_rate: float | None = None
     accepted_count: int = 0
-    total_cost_usd: Decimal = Decimal("0")
-    cost_per_accepted_usd: Decimal | None = None
+    total_cost_rmb: Decimal = Decimal("0")
+    cost_per_accepted_rmb: Decimal | None = None
     unpriced_models: tuple[str, ...] = ()
     per_model: tuple[ModelSummary, ...] = ()
-    per_workspace_cost_usd: dict[str, Decimal] = field(default_factory=dict)
+    per_workspace_cost_rmb: dict[str, Decimal] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ObservationSummary":
@@ -83,17 +83,17 @@ class ObservationSummary:
                 data.get("expert_intervention_rate")
             ),
             accepted_count=int(data.get("accepted_count") or 0),
-            total_cost_usd=Decimal(str(data.get("total_cost_usd") or 0)),
-            cost_per_accepted_usd=_optional_decimal(
-                data.get("cost_per_accepted_usd")
+            total_cost_rmb=Decimal(str(data.get("total_cost_rmb") or 0)),
+            cost_per_accepted_rmb=_optional_decimal(
+                data.get("cost_per_accepted_rmb")
             ),
             unpriced_models=tuple(
                 str(item) for item in data.get("unpriced_models") or []
             ),
             per_model=per_model,
-            per_workspace_cost_usd={
+            per_workspace_cost_rmb={
                 str(key): Decimal(str(value))
-                for key, value in (data.get("per_workspace_cost_usd") or {}).items()
+                for key, value in (data.get("per_workspace_cost_rmb") or {}).items()
             },
         )
 
@@ -115,10 +115,10 @@ class ObservationSummary:
             "success_rate": _round_ratio(self.success_rate),
             "expert_intervention_rate": _round_ratio(self.expert_intervention_rate),
             "accepted_count": self.accepted_count,
-            "total_cost_usd": _decimal_to_float(self.total_cost_usd),
-            "cost_per_accepted_usd": (
-                _decimal_to_float(self.cost_per_accepted_usd)
-                if self.cost_per_accepted_usd is not None
+            "total_cost_rmb": _decimal_to_float(self.total_cost_rmb),
+            "cost_per_accepted_rmb": (
+                _decimal_to_float(self.cost_per_accepted_rmb)
+                if self.cost_per_accepted_rmb is not None
                 else None
             ),
             "unpriced_models": list(self.unpriced_models),
@@ -137,19 +137,19 @@ class ObservationSummary:
                         "p95": item.latency_ms[1],
                         "p99": item.latency_ms[2],
                     },
-                    "cost_usd": _decimal_to_float(item.cost_usd),
+                    "cost_rmb": _decimal_to_float(item.cost_rmb),
                     "accepted": item.accepted,
-                    "cost_per_accepted_usd": (
-                        _decimal_to_float(item.cost_per_accepted_usd)
-                        if item.cost_per_accepted_usd is not None
+                    "cost_per_accepted_rmb": (
+                        _decimal_to_float(item.cost_per_accepted_rmb)
+                        if item.cost_per_accepted_rmb is not None
                         else None
                     ),
                 }
                 for item in self.per_model
             ],
-            "per_workspace_cost_usd": {
+            "per_workspace_cost_rmb": {
                 key: _decimal_to_float(value)
-                for key, value in self.per_workspace_cost_usd.items()
+                for key, value in self.per_workspace_cost_rmb.items()
             },
         }
 
@@ -250,11 +250,11 @@ class ObservationAggregator:
             success_rate=success_rate,
             expert_intervention_rate=intervention_rate,
             accepted_count=accepted,
-            total_cost_usd=cost_total,
-            cost_per_accepted_usd=cost_per_accepted,
+            total_cost_rmb=cost_total,
+            cost_per_accepted_rmb=cost_per_accepted,
             unpriced_models=tuple(sorted(unpriced)),
             per_model=models,
-            per_workspace_cost_usd=dict(cost_by_workspace),
+            per_workspace_cost_rmb=dict(cost_by_workspace),
         )
 
 
@@ -327,9 +327,9 @@ class _ModelAccumulator:
             cache_read_tokens=self.cache_read_tokens,
             cache_write_tokens=self.cache_write_tokens,
             latency_ms=_percentiles(self.latencies, (50, 95, 99)),
-            cost_usd=model_cost,
+            cost_rmb=model_cost,
             accepted=self.accepted,
-            cost_per_accepted_usd=(
+            cost_per_accepted_rmb=(
                 model_cost / Decimal(self.accepted) if self.accepted else None
             ),
         )
@@ -398,10 +398,10 @@ def _model_summary_from_dict(data: dict[str, Any]) -> ModelSummary:
         cache_read_tokens=int(data.get("cache_read_tokens") or 0),
         cache_write_tokens=int(data.get("cache_write_tokens") or 0),
         latency_ms=_coerce_latency(data.get("latency_ms")),
-        cost_usd=Decimal(str(data.get("cost_usd") or 0)),
+        cost_rmb=Decimal(str(data.get("cost_rmb") or 0)),
         accepted=int(data.get("accepted") or 0),
-        cost_per_accepted_usd=_optional_decimal(
-            data.get("cost_per_accepted_usd")
+        cost_per_accepted_rmb=_optional_decimal(
+            data.get("cost_per_accepted_rmb")
         ),
     )
 

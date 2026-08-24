@@ -14,7 +14,7 @@ from openai import AsyncOpenAI
 import pytest
 
 from artifex.cleaning import JobPostingCleaner
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction import (
     EXTRACTOR_VERSION,
     NORMALIZER_VERSION,
@@ -70,10 +70,6 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def make_settings(**overrides: object) -> Settings:
     values = {
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": "secret-key",
-        "llm_model": "example-model",
-        "llm_max_retries": 0,
         "neo4j_user": "neo4j",
         "neo4j_password": "neo4j-secret",
         "neo4j_db": "neo4j",
@@ -83,6 +79,21 @@ def make_settings(**overrides: object) -> Settings:
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def make_llm_profile(**overrides: object) -> LLMProfileSettings:
+    values: dict[str, object] = {
+        "base_url": "https://llm.example.com/v1",
+        "api_key": "secret-key",
+        "model": "example-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 0,
+        "temperature": 0.0,
+        "thinking_enabled": None,
+        "reasoning_effort": None,
+    }
+    values.update(overrides)
+    return LLMProfileSettings(**values)
 
 
 def make_cleaning_result() -> dict[str, object]:
@@ -215,7 +226,7 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
     runtime = FakeStructuredLLMRuntime(expected.model_dump(mode="json"))
     extractor = JobPostingExtractor(
         runtime,
-        make_settings(),
+        make_llm_profile(),
     )
 
     fields = (FieldCatalogEntry("artificial_intelligence", "人工智能", None),)
@@ -296,7 +307,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
 def test_extractor_can_disable_provider_thinking() -> None:
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(),
-        make_settings(llm_thinking_enabled=False),
+        make_llm_profile(thinking_enabled=False),
     )
 
     assert extractor._model_settings == {
@@ -308,9 +319,9 @@ def test_extractor_can_disable_provider_thinking() -> None:
 def test_extractor_uses_dashscope_thinking_parameter() -> None:
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(),
-        make_settings(
-            llm_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            llm_thinking_enabled=False,
+        make_llm_profile(
+            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+            thinking_enabled=False,
         ),
     )
 
@@ -388,14 +399,14 @@ def test_qwen_extractor_uses_prompted_json_output(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=qwen_client),
         )
-        settings = make_settings(
-            llm_base_url=base_url,
-            llm_model=model_name,
-            llm_thinking_enabled=False,
+        profile = make_llm_profile(
+            base_url=base_url,
+            model=model_name,
+            thinking_enabled=False,
         )
-        runtime = create_llm_runtime(settings)
+        runtime = create_llm_runtime(profile)
         try:
-            extractor = JobPostingExtractor(runtime, settings)
+            extractor = JobPostingExtractor(runtime, profile)
             return await extractor.extract(
                 cleaning_result,
                 fields=(
@@ -566,14 +577,14 @@ def test_additional_backends_complete_prompted_extraction(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=backend_client),
         )
-        settings = make_settings(
-            llm_base_url=base_url,
-            llm_model=model_name,
-            llm_thinking_enabled=False,
+        profile = make_llm_profile(
+            base_url=base_url,
+            model=model_name,
+            thinking_enabled=False,
         )
-        runtime = create_llm_runtime(settings)
+        runtime = create_llm_runtime(profile)
         try:
-            extractor = JobPostingExtractor(runtime, settings)
+            extractor = JobPostingExtractor(runtime, profile)
             return await extractor.extract(
                 cleaning_result,
                 fields=(
@@ -619,7 +630,7 @@ def test_extractor_rejects_unknown_evidence_segment() -> None:
     )
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(invalid),
-        make_settings(),
+        make_llm_profile(),
     )
 
     with pytest.raises(JobExtractionError) as error:
@@ -647,7 +658,7 @@ def test_extractor_accepts_runtime_published_field() -> None:
     data["field"] = "cyber_security"
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(data),
-        make_settings(),
+        make_llm_profile(),
     )
 
     outcome = asyncio.run(
@@ -665,7 +676,7 @@ def test_extractor_rejects_field_outside_runtime_catalog() -> None:
     expected = extraction_result_for(cleaning_result)
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(expected.model_dump(mode="json")),
-        make_settings(),
+        make_llm_profile(),
     )
 
     with pytest.raises(JobExtractionError, match="LLM 岗位抽取失败"):
@@ -688,7 +699,7 @@ def test_extractor_rejects_field_outside_runtime_catalog() -> None:
 
 def test_extractor_rejects_empty_field_catalog_before_model_call() -> None:
     runtime = FakeStructuredLLMRuntime()
-    extractor = JobPostingExtractor(runtime, make_settings())
+    extractor = JobPostingExtractor(runtime, make_llm_profile())
 
     with pytest.raises(JobExtractionError, match="没有可用于岗位抽取"):
         asyncio.run(extractor.extract(make_cleaning_result(), fields=()))
@@ -784,7 +795,7 @@ def test_extractor_canonicalizes_and_merges_initial_skill_mentions() -> None:
     ]
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(data),
-        make_settings(),
+        make_llm_profile(),
     )
 
     outcome = asyncio.run(
@@ -885,10 +896,10 @@ def test_extractor_repairs_conflicting_canonical_skills_with_real_runtime(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=client),
         )
-        settings = make_settings(llm_max_retries=1)
-        runtime = create_llm_runtime(settings)
+        profile = make_llm_profile(max_retries=1)
+        runtime = create_llm_runtime(profile)
         try:
-            return await JobPostingExtractor(runtime, settings).extract(
+            return await JobPostingExtractor(runtime, profile).extract(
                 cleaning_result,
                 fields=(
                     FieldCatalogEntry("artificial_intelligence", "人工智能", None),
@@ -913,9 +924,9 @@ def test_extractor_enforces_total_run_timeout(
 ) -> None:
     extractor = JobPostingExtractor(
         FakeStructuredLLMRuntime(),
-        make_settings(
-            llm_timeout_seconds=0.01,
-            llm_max_retries=1,
+        make_llm_profile(
+            timeout_seconds=0.01,
+            max_retries=1,
         ),
     )
 
@@ -1189,7 +1200,7 @@ def make_worker_components(
             ],
             model_name="agent-quality-model",
         ),
-        make_settings(),
+        make_llm_profile(),
     )
 
     def extraction_repository_factory(session: FakeSession) -> MagicMock:

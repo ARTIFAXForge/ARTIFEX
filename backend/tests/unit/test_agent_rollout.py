@@ -141,7 +141,7 @@ class TestRolloutDecider:
 
     def test_promote_when_healthy(self) -> None:
         decider = RolloutDecider(
-            max_cost_per_accepted_usd=Decimal("5"),
+            max_cost_per_accepted_rmb=Decimal("5"),
             min_success_rate=0.7,
         )
         summary = self._summary(cost_per_accepted=Decimal("1"), success_rate=1.0)
@@ -151,7 +151,7 @@ class TestRolloutDecider:
 
     def test_rollback_on_cost_over_budget(self) -> None:
         decider = RolloutDecider(
-            max_cost_per_accepted_usd=Decimal("0.001"),
+            max_cost_per_accepted_rmb=Decimal("0.001"),
             min_success_rate=0.0,
         )
         summary = self._summary(cost_per_accepted=Decimal("10"), success_rate=1.0)
@@ -232,7 +232,7 @@ class TestRolloutAutopilot:
         min_success: float = 0.7,
     ) -> RolloutDecider:
         return RolloutDecider(
-            max_cost_per_accepted_usd=max_cost,
+            max_cost_per_accepted_rmb=max_cost,
             min_success_rate=min_success,
         )
 
@@ -240,7 +240,7 @@ class TestRolloutAutopilot:
         return ObservationSummary(
             total_records=2,
             accepted_count=2,
-            cost_per_accepted_usd=Decimal("1"),
+            cost_per_accepted_rmb=Decimal("1"),
             success_rate=1.0,
         )
 

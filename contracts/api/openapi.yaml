@@ -617,7 +617,7 @@ paths:
       summary: 查询 Agent 观测摘要
       description: >-
         聚合本机离线观测平面（runtime/agent-observations 下的 usage 记录），
-        返回 p50/p95/p99 延迟、cost_per_accepted_usd、success_rate 等关键指标；
+        返回 p50/p95/p99 延迟、cost_per_accepted_rmb、success_rate 等关键指标；
         目录无记录时返回全零空摘要。
       operationId: getAgentObservationSummary
       security:
@@ -4649,8 +4649,8 @@ components:
         - success_rate
         - expert_intervention_rate
         - accepted_count
-        - total_cost_usd
-        - cost_per_accepted_usd
+        - total_cost_rmb
+        - cost_per_accepted_rmb
       properties:
         total_records:
           type: integer
@@ -4691,10 +4691,10 @@ components:
         accepted_count:
           type: integer
           minimum: 0
-        total_cost_usd:
+        total_cost_rmb:
           type: number
           minimum: 0
-        cost_per_accepted_usd:
+        cost_per_accepted_rmb:
           type: [number, "null"]
           minimum: 0
 

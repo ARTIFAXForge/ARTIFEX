@@ -19,10 +19,10 @@ from pydantic import (
 )
 
 from artifex.cleaning import JobCleaningResult
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction import JobExtractionOutcome
 from artifex.llm import LLMUsage, StructuredLLMResult, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.job_quality_evaluation import (
     JOB_CONTENT_QUALITY_INSTRUCTIONS,
     JOB_EXTRACTION_QUALITY_INSTRUCTIONS,
@@ -505,8 +505,12 @@ class JobQualityEvaluationError(RuntimeError):
 
 
 class JobQualityEvaluator:
-    def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
-        llm_config = settings.llm_profile("agent")
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        settings: Settings | LLMProfileSettings,
+    ) -> None:
+        llm_config = resolve_llm_profile(settings, "job_quality")
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname

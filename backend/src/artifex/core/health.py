@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from time import perf_counter
-from typing import Any, Literal, TypedDict
+from typing import Any, TypedDict
 
 from loguru import logger
 from neo4j import AsyncDriver, RoutingControl
@@ -11,7 +11,7 @@ from neo4j.exceptions import DriverError, Neo4jError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.core.settings import LLMProfileSettings, LLMScenarioName, Settings
 from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
     StructuredLLMRuntime,
@@ -22,11 +22,16 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.qdrant import QdrantClientManager
 
 
-LLMHealthProfileName = Literal["agent", "job", "resume"]
+LLMHealthProfileName = LLMScenarioName
 LLM_HEALTH_PROFILES: tuple[LLMHealthProfileName, ...] = (
-    "agent",
-    "job",
-    "resume",
+    "job_extraction",
+    "job_quality",
+    "resume_extraction",
+    "skill_pair_review",
+    "agent_planner",
+    "source_profile",
+    "job_status",
+    "evolution_context",
 )
 
 
@@ -61,14 +66,14 @@ class HealthCheckService:
             raise ValueError("健康检查必须提供 Settings")
         legacy_single_runtime = llm_runtimes is None
         resolved_llm_runtimes = (
-            {"agent": llm_runtime}
+            {"agent_planner": llm_runtime}
             if legacy_single_runtime and llm_runtime is not None
             else llm_runtimes
         )
         if resolved_llm_runtimes is None:
             raise ValueError("健康检查必须提供 LLM runtime")
         health_profiles = (
-            ("agent",)
+            ("agent_planner",)
             if legacy_single_runtime
             else LLM_HEALTH_PROFILES
         )
@@ -294,7 +299,7 @@ class HealthCheckService:
 
     async def check_llm(
         self,
-        profile: LLMHealthProfileName = "agent",
+        profile: LLMHealthProfileName = "agent_planner",
     ) -> DependencyStatus:
         """
         检查指定 LLM profile 是否能够正常处理请求。

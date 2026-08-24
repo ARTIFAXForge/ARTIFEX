@@ -132,7 +132,7 @@ async def extract_jobs(args: argparse.Namespace) -> tuple[list[Any], dict[str, A
     )
     llm_runtime = None
     try:
-        llm_runtime = create_llm_runtime(settings)
+        llm_runtime = create_llm_runtime(settings, scenario="job_extraction")
         async with session_factory() as session:
             fields = await OccupationFieldRepository(session).list_published()
         field_catalog = tuple(
@@ -159,7 +159,9 @@ async def extract_jobs(args: argparse.Namespace) -> tuple[list[Any], dict[str, A
             extractor,
             fields=field_catalog,
             historical_lookup=no_history,
-            model_provider=model_provider_from_url(settings.llm_base_url),
+            model_provider=model_provider_from_url(
+                settings.llm_profile("job_extraction").base_url
+            ),
             concurrency=args.extract_concurrency,
             requests_per_minute=args.requests_per_minute,
             max_attempts=args.max_attempts,

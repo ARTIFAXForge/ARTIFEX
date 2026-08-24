@@ -14,7 +14,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings
 from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
 from artifex.llm.model import build_llm_model_settings
@@ -30,9 +29,9 @@ _MAX_EVIDENCE_ITEMS = 12
 _MAX_EVIDENCE_TEXT = 360
 _MAX_CO_SKILLS = 20
 _MAX_TITLES = 12
-# Context annotation is a small bounded classification problem.  Ox Alpha
-# requires reasoning on its current OpenRouter route.  Its minimal tier proved
-# slower than low in the live benchmark, so use low with a compact budget.
+# Context annotation's reasoning policy comes from the explicit
+# ``evolution_context`` scene profile.  This component must not silently
+# override it with a model-specific default.
 _MAX_OUTPUT_TOKENS = 1024
 
 
@@ -125,7 +124,7 @@ class EvolutionContextClassifier:
         self._model_settings = build_llm_model_settings(
             profile,
             temperature=0,
-            reasoning_effort=ReasoningEffort.LOW,
+            reasoning_effort=profile.reasoning_effort,
         )
         self._model_settings["max_tokens"] = _MAX_OUTPUT_TOKENS
 

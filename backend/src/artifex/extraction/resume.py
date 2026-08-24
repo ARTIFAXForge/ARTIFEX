@@ -19,9 +19,9 @@ from pydantic import (
 )
 
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.llm import GRAPH_VERSION, RUNTIME_VERSION, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.resume_extraction import (
     RESUME_EXTRACTION_INSTRUCTIONS,
     RESUME_EXTRACTION_PROMPT_VERSION,
@@ -201,8 +201,12 @@ class ResumeExtractionError(RuntimeError):
 
 
 class ResumeExtractor:
-    def __init__(self, runtime: StructuredLLMRuntime, settings: Settings) -> None:
-        llm_config = settings.llm_profile("resume")
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        settings: Settings | LLMProfileSettings,
+    ) -> None:
+        llm_config = resolve_llm_profile(settings, "resume_extraction")
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname

@@ -461,7 +461,7 @@ def test_pipeline_restores_identity_and_fields_before_app_and_import(
         postgres_port=5432,
         postgres_db="artifex_e2e",
         neo4j_db="neo4j-e2e",
-        llm_model="test-model",
+        llm_profile=lambda _scenario: SimpleNamespace(model="test-model"),
     )
     args = SimpleNamespace(
         max_import_attempts=1,

@@ -2140,7 +2140,7 @@ def run_pipeline(
                 "database": settings.postgres_db,
             },
             "neo4j": {"database": settings.neo4j_db},
-            "llm": {"model": settings.llm_model},
+            "llm": {"model": settings.llm_profile("job_extraction").model},
         },
     }
     write_json(output_dir / "report.json", report)

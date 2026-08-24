@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "artifex-llm/1.0",
+  "provider": {
+    "kimi": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Moonshot AI",
+      "api": "openai-completions",
+      "options": {
+        "baseURL": "https://api.moonshot.ai/v1"
+      },
+      "apiKey": "replace-with-a-literal-local-api-key",
+      "models": {
+        "kimi-k2.7-code": {
+          "modelID": "kimi-k2.7-code",
+          "name": "Kimi K2.7 Code",
+          "cost": {
+            "input": 0.95,
+            "output": 4,
+            "cacheRead": 0.19,
+            "currency": "CNY"
+          },
+          "contextWindow": 262144,
+          "variants": {
+            "thinking": {
+              "body": {
+                "thinking": {
+                  "type": "enabled",
+                  "keep": "all"
+                }
+              }
+            }
+          }
+        },
+        "kimi-k3": {
+          "modelID": "kimi-k3",
+          "name": "Kimi K3",
+          "cost": {
+            "input": 3,
+            "output": 15,
+            "cacheWrite": 0,
+            "cacheRead": 0.3,
+            "currency": "CNY"
+          },
+          "limit": {
+            "context": 1048576
+          }
+        }
+      }
+    }
+  },
+  "profiles": {
+    "job-extraction": {
+      "model": "kimi/kimi-k2.7-code#thinking",
+      "settings": {
+        "timeoutSeconds": 60,
+        "maxRetries": 2,
+        "temperature": 0,
+        "reasoningEffort": "high"
+      }
+    },
+    "job-field-relabel": {
+      "model": "kimi/kimi-k2.7-code#thinking"
+    },
+    "job-quality": {
+      "model": "kimi/kimi-k3"
+    },
+    "resume-extraction": {
+      "model": "kimi/kimi-k2.7-code#thinking"
+    },
+    "skill-pair-review": {
+      "model": "kimi/kimi-k2.7-code#thinking"
+    },
+    "agent-planner": {
+      "model": "kimi/kimi-k3"
+    },
+    "source-profile": {
+      "model": "kimi/kimi-k3"
+    },
+    "job-status": {
+      "model": "kimi/kimi-k3"
+    },
+    "evolution-context": {
+      "model": "kimi/kimi-k2.7-code#thinking"
+    },
+    "agent-eval-judge": {
+      "model": "kimi/kimi-k3"
+    },
+    "offline-skill-evaluation": {
+      "model": "kimi/kimi-k2.7-code#thinking"
+    },
+    "offline-training-relabel": {
+      "model": "kimi/kimi-k2.7-code#thinking"
+    }
+  }
+}

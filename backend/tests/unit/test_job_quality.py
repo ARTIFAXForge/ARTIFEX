@@ -8,7 +8,7 @@ from hashlib import sha256
 import pytest
 
 from artifex.cleaning import JobPostingCleaner
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings
 from artifex.evaluation import (
     JobQualityEvaluationContext,
     JobQualityEvaluationError,
@@ -27,27 +27,17 @@ RAW_TEXT = (
 )
 
 
-def _settings(**overrides: object) -> Settings:
-    values = {
-        "llm_base_url": "https://generic.example.com/v1",
-        "llm_api_key": "generic-key",
-        "llm_model": "generic-model",
-        "llm_temperature": 0.8,
-        "llm_max_retries": 0,
-        "agent_llm_base_url": "https://agent.example.com/v1",
-        "agent_llm_api_key": "agent-key",
-        "agent_llm_model": "agent-model",
-        "agent_llm_temperature": 0.1,
-        "agent_llm_max_retries": 1,
-        "neo4j_user": "neo4j",
-        "neo4j_password": "neo4j-secret",
-        "neo4j_db": "neo4j",
-        "postgres_user": "artifex",
-        "postgres_password": "postgres-secret",
-        "postgres_db": "artifex",
+def _llm_profile(**overrides: object) -> LLMProfileSettings:
+    values: dict[str, object] = {
+        "base_url": "https://agent.example.com/v1",
+        "api_key": "agent-key",
+        "model": "agent-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 1,
+        "temperature": 0.1,
     }
     values.update(overrides)
-    return Settings(_env_file=None, **values)
+    return LLMProfileSettings(**values)
 
 
 def _inputs() -> tuple[
@@ -212,7 +202,7 @@ def test_job_quality_evaluator_recomputes_weighted_scores_and_uses_agent_profile
         input_tokens=77,
         output_tokens=33,
     )
-    evaluator = JobQualityEvaluator(runtime, _settings())
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
 
     outcome = asyncio.run(
         evaluator.evaluate(
@@ -258,7 +248,7 @@ def test_job_quality_evaluator_rejects_unknown_finding_evidence() -> None:
             _extraction_assessment(),
         ]
     )
-    evaluator = JobQualityEvaluator(runtime, _settings())
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
 
     with pytest.raises(
         JobQualityEvaluationError,
@@ -286,7 +276,7 @@ def test_job_quality_evaluator_coalesces_and_caches_identical_requests() -> None
         input_tokens=77,
         output_tokens=33,
     )
-    evaluator = JobQualityEvaluator(runtime, _settings())
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
 
     async def evaluate_three_times():
         async def evaluate_once():
@@ -339,7 +329,7 @@ def test_job_quality_evaluator_computes_extraction_scores_from_claim_verdicts() 
                 extraction_assessment,
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     outcome = asyncio.run(
@@ -440,7 +430,7 @@ def test_job_quality_evaluator_requires_every_extraction_claim() -> None:
                 extraction_assessment,
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     with pytest.raises(
@@ -469,7 +459,7 @@ def test_job_quality_evaluator_blocks_invalid_raw_hash_from_graph() -> None:
                 _extraction_assessment(),
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     outcome = asyncio.run(

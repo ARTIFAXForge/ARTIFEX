@@ -22,7 +22,7 @@ from artifex.api.routers.resumes import (
 )
 from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction.resume import (
     RESUME_EXTRACTOR_VERSION,
     ResumeExtractedSkill,
@@ -163,10 +163,6 @@ def test_resume_list_query_filters_active_rows_and_latest_status() -> None:
 
 def make_settings(**overrides: object) -> Settings:
     values = {
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": "secret-key",
-        "llm_model": "example-model",
-        "llm_max_retries": 0,
         "neo4j_user": "neo4j",
         "neo4j_password": "neo4j-secret",
         "neo4j_db": "neo4j",
@@ -176,6 +172,19 @@ def make_settings(**overrides: object) -> Settings:
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def make_llm_profile(**overrides: object) -> LLMProfileSettings:
+    values: dict[str, object] = {
+        "base_url": "https://llm.example.com/v1",
+        "api_key": "secret-key",
+        "model": "example-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 0,
+        "temperature": 0.0,
+    }
+    values.update(overrides)
+    return LLMProfileSettings(**values)
 
 
 def make_service(
@@ -678,7 +687,7 @@ def test_resume_extractor_confirms_only_candidate_and_fuses_rule_confidence() ->
             "warnings": [],
         }
     )
-    extractor = ResumeExtractor(runtime, make_settings())
+    extractor = ResumeExtractor(runtime, make_llm_profile())
 
     outcome = asyncio.run(extractor.extract(cleaning, [candidate]))
 
@@ -730,7 +739,7 @@ def test_resume_extractor_discovers_catalog_missing_skill_for_review() -> None:
                 "warnings": [],
             }
         ),
-        make_settings(),
+        make_llm_profile(),
     )
 
     outcome = asyncio.run(extractor.extract(cleaning, []))
@@ -766,7 +775,7 @@ def test_resume_extractor_uses_zero_confidence_when_no_skill_is_extracted() -> N
                 "warnings": [],
             }
         ),
-        make_settings(),
+        make_llm_profile(),
     )
 
     outcome = asyncio.run(extractor.extract(cleaning, []))
@@ -836,7 +845,7 @@ def test_resume_extractor_enforces_total_run_timeout() -> None:
     runtime = FakeStructuredLLMRuntime()
     extractor = ResumeExtractor(
         runtime,
-        make_settings(llm_timeout_seconds=0.01, llm_max_retries=1),
+        make_llm_profile(timeout_seconds=0.01, max_retries=1),
     )
 
     async def run_forever(**_kwargs: object) -> None:

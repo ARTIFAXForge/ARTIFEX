@@ -75,11 +75,15 @@ from artifex.identity.sso_providers import (
 from artifex.identity.security import PasswordHasher
 from artifex.identity.workspaces import WorkspaceService
 from artifex.llm import (
-    LLM_AGENT_COMPONENT,
+    LLM_AGENT_PLANNER_COMPONENT,
     LLMCapacityLimiter,
-    LLM_EVOLUTION_COMPONENT,
-    LLM_JOB_COMPONENT,
-    LLM_RESUME_COMPONENT,
+    LLM_EVOLUTION_CONTEXT_COMPONENT,
+    LLM_JOB_EXTRACTION_COMPONENT,
+    LLM_JOB_QUALITY_COMPONENT,
+    LLM_JOB_STATUS_COMPONENT,
+    LLM_RESUME_EXTRACTION_COMPONENT,
+    LLM_SKILL_PAIR_REVIEW_COMPONENT,
+    LLM_SOURCE_PROFILE_COMPONENT,
     OpenAIEmbeddingProvider,
     StructuredLLMRuntime,
     build_llm_model_settings,
@@ -262,7 +266,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_SOURCE_PROFILE_COMPONENT),
         ],
         web_search: WebSearchService,
         executor: CrawlExecutor,
@@ -309,14 +313,14 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_JOB_STATUS_COMPONENT),
         ],
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> JobStatusClassifier:
         return AgentLLMPageStatusClassifier(
             llm_runtime,
-            settings.llm_profile("agent"),
+            settings.llm_profile("job_status"),
             llm_capacity_limiter,
         )
 
@@ -325,14 +329,14 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_EVOLUTION_COMPONENT),
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
         ],
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> EvolutionContextClassifier:
         return EvolutionContextClassifier(
             llm_runtime,
-            settings.llm_profile("evolution"),
+            settings.llm_profile("evolution_context"),
             llm_capacity_limiter,
         )
 
@@ -426,8 +430,9 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_agent_operation_query_service(
         self,
+        settings: Settings,
     ) -> AgentOperationQueryService:
-        return AgentOperationQueryService()
+        return AgentOperationQueryService(settings=settings)
 
     @provide(scope=Scope.APP)
     def provide_owner_bootstrap_service(
@@ -776,7 +781,10 @@ class AppProvider(Provider):
         readiness: AgentRuntimeReadiness,
         settings: Settings,
     ) -> RunControlService:
-        reasoning_profile = model_reasoning_profile(settings, profile="agent")
+        reasoning_profile = model_reasoning_profile(
+            settings,
+            scenario="agent_planner",
+        )
         return RunControlService(
             repository,
             outbox_repository,
@@ -926,7 +934,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_JOB_COMPONENT),
+            FromComponent(LLM_JOB_EXTRACTION_COMPONENT),
         ],
         settings: Settings,
     ) -> JobPostingExtractor:
@@ -937,7 +945,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_JOB_QUALITY_COMPONENT),
         ],
         settings: Settings,
     ) -> JobQualityEvaluator:
@@ -948,7 +956,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_RESUME_EXTRACTION_COMPONENT),
         ],
         settings: Settings,
     ) -> ResumeExtractor:
@@ -966,7 +974,7 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
         ],
         settings: Settings,
         llm_capacity_limiter: LLMCapacityLimiter,
@@ -1140,12 +1148,12 @@ class AppProvider(Provider):
         self,
         llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_AGENT_PLANNER_COMPONENT),
         ],
         llm_capacity_limiter: LLMCapacityLimiter,
         settings: Settings,
     ) -> AgentTurnPlanner:
-        llm_config = settings.llm_profile("agent")
+        llm_config = settings.llm_profile("agent_planner")
         return StructuredAgentTurnPlanner(
             llm_runtime,
             llm_capacity_limiter,
@@ -1205,13 +1213,18 @@ class AppProvider(Provider):
             failure_summary_generator=failure_summary_generator,
         )
 
-    @provide(scope=Scope.APP)
-    async def provide_llm_runtime(
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_EXTRACTION_COMPONENT),
+        ],
+    )
+    async def provide_job_extraction_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings)
-
+        runtime = create_llm_runtime(settings, scenario="job_extraction")
         try:
             yield runtime
         finally:
@@ -1221,14 +1234,14 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_JOB_COMPONENT),
+            FromComponent(LLM_JOB_QUALITY_COMPONENT),
         ],
     )
-    async def provide_job_llm_runtime(
+    async def provide_job_quality_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("job"))
+        runtime = create_llm_runtime(settings, scenario="job_quality")
         try:
             yield runtime
         finally:
@@ -1238,14 +1251,14 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_EVOLUTION_COMPONENT),
+            FromComponent(LLM_RESUME_EXTRACTION_COMPONENT),
         ],
     )
-    async def provide_evolution_llm_runtime(
+    async def provide_resume_extraction_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("evolution"))
+        runtime = create_llm_runtime(settings, scenario="resume_extraction")
         try:
             yield runtime
         finally:
@@ -1255,14 +1268,14 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
         ],
     )
-    async def provide_resume_llm_runtime(
+    async def provide_skill_pair_review_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("resume"))
+        runtime = create_llm_runtime(settings, scenario="skill_pair_review")
         try:
             yield runtime
         finally:
@@ -1272,14 +1285,65 @@ class AppProvider(Provider):
         scope=Scope.APP,
         provides=Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_AGENT_PLANNER_COMPONENT),
         ],
     )
-    async def provide_agent_llm_runtime(
+    async def provide_agent_planner_llm_runtime(
         self,
         settings: Settings,
     ) -> AsyncIterator[StructuredLLMRuntime]:
-        runtime = create_llm_runtime(settings.llm_profile("agent"))
+        runtime = create_llm_runtime(settings, scenario="agent_planner")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SOURCE_PROFILE_COMPONENT),
+        ],
+    )
+    async def provide_source_profile_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="source_profile")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_STATUS_COMPONENT),
+        ],
+    )
+    async def provide_job_status_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="job_status")
+        try:
+            yield runtime
+        finally:
+            await runtime.close()
+
+    @provide(
+        scope=Scope.APP,
+        provides=Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+    )
+    async def provide_evolution_context_llm_runtime(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[StructuredLLMRuntime]:
+        runtime = create_llm_runtime(settings, scenario="evolution_context")
         try:
             yield runtime
         finally:
@@ -1383,17 +1447,37 @@ class AppProvider(Provider):
     def provide_health_check_service(
         self,
         session_factory: AsyncSessionFactory,
-        job_llm_runtime: Annotated[
+        job_extraction_llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_JOB_COMPONENT),
+            FromComponent(LLM_JOB_EXTRACTION_COMPONENT),
         ],
-        resume_llm_runtime: Annotated[
+        job_quality_llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_RESUME_COMPONENT),
+            FromComponent(LLM_JOB_QUALITY_COMPONENT),
         ],
-        agent_llm_runtime: Annotated[
+        resume_extraction_llm_runtime: Annotated[
             StructuredLLMRuntime,
-            FromComponent(LLM_AGENT_COMPONENT),
+            FromComponent(LLM_RESUME_EXTRACTION_COMPONENT),
+        ],
+        skill_pair_review_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
+        ],
+        agent_planner_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_AGENT_PLANNER_COMPONENT),
+        ],
+        source_profile_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SOURCE_PROFILE_COMPONENT),
+        ],
+        job_status_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_JOB_STATUS_COMPONENT),
+        ],
+        evolution_context_llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
         ],
         neo4j_driver: AsyncDriver,
         qdrant_manager: QdrantClientManager,
@@ -1402,9 +1486,14 @@ class AppProvider(Provider):
         return HealthCheckService(
             session_factory=session_factory,
             llm_runtimes={
-                "agent": agent_llm_runtime,
-                "job": job_llm_runtime,
-                "resume": resume_llm_runtime,
+                "job_extraction": job_extraction_llm_runtime,
+                "job_quality": job_quality_llm_runtime,
+                "resume_extraction": resume_extraction_llm_runtime,
+                "skill_pair_review": skill_pair_review_llm_runtime,
+                "agent_planner": agent_planner_llm_runtime,
+                "source_profile": source_profile_llm_runtime,
+                "job_status": job_status_llm_runtime,
+                "evolution_context": evolution_context_llm_runtime,
             },
             neo4j_driver=neo4j_driver,
             qdrant_manager=qdrant_manager,

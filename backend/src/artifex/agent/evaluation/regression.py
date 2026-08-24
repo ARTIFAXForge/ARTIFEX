@@ -155,7 +155,7 @@ class AgentEvalRunner:
             average_score=average,
             total_input_tokens=total_input,
             total_output_tokens=total_output,
-            total_cost_usd=float(total_cost) if self._cost is not None else None,
+            total_cost_rmb=float(total_cost) if self._cost is not None else None,
             results=tuple(results),
             deltas=deltas,
         )
