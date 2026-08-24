@@ -305,9 +305,8 @@ def test_run_http_e2e_validates_candidate_details(
             raise AssertionError(f"未预期调用: {method} {path}")
 
     client = FakeClient()
-    with (
-        patch.object(tool, "TestClient", return_value=client),
-        patch("artifex.main.create_app", return_value=object()),
+    with patch.object(tool, "TestClient", return_value=client), patch(
+        "artifex.main.create_app", return_value=object()
     ):
         settings = type("Settings", (), {"auth_dev_workspace_id": "ws_default"})()
         result = tool.run_http_e2e(
