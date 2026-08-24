@@ -1345,6 +1345,81 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /data-sources/{source_id}:
+    put:
+      tags: [data-sources]
+      summary: 更新数据源全部可编辑信息
+      operationId: updateDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDataSourceRequest"
+      responses:
+        "200":
+          description: 数据源更新成功；采集配置变化时可能同时排队入口探测
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [data-sources]
+      summary: 删除数据源及其独占岗位
+      description: 删除数据源、导入与发现历史，并删除仅归属于该数据源的岗位；具有其他来源的共享岗位仅移除本数据源的来源关系。
+      operationId: deleteDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "204":
+          description: 数据源及其独占岗位已删除
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/archive:
+    post:
+      tags: [data-sources]
+      summary: 归档数据源及其独占岗位
+      operationId: archiveDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: 数据源及其独占岗位已归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceLifecycleResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /data-sources/{source_id}/unarchive:
+    post:
+      tags: [data-sources]
+      summary: 取消归档数据源并恢复由本次归档影响的岗位
+      operationId: unarchiveDataSource
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: 数据源及由本次归档影响的岗位已恢复
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSourceLifecycleResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /data-sources/{source_id}/probe:
     post:
       tags: [source-discovery]
@@ -1706,6 +1781,37 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /imports/{task_id}/review:
+    post:
+      tags: [data-sources]
+      summary: 审核岗位发现导入批次
+      description: 岗位发现结果默认不导入。数据管理员可选择任务内最多 50 条候选开始导入，或放弃整批；决定只能提交一次。
+      operationId: reviewDiscoveryImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewDiscoveryImportTaskRequest"
+      responses:
+        "200":
+          description: 人工决定已保存；确认的岗位将异步准备并导入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskReviewResponse"
+              examples:
+                default:
+                  externalValue: ./examples/import-task-review.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /imports/{task_id}/rerun:
     post:
@@ -5322,7 +5428,15 @@ components:
 
     ImportItemStatus:
       type: string
-      enum: [accepted, rejected, processing, succeeded, failed]
+      enum: [pending_review, accepted, rejected, processing, succeeded, failed]
+
+    ImportTaskOrigin:
+      type: string
+      enum: [manual, discovery]
+
+    ImportReviewStatus:
+      type: string
+      enum: [not_required, pending, preparing, approved, rejected]
 
     SkillCategory:
       type: string
@@ -5387,7 +5501,7 @@ components:
 
     Task:
       type: object
-      required: [task_id, task_type, status, progress, created_at, updated_at]
+      required: [task_id, task_type, status, progress, origin, review_status, created_at, updated_at]
       properties:
         task_id:
           type: string
@@ -5399,6 +5513,17 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        origin:
+          $ref: "#/components/schemas/ImportTaskOrigin"
+        review_status:
+          $ref: "#/components/schemas/ImportReviewStatus"
+        discovery_run_id:
+          type: [string, "null"]
+        reviewed_by_actor_id:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
         message:
           type: string
         result_id:
@@ -5415,7 +5540,7 @@ components:
 
     ImportTaskSummary:
       type: object
-      required: [task_id, source_id, task_type, status, progress, accepted_count, rejected_count, processed_count, failed_count, created_at, updated_at]
+      required: [task_id, source_id, task_type, status, progress, origin, review_status, accepted_count, rejected_count, processed_count, failed_count, created_at, updated_at]
       properties:
         task_id:
           type: string
@@ -5430,6 +5555,17 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        origin:
+          $ref: "#/components/schemas/ImportTaskOrigin"
+        review_status:
+          $ref: "#/components/schemas/ImportReviewStatus"
+        discovery_run_id:
+          type: [string, "null"]
+        reviewed_by_actor_id:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
         accepted_count:
           type: integer
           minimum: 0
@@ -5767,17 +5903,27 @@ components:
     ImportTaskItemDetail:
       type: object
       additionalProperties: false
-      required: [item_id, raw_posting_id, external_id, title, status, error_code, error_message, created_at, updated_at, quality_scores]
+      required: [item_id, raw_posting_id, candidate_id, external_id, title, location, source_url, published_at, status, error_code, error_message, created_at, updated_at, quality_scores]
       properties:
         item_id:
           type: integer
           minimum: 1
         raw_posting_id:
           type: [string, "null"]
+        candidate_id:
+          type: [string, "null"]
         external_id:
           type: string
         title:
           type: [string, "null"]
+        location:
+          type: [string, "null"]
+        source_url:
+          type: [string, "null"]
+          format: uri
+        published_at:
+          type: [string, "null"]
+          format: date-time
         status:
           $ref: "#/components/schemas/ImportItemStatus"
         error_code:
@@ -5794,6 +5940,65 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ImportTaskItemQualityScores"
             - type: "null"
+
+    ReviewDiscoveryImportTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        selected_item_ids:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+      allOf:
+        - if:
+            properties:
+              decision:
+                const: approve
+          then:
+            required: [selected_item_ids]
+            properties:
+              selected_item_ids:
+                minItems: 1
+        - if:
+            properties:
+              decision:
+                const: reject
+          then:
+            properties:
+              selected_item_ids:
+                maxItems: 0
+
+    ImportTaskReviewResult:
+      type: object
+      additionalProperties: false
+      required: [task_id, status, review_status, selected_count, rejected_count, reviewed_at, reviewed_by_actor_id]
+      properties:
+        task_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        review_status:
+          $ref: "#/components/schemas/ImportReviewStatus"
+        selected_count:
+          type: integer
+          minimum: 0
+          maximum: 50
+        rejected_count:
+          type: integer
+          minimum: 0
+          maximum: 50
+        reviewed_at:
+          type: string
+          format: date-time
+        reviewed_by_actor_id:
+          type: string
 
     DataSource:
       type: object
@@ -5821,7 +6026,7 @@ components:
           type: [string, "null"]
         status:
           type: string
-          enum: [pending_probe, active, degraded, paused, authorization_required, unsupported, inactive]
+          enum: [pending_probe, active, degraded, paused, authorization_required, unsupported, inactive, archived]
         allowed_domains:
           type: array
           items:
@@ -5850,6 +6055,9 @@ components:
           type: [string, "null"]
           format: date-time
         next_discovery_at:
+          type: [string, "null"]
+          format: date-time
+        archived_at:
           type: [string, "null"]
           format: date-time
         endpoints:
@@ -5922,6 +6130,37 @@ components:
           type: boolean
           default: true
 
+    UpdateDataSourceEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [name, url, endpoint_type, fetch_mode, scope, priority, enabled]
+      properties:
+        endpoint_id:
+          type: [string, "null"]
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        url:
+          type: string
+          format: uri
+        endpoint_type:
+          type: string
+          enum: [auto, listing, sitemap, api, rss, search, detail_seed]
+        fetch_mode:
+          type: string
+          enum: [auto, http, browser]
+        scope:
+          type: object
+          additionalProperties: true
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        enabled:
+          type: boolean
+
     CreateDataSourceRequest:
       type: object
       additionalProperties: false
@@ -5963,6 +6202,76 @@ components:
           items:
             $ref: "#/components/schemas/CreateDataSourceEndpointRequest"
           default: []
+
+    UpdateDataSourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - source_type
+        - base_url
+        - license
+        - trust_level
+        - description
+        - allowed_domains
+        - crawl_enabled
+        - crawl_interval_seconds
+        - endpoints
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        base_url:
+          type: [string, "null"]
+          format: uri
+        license:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 100
+        trust_level:
+          $ref: "#/components/schemas/TrustLevel"
+        description:
+          type: [string, "null"]
+          minLength: 1
+        allowed_domains:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+            pattern: '^[A-Za-z0-9.-]+$'
+        crawl_enabled:
+          type: boolean
+        crawl_interval_seconds:
+          type: integer
+          minimum: 300
+          maximum: 604800
+        endpoints:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/UpdateDataSourceEndpointRequest"
+
+    DataSourceLifecycleResult:
+      type: object
+      additionalProperties: false
+      required: [source_id, status, affected_job_count, shared_job_count]
+      properties:
+        source_id:
+          type: string
+        status:
+          type: string
+          enum: [pending_probe, active, degraded, paused, authorization_required, unsupported, inactive, archived]
+        affected_job_count:
+          type: integer
+          minimum: 0
+        shared_job_count:
+          type: integer
+          minimum: 0
 
     StartDiscoveryRunRequest:
       type: object
@@ -8266,6 +8575,14 @@ components:
                       items:
                         $ref: "#/components/schemas/DataSource"
 
+    DataSourceLifecycleResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DataSourceLifecycleResult"
+
     CrawlRunAcceptedResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -8382,6 +8699,14 @@ components:
                       type: array
                       items:
                         $ref: "#/components/schemas/ImportTaskItemDetail"
+
+    ImportTaskReviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ImportTaskReviewResult"
 
     TaskResponse:
       allOf:

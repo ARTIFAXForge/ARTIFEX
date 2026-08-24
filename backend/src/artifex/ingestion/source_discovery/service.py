@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Sequence
 
 from artifex.models.data_source import DataSourceStatus
@@ -12,6 +13,9 @@ from artifex.models.outbox import OutboxEventType
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     CrawlRunRecord,
+    DiscoveryImportReviewConflictError,
+    DiscoveryImportReviewOutcome,
+    DiscoveryImportSelectionError,
     LocatorRecord,
     SourceDiscoveryRepository,
 )
@@ -37,6 +41,18 @@ class DiscoveryEndpointNotFoundError(Exception):
     pass
 
 
+class DiscoveryImportTaskNotFoundError(Exception):
+    pass
+
+
+class DiscoveryImportTaskNotReviewableError(Exception):
+    pass
+
+
+class DiscoveryImportSelectionInvalidError(Exception):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class StartDiscoveryRunCommand:
     source_id: str
@@ -49,6 +65,14 @@ class StartDiscoveryRunCommand:
 class DiscoveryRunAccepted:
     run_id: str
     status: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewDiscoveryImportCommand:
+    task_id: str
+    decision: str
+    selected_item_ids: tuple[int, ...]
+    actor_id: str
 
 
 class SourceDiscoveryService:
@@ -95,6 +119,7 @@ class SourceDiscoveryService:
             DataSourceStatus.AUTHORIZATION_REQUIRED.value,
             DataSourceStatus.UNSUPPORTED.value,
             DataSourceStatus.INACTIVE.value,
+            DataSourceStatus.ARCHIVED.value,
         }:
             raise DiscoverySourceNotReadyError(f"数据源当前状态为 {source.status}")
         await self._validate_endpoint_ids(command.source_id, command.endpoint_ids)
@@ -121,6 +146,26 @@ class SourceDiscoveryService:
             raise DiscoveryBindingNotFoundError(binding_id)
         return context.locators
 
+    async def review_import_task(
+        self,
+        command: ReviewDiscoveryImportCommand,
+    ) -> DiscoveryImportReviewOutcome:
+        try:
+            result = await self._repository.review_candidate_import_task(
+                task_id=command.task_id,
+                approve=command.decision == "approve",
+                selected_item_ids=command.selected_item_ids,
+                actor_id=command.actor_id,
+                now=datetime.now(UTC),
+            )
+        except DiscoveryImportReviewConflictError as error:
+            raise DiscoveryImportTaskNotReviewableError(str(error)) from error
+        except DiscoveryImportSelectionError as error:
+            raise DiscoveryImportSelectionInvalidError(str(error)) from error
+        if result is None:
+            raise DiscoveryImportTaskNotFoundError(command.task_id)
+        return result
+
     async def _start_control_run(
         self,
         source_id: str,
@@ -131,6 +176,8 @@ class SourceDiscoveryService:
         source = await self._repository.get_source(source_id)
         if source is None:
             raise DiscoverySourceNotFoundError(source_id)
+        if source.status == DataSourceStatus.ARCHIVED.value:
+            raise DiscoverySourceNotReadyError("已归档的数据源不能执行探测或识别")
         endpoints = await self._repository.list_endpoints(source_id)
         if not any(endpoint.enabled for endpoint in endpoints):
             raise DiscoverySourceNotReadyError("数据源没有启用的招聘入口")
@@ -186,10 +233,14 @@ class SourceDiscoveryService:
 __all__ = [
     "DiscoveryBindingNotFoundError",
     "DiscoveryEndpointNotFoundError",
+    "DiscoveryImportSelectionInvalidError",
+    "DiscoveryImportTaskNotFoundError",
+    "DiscoveryImportTaskNotReviewableError",
     "DiscoveryRunAccepted",
     "DiscoveryRunNotFoundError",
     "DiscoverySourceNotFoundError",
     "DiscoverySourceNotReadyError",
     "SourceDiscoveryService",
     "StartDiscoveryRunCommand",
+    "ReviewDiscoveryImportCommand",
 ]

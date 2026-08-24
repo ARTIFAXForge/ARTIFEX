@@ -332,7 +332,7 @@ class WebSearchService:
             allowed_domains,
             blocked_domains,
         )
-        normalized = normalize_http_url(request.url)
+        normalized = normalize_http_url(request.url, preserve_fragment=True)
         _enforce_domain_policy(normalized, allowed=allowed, blocked=blocked)
         if self._browser_crawler is None:
             raise WebFetchError(

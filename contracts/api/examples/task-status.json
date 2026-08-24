@@ -5,6 +5,11 @@
     "task_type": "import_job_postings",
     "status": "succeeded",
     "progress": 1.0,
+    "origin": "manual",
+    "review_status": "not_required",
+    "discovery_run_id": null,
+    "reviewed_by_actor_id": null,
+    "reviewed_at": null,
     "message": "岗位数据导入完成",
     "result_id": "batch_20260709_001",
     "result": {

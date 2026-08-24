@@ -19,17 +19,20 @@ from artifex.api.routers.imports import (
     import_job_postings,
     list_import_task_items,
     list_import_tasks,
+    review_discovery_import_task,
     rerun_import_task,
     retry_failed_import_task,
 )
 from artifex.api.schemas.data_source import (
     ImportJobPostingsRequest,
     RawJobPostingInput,
+    ReviewDiscoveryImportTaskRequest,
 )
 from artifex.cleaning import JobPostingCleaner
 from artifex.ingestion.import_service import (
     ImportAcceptedResult,
     ImportConflictError,
+    DiscoveryImportPreparationError,
     ImportJobPostingsCommand,
     ImportService,
     ImportTaskItemPageResult,
@@ -42,12 +45,15 @@ from artifex.ingestion.import_service import (
     RawJobPostingCommand,
     SourceNotFoundError,
 )
+from artifex.ingestion.source_discovery.service import SourceDiscoveryService
 from artifex.main import create_app
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
+    ImportTaskOrigin,
     RawJobPosting,
     TaskStatus,
 )
@@ -57,6 +63,7 @@ from artifex.storage.postgres.import_tasks import (
     ImportTaskItemRecord,
     ImportTaskRepository,
 )
+from artifex.storage.postgres.source_discovery import DiscoveryImportReviewOutcome
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -138,6 +145,34 @@ def test_import_requests_reject_unknown_fields(
         model.model_validate(payload)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"decision": "approve", "selected_item_ids": []},
+        {"decision": "reject", "selected_item_ids": [1]},
+        {"decision": "approve", "selected_item_ids": [1, 1]},
+        {"decision": "approve", "selected_item_ids": list(range(1, 52))},
+    ],
+)
+def test_discovery_import_review_request_rejects_unsafe_selections(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        ReviewDiscoveryImportTaskRequest.model_validate(payload)
+
+
+def test_discovery_import_review_request_accepts_partial_or_whole_rejection() -> None:
+    approved = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "approve", "selected_item_ids": [3, 8]}
+    )
+    rejected = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "reject"}
+    )
+
+    assert approved.selected_item_ids == [3, 8]
+    assert rejected.selected_item_ids == []
+
+
 def make_import_task(**overrides: object) -> ImportTask:
     now = datetime.now(UTC)
     values = {
@@ -209,6 +244,95 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
         "add_task_items",
         "flush",
     ]
+
+
+def test_service_stages_selected_discovery_candidate_in_existing_task() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    task = make_import_task(
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PREPARING.value,
+        discovery_run_id="crawl_001",
+    )
+    item = ImportTaskItem(
+        task_id=task.task_id,
+        candidate_id="candidate_001",
+        external_id="source:external:001",
+        status=ImportItemStatus.PENDING_REVIEW.value,
+    )
+    repository.get_discovery_item_for_update = AsyncMock(return_value=(task, item))
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.lock_content_hashes = AsyncMock()
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(
+        return_value={}
+    )
+    repository.flush = AsyncMock()
+
+    raw_posting_id = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).stage_discovered_candidate_in_transaction(
+            task_id=task.task_id,
+            candidate_id="candidate_001",
+            command=RawJobPostingCommand(
+                external_id=item.external_id,
+                title="AI 工程师",
+                company=None,
+                location="上海",
+                raw_text="AI 工程师\n负责构建可靠的人工智能平台和数据处理流程。",
+                url="https://jobs.example.com/001",
+                published_at=None,
+            ),
+        )
+    )
+
+    assert raw_posting_id.startswith("raw_job_")
+    assert item.raw_posting_id == raw_posting_id
+    assert item.status == ImportItemStatus.ACCEPTED.value
+    repository.add_task.assert_not_called()
+    assert repository.add_raw_postings.call_args.args[0][0].external_id == item.external_id
+    assert repository.flush.await_count == 3
+
+
+def test_service_refuses_to_stage_unapproved_discovery_candidate() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    task = make_import_task(
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        discovery_run_id="crawl_001",
+    )
+    item = ImportTaskItem(
+        task_id=task.task_id,
+        candidate_id="candidate_001",
+        external_id="source:external:001",
+        status=ImportItemStatus.PENDING_REVIEW.value,
+    )
+    repository.get_discovery_item_for_update = AsyncMock(return_value=(task, item))
+
+    with pytest.raises(
+        DiscoveryImportPreparationError,
+        match="当前不能准备导入",
+    ):
+        asyncio.run(
+            ImportService(
+                repository, session, JobPostingCleaner()
+            ).stage_discovered_candidate_in_transaction(
+                task_id=task.task_id,
+                candidate_id="candidate_001",
+                command=RawJobPostingCommand(
+                    external_id=item.external_id,
+                    title="AI 工程师",
+                    company=None,
+                    location=None,
+                    raw_text="足够长的岗位详情文本用于验证默认不能导入。",
+                    url=None,
+                    published_at=None,
+                ),
+            )
+        )
+
+    repository.add_raw_postings.assert_not_called()
 
 
 def test_service_reprocesses_exactly_one_existing_raw_posting() -> None:
@@ -431,6 +555,24 @@ def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
     assert "import_task_items.task_id" in query
 
 
+def test_import_worker_claim_excludes_tasks_waiting_for_review() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=None)
+
+    claim = asyncio.run(
+        ImportTaskRepository(session).claim_next_task(
+            worker_id="import-worker-1",
+            now=datetime.now(UTC),
+            locked_until=datetime.now(UTC),
+        )
+    )
+
+    assert claim is None
+    statement = session.scalar.await_args.args[0]
+    sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "import_tasks.review_status IN ('not_required', 'approved')" in sql
+
+
 def test_repository_lists_failed_import_items_with_error_details() -> None:
     now = datetime.now(UTC)
     session = MagicMock(spec=AsyncSession)
@@ -440,8 +582,12 @@ def test_repository_lists_failed_import_items_with_error_details() -> None:
         MagicMock(
             item_id=31,
             raw_posting_id="raw_job_031",
+            candidate_id=None,
             external_id="job_031",
             title="PDK 经理",
+            location=None,
+            source_url=None,
+            published_at=None,
             status=ImportItemStatus.FAILED.value,
             error_code="LLM_EXTRACTION_FAILED",
             error_message="模型输出超过最大重试次数",
@@ -872,8 +1018,12 @@ def test_list_import_task_items_endpoint_returns_failure_details() -> None:
     assert result["data"]["items"][0] == {
         "item_id": 31,
         "raw_posting_id": "raw_job_031",
+        "candidate_id": None,
         "external_id": "job_031",
         "title": "PDK 经理",
+        "location": None,
+        "source_url": None,
+        "published_at": None,
         "status": "failed",
         "error_code": "LLM_EXTRACTION_FAILED",
         "error_message": "模型输出超过最大重试次数",
@@ -908,6 +1058,44 @@ def test_list_import_task_items_endpoint_returns_404_when_task_is_missing() -> N
     assert isinstance(result, JSONResponse)
     assert result.status_code == 404
     assert json.loads(result.body)["error"]["code"] == "IMPORT_TASK_NOT_FOUND"
+
+
+def test_review_discovery_import_endpoint_forwards_selected_items_and_actor() -> None:
+    now = datetime.now(UTC)
+    service = MagicMock(spec=SourceDiscoveryService)
+    service.review_import_task = AsyncMock(
+        return_value=DiscoveryImportReviewOutcome(
+            task_id="task_discovery_1",
+            status=TaskStatus.PENDING.value,
+            review_status=ImportReviewStatus.PREPARING.value,
+            selected_count=2,
+            rejected_count=1,
+            reviewed_at=now,
+            reviewed_by_actor_id="actor_admin",
+        )
+    )
+    request = MagicMock()
+    request.state.principal.actor_id = "actor_admin"
+    payload = ReviewDiscoveryImportTaskRequest(
+        decision="approve",
+        selected_item_ids=[2, 3],
+    )
+
+    result = asyncio.run(
+        review_discovery_import_task(
+            "task_discovery_1",
+            payload,
+            request,
+            service,
+        )
+    )
+
+    assert result["success"] is True
+    assert result["data"]["selected_count"] == 2
+    command = service.review_import_task.await_args.args[0]
+    assert command.task_id == "task_discovery_1"
+    assert command.selected_item_ids == (2, 3)
+    assert command.actor_id == "actor_admin"
 
 
 def test_import_endpoint_returns_404_for_unknown_source() -> None:

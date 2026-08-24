@@ -18,10 +18,11 @@ from crawl4ai import (
     CrawlerRunConfig,
     ProxyConfig,
 )
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment, Tag
 from playwright.async_api import BrowserContext, Page, Response, Route
 
 from artifex.websearch.models import WebCrawlRequest, WebFetchError, WebFetchResponse
+from artifex.websearch.models import ObservedJsonResponse
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
     normalize_http_url,
@@ -31,6 +32,8 @@ from artifex.websearch.security import (
 
 _USER_AGENT = "ARTIFEX-WebSearch/1.0"
 _BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
+_MAX_OBSERVED_JSON_RESPONSES = 20
+_MAX_OBSERVED_JSON_RESPONSE_BYTES = 512 * 1024
 _SENSITIVE_QUERY_KEY_RE = re.compile(
     r"cookie|authorization|token|secret|password|api[_-]?key|signature|credential",
     re.IGNORECASE,
@@ -75,11 +78,13 @@ class Crawl4AIPageCrawler:
         self._active_response_observer: (
             tuple[
                 Page,
-                Callable[[Response], Awaitable[None]],
+                Callable[[Response], None],
+                set[asyncio.Task[None]],
             ]
             | None
         ) = None
         self._active_observed_json_endpoints: list[str] | None = None
+        self._active_observed_json_responses: list[ObservedJsonResponse] | None = None
         self._closed = False
 
     async def fetch(
@@ -91,7 +96,7 @@ class Crawl4AIPageCrawler:
     ) -> WebFetchResponse:
         if self._closed:
             raise RuntimeError("Crawl4AIPageCrawler is closed")
-        requested_url = normalize_http_url(request.url)
+        requested_url = normalize_http_url(request.url, preserve_fragment=True)
         timeout_seconds = (
             request.total_timeout_seconds
             if request.total_timeout_seconds is not None
@@ -119,14 +124,22 @@ class Crawl4AIPageCrawler:
                 "blocked_domains": blocked_domains,
                 "allowed_ports": tuple(sorted(request.allowed_ports)),
                 "discover_json_endpoints": request.discover_json_endpoints,
+                "capture_json_responses": request.capture_json_responses,
+                "max_json_capture_bytes": min(max_response_bytes, 2 * 1024 * 1024),
             },
             wait_until="domcontentloaded",
             page_timeout=max(1, int(timeout_seconds * 1000)),
             wait_for=_wait_condition(request),
             wait_for_timeout=max(1, int(timeout_seconds * 1000)),
             delay_before_return_html=0.5 if request.render_javascript else 0.05,
-            scan_full_page=request.render_javascript,
-            max_scroll_steps=10 if request.render_javascript else None,
+            scan_full_page=(
+                request.render_javascript and not request.capture_json_responses
+            ),
+            max_scroll_steps=(
+                10
+                if request.render_javascript and not request.capture_json_responses
+                else None
+            ),
             flatten_shadow_dom=request.render_javascript,
             remove_overlay_elements=True,
             remove_consent_popups=True,
@@ -140,13 +153,17 @@ class Crawl4AIPageCrawler:
             verbose=False,
         )
         observed_json_endpoints: tuple[str, ...] = ()
+        observed_json_responses: tuple[ObservedJsonResponse, ...] = ()
         try:
             async with asyncio.timeout(timeout_seconds):
                 async with self._crawl_lock:
                     try:
                         result = await crawler.arun(url=requested_url, config=config)
                     finally:
-                        observed_json_endpoints = await self._remove_request_guard()
+                        (
+                            observed_json_endpoints,
+                            observed_json_responses,
+                        ) = await self._remove_request_guard()
         except TimeoutError as error:
             raise WebFetchError(
                 "Crawl4AI crawl exceeded its total timeout",
@@ -181,7 +198,8 @@ class Crawl4AIPageCrawler:
             )
 
         final_url = normalize_http_url(
-            str(result.redirected_url or result.url or requested_url)
+            str(result.redirected_url or result.url or requested_url),
+            preserve_fragment=True,
         )
         _enforce_domain_policy(
             final_url,
@@ -211,8 +229,13 @@ class Crawl4AIPageCrawler:
             status_code = 200
         content_type = _media_type(headers.get("content-type")) or "text/html"
         html = str(result.html or "")
-        content = _browser_document_content(html, content_type).encode("utf-8")
-        if len(content) > max_response_bytes:
+        content = _bounded_browser_document_content(
+            html,
+            content_type,
+            max_response_bytes=max_response_bytes,
+            captured_json_available=bool(observed_json_responses),
+        )
+        if content is None:
             raise WebFetchError(
                 "Crawl4AI response exceeds the size limit",
                 code="RESPONSE_TOO_LARGE",
@@ -232,6 +255,7 @@ class Crawl4AIPageCrawler:
             redirect_chain=((requested_url,) if final_url != requested_url else ()),
             outcome=("success" if 200 <= status_code <= 299 else "http_state"),
             observed_json_endpoints=observed_json_endpoints,
+            observed_json_responses=observed_json_responses,
         )
 
     async def close(self) -> None:
@@ -345,14 +369,22 @@ class Crawl4AIPageCrawler:
         )
         await context.route("**/*", guard)
         self._active_request_guard = (context, guard)
-        if bool(shared.get("discover_json_endpoints")):
+        discover_json_endpoints = bool(shared.get("discover_json_endpoints"))
+        capture_json_responses = bool(shared.get("capture_json_responses"))
+        if discover_json_endpoints or capture_json_responses:
             observed: list[str] = []
+            captured: list[ObservedJsonResponse] = []
+            capture_bytes = 0
+            max_capture_bytes = max(
+                1,
+                int(shared.get("max_json_capture_bytes", 2 * 1024 * 1024)),
+            )
 
             async def observe_json_response(response: Response) -> None:
-                if len(observed) >= 20:
-                    return
+                nonlocal capture_bytes
                 try:
-                    if response.request.method.casefold() != "get":
+                    method = response.request.method.upper()
+                    if method not in {"GET", "POST"}:
                         return
                     if not 200 <= response.status < 300:
                         return
@@ -368,18 +400,65 @@ class Crawl4AIPageCrawler:
                     candidate = _sanitize_observed_endpoint_url(candidate)
                 except Exception:
                     return
-                if candidate not in observed:
+                if (
+                    discover_json_endpoints
+                    and method == "GET"
+                    and len(observed) < _MAX_OBSERVED_JSON_RESPONSES
+                    and candidate not in observed
+                ):
                     observed.append(candidate)
+                if (
+                    not capture_json_responses
+                    or len(captured) >= _MAX_OBSERVED_JSON_RESPONSES
+                    or capture_bytes >= max_capture_bytes
+                ):
+                    return
+                try:
+                    async with asyncio.timeout(2):
+                        body = await response.body()
+                except Exception:
+                    return
+                if (
+                    not body
+                    or len(body) > _MAX_OBSERVED_JSON_RESPONSE_BYTES
+                    or capture_bytes + len(body) > max_capture_bytes
+                ):
+                    return
+                capture_bytes += len(body)
+                captured.append(
+                    ObservedJsonResponse(
+                        url=candidate,
+                        request_method=method,
+                        status_code=response.status,
+                        content_type=_media_type(content_type),
+                        content=body,
+                        content_digest=f"sha256:{sha256(body).hexdigest()}",
+                    )
+                )
 
-            page.on("response", observe_json_response)
-            self._active_response_observer = (page, observe_json_response)
+            tasks: set[asyncio.Task[None]] = set()
+
+            def schedule_json_response_observation(response: Response) -> None:
+                task = asyncio.create_task(observe_json_response(response))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
+
+            page.on("response", schedule_json_response_observation)
+            self._active_response_observer = (
+                page,
+                schedule_json_response_observation,
+                tasks,
+            )
             self._active_observed_json_endpoints = observed
+            self._active_observed_json_responses = captured
         return page
 
-    async def _remove_request_guard(self) -> tuple[str, ...]:
+    async def _remove_request_guard(
+        self,
+    ) -> tuple[tuple[str, ...], tuple[ObservedJsonResponse, ...]]:
         active = self._active_request_guard
         if active is None:
-            return ()
+            return (), ()
         context, guard = active
         cleanup = asyncio.create_task(context.unroute("**/*", guard))
         try:
@@ -398,13 +477,17 @@ class Crawl4AIPageCrawler:
             raise
         response_observer = self._active_response_observer
         if response_observer is not None:
-            page, observer = response_observer
+            page, observer, tasks = response_observer
             page.remove_listener("response", observer)
+            if tasks:
+                await asyncio.gather(*tuple(tasks), return_exceptions=True)
         observed = tuple(self._active_observed_json_endpoints or ())
+        captured = tuple(self._active_observed_json_responses or ())
         self._active_request_guard = None
         self._active_response_observer = None
         self._active_observed_json_endpoints = None
-        return observed
+        self._active_observed_json_responses = None
+        return observed, captured
 
     async def _validate_public_destination(
         self,
@@ -451,6 +534,58 @@ def _browser_document_content(html: str, content_type: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     pre = soup.select_one("body > pre")
     return pre.get_text() if pre is not None else html
+
+
+def _bounded_browser_document_content(
+    html: str,
+    content_type: str,
+    *,
+    max_response_bytes: int,
+    captured_json_available: bool,
+) -> bytes | None:
+    """Bound rendered HTML after removing non-importable browser payloads."""
+
+    content = _browser_document_content(html, content_type).encode("utf-8")
+    if len(content) <= max_response_bytes:
+        return content
+    if "html" in content_type:
+        soup = BeautifulSoup(html, "html.parser")
+        for node in soup.find_all(
+            [
+                "script",
+                "style",
+                "noscript",
+                "template",
+                "iframe",
+                "object",
+                "svg",
+                "canvas",
+                "picture",
+                "source",
+            ]
+        ):
+            node.decompose()
+        for comment in soup.find_all(string=lambda value: isinstance(value, Comment)):
+            comment.extract()
+        for node in soup.find_all(True):
+            if not isinstance(node, Tag):
+                continue
+            for attribute in tuple(node.attrs):
+                normalized = str(attribute).casefold()
+                if normalized == "style" or normalized.startswith("on"):
+                    del node.attrs[attribute]
+        compact = str(soup).encode("utf-8")
+        if len(compact) <= max_response_bytes:
+            return compact
+    if captured_json_available:
+        shell = (
+            '<html><body><main data-artifex-document="captured-json-only">'
+            "Structured responses captured from this rendered page."
+            "</main></body></html>"
+        ).encode()
+        if len(shell) <= max_response_bytes:
+            return shell
+    return None
 
 
 def _enforce_domain_policy(

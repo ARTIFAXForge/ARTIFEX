@@ -37,6 +37,7 @@ export type DataSourceStatus =
   | 'authorization_required'
   | 'unsupported'
   | 'inactive'
+  | 'archived'
 
 export type CrawlRunType =
   | 'incremental'
@@ -84,6 +85,7 @@ export type DataSource = {
   last_discovery_at?: string | null
   last_success_at?: string | null
   next_discovery_at?: string | null
+  archived_at?: string | null
   endpoints?: DataSourceEndpoint[]
   probe_run_id?: string | null
 }
@@ -117,6 +119,37 @@ export type CreateDataSourceEndpointInput = {
   scope?: Record<string, unknown>
   priority?: number
   enabled?: boolean
+}
+
+export type UpdateDataSourceEndpointInput = {
+  endpoint_id: string | null
+  name: string
+  url: string
+  endpoint_type: EndpointType
+  fetch_mode: FetchMode
+  scope: Record<string, unknown>
+  priority: number
+  enabled: boolean
+}
+
+export type UpdateDataSourceInput = {
+  name: string
+  source_type: SourceType
+  base_url: string | null
+  license: string | null
+  trust_level: TrustLevel
+  description: string | null
+  allowed_domains: string[]
+  crawl_enabled: boolean
+  crawl_interval_seconds: number
+  endpoints: UpdateDataSourceEndpointInput[]
+}
+
+export type DataSourceLifecycleResult = {
+  source_id: string
+  status: DataSourceStatus
+  affected_job_count: number
+  shared_job_count: number
 }
 
 export type StartDiscoveryRunInput = {
@@ -222,6 +255,51 @@ export function createDataSource(
     body: JSON.stringify(input),
     signal,
   })
+}
+
+export function updateDataSource(
+  sourceId: string,
+  input: UpdateDataSourceInput,
+  signal?: AbortSignal,
+): Promise<DataSource> {
+  return apiRequest<DataSource>(
+    `/data-sources/${encodeURIComponent(sourceId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+      signal,
+    },
+  )
+}
+
+export function archiveDataSource(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<DataSourceLifecycleResult> {
+  return apiRequest<DataSourceLifecycleResult>(
+    `/data-sources/${encodeURIComponent(sourceId)}/archive`,
+    { method: 'POST', signal },
+  )
+}
+
+export function unarchiveDataSource(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<DataSourceLifecycleResult> {
+  return apiRequest<DataSourceLifecycleResult>(
+    `/data-sources/${encodeURIComponent(sourceId)}/unarchive`,
+    { method: 'POST', signal },
+  )
+}
+
+export function deleteDataSource(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return apiRequest(
+    `/data-sources/${encodeURIComponent(sourceId)}`,
+    { method: 'DELETE', responseType: 'empty', signal },
+  )
 }
 
 export function probeDataSource(

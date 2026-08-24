@@ -1,11 +1,23 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
-from artifex.models.import_task import ImportItemStatus, TaskStatus
+from artifex.models.import_task import (
+    ImportItemStatus,
+    ImportReviewStatus,
+    ImportTaskOrigin,
+    TaskStatus,
+)
 from artifex.models.source_discovery import EndpointType, FetchMode
 
 
@@ -34,6 +46,20 @@ class CreateDataSourceEndpointRequest(StrictRequestModel):
     enabled: bool = True
 
 
+class UpdateDataSourceEndpointRequest(StrictRequestModel):
+    endpoint_id: NonEmptyString | None = None
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
+    url: AnyHttpUrl
+    endpoint_type: EndpointType
+    fetch_mode: FetchMode
+    scope: dict[str, Any]
+    priority: int = Field(ge=0, le=10_000)
+    enabled: bool
+
+
 class CreateDataSourceRequest(StrictRequestModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
@@ -41,7 +67,8 @@ class CreateDataSourceRequest(StrictRequestModel):
     source_type: SourceType
     base_url: AnyHttpUrl | None = None
     license: Annotated[
-        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+        str | None,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
     ] = None
     trust_level: TrustLevel
     description: NonEmptyString | None = None
@@ -52,6 +79,24 @@ class CreateDataSourceRequest(StrictRequestModel):
         default_factory=list,
         max_length=50,
     )
+
+
+class UpdateDataSourceRequest(StrictRequestModel):
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    source_type: SourceType
+    base_url: AnyHttpUrl | None
+    license: Annotated[
+        str | None,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    ]
+    trust_level: TrustLevel
+    description: NonEmptyString | None
+    allowed_domains: list[Hostname] = Field(max_length=100)
+    crawl_enabled: bool
+    crawl_interval_seconds: int = Field(ge=300, le=604_800)
+    endpoints: list[UpdateDataSourceEndpointRequest] = Field(max_length=50)
 
 
 class ApiMeta(BaseModel):
@@ -107,6 +152,7 @@ class DataSource(BaseModel):
     last_discovery_at: datetime | None = None
     last_success_at: datetime | None = None
     next_discovery_at: datetime | None = None
+    archived_at: datetime | None = None
     endpoints: list[DataSourceEndpoint] = Field(default_factory=list)
     probe_run_id: str | None = None
 
@@ -133,6 +179,22 @@ class DataSourceListResponse(BaseModel):
     meta: ApiMeta
 
 
+class DataSourceLifecycleResult(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    source_id: str
+    status: DataSourceStatus
+    affected_job_count: int = Field(ge=0)
+    shared_job_count: int = Field(ge=0)
+
+
+class DataSourceLifecycleResponse(BaseModel):
+    success: Literal[True]
+    data: DataSourceLifecycleResult
+    error: None
+    meta: ApiMeta
+
+
 # Backwards-compatible name for internal callers.
 DataSourceRead = DataSource
 
@@ -140,9 +202,7 @@ DataSourceRead = DataSource
 class RawJobPostingInput(StrictRequestModel):
     """One JD source record; external_id is source identity, not job_number."""
 
-    external_id: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1)
-    ]
+    external_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     raw_jd: NonEmptyString
     company: Annotated[
         str | None,
@@ -181,6 +241,11 @@ class Task(BaseModel):
     result: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
+    origin: ImportTaskOrigin
+    review_status: ImportReviewStatus
+    discovery_run_id: str | None = None
+    reviewed_by_actor_id: str | None = None
+    reviewed_at: datetime | None = None
 
 
 class TaskResponse(BaseModel):
@@ -203,6 +268,11 @@ class ImportTaskSummary(BaseModel):
     message: str | None = None
     created_at: datetime
     updated_at: datetime
+    origin: ImportTaskOrigin
+    review_status: ImportReviewStatus
+    discovery_run_id: str | None = None
+    reviewed_by_actor_id: str | None = None
+    reviewed_at: datetime | None = None
 
 
 class ImportTaskPage(BaseModel):
@@ -287,8 +357,12 @@ class ImportTaskItemQualityScores(BaseModel):
 class ImportTaskItemDetail(BaseModel):
     item_id: int = Field(ge=1)
     raw_posting_id: str | None
+    candidate_id: str | None
     external_id: str
     title: str | None
+    location: str | None
+    source_url: str | None
+    published_at: datetime | None
     status: ImportItemStatus
     error_code: str | None
     error_message: str | None
@@ -308,5 +382,40 @@ class ImportTaskItemPage(BaseModel):
 class ImportTaskItemListResponse(BaseModel):
     success: Literal[True]
     data: ImportTaskItemPage
+    error: None
+    meta: ApiMeta
+
+
+class ReviewDiscoveryImportTaskRequest(StrictRequestModel):
+    decision: Literal["approve", "reject"]
+    selected_item_ids: list[Annotated[int, Field(ge=1)]] = Field(
+        default_factory=list,
+        max_length=50,
+    )
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> "ReviewDiscoveryImportTaskRequest":
+        if len(set(self.selected_item_ids)) != len(self.selected_item_ids):
+            raise ValueError("selected_item_ids 不能重复")
+        if self.decision == "approve" and not self.selected_item_ids:
+            raise ValueError("确认导入时至少选择一个岗位")
+        if self.decision == "reject" and self.selected_item_ids:
+            raise ValueError("放弃整批时不能同时选择岗位")
+        return self
+
+
+class ImportTaskReviewResult(BaseModel):
+    task_id: str
+    status: TaskStatus
+    review_status: ImportReviewStatus
+    selected_count: int = Field(ge=0, le=50)
+    rejected_count: int = Field(ge=0, le=50)
+    reviewed_at: datetime
+    reviewed_by_actor_id: str
+
+
+class ImportTaskReviewResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskReviewResult
     error: None
     meta: ApiMeta

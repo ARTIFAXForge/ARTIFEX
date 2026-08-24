@@ -16,7 +16,7 @@ from artifex.cleaning import JobPostingCleaner
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
 from artifex.ingestion.import_service import (
-    ImportJobPostingsCommand,
+    DiscoveryImportPreparationError,
     ImportService,
     RawJobPostingCommand,
 )
@@ -67,7 +67,7 @@ class CandidateProcessingError(RuntimeError):
 
 
 class SourceDiscoveryWorker:
-    """Run source profiling/discovery and close candidates through ImportWorker."""
+    """Run discovery, package review batches, and stage human-selected candidates."""
 
     def __init__(
         self,
@@ -127,6 +127,7 @@ class SourceDiscoveryWorker:
 
     async def run_once(self) -> bool:
         await self._schedule_due_runs()
+        packaged = await self._package_discovered_candidates()
         self._prefer_candidate = not self._prefer_candidate
         if self._prefer_candidate:
             candidate = await self._claim_candidate()
@@ -141,7 +142,7 @@ class SourceDiscoveryWorker:
         if candidate is not None:
             await self._process_candidate_with_lease(candidate)
             return True
-        return False
+        return packaged > 0
 
     async def _schedule_due_runs(self) -> None:
         async with self._session_factory() as session:
@@ -152,6 +153,19 @@ class SourceDiscoveryWorker:
                     limit=self._schedule_batch_size,
                 )
                 await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _package_discovered_candidates(self) -> int:
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            try:
+                task_ids = await SourceDiscoveryRepository(
+                    session
+                ).package_discovered_candidates(now=datetime.now(UTC))
+                await session.commit()
+                return len(task_ids)
             except BaseException:
                 await session.rollback()
                 raise
@@ -555,6 +569,9 @@ class SourceDiscoveryWorker:
         except CandidateProcessingError as error:
             await cancel_and_wait(heartbeat)
             await self._fail_candidate(claim, error, retryable=error.retryable)
+        except DiscoveryImportPreparationError as error:
+            await cancel_and_wait(heartbeat)
+            await self._fail_candidate(claim, error, retryable=False)
         except WebFetchError as error:
             await cancel_and_wait(heartbeat)
             await self._fail_candidate(claim, error, retryable=error.retryable)
@@ -568,41 +585,38 @@ class SourceDiscoveryWorker:
             await cancel_and_wait(heartbeat)
 
     async def _queue_candidate_import(self, claim: CandidateClaim) -> None:
+        if claim.import_task_id is None:
+            raise CandidateProcessingError(
+                "DISCOVERY_IMPORT_TASK_MISSING",
+                "人工已选择的候选岗位没有关联导入任务",
+                retryable=False,
+            )
         raw_text, source_url, title = await self._candidate_content(claim)
         async with self._session_factory() as session:
             set_workspace_scope(session, claim.workspace_id)
             try:
-                import_result = await ImportService(
+                await ImportService(
                     ImportTaskRepository(session),
                     session,
                     self._cleaner,
-                ).create_job_postings_import_in_transaction(
-                    ImportJobPostingsCommand(
-                        source_id=claim.source_id,
-                        items=[
-                            RawJobPostingCommand(
-                                external_id=claim.source_job_key,
-                                title=title,
-                                company=None,
-                                location=claim.location,
-                                raw_text=raw_text,
-                                url=source_url,
-                                published_at=claim.date_posted,
-                            )
-                        ],
+                ).stage_discovered_candidate_in_transaction(
+                    task_id=claim.import_task_id,
+                    candidate_id=claim.candidate_id,
+                    command=RawJobPostingCommand(
+                        external_id=claim.source_job_key,
+                        title=title,
+                        company=None,
+                        location=claim.location,
+                        raw_text=raw_text,
+                        url=source_url,
+                        published_at=claim.date_posted,
                     )
                 )
-                if import_result.accepted_count != 1:
-                    raise CandidateProcessingError(
-                        "CANDIDATE_IMPORT_REJECTED",
-                        "候选岗位未被现有导入服务接受",
-                        retryable=False,
-                    )
                 queued = await SourceDiscoveryRepository(
                     session
                 ).queue_candidate_import(
                     claim,
-                    import_task_id=import_result.task_id,
+                    import_task_id=claim.import_task_id,
                     now=datetime.now(UTC),
                     check_after=self._import_check_after,
                 )

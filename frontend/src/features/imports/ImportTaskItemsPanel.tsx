@@ -7,6 +7,7 @@ import {
 } from './api'
 
 const itemStatusLabels: Record<ImportItemStatus, string> = {
+  pending_review: '待选择',
   accepted: '已接收',
   rejected: '已拒绝',
   processing: '处理中',
@@ -15,6 +16,7 @@ const itemStatusLabels: Record<ImportItemStatus, string> = {
 }
 
 const itemStatusOrder: ImportItemStatus[] = [
+  'pending_review',
   'accepted',
   'processing',
   'succeeded',
@@ -36,7 +38,13 @@ type ImportTaskItemsPanelProps = {
   taskId: string
   refreshVersion: number
   onFailedCountChange: (state: FailedCountState) => void
+  selectable?: boolean
+  canManage?: boolean
+  selectedItemIds?: ReadonlySet<number>
+  onSelectedItemIdsChange?: (itemIds: Set<number>) => void
 }
+
+const emptySelectedItemIds = new Set<number>()
 
 function getItemsErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -71,6 +79,10 @@ export function ImportTaskItemsPanel({
   taskId,
   refreshVersion,
   onFailedCountChange,
+  selectable = false,
+  canManage = false,
+  selectedItemIds = emptySelectedItemIds,
+  onSelectedItemIdsChange,
 }: ImportTaskItemsPanelProps) {
   const [requestVersion, setRequestVersion] = useState(0)
   const [page, setPage] = useState(1)
@@ -83,6 +95,7 @@ export function ImportTaskItemsPanel({
 
     void getImportTaskItems(taskId, {
       page,
+      pageSize: selectable ? 100 : 20,
       status: statusFilter || undefined,
       signal: controller.signal,
     })
@@ -98,7 +111,7 @@ export function ImportTaskItemsPanel({
       })
 
     return () => controller.abort()
-  }, [page, refreshVersion, requestVersion, statusFilter, taskId])
+  }, [page, refreshVersion, requestVersion, selectable, statusFilter, taskId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -124,31 +137,72 @@ export function ImportTaskItemsPanel({
     return () => controller.abort()
   }, [onFailedCountChange, refreshVersion, taskId])
 
+  const reviewableItemIds =
+    state.status === 'success'
+      ? state.data.items
+          .filter((item) => item.status === 'pending_review')
+          .map((item) => item.item_id)
+      : []
+  const allReviewableSelected =
+    reviewableItemIds.length > 0 &&
+    reviewableItemIds.every((itemId) => selectedItemIds.has(itemId))
+
+  function toggleItem(itemId: number) {
+    const next = new Set(selectedItemIds)
+    if (next.has(itemId)) {
+      next.delete(itemId)
+    } else {
+      next.add(itemId)
+    }
+    onSelectedItemIdsChange?.(next)
+  }
+
   return (
     <section className="import-task-detail-dialog__items">
       <div className="import-task-detail-dialog__section-heading">
         <div>
           <h3>条目明细</h3>
-          <p>查看每条岗位数据的处理状态和失败原因。</p>
+          <p>
+            {selectable
+              ? '默认不导入；只勾选本次确认需要导入的岗位。'
+              : '查看每条岗位数据的处理状态和失败原因。'}
+          </p>
         </div>
-        <label>
-          状态
-          <select
-            value={statusFilter}
-            onChange={(event) => {
-              setState({ status: 'loading' })
-              setPage(1)
-              setStatusFilter(event.target.value as ImportItemStatus | '')
-            }}
+        {selectable && canManage ? (
+          <button
+            type="button"
+            className="import-task-detail-dialog__select-all"
+            disabled={reviewableItemIds.length === 0}
+            onClick={() =>
+              onSelectedItemIdsChange?.(
+                allReviewableSelected
+                  ? new Set()
+                  : new Set(reviewableItemIds),
+              )
+            }
           >
-            <option value="">全部</option>
-            {itemStatusOrder.map((status) => (
-              <option key={status} value={status}>
-                {itemStatusLabels[status]}
-              </option>
-            ))}
-          </select>
-        </label>
+            {allReviewableSelected ? '清除选择' : `全选 ${reviewableItemIds.length} 条`}
+          </button>
+        ) : (
+          <label>
+            状态
+            <select
+              value={statusFilter}
+              onChange={(event) => {
+                setState({ status: 'loading' })
+                setPage(1)
+                setStatusFilter(event.target.value as ImportItemStatus | '')
+              }}
+            >
+              <option value="">全部</option>
+              {itemStatusOrder.map((status) => (
+                <option key={status} value={status}>
+                  {itemStatusLabels[status]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       {state.status === 'loading' && <p role="status">正在加载条目明细……</p>}
@@ -173,7 +227,25 @@ export function ImportTaskItemsPanel({
           <>
             <ul className="import-task-detail-dialog__item-list">
               {state.data.items.map((item) => (
-                <li key={item.item_id}>
+                <li
+                  key={item.item_id}
+                  className={
+                    selectedItemIds.has(item.item_id)
+                      ? 'import-task-detail-dialog__item--selected'
+                      : undefined
+                  }
+                >
+                  {selectable && item.status === 'pending_review' && (
+                    <label className="import-task-detail-dialog__item-choice">
+                      <input
+                        type="checkbox"
+                        checked={selectedItemIds.has(item.item_id)}
+                        disabled={!canManage}
+                        onChange={() => toggleItem(item.item_id)}
+                      />
+                      <span>选择导入</span>
+                    </label>
+                  )}
                   <div>
                     <strong>{item.title ?? '未提取岗位名称'}</strong>
                     <code>{item.external_id}</code>
@@ -187,33 +259,52 @@ export function ImportTaskItemsPanel({
                       {item.error_message ?? '处理失败，后端未返回详细原因'}
                     </p>
                   )}
+                  {(item.location || item.published_at || item.source_url) && (
+                    <p className="import-task-detail-dialog__item-context">
+                      {item.location && <span>{item.location}</span>}
+                      {item.published_at && (
+                        <span>发布于 {formatDateTime(item.published_at)}</span>
+                      )}
+                      {item.source_url && (
+                        <a
+                          href={item.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          查看来源
+                        </a>
+                      )}
+                    </p>
+                  )}
                   <small>更新于 {formatDateTime(item.updated_at)}</small>
                 </li>
               ))}
             </ul>
-            <nav className="import-task-detail-dialog__item-pagination" aria-label="任务条目分页">
-              <button
-                type="button"
-                disabled={page === 1}
-                onClick={() => {
-                  setState({ status: 'loading' })
-                  setPage((currentPage) => Math.max(1, currentPage - 1))
-                }}
-              >
-                上一页
-              </button>
-              <span>第 {state.data.page} 页 · 共 {state.data.total} 条</span>
-              <button
-                type="button"
-                disabled={!state.data.has_next}
-                onClick={() => {
-                  setState({ status: 'loading' })
-                  setPage((currentPage) => currentPage + 1)
-                }}
-              >
-                下一页
-              </button>
-            </nav>
+            {!selectable && (
+              <nav className="import-task-detail-dialog__item-pagination" aria-label="任务条目分页">
+                <button
+                  type="button"
+                  disabled={page === 1}
+                  onClick={() => {
+                    setState({ status: 'loading' })
+                    setPage((currentPage) => Math.max(1, currentPage - 1))
+                  }}
+                >
+                  上一页
+                </button>
+                <span>第 {state.data.page} 页 · 共 {state.data.total} 条</span>
+                <button
+                  type="button"
+                  disabled={!state.data.has_next}
+                  onClick={() => {
+                    setState({ status: 'loading' })
+                    setPage((currentPage) => currentPage + 1)
+                  }}
+                >
+                  下一页
+                </button>
+              </nav>
+            )}
           </>
         )
       )}

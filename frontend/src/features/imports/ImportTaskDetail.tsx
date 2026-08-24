@@ -3,6 +3,7 @@ import { ApiRequestError } from '../../api/client'
 import {
   getImportTask,
   rerunImportTask,
+  reviewDiscoveryImportTask,
   retryFailedImportTask,
   type ImportTaskAccepted,
   type ImportTaskDetail as ImportTaskDetailData,
@@ -19,7 +20,7 @@ import {
 import {
   canContinueTaskPolling,
   getTaskPollingDelay,
-  isActiveTaskStatus,
+  isImportTaskActivelyProcessing,
 } from './polling'
 import './ImportTaskDetail.css'
 
@@ -31,12 +32,21 @@ const taskStatusLabels: Record<TaskStatus, string> = {
   cancelled: '已取消',
 }
 
+const discoveryReviewStatusLabels = {
+  pending: '待人工确认',
+  preparing: '正在准备导入',
+  approved: '已确认导入',
+  rejected: '已人工放弃',
+  not_required: '无需确认',
+} as const
+
 type ImportTaskDetailProps = {
   taskId: string
-  /** Mirrors the server's data.manage guard on /rerun and /retry-failed. */
+  /** Mirrors the server's data.manage guard on review, rerun, and retry. */
   canManage?: boolean
   onClose: () => void
   onTaskCreated: (task: ImportTaskAccepted) => void
+  onTaskUpdated?: () => void
 }
 
 type DetailState =
@@ -44,7 +54,11 @@ type DetailState =
   | { status: 'success'; data: ImportTaskDetailData }
   | { status: 'error'; message: string }
 
-type TaskAction = 'rerun' | 'retry-failed'
+type TaskAction =
+  | 'rerun'
+  | 'retry-failed'
+  | 'approve-selection'
+  | 'reject-batch'
 
 type ActionState =
   | { status: 'idle' }
@@ -100,6 +114,7 @@ export function ImportTaskDetail({
   canManage = true,
   onClose,
   onTaskCreated,
+  onTaskUpdated,
 }: ImportTaskDetailProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const detailBackgroundRequestRef = useRef(false)
@@ -114,6 +129,9 @@ export function ImportTaskDetail({
   const [failedCountState, setFailedCountState] = useState<FailedCountState>({
     status: 'loading',
   })
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<number>>(
+    () => new Set(),
+  )
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -157,7 +175,11 @@ export function ImportTaskDetail({
   }, [detailRequestVersion, taskId])
 
   const isActiveTask =
-    state.status === 'success' && isActiveTaskStatus(state.data.status)
+    state.status === 'success' &&
+    isImportTaskActivelyProcessing(
+      state.data.status,
+      state.data.review_status,
+    )
 
   useEffect(() => {
     if (
@@ -226,6 +248,32 @@ export function ImportTaskDetail({
     setActionState({ status: 'submitting', action })
 
     try {
+      if (action === 'approve-selection' || action === 'reject-batch') {
+        await reviewDiscoveryImportTask(
+          taskId,
+          action === 'approve-selection'
+            ? {
+                decision: 'approve',
+                selected_item_ids: [...selectedItemIds].sort(
+                  (left, right) => left - right,
+                ),
+              }
+            : {
+                decision: 'reject',
+                selected_item_ids: [],
+              },
+          controller.signal,
+        )
+        setSelectedItemIds(new Set())
+        setPendingAction(null)
+        setActionState({ status: 'idle' })
+        setState({ status: 'loading' })
+        setDetailRequestVersion((version) => version + 1)
+        setItemsRefreshVersion((version) => version + 1)
+        onTaskUpdated?.()
+        return
+      }
+
       const task =
         action === 'rerun'
           ? await rerunImportTask(taskId, controller.signal)
@@ -318,14 +366,53 @@ export function ImportTaskDetail({
           const task = state.data
           const progressPercent = getProgressPercent(task.progress)
           const hasResult = task.result && Object.keys(task.result).length > 0
-          const canRerun = canRerunTask(task.status)
+          const isDiscoveryTask = task.origin === 'discovery'
+          const isAwaitingReview =
+            isDiscoveryTask && task.review_status === 'pending'
+          const canRerun =
+            canRerunTask(task.status) &&
+            !(isDiscoveryTask && task.review_status === 'rejected')
           const canRetry = canRetryFailedItems(task.status, failedItemCount)
+          const statusLabel = isDiscoveryTask
+            ? task.review_status === 'approved'
+              ? taskStatusLabels[task.status]
+              : discoveryReviewStatusLabels[task.review_status]
+            : taskStatusLabels[task.status]
+          const confirmation =
+            pendingAction === 'approve-selection'
+              ? {
+                  title: `确认导入已选的 ${selectedItemIds.size} 条岗位？`,
+                  description:
+                    '只有勾选的岗位会抓取详情并进入导入，其余岗位会明确标记为未选择。',
+                  submitLabel: '确认导入已选岗位',
+                }
+              : pendingAction === 'reject-batch'
+                ? {
+                    title: '确认放弃整个发现批次？',
+                    description:
+                      '本批次所有候选都会标记为人工未选择，不会进入导入流程。',
+                    submitLabel: '确认放弃整批',
+                  }
+                : pendingAction === 'rerun'
+                  ? {
+                      title: '确认重新运行任务？',
+                      description:
+                        '系统将复制原任务中可处理的岗位数据并创建新任务。',
+                      submitLabel: '确认创建新任务',
+                    }
+                  : pendingAction === 'retry-failed'
+                    ? {
+                        title: '确认重试失败条目？',
+                        description: `系统将复制 ${failedItemCount} 条可重试失败数据并创建新任务。`,
+                        submitLabel: '确认创建新任务',
+                      }
+                    : null
 
           return (
             <div className="import-task-detail-dialog__content">
               <div className="import-task-detail-dialog__summary">
                 <span className={`import-task-status import-task-status--${task.status}`}>
-                  {taskStatusLabels[task.status]}
+                  {statusLabel}
                 </span>
                 <strong>{progressPercent}%</strong>
               </div>
@@ -333,72 +420,130 @@ export function ImportTaskDetail({
               <progress value={progressPercent} max={100}>{progressPercent}%</progress>
 
               <dl className="import-task-detail-dialog__metadata">
-                <div><dt>任务类型</dt><dd>岗位 JD 导入</dd></div>
+                <div><dt>任务类型</dt><dd>{isDiscoveryTask ? '岗位发现导入批次' : '岗位 JD 导入'}</dd></div>
+                <div><dt>人工确认</dt><dd>{discoveryReviewStatusLabels[task.review_status]}</dd></div>
+                {task.discovery_run_id && (
+                  <div><dt>发现运行</dt><dd><code>{task.discovery_run_id}</code></dd></div>
+                )}
                 <div><dt>结果编号</dt><dd>{task.result_id ?? '暂未生成'}</dd></div>
                 <div><dt>创建时间</dt><dd>{formatDateTime(task.created_at)}</dd></div>
                 <div><dt>更新时间</dt><dd>{formatDateTime(task.updated_at)}</dd></div>
               </dl>
 
-              <section className="import-task-detail-dialog__actions" aria-label="任务操作">
-                <div>
-                  <h3>任务操作</h3>
-                  <p>
-                    {canManage
-                      ? '操作会创建新的待处理任务，原任务和历史结果保持不变。'
-                      : '当前角色为只读，仅数据管理员及以上可以重新运行或重试失败条目。'}
-                  </p>
-                </div>
-                {canManage && (
-                <div className="import-task-detail-dialog__action-buttons">
-                  <button
-                    type="button"
-                    disabled={!canRerun || actionState.status === 'submitting'}
-                    onClick={() => {
-                      setActionState({ status: 'idle' })
-                      setPendingAction('rerun')
-                    }}
-                  >
-                    重新运行
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canRetry || actionState.status === 'submitting'}
-                    title={
-                      failedCountState.status === 'loading'
-                        ? '正在检查失败条目'
-                        : failedCountState.status === 'error'
-                          ? '暂时无法确认失败条目'
-                          : failedItemCount === 0
-                            ? '当前任务没有可重试的失败条目'
-                            : undefined
-                    }
-                    onClick={() => {
-                      setActionState({ status: 'idle' })
-                      setPendingAction('retry-failed')
-                    }}
-                  >
-                    重试失败条目{failedItemCount > 0 ? `（${failedItemCount}）` : ''}
-                  </button>
-                </div>
-                )}
-                {canManage && !canRerun && <small>任务结束后才能重新运行或重试失败条目。</small>}
-                {actionState.status === 'error' && (
-                  <p className="import-task-detail-dialog__action-error" role="alert">
-                    操作失败：{actionState.message}
-                  </p>
-                )}
-              </section>
+              {isAwaitingReview && (
+                <section className="import-task-detail-dialog__review" aria-label="岗位发现人工确认">
+                  <div>
+                    <h3>人工决定导入范围</h3>
+                    <p>
+                      这批发现岗位默认一条也不会导入。请在条目明细中勾选需要的岗位，再确认导入；也可以放弃整批。
+                    </p>
+                  </div>
+                  {canManage ? (
+                    <div className="import-task-detail-dialog__review-actions">
+                      <span>已选择 {selectedItemIds.size} 条</span>
+                      <button
+                        type="button"
+                        disabled={
+                          selectedItemIds.size === 0 ||
+                          actionState.status === 'submitting'
+                        }
+                        onClick={() => {
+                          setActionState({ status: 'idle' })
+                          setPendingAction('approve-selection')
+                        }}
+                      >
+                        导入已选岗位
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionState.status === 'submitting'}
+                        onClick={() => {
+                          setActionState({ status: 'idle' })
+                          setPendingAction('reject-batch')
+                        }}
+                      >
+                        放弃整批
+                      </button>
+                    </div>
+                  ) : (
+                    <small>当前角色为只读，仅数据管理员及以上可以提交导入决定。</small>
+                  )}
+                  {actionState.status === 'error' && (
+                    <p className="import-task-detail-dialog__action-error" role="alert">
+                      操作失败：{actionState.message}
+                    </p>
+                  )}
+                </section>
+              )}
 
-              {pendingAction && (
+              {!isAwaitingReview && (
+                <section className="import-task-detail-dialog__actions" aria-label="任务操作">
+                  <div>
+                    <h3>任务操作</h3>
+                    <p>
+                      {canManage
+                        ? '操作会创建新的待处理任务，原任务和历史结果保持不变。'
+                        : '当前角色为只读，仅数据管理员及以上可以重新运行或重试失败条目。'}
+                    </p>
+                  </div>
+                  {canManage && (
+                    <div className="import-task-detail-dialog__action-buttons">
+                      <button
+                        type="button"
+                        disabled={
+                          !canRerun || actionState.status === 'submitting'
+                        }
+                        onClick={() => {
+                          setActionState({ status: 'idle' })
+                          setPendingAction('rerun')
+                        }}
+                      >
+                        重新运行
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !canRetry || actionState.status === 'submitting'
+                        }
+                        title={
+                          failedCountState.status === 'loading'
+                            ? '正在检查失败条目'
+                            : failedCountState.status === 'error'
+                              ? '暂时无法确认失败条目'
+                              : failedItemCount === 0
+                                ? '当前任务没有可重试的失败条目'
+                                : undefined
+                        }
+                        onClick={() => {
+                          setActionState({ status: 'idle' })
+                          setPendingAction('retry-failed')
+                        }}
+                      >
+                        重试失败条目
+                        {failedItemCount > 0 ? `（${failedItemCount}）` : ''}
+                      </button>
+                    </div>
+                  )}
+                  {canManage && !canRerun && (
+                    <small>任务结束后才能重新运行或重试失败条目。</small>
+                  )}
+                  {actionState.status === 'error' && (
+                    <p
+                      className="import-task-detail-dialog__action-error"
+                      role="alert"
+                    >
+                      操作失败：{actionState.message}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {pendingAction && confirmation && (
                 <div className="import-task-detail-dialog__confirm" role="alertdialog" aria-labelledby="task-action-confirm-heading">
                   <strong id="task-action-confirm-heading">
-                    {pendingAction === 'rerun' ? '确认重新运行任务？' : '确认重试失败条目？'}
+                    {confirmation.title}
                   </strong>
-                  <p>
-                    {pendingAction === 'rerun'
-                      ? '系统将复制原任务中可处理的岗位数据并创建新任务。'
-                      : `系统将复制 ${failedItemCount} 条可重试失败数据并创建新任务。`}
-                  </p>
+                  <p>{confirmation.description}</p>
                   <div>
                     <button
                       type="button"
@@ -415,7 +560,9 @@ export function ImportTaskDetail({
                       disabled={actionState.status === 'submitting'}
                       onClick={() => void confirmTaskAction()}
                     >
-                      {actionState.status === 'submitting' ? '正在创建……' : '确认创建新任务'}
+                      {actionState.status === 'submitting'
+                        ? '正在提交……'
+                        : confirmation.submitLabel}
                     </button>
                   </div>
                 </div>
@@ -425,6 +572,10 @@ export function ImportTaskDetail({
                 taskId={taskId}
                 refreshVersion={itemsRefreshVersion}
                 onFailedCountChange={setFailedCountState}
+                selectable={isAwaitingReview}
+                canManage={canManage}
+                selectedItemIds={selectedItemIds}
+                onSelectedItemIdsChange={setSelectedItemIds}
               />
 
               <div className="import-task-detail-dialog__message">
