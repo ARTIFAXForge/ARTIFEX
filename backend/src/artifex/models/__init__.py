@@ -29,6 +29,7 @@ from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
     Base,
     DataSource,
+    DataSourceJobArchiveState,
     DataSourceStatus,
     SourceType,
     TrustLevel,
@@ -61,8 +62,11 @@ from artifex.models.job_comprehensive_quality import (
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.import_task import (
     CleanedJobPosting,
+    ImportItemStatus,
+    ImportReviewStatus,
     ImportTask,
     ImportTaskItem,
+    ImportTaskOrigin,
     # RawJobPosting,
     TaskStatus,
 )
@@ -201,6 +205,7 @@ __all__ = [
     "DEFAULT_ORGANIZATION_ID",
     "DEFAULT_WORKSPACE_ID",
     "DataSource",
+    "DataSourceJobArchiveState",
     "DataSourceStatus",
     "SourceType",
     "TrustLevel",
@@ -232,8 +237,11 @@ __all__ = [
     "SkillAlias",
     "SkillPairReviewRecord",
     "CleanedJobPosting",
+    "ImportItemStatus",
+    "ImportReviewStatus",
     "ImportTask",
     "ImportTaskItem",
+    "ImportTaskOrigin",
     "LearningPath",
     "LearningPathStep",
     "LocalPasswordCredential",

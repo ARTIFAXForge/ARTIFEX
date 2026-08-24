@@ -43,6 +43,7 @@ const dataSources = [...sourceExample.data.items].map((source, index) => ({
   last_discovery_at: index === 0 ? '2026-08-23T09:42:00Z' : null,
   last_success_at: index === 0 ? '2026-08-23T09:42:00Z' : null,
   next_discovery_at: index === 0 ? '2026-08-23T10:42:00Z' : null,
+  archived_at: null,
   endpoints: index === 0
     ? [{
         endpoint_id: 'endpoint_preview_jobs',
@@ -484,6 +485,76 @@ const importItemsByTask = new Map(
       : [],
   ]),
 )
+const discoveryPreviewTask = {
+  task_id: 'task_import_discovery_review_preview',
+  source_id: importExample.data.items[0]?.source_id ?? 'src_job_board_001',
+  task_type: 'import_job_postings',
+  status: 'pending',
+  progress: 0,
+  origin: 'discovery',
+  review_status: 'pending',
+  discovery_run_id: 'crawl_discovery_review_preview',
+  reviewed_by_actor_id: null,
+  reviewed_at: null,
+  accepted_count: 0,
+  rejected_count: 0,
+  processed_count: 0,
+  failed_count: 0,
+  message: '岗位发现批次包含 3 条候选，等待人工选择；默认不会导入',
+  created_at: '2026-08-24T03:00:00Z',
+  updated_at: '2026-08-24T03:00:00Z',
+}
+imports.unshift(discoveryPreviewTask)
+importItemsByTask.set(discoveryPreviewTask.task_id, [
+  {
+    item_id: 9101,
+    raw_posting_id: null,
+    candidate_id: 'candidate_preview_1',
+    external_id: 'preview:external:1',
+    title: 'AI 平台工程师',
+    location: '上海',
+    source_url: 'https://jobs.example.com/preview/1',
+    published_at: '2026-08-23T00:00:00Z',
+    status: 'pending_review',
+    error_code: null,
+    error_message: null,
+    created_at: discoveryPreviewTask.created_at,
+    updated_at: discoveryPreviewTask.updated_at,
+    quality_scores: null,
+  },
+  {
+    item_id: 9102,
+    raw_posting_id: null,
+    candidate_id: 'candidate_preview_2',
+    external_id: 'preview:external:2',
+    title: '数据基础设施工程师',
+    location: '深圳',
+    source_url: 'https://jobs.example.com/preview/2',
+    published_at: null,
+    status: 'pending_review',
+    error_code: null,
+    error_message: null,
+    created_at: discoveryPreviewTask.created_at,
+    updated_at: discoveryPreviewTask.updated_at,
+    quality_scores: null,
+  },
+  {
+    item_id: 9103,
+    raw_posting_id: null,
+    candidate_id: 'candidate_preview_3',
+    external_id: 'preview:external:3',
+    title: '智能体应用工程师',
+    location: '北京',
+    source_url: 'https://jobs.example.com/preview/3',
+    published_at: '2026-08-22T00:00:00Z',
+    status: 'pending_review',
+    error_code: null,
+    error_message: null,
+    created_at: discoveryPreviewTask.created_at,
+    updated_at: discoveryPreviewTask.updated_at,
+    quality_scores: null,
+  },
+])
 const reviews = [...reviewExample.data.items]
 const audits = [...auditExample.data.items]
 const graphSnapshots = new Map()
@@ -2648,6 +2719,78 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   }
 
   if (parts[0] === 'data-sources') {
+    if (parts.length === 2 && method === 'PUT') {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      const required = ['name', 'source_type', 'trust_level', 'allowed_domains', 'crawl_enabled', 'crawl_interval_seconds', 'endpoints']
+      if (required.some((field) => !(field in body))) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const existingEndpoints = new Map((source.endpoints ?? []).map((endpoint) => [endpoint.endpoint_id, endpoint]))
+      const endpoints = body.endpoints.map((endpoint) => {
+        const existing = endpoint.endpoint_id ? existingEndpoints.get(endpoint.endpoint_id) : null
+        return {
+          endpoint_id: existing?.endpoint_id ?? nextId('endpoint'),
+          name: endpoint.name,
+          url: endpoint.url,
+          endpoint_type: endpoint.endpoint_type,
+          fetch_mode: endpoint.fetch_mode,
+          scope_json: endpoint.scope,
+          priority: endpoint.priority,
+          enabled: endpoint.enabled,
+          endpoint_status: endpoint.enabled ? (existing?.endpoint_status ?? 'pending') : 'disabled',
+        }
+      })
+      Object.assign(source, {
+        name: body.name,
+        source_type: body.source_type,
+        base_url: body.base_url,
+        license: body.license,
+        trust_level: body.trust_level,
+        description: body.description,
+        allowed_domains: body.allowed_domains,
+        crawl_enabled: body.crawl_enabled,
+        crawl_interval_seconds: body.crawl_interval_seconds,
+        endpoints,
+        probe_run_id: null,
+      })
+      return { status: 200, body: ok(source, 'req_preview_source_updated') }
+    }
+    if (parts.length === 2 && method === 'DELETE') {
+      const index = dataSources.findIndex((item) => item.source_id === parts[1])
+      if (index < 0) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      dataSources.splice(index, 1)
+      return { status: 204 }
+    }
+    if (
+      method === 'POST' &&
+      parts.length === 3 &&
+      (parts[2] === 'archive' || parts[2] === 'unarchive')
+    ) {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      if (parts[2] === 'archive') {
+        source.status_before_archive = source.status
+        source.status = 'archived'
+        source.archived_at = now()
+      } else {
+        if (source.status !== 'archived') {
+          return fail(409, 'DATA_SOURCE_INVALID_TRANSITION', '只有已归档的数据源可以取消归档')
+        }
+        source.status = source.status_before_archive ?? 'active'
+        source.status_before_archive = null
+        source.archived_at = null
+      }
+      return {
+        status: 200,
+        body: ok({
+          source_id: source.source_id,
+          status: source.status,
+          affected_job_count: 0,
+          shared_job_count: 0,
+        }, 'req_preview_source_lifecycle'),
+      }
+    }
     if (
       method === 'POST' &&
       parts.length === 3 &&
@@ -2700,7 +2843,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
             endpoint_status: 'pending',
           }))
         : []
-      const crawlEnabled = body.crawl_enabled === true || endpoints.some((endpoint) => endpoint.enabled)
+      const crawlEnabled = body.crawl_enabled === true
       const source = {
         source_id: nextId('src'),
         name: body.name,
@@ -2720,6 +2863,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         last_discovery_at: null,
         last_success_at: null,
         next_discovery_at: null,
+        archived_at: null,
         endpoints,
         probe_run_id: null,
       }
@@ -2751,18 +2895,41 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (!body.source_id || !Array.isArray(body.items) || body.items.length === 0) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       if (!dataSources.some((item) => item.source_id === body.source_id)) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
       const timestamp = now()
-      const task = { task_id: nextId('task_import'), source_id: body.source_id, task_type: 'import_job_postings', status: 'succeeded', progress: 1, accepted_count: body.items.length, rejected_count: 0, processed_count: body.items.length, failed_count: 0, message: '本地演示任务已完成', created_at: timestamp, updated_at: timestamp }
+      const task = {
+        task_id: nextId('task_import'),
+        source_id: body.source_id,
+        task_type: 'import_job_postings',
+        status: 'succeeded',
+        progress: 1,
+        origin: 'manual',
+        review_status: 'not_required',
+        discovery_run_id: null,
+        reviewed_by_actor_id: null,
+        reviewed_at: null,
+        accepted_count: body.items.length,
+        rejected_count: 0,
+        processed_count: body.items.length,
+        failed_count: 0,
+        message: '本地演示任务已完成',
+        created_at: timestamp,
+        updated_at: timestamp,
+      }
       imports.unshift(task)
       importItemsByTask.set(task.task_id, body.items.map((item) => ({
         item_id: sequence++,
         raw_posting_id: nextId('raw_job'),
+        candidate_id: null,
         external_id: item.external_id,
         title: item.title,
+        location: item.location ?? null,
+        source_url: item.url ?? null,
+        published_at: item.published_at ?? null,
         status: 'succeeded',
         error_code: null,
         error_message: null,
         created_at: timestamp,
         updated_at: timestamp,
+        quality_scores: null,
       })))
       return { status: 202, body: ok({ task_id: task.task_id, status: task.status, accepted_count: task.accepted_count, rejected_count: 0 }, 'req_preview_import_accepted') }
     }
@@ -2772,7 +2939,25 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const result = task.status === 'succeeded'
         ? { created_count: task.processed_count - task.failed_count, rejected_count: task.rejected_count }
         : null
-      return { status: 200, body: ok({ task_id: task.task_id, task_type: task.task_type, status: task.status, progress: task.progress, message: task.message, result_id: null, result, created_at: task.created_at, updated_at: task.updated_at }, 'req_preview_import_detail') }
+      return {
+        status: 200,
+        body: ok({
+          task_id: task.task_id,
+          task_type: task.task_type,
+          status: task.status,
+          progress: task.progress,
+          origin: task.origin,
+          review_status: task.review_status,
+          discovery_run_id: task.discovery_run_id,
+          reviewed_by_actor_id: task.reviewed_by_actor_id,
+          reviewed_at: task.reviewed_at,
+          message: task.message,
+          result_id: null,
+          result,
+          created_at: task.created_at,
+          updated_at: task.updated_at,
+        }, 'req_preview_import_detail'),
+      }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'items') {
       const task = findById(imports, 'task_id', parts[1])
@@ -2781,6 +2966,74 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const status = requestUrl.searchParams.get('status')
       if (status) items = items.filter((item) => item.status === status)
       return { status: 200, body: ok(pageData(items, requestUrl), 'req_preview_import_items') }
+    }
+    if (parts[1] && method === 'POST' && parts[2] === 'review') {
+      const task = findById(imports, 'task_id', parts[1])
+      if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
+      if (!reviewEditRoles.has(access.workspace.role)) {
+        return fail(403, 'HTTP_403', '当前角色不能提交岗位发现导入决定')
+      }
+      if (task.origin !== 'discovery' || task.review_status !== 'pending') {
+        return fail(409, 'IMPORT_TASK_NOT_REVIEWABLE', '任务已不在等待人工确认状态')
+      }
+      if (
+        !isRequestObject(body) ||
+        !['approve', 'reject'].includes(body.decision) ||
+        !Array.isArray(body.selected_item_ids) ||
+        body.selected_item_ids.length > 50 ||
+        new Set(body.selected_item_ids).size !== body.selected_item_ids.length
+      ) {
+        return fail(400, 'IMPORT_REVIEW_SELECTION_INVALID', '请求中的岗位选择不合法')
+      }
+      const items = importItemsByTask.get(task.task_id) ?? []
+      const availableItemIds = new Set(items.map((item) => item.item_id))
+      const selectedItemIds = new Set(body.selected_item_ids)
+      if (
+        (body.decision === 'approve' && selectedItemIds.size === 0) ||
+        (body.decision === 'reject' && selectedItemIds.size > 0) ||
+        [...selectedItemIds].some((itemId) => !availableItemIds.has(itemId))
+      ) {
+        return fail(400, 'IMPORT_REVIEW_SELECTION_INVALID', '请求中的岗位选择不合法')
+      }
+      const timestamp = now()
+      const approve = body.decision === 'approve'
+      for (const item of items) {
+        const selected = approve && selectedItemIds.has(item.item_id)
+        Object.assign(item, {
+          raw_posting_id: selected ? nextId('raw_job') : null,
+          status: selected ? 'succeeded' : 'rejected',
+          error_code: selected ? null : 'MANUAL_NOT_SELECTED',
+          error_message: selected ? null : '人工审核未选择导入该岗位',
+          updated_at: timestamp,
+        })
+      }
+      Object.assign(task, {
+        status: approve ? 'succeeded' : 'cancelled',
+        progress: 1,
+        review_status: approve ? 'approved' : 'rejected',
+        reviewed_by_actor_id: access.user.user_id,
+        reviewed_at: timestamp,
+        accepted_count: selectedItemIds.size,
+        rejected_count: items.length - selectedItemIds.size,
+        processed_count: selectedItemIds.size,
+        failed_count: 0,
+        message: approve
+          ? `本地演示已导入人工选择的 ${selectedItemIds.size} 条岗位`
+          : '人工已放弃该岗位发现批次，未导入任何岗位',
+        updated_at: timestamp,
+      })
+      return {
+        status: 200,
+        body: ok({
+          task_id: task.task_id,
+          status: task.status,
+          review_status: task.review_status,
+          selected_count: selectedItemIds.size,
+          rejected_count: items.length - selectedItemIds.size,
+          reviewed_at: timestamp,
+          reviewed_by_actor_id: access.user.user_id,
+        }, 'req_preview_import_review'),
+      }
     }
     if (parts[1] && method === 'POST' && (parts[2] === 'rerun' || parts[2] === 'retry-failed')) {
       const task = findById(imports, 'task_id', parts[1])
@@ -2793,9 +3046,36 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         : sourceItems
       if (isRetryFailed && selectedItems.length === 0) return fail(409, 'IMPORT_TASK_NOT_RERUNNABLE', '当前任务没有可重试的失败条目')
       const timestamp = now()
-      const next = { ...task, task_id: nextId('task_import'), status: 'pending', progress: 0, accepted_count: selectedItems.length, rejected_count: 0, processed_count: 0, failed_count: 0, message: isRetryFailed ? '失败条目已重新入队' : '任务已重新入队', created_at: timestamp, updated_at: timestamp }
+      const next = {
+        ...task,
+        task_id: nextId('task_import'),
+        status: 'pending',
+        progress: 0,
+        origin: 'manual',
+        review_status: 'not_required',
+        discovery_run_id: null,
+        reviewed_by_actor_id: null,
+        reviewed_at: null,
+        accepted_count: selectedItems.length,
+        rejected_count: 0,
+        processed_count: 0,
+        failed_count: 0,
+        message: isRetryFailed ? '失败条目已重新入队' : '任务已重新入队',
+        created_at: timestamp,
+        updated_at: timestamp,
+      }
       imports.unshift(next)
-      importItemsByTask.set(next.task_id, selectedItems.map((item) => ({ ...item, item_id: sequence++, raw_posting_id: null, status: 'accepted', error_code: null, error_message: null, created_at: timestamp, updated_at: timestamp })))
+      importItemsByTask.set(next.task_id, selectedItems.map((item) => ({
+        ...item,
+        item_id: sequence++,
+        raw_posting_id: null,
+        candidate_id: null,
+        status: 'accepted',
+        error_code: null,
+        error_message: null,
+        created_at: timestamp,
+        updated_at: timestamp,
+      })))
       return { status: 202, body: ok({ task_id: next.task_id, status: next.status, accepted_count: next.accepted_count, rejected_count: next.rejected_count }, 'req_preview_import_retry') }
     }
   }

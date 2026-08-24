@@ -886,6 +886,60 @@ test('preview API keeps write, list, detail and child-item state aligned', async
   assert.ok(relTypes.has('PREFERS'))
 })
 
+test('preview discovery import batch defaults to zero and imports only selected items', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+
+  const list = await businessRequest<{
+    items: Array<{
+      task_id: string
+      origin: string
+      review_status: string
+      accepted_count: number
+    }>
+  }>(baseUrl, '/imports', auth)
+  const batch = list.payload.data.items.find(
+    (task) => task.origin === 'discovery' && task.review_status === 'pending',
+  )
+  assert.ok(batch)
+  assert.equal(batch.accepted_count, 0)
+
+  const before = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
+  assert.equal(before.payload.data.items.length, 3)
+  assert.ok(
+    before.payload.data.items.every((item) => item.status === 'pending_review'),
+  )
+
+  const selectedItemId = before.payload.data.items[1]?.item_id
+  assert.ok(selectedItemId)
+  const reviewed = await businessRequest<{
+    selected_count: number
+    rejected_count: number
+    review_status: string
+  }>(baseUrl, `/imports/${batch.task_id}/review`, auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      decision: 'approve',
+      selected_item_ids: [selectedItemId],
+    }),
+  })
+  assert.equal(reviewed.response.status, 200)
+  assert.equal(reviewed.payload.data.selected_count, 1)
+  assert.equal(reviewed.payload.data.rejected_count, 2)
+  assert.equal(reviewed.payload.data.review_status, 'approved')
+
+  const after = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
+  assert.deepEqual(
+    after.payload.data.items.map((item) => item.status),
+    ['rejected', 'succeeded', 'rejected'],
+  )
+})
+
 test('preview job evidence quality is workspace scoped and preserves auditable evidence', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())

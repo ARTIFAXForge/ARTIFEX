@@ -17,6 +17,7 @@ from artifex.websearch import (
     SSRFBlockedError,
     WebCrawlRequest,
     WebFetchError,
+    WebFetchRequest,
     WebFetchResponse,
     WebSearchService,
     WebSearchServiceConfig,
@@ -24,6 +25,7 @@ from artifex.websearch import (
 )
 from artifex.websearch.crawl4ai_adapter import (
     Crawl4AIPageCrawler,
+    _bounded_browser_document_content,
     _browser_document_content,
     _wait_condition,
 )
@@ -127,6 +129,37 @@ def test_fetch_rejects_cross_origin_redirect_and_enforces_size_limit() -> None:
         assert error.value.redirect_url == "https://other.example/page"
         with pytest.raises(WebFetchError, match="size limit"):
             await service.fetch_html("https://example.com/large")
+        await service.close()
+
+    asyncio.run(run())
+
+
+def test_fetch_page_requires_explicit_json_content_kind() -> None:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            headers={"content-type": "application/json; charset=utf-8"},
+            content=b'{"jobs":[{"id":"J-1"}]}',
+            request=request,
+        )
+
+    async def run() -> None:
+        service = _service(handler)
+        with pytest.raises(WebFetchError) as error:
+            await service.fetch_page(
+                WebFetchRequest(url="https://example.com/api/jobs"),
+                allowed_domains=("example.com",),
+            )
+        assert error.value.code == "CONTENT_TYPE_NOT_ALLOWED"
+        response = await service.fetch_page(
+            WebFetchRequest(
+                url="https://example.com/api/jobs",
+                accepted_content_kinds=frozenset({"json"}),
+            ),
+            allowed_domains=("example.com",),
+        )
+        assert response.content_type == "application/json"
+        assert response.content == b'{"jobs":[{"id":"J-1"}]}'
         await service.close()
 
     asyncio.run(run())
@@ -354,7 +387,7 @@ def test_crawl_page_is_wrapped_by_web_search_service() -> None:
         assert response.status_code == 200
         assert len(crawler.calls) == 1
         request, allowed, blocked = crawler.calls[0]
-        assert request.url == "https://jobs.example.com/openings/1"
+        assert request.url == "https://jobs.example.com/openings/1#details"
         assert request.render_javascript is True
         assert allowed == ("example.com",)
         assert blocked == ()
@@ -403,6 +436,36 @@ def test_crawl4ai_readiness_and_json_document_normalization() -> None:
         )
 
 
+def test_browser_document_compacts_non_importable_payload_before_size_limit() -> None:
+    html = (
+        "<html><body><script>"
+        + "x" * 10_000
+        + "</script><article class='job-card' data-id='J-1'>Engineer</article>"
+        + "</body></html>"
+    )
+
+    compact = _bounded_browser_document_content(
+        html,
+        "text/html",
+        max_response_bytes=500,
+        captured_json_available=False,
+    )
+    captured_only = _bounded_browser_document_content(
+        "<html><body>" + "visible" * 1_000 + "</body></html>",
+        "text/html",
+        max_response_bytes=200,
+        captured_json_available=True,
+    )
+
+    assert compact is not None
+    assert len(compact) <= 500
+    assert b"job-card" in compact
+    assert b"<script" not in compact
+    assert captured_only is not None
+    assert len(captured_only) <= 200
+    assert b"captured-json-only" in captured_only
+
+
 def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
     class _Context:
         async def route(self, _pattern, handler) -> None:
@@ -437,41 +500,57 @@ def test_crawl4ai_observes_only_allowlisted_get_json_endpoints() -> None:
             "blocked_domains": (),
             "allowed_ports": (80, 443),
             "discover_json_endpoints": True,
+            "capture_json_responses": True,
         }
     )
 
     async def run() -> None:
+        def response(url: str, *, method: str, body: bytes):
+            async def read_body() -> bytes:
+                return body
+
+            return SimpleNamespace(
+                url=url,
+                status=200,
+                headers={"content-type": "application/json"},
+                request=SimpleNamespace(method=method),
+                body=read_body,
+            )
+
         await crawler._install_request_guard(page, context=context, config=config)
         observer = page.listeners["response"]
-        await observer(
-            SimpleNamespace(
-                url=(
+        observer(
+            response(
+                (
                     "https://jobs.example.com/api/jobs?page=1&"
                     "access_token=do-not-persist&X-Amz-Signature=signed&state=open"
                 ),
-                status=200,
-                headers={"content-type": "application/json"},
-                request=SimpleNamespace(method="GET"),
+                method="GET",
+                body=b'{"jobs":[{"id":"J-1"}]}',
             )
         )
-        await observer(
-            SimpleNamespace(
-                url="https://analytics.example.net/api/events",
-                status=200,
-                headers={"content-type": "application/json"},
-                request=SimpleNamespace(method="GET"),
+        observer(
+            response(
+                "https://analytics.example.net/api/events",
+                method="GET",
+                body=b'{"event":"view"}',
             )
         )
-        await observer(
-            SimpleNamespace(
-                url="https://jobs.example.com/api/search",
-                status=200,
-                headers={"content-type": "application/json"},
-                request=SimpleNamespace(method="POST"),
+        observer(
+            response(
+                "https://jobs.example.com/api/search",
+                method="POST",
+                body=b'{"positions":[{"id":"P-1"}]}',
             )
         )
-        observed = await crawler._remove_request_guard()
+        observed, captured = await crawler._remove_request_guard()
         assert observed == ("https://jobs.example.com/api/jobs?page=1&state=open",)
+        assert [item.request_method for item in captured] == ["GET", "POST"]
+        assert [item.url for item in captured] == [
+            "https://jobs.example.com/api/jobs?page=1&state=open",
+            "https://jobs.example.com/api/search",
+        ]
+        assert captured[0].content == b'{"jobs":[{"id":"J-1"}]}'
         assert page.listeners == {}
 
     asyncio.run(run())

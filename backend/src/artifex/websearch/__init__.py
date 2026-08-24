@@ -4,6 +4,7 @@ from artifex.websearch.fetcher import DnsOverHttpsResolver, WebPageFetcher
 from artifex.websearch.models import (
     CleanedWebPage,
     InvalidWebUrlError,
+    ObservedJsonResponse,
     ProviderSearchOutput,
     SSRFBlockedError,
     SearchHit,
@@ -43,6 +44,7 @@ __all__ = [
     "DuckDuckGoSearchProvider",
     "InvalidWebUrlError",
     "OfflineSearchProvider",
+    "ObservedJsonResponse",
     "OpenRouterWebSearchProvider",
     "ProviderSearchOutput",
     "SSRFBlockedError",

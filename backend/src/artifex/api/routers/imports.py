@@ -1,7 +1,7 @@
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
@@ -16,7 +16,10 @@ from artifex.api.schemas.data_source import (
     ImportTaskItemPage,
     ImportTaskListResponse,
     ImportTaskPage,
+    ImportTaskReviewResponse,
+    ImportTaskReviewResult,
     ImportTaskSummary,
+    ReviewDiscoveryImportTaskRequest,
     Task,
     TaskResponse,
 )
@@ -31,6 +34,13 @@ from artifex.ingestion.import_service import (
 )
 from artifex.models.import_task import ImportItemStatus, TaskStatus
 from artifex.identity.permissions import Permission
+from artifex.ingestion.source_discovery.service import (
+    DiscoveryImportSelectionInvalidError,
+    DiscoveryImportTaskNotFoundError,
+    DiscoveryImportTaskNotReviewableError,
+    ReviewDiscoveryImportCommand,
+    SourceDiscoveryService,
+)
 
 
 router = APIRouter(
@@ -190,6 +200,63 @@ async def list_import_task_items(
 
 
 @router.post(
+    "/{task_id}/review",
+    operation_id="reviewDiscoveryImportTask",
+    response_model=ImportTaskReviewResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "model": ErrorResponse,
+            "description": "选择中包含无效条目",
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "导入任务不存在",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "任务已不在等待人工确认状态",
+        },
+    },
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def review_discovery_import_task(
+    task_id: str,
+    payload: ReviewDiscoveryImportTaskRequest,
+    request: Request,
+    service: FromDishka[SourceDiscoveryService],
+) -> Any:
+    """Approve selected discovered jobs or reject the complete review batch."""
+
+    try:
+        result = await service.review_import_task(
+            ReviewDiscoveryImportCommand(
+                task_id=task_id,
+                decision=payload.decision,
+                selected_item_ids=tuple(payload.selected_item_ids),
+                actor_id=request.state.principal.actor_id,
+            )
+        )
+    except DiscoveryImportTaskNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("IMPORT_TASK_NOT_FOUND", "导入任务不存在"),
+        )
+    except DiscoveryImportSelectionInvalidError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("IMPORT_REVIEW_SELECTION_INVALID", str(error)),
+        )
+    except DiscoveryImportTaskNotReviewableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("IMPORT_TASK_NOT_REVIEWABLE", str(error)),
+        )
+
+    data = ImportTaskReviewResult.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
     "/{task_id}/rerun",
     operation_id="rerunImportTask",
     status_code=status.HTTP_202_ACCEPTED,
@@ -320,5 +387,10 @@ async def get_import_task(
         result=task.result,
         created_at=task.created_at,
         updated_at=task.updated_at,
+        origin=task.origin,
+        review_status=task.review_status,
+        discovery_run_id=task.discovery_run_id,
+        reviewed_by_actor_id=task.reviewed_by_actor_id,
+        reviewed_at=task.reviewed_at,
     )
     return api_success(data.model_dump(mode="json", exclude_none=True))

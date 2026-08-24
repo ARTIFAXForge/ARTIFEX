@@ -7,6 +7,9 @@ Create Date: 2026-08-24
 
 from __future__ import annotations
 
+from importlib import util
+from pathlib import Path
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
@@ -17,7 +20,149 @@ branch_labels = None
 depends_on = None
 
 
+_ROLE_CAPABILITY_BASE_TABLES = frozenset(
+    {
+        "role_capability_candidates",
+        "role_capability_profile_versions",
+        "role_capability_profile_items",
+        "skill_profile_policies",
+        "role_taxonomy_relations",
+    }
+)
+_ROLE_CAPABILITY_BASE_COLUMNS = frozenset(
+    {
+        "analysis_config",
+        "analysis_diagnostics",
+        "analysis_events",
+        "analysis_profile_hash",
+        "ready",
+        "applied_profile_version_id",
+    }
+)
+_SUPPLEMENT_TABLES = frozenset(
+    {
+        "role_capability_supplement_runs",
+        "role_capability_web_retrievals",
+    }
+)
+_SUPPLEMENT_INDEXES = {
+    "role_capability_supplement_runs": frozenset(
+        {
+            "ix_role_capability_supplement_runs_claim",
+            "ix_role_capability_supplement_runs_job_created",
+            "ix_role_capability_supplement_runs_workspace_id",
+        }
+    ),
+    "role_capability_web_retrievals": frozenset(
+        {
+            "ix_role_capability_web_retrievals_run_status",
+            "ix_role_capability_web_retrievals_extraction",
+            "ix_role_capability_web_retrievals_workspace_id",
+        }
+    ),
+}
+
+
+def _schema_state(expected: set[str] | frozenset[str], present: set[str]) -> str:
+    if present == expected:
+        return "complete"
+    if not present:
+        return "absent"
+    return "partial"
+
+
+def _role_capability_base_state() -> str:
+    inspector = sa.inspect(op.get_bind())
+    present = {
+        f"table:{table_name}"
+        for table_name in _ROLE_CAPABILITY_BASE_TABLES
+        if inspector.has_table(table_name)
+    }
+    if inspector.has_table("job_evolution_runs"):
+        columns = {
+            column["name"] for column in inspector.get_columns("job_evolution_runs")
+        }
+        present.update(
+            f"column:job_evolution_runs.{column_name}"
+            for column_name in _ROLE_CAPABILITY_BASE_COLUMNS & columns
+        )
+    expected = {
+        *(f"table:{table_name}" for table_name in _ROLE_CAPABILITY_BASE_TABLES),
+        *(
+            f"column:job_evolution_runs.{column_name}"
+            for column_name in _ROLE_CAPABILITY_BASE_COLUMNS
+        ),
+    }
+    return _schema_state(expected, present)
+
+
+def _supplement_schema_state() -> str:
+    inspector = sa.inspect(op.get_bind())
+    present = {
+        f"table:{table_name}"
+        for table_name in _SUPPLEMENT_TABLES
+        if inspector.has_table(table_name)
+    }
+    for table_name, expected_indexes in _SUPPLEMENT_INDEXES.items():
+        if not inspector.has_table(table_name):
+            continue
+        indexes = {index["name"] for index in inspector.get_indexes(table_name)}
+        present.update(
+            f"index:{index_name}" for index_name in expected_indexes & indexes
+        )
+    expected = {
+        *(f"table:{table_name}" for table_name in _SUPPLEMENT_TABLES),
+        *(
+            f"index:{index_name}"
+            for index_names in _SUPPLEMENT_INDEXES.values()
+            for index_name in index_names
+        ),
+    }
+    return _schema_state(expected, present)
+
+
+def _run_revision_upgrade(filename: str) -> None:
+    path = Path(__file__).with_name(filename)
+    spec = util.spec_from_file_location(f"_artifex_reconcile_{path.stem}", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法加载迁移脚本: {path}")
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    revision_upgrade = getattr(module, "upgrade", None)
+    if not callable(revision_upgrade):
+        raise RuntimeError(f"迁移脚本缺少 upgrade(): {path}")
+    revision_upgrade()
+
+
+def _ensure_role_capability_base_schema() -> None:
+    state = _role_capability_base_state()
+    if state == "complete":
+        return
+    if state == "partial":
+        raise RuntimeError(
+            "检测到 20260824_0059 role-capability 结构仅部分存在；"
+            "拒绝自动覆盖，请先审计数据库 schema"
+        )
+    _run_revision_upgrade("20260824_0059_refactor_role_capability_evolution.py")
+    if _role_capability_base_state() != "complete":
+        raise RuntimeError("补建 20260824_0059 role-capability 结构后完整性校验失败")
+
+
 def upgrade() -> None:
+    # The source-discovery branch previously shipped different migrations under
+    # revision IDs 0059/0060. After the branches were merged, a database at that
+    # legacy 0059 is interpreted as if the role-capability 0059 had run. Repair
+    # that exact collision before applying this revision.
+    _ensure_role_capability_base_schema()
+    supplement_state = _supplement_schema_state()
+    if supplement_state == "complete":
+        return
+    if supplement_state == "partial":
+        raise RuntimeError(
+            "检测到 20260824_0060 role-capability supplement 结构仅部分存在；"
+            "拒绝自动覆盖，请先审计数据库 schema"
+        )
+
     op.create_table(
         "role_capability_supplement_runs",
         sa.Column("supplement_run_id", sa.String(length=64), nullable=False),

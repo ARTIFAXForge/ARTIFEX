@@ -101,14 +101,21 @@ const taskStatusLabels: Record<ImportTaskSummary['status'], string> = {
 }
 
 function getImportTaskTitle(task: ImportTaskSummary) {
+  if (task.origin === 'discovery') {
+    return '岗位发现导入批次'
+  }
   const message = task.message?.trim()
   return message && message.length <= 56 ? message : '岗位 JD 导入'
 }
 
 function getImportTaskMeta(task: ImportTaskSummary) {
+  if (task.origin === 'discovery' && task.review_status === 'pending') {
+    return '待人工确认 · 默认导入 0 条'
+  }
   const total = task.accepted_count + task.rejected_count
   const progress = total > 0 ? `${task.processed_count}/${total} 条` : '等待数据'
-  return `岗位 JD 导入 · ${taskStatusLabels[task.status]} · ${progress}`
+  const taskType = task.origin === 'discovery' ? '岗位发现' : '岗位 JD 导入'
+  return `${taskType} · ${taskStatusLabels[task.status]} · ${progress}`
 }
 
 function RailSection({

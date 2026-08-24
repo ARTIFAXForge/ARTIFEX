@@ -17,6 +17,7 @@ from artifex.ingestion.source_discovery.profiles import (
     HtmlValueSelector,
 )
 from artifex.websearch import (
+    ObservedJsonResponse,
     WebCrawlRequest,
     WebFetchError,
     WebFetchRequest,
@@ -104,6 +105,7 @@ class CrawlExecutor:
                         max_redirects=3,
                         max_response_bytes=512_000,
                         total_timeout_seconds=10,
+                        accepted_content_kinds=frozenset({"text"}),
                     ),
                     allowed_domains=allowed_domains,
                 )
@@ -132,27 +134,57 @@ class CrawlExecutor:
         allowed_domains: tuple[str, ...],
         check_robots: bool = True,
     ) -> DiscoveryPage:
-        request_url = validate_allowed_url(state.url, allowed_domains)
+        request_url = validate_allowed_url(
+            state.url,
+            allowed_domains,
+            preserve_fragment=profile.fetch_mode == "browser",
+        )
         if check_robots:
             await self.ensure_robots_allowed(
                 request_url,
                 allowed_domains=allowed_domains,
             )
-        response = await self._web_search.crawl_page(
-            WebCrawlRequest(
-                url=request_url,
-                allowed_ports=frozenset({80, 443}),
-                max_response_bytes=5 * 1024 * 1024,
-                total_timeout_seconds=20,
-                render_javascript=profile.fetch_mode == "browser",
-                wait_for_selector=(
-                    profile.html.item_selector
-                    if profile.fetch_mode == "browser" and profile.html is not None
-                    else None
-                ),
-            ),
-            allowed_domains=allowed_domains,
+        browser_json = (
+            profile.method == "json_api"
+            and profile.json_api is not None
+            and profile.json_api.browser_response_path is not None
         )
+        if profile.fetch_mode == "http":
+            response = await self._web_search.fetch_page(
+                WebFetchRequest(
+                    url=request_url,
+                    allowed_ports=frozenset({80, 443}),
+                    max_redirects=5,
+                    max_response_bytes=5 * 1024 * 1024,
+                    total_timeout_seconds=20,
+                    accepted_content_kinds=frozenset(
+                        {
+                            "json"
+                            if profile.method == "json_api"
+                            else "xml"
+                            if profile.method == "sitemap"
+                            else "html"
+                        }
+                    ),
+                ),
+                allowed_domains=allowed_domains,
+            )
+        else:
+            response = await self._web_search.crawl_page(
+                WebCrawlRequest(
+                    url=request_url,
+                    allowed_ports=frozenset({80, 443}),
+                    max_response_bytes=5 * 1024 * 1024,
+                    total_timeout_seconds=20,
+                    render_javascript=True,
+                    wait_for_selector=(
+                        profile.html.item_selector if profile.html is not None else None
+                    ),
+                    discover_json_endpoints=browser_json,
+                    capture_json_responses=browser_json,
+                ),
+                allowed_domains=allowed_domains,
+            )
         if not 200 <= response.status_code < 300:
             raise WebFetchError(
                 f"来源返回 HTTP {response.status_code}",
@@ -161,12 +193,34 @@ class CrawlExecutor:
                 or 500 <= response.status_code <= 599,
                 status_code=response.status_code,
             )
-        final_url = validate_allowed_url(response.final_url, allowed_domains)
+        final_url = validate_allowed_url(
+            response.final_url,
+            allowed_domains,
+            preserve_fragment=profile.fetch_mode == "browser",
+        )
         body = _decode(response.content)
         if profile.method == "html":
             items, next_state = _parse_html(profile, state, final_url, body)
         elif profile.method == "json_api":
-            items, next_state = _parse_json(profile, state, final_url, body)
+            if browser_json:
+                captured = _select_browser_json_response(
+                    profile,
+                    state,
+                    response.observed_json_responses,
+                )
+                if captured is None:
+                    raise CrawlParseError(
+                        "浏览器没有捕获到与 Profile 匹配的 JSON 岗位响应"
+                    )
+                items, next_state = _parse_json(
+                    profile,
+                    state,
+                    captured.url,
+                    _decode(captured.content),
+                    listing_url=final_url,
+                )
+            else:
+                items, next_state = _parse_json(profile, state, final_url, body)
         else:
             items, next_state = _parse_sitemap(profile, state, final_url, body)
         validated = tuple(
@@ -309,6 +363,8 @@ def _parse_json(
     state: PageState,
     final_url: str,
     body: str,
+    *,
+    listing_url: str | None = None,
 ) -> tuple[tuple[DiscoveredJobItem, ...], PageState | None]:
     config = profile.json_api
     if config is None:
@@ -348,7 +404,7 @@ def _parse_json(
                 ),
                 description=_string_path(raw_item, fields.description_path),
                 canonical_url=None,
-                listing_url=final_url,
+                listing_url=listing_url or final_url,
                 page_no=state.page_no,
                 cursor_token=state.cursor_token,
                 item_index=index,
@@ -380,6 +436,48 @@ def _parse_json(
                 cursor_token=token,
             )
     return tuple(items), next_state
+
+
+def _select_browser_json_response(
+    profile: EndpointProfile,
+    state: PageState,
+    responses: tuple[ObservedJsonResponse, ...],
+) -> ObservedJsonResponse | None:
+    config = profile.json_api
+    if config is None or config.browser_response_path is None:
+        return None
+    expected_query = config.browser_response_query
+    candidates: list[tuple[int, int, ObservedJsonResponse]] = []
+    for response in responses:
+        parsed = urlsplit(response.url)
+        if parsed.path != config.browser_response_path:
+            continue
+        query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        if any(query.get(key) != value for key, value in expected_query.items()):
+            continue
+        pagination = profile.pagination
+        if pagination.type == "page_number" and pagination.page_param is not None:
+            if query.get(pagination.page_param) != str(state.page_no):
+                continue
+        try:
+            payload = json.loads(_decode(response.content))
+        except json.JSONDecodeError:
+            continue
+        raw_items = _json_path(payload, config.items_path)
+        if not isinstance(raw_items, list):
+            continue
+        identity_paths = (
+            config.fields.external_id_path,
+            config.fields.detail_url_path,
+            config.fields.api_resource_url_path,
+        )
+        identified = sum(
+            any(_string_path(item, path) for path in identity_paths if path is not None)
+            for item in raw_items
+            if isinstance(item, dict)
+        )
+        candidates.append((identified, len(raw_items), response))
+    return max(candidates, key=lambda item: item[:2])[2] if candidates else None
 
 
 def _parse_sitemap(
@@ -541,15 +639,22 @@ def _absolute_optional(base_url: str, value: str | None) -> str | None:
 
 def _replace_query_value(url: str, name: str, value: object) -> str:
     parsed = urlsplit(url)
-    pairs = [
-        (key, item)
-        for key, item in parse_qsl(parsed.query, keep_blank_values=True)
-        if key != name
-    ]
-    pairs.append((name, str(value)))
-    return urlunsplit(
-        (parsed.scheme, parsed.netloc, parsed.path, urlencode(pairs), parsed.fragment)
+    fragment_path, separator, fragment_query = parsed.fragment.partition("?")
+    query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    fragment_pairs = (
+        parse_qsl(fragment_query, keep_blank_values=True) if separator else []
     )
+    target_fragment = bool(separator) and not any(key == name for key, _ in query_pairs)
+    pairs = fragment_pairs if target_fragment else query_pairs
+    pairs = [(key, item) for key, item in pairs if key != name]
+    pairs.append((name, str(value)))
+    query = parsed.query
+    fragment = parsed.fragment
+    if target_fragment:
+        fragment = f"{fragment_path}?{urlencode(pairs)}"
+    else:
+        query = urlencode(pairs)
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, fragment))
 
 
 def _parse_datetime(value: str | None) -> datetime | None:
