@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.imports import (
+    clear_import_tasks,
     get_import_task,
     import_job_postings,
     list_import_task_items,
@@ -36,6 +37,7 @@ from artifex.ingestion.import_service import (
     ImportJobPostingsCommand,
     ImportService,
     ImportTaskItemPageResult,
+    ImportTaskClearResult,
     ImportTaskItemResult,
     ImportTaskPageResult,
     ImportTaskResult,
@@ -209,6 +211,10 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
     assert result.status == "pending"
     assert result.accepted_count == 1
     assert result.rejected_count == 2
+    task = repository.add_task.call_args.args[0]
+    assert task.origin == ImportTaskOrigin.MANUAL.value
+    assert task.review_status == ImportReviewStatus.NOT_REQUIRED.value
+    assert task.message == "岗位数据已完成清洗，已进入结构化抽取队列"
     raw_postings = repository.add_raw_postings.call_args.args[0]
     cleaned_postings = repository.add_cleaned_postings.call_args.args[0]
     task_items = repository.add_task_items.call_args.args[0]
@@ -528,8 +534,28 @@ def test_repository_lists_filtered_import_tasks() -> None:
     page_query = session.scalars.await_args.args[0]
     assert "import_tasks.status" in str(count_query)
     assert "import_tasks.source_id" in str(count_query)
+    assert "import_tasks.deleted_at IS NULL" in str(count_query)
+    assert "import_tasks.deleted_at IS NULL" in str(page_query)
     assert page_query._offset_clause.value == 1
     assert page_query._limit_clause.value == 1
+
+
+def test_repository_soft_deletes_only_visible_import_tasks() -> None:
+    deleted_at = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
+    session = MagicMock(spec=AsyncSession)
+    result = MagicMock(rowcount=4)
+    session.execute = AsyncMock(return_value=result)
+
+    deleted_count = asyncio.run(
+        ImportTaskRepository(session).soft_delete_all(deleted_at=deleted_at)
+    )
+
+    assert deleted_count == 4
+    statement = session.execute.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "UPDATE import_tasks" in compiled
+    assert "import_tasks.deleted_at IS NULL" in compiled
+    assert "deleted_at='2026-08-24 09:30:00+00:00'" in compiled
 
 
 def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
@@ -570,7 +596,10 @@ def test_import_worker_claim_excludes_tasks_waiting_for_review() -> None:
     assert claim is None
     statement = session.scalar.await_args.args[0]
     sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
-    assert "import_tasks.review_status IN ('not_required', 'approved')" in sql
+    assert "import_tasks.origin = 'manual'" in sql
+    assert "import_tasks.review_status = 'not_required'" in sql
+    assert "import_tasks.origin = 'discovery'" in sql
+    assert "import_tasks.review_status = 'approved'" in sql
 
 
 def test_repository_lists_failed_import_items_with_error_details() -> None:
@@ -657,6 +686,22 @@ def test_service_lists_import_task_page() -> None:
     )
 
 
+def test_service_soft_deletes_import_task_history() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.soft_delete_all = AsyncMock(return_value=5)
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).clear_task_history()
+    )
+
+    assert result.deleted_count == 5
+    assert result.deleted_at.tzinfo is UTC
+    repository.soft_delete_all.assert_awaited_once_with(
+        deleted_at=result.deleted_at,
+    )
+
+
 def test_service_reruns_terminal_task_without_modifying_source() -> None:
     source_task = make_import_task(
         status=TaskStatus.FAILED.value,
@@ -708,7 +753,8 @@ def test_service_reruns_terminal_task_without_modifying_source() -> None:
     assert new_task.task_id == result.task_id
     assert new_task.source_id == source_task.source_id
     assert new_task.progress == 0
-    assert source_task.task_id in new_task.message
+    assert source_task.task_id not in new_task.message
+    assert "历史运行" in new_task.message
     new_items = repository.add_task_items.call_args.args[0]
     assert {item.task_id for item in new_items} == {result.task_id}
     assert {item.raw_posting_id for item in new_items} == {
@@ -753,7 +799,8 @@ def test_service_retries_only_failed_items_without_modifying_source() -> None:
         status=ImportItemStatus.FAILED.value,
     )
     new_task = repository.add_task.call_args.args[0]
-    assert source_task.task_id in new_task.message
+    assert source_task.task_id not in new_task.message
+    assert "历史运行" in new_task.message
     assert "仅重试失败条目" in new_task.message
     new_items = repository.add_task_items.call_args.args[0]
     assert [(item.raw_posting_id, item.status) for item in new_items] == [
@@ -977,6 +1024,26 @@ def test_list_import_tasks_endpoint_returns_pagination() -> None:
     assert result["data"]["total"] == 1
     assert result["data"]["items"][0]["task_id"] == "task_import_001"
     assert result["data"]["items"][0]["source_id"] == "src_test_001"
+
+
+def test_clear_import_tasks_endpoint_returns_soft_delete_summary() -> None:
+    deleted_at = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
+    service = MagicMock(spec=ImportService)
+    service.clear_task_history = AsyncMock(
+        return_value=ImportTaskClearResult(
+            deleted_count=3,
+            deleted_at=deleted_at,
+        )
+    )
+
+    result = asyncio.run(clear_import_tasks(service))
+
+    assert result["success"] is True
+    assert result["data"] == {
+        "deleted_count": 3,
+        "deleted_at": "2026-08-24T09:30:00Z",
+    }
+    service.clear_task_history.assert_awaited_once_with()
 
 
 def test_list_import_task_items_endpoint_returns_failure_details() -> None:
@@ -1286,6 +1353,7 @@ def test_unauthenticated_import_items_are_rejected_before_validation() -> None:
 def test_import_openapi_matches_contract_response_models() -> None:
     schema = create_app().openapi()
     list_operation = schema["paths"]["/api/v1/imports"]["get"]
+    clear_operation = schema["paths"]["/api/v1/imports"]["delete"]
     create_operation = schema["paths"]["/api/v1/imports/job-postings"]["post"]
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
     items_operation = schema["paths"]["/api/v1/imports/{task_id}/items"]["get"]
@@ -1303,6 +1371,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert list_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskListResponse"}
+    assert clear_operation["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskClearResponse"}
     assert rerun_operation["responses"]["202"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
@@ -1313,6 +1384,7 @@ def test_import_openapi_matches_contract_response_models() -> None:
         "application/json"
     ]["schema"] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
     assert "422" not in list_operation["responses"]
+    assert "422" not in clear_operation["responses"]
     assert "422" not in create_operation["responses"]
     assert "422" not in get_operation["responses"]
     assert "422" not in rerun_operation["responses"]
@@ -1326,6 +1398,12 @@ def test_import_openapi_matches_contract_response_models() -> None:
     static_schema = yaml.safe_load(
         (ROOT / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
     )
+    static_clear = static_schema["paths"]["/imports"]["delete"]
+    assert static_clear["operationId"] == "clearImportTasks"
+    assert set(static_clear["responses"]) == {"200"}
+    assert static_clear["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskClearResponse"}
     static_rerun = static_schema["paths"]["/imports/{task_id}/rerun"]["post"]
     assert static_rerun["operationId"] == "rerunImportTask"
     assert set(static_rerun["responses"]) == {"202", "404", "409"}

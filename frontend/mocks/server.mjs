@@ -66,6 +66,106 @@ const fields = [
   { code: 'data_engineering', display_name: '数据工程', description: '数据平台、治理与分析工程。', status: 'needs_review' },
 ]
 const jobs = [...jobExample.data.items]
+const extractionRuns = [
+  {
+    extraction_id: 'extract_preview_001',
+    job_id: jobs[0]?.job_id ?? null,
+    job_number: jobs[0]?.job_number ?? null,
+    job_name: jobs[0]?.job_name ?? 'AI 应用工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    status: 'succeeded',
+    model_name: 'qwen-extraction-preview',
+    prompt_version: 'job-extraction/1.0',
+    schema_version: '1.3.0',
+    input_tokens: 1640,
+    output_tokens: 522,
+    latency_ms: 2860,
+    error_message: null,
+    created_at: '2026-08-24T08:30:00Z',
+    finished_at: '2026-08-24T08:30:03Z',
+  },
+  {
+    extraction_id: 'extract_preview_002',
+    job_id: jobs[1]?.job_id ?? null,
+    job_number: jobs[1]?.job_number ?? null,
+    job_name: jobs[1]?.job_name ?? 'Java 后端开发工程师',
+    source_name: dataSources[1]?.name ?? '数字经济行业报告',
+    status: 'running',
+    model_name: 'qwen-extraction-preview',
+    prompt_version: 'job-extraction/1.0',
+    schema_version: '1.3.0',
+    input_tokens: null,
+    output_tokens: null,
+    latency_ms: null,
+    error_message: null,
+    created_at: '2026-08-24T09:08:00Z',
+    finished_at: null,
+  },
+  {
+    extraction_id: 'extract_preview_003',
+    job_id: null,
+    job_number: null,
+    job_name: '数据治理工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    status: 'failed',
+    model_name: 'qwen-extraction-preview',
+    prompt_version: 'job-extraction/1.0',
+    schema_version: '1.3.0',
+    input_tokens: 1180,
+    output_tokens: 0,
+    latency_ms: 30120,
+    error_message: '模型输出未通过结构校验，等待重新处理。',
+    created_at: '2026-08-23T11:20:00Z',
+    finished_at: '2026-08-23T11:20:30Z',
+  },
+].map((run) => ({ ...run, deleted_at: null }))
+const discoveryRecords = [
+  {
+    candidate_id: 'candidate_preview_001',
+    source_id: dataSources[0]?.source_id,
+    job_id: null,
+    job_number: null,
+    job_title: 'AI 平台工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    location: '上海',
+    source_url: 'https://jobs.example.com/preview/1',
+    status: 'pending_review',
+    date_posted: '2026-08-23T00:00:00Z',
+    first_discovered_at: '2026-08-24T03:00:00Z',
+    updated_at: '2026-08-24T03:00:00Z',
+    error_message: null,
+  },
+  {
+    candidate_id: 'candidate_preview_002',
+    source_id: dataSources[0]?.source_id,
+    job_id: jobs[0]?.job_id ?? null,
+    job_number: jobs[0]?.job_number ?? null,
+    job_title: jobs[0]?.job_name ?? 'AI 应用工程师',
+    source_name: dataSources[0]?.name ?? '示例招聘网站',
+    location: '北京',
+    source_url: 'https://jobs.example.com/preview/2',
+    status: 'ingested',
+    date_posted: '2026-08-22T00:00:00Z',
+    first_discovered_at: '2026-08-23T05:20:00Z',
+    updated_at: '2026-08-23T05:28:00Z',
+    error_message: null,
+  },
+  {
+    candidate_id: 'candidate_preview_003',
+    source_id: dataSources[1]?.source_id,
+    job_id: null,
+    job_number: null,
+    job_title: '数据基础设施工程师',
+    source_name: dataSources[1]?.name ?? '数字经济行业报告',
+    location: '深圳',
+    source_url: null,
+    status: 'retryable_failed',
+    date_posted: null,
+    first_discovered_at: '2026-08-22T02:15:00Z',
+    updated_at: '2026-08-22T02:19:00Z',
+    error_message: '岗位详情暂时无法读取，等待重试。',
+  },
+]
 const jobDetails = new Map([[jobDetailExample.data.job_id, {
   ...jobDetailExample.data,
   review_status: jobDetailExample.data.status,
@@ -470,7 +570,10 @@ const evidenceQualityReports = new Map([
 ])
 const skills = [...skillExample.data.items]
 const resumeSkillCandidates = resumeSkillCandidateExample.data.items.map((item) => ({ ...item }))
-const imports = [...importExample.data.items]
+const imports = [...importExample.data.items].map((task) => ({
+  ...task,
+  deleted_at: null,
+}))
 const importItemsByTask = new Map(
   imports.map((task, index) => [
     task.task_id,
@@ -503,8 +606,12 @@ const discoveryPreviewTask = {
   message: '岗位发现批次包含 3 条候选，等待人工选择；默认不会导入',
   created_at: '2026-08-24T03:00:00Z',
   updated_at: '2026-08-24T03:00:00Z',
+  deleted_at: null,
 }
 imports.unshift(discoveryPreviewTask)
+const findVisibleImportTask = (taskId) => imports.find(
+  (task) => task.task_id === taskId && task.deleted_at === null,
+)
 importItemsByTask.set(discoveryPreviewTask.task_id, [
   {
     item_id: 9101,
@@ -2884,12 +2991,21 @@ function handleRoute(method, pathname, requestUrl, body, request) {
 
   if (parts[0] === 'imports') {
     if (method === 'GET' && parts.length === 1) {
-      let filtered = imports
+      let filtered = imports.filter((item) => item.deleted_at === null)
       const status = requestUrl.searchParams.get('status')
       const sourceId = requestUrl.searchParams.get('source_id')
       if (status) filtered = filtered.filter((item) => item.status === status)
       if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
       return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_imports') }
+    }
+    if (method === 'DELETE' && parts.length === 1) {
+      const timestamp = now()
+      const visible = imports.filter((item) => item.deleted_at === null)
+      for (const task of visible) task.deleted_at = timestamp
+      return {
+        status: 200,
+        body: ok({ deleted_count: visible.length, deleted_at: timestamp }, 'req_preview_imports_cleared'),
+      }
     }
     if (method === 'POST' && parts[1] === 'job-postings') {
       if (!body.source_id || !Array.isArray(body.items) || body.items.length === 0) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
@@ -2913,6 +3029,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         message: '本地演示任务已完成',
         created_at: timestamp,
         updated_at: timestamp,
+        deleted_at: null,
       }
       imports.unshift(task)
       importItemsByTask.set(task.task_id, body.items.map((item) => ({
@@ -2934,7 +3051,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return { status: 202, body: ok({ task_id: task.task_id, status: task.status, accepted_count: task.accepted_count, rejected_count: 0 }, 'req_preview_import_accepted') }
     }
     if (parts[1] && method === 'GET' && parts.length === 2) {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       const result = task.status === 'succeeded'
         ? { created_count: task.processed_count - task.failed_count, rejected_count: task.rejected_count }
@@ -2960,7 +3077,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'items') {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       let items = importItemsByTask.get(task.task_id) ?? []
       const status = requestUrl.searchParams.get('status')
@@ -2968,7 +3085,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return { status: 200, body: ok(pageData(items, requestUrl), 'req_preview_import_items') }
     }
     if (parts[1] && method === 'POST' && parts[2] === 'review') {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       if (!reviewEditRoles.has(access.workspace.role)) {
         return fail(403, 'HTTP_403', '当前角色不能提交岗位发现导入决定')
@@ -3036,7 +3153,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       }
     }
     if (parts[1] && method === 'POST' && (parts[2] === 'rerun' || parts[2] === 'retry-failed')) {
-      const task = findById(imports, 'task_id', parts[1])
+      const task = findVisibleImportTask(parts[1])
       if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
       const sourceItems = importItemsByTask.get(task.task_id) ?? []
       const isRetryFailed = parts[2] === 'retry-failed'
@@ -3063,6 +3180,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         message: isRetryFailed ? '失败条目已重新入队' : '任务已重新入队',
         created_at: timestamp,
         updated_at: timestamp,
+        deleted_at: null,
       }
       imports.unshift(next)
       importItemsByTask.set(next.task_id, selectedItems.map((item) => ({
@@ -3077,6 +3195,55 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         updated_at: timestamp,
       })))
       return { status: 202, body: ok({ task_id: next.task_id, status: next.status, accepted_count: next.accepted_count, rejected_count: next.rejected_count }, 'req_preview_import_retry') }
+    }
+  }
+
+  if (parts[0] === 'extraction-runs' && method === 'GET' && parts.length === 1) {
+    const status = requestUrl.searchParams.get('status')
+    const keyword = requestUrl.searchParams.get('keyword')?.trim().toLocaleLowerCase('zh-CN')
+    let filtered = extractionRuns.filter((item) => item.deleted_at === null)
+    if (status) filtered = filtered.filter((item) => item.status === status)
+    if (keyword) {
+      filtered = filtered.filter((item) => [
+        item.job_name,
+        item.job_number,
+        item.source_name,
+      ].some((value) => value?.toLocaleLowerCase('zh-CN').includes(keyword)))
+    }
+    return {
+      status: 200,
+      body: ok(pageData(filtered, requestUrl), 'req_preview_extraction_runs'),
+    }
+  }
+  if (parts[0] === 'extraction-runs' && method === 'DELETE' && parts.length === 1) {
+    const timestamp = now()
+    const visible = extractionRuns.filter((item) => item.deleted_at === null)
+    for (const run of visible) run.deleted_at = timestamp
+    return {
+      status: 200,
+      body: ok({ deleted_count: visible.length, deleted_at: timestamp }, 'req_preview_extraction_runs_cleared'),
+    }
+  }
+
+  if (parts[0] === 'discovery-records' && method === 'GET' && parts.length === 1) {
+    const status = requestUrl.searchParams.get('status')
+    const sourceId = requestUrl.searchParams.get('source_id')
+    const keyword = requestUrl.searchParams.get('keyword')?.trim().toLocaleLowerCase('zh-CN')
+    let filtered = discoveryRecords
+    if (status) filtered = filtered.filter((item) => item.status === status)
+    if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
+    if (keyword) {
+      filtered = filtered.filter((item) => [
+        item.job_title,
+        item.job_number,
+        item.source_name,
+        item.location,
+      ].some((value) => value?.toLocaleLowerCase('zh-CN').includes(keyword)))
+    }
+    const visibleRecords = filtered.map(({ source_id: _sourceId, ...item }) => item)
+    return {
+      status: 200,
+      body: ok(pageData(visibleRecords, requestUrl), 'req_preview_discovery_records'),
     }
   }
 

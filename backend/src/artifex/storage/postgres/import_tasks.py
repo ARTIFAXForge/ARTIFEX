@@ -19,6 +19,7 @@ from artifex.models.import_task import (
     ImportItemStatus,
     ImportReviewStatus,
     ImportTask,
+    ImportTaskOrigin,
     ImportTaskItem,
     RawJobPosting,
     TaskStatus,
@@ -193,7 +194,21 @@ class ImportTaskRepository:
         await self._session.flush()
 
     async def get(self, task_id: str) -> ImportTask | None:
-        return await self._session.get(ImportTask, task_id)
+        return await self._session.scalar(
+            select(ImportTask).where(
+                ImportTask.task_id == task_id,
+                ImportTask.deleted_at.is_(None),
+            )
+        )
+
+    async def soft_delete_all(self, *, deleted_at: datetime) -> int:
+        """Hide every visible run without interrupting background processing."""
+        result = await self._session.execute(
+            update(ImportTask)
+            .where(ImportTask.deleted_at.is_(None))
+            .values(deleted_at=deleted_at)
+        )
+        return int(result.rowcount or 0)
 
     async def get_discovery_item_for_update(
         self,
@@ -421,27 +436,27 @@ class ImportTaskRepository:
         now: datetime,
         locked_until: datetime,
     ) -> ImportTaskClaim | None:
+        review_ready = or_(
+            and_(
+                ImportTask.origin == ImportTaskOrigin.MANUAL.value,
+                ImportTask.review_status == ImportReviewStatus.NOT_REQUIRED.value,
+            ),
+            and_(
+                ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+                ImportTask.review_status == ImportReviewStatus.APPROVED.value,
+            ),
+        )
         task = await self._session.scalar(
             select(ImportTask)
             .where(
                 or_(
                     and_(
                         ImportTask.status == TaskStatus.PENDING.value,
-                        ImportTask.review_status.in_(
-                            (
-                                ImportReviewStatus.NOT_REQUIRED.value,
-                                ImportReviewStatus.APPROVED.value,
-                            )
-                        ),
+                        review_ready,
                     ),
                     and_(
                         ImportTask.status == TaskStatus.RUNNING.value,
-                        ImportTask.review_status.in_(
-                            (
-                                ImportReviewStatus.NOT_REQUIRED.value,
-                                ImportReviewStatus.APPROVED.value,
-                            )
-                        ),
+                        review_ready,
                         or_(
                             ImportTask.locked_until.is_(None),
                             ImportTask.locked_until <= now,
@@ -870,6 +885,15 @@ class ImportTaskRepository:
             raise LookupError("导入任务不存在")
         if task.status in _TERMINAL_TASK_STATUSES:
             return False
+        review_ready = (
+            task.origin == ImportTaskOrigin.MANUAL.value
+            and task.review_status == ImportReviewStatus.NOT_REQUIRED.value
+        ) or (
+            task.origin == ImportTaskOrigin.DISCOVERY.value
+            and task.review_status == ImportReviewStatus.APPROVED.value
+        )
+        if not review_ready:
+            return False
 
         processed_count = int(
             await self._session.scalar(
@@ -934,7 +958,7 @@ class ImportTaskRepository:
         status: str | None,
         source_id: str | None,
     ) -> tuple[list[ImportTask], int]:
-        filters = []
+        filters = [ImportTask.deleted_at.is_(None)]
         if status is not None:
             filters.append(ImportTask.status == status)
         if source_id is not None:

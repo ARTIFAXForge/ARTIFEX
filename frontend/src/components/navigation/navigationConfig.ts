@@ -16,6 +16,8 @@ export type WorkspaceSection =
   | 'jobs'
   | 'fields'
   | 'skills'
+  | 'extraction-runs'
+  | 'discovery-records'
   | 'graphs'
   | 'audit'
   | 'workspace-admin'
@@ -60,6 +62,8 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
+  'extraction-runs': '抽取记录',
+  'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
@@ -76,6 +80,8 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   matching: '候选人',
   fields: '治理',
   skills: '治理',
+  'extraction-runs': '治理',
+  'discovery-records': '治理',
   audit: '治理',
   'workspace-admin': '工作区',
 }
@@ -197,6 +203,24 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'quality',
         status: 'available',
         section: 'skills',
+      },
+      {
+        id: 'discovery-records',
+        label: '发现岗位记录',
+        description: '查看数据源发现岗位的确认、抽取与导入状态',
+        icon: 'insights',
+        status: 'available',
+        section: 'discovery-records',
+        permission: 'data.read',
+      },
+      {
+        id: 'extraction-runs',
+        label: '抽取记录',
+        description: '查看岗位结构化抽取的状态、耗时与模型信息',
+        icon: 'evaluation',
+        status: 'available',
+        section: 'extraction-runs',
+        permission: 'catalog.read',
       },
       {
         id: 'audit',

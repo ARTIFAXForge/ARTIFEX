@@ -149,6 +149,8 @@ describe('navigation permission gating', () => {
     assert.equal(navigationItemBySection.resumes.permission, 'data.manage')
     assert.equal(navigationItemBySection.matching.permission, 'analysis.run')
     assert.equal(navigationItemBySection.agent.permission, 'agent.run')
+    assert.equal(navigationItemBySection['extraction-runs'].permission, 'catalog.read')
+    assert.equal(navigationItemBySection['discovery-records'].permission, 'data.read')
     assert.equal(navigationItemBySection.dashboard.permission, undefined)
   })
 })

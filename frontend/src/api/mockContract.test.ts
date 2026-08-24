@@ -886,6 +886,80 @@ test('preview API keeps write, list, detail and child-item state aligned', async
   assert.ok(relTypes.has('PREFERS'))
 })
 
+test('preview soft-deletes run histories and serves discovery records', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+
+  const before = await businessRequest<{
+    items: Array<{ task_id: string }>
+    total: number
+  }>(baseUrl, '/imports', auth)
+  assert.ok(before.payload.data.total > 0)
+  const hiddenTaskId = before.payload.data.items[0]?.task_id
+  assert.ok(hiddenTaskId)
+
+  const cleared = await businessRequest<{
+    deleted_count: number
+    deleted_at: string
+  }>(baseUrl, '/imports', auth, { method: 'DELETE' })
+  assert.equal(cleared.response.status, 200)
+  assert.equal(cleared.payload.data.deleted_count, before.payload.data.total)
+  assert.ok(Number.isFinite(Date.parse(cleared.payload.data.deleted_at)))
+
+  const after = await businessRequest<{ items: unknown[]; total: number }>(
+    baseUrl,
+    '/imports',
+    auth,
+  )
+  assert.equal(after.payload.data.total, 0)
+  assert.deepEqual(after.payload.data.items, [])
+
+  const hiddenDetail = await businessRequest<unknown>(
+    baseUrl,
+    `/imports/${hiddenTaskId}`,
+    auth,
+  )
+  assert.equal(hiddenDetail.response.status, 404)
+
+  const extractionPage = await businessRequest<{
+    items: Array<{
+      extraction_id: string
+      job_name: string
+      source_name: string
+      status: string
+    }>
+    total: number
+  }>(baseUrl, '/extraction-runs?status=failed&keyword=%E7%A4%BA%E4%BE%8B', auth)
+  assert.equal(extractionPage.response.status, 200)
+  assert.equal(extractionPage.payload.data.total, 1)
+  assert.equal(extractionPage.payload.data.items[0]?.status, 'failed')
+  assert.match(extractionPage.payload.data.items[0]?.source_name ?? '', /示例/)
+
+  const clearedExtractions = await businessRequest<{
+    deleted_count: number
+    deleted_at: string
+  }>(baseUrl, '/extraction-runs', auth, { method: 'DELETE' })
+  assert.equal(clearedExtractions.response.status, 200)
+  assert.ok(clearedExtractions.payload.data.deleted_count > 0)
+
+  const extractionAfter = await businessRequest<{ items: unknown[]; total: number }>(
+    baseUrl,
+    '/extraction-runs',
+    auth,
+  )
+  assert.equal(extractionAfter.payload.data.total, 0)
+
+  const discoveryPage = await businessRequest<{
+    items: Array<{ candidate_id: string; job_title: string; status: string }>
+    total: number
+  }>(baseUrl, '/discovery-records?status=pending_review&keyword=AI', auth)
+  assert.equal(discoveryPage.response.status, 200)
+  assert.equal(discoveryPage.payload.data.total, 1)
+  assert.equal(discoveryPage.payload.data.items[0]?.status, 'pending_review')
+  assert.match(discoveryPage.payload.data.items[0]?.job_title ?? '', /AI/)
+})
+
 test('preview discovery import batch defaults to zero and imports only selected items', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())

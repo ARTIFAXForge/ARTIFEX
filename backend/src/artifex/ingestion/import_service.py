@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import uuid4
 
@@ -115,6 +115,12 @@ class ImportTaskPageResult:
     page_size: int
     total: int
     has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskClearResult:
+    deleted_count: int
+    deleted_at: datetime
 
 
 ImportTaskItemQualityScoresResult = JobQualityScoreSummary
@@ -310,7 +316,7 @@ class ImportService:
             processed_count=0,
             failed_count=0,
             progress=0,
-            message="岗位数据已完成清洗，等待后续处理",
+            message="岗位数据已完成清洗，已进入结构化抽取队列",
         )
         self._repository.add_task(task)
         self._repository.add_raw_postings(raw_postings)
@@ -552,9 +558,9 @@ class ImportService:
             failed_count=0,
             progress=0,
             message=(
-                f"由任务 {task_id} 仅重试失败条目，等待 LLM 岗位结构化抽取"
+                "由历史运行仅重试失败条目，等待 LLM 岗位结构化抽取"
                 if failed_only
-                else f"由任务 {task_id} 重新运行，等待 LLM 岗位结构化抽取"
+                else "由历史运行重新执行，等待 LLM 岗位结构化抽取"
             ),
         )
         new_items = [
@@ -668,4 +674,14 @@ class ImportService:
             page_size=page_size,
             total=total,
             has_next=page * page_size < total,
+        )
+
+    async def clear_task_history(self) -> ImportTaskClearResult:
+        deleted_at = datetime.now(UTC)
+        deleted_count = await self._repository.soft_delete_all(
+            deleted_at=deleted_at,
+        )
+        return ImportTaskClearResult(
+            deleted_count=deleted_count,
+            deleted_at=deleted_at,
         )

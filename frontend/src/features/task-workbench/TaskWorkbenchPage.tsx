@@ -6,6 +6,7 @@ import {
   Bot,
   ChevronDown,
   Clock3,
+  ClipboardCheck,
   Database,
   Download,
   FileText,
@@ -14,6 +15,7 @@ import {
   PanelLeft,
   PanelRightOpen,
   Plus,
+  Radar,
   Search,
   UsersRound,
   WandSparkles,
@@ -89,6 +91,8 @@ const analysisItems: ResourceItem[] = [
 ]
 
 const governanceItems: ResourceItem[] = [
+  { section: 'discovery-records', label: '发现岗位记录', icon: Radar },
+  { section: 'extraction-runs', label: '抽取记录', icon: ClipboardCheck },
   { section: 'audit', label: '审计记录', icon: Clock3 },
 ]
 
@@ -434,7 +438,7 @@ export function TaskWorkbenchPage({
               {recentImports.status === 'error' && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>暂时无法读取</span></div>}
               {recentImports.status === 'success' && recentImports.items.length === 0 && <div className="task-workbench__rail-empty"><Clock3 aria-hidden="true" size={15} /><span>暂无导入运行</span></div>}
               {recentImports.status === 'success' && recentImports.items.map((task) => (
-                <button key={task.task_id} className="task-workbench__nav-link task-workbench__recent-import" type="button" title={task.task_id} onClick={() => { setIsRailOpen(false); onOpenImportTask?.(task.task_id) }}>
+                <button key={task.task_id} className="task-workbench__nav-link task-workbench__recent-import" type="button" onClick={() => { setIsRailOpen(false); onOpenImportTask?.(task.task_id) }}>
                   <Clock3 aria-hidden="true" size={15} />
                   <span><strong>{getImportTaskTitle(task)}</strong><small>{getImportTaskMeta(task)}</small></span>
                 </button>

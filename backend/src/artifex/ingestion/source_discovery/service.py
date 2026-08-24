@@ -6,6 +6,7 @@ from typing import Sequence
 
 from artifex.models.data_source import DataSourceStatus
 from artifex.models.source_discovery import (
+    CandidateStatus,
     CrawlRunType,
     CrawlTriggerType,
 )
@@ -15,6 +16,7 @@ from artifex.storage.postgres.source_discovery import (
     CrawlRunRecord,
     DiscoveryImportReviewConflictError,
     DiscoveryImportReviewOutcome,
+    DiscoveryRecord,
     DiscoveryImportSelectionError,
     LocatorRecord,
     SourceDiscoveryRepository,
@@ -65,6 +67,15 @@ class StartDiscoveryRunCommand:
 class DiscoveryRunAccepted:
     run_id: str
     status: str
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryRecordPageResult:
+    items: tuple[DiscoveryRecord, ...]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +150,33 @@ class SourceDiscoveryService:
         if run is None:
             raise DiscoveryRunNotFoundError(run_id)
         return run
+
+    async def list_discovery_records(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: CandidateStatus | None,
+        source_id: str | None,
+        keyword: str | None,
+    ) -> DiscoveryRecordPageResult:
+        normalized_keyword = keyword.strip() if keyword is not None else None
+        if normalized_keyword == "":
+            normalized_keyword = None
+        items, total = await self._repository.list_discovery_records(
+            page=page,
+            page_size=page_size,
+            status=status.value if status is not None else None,
+            source_id=source_id,
+            keyword=normalized_keyword,
+        )
+        return DiscoveryRecordPageResult(
+            items=tuple(items),
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
 
     async def list_locators(self, binding_id: str) -> tuple[LocatorRecord, ...]:
         context = await self._repository.get_binding_context(binding_id)
@@ -237,6 +275,7 @@ __all__ = [
     "DiscoveryImportTaskNotFoundError",
     "DiscoveryImportTaskNotReviewableError",
     "DiscoveryRunAccepted",
+    "DiscoveryRecordPageResult",
     "DiscoveryRunNotFoundError",
     "DiscoverySourceNotFoundError",
     "DiscoverySourceNotReadyError",

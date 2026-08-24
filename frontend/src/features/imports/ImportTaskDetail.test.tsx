@@ -162,6 +162,28 @@ beforeEach(() => {
 })
 
 describe('ImportTaskDetail discovery review', () => {
+  it('sends manual imports directly to extraction without a review action', async () => {
+    vi.mocked(getImportTask).mockResolvedValue({
+      ...task,
+      origin: 'manual',
+      review_status: 'not_required',
+      discovery_run_id: null,
+      message: '岗位数据已完成清洗，已进入结构化抽取队列',
+    })
+
+    render(
+      <ImportTaskDetail
+        taskId={task.task_id}
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('提交后直接抽取')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '人工决定导入范围' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导入已选岗位' })).not.toBeInTheDocument()
+  })
+
   it('imports only explicitly selected items after confirmation', async () => {
     const user = userEvent.setup()
     const onTaskUpdated = vi.fn()
@@ -180,6 +202,9 @@ describe('ImportTaskDetail discovery review', () => {
     ).toBeVisible()
     expect(screen.getAllByText('待人工确认')).toHaveLength(2)
     expect(screen.getByText(/默认一条也不会导入/)).toBeVisible()
+    expect(screen.queryByText(task.task_id)).not.toBeInTheDocument()
+    expect(screen.queryByText(task.discovery_run_id as string)).not.toBeInTheDocument()
+    expect(screen.queryByText('source:external:1')).not.toBeInTheDocument()
     const importButton = screen.getByRole('button', {
       name: '导入已选岗位',
     })
