@@ -264,7 +264,9 @@ async def _exercise(database_name: str) -> dict[str, object]:
                 config=config,
             )
             assert analysis.diagnostics.ready
-            candidate = next(item for item in analysis.items if item.item_id == SKILL_ID)
+            candidate = next(
+                item for item in analysis.items if item.item_id == SKILL_ID
+            )
             assert candidate.publishable
             await repository.save_analysis(
                 evolution_id="evol_capability_postgres_e2e",
@@ -283,9 +285,7 @@ async def _exercise(database_name: str) -> dict[str, object]:
             run = await repository.get_latest_run(ROLE_ID)
             assert run is not None
             approved_id = next(
-                item.candidate_id
-                for item in run.candidates
-                if item.item_id == SKILL_ID
+                item.candidate_id for item in run.candidates if item.item_id == SKILL_ID
             )
             versions_before = await session.scalar(
                 select(func.count()).select_from(JobVersion)
@@ -310,9 +310,7 @@ async def _exercise(database_name: str) -> dict[str, object]:
             run = await repository.get_latest_run(ROLE_ID)
             assert run is not None
             approved_id = next(
-                item.candidate_id
-                for item in run.candidates
-                if item.item_id == SKILL_ID
+                item.candidate_id for item in run.candidates if item.item_id == SKILL_ID
             )
             repeated = await repository.publish_profile(
                 job_id=ROLE_ID,

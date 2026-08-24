@@ -132,9 +132,7 @@ class ModelReasoningProfile:
         requested_effort: ReasoningEffort | None,
     ) -> ReasoningEffort | None:
         effective = (
-            requested_effort
-            if requested_effort is not None
-            else self.default_effort
+            requested_effort if requested_effort is not None else self.default_effort
         )
         if effective is not None and effective not in self.supported_efforts:
             raise UnsupportedReasoningEffortError(
@@ -257,13 +255,11 @@ def model_request_capabilities(
     endpoint_hostname: str | None = None,
 ) -> ModelRequestCapabilities:
     """Resolve the explicit request contract for a provider/model pair."""
-    if backend != "openai" or not _is_official_openai_hostname(
-        endpoint_hostname or ""
-    ):
+    if backend != "openai" or not _is_official_openai_hostname(endpoint_hostname or ""):
         return ModelRequestCapabilities()
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
-    reasoning_enabled_by_default, reasoning_can_be_disabled = (
-        _openai_reasoning_support(normalized_name)
+    reasoning_enabled_by_default, reasoning_can_be_disabled = _openai_reasoning_support(
+        normalized_name
     )
     return ModelRequestCapabilities(
         max_tokens_parameter="max_completion_tokens",
@@ -348,9 +344,7 @@ def _supported_reasoning_efforts(
     if backend == "ollama":
         return (
             _STANDARD_REASONING_EFFORTS
-            if normalized_name.startswith(
-                ("deepseek-r1", "gpt-oss", "qwen3", "qwq")
-            )
+            if normalized_name.startswith(("deepseek-r1", "gpt-oss", "qwen3", "qwq"))
             else ()
         )
     if backend == "zai":
@@ -371,9 +365,7 @@ def _supported_reasoning_efforts(
             return _DEEPSEEK_REASONING_EFFORTS
         return (
             _TOGGLE_REASONING_EFFORTS
-            if normalized_name.startswith(
-                ("qwen3", "qwq", "deepseek", "glm-", "kimi-")
-            )
+            if normalized_name.startswith(("qwen3", "qwq", "deepseek", "glm-", "kimi-"))
             else ()
         )
     if backend == "together":
@@ -406,11 +398,7 @@ def _supported_reasoning_efforts(
     if backend == "moonshotai":
         if normalized_name.startswith(("kimi-k2.7", "kimi-k3")):
             return (ReasoningEffort.HIGH,)
-        return (
-            _TOGGLE_REASONING_EFFORTS
-            if normalized_name.startswith("kimi-")
-            else ()
-        )
+        return _TOGGLE_REASONING_EFFORTS if normalized_name.startswith("kimi-") else ()
     if backend in {"fireworks", "nebius", "sambanova"}:
         return (
             _TOGGLE_REASONING_EFFORTS
@@ -556,9 +544,7 @@ def _reasoning_effort_model_settings(
         return {"reasoning_effort": wire_effort}
     if backend == "deepseek":
         settings: dict[str, Any] = {
-            "extra_body": {
-                "thinking": {"type": "enabled" if enabled else "disabled"}
-            }
+            "extra_body": {"thinking": {"type": "enabled" if enabled else "disabled"}}
         }
         if enabled:
             settings["reasoning_effort"] = effort.value
@@ -644,9 +630,7 @@ def build_llm_model_settings(
         reasoning_effort is _REASONING_OVERRIDE_UNSET
         and config.thinking_enabled is not None
     ):
-        if backend == "openai" and _is_official_openai_hostname(
-            endpoint_hostname
-        ):
+        if backend == "openai" and _is_official_openai_hostname(endpoint_hostname):
             model_settings["thinking"] = config.thinking_enabled
         else:
             model_settings.update(

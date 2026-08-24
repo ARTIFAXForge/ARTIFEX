@@ -49,10 +49,13 @@ class EvolutionContextAssessment(BaseModel):
         "AMBIGUOUS",
     ]
     decision: Literal["SUPPORT", "REFUTE", "AMBIGUOUS"]
-    derived_capability: Literal[
-        "AI_MODEL_SERVICE_DEPLOYMENT_AND_OPERATIONS",
-        "AI_INFRASTRUCTURE_TECHNICAL_CAPABILITY",
-    ] | None = None
+    derived_capability: (
+        Literal[
+            "AI_MODEL_SERVICE_DEPLOYMENT_AND_OPERATIONS",
+            "AI_INFRASTRUCTURE_TECHNICAL_CAPABILITY",
+        ]
+        | None
+    ) = None
     confidence: float = Field(ge=0, le=1)
     evidence_ids: list[str] = Field(max_length=_MAX_EVIDENCE_ITEMS)
     explanation: str = Field(min_length=1, max_length=300)
@@ -82,10 +85,13 @@ class EvolutionContextEvent:
     evidence: tuple[ContextEvidence, ...]
     role_mix_effect: float
     within_role_effect: float
-    proposed_capability: Literal[
-        "AI_MODEL_SERVICE_DEPLOYMENT_AND_OPERATIONS",
-        "AI_INFRASTRUCTURE_TECHNICAL_CAPABILITY",
-    ] | None
+    proposed_capability: (
+        Literal[
+            "AI_MODEL_SERVICE_DEPLOYMENT_AND_OPERATIONS",
+            "AI_INFRASTRUCTURE_TECHNICAL_CAPABILITY",
+        ]
+        | None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,16 +179,12 @@ class EvolutionContextClassifier:
                     update={"derived_capability": event.proposed_capability}
                 )
             if output.decision != "SUPPORT" and output.derived_capability is not None:
-                raise StructuredOutputRetry(
-                    "只有 SUPPORT 可以返回 derived_capability"
-                )
+                raise StructuredOutputRetry("只有 SUPPORT 可以返回 derived_capability")
             if (
                 output.derived_capability is not None
                 and output.derived_capability != event.proposed_capability
             ):
-                raise StructuredOutputRetry(
-                    "不得创造或替换 proposed_capability"
-                )
+                raise StructuredOutputRetry("不得创造或替换 proposed_capability")
             if output.context_type == "AMBIGUOUS" and output.decision == "SUPPORT":
                 raise StructuredOutputRetry("AMBIGUOUS 语境不得返回 SUPPORT")
             return output
